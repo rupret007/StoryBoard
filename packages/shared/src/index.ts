@@ -34,3 +34,4 @@ export * from "./dfw-venue-pack-seed";
 export * from "./venue-pack-resolve";
 export * from "./app-nav";
 export * from "./operator-copy";
+export * from "./setup-status";

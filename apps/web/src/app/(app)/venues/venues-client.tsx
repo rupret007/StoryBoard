@@ -29,7 +29,7 @@ type ProspectFromVenueResult = {
   created: boolean;
   contactLinked: boolean;
   applicationTask: { id: string; title: string } | null;
-  travisNote: string;
+  outreachNote: string;
 };
 
 type VenueOpportunityResult = {
@@ -140,7 +140,7 @@ export function VenuesClient({
       setVenueOpportunityId(opp.id);
       setActionNotice(
         opp.created
-          ? `Opportunity recorded: ${opp.title}. Travis books — StoryBoard will not pitch or send.`
+          ? `Opportunity recorded: ${opp.title}. Your team handles outreach. StoryBoard will not pitch or send.`
           : `Open opportunity already on file: ${opp.title}. Linked prospect actions will use this deal.`
       );
       router.refresh();
@@ -171,7 +171,7 @@ export function VenuesClient({
         ? ` Application task: ${result.applicationTask.title}`
         : "";
       setActionNotice(
-        `${result.created ? "Prospect created" : "Prospect already on file"}. ${contactHint}${taskHint} ${result.travisNote}`
+        `${result.created ? "Prospect created" : "Prospect already on file"}. ${contactHint}${taskHint} ${result.outreachNote}`
       );
       router.refresh();
     } catch (err) {
@@ -200,7 +200,7 @@ export function VenuesClient({
         <div role="alert" className="text-sm text-red-200">{formError}</div>
       ) : null}
       {canManage && !loadError ? (
-      <SurfaceCard>
+      <SurfaceCard id="add-venue" className="scroll-mt-20">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Add venue
         </h2>
@@ -657,12 +657,12 @@ function VenuePackPanel({
           {safeApplyUrl
             ? "StoryBoard can track the submit step in a task."
             : "Add a safe apply URL to track the submit step in a task."}{" "}
-          Gmail drafts still require Travis review before anything sends.
+          Someone on your team must review Gmail drafts before anything sends.
         </p>
       ) : null}
 
       <p className="text-xs text-[var(--text-muted)]">
-        Travis owns the send. StoryBoard records opportunities and prospects only — nothing
+        Your team owns outreach. StoryBoard records opportunities and prospects only. Nothing
         auto-pitches or auto-sends.
       </p>
 

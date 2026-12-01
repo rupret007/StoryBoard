@@ -1,4 +1,9 @@
-import test from "node:test";
+import test, { after, before } from "node:test";
+import {
+  DFW_VENUE_PACK_CANONICAL,
+  DFW_WEB_APPLICATION_VENUE_SLUGS,
+  resolveVenuePackOutreachContext
+} from "@storyboard/shared";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
@@ -11,28 +16,52 @@ const load = async (file) => {
 
 const { VenueBookingService } = await load("venue-booking.service.js");
 
-const birdiesVenue = {
-  id: "venue-bsc",
-  artistId: "artist-a",
-  name: "Birdie's Social Club",
-  city: "Fort Worth",
-  region: "TX",
+const markerSlug = "example-hall";
+const venuePackMarker = `seed:dfw-venue-pack:${markerSlug}`;
+const exampleApplyUrl = "https://venue.example.com/apply";
+const catalogVenue = {
+  slug: markerSlug,
+  name: "Example Hall",
+  city: "Example City",
+  region: "Example Region",
   capacity: null,
-  notes: "seed:dfw-venue-pack:birdies-social-club — DFW venue pack target. Apply URL: https://www.birdiessocialclub.com/music-submission"
+  matchKeys: ["example hall"],
+  email: "booking@catalog.example.com",
+  phone: "555-0101",
+  applyUrl: "https://catalog.example.com/apply"
 };
 
-const birdiesContact = {
-  id: "contact-bsc",
+before(() => {
+  DFW_VENUE_PACK_CANONICAL.push(catalogVenue);
+  DFW_WEB_APPLICATION_VENUE_SLUGS.add(markerSlug);
+});
+after(() => {
+  DFW_VENUE_PACK_CANONICAL.pop();
+  DFW_WEB_APPLICATION_VENUE_SLUGS.delete(markerSlug);
+});
+
+const exampleVenue = {
+  id: "venue-example",
   artistId: "artist-a",
-  venueId: "venue-bsc",
-  contactKind: "venue_staff",
-  fullName: "Birdie's Social Club booking",
-  email: "hiring@birdiessocialclub.com",
-  phone: null,
-  notes: "seed:dfw-venue-pack:birdies-social-club booking contact. Apply URL: https://www.birdiessocialclub.com/music-submission"
+  name: "Example Hall",
+  city: "Example City",
+  region: null,
+  capacity: null,
+  notes: `${venuePackMarker} — Apply URL: ${exampleApplyUrl}`
 };
 
-function serviceFixture({ venue = birdiesVenue, contacts = [birdiesContact] } = {}) {
+const exampleContact = {
+  id: "contact-example",
+  artistId: "artist-a",
+  venueId: "venue-example",
+  contactKind: "venue_staff",
+  fullName: "Example Hall booking",
+  email: "buyer@venue.example.com",
+  phone: null,
+  notes: `${venuePackMarker} booking contact. Apply URL: ${exampleApplyUrl}`
+};
+
+function serviceFixture({ venue = exampleVenue, contacts = [exampleContact] } = {}) {
   const state = {
     venue,
     contacts,
@@ -124,12 +153,12 @@ function applicationFixture(applyUrl, { email = null, notesSource = "venue" } = 
   const notes = `Apply URL: ${applyUrl}`;
   return serviceFixture({
     venue: {
-      ...birdiesVenue,
+      ...exampleVenue,
       name: "Test application venue",
       notes: notesSource === "venue" ? notes : null
     },
     contacts: [{
-      ...birdiesContact,
+      ...exampleContact,
       email,
       notes: notesSource === "contact" ? notes : null
     }]
@@ -138,15 +167,16 @@ function applicationFixture(applyUrl, { email = null, notesSource = "venue" } = 
 
 test("getPackDetail surfaces booking email, apply URL, and web-application flag", async () => {
   const { service } = serviceFixture();
-  const detail = await service.getPackDetail("artist-a", "venue-bsc");
-  assert.equal(detail.pack.bookingEmail, "hiring@birdiessocialclub.com");
-  assert.match(detail.pack.applyUrl ?? "", /music-submission/);
+  const detail = await service.getPackDetail("artist-a", "venue-example");
+  assert.equal(detail.pack.bookingEmail, "buyer@venue.example.com");
+  assert.equal(detail.pack.applyUrl, exampleApplyUrl);
   assert.equal(detail.pack.webApplicationFirst, true);
 });
 
-for (const name of [birdiesVenue.name, "Birdies Social Club annex"]) {
-  test(`a distinct venue named ${name} cannot inherit catalog outreach`, async () => {
-    const venue = { ...birdiesVenue, id: "venue-other", name, notes: null };
+for (const [label, name] of [["exact", catalogVenue.name], ["partial", `${catalogVenue.name} Annex`]]) {
+  test(`a venue with a ${label} catalog name match cannot inherit outreach`, async () => {
+    const venue = { ...exampleVenue, id: "venue-other", name, notes: null };
+    assert.equal(resolveVenuePackOutreachContext(venue).pack, catalogVenue);
     const { service, state } = serviceFixture({ venue });
     const detail = await service.getPackDetail(venue.artistId, venue.id);
     assert.deepEqual(detail.contacts, []);
@@ -167,21 +197,21 @@ for (const name of [birdiesVenue.name, "Birdies Social Club annex"]) {
 for (const notesSource of ["venue", "contact"]) {
   test(`same-slug venues use their own ${notesSource} application URL and linked contact`, async () => {
     const applyUrl = "https://other-venue.example.test/apply";
-    const marker = "seed:dfw-venue-pack:birdies-social-club";
+    const marker = venuePackMarker;
     const venue = {
-      ...birdiesVenue,
+      ...exampleVenue,
       id: "venue-other",
       notes: notesSource === "venue" ? `${marker} Apply URL: ${applyUrl}` : marker
     };
     const contact = {
-      ...birdiesContact,
+      ...exampleContact,
       id: "contact-other",
       venueId: venue.id,
       email: "buyer@other-venue.example.test",
       phone: "555-0100",
       notes: notesSource === "contact" ? `${marker} Apply URL: ${applyUrl}` : null
     };
-    const { service, state } = serviceFixture({ venue, contacts: [birdiesContact, contact] });
+    const { service, state } = serviceFixture({ venue, contacts: [exampleContact, contact] });
     const detail = await service.getPackDetail(venue.artistId, venue.id);
     assert.deepEqual(detail.contacts, [contact]);
     assert.equal(detail.pack.bookingEmail, contact.email);
@@ -196,15 +226,15 @@ for (const notesSource of ["venue", "contact"]) {
 }
 
 for (const foreignContact of [
-  birdiesContact,
-  { ...birdiesContact, venueId: null },
-  { ...birdiesContact, artistId: "artist-b", venueId: "venue-other" }
+  exampleContact,
+  { ...exampleContact, venueId: null },
+  { ...exampleContact, artistId: "artist-b", venueId: "venue-other" }
 ]) {
   test(`a pack-shaped contact for ${foreignContact.artistId}/${foreignContact.venueId} cannot supply another venue`, async () => {
     const venue = {
-      ...birdiesVenue,
+      ...exampleVenue,
       id: "venue-other",
-      notes: "seed:dfw-venue-pack:birdies-social-club"
+      notes: venuePackMarker
     };
     const { service, state } = serviceFixture({ venue, contacts: [foreignContact] });
     const detail = await service.getPackDetail(venue.artistId, venue.id);
@@ -222,19 +252,19 @@ for (const foreignContact of [
 
 test("seeded venue without a contact exposes only its recorded application URL", async () => {
   const { service } = serviceFixture({ contacts: [] });
-  const detail = await service.getPackDetail("artist-a", "venue-bsc");
+  const detail = await service.getPackDetail("artist-a", "venue-example");
   assert.equal(detail.pack.bookingEmail, null);
-  assert.equal(detail.pack.applyUrl, "https://www.birdiessocialclub.com/music-submission");
-  const result = await service.createProspectFromVenue("artist-a", "venue-bsc", {});
+  assert.equal(detail.pack.applyUrl, exampleApplyUrl);
+  const result = await service.createProspectFromVenue("artist-a", "venue-example", {});
   assert.equal(result.contactLinked, false);
   assert.equal(result.prospect.status, "discovered");
 });
 
 test("venue pack reads and prospect writes reject another artist's venue ID", async () => {
   const { service, state } = serviceFixture();
-  await assert.rejects(service.getPackDetail("artist-b", "venue-bsc"),
+  await assert.rejects(service.getPackDetail("artist-b", "venue-example"),
     (error) => error.getStatus() === 404);
-  await assert.rejects(service.createProspectFromVenue("artist-b", "venue-bsc", {}),
+  await assert.rejects(service.createProspectFromVenue("artist-b", "venue-example", {}),
     (error) => error.getStatus() === 404);
   assert.equal(state.prospects.length, 0);
   assert.equal(state.tasks.length, 0);
@@ -242,23 +272,26 @@ test("venue pack reads and prospect writes reject another artist's venue ID", as
 
 test("createProspectFromVenue links contact and creates application task for web-form venues", async () => {
   const { service, state } = serviceFixture();
-  const result = await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+  const result = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
   assert.equal(result.created, true);
   assert.equal(result.contactLinked, true);
-  assert.equal(result.prospect.contactId, "contact-bsc");
+  assert.equal(result.prospect.contactId, "contact-example");
   assert.equal(result.prospect.status, "qualified");
   assert.equal(state.tasks.length, 1);
   assert.match(state.tasks[0].title, /Submit application at/);
-  assert.match(result.travisNote, /Travis owns the send/);
+  assert.match(result.outreachNote, /Your team owns outreach.*Nothing sends automatically/);
+  assert.equal(result.travisNote, result.outreachNote);
 });
 
 test("createProspectFromVenue is idempotent per venue", async () => {
   const { service, state } = serviceFixture();
-  await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+  await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
   state.contacts = [];
-  const second = await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+  const second = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
   assert.equal(second.created, false);
   assert.equal(second.contactLinked, true);
+  assert.match(second.outreachNote, /Your team owns outreach.*Nothing sends automatically/);
+  assert.equal(second.travisNote, second.outreachNote);
   assert.equal(state.prospects.length, 1);
   assert.equal(state.tasks.length, 1);
 });
@@ -278,7 +311,7 @@ for (const notesSource of ["venue", "contact"]) {
     test(`createProspectFromVenue rejects ${label} in ${notesSource} notes without an email`, async () => {
       const { service, state } = applicationFixture(applyUrl, { notesSource });
       await assert.rejects(
-        service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1"),
+        service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1"),
         (error) => error.getStatus() === 400 && /booking contact email or.*apply URL/.test(error.message)
       );
       assert.equal(state.prospects.length, 0);
@@ -290,11 +323,11 @@ for (const notesSource of ["venue", "contact"]) {
         email: "buyer@example.test",
         notesSource
       });
-      const result = await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+      const result = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
       assert.equal(result.created, true);
       assert.equal(result.contactLinked, true);
       assert.equal(result.prospect.status, "qualified");
-      assert.equal(result.prospect.contactId, "contact-bsc");
+      assert.equal(result.prospect.contactId, "contact-example");
       assert.equal(result.prospect.notes ?? null, null);
       assert.equal(result.applicationTask, null);
       assert.equal(state.prospects.length, 1);
@@ -308,15 +341,15 @@ for (const protocol of ["http", "https"]) {
     const applyUrl = `${protocol}://venue.example.test/apply`;
     const { service, state } = applicationFixture(applyUrl);
     state.contacts = [];
-    const result = await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+    const result = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
     assert.equal(result.created, true);
     assert.equal(result.contactLinked, false);
     assert.equal(result.prospect.status, "discovered");
     assert.equal(result.prospect.contactId, null);
     assert.equal(result.prospect.notes, `Venue pack apply URL: ${applyUrl}`);
     assert.equal(result.applicationTask.title, `Submit application at ${applyUrl}`);
-    state.contacts = [birdiesContact];
-    const second = await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+    state.contacts = [exampleContact];
+    const second = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
     assert.equal(second.created, false);
     assert.equal(second.contactLinked, false);
     assert.equal(state.prospects.length, 1);
@@ -326,25 +359,25 @@ for (const protocol of ["http", "https"]) {
 
 test("createProspectFromVenue reports a linked contact even without an email", async () => {
   const { service } = applicationFixture("https://venue.example.test/apply");
-  const result = await service.createProspectFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+  const result = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
   assert.equal(result.contactLinked, true);
-  assert.equal(result.prospect.contactId, "contact-bsc");
+  assert.equal(result.prospect.contactId, "contact-example");
   assert.equal(result.prospect.status, "discovered");
 });
 
 test("createOpportunityFromVenue links venue and defaults title", async () => {
   const { service, state } = serviceFixture();
-  const opp = await service.createOpportunityFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
-  assert.equal(opp.venueId, "venue-bsc");
-  assert.equal(opp.title, "Birdie's Social Club — booking");
+  const opp = await service.createOpportunityFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
+  assert.equal(opp.venueId, "venue-example");
+  assert.equal(opp.title, "Example Hall — booking");
   assert.equal(opp.created, true);
   assert.equal(state.opportunities.length, 1);
 });
 
 test("createOpportunityFromVenue is idempotent while an open opportunity exists", async () => {
   const { service, state } = serviceFixture();
-  const first = await service.createOpportunityFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
-  const second = await service.createOpportunityFromVenue("artist-a", "venue-bsc", {}, "owner", "op-1");
+  const first = await service.createOpportunityFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
+  const second = await service.createOpportunityFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
   assert.equal(first.id, second.id);
   assert.equal(second.created, false);
   assert.equal(state.opportunities.length, 1);

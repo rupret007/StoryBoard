@@ -29,3 +29,10 @@ test("Manager shows a reloadable alert when the profile fetch fails, not guided 
     "profile load error must be distinguished before the incomplete-intake gate"
   );
 });
+
+test("the setup lineup link targets Manager before and after intake", () => {
+  const [intake, workspace] = client.split("const firstPriorityFactors");
+  assert.match(intake, /<section id="band-context"[^>]*>[\s\S]*?<Intake /);
+  assert.match(workspace, /<section id="band-context"[^>]*>\s*\{contextHealth\s*\? <BandContextCard /);
+  assert.equal((client.match(/id="band-context"/g) ?? []).length, 2);
+});

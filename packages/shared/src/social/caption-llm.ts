@@ -126,7 +126,7 @@ export function socialCaptionLlmInstructions(voice: SocialVoiceKey): string {
           `Good: ${profile.goodExamples.join(" / ")}`,
           `Bad: ${profile.badExamples.join(" / ")}`
         ].join("\n")
-      : "Unknown band voice. Do not inherit Stalemate or Rad Dad wording.",
+      : "No matching voice profile. Use neutral wording based only on this workspace’s confirmed facts.",
     "Return JSON only that matches the schema."
   ].join("\n");
 }

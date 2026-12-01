@@ -8,9 +8,7 @@ follow-through. **Public repo:**
 [github.com/rupret007/StoryBoard](https://github.com/rupret007/StoryBoard).
 
 **Bob is the front door. StoryBoard is the band-business engine.**
-[AI-Music-Vault](https://github.com/rupret007/AI-Music-Vault) is the sole song
-catalog. StoryBoard imports that catalog; it is not a second place to maintain
-songs. Promo drafting still lives in StoryLiner; StoryBoard Social can
+StoryBoard imports songs from local catalog JSON exports. StoryBoard Social can
 approve-and-post after an explicit approval record. WebJam stays the making room. See
 [`APPS.md`](APPS.md) and [`docs/catalog-import.md`](docs/catalog-import.md).
 
@@ -30,12 +28,12 @@ development, use [Run locally](#run-locally-from-zero) and the
   daily/weekly briefs, bounded chat, reviewed internal actions, follow-through,
   and an offline eval gate (`manager_os_v33` / `manager_evals_v45`).
 - **Booking:** CRM, one-market prospecting, pipeline, pitch campaigns, tracked
-  replies, and follow-up work. Travis still books; StoryBoard does not auto-pitch.
+  replies, and follow-up work. Your team handles outreach. StoryBoard does not auto-pitch.
 - **Band operations:** events/availability, show readiness and phone day-of,
-  Vault-imported songs/setlists, projects, offers, invoices, expenses, and
+  catalog JSON imports for songs and setlists, projects, offers, invoices, expenses, and
   settlements.
 - **Social (Phase 1):** drop media plus a note, draft per-platform captions in
-  the Stalemate or Rad Dad voice, approve once, then post. Facebook photo/video, Instagram feed or Reel, YouTube private upload,
+  a neutral voice by default or in the workspace’s saved voice, then approve and post. Facebook photo/video, Instagram feed or Reel, YouTube private upload,
   and TikTok inbox transfer. Only an owner can approve; simulation, private
   upload, processing, and confirmed public publication have distinct receipts.
   See [`docs/SOCIAL_MANAGER_PLAN.md`](docs/SOCIAL_MANAGER_PLAN.md).
@@ -140,7 +138,7 @@ Postgres and Redis ports.
 | `pnpm infra:up` / `infra:down` | Docker Postgres + Redis |
 | `pnpm container:up` / `container:down` | Local container bundle |
 | `pnpm db:generate` / `db:migrate` / `db:seed` / `db:studio` | Prisma client, migrations, seed, Studio |
-| `pnpm catalog:import` | Default song path. Dry-run unless `--apply`. Never a remote URL. |
+| `pnpm catalog:import -- --source ./app_api.json` | Preview a local catalog JSON export. Apply with `pnpm catalog:import -- --source ./app_api.json --apply --artist example-band` using your workspace’s artist slug. |
 | `pnpm db:audit-relationships` | Read-only check for historical cross-artist record links |
 | `pnpm db:backup` / `db:restore:drill` | Private backup and empty-target restore drill |
 | `pnpm preflight` | Docker + Postgres + Redis smoke (needs infra + `.env`) |
@@ -159,8 +157,7 @@ also runs Playwright and a Compose container smoke on pull requests and `main`.
 
 ## Status and limits
 
-- **Not a second catalog.** Songs come from a local Vault import (dry-run
-  default). Empty after seed is expected unless you apply a feed.
+- **Catalog import.** Preview a local catalog JSON export before applying it to your workspace. The default seed leaves the song library empty.
 - **Risky work is approval-gated.** Gmail drafts/sends, Calendar holds, Drive
   folders, and social post batches need a separate Execute step. Unknown
   provider outcomes are never auto-retried.

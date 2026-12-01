@@ -66,7 +66,7 @@ Question: What is our setlist?
 Setlists:
 • Recorded empty draft — draft; 0 items
 
-No songs are recorded. Vault is the catalog; default import is the published setlist_ready_default_import / default_live slice from a local app_api.json (`pnpm catalog:import`, then --apply). Preview the same local JSON in Band operations → Music & setlists. This empty table is not a second catalog. Recorded setlists are empty; add recorded Vault songs in Band operations → Music & setlists before using a running order. StoryBoard will not invent titles, auto-post, or treat a parked catalog as another live band.
+No songs are recorded. Vault is the catalog; default import is the published setlist_ready_default_import / default_live slice from a local app_api.json (`pnpm catalog:import -- --source ./app_api.json` to preview, then `pnpm catalog:import -- --source ./app_api.json --apply --artist example-band` with the target workspace’s slug). Preview the same local JSON in Band operations → Music & setlists. This empty table is not a second catalog. Recorded setlists are empty; add recorded Vault songs in Band operations → Music & setlists before using a running order. StoryBoard will not invent titles, auto-post, or treat a parked catalog as another live band.
 
 Citations: empty-set
 
