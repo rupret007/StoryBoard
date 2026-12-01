@@ -60,6 +60,8 @@ test("Band profile appears once in the phone drawer, inside the More navigation 
   const more = render("more");
   const rootRows = root.match(/data-testid="mobile-nav-root-rows">(.*?)<\/nav>/)[1];
   assert.equal([...rootRows.matchAll(/<(?:a|button)\b/g)].length, APP_NAV_MOBILE_ROOT_MAX_ROWS);
+  assert.equal([...(`${root}${booking}${more}`).matchAll(/href="\/booking-loop"/g)].length, 1);
+  assert.match(booking, /<nav[^>]+aria-label="Booking"[^>]*>[^]*?<a href="\/booking-loop"[^>]*>[^]*?Weekly loop[^]*?<\/nav>/);
   assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/band"/g)].length, 1);
   assert.match(more, /<nav[^>]+aria-label="More"[^>]*>[^]*?<a href="\/band" aria-current="page"[^]*?Band profile[^]*?<\/nav>/);
 });

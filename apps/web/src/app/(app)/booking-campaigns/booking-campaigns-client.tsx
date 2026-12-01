@@ -48,6 +48,7 @@ export function BookingCampaignsClient({
   artistId,
   isOwner,
   pitchTemplate,
+  fromWeeklyLoop = false,
   initialCampaigns,
   qualifiedProspects,
   contacts,
@@ -59,6 +60,7 @@ export function BookingCampaignsClient({
   artistId: string | null;
   isOwner: boolean;
   pitchTemplate: DocumentTemplate | null | undefined;
+  fromWeeklyLoop?: boolean;
   initialCampaigns: BookingCampaign[];
   qualifiedProspects: BookingProspect[];
   contacts: Contact[];
@@ -68,12 +70,13 @@ export function BookingCampaignsClient({
   loadError: string | null;
 }) {
   const canManage = Boolean(artistId) && accessState === "manage" && campaignsLoaded && !loadError;
+  const weeklyTemplateUnavailable = fromWeeklyLoop && !pitchTemplate;
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
   const router = useRouter();
   const [form, setForm] = useState({
     name: "",
     subjectTemplate: defaultSubject,
-    bodyTemplate: defaultBody,
+    bodyTemplate: (fromWeeklyLoop ? pitchTemplate?.bodyTemplate : undefined) ?? defaultBody,
     defaultFollowUpDays: "7",
     deliveryMode: "draft_only" as "draft_only" | "send_on_execution",
     marketSprintId: ""
@@ -85,6 +88,7 @@ export function BookingCampaignsClient({
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
+    if (weeklyTemplateUnavailable) return;
     if (!canManage) {
       setError(
         "Campaign creation is disabled until the campaign list and your workspace permissions are available."
@@ -101,7 +105,7 @@ export function BookingCampaignsClient({
           subjectTemplate: form.subjectTemplate,
           bodyTemplate: form.bodyTemplate,
           defaultFollowUpDays: Number(form.defaultFollowUpDays),
-          deliveryMode: form.deliveryMode,
+          deliveryMode: fromWeeklyLoop ? "draft_only" : form.deliveryMode,
           marketSprintId: form.marketSprintId || null
         }
       });
@@ -172,7 +176,13 @@ export function BookingCampaignsClient({
     <div className="space-y-6">
       {loadError ? <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">{loadError}<button type="button" className="sb-btn-secondary ml-2" onClick={() => router.refresh()}>Retry loading</button></p> : null}
       {error ? <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
-      {canManage ? <SurfaceCard id="new-campaign" className="scroll-mt-20">
+      {canManage && weeklyTemplateUnavailable ? (
+        <SurfaceCard id="new-campaign" className="scroll-mt-20">
+          <p role="alert">{pitchTemplate === undefined
+            ? "Your first-pitch template could not be loaded. Refresh to try again."
+            : "Save a first-pitch template below to start your weekly draft batch."}</p>
+        </SurfaceCard>
+      ) : canManage ? <SurfaceCard id="new-campaign" className="scroll-mt-20">
         <div>
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">New draft campaign</h2>
           <p className="mt-1 text-xs text-[var(--text-muted)]">Available variables: artistName, contactName, prospectName, market, bookingPitch, and pressKitUrl. Each campaign is limited to 25 recipients.</p>
@@ -180,7 +190,11 @@ export function BookingCampaignsClient({
         <form className="mt-4 grid gap-3" onSubmit={(event) => void create(event)}>
           <label className="block"><span className="sb-label">Campaign name</span><input required className="sb-input mt-1.5" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="First booking outreach" /></label>
           <div className="grid gap-3 md:grid-cols-[1fr_160px]"><label className="block"><span className="sb-label">Subject template</span><input required className="sb-input mt-1.5" value={form.subjectTemplate} onChange={(event) => setForm({ ...form, subjectTemplate: event.target.value })} /></label><label className="block"><span className="sb-label">Follow-up days</span><input required min="1" max="90" type="number" className="sb-input mt-1.5" value={form.defaultFollowUpDays} onChange={(event) => setForm({ ...form, defaultFollowUpDays: event.target.value })} /></label></div>
-          <label className="block"><span className="sb-label">Delivery after approval</span><select className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</span></label>
+          {fromWeeklyLoop ? (
+            <p className="text-sm text-[var(--text-secondary)]">An approved weekly batch creates Gmail drafts after a separate Execute action.</p>
+          ) : (
+            <label className="block"><span className="sb-label">Delivery after approval</span><select className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</span></label>
+          )}
           <label className="block"><span className="sb-label">Market sprint</span><select className="sb-select mt-1.5" value={form.marketSprintId} onChange={(event) => setForm({ ...form, marketSprintId: event.target.value })}><option value="">Unassigned</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>
           <label className="block"><span className="sb-label">Email template</span><textarea required className="sb-input mt-1.5 min-h-48 font-mono text-sm" value={form.bodyTemplate} onChange={(event) => setForm({ ...form, bodyTemplate: event.target.value })} /></label>
           {pitchTemplate ? (

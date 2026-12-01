@@ -71,8 +71,10 @@ test("S03 phone drawer first screen is eight rows or fewer after booking is clus
   );
   assert.deepEqual(
     booking.map((item) => item.label),
-    ["Booking pipeline", "Find shows", "Market sprints", "Pitch campaigns", "Booking inbox"]
+    ["Booking pipeline", "Weekly loop", "Find shows", "Market sprints", "Pitch campaigns", "Booking inbox"]
   );
+  const desktopBooking = shared.APP_NAV_LINKS.findIndex((item) => item.href === "/booking");
+  assert.deepEqual(shared.APP_NAV_LINKS[desktopBooking + 1], { href: "/booking-loop", label: "Weekly loop" });
   for (const href of shared.APP_NAV_BOOKING_TOOL_HREFS) {
     assert.ok(!root.some((item) => item.kind === "link" && item.href === href), `${href} must not be a root row`);
     assert.ok(booking.some((item) => item.href === href), `${href} must live under Booking`);

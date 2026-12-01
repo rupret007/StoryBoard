@@ -49,6 +49,7 @@ const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/venues": Building2,
   "/contacts": Users,
   "/booking": SquareKanban,
+  "/booking-loop": ListChecks,
   "/prospects": Compass,
   "/market-sprints": MapPinned,
   "/booking-campaigns": CalendarRange,

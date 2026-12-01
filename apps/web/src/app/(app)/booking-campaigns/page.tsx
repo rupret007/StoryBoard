@@ -3,7 +3,10 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 
-export default async function BookingCampaignsPage() {
+export default async function BookingCampaignsPage({ searchParams }: {
+  searchParams: Promise<{ from?: string | string[] }>;
+}) {
+  const fromWeeklyLoop = (await searchParams).from === "weekly-loop";
   let campaigns: BookingCampaign[] = [];
   let prospects: BookingProspect[] = [];
   let contacts: Contact[] = [];
@@ -52,17 +55,21 @@ export default async function BookingCampaignsPage() {
   } catch {
     loadError = "Your campaign permissions could not be verified. Changes are disabled until you refresh.";
   }
+  const entry = fromWeeklyLoop ? `weekly-loop:${Boolean(pitchTemplate)}` : "campaigns";
   return (
     <div className="space-y-8">
       <PageHeader
         title="Pitch campaigns"
-        description="Compose thoughtful booking outreach, preview every personalized message, then explicitly approve and execute either drafts or immediate sends."
+        description={fromWeeklyLoop
+          ? "Start this week’s batch with your saved template and request approval for the pitch drafts."
+          : "Compose thoughtful booking outreach, preview every personalized message, then explicitly approve and execute either drafts or immediate sends."}
       />
       <BookingCampaignsClient
-        key={artistId ?? "unavailable"}
+        key={`${artistId ?? "unavailable"}:${entry}`}
         artistId={artistId}
         isOwner={isOwner}
         pitchTemplate={pitchTemplate}
+        fromWeeklyLoop={fromWeeklyLoop}
         initialCampaigns={campaigns}
         qualifiedProspects={prospects.filter((prospect) => prospect.status === "qualified")}
         contacts={contacts}

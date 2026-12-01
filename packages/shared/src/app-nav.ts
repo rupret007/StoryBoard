@@ -29,6 +29,7 @@ export const APP_NAV_LINKS = [
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
   { href: "/booking", label: "Booking" },
+  { href: "/booking-loop", label: "Weekly loop" },
   { href: "/prospects", label: "Find shows" },
   { href: "/market-sprints", label: "Market sprints" },
   { href: "/booking-campaigns", label: "Pitch campaigns" },
@@ -41,8 +42,9 @@ export const APP_NAV_LINKS = [
   { href: "/activity", label: "Activity" }
 ] as const satisfies readonly AppNavLink[];
 
-/** The four booking-related tools nested under the phone "Booking" entry. */
+/** Booking tools nested under the phone "Booking" entry. */
 export const APP_NAV_BOOKING_TOOL_HREFS = [
+  "/booking-loop",
   "/prospects",
   "/market-sprints",
   "/booking-campaigns",
@@ -51,6 +53,7 @@ export const APP_NAV_BOOKING_TOOL_HREFS = [
 
 export const APP_NAV_BOOKING_CLUSTER = [
   { href: "/booking", label: "Booking pipeline" },
+  { href: "/booking-loop", label: "Weekly loop" },
   { href: "/prospects", label: "Find shows" },
   { href: "/market-sprints", label: "Market sprints" },
   { href: "/booking-campaigns", label: "Pitch campaigns" },

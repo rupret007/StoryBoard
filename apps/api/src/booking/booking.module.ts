@@ -3,6 +3,8 @@ import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
 import { BookingCampaignsController } from "./booking-campaigns.controller";
 import { BookingCampaignsService } from "./booking-campaigns.service";
+import { BookingLoopController } from "./booking-loop.controller";
+import { BookingLoopService } from "./booking-loop.service";
 import { BookingMarketSprintsController } from "./booking-market-sprints.controller";
 import { BookingMarketSprintsService } from "./booking-market-sprints.service";
 import { BookingOpportunitiesController } from "./booking-opportunities.controller";
@@ -22,6 +24,7 @@ import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
     BookingProfilesController,
     BookingProspectsController,
     BookingCampaignsController,
+    BookingLoopController,
     BookingMarketSprintsController,
     BookingRepliesController
   ],
@@ -30,6 +33,7 @@ import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
     BookingProfilesService,
     BookingProspectsService,
     BookingCampaignsService,
+    BookingLoopService,
     BookingMarketSprintsService,
     BookingRepliesService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
