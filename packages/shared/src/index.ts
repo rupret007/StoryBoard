@@ -37,3 +37,4 @@ export * from "./app-nav";
 export * from "./operator-copy";
 export * from "./setup-status";
 export * from "./booking-agent-policy";
+export * from "./epk";
