@@ -46,7 +46,7 @@ export function checkSocialAccountMatch(
     return {
       ok: false,
       code: "cross_band_account",
-      reason: `Account "${input.accountLabel}" looks like ${labelVoice}, not ${input.artistVoice}. Refusing send.`
+      reason: `The connected ${input.platform} account appears to belong to another band. Refusing send.`
     };
   }
 
@@ -56,7 +56,7 @@ export function checkSocialAccountMatch(
       return {
         ok: false,
         code: "cross_band_account",
-        reason: `Account "${input.accountLabel}" names the other band. Refusing send.`
+        reason: `The connected ${input.platform} account names another band. Refusing send.`
       };
     }
   }
@@ -69,7 +69,7 @@ export function checkSocialAccountMatch(
     return {
       ok: false,
       code: "voice_mismatch",
-      reason: `Connected ${input.platform} account is bound to ${input.accountVoice}, but this workspace is ${input.artistVoice}. Refusing send.`
+      reason: `The connected ${input.platform} account is bound to a different band’s voice. Refusing send.`
     };
   }
 
@@ -81,7 +81,7 @@ export function checkSocialAccountMatch(
     return {
       ok: false,
       code: "voice_mismatch",
-      reason: `Connected ${input.platform} account is not bound to ${input.artistVoice}. Bind the account to this band before sending.`
+      reason: `Bind the connected ${input.platform} account to this band before sending.`
     };
   }
 

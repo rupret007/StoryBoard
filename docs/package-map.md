@@ -177,7 +177,7 @@ Generated client is under `apps/api/src/generated/prisma/` (**gitignored**); run
 - `scripts/check-pilot-worker.mjs` — live-stack worker proof (`pnpm test:pilot-worker`; needs a running API)
 - `scripts/run-e2e.mjs` — orchestrates the mock-provider browser environment
 - `scripts/run-manager-evals.mjs` — versioned offline Manager safety/usefulness gate (`manager_evals_v45`)
-- `scripts/import-catalog.mjs` — local Vault/Show Night catalog import (`pnpm catalog:import`; dry-run by default; never fetches a remote file)
+- `scripts/import-catalog.mjs` — local Vault/Show Night catalog import (`pnpm catalog:import -- --source ./app_api.json` previews a local file)
 
 ## Tests
 

@@ -20,7 +20,7 @@ export default async function VenuesPage() {
     <div className="space-y-8">
       <PageHeader
         title="Venues"
-        description="Find a venue, review its pack, and start an opportunity or prospect without manager chat. Travis books; StoryBoard does not send outreach on its own."
+        description="Find a venue, review its pack, and start an opportunity or prospect. Your team handles outreach. StoryBoard never sends a pitch on its own."
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
         <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} />

@@ -26,8 +26,9 @@ guides that day.
 - App secrets stay in env vars; publishing tokens stay in encrypted,
   artist-bound `IntegrationConnection` blobs matching the approved account. Never
   commit tokens.
-- Stalemate and Rad Dad keep separate voice profiles. An account-mismatch check
-  runs before every send.
+- Caption drafts use a neutral voice by default. A saved, artist-scoped
+  `SocialVoiceProfile` selects its built-in voice even after a workspace rename.
+  An account-mismatch check runs before every send.
 - Manager chat still will not draft or publish. The Social page is the only
   write path.
 

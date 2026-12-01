@@ -12,13 +12,12 @@ export const CATALOG_IMPORT_SCOPES = [
   "not_setlist_ready",
   "cover_not_active"
 ] as const;
-export const VAULT_SAMPLE_CATALOG_RELATIVE_PATH = "packages/shared/test/fixtures/vault-app-api.sample.json";
 export const VAULT_DEFAULT_LIVE_SETLIST_NAME = "Vault default-live";
 export const VAULT_SETLIST_READY_SETLIST_NAME = "Vault setlist-ready";
 export const VAULT_SPINE_IMPORT_ERROR =
-  "master_catalog.json is the Vault spine, not the StoryBoard import feed; export data/app_api.json.";
+  "The master_catalog.json format cannot be imported. Export the catalog in data/app_api.json format.";
 export const VAULT_FEED_IMPORT_ERROR =
-  "Vault import requires the data/app_api.json StoryBoard feed.";
+  "Catalog JSON must use the data/app_api.json format.";
 export const SHOW_NIGHT_OFFICIAL_SET_IMPORT_ERROR =
   "Show Night official set is a local show.json or official-set dump; public suggestions are not the official set.";
 export const SHOW_NIGHT_FEED_IMPORT_ERROR =
@@ -226,7 +225,7 @@ export const catalogImportRequestSchema = z.object({
   includeAllProjects: z.boolean().default(false)
 }).strict().superRefine((value, context) => {
   if (value.vault == null && value.showNight == null) {
-    context.addIssue({ code: "custom", message: "Provide a Vault data/app_api.json payload and/or a Show Night show.json payload" });
+    context.addIssue({ code: "custom", message: "Provide catalog JSON in app_api.json format, a Show Night show.json payload, or both" });
   }
   const remote = catalogLocatorLooksRemote(value.vault) || catalogLocatorLooksRemote(value.showNight);
   if (remote) {
@@ -343,16 +342,19 @@ export function catalogWorkspaceUsesVaultFraming(status: Pick<
 }
 
 export const CATALOG_NON_VAULT_LIBRARY_INTRO =
-  "These recorded rows are not a Vault import. Vault remains the catalog; default import is still the published setlist_ready_default_import / default_live slice. Preview a local file in Band operations or use `pnpm catalog:import`. Add here only for a Band operations correction. Durations stay unknown until someone records them.";
+  "The library includes records outside the catalog JSON import. The default import follows the published setlist_ready_default_import / default_live selection. Preview a local file or add a one-off correction. Durations stay unknown until someone records them.";
 
 export const CATALOG_NON_VAULT_EMPTY_SETLIST_HINT =
-  "No setlist is recorded. Preview a local Vault or Show Night file in Band operations, or create one here from the songs on this artist. That is not a Vault import or a second catalog.";
+  "No setlist is recorded. Preview a local catalog or Show Night JSON file, or create a setlist from the songs in this workspace.";
 
 export const CATALOG_BAND_OPS_IMPORT_HINT =
   "In the app, preview that same local JSON in Band operations → Music & setlists.";
 
+export const CATALOG_CLI_APPLY_HINT =
+  "Apply the reviewed import with `pnpm catalog:import -- --source ./app_api.json --apply --artist YOUR_ARTIST_SLUG`. Replace `YOUR_ARTIST_SLUG` with this workspace's artist slug.";
+
 export const CATALOG_SOURCE_LABELS = {
-  vault: "Vault import",
+  vault: "Catalog JSON import",
   show_night: "Show Night",
   demo: "Practice data",
   manual: "Band operations"
@@ -383,7 +385,7 @@ export function parseLocalCatalogJson(text: string, label = "catalog"): unknown 
 
 /** Band operations Vault field: refuse the spine before POST /songs/import. */
 export function parseLocalVaultFeedJson(text: string): unknown {
-  const parsed = parseLocalCatalogJson(text, "Vault");
+  const parsed = parseLocalCatalogJson(text, "Catalog JSON");
   if (parsed === undefined) return undefined;
   const message = vaultCatalogPayloadError(parsed);
   if (message) throw new Error(message);
@@ -477,16 +479,16 @@ export function describeCatalogImportPreview(input: {
     ? `Dry-run: would create ${createSongs} song${createSongs === 1 ? "" : "s"} and ${createSetlists} setlist${createSetlists === 1 ? "" : "s"}. Existing titles and source keys stay skipped.`
     : `Applied: wrote ${input.created.songs} song${input.created.songs === 1 ? "" : "s"} and ${input.created.setlists} setlist${input.created.setlists === 1 ? "" : "s"}.`;
   const songTitles = songsToCreate.slice(0, CATALOG_IMPORT_PREVIEW_SONG_LIMIT).map((song) => song.title);
-  const travisCount = countSkipReason(input.plan.skipped, "travis_books");
+  const bookerCount = countSkipReason(input.plan.skipped, CATALOG_BOOKER_POLICY);
   const coverCount = countSkipReason(input.plan.skipped, "cover_not_active");
   const showNightUnbound = countSkipReason(input.plan.skipped, "show_night_not_in_vault");
   const skipLines: string[] = [];
-  if (travisCount) {
-    const title = firstSkipTitle(input.plan.skipped, "travis_books");
-    skipLines.push(`Travis books — ${travisCount} booker row${travisCount === 1 ? "" : "s"} stayed out${title ? ` (${title})` : ""}.`);
+  if (bookerCount) {
+    const title = firstSkipTitle(input.plan.skipped, CATALOG_BOOKER_POLICY);
+    skipLines.push(`${bookerCount} booking-only row${bookerCount === 1 ? " was" : "s were"} excluded${title ? ` (${title})` : ""}.`);
   }
   if (input.plan.counts.parkedSkipped) {
-    skipLines.push(`${input.plan.counts.parkedSkipped} parked catalog row${input.plan.counts.parkedSkipped === 1 ? "" : "s"} stayed out — not a fourth live band.`);
+    skipLines.push(`${input.plan.counts.parkedSkipped} parked catalog row${input.plan.counts.parkedSkipped === 1 ? " was" : "s were"} excluded. Imports stay in this workspace.`);
   }
   if (input.plan.counts.notLiveSkipped) {
     const coverTitle = firstSkipTitle(input.plan.skipped, "cover_not_active");
@@ -498,7 +500,7 @@ export function describeCatalogImportPreview(input: {
     skipLines.push(`${input.plan.counts.guestSetsSkipped} guest set${input.plan.counts.guestSetsSkipped === 1 ? "" : "s"} stayed out.`);
   }
   if (showNightUnbound) {
-    skipLines.push(`${showNightUnbound} Show Night title${showNightUnbound === 1 ? "" : "s"} were not in the planned Vault slice.`);
+    skipLines.push(`${showNightUnbound} Show Night title${showNightUnbound === 1 ? " was" : "s were"} outside the selected catalog songs.`);
   }
   if (countSkipReason(input.plan.skipped, "flex_pool_skipped")) {
     skipLines.push("Flex/encore pools stayed out.");
@@ -524,7 +526,7 @@ export type SongCatalogStatus = CatalogRecordProvenance & {
   policyVersion: typeof CATALOG_IMPORT_POLICY_VERSION;
   empty: boolean;
   setlistCount: number;
-  defaultImport: "pnpm catalog:import";
+  defaultImport: string;
   message: string;
 };
 
@@ -596,15 +598,15 @@ function isParkedProject(project: string | undefined, declared?: unknown) {
   return projectNameLooksParked(project);
 }
 
-export function vaultSetlistIdentity(usedPublishedDefault: boolean) {
+export function vaultSetlistIdentity(usedPublishedDefault: boolean, workspaceLabels = false) {
   return usedPublishedDefault
     ? {
-        name: VAULT_DEFAULT_LIVE_SETLIST_NAME,
-        notes: clipNotes("Published Vault setlist_ready_default_import / default_live slice. Current artist only — not a fourth live band. Not a booking pitch. Lanes are not a setlist. Jeff owns running order.")
+        name: workspaceLabels ? "Imported setlist — default live" : VAULT_DEFAULT_LIVE_SETLIST_NAME,
+        notes: "Uses the published setlist_ready_default_import / default_live selection for this workspace only. Your team sets the running order. Importing sends no pitches."
       }
     : {
-        name: VAULT_SETLIST_READY_SETLIST_NAME,
-        notes: clipNotes("Playable Vault originals already selected for the live band. Not a booking pitch. Lanes are not a setlist. Jeff owns running order.")
+        name: workspaceLabels ? "Imported setlist — setlist ready" : VAULT_SETLIST_READY_SETLIST_NAME,
+        notes: "Uses the originals marked setlist ready in this catalog. Your team sets the running order. Importing sends no pitches."
       };
 }
 
@@ -840,7 +842,7 @@ export function planCatalogImport(input: {
   includeParked?: boolean;
   includeGuestSets?: boolean;
   includeAllProjects?: boolean;
-} = {}): CatalogImportPlan {
+} = {}, { workspaceLabels = false } = {}): CatalogImportPlan {
   const includeParked = input.includeParked === true;
   const includeGuestSets = input.includeGuestSets === true;
   const includeAllProjects = input.includeAllProjects === true;
@@ -881,12 +883,12 @@ export function planCatalogImport(input: {
     } else {
       vaultCatalogResolved = true;
       if (parsed.data.lanes != null) {
-        warnings.push("Vault lanes are WIP slots, not a setlist. Jeff owns running order.");
+        warnings.push("Catalog lanes are work in progress. Your team sets the running order.");
       }
       if (isRecord(parsed.data.storyboard) && isRecord(parsed.data.storyboard.field_map)) {
         const map = parsed.data.storyboard.field_map;
         if (asText(map.bpm) && asText(map.bpm) !== "bpm_int") {
-          warnings.push("Vault storyboard.field_map.bpm is not bpm_int; StoryBoard still prefers bpm_int and will not invent tempo.");
+          warnings.push("The catalog maps tempo to another field. StoryBoard prefers bpm_int and will not invent a tempo.");
         }
       }
       const publishedDefaultRows = Array.isArray(parsed.data.setlist_ready_default_import)
@@ -949,7 +951,7 @@ export function planCatalogImport(input: {
         });
       }
       if (readyItems.length) {
-        const identity = vaultSetlistIdentity(usedPublishedDefault);
+        const identity = vaultSetlistIdentity(usedPublishedDefault, workspaceLabels);
         setlists.push({
           sourceKey: `vault:${CATALOG_IMPORT_POLICY_VERSION}:set:setlist-ready`,
           name: identity.name,
@@ -959,7 +961,7 @@ export function planCatalogImport(input: {
         });
       }
       if (usedPublishedDefault && songs.some((song) => projectNameLooksParked(song.project ?? undefined))) {
-        warnings.push("Published default-live includes songs whose Vault project is a parked catalog name. They stay on the current artist — not a fourth live band.");
+        warnings.push("The published default-live selection includes songs from a parked catalog project. All imported songs stay in this workspace.");
       }
     }
   }
@@ -987,7 +989,7 @@ export function planCatalogImport(input: {
           bpm: null,
           notes: clipNotes(`Show Night official set${row.special ? " · special" : ""}`),
           active: row.isOriginal !== false,
-          project: "Rad Dad",
+          project: workspaceLabels ? null : "Rad Dad",
           origin: "show_night"
         });
         if (!sourceKey) continue;
@@ -1001,7 +1003,7 @@ export function planCatalogImport(input: {
       if (officialItems.length) {
         setlists.push({
           sourceKey: `shownight:${CATALOG_IMPORT_POLICY_VERSION}:set:rad-dad`,
-          name: "Rad Dad — official set",
+          name: workspaceLabels ? "Show Night official set" : "Rad Dad — official set",
           status: "draft",
           notes: clipNotes(eventLabel),
           items: officialItems
@@ -1060,7 +1062,7 @@ export function planCatalogImport(input: {
   }
 
   if (input.vault != null && !catalogLocatorLooksRemote(input.vault) && vaultSongsSeen > 0 && songs.length === 0) {
-    warnings.push("Vault songs were seen but none matched the published default-live slice (setlist_ready_default_import / import_scope=default_live). StoryBoard will not invent a live band or a second catalog.");
+    warnings.push("No catalog songs matched the default live selection (setlist_ready_default_import / import_scope=default_live). StoryBoard will not invent songs or setlists.");
   }
 
   return {
@@ -1188,25 +1190,30 @@ export function catalogRecordProvenance(
   };
 }
 
-function catalogStatusMessage(provenance: CatalogRecordProvenance): string {
+function catalogStatusMessage(provenance: CatalogRecordProvenance, legacyManagerCopy: boolean): string {
   if (provenance.source === "none") {
-    return "No songs are recorded. Vault is the catalog; default import is the published setlist_ready_default_import / default_live slice from a local app_api.json (`pnpm catalog:import`, then --apply). Preview the same local JSON in Band operations → Music & setlists. This empty table is not a second catalog.";
+    if (!legacyManagerCopy) return "No songs are recorded. Preview a local catalog JSON file in Band operations → Music & setlists. The default import uses the published setlist_ready_default_import / default_live selection.";
+    return `No songs are recorded. Vault is the catalog. The default import uses the published setlist_ready_default_import / default_live slice from a local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\`. ${CATALOG_CLI_APPLY_HINT} ${CATALOG_BAND_OPS_IMPORT_HINT} This empty table is not a second catalog.`;
   }
   const countLabel = `${provenance.songCount} song${provenance.songCount === 1 ? "" : "s"} recorded`;
   if (provenance.source === "vault") {
+    if (!legacyManagerCopy) return `${countLabel} (${provenance.vaultSongCount} from catalog JSON). The default import uses the published setlist_ready_default_import / default_live selection for this workspace. Duration stays unknown until recorded.`;
     return `${countLabel} (${provenance.vaultSongCount} from Vault). Default import is Vault's published setlist_ready_default_import / default_live slice on the current artist — not a fourth live band. Duration stays unknown until Band operations records it.`;
   }
   if (provenance.source === "show_night") {
+    if (!legacyManagerCopy) return `${countLabel} from a Show Night running-order import in this workspace.`;
     return `${countLabel} from Show Night on the current artist — not a fourth live band. Vault remains the catalog; Show Night is a running-order import, not a second catalog.`;
   }
   if (provenance.source === "demo") {
+    if (!legacyManagerCopy) return `${countLabel} from practice data. The default catalog JSON import still uses the published setlist_ready_default_import / default_live selection.`;
     return `${countLabel} from SEED_DEMO_OPS practice data. This is not a live catalog and not a Vault import. Default import is still the published setlist_ready_default_import / default_live slice.`;
   }
   if (provenance.source === "manual") {
+    if (!legacyManagerCopy) return `${countLabel} as Band operations corrections. The default catalog JSON import still uses the published setlist_ready_default_import / default_live selection.`;
     return `${countLabel} as Band operations corrections. This is not a Vault import and not a second catalog. Default import remains the published setlist_ready_default_import / default_live slice.`;
   }
   const parts = [
-    provenance.vaultSongCount ? `${provenance.vaultSongCount} from Vault` : null,
+    provenance.vaultSongCount ? `${provenance.vaultSongCount} from ${legacyManagerCopy ? "Vault" : "catalog JSON"}` : null,
     provenance.showNightSongCount ? `${provenance.showNightSongCount} from Show Night` : null,
     provenance.demoSongCount ? `${provenance.demoSongCount} practice/demo` : null,
     provenance.manualSongCount ? `${provenance.manualSongCount} Band operations` : null,
@@ -1217,25 +1224,39 @@ function catalogStatusMessage(provenance: CatalogRecordProvenance): string {
       ? `${provenance.demoSetlistCount} practice/demo setlist${provenance.demoSetlistCount === 1 ? "" : "s"}`
       : null,
     provenance.vaultSetlistCount && !provenance.vaultSongCount
-      ? `${provenance.vaultSetlistCount} Vault setlist${provenance.vaultSetlistCount === 1 ? "" : "s"}`
+      ? `${provenance.vaultSetlistCount} ${legacyManagerCopy ? "Vault" : "catalog JSON"} setlist${provenance.vaultSetlistCount === 1 ? "" : "s"}`
       : null
   ].filter((part): part is string => Boolean(part));
-  return `${countLabel} (${parts.join(", ")}). Vault rows follow the published setlist_ready_default_import / default_live slice on the current artist; Show Night, practice/demo, and one-off rows are not a live catalog or a fourth live band.`;
+  const breakdown = `${countLabel} (${parts.join(", ")}).`;
+  return legacyManagerCopy
+    ? `${breakdown} Vault rows follow the published setlist_ready_default_import / default_live slice on the current artist; Show Night, practice/demo, and one-off rows are not a live catalog or a fourth live band.`
+    : `${breakdown} Imports stay in this workspace. The default catalog JSON import uses the published setlist_ready_default_import / default_live selection.`;
 }
 
-export function describeSongCatalogStatus(input: {
+type CatalogStatusRecords = {
   songs: { sourceKey?: string | null }[];
   setlists: { sourceKey?: string | null }[];
-}): SongCatalogStatus {
+};
+
+function describeCatalogStatus(input: CatalogStatusRecords, legacyManagerCopy: boolean): SongCatalogStatus {
   const provenance = catalogRecordProvenance(input.songs, input.setlists);
   return {
     policyVersion: CATALOG_IMPORT_POLICY_VERSION,
     empty: provenance.songCount === 0,
     setlistCount: input.setlists.length,
-    defaultImport: "pnpm catalog:import",
-    message: catalogStatusMessage(provenance),
+    defaultImport: "pnpm catalog:import -- --source ./app_api.json",
+    message: catalogStatusMessage(provenance, legacyManagerCopy),
     ...provenance
   };
+}
+
+/** Keep the wording used in the Manager's pinned deterministic answers. */
+export function describeSongCatalogStatus(input: CatalogStatusRecords): SongCatalogStatus {
+  return describeCatalogStatus(input, true);
+}
+
+export function describeWorkspaceCatalogStatus(input: CatalogStatusRecords): SongCatalogStatus {
+  return describeCatalogStatus(input, false);
 }
 
 export function managerRecordsFromCatalogPlan(plan: CatalogImportPlan) {

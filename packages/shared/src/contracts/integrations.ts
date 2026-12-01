@@ -84,7 +84,7 @@ export const MVP_ADAPTERS: ExternalAdapterContract[] = [
     id: "tiktok",
     displayName: "TikTok inbox draft",
     capabilities: ["write", "dry-run", "approval-required"],
-    notes: "Upload-to-inbox draft only. Jeff finishes in the TikTok app. Unaudited apps stay SELF_ONLY."
+    notes: "Upload-to-inbox draft only. A team member finishes in the TikTok app. Unaudited apps stay SELF_ONLY."
   },
   {
     id: "spotify",

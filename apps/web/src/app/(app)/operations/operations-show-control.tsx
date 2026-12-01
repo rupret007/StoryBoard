@@ -282,7 +282,7 @@ export function OperationsShowControl({
             <>
               <h3 className="mt-3 text-lg font-semibold">No setlist assigned</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                {control.show.title} has no recorded set. Attach an existing Vault-fed or manually maintained set below. StoryBoard will not invent a running order.
+                {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. StoryBoard will not invent a running order.
               </p>
             </>
           ) : control.set.availability === "missing_record" ? (

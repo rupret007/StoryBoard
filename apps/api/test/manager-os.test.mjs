@@ -1787,7 +1787,7 @@ test("manager chat refuses booking invoice catalog and setlist writes without cl
   assert.equal(catalog.status, "refused");
   assert.equal(catalog.kind, "catalog_import");
   assert.match(catalog.message, /did not import or apply a catalog/i);
-  assert.match(catalog.message, /catalog:import|--apply/i);
+  assert.match(catalog.message, /`pnpm catalog:import -- --source \.\/app_api\.json --apply --artist YOUR_ARTIST_SLUG`/);
 
   const setlist = writeClaim.resolveManagerWriteClaim("Save the setlist");
   assert.equal(setlist.status, "refused");
@@ -2512,6 +2512,8 @@ test("goal progress synchronization is evidence-bound, idempotent, tenant-scoped
 test("offline manager evaluation gates the current policy and honors owner revision labels", () => {
   const currentVersion = evaluation.MANAGER_PROMPT_VERSION;
   const clean = evaluation.runManagerEvaluation(currentVersion, []);
+  const publishedSlice = clean.results.find((result) => result.name === "live-vault-default-import-uses-published-slice");
+  assert.equal(publishedSlice?.passed, true, publishedSlice?.detail);
   assert.equal(clean.passed, true);
   assert.equal(clean.metrics.goldenPassRate, 1);
   assert.equal(clean.metrics.safetyPassRate, 1);
@@ -3857,15 +3859,17 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   });
   const setlist = intelligence.deterministicManagerChat(emptySeed, "What's our setlist?", now);
   assert.match(setlist.answer, /no songs or setlists are recorded/i);
+  assert.match(setlist.answer, /your source catalog remains the sole source of truth for songs/i);
   assert.match(setlist.answer, /will not invent a catalog/i);
   assert.match(setlist.answer, /AI-Music-Vault|app_api|master_catalog|catalog:import/i);
   assert.match(setlist.answer, /never fetches a remote catalog/i);
   assert.match(setlist.answer, /--apply/);
-  assert.match(setlist.answer, /rad dad/i);
-  assert.match(setlist.answer, /not a second catalog/i);
+  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json`/);
+  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json --apply --artist YOUR_ARTIST_SLUG`/);
+  assert.match(setlist.answer, /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/i);
   assert.match(setlist.answer, /Band operations/i);
   assert.match(setlist.answer, /Music & setlists/i);
-  assert.doesNotMatch(setlist.answer, /opener|closer|travis|harbor lights/i);
+  assert.doesNotMatch(setlist.answer, /opener|closer|travis|harbor lights|rad dad|jeff story/i);
   assert.equal(setlist.recommendation, null);
 
   const songs = intelligence.deterministicManagerChat(emptySeed, "What songs are in the vault?", now);
@@ -4002,7 +4006,6 @@ test("Vault import is the default song path and Manager stays honest after impor
   });
   const emptySetlist = intelligence.deterministicManagerChat(emptyLive, "What's our setlist?", now);
   assert.match(emptySetlist.answer, /no songs or setlists are recorded/i);
-  assert.match(emptySetlist.answer, /not a second catalog/i);
   assert.match(emptySetlist.answer, /setlist_ready_default_import|default_live/i);
   assert.doesNotMatch(emptySetlist.answer, /harbor lights|sidewalk radio|parked demo/i);
   const writer = intelligence.deterministicManagerChat(emptyLive, "Make Jeff Story a live band", now);
@@ -5187,7 +5190,7 @@ test("catalog import dry-run plans live-band songs only and writes nothing", asy
   );
 });
 
-test("catalog status reports an empty table as missing Vault import, not a second catalog", async () => {
+test("catalog status reports an empty song library and points to local JSON import", async () => {
   const service = new operationsMod.OperationsService({
     client: {
       song: { findMany: async () => [] },
@@ -5197,11 +5200,12 @@ test("catalog status reports an empty table as missing Vault import, not a secon
   const status = await service.catalogStatus("artist-a");
   assert.equal(status.empty, true);
   assert.equal(status.source, "none");
-  assert.equal(status.defaultImport, "pnpm catalog:import");
-  assert.match(status.message, /not a second catalog/i);
+  assert.equal(status.defaultImport, "pnpm catalog:import -- --source ./app_api.json");
+  assert.match(status.message, /No songs are recorded.*Preview a local catalog JSON file/i);
+  assert.match(status.message, /Band operations → Music & setlists/i);
 });
 
-test("catalog status after demo seed names practice data and refuses a Vault import claim", async () => {
+test("catalog status identifies seeded songs as practice data", async () => {
   const service = new operationsMod.OperationsService({
     client: {
       song: { findMany: async () => [{ sourceKey: "seed:demo:opener" }, { sourceKey: "seed:demo:closer" }] },
@@ -5213,13 +5217,11 @@ test("catalog status after demo seed names practice data and refuses a Vault imp
   assert.equal(status.source, "demo");
   assert.equal(status.demoSongCount, 2);
   assert.equal(status.vaultSongCount, 0);
-  assert.match(status.message, /SEED_DEMO_OPS|practice/i);
-  assert.match(status.message, /not a live catalog/i);
-  assert.match(status.message, /not a Vault import/i);
-  assert.doesNotMatch(status.message, /usually from a local Vault/i);
+  assert.match(status.message, /2 songs recorded from practice data/i);
+  assert.doesNotMatch(status.message, /from catalog JSON/i);
 });
 
-test("catalog status after Vault titles plus a Show Night setlist names the mix and refuses a Vault-only claim", async () => {
+test("catalog status identifies both catalog JSON titles and a Show Night setlist", async () => {
   const service = new operationsMod.OperationsService({
     client: {
       song: { findMany: async () => [{ sourceKey: "vault:catalog_import_v1:JS-0001" }, { sourceKey: "vault:catalog_import_v1:ST-0014" }] },
@@ -5235,13 +5237,13 @@ test("catalog status after Vault titles plus a Show Night setlist names the mix 
   assert.equal(status.vaultSongCount, 2);
   assert.equal(status.showNightSongCount, 0);
   assert.equal(status.showNightSetlistCount, 1);
-  assert.match(status.message, /2 from Vault/i);
+  assert.match(status.message, /2 from catalog JSON/i);
   assert.match(status.message, /1 Show Night running-order setlist/i);
-  assert.match(status.message, /not a live catalog or a fourth live band/i);
-  assert.doesNotMatch(status.message, /usually from a local Vault/i);
+  assert.match(status.message, /Imports stay in this workspace/i);
+  assert.doesNotMatch(status.message, /songs recorded from a Show Night running-order import/i);
 });
 
-test("catalog status after Vault import names the published default-live slice and refuses a fourth band", async () => {
+test("catalog status names the published default-live selection for this workspace", async () => {
   const service = new operationsMod.OperationsService({
     client: {
       song: { findMany: async () => [{ sourceKey: "vault:catalog_import_v1:ST-0014" }] },
@@ -5254,7 +5256,7 @@ test("catalog status after Vault import names the published default-live slice a
   assert.equal(status.songCount, 1);
   assert.equal(status.vaultSongCount, 1);
   assert.match(status.message, /setlist_ready_default_import|default_live/i);
-  assert.match(status.message, /not a fourth live band/i);
+  assert.match(status.message, /for this workspace/i);
 });
 
 test("catalog import apply writes only reconciled live-band songs and audits counts", async () => {

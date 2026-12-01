@@ -17,26 +17,23 @@ function cuidLike() {
 }
 
 function usage() {
-  return `Import a local Vault catalog into StoryBoard's song library.
+  return `Import local catalog JSON into StoryBoard's song library.
 
-AI-Music-Vault is the song catalog. StoryBoard is the band-business OS.
 Dry-run is the default. This command never fetches a remote catalog and never
 creates booking pitches, contacts, or a second artist.
 
 Usage:
-  pnpm catalog:import
   pnpm catalog:import -- --source ./app_api.json
   pnpm catalog:import -- --source ./app_api.json --show-night ./show.json
-  pnpm catalog:import -- --source ./app_api.json --apply --artist default
+  pnpm catalog:import -- --source ./app_api.json --apply --artist example-band
 
 Options:
-  --source <path>          Local Vault data/app_api.json StoryBoard feed
-                           (default: the checked-in app_api.json shape sample)
+  --source <path>          Local catalog JSON export in app_api.json format
   --show-night <path>      Local Show Night show.json or official-set dump
-  --artist <slug>          Artist slug (default: default)
-  --include-parked         Also import Stalemate / Trailer Swift / Something Dirty
+  --artist <slug>          Workspace artist slug (required for --apply)
+  --include-parked         Also import parked catalog projects
   --include-guest-sets     Import Show Night guest sets onto the same artist
-  --include-all-projects   Import every vault project onto the same artist
+  --include-all-projects   Import every catalog project onto the same artist
   --apply                  Write songs/setlists (requires DATABASE_URL)
   --dry-run                Explicit preview (default)
 `;
@@ -46,7 +43,7 @@ function parseArgs(argv) {
   const options = {
     source: null,
     showNight: null,
-    artist: "default",
+    artist: null,
     includeParked: false,
     includeGuestSets: false,
     includeAllProjects: false,
@@ -63,7 +60,7 @@ function parseArgs(argv) {
     else if (arg === "--include-all-projects") options.includeAllProjects = true;
     else if (arg === "--source" || arg === "--show-night" || arg === "--artist") {
       const value = argv[index + 1];
-      if (!value || value.startsWith("--")) throw new Error(`${arg} requires a value`);
+      if (!value?.trim() || value.startsWith("--")) throw new Error(`${arg} requires a value`);
       if (arg === "--source") options.source = value;
       if (arg === "--show-night") options.showNight = value;
       if (arg === "--artist") options.artist = value;
@@ -80,10 +77,6 @@ function assertLocalPath(value, label) {
   shared.assertLocalCatalogPath(value, label);
 }
 
-function defaultSamplePath() {
-  return resolve(here, "..", shared.VAULT_SAMPLE_CATALOG_RELATIVE_PATH);
-}
-
 async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
@@ -92,7 +85,7 @@ function printPlan(plan, reconciliation, dryRun) {
   console.log(dryRun ? "Catalog import dry-run (no writes)" : "Catalog import apply");
   console.log(`policy ${plan.policyVersion}`);
   console.log(`planned songs ${plan.songs.length} · setlists ${plan.setlists.length}`);
-  console.log(`vault seen ${plan.counts.vaultSongsSeen} · show-night seen ${plan.counts.showNightSongsSeen}`);
+  console.log(`catalog rows seen ${plan.counts.vaultSongsSeen} · show-night rows seen ${plan.counts.showNightSongsSeen}`);
   console.log(`parked skipped ${plan.counts.parkedSkipped} · not live skipped ${plan.counts.notLiveSkipped} · guest sets skipped ${plan.counts.guestSetsSkipped}`);
   if (plan.warnings.length) console.log(`warnings: ${plan.warnings.join("; ")}`);
   for (const song of plan.songs.slice(0, 20)) console.log(`  song ${song.title} (${song.sourceKey})`);
@@ -184,7 +177,8 @@ async function main() {
   try {
     assertLocalPath(options.source, "--source");
     assertLocalPath(options.showNight, "--show-night");
-    if (!options.source && !options.showNight) options.source = defaultSamplePath();
+    if (!options.source && !options.showNight) throw new Error("Provide a local catalog file with --source or a running order with --show-night");
+    if (options.apply && !options.artist) throw new Error("--apply requires --artist with the target workspace's artist slug");
     const vault = options.source ? await readJson(resolve(options.source)) : undefined;
     const showNight = options.showNight ? await readJson(resolve(options.showNight)) : undefined;
     const request = shared.catalogImportRequestSchema.parse({
@@ -195,9 +189,9 @@ async function main() {
       includeGuestSets: options.includeGuestSets,
       includeAllProjects: options.includeAllProjects
     });
-    const plan = shared.planCatalogImport(request);
+    const plan = shared.planCatalogImport(request, { workspaceLabels: true });
     let existing = { songs: [], setlists: [] };
-    if (process.env.DATABASE_URL) {
+    if (options.artist && process.env.DATABASE_URL) {
       const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
       await client.connect();
       try {
@@ -220,7 +214,7 @@ async function main() {
     if (options.apply) {
       await applyPlan(options.artist, reconciliation);
     } else {
-      console.log("Re-run with --apply to write these rows. Existing titles/source keys are skipped.");
+      console.log("Re-run with --apply and the target workspace's --artist slug to write these rows. Existing titles/source keys are skipped.");
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);

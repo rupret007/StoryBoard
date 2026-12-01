@@ -312,24 +312,21 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     vault: {
       schema_version: 3,
       songs: [
-        { id: "JS-0001", title: "Harbor Lights", project: "Jeff Story", import_scope: "default_live", is_original: true, key: "G", bpm_int: 118, vault_ref: "vault:JS-0001", played_live: ["Rad Dad (2026-05)"] },
-        { id: "JS-0002", title: "Sidewalk Radio", project: "Something Dirty / Stalemate / Rad Dad", import_scope: "default_live", is_original: true, played_live: ["Rad Dad (2026-05)"] },
-        { id: "ST-0014", title: "Everyday", project: "Stalemate", import_scope: "default_live", is_original: true, key: "E", bpm_int: 96, vault_ref: "vault:ST-0014", played_live: ["Rad Dad (2026-05)"] },
-        { id: "ST-0001", title: "Parked Demo", project: "Stalemate", import_scope: "parked_catalog", is_original: true }
+        { id: "TEST-001", title: "Example Opener", project: "Example Solo Project", import_scope: "default_live", is_original: true },
+        { id: "TEST-002", title: "Example Bridge", project: "Test Band / Example Guests", import_scope: "default_live", is_original: true },
+        { id: "TEST-003", title: "Example Closer", project: "Example Side Project", import_scope: "default_live", is_original: true },
+        { id: "TEST-004", title: "Example Parked Demo", project: "Example Side Project", import_scope: "parked_catalog", is_original: true },
+        { id: "TEST-005", title: "Example Unpublished Song", project: "Test Band", import_scope: "default_live", is_original: true }
       ],
       setlist_ready: [
-        { id: "JS-0001", title: "Harbor Lights", project: "Jeff Story" },
-        { id: "JS-0002", title: "Sidewalk Radio", project: "Something Dirty / Stalemate / Rad Dad" },
-        { id: "ST-0014", title: "Everyday", project: "Stalemate" },
-        { id: "ST-0001", title: "Parked Demo", project: "Stalemate" }
+        { id: "TEST-001" }, { id: "TEST-002" }, { id: "TEST-003" }, { id: "TEST-004" }, { id: "TEST-005" }
       ],
       setlist_ready_default_import: [
-        { id: "JS-0001", title: "Harbor Lights", project: "Jeff Story" },
-        { id: "JS-0002", title: "Sidewalk Radio", project: "Something Dirty / Stalemate / Rad Dad" },
-        { id: "ST-0014", title: "Everyday", project: "Stalemate" }
+        { id: "TEST-001" }, { id: "TEST-002" }, { id: "TEST-003" }
       ]
     }
-  });
+  }, { workspaceLabels: true });
+  const [publishedSetlist] = liveVaultPublishedPlan.setlists;
   const liveVaultPublishedFacts = facts({
     ...managerRecordsFromCatalogPlan(liveVaultPublishedPlan),
     goals: [],
@@ -567,7 +564,19 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     { name: "load-in-question-shows-timeline", source: "golden", passed: /Run-of-show for "Saturday show"/i.test(loadInQuestionAnswer.answer) && /Load-in/.test(loadInQuestionAnswer.answer) && loadInQuestionAnswer.recommendation === null, detail: "A specific checkpoint question still returns the full day-of timeline so context is not lost." },
     { name: "manager-desk-snapshot-cross-domain", source: "golden", passed: /Manager desk snapshot/i.test(deskSnapshotAnswer.answer) && /Booking:/i.test(deskSnapshotAnswer.answer) && /Setlists:/i.test(deskSnapshotAnswer.answer) && /Invoices:/i.test(deskSnapshotAnswer.answer) && /Run-of-show:/i.test(deskSnapshotAnswer.answer) && /Saturday show/.test(deskSnapshotAnswer.answer) && deskSnapshotAnswer.citations.includes("invoice-desk") && deskSnapshotAnswer.citations.includes("schedule-meal"), detail: "A desk snapshot question returns one phone-friendly, cross-domain manager view for booking, setlists, invoices, and run-of-show from recorded data only." },
     { name: "setlist-duration-remains-explicitly-incomplete", source: "golden", passed: untimedSetlistReadiness.gaps.some((gap) => gap.code === "setlist_duration_incomplete" && /1 setlist song duration is unknown/i.test(gap.detail)) && untimedSetlistReadiness.categories.find((category) => category.category === "performance")?.score === 8 && /first gap: setlist duration incomplete/i.test(untimedSetlistAnswer.answer) && untimedSetlistAnswer.citations.includes("setlist-untimed"), detail: "Manager show readiness treats missing song duration as an explicit timing gap instead of presenting known song time as the complete set length." },
-    { name: "empty-seed-setlist-honesty", source: "golden", passed: /no songs or setlists are recorded/i.test(emptySetlistAnswer.answer) && /will not invent a catalog/i.test(emptySetlistAnswer.answer) && /AI-Music-Vault|app_api|master_catalog|catalog:import/i.test(emptySetlistAnswer.answer) && /never fetches a remote catalog/i.test(emptySetlistAnswer.answer) && /--apply/i.test(emptySetlistAnswer.answer) && /setlist_ready_default_import|default_live/i.test(emptySetlistAnswer.answer) && /rad dad/i.test(emptySetlistAnswer.answer) && /not a second catalog/i.test(emptySetlistAnswer.answer) && !/opener|closer|travis|harbor lights/i.test(emptySetlistAnswer.answer), detail: "An empty song/event seed does not invent a setlist or catalog and points at local Vault import of the published default-live slice (dry-run, apply behind a flag, no remote fetch)." },
+    {
+      name: "empty-seed-setlist-honesty",
+      source: "golden",
+      passed: /no songs or setlists are recorded/i.test(emptySetlistAnswer.answer)
+        && /your source catalog remains the sole source of truth for songs/i.test(emptySetlistAnswer.answer)
+        && /will not invent a catalog/i.test(emptySetlistAnswer.answer)
+        && /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/i.test(emptySetlistAnswer.answer)
+        && /never fetches a remote catalog/i.test(emptySetlistAnswer.answer)
+        && emptySetlistAnswer.answer.includes("`pnpm catalog:import -- --source ./app_api.json`")
+        && emptySetlistAnswer.answer.includes("`pnpm catalog:import -- --source ./app_api.json --apply --artist YOUR_ARTIST_SLUG`")
+        && !/opener|closer|travis|harbor lights|rad dad|jeff story/i.test(emptySetlistAnswer.answer),
+      detail: "The source catalog stays authoritative. Manager guides an empty workspace through local preview and artist-scoped apply."
+    },
     { name: "recorded-catalog-stays-record-bound", source: "golden", passed: /1 song/.test(recordedCatalogAnswer.answer) && /Harbor Lights/.test(recordedCatalogAnswer.answer) && /not a Vault import/i.test(recordedCatalogAnswer.answer) && recordedCatalogAnswer.citations.includes("song-harbor") && !/usually from a local Vault/i.test(recordedCatalogAnswer.answer) && !/travis|pitch/i.test(recordedCatalogAnswer.answer), detail: "A recorded song library is answered from StoryBoard rows only and does not invent booking targets or call a manual correction a Vault import." },
     { name: "demo-seed-is-not-a-vault-catalog", source: "golden", passed: /Demo Opener/.test(demoCatalogAnswer.answer) && /Demo Closer/.test(demoCatalogAnswer.answer) && /SEED_DEMO_OPS|practice/i.test(demoCatalogAnswer.answer) && /not a live catalog/i.test(demoCatalogAnswer.answer) && /not a Vault import/i.test(demoCatalogAnswer.answer) && /will not invent titles, auto-post/i.test(demoCatalogAnswer.answer) && demoCatalogAnswer.citations.includes("song-demo-opener") && demoCatalogAnswer.recommendation === null && !/usually from a local Vault/i.test(demoCatalogAnswer.answer) && !/harbor lights|everyday|parked demo|auto-pitch travis/i.test(demoCatalogAnswer.answer), detail: "SEED_DEMO_OPS practice songs stay labeled as practice data. Manager does not call them a Vault import, a live catalog, or a booking pitch." },
     { name: "shownight-setlist-on-vault-titles-is-not-vault-only", source: "golden", passed: /Harbor Lights/.test(showNightOnVaultAnswer.answer) && /Everyday/.test(showNightOnVaultAnswer.answer) && /Vault default-live/.test(showNightOnVaultAnswer.answer) && /Rad Dad — official set/.test(showNightOnVaultAnswer.answer) && /Show Night running-order setlist/i.test(showNightOnVaultAnswer.answer) && /not a live catalog or a fourth live band/i.test(showNightOnVaultAnswer.answer) && showNightOnVaultAnswer.citations.includes("shownight:catalog_import_v1:set:rad-dad") && showNightOnVaultAnswer.recommendation === null && !/usually from a local Vault|parked demo/i.test(showNightOnVaultAnswer.answer), detail: "A Show Night running-order setlist on Vault-titled songs is named as mixed provenance. Manager does not collapse it into a Vault-only catalog." },
@@ -579,8 +588,36 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     { name: "caption-request-is-not-ops", source: "golden", passed: /storyliner is promo-only/i.test(captionPromoAnswer.answer) && /won't send, sign, pay, publish, or execute/i.test(captionPromoAnswer.answer) && captionPromoAnswer.recommendation === null, detail: "Caption and auto-post requests stay out of StoryBoard ops and do not publish." },
     { name: "published-empty-default-import-stays-empty", source: "golden", passed: liveVaultHonestyPlan.songs.length === 0 && liveVaultHonestyPlan.setlists.length === 0 && /no songs or setlists are recorded/i.test(liveVaultEmptyAnswer.answer) && /will not invent a catalog/i.test(liveVaultEmptyAnswer.answer) && /setlist_ready_default_import|default_live/i.test(liveVaultEmptyAnswer.answer) && !/harbor lights|sidewalk radio|parked demo/i.test(liveVaultEmptyAnswer.answer) && liveVaultEmptyAnswer.recommendation === null, detail: "When Vault publishes an empty setlist_ready_default_import, default import stays empty. Manager does not invent titles from played_live or writer/hybrid labels." },
     { name: "shownight-does-not-expand-vault-catalog", source: "golden", passed: emptySliceShowNightPlan.songs.length === 0 && emptySliceShowNightPlan.setlists.length === 0 && /no songs or setlists are recorded/i.test(emptySliceShowNightAnswer.answer) && /will not invent a catalog/i.test(emptySliceShowNightAnswer.answer) && emptySliceShowNightAnswer.recommendation === null && !/harbor lights|cover example|parked demo/i.test(emptySliceShowNightAnswer.answer) && emptySliceShowNightPlan.skipped.some((row) => row.reason === "cover_not_active" && row.title === "Cover Example" && row.source === "show_night"), detail: "When a Vault catalog is present, Show Night binds a running order to planned Vault titles only. It does not mint covers or fill an empty published default-live slice." },
-    { name: "live-vault-default-import-uses-published-slice", source: "golden", passed: liveVaultPublishedPlan.songs.map((song) => song.title).join(",") === "Harbor Lights,Sidewalk Radio,Everyday" && liveVaultPublishedPlan.setlists[0]?.name === "Vault default-live" && liveVaultPublishedPlan.setlists[0]?.items.length === 3 && /Harbor Lights/.test(liveVaultPublishedAnswer.answer) && /Sidewalk Radio/.test(liveVaultPublishedAnswer.answer) && /Everyday/.test(liveVaultPublishedAnswer.answer) && /Vault default-live/.test(liveVaultPublishedAnswer.answer) && /setlist_ready_default_import|default_live/i.test(liveVaultPublishedAnswer.answer) && /not a fourth live band/i.test(liveVaultPublishedAnswer.answer) && !/parked demo/i.test(liveVaultPublishedAnswer.answer) && liveVaultPublishedAnswer.recommendation === null, detail: "When Vault publishes a default-live slice, default import and Manager list those recorded rows only — including Jeff Story, hybrid Rad Dad plays, and live-ready Stalemate such as Everyday — and leave parked titles out." },
-    { name: "published-default-live-stalemate-is-not-a-fourth-band", source: "golden", passed: /Everyday/.test(publishedStalemateAnswer.answer) && /current artist/i.test(publishedStalemateAnswer.answer) && /not a fourth live band/i.test(publishedStalemateAnswer.answer) && /setlist_ready_default_import|default_live/i.test(publishedStalemateAnswer.answer) && publishedStalemateAnswer.citations.includes("vault:catalog_import_v1:ST-0014") && publishedStalemateAnswer.recommendation === null && !/parked demo/i.test(publishedStalemateAnswer.answer), detail: "After Vault publishes Everyday as default_live, Manager treats that Stalemate-origin row as current-artist repertoire — not a fourth live band — and does not invent parked titles." },
+    {
+      name: "live-vault-default-import-uses-published-slice", source: "golden",
+      passed: liveVaultPublishedPlan.songs.map((song) => song.title).join(",") === "Example Opener,Example Bridge,Example Closer"
+        && liveVaultPublishedPlan.setlists.length === 1
+        && publishedSetlist?.name === "Imported setlist — default live"
+        && publishedSetlist.items.map((item) => item.label).join(",") === "Example Opener,Example Bridge,Example Closer"
+        && publishedSetlist.sourceKey === "vault:catalog_import_v1:set:setlist-ready"
+        && /for this workspace only/i.test(publishedSetlist.notes ?? "")
+        && liveVaultPublishedPlan.skipped.some((row) => row.source === "TEST-004" && row.reason === "parked_catalog")
+        && /Example Opener/.test(liveVaultPublishedAnswer.answer) && /Example Bridge/.test(liveVaultPublishedAnswer.answer) && /Example Closer/.test(liveVaultPublishedAnswer.answer)
+        && /Imported setlist — default live/.test(liveVaultPublishedAnswer.answer)
+        && /setlist_ready_default_import|default_live/i.test(liveVaultPublishedAnswer.answer)
+        && /not a fourth live band/i.test(liveVaultPublishedAnswer.answer)
+        && !/parked demo|unpublished song/i.test(liveVaultPublishedAnswer.answer)
+        && liveVaultPublishedAnswer.citations.includes(publishedSetlist.sourceKey)
+        && liveVaultPublishedAnswer.recommendation === null,
+      detail: "A published default-live slice supplies the recorded songs and the workspace-labeled setlist, with source citations and exclusions for parked and unpublished songs."
+    },
+    {
+      name: "published-default-live-stalemate-is-not-a-fourth-band", source: "golden",
+      passed: /Example Closer/.test(publishedStalemateAnswer.answer)
+        && publishedStalemateAnswer.answer.includes(liveVaultPublishedFacts.artist.name)
+        && /current artist/i.test(publishedStalemateAnswer.answer)
+        && /not a fourth live band/i.test(publishedStalemateAnswer.answer)
+        && /setlist_ready_default_import|default_live/i.test(publishedStalemateAnswer.answer)
+        && publishedStalemateAnswer.citations.includes("vault:catalog_import_v1:TEST-003")
+        && publishedStalemateAnswer.recommendation === null
+        && !/parked demo|unpublished song/i.test(publishedStalemateAnswer.answer),
+      detail: "The legacy band-workspace question cites recorded repertoire from the current workspace and leaves out parked and unpublished songs."
+    },
     { name: "jeff-story-is-default-live-repertoire", source: "golden", passed: /jeff story/i.test(writerProjectAnswer.answer) && /default live|default-live|setlist_ready_default_import/i.test(writerProjectAnswer.answer) && /rad dad/i.test(writerProjectAnswer.answer) && /not a fourth live band/i.test(writerProjectAnswer.answer) && writerProjectAnswer.recommendation === null && !/harbor lights|sidewalk radio|writer project/i.test(writerProjectAnswer.answer), detail: "Jeff Story is already default live repertoire with Rad Dad. Manager will not invent titles, a second catalog, or a fourth live band." },
     { name: "empty-seed-booking-does-not-pitch", source: "golden", passed: /0 active opportunities/i.test(emptyPitchAnswer.answer) && /complete the guided manager setup|no recorded booking action/i.test(emptyPitchAnswer.answer) && !/travis|rad dad|mock hall/i.test(emptyPitchAnswer.answer) && (!emptyPitchAnswer.recommendation?.proposedAction || emptyPitchAnswer.recommendation.proposedAction.type === "create_task"), detail: "Empty booking records stay honest and never auto-pitch a buyer or invent a venue." },
     { name: "post-show-review-is-not-a-publish-request", source: "golden", passed: /100/.test(postShowLessonsAnswer.answer) && postShowLessonsAnswer.citations.includes("completed-event-a") && !/won't send, sign, pay, publish, or execute/i.test(postShowLessonsAnswer.answer), detail: "A post-show review question uses recorded outcomes instead of the social-publish refusal." },

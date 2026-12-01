@@ -11,6 +11,46 @@ const operationsMod = await import(
 const OperationsService =
   operationsMod.default?.OperationsService ?? operationsMod.OperationsService;
 
+test("catalog JSON preview uses workspace-neutral setlist names and reuses recorded source keys", async () => {
+  const artistId = "test-band";
+  const catalogSetlistKey = "vault:catalog_import_v1:set:setlist-ready";
+  const findForArtist = (rows) => async ({ where }) => {
+    assert.deepEqual(where, { artistId });
+    return rows;
+  };
+  const service = new OperationsService({ client: {
+    song: { findMany: findForArtist([]) },
+    setlist: { findMany: findForArtist([{ id: "setlist-a", name: "Existing imported setlist", sourceKey: catalogSetlistKey }]) }
+  } }, {}, {});
+  const showNight = {
+    event: { name: "Test Band Showcase", venue: "Example Hall" },
+    radDadSet: [{ song: "Example Opener" }]
+  };
+  const result = await service.importCatalog(artistId, {
+    dryRun: true,
+    vault: {
+      songs: [{ id: "example-opener", title: "Example Opener", project: "Test Band", is_original: true }],
+      setlist_ready_default_import: [{ id: "example-opener" }]
+    },
+    showNight
+  }, "owner@example.com", "test-operator");
+
+  assert.equal(result.dryRun, true);
+  assert.deepEqual(result.created, { songs: 0, setlists: 0 });
+  assert.deepEqual(result.plan.songs.map(({ title }) => title), ["Example Opener"]);
+  assert.deepEqual(result.plan.setlists.map(({ name }) => name), ["Imported setlist — default live", "Show Night official set"]);
+  assert.deepEqual(result.reconciliation.createSetlists.map(({ name }) => name), ["Show Night official set"]);
+  assert.equal(result.reconciliation.skipSetlists[0].sourceKey, catalogSetlistKey);
+
+  const showOnly = await service.importCatalog(artistId, { dryRun: true, showNight }, "owner@example.com", "test-operator");
+  const sourceKey = "shownight:catalog_import_v1:song:rad-dad:example-opener";
+  assert.deepEqual(showOnly.plan.songs.map(({ title, project, origin, sourceKey }) => ({ title, project, origin, sourceKey })), [
+    { title: "Example Opener", project: null, origin: "show_night", sourceKey }
+  ]);
+  assert.equal(showOnly.plan.setlists[0].sourceKey, "shownight:catalog_import_v1:set:rad-dad");
+  assert.equal(showOnly.plan.setlists[0].items[0].songSourceKey, sourceKey);
+});
+
 function serviceFixture() {
   const writes = { created: null, patched: null };
   const client = {
