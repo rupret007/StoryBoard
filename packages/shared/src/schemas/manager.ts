@@ -62,7 +62,7 @@ const managerTimezoneSchema = z.string().trim().min(1).max(80).refine((value) =>
   } catch {
     return false;
   }
-}, "Use a valid IANA timezone such as America/Chicago");
+}, "Use a valid IANA timezone such as UTC");
 export const managerSettingsSchema = z.object({
   aiEnabled: z.boolean().optional(),
   fullContextEnabled: z.boolean().optional(),

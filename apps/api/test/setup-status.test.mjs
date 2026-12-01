@@ -79,6 +79,9 @@ test("a new workspace starts with the booking profile and no completed steps", a
   assert.match(status.steps[0].detail, /home market, at least one genre, target capacity range, booking pitch/);
   assert.equal(status.steps.find((step) => step.id === "members").href, "/band");
   assert.equal(status.steps.find((step) => step.id === "press_kit").href, "/band");
+  const templateStep = status.steps.find((step) => step.id === "templates");
+  assert.match(templateStep.detail, /Add starter templates/);
+  assert.equal(templateStep.href, "/booking-campaigns#first-pitch-template");
   assert.equal(reads.length, 7);
 });
 

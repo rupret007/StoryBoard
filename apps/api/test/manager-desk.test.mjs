@@ -11,11 +11,20 @@ for (const result of evaluateManagerDesk()) {
 
 test("AI-enabled Manager service persists recorded desk answers without attempting a provider", async () => {
   const runs = [];
+  const packageReads = [];
   const client = {
     managerConversation: { create: async () => ({ id: "conversation" }), update: async () => ({}) },
     managerMessage: { create: async ({ data }) => ({ id: "message", createdAt: new Date(), ...data }), findMany: async () => [] },
     managerMessageFeedback: { findMany: async () => [] },
-    managerRun: { create: async ({ data }) => { runs.push(data); return { id: "run", recommendations: [] }; } }
+    managerRun: { create: async ({ data }) => { runs.push(data); return { id: "run", recommendations: [] }; } },
+    contact: { findMany: async ({ where }) => {
+      packageReads.push(["contact", where.artistId, where.venueId]);
+      return [{ fullName: "Example Buyer", email: "booking@example.com", phone: null }];
+    } },
+    artistBookingProfile: { findUnique: async ({ where }) => {
+      packageReads.push(["booking profile", where.artistId]);
+      return { pressKitUrl: "https://example.com/press", liveVideoUrl: null };
+    } }
   };
   client.$transaction = async (fn) => fn(client);
   let providerKeyReads = 0;
@@ -24,7 +33,7 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
     getOrThrow: () => { providerKeyReads += 1; throw new Error("No provider permitted in this test"); }
   });
   const facts = {
-    artist: { id: "fixture", name: "Offline fixture" }, profile: null,
+    artist: { id: "fixture", name: "Test Band" }, profile: null,
     members: [], goals: [], initiatives: [], tasks: [], opportunities: [], events: [], projects: [],
     deals: [], invoices: [], decisions: [], approvals: [], bookingReplies: [], campaignRecipients: [],
     prospects: [], settlements: [], goalMeasurements: [], recommendationHistory: [], songs: [], setlists: [], memoryFacts: [],
@@ -43,8 +52,8 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
     ["What is today's schedule?", /No event for today is recorded/],
     ["Which invoices are unpaid?", /No unpaid invoices are recorded/],
     ["What is our setlist?",
-      /Your source catalog remains the sole source of truth for songs/,
-      /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/]
+      /No songs or setlists are recorded for Test Band/,
+      /published setlist_ready_default_import \/ default_live selection/]
   ]) {
     const result = await service.chat("fixture", { message: question }, "offline@example.com", "operator");
     for (const wording of expected) assert.match(result.message.content, wording);
@@ -54,5 +63,21 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
     assert.equal(run.trace.providerContext.attempted, false);
     assert.deepEqual(run.trace.toolsSelected, []);
   }
+  assert.deepEqual(packageReads, []);
+  const venue = { id: "example-venue", artistId: "fixture", name: "Example Hall", city: "Example City" };
+  const opportunity = { id: "example-opportunity", title: "Example fall window", stage: "target", targetDate: null, venue };
+  facts.opportunities = [opportunity];
+  let result = await service.chat("fixture", { message: 'Package "Example Hall"' }, "offline@example.com", "operator");
+  assert.match(result.message.content, /Example fall window/);
+  assert.match(result.message.content, /booking@example\.com/);
+  assert.match(result.message.content, /https:\/\/example\.com\/press/);
+  assert.equal(runs.at(-1).trace.recordedDesk.providerBypassed, true);
+  assert.deepEqual(packageReads, [["contact", "fixture", venue.id], ["booking profile", "fixture"]]);
+
+  opportunity.venue = { ...venue, artistId: "other-band", name: "Sample Hall" };
+  result = await service.chat("fixture", { message: "Package Example fall window" }, "offline@example.com", "operator");
+  assert.match(result.message.content, /Add or confirm the venue's booking contact in CRM/);
+  assert.doesNotMatch(result.message.content, /Sample Hall|Example City|booking@example\.com/);
+  assert.deepEqual(packageReads.slice(2), [["booking profile", "fixture"]]);
   assert.equal(providerKeyReads, 0);
 });

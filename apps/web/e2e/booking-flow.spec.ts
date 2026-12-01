@@ -273,7 +273,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByRole("button", { name: "Create campaign" }).click();
   await page.getByLabel(`Prospect for ${campaignName}`).selectOption({ label: `${prospectName} · Austin` });
   await page.getByLabel(`Add recipient to ${campaignName}`).click();
-  await expect(page.getByText("ready")).toBeVisible();
+  await expect(page.getByText("ready", { exact: true })).toBeVisible();
   await page.getByLabel(`Preview campaign ${campaignName}`).click();
   await expect(page.getByText("Personalized email preview")).toBeVisible();
   await expect(page.getByText(/execution creates Gmail drafts only/i)).toBeVisible();
