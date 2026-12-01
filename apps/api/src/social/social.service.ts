@@ -1,12 +1,12 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import {
   resolveRecordedSocialShow,
+  resolveSocialCaptionVoice,
   resolveSocialVoice,
   SOCIAL_SHOW_NOT_RECORDED,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
   socialDropInputSchema,
-  voiceProfileFor,
   type SocialDropInput,
   type SocialPlatform,
   type SocialPostBatchPayload,
@@ -41,15 +41,13 @@ export class SocialService {
     private readonly captions: SocialCaptionService
   ) {}
 
-  async workspace(artistId: string) {
+  async workspace(artistId: string, canManage: boolean) {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
-    const voiceKey = resolveSocialVoice(artist.name);
-    await this.ensureVoiceProfile(artistId, voiceKey);
     const env = this.execution.env();
-    if (socialAdapterMode(env) === "mock") {
-      await this.ensureMockAccounts(artistId, artist.name, voiceKey);
+    if (canManage && socialAdapterMode(env) === "mock") {
+      await this.ensureMockAccounts(artistId, artist.name, resolveSocialVoice(artist.name));
     }
-    const [posts, accounts, connections, events] = await Promise.all([
+    const [posts, accounts, connections, events, voiceProfile] = await Promise.all([
       this.prisma.client.socialPost.findMany({
         where: { artistId },
         include: {
@@ -79,11 +77,14 @@ export class SocialService {
           locationName: true,
           timezone: true
         }
-      })
+      }),
+      this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
     ]);
+    const voiceKey = resolveSocialCaptionVoice(artist.name, voiceProfile?.voiceKey);
     return {
       artist: { id: artist.id, name: artist.name },
       voiceKey,
+      voiceLabel: voiceKey === "unknown" ? "Neutral voice" : `${artist.name} voice`,
       adapterMode: socialAdapterMode(env),
       connect: connectReadiness(env),
       accounts: accounts.map((account) => ({
@@ -113,8 +114,10 @@ export class SocialService {
   ) {
     const input = socialDropInputSchema.parse(raw);
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
+    // Preserve the account-matching key used by posting. Drafting requires this artist's profile.
     const voiceKey = resolveSocialVoice(artist.name);
-    await this.ensureVoiceProfile(artistId, voiceKey);
+    const voiceRow = await this.ensureVoiceProfile(artistId);
+    const captionVoice = resolveSocialCaptionVoice(artist.name, voiceRow.voiceKey);
     if (socialAdapterMode(this.execution.env()) === "mock") {
       await this.ensureMockAccounts(artistId, artist.name, voiceKey);
     }
@@ -131,12 +134,11 @@ export class SocialService {
       uploaded?.kind ??
       (input.mediaUrl?.match(/\.(mp4|mov|webm)$/i) ? "video" : "photo");
     const show = await this.resolveShow(artistId, input);
-    const voiceRow = await this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } });
     const extraFacts = Array.isArray(voiceRow?.confirmedFacts)
       ? voiceRow.confirmedFacts.filter((row): row is string => typeof row === "string")
       : [];
     const drafted = await this.captions.draft({
-      voice: voiceKey,
+      voice: captionVoice,
       note: input.note,
       mediaKind,
       show,
@@ -395,19 +397,18 @@ export class SocialService {
     }
   }
 
-  private async ensureVoiceProfile(artistId: string, voiceKey: SocialVoiceKey) {
+  private async ensureVoiceProfile(artistId: string) {
     const existing = await this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } });
     if (existing) return existing;
-    const profile = voiceProfileFor(voiceKey);
     return this.prisma.client.socialVoiceProfile.create({
       data: {
         artistId,
-        voiceKey,
-        toneDescription: profile?.toneDescription ?? "Unknown band voice. Do not inherit Stalemate or Rad Dad.",
-        toneRules: profile?.toneRules ?? [],
-        bannedPhrases: profile?.bannedPhrases ?? [],
-        bannedTopics: profile?.bannedTopics ?? [],
-        emojiTolerance: profile?.emojiTolerance ?? 1,
+        voiceKey: "unknown",
+        toneDescription: "Neutral voice based on this workspace’s confirmed facts.",
+        toneRules: [],
+        bannedPhrases: [],
+        bannedTopics: [],
+        emojiTolerance: 1,
         confirmedFacts: []
       }
     });

@@ -166,6 +166,8 @@ use Prisma's legacy seed configuration, which Prisma 7 no longer reads from
 
 Configure `SEED_OPERATOR_EMAIL` / `SEED_OPERATOR_NAME` in `.env` if needed. Seed is optional: new operators can **create a first artist** or **accept an invite** (phase 3B) without `db:seed`.
 
+The default local artist starts without regional venue packs or imported songs. To add the regional packs to that artist, set `SEED_DFW_VENUE_PACKS=true` before seeding. To seed from an explicit local `app_api.json` export, set `VAULT_CATALOG_PATH` to its path. Set `VAULT_CATALOG_APPLY=true` to apply the selected file.
+
 ### Phase 3B: invitations and onboarding
 
 - **`INVITE_EXPIRY_DAYS`** — optional (default `14`), see `.env.example`.
@@ -1010,14 +1012,12 @@ contacts (10), deal/payment (20), advance (15), and performance preparation
 premises lower confidence, and proximity raises unresolved gaps to higher
 urgency. Manager briefs and chat consume this same result.
 
-The default seed dry-runs the checked-in Vault `app_api.json` shape and leaves
-the song table empty unless `VAULT_CATALOG_APPLY=true`. Point
-`VAULT_CATALOG_PATH` at a local Vault `app_api.json` StoryBoard feed to plan
-that file instead. The `master_catalog.json` spine is not the feed. Vault is
-the catalog; StoryBoard imports it with
-`pnpm catalog:import` (dry-run by default), seed apply, or `POST /songs/import`.
-`GET /songs/status` reports an empty table as a missing import. Paths and
-payloads must be local JSON; remote catalog URLs are rejected. Details:
+The default seed skips catalog import. Set `VAULT_CATALOG_PATH` to preview an
+explicit local `app_api.json` export and `VAULT_CATALOG_APPLY=true` to apply it.
+StoryBoard also imports catalog JSON through `POST /songs/import` or
+`pnpm catalog:import -- --source ./app_api.json` (dry-run by default).
+`GET /songs/status` reports the recorded library and import provenance. Use
+local JSON in `app_api.json` format. Details:
 [`catalog-import.md`](catalog-import.md) and [`APPS.md`](../APPS.md).
 `SEED_DEMO_OPS=true` can add generic demo songs/invoice rows for local UI
 practice; prefer Vault import. It does not load a live catalog.

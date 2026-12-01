@@ -17,26 +17,23 @@ function cuidLike() {
 }
 
 function usage() {
-  return `Import a local Vault catalog into StoryBoard's song library.
+  return `Import local catalog JSON into StoryBoard's song library.
 
-AI-Music-Vault is the song catalog. StoryBoard is the band-business OS.
 Dry-run is the default. This command never fetches a remote catalog and never
 creates booking pitches, contacts, or a second artist.
 
 Usage:
-  pnpm catalog:import
   pnpm catalog:import -- --source ./app_api.json
   pnpm catalog:import -- --source ./app_api.json --show-night ./show.json
   pnpm catalog:import -- --source ./app_api.json --apply --artist default
 
 Options:
-  --source <path>          Local Vault data/app_api.json StoryBoard feed
-                           (default: the checked-in app_api.json shape sample)
+  --source <path>          Local catalog JSON export in app_api.json format
   --show-night <path>      Local Show Night show.json or official-set dump
   --artist <slug>          Artist slug (default: default)
-  --include-parked         Also import Stalemate / Trailer Swift / Something Dirty
+  --include-parked         Also import parked catalog projects
   --include-guest-sets     Import Show Night guest sets onto the same artist
-  --include-all-projects   Import every vault project onto the same artist
+  --include-all-projects   Import every catalog project onto the same artist
   --apply                  Write songs/setlists (requires DATABASE_URL)
   --dry-run                Explicit preview (default)
 `;
@@ -80,10 +77,6 @@ function assertLocalPath(value, label) {
   shared.assertLocalCatalogPath(value, label);
 }
 
-function defaultSamplePath() {
-  return resolve(here, "..", shared.VAULT_SAMPLE_CATALOG_RELATIVE_PATH);
-}
-
 async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
@@ -92,7 +85,7 @@ function printPlan(plan, reconciliation, dryRun) {
   console.log(dryRun ? "Catalog import dry-run (no writes)" : "Catalog import apply");
   console.log(`policy ${plan.policyVersion}`);
   console.log(`planned songs ${plan.songs.length} · setlists ${plan.setlists.length}`);
-  console.log(`vault seen ${plan.counts.vaultSongsSeen} · show-night seen ${plan.counts.showNightSongsSeen}`);
+  console.log(`catalog rows seen ${plan.counts.vaultSongsSeen} · show-night rows seen ${plan.counts.showNightSongsSeen}`);
   console.log(`parked skipped ${plan.counts.parkedSkipped} · not live skipped ${plan.counts.notLiveSkipped} · guest sets skipped ${plan.counts.guestSetsSkipped}`);
   if (plan.warnings.length) console.log(`warnings: ${plan.warnings.join("; ")}`);
   for (const song of plan.songs.slice(0, 20)) console.log(`  song ${song.title} (${song.sourceKey})`);
@@ -184,7 +177,7 @@ async function main() {
   try {
     assertLocalPath(options.source, "--source");
     assertLocalPath(options.showNight, "--show-night");
-    if (!options.source && !options.showNight) options.source = defaultSamplePath();
+    if (!options.source && !options.showNight) throw new Error("Provide a local catalog file with --source or a running order with --show-night");
     const vault = options.source ? await readJson(resolve(options.source)) : undefined;
     const showNight = options.showNight ? await readJson(resolve(options.showNight)) : undefined;
     const request = shared.catalogImportRequestSchema.parse({
@@ -195,7 +188,7 @@ async function main() {
       includeGuestSets: options.includeGuestSets,
       includeAllProjects: options.includeAllProjects
     });
-    const plan = shared.planCatalogImport(request);
+    const plan = shared.planCatalogImport(request, { workspaceLabels: true });
     let existing = { songs: [], setlists: [] };
     if (process.env.DATABASE_URL) {
       const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

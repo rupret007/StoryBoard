@@ -126,7 +126,7 @@ test("master_catalog.json and raw song arrays are rejected while app_api.json st
 
   const masterRequest = shared.catalogImportRequestSchema.safeParse({ vault: masterCatalog });
   assert.equal(masterRequest.success, false);
-  assert.match(masterRequest.error?.issues.map((issue) => issue.message).join(" ") ?? "", /master_catalog\.json is the Vault spine, not the StoryBoard import feed; export data\/app_api\.json/);
+  assert.match(masterRequest.error?.issues.map((issue) => issue.message).join(" ") ?? "", /master_catalog\.json format cannot be imported\. Export the catalog in data\/app_api\.json format/);
 
   const fromArray = shared.planCatalogImport({ vault: masterCatalog.songs });
   assert.deepEqual(fromArray.songs, []);
@@ -197,14 +197,14 @@ test("published default-live setlist is labeled as the slice and keeps parked-na
   const plan = shared.planCatalogImport({ vault: vaultFixture });
   assert.equal(plan.setlists[0]?.name, shared.VAULT_DEFAULT_LIVE_SETLIST_NAME);
   assert.match(plan.setlists[0]?.notes ?? "", /setlist_ready_default_import|default_live/i);
-  assert.match(plan.setlists[0]?.notes ?? "", /not a fourth live band/i);
+  assert.match(plan.setlists[0]?.notes ?? "", /for this workspace only.*Importing sends no pitches/i);
   assert.ok(plan.songs.some((song) => song.title === "Everyday" && song.project === "Stalemate"));
-  assert.ok(plan.warnings.some((warning) => /parked catalog name/i.test(warning) && /not a fourth live band/i.test(warning)));
+  assert.ok(plan.warnings.some((warning) => /parked catalog project/i.test(warning) && /stay in this workspace/i.test(warning)));
   assert.ok(!plan.songs.some((song) => song.title === "Parked Demo"));
 
   const fallback = shared.planCatalogImport({ vault: radDadOnlyVault });
   assert.equal(fallback.setlists[0]?.name, shared.VAULT_SETLIST_READY_SETLIST_NAME);
-  assert.ok(!fallback.warnings.some((warning) => /parked catalog name/i.test(warning)));
+  assert.ok(!fallback.warnings.some((warning) => /parked catalog project/i.test(warning)));
 });
 
 test("published empty setlist_ready_default_import stays empty without inventing a catalog", () => {
@@ -215,7 +215,7 @@ test("published empty setlist_ready_default_import stays empty without inventing
   assert.equal(plan.counts.liveSelected, 0);
   assert.ok(plan.skipped.some((row) => row.reason === "not_live_band" && row.title === "Harbor Lights"));
   assert.ok(plan.skipped.some((row) => row.reason === "parked_catalog" && row.title === "Parked Demo"));
-  assert.ok(plan.warnings.some((warning) => /published default-live slice/i.test(warning)));
+  assert.ok(plan.warnings.some((warning) => /No catalog songs matched the default live selection/i.test(warning)));
 });
 
 test("Show Night does not mint Vault-excluded or unknown titles when a Vault catalog is present", () => {
@@ -260,7 +260,7 @@ test("live Vault schema 3 sample uses the published default-live slice and field
   assert.equal(plan.counts.vaultSongsSeen, 8);
   assert.equal(plan.counts.liveSelected, 3);
   assert.equal(plan.counts.parkedSkipped, 2);
-  assert.ok(plan.warnings.some((warning) => /lanes are WIP slots/i.test(warning)));
+  assert.ok(plan.warnings.some((warning) => /lanes are work in progress.*Your team sets the running order/i.test(warning)));
   assert.ok(!plan.warnings.some((warning) => /none are labeled Rad Dad/i.test(warning)));
   assert.ok(plan.skipped.some((row) => row.reason === "not_setlist_ready" && row.title === "It's Alright"));
   assert.ok(plan.skipped.some((row) => row.reason === "parked_catalog" && row.title === "Parked Demo"));
@@ -284,23 +284,22 @@ test("live Vault schema 3 sample uses the published default-live slice and field
   assert.ok(optedIn.setlists[0]?.items.some((item) => item.label === "Harbor Lights"));
   assert.ok(optedIn.setlists[0]?.items.some((item) => item.label === "Parked Demo"));
 
-  const emptyStatus = shared.describeSongCatalogStatus({ songs: [], setlists: [] });
+  const emptyStatus = shared.describeWorkspaceCatalogStatus({ songs: [], setlists: [] });
   assert.equal(emptyStatus.empty, true);
   assert.equal(emptyStatus.source, "none");
-  assert.match(emptyStatus.message, /not a second catalog/i);
+  assert.match(emptyStatus.message, /No songs are recorded.*Preview a local catalog JSON file/i);
   assert.match(emptyStatus.message, /setlist_ready_default_import|default_live/i);
   assert.match(emptyStatus.message, /Band operations/i);
-  assert.match(emptyStatus.message, /Music & setlists/i);
 
-  const importedStatus = shared.describeSongCatalogStatus({
+  const importedStatus = shared.describeWorkspaceCatalogStatus({
     songs: plan.songs.map((song) => ({ sourceKey: song.sourceKey })),
     setlists: plan.setlists.map((setlist) => ({ sourceKey: setlist.sourceKey }))
   });
   assert.equal(importedStatus.empty, false);
   assert.equal(importedStatus.source, "vault");
-  assert.match(importedStatus.message, /3 songs recorded \(3 from Vault\)/i);
+  assert.match(importedStatus.message, /3 songs recorded \(3 from catalog JSON\)/i);
   assert.match(importedStatus.message, /setlist_ready_default_import|default_live/i);
-  assert.match(importedStatus.message, /not a fourth live band/i);
+  assert.match(importedStatus.message, /for this workspace/i);
 
   const annotatedBpm = shared.planCatalogImport({
     vault: { songs: [{ id: "RD-0099", title: "Cut Tempo", project: "Rad Dad", is_original: true, key: "E", bpm: "214 (cut)" }] }
@@ -388,9 +387,9 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   assert.deepEqual(dryPreview.songTitles, ["Harbor Lights", "Sidewalk Radio", "Everyday"]);
   assert.equal(dryPreview.moreSongCount, 0);
   assert.equal(dryPreview.setlists[0]?.name, "Vault default-live");
-  assert.match(dryPreview.skipLines.join(" "), /Travis books/i);
+  assert.match(dryPreview.skipLines.join(" "), /1 booking-only row was excluded/i);
   assert.match(dryPreview.skipLines.join(" "), /Booking Calendar Blues/);
-  assert.match(dryPreview.skipLines.join(" "), /not a fourth live band/i);
+  assert.match(dryPreview.skipLines.join(" "), /parked catalog rows were excluded.*Imports stay in this workspace/i);
   assert.match(dryPreview.skipLines.join(" "), /Cover Example/);
   assert.ok(!dryPreview.songTitles.some((title) => /parked demo|booking calendar|cover example/i.test(title)));
   const appliedPreview = shared.describeCatalogImportPreview({
@@ -430,53 +429,50 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   });
   assert.match(emptySlicePreview.headline, /would create 0 songs and 0 setlists/i);
   assert.deepEqual(emptySlicePreview.songTitles, []);
-  assert.match(emptySlicePreview.skipLines.join(" "), /not a fourth live band|not-live/i);
+  assert.match(emptySlicePreview.skipLines.join(" "), /parked catalog row was excluded.*Imports stay in this workspace/i);
   assert.ok(!emptySlicePreview.songTitles.includes("Harbor Lights"));
 
-  const demoStatus = shared.describeSongCatalogStatus({
+  const demoStatus = shared.describeWorkspaceCatalogStatus({
     songs: [{ sourceKey: "seed:demo:opener" }, { sourceKey: "seed:demo:closer" }],
     setlists: [{ sourceKey: "seed:demo:setlist" }]
   });
   assert.equal(demoStatus.source, "demo");
   assert.equal(demoStatus.demoSongCount, 2);
-  assert.match(demoStatus.message, /SEED_DEMO_OPS|practice/i);
-  assert.match(demoStatus.message, /not a live catalog/i);
-  assert.match(demoStatus.message, /not a Vault import/i);
-  assert.doesNotMatch(demoStatus.message, /usually from a local Vault/i);
+  assert.match(demoStatus.message, /2 songs recorded from practice data/i);
+  assert.doesNotMatch(demoStatus.message, /from catalog JSON/i);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(demoStatus), false);
 
-  const showNightStatus = shared.describeSongCatalogStatus({
+  const showNightStatus = shared.describeWorkspaceCatalogStatus({
     songs: [{ sourceKey: "shownight:catalog_import_v1:song:rad-dad:harbor-lights" }],
     setlists: [{ sourceKey: "shownight:catalog_import_v1:set:rad-dad" }]
   });
   assert.equal(showNightStatus.source, "show_night");
-  assert.match(showNightStatus.message, /Show Night/i);
-  assert.match(showNightStatus.message, /not a fourth live band/i);
-  assert.match(showNightStatus.message, /not a second catalog/i);
+  assert.match(showNightStatus.message, /from a Show Night running-order import in this workspace/i);
+  assert.doesNotMatch(showNightStatus.message, /from catalog JSON/i);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(showNightStatus), false);
 
-  const manualStatus = shared.describeSongCatalogStatus({
+  const manualStatus = shared.describeWorkspaceCatalogStatus({
     songs: [{ sourceKey: null }],
     setlists: []
   });
   assert.equal(manualStatus.source, "manual");
-  assert.match(manualStatus.message, /Band operations/i);
-  assert.match(manualStatus.message, /not a Vault import/i);
+  assert.match(manualStatus.message, /as Band operations corrections/i);
+  assert.doesNotMatch(manualStatus.message, /from catalog JSON/i);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(manualStatus), false);
 
-  const mixedStatus = shared.describeSongCatalogStatus({
+  const mixedStatus = shared.describeWorkspaceCatalogStatus({
     songs: [{ sourceKey: "vault:catalog_import_v1:JS-0001" }, { sourceKey: "seed:demo:opener" }],
     setlists: []
   });
   assert.equal(mixedStatus.source, "mixed");
   assert.equal(mixedStatus.vaultSongCount, 1);
   assert.equal(mixedStatus.demoSongCount, 1);
-  assert.match(mixedStatus.message, /1 from Vault/i);
+  assert.match(mixedStatus.message, /1 from catalog JSON/i);
   assert.match(mixedStatus.message, /1 practice\/demo/i);
-  assert.match(mixedStatus.message, /not a live catalog or a fourth live band/i);
+  assert.match(mixedStatus.message, /Imports stay in this workspace/i);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(mixedStatus), false);
 
-  const vaultSongsManualSetlist = shared.describeSongCatalogStatus({
+  const vaultSongsManualSetlist = shared.describeWorkspaceCatalogStatus({
     songs: [{ sourceKey: "vault:catalog_import_v1:JS-0001" }],
     setlists: [{ sourceKey: null }]
   });
@@ -497,7 +493,7 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   assert.equal(overlapPlan.setlists.length, 2);
   assert.equal(overlapPlan.setlists[0]?.name, "Vault default-live");
   assert.equal(overlapPlan.setlists[1]?.name, "Rad Dad — official set");
-  const overlapStatus = shared.describeSongCatalogStatus({
+  const overlapStatus = shared.describeWorkspaceCatalogStatus({
     songs: overlapPlan.songs.map((song) => ({ sourceKey: song.sourceKey })),
     setlists: overlapPlan.setlists.map((setlist) => ({ sourceKey: setlist.sourceKey }))
   });
@@ -505,19 +501,19 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   assert.equal(overlapStatus.vaultSongCount, 3);
   assert.equal(overlapStatus.showNightSongCount, 0);
   assert.equal(overlapStatus.showNightSetlistCount, 1);
-  assert.match(overlapStatus.message, /3 from Vault/i);
+  assert.match(overlapStatus.message, /3 from catalog JSON/i);
   assert.match(overlapStatus.message, /1 Show Night running-order setlist/i);
-  assert.match(overlapStatus.message, /not a live catalog or a fourth live band/i);
+  assert.match(overlapStatus.message, /Imports stay in this workspace/i);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(overlapStatus), true);
-  assert.match(shared.CATALOG_NON_VAULT_LIBRARY_INTRO, /not a Vault import/i);
+  assert.match(shared.CATALOG_NON_VAULT_LIBRARY_INTRO, /includes records outside the catalog JSON import/i);
   assert.doesNotMatch(shared.CATALOG_NON_VAULT_LIBRARY_INTRO, /Stalemate or hybrid row in that slice stays here/i);
 
-  const demoLibrary = shared.describeSongCatalogStatus({
+  const demoLibrary = shared.describeWorkspaceCatalogStatus({
     songs: [{ sourceKey: "seed:demo:opener" }],
     setlists: [{ sourceKey: "seed:demo:setlist" }]
   });
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(demoLibrary), false);
-  assert.match(shared.CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, /not a Vault import/i);
+  assert.match(shared.CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, /create a setlist from the songs in this workspace/i);
 });
 
 const officialSetDump = {
@@ -566,7 +562,7 @@ test("live Show Night official-set dump binds rad-dad and refuses suggestion row
   assert.ok(withVault.skipped.some((row) => row.reason === "cover_not_active" && row.title === "Cover Example" && row.source === "show_night"));
   assert.ok(withVault.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Stalemate"));
   assert.ok(!withVault.songs.some((song) => /cover example|parked demo/i.test(song.title)));
-  const leftoverStatus = shared.describeSongCatalogStatus({
+  const leftoverStatus = shared.describeWorkspaceCatalogStatus({
     songs: withVault.songs.map((song) => ({ sourceKey: song.sourceKey })),
     setlists: withVault.setlists.map((setlist) => ({ sourceKey: setlist.sourceKey }))
   });
@@ -611,16 +607,18 @@ test("catalog:import CLI dry-runs app_api and refuses the Vault spine and remote
   assert.equal(dryRun.status, 0, dryRun.stderr);
   assert.match(dryRun.stdout, /Catalog import dry-run/);
   assert.match(dryRun.stdout, /planned songs 3/);
-  assert.match(dryRun.stdout, /setlist Vault default-live/);
-  assert.match(dryRun.stdout, /not a fourth live band/);
+  assert.match(dryRun.stdout, /setlist Imported setlist — default live/);
+  assert.match(dryRun.stdout, /All imported songs stay in this workspace/);
   assert.match(dryRun.stdout, /song Harbor Lights/);
   assert.match(dryRun.stdout, /song Sidewalk Radio/);
   assert.match(dryRun.stdout, /song Everyday/);
   assert.doesNotMatch(dryRun.stdout, /Parked Demo|Trailer Sketch|Booking Calendar Blues|Cover Example|It's Alright/);
 
-  const defaultSample = spawnSync(process.execPath, [script], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
-  assert.equal(defaultSample.status, 0, defaultSample.stderr);
-  assert.match(defaultSample.stdout, /planned songs 3/);
+  for (const args of [[], ["--apply"]]) {
+    const noSource = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
+    assert.notEqual(noSource.status, 0);
+    assert.match(noSource.stderr, /Provide a local catalog file with --source or a running order with --show-night/);
+  }
 
   const remote = spawnSync(process.execPath, [script, "--source", "https://example.invalid/app_api.json"], { encoding: "utf8" });
   assert.notEqual(remote.status, 0);
@@ -635,7 +633,7 @@ test("catalog:import CLI dry-runs app_api and refuses the Vault spine and remote
     }));
     const rejected = spawnSync(process.execPath, [script, "--source", spine], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
     assert.notEqual(rejected.status, 0);
-    assert.match(rejected.stderr, /master_catalog\.json is the Vault spine, not the StoryBoard import feed; export data\/app_api\.json/);
+    assert.match(rejected.stderr, /master_catalog\.json format cannot be imported\. Export the catalog in data\/app_api\.json format/);
     const official = join(temporary, "official-set.json");
     await writeFile(official, JSON.stringify(officialSetDump));
     const officialDryRun = spawnSync(process.execPath, [script, "--show-night", official], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });

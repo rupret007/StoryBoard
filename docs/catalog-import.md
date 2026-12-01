@@ -54,10 +54,7 @@ the current artist.
 From the repo root, after `pnpm install` (so `@storyboard/shared` is built):
 
 ```bash
-# Preview the checked-in app_api.json shape (default song path)
-pnpm catalog:import
-
-# Preview a local Vault export — default
+# Preview a local catalog JSON export
 pnpm catalog:import -- --source /path/to/app_api.json
 pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json
 pnpm catalog:import -- --source /path/to/master_catalog.json              # must fail; export app_api.json first
@@ -67,7 +64,7 @@ pnpm catalog:import -- --source https://example.invalid/app_api.json   # must fa
 Band operations → **Music & setlists** also previews and applies the same
 local JSON through `POST /songs/import` (dry-run first). The form never
 fetches a URL. Show Night paste names a suggestion dump and does not POST it
-as the official set. Preview lists planned titles and names parked, cover, Travis,
+as the official set. Preview lists planned titles and reports parked, cover, booking-only,
 and guest-set skips before apply can write. Apply uses the reviewed payload,
 not a later edit in the textarea.
 
@@ -110,11 +107,9 @@ operations edit records it.
 `pnpm db:seed` still creates only the generic `My Artist` / `default` tenant
 plus the owner membership. The song table stays empty unless apply is set.
 
-Unset `VAULT_CATALOG_PATH` dry-runs the checked-in `app_api.json` sample
-during seed so the default song path is visible. Point
-`VAULT_CATALOG_PATH=/path/to/app_api.json` at a local Vault export to plan
-that file. `VAULT_CATALOG_APPLY=true` writes the planned rows. Remote URLs
-are rejected.
+Set `VAULT_CATALOG_PATH=/path/to/app_api.json` to preview a local catalog JSON
+export during seed. Set `VAULT_CATALOG_APPLY=true` to write the planned rows.
+When the path is unset, seed skips catalog import. Remote URLs are rejected.
 
 `SEED_DEMO_OPS=true pnpm db:seed` adds two generic demo songs, one draft
 setlist, and invoice `DEMO-001` for local UI practice. Prefer Vault import.

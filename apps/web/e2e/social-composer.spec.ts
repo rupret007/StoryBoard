@@ -10,7 +10,7 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   const sourceArtistId = me.memberships.find((membership: { role: string }) => membership.role === "owner").artistId;
   const createdBand = await page.request.post(`${api}/onboarding/additional-artist`, {
     headers: { origin: web },
-    data: { sourceArtistId, name: `Stalemate Social E2E ${Date.now()}` }
+    data: { sourceArtistId, name: `Test Band Social E2E ${Date.now()}` }
   });
   expect(createdBand.ok(), await createdBand.text()).toBe(true);
   const { artistId } = await createdBand.json();
@@ -38,6 +38,7 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
     }
   });
   await page.goto("/social");
+  await expect(page.getByText("Neutral voice", { exact: true })).toBeVisible();
   const approve = page.getByTestId("social-approve-and-post");
   await expect(page.getByRole("button", { name: "Previous rehearsal", exact: true })).toBeVisible();
   await expect(page.getByText("No drop in review", { exact: true })).toBeVisible();

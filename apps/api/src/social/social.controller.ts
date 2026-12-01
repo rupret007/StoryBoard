@@ -62,8 +62,8 @@ export class SocialController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator, req, artistHeader);
-    await this.roles.assertCanRead(operator.id, artistId);
-    return this.social.workspace(artistId);
+    const role = await this.roles.getRole(operator.id, artistId);
+    return this.social.workspace(artistId, role !== "viewer");
   }
 
   @Get("posts/:id")

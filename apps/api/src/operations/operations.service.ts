@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeSongCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
+import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -396,7 +396,7 @@ export class OperationsService {
       this.prisma.client.song.findMany({ where: { artistId }, select: { sourceKey: true } }),
       this.prisma.client.setlist.findMany({ where: { artistId }, select: { sourceKey: true } })
     ]);
-    return describeSongCatalogStatus({ songs, setlists });
+    return describeWorkspaceCatalogStatus({ songs, setlists });
   }
   async createSong(artistId: string, input: SongCreate, actorLabel: string, actorOperatorId: string) { const manualInput = withoutCatalogSourceKey(input); const row = await this.prisma.client.song.create({ data: { artistId, ...manualInput, sourceKey: null } as Prisma.SongUncheckedCreateInput }); await this.auditWrite(artistId, "Song", row.id, "song.created", actorLabel, actorOperatorId, { title: row.title }); return row; }
   async patchSong(artistId: string, id: string, input: SongPatch, actorLabel: string, actorOperatorId: string) { const row = await this.prisma.client.song.findFirst({ where: { id, artistId } }); if (!row) throw new NotFoundException("Song not found"); const manualInput = withoutCatalogSourceKey(input); const updated = await this.prisma.client.song.update({ where: { id }, data: cleanDates(manualInput) }); await this.auditWrite(artistId, "Song", id, "song.updated", actorLabel, actorOperatorId, { fields: Object.keys(manualInput) }); return updated; }
@@ -428,7 +428,7 @@ export class OperationsService {
     return { ...row, summary: summarizeSetlist(row.items) };
   }
   async importCatalog(artistId: string, input: CatalogImportInput, actorLabel: string, actorOperatorId: string) {
-    const plan = planCatalogImport(input);
+    const plan = planCatalogImport(input, { workspaceLabels: true });
     if (plan.songs.length === 0 && plan.setlists.length === 0 && plan.counts.vaultSongsSeen === 0 && plan.counts.showNightSongsSeen === 0 && plan.warnings.length) {
       throw new BadRequestException({ message: "Catalog payload could not be read", warnings: plan.warnings });
     }

@@ -12,7 +12,7 @@ import {
   SOCIAL_APPROVAL_UNCERTAIN
 } from "@storyboard/shared";
 import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 
 export type SocialCaptionVariant = {
@@ -73,7 +73,7 @@ export type SocialPost = {
 
 export type SocialWorkspace = {
   artist: { id: string; name: string };
-  voiceKey: string;
+  voiceLabel: string;
   adapterMode: "mock" | "real";
   connect: { meta: boolean; youtube_publish: boolean; tiktok: boolean };
   accounts: Array<{
@@ -138,11 +138,6 @@ export function SocialClient({
     ["draft", "pending_approval"].includes(activePost.status) && busy === null &&
     uncertainPostId !== activePost.id;
 
-  const voiceLabel = useMemo(() => {
-    if (workspace?.voiceKey === "stalemate") return "Stalemate";
-    if (workspace?.voiceKey === "rad_dad") return "Rad Dad";
-    return "Unknown — will not inherit Stalemate or Rad Dad";
-  }, [workspace?.voiceKey]);
   const selectedEvent = workspace?.events.find((row) => row.id === eventId) ?? null;
   const approveBlock = socialApproveBlockReason(activePost, drafts);
   const approveEnabled = isOwner && busy === null && activePost !== null &&
@@ -340,15 +335,14 @@ export function SocialClient({
           <div>
             <p className="sb-kicker">Voice</p>
             <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{workspace.artist.name}</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{voiceLabel}</p>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{workspace.voiceLabel}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Badge>{workspace.adapterMode === "mock" ? "Mock adapters" : "Real adapters"}</Badge>
-            <Badge>{workspace.voiceKey}</Badge>
           </div>
         </div>
         <p className="mt-4 text-sm text-[var(--text-secondary)]">
-          Stalemate and Rad Dad stay on separate voice profiles. An account check runs before every send.
+          Drafts use your band’s voice profile when one matches. Otherwise, they use a neutral voice. An account check runs before every send.
           Manager chat still will not publish.
         </p>
         <p
@@ -446,7 +440,7 @@ export function SocialClient({
               className="sb-input mt-1 min-h-28"
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              placeholder="Manic live at Burlington, Friday"
+              placeholder="Live at Example Hall on Friday"
               disabled={!canManage}
             />
           </label>
@@ -702,7 +696,7 @@ export function SocialClient({
                   {post.note}
                 </button>
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {post.status} · {post.voiceKey} · {post.targets.filter((row) => row.externalPostId).length} platform IDs
+                  {post.status} · {post.targets.filter((row) => row.externalPostId).length} platform IDs
                 </p>
                 {post.sendLogs.length ? (
                   <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
@@ -754,7 +748,7 @@ export function SocialClient({
           <ul className="mt-4 space-y-1 text-sm text-[var(--text-secondary)]">
             {workspace.accounts.map((account) => (
               <li key={`${account.platform}-${account.externalAccountId}`}>
-                {PLATFORM_LABEL[account.platform] ?? account.platform}: {account.accountLabel} ({account.voiceKey})
+                {PLATFORM_LABEL[account.platform] ?? account.platform}: {account.accountLabel}
               </li>
             ))}
           </ul>
