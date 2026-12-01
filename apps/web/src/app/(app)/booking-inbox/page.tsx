@@ -1,3 +1,4 @@
+import { APP_NAV_LABELS } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
@@ -22,11 +23,11 @@ export default async function BookingInboxPage() {
       serverApiFetch<BookingReplySettings>("/booking-replies/settings", { cache: "no-store", artistId })
     ]);
   } catch {
-    loadError = "Booking inbox could not be loaded. Reload to verify your band and try again.";
+    loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
   return (
     <div className="space-y-8">
-      <PageHeader title="Booking inbox" description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
+      <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
         <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
       )}
