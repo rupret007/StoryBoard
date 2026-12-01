@@ -367,6 +367,14 @@ export default async function DashboardPage() {
             </li>
             <li>
               <Link
+                href="/booking-loop"
+                className="text-[var(--accent)] hover:text-[var(--accent-hover)]"
+              >
+                Weekly booking loop
+              </Link>
+            </li>
+            <li>
+              <Link
                 href="/approvals"
                 className="text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >

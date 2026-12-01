@@ -18,6 +18,7 @@ export function approvalCountBadgeText(counts: ApprovalCountBadgeSource): string
 export const APP_NAV_LABELS = {
   "/operations": "Band admin",
   "/booking": "Booking pipeline",
+  "/booking-loop": "Weekly loop",
   "/prospects": "Find venues & shows",
   "/market-sprints": "Local booking pushes",
   "/booking-inbox": "Booking replies",
@@ -33,6 +34,7 @@ const navLinks = [
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
   { href: "/booking", label: APP_NAV_LABELS["/booking"] },
+  { href: "/booking-loop", label: APP_NAV_LABELS["/booking-loop"] },
   { href: "/prospects", label: APP_NAV_LABELS["/prospects"] },
   { href: "/market-sprints", label: APP_NAV_LABELS["/market-sprints"] },
   { href: "/booking-campaigns", label: "Pitch campaigns" },
@@ -58,7 +60,7 @@ export type AppNavLink = {
 
 const coreHrefs = new Set<AppNavHref>([
   "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts",
-  "/booking", "/booking-campaigns", "/approvals", "/summary"
+  "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"
 ]);
 
 export const APP_NAV_LINKS: readonly AppNavLink[] = navLinks.map((link) => ({
@@ -95,7 +97,7 @@ export const APP_NAV_MOBILE_ROOT: readonly MobileNavRootItem[] = mobileRoot.map(
 
 export const APP_NAV_MOBILE_ROOT_MAX_ROWS = 8;
 
-const bookingHrefs = new Set<AppNavHref>(["/booking", "/booking-campaigns"]);
+const bookingHrefs = new Set<AppNavHref>(["/booking", "/booking-loop", "/booking-campaigns"]);
 const primaryMobileHrefs = new Set<AppNavHref>(mobileRoot.filter((item) => typeof item === "string"));
 
 export function mobileNavRootRows(): readonly MobileNavRootItem[] {
