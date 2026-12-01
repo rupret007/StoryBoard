@@ -1,16 +1,24 @@
 import { describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
 import type { ManagerChatResult, ManagerFacts } from "./manager-intelligence";
 
-// Small, read-only answers for the pilot's daily questions. Facts are loaded for
+// Read-only answers about recorded band work. Facts are loaded for
 // one authenticated band; names never stand in for the caller's account link.
 export function managerPilotQuestion(question: string) {
   const text = question.trim().replace(/[?!.]+$/, "").replaceAll("’", "'");
   if (/^(?:what do i need to do|what are my (?:tasks|next actions)|what should i do next)$/i.test(text)) return "my_tasks";
   if (/^what(?:'s| is) blocking (?:our |the )?next (?:show|gig)$/i.test(text)) return "next_show";
   if (/^who (?:has not|hasn't|hasn't yet|has not yet) responded(?: (?:for|to) (?:our |the )?next (?:show|gig|rehearsal|event))?$/i.test(text)) return "responses";
-  if (/^what(?:'s| is) travis waiting (?:on|for)$/i.test(text)) return "travis";
+  if (waitingSubject(text)) return "member_waiting";
   if (/^what money is (?:still )?outstanding$/i.test(text)) return "money";
   return null;
+}
+
+function waitingSubject(question: string) {
+  return /^what(?:'s| is) (.{1,120}?) waiting (?:on|for)[?!.]*$/i.exec(question.trim().replaceAll("’", "'"))?.[1];
+}
+
+function normalizeMemberName(name: string) {
+  return name.trim().replace(/^[“"]|[”"]$/g, "").replace(/\s+/g, " ").toLowerCase();
 }
 
 function due(date: Date | null, now: Date) {
@@ -40,7 +48,7 @@ export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Da
   const intent = managerPilotQuestion(question);
   if (!intent) return null;
   const result = (answer: string, citations: string[] = []): ManagerChatResult => ({
-    answer: `${facts.artist.name}: ${answer}`,
+    answer: `${facts.artist.name.trim() || "Your band"}: ${answer}`,
     citations: [...new Set(citations)].slice(0, 10), recommendation: null
   });
   const scope = "This is a bounded view of this band's recorded work; missing records and work outside StoryBoard are not included.";
@@ -73,17 +81,28 @@ export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Da
     const names = (members: typeof facts.members) => members.slice(0, 6).map((member) => member.name).join(", ") + (members.length > 6 ? `; ${members.length - 6} more in Events` : "");
     return result(`For ${label}:\n${missing.length ? `No availability answer recorded: ${names(missing)}.` : "Every active performer has a recorded response."}${tentative.length ? `\nTentative: ${names(tentative)}. These people have responded but are not confirmed available.` : ""}${unavailable.length ? `\nUnavailable: ${names(unavailable)}. Resolve this lineup conflict.` : ""}\n\nOpen Band operations → Events to collect or update availability. No reminder has been sent by this answer. ${scope} The active lineup is the expected response list.`, [event.id, ...missing.map((member) => member.id), ...tentative.map((member) => member.id), ...unavailable.map((member) => member.id)]);
   }
-  if (intent === "travis") {
-    const matches = facts.members.filter((member) => /^travis(?:\s|$)/i.test(member.name.trim()));
-    if (matches.length > 1) return result("More than one active performer is named Travis. Identify the booking owner in Manager → Band context before attributing waiting work; no person was selected.", matches.map((member) => member.id));
+  if (intent === "member_waiting") {
+    const requested = normalizeMemberName(waitingSubject(question) ?? "");
+    const matches = facts.members.filter(({ name }) => {
+      const label = normalizeMemberName(name);
+      return label === requested || label.startsWith(`${requested} `);
+    });
+    if (matches.length > 1) return result("More than one active performer matches. Use the full lineup name to identify whose tasks to review.", matches.map((member) => member.id));
     const member = matches[0];
-    const waiting = member ? facts.tasks.filter((task) => task.status !== "done" && task.bandMemberId === member.id && (task.waitingOn || task.blockedReason || task.status === "blocked" || task.prerequisites?.some((item) => item.prerequisiteTask.status !== "done"))) : [];
+    if (!member) return result("No matching active performer is recorded. Check the name in Manager → Band context.");
+    const waiting = facts.tasks.filter((task) => task.status !== "done" && task.bandMemberId === member.id
+      && (task.waitingOn || task.blockedReason || task.status === "blocked" || task.prerequisites?.some((item) => item.prerequisiteTask.status !== "done")));
     const shown = waiting.slice(0, 3);
-    const followUps = facts.campaignRecipients.filter((row) => ["drafted", "sent"].includes(row.status) && (!row.followUpTaskId || facts.tasks.find((task) => task.id === row.followUpTaskId)?.status !== "done"))
-      .sort((a, b) => (a.followUpDueAt?.getTime() ?? Infinity) - (b.followUpDueAt?.getTime() ?? Infinity));
-    const followUp = followUps[0];
+    const followUp = facts.campaignRecipients.find((row) => ["drafted", "sent"].includes(row.status)
+      && waiting.some((task) => task.id === row.followUpTaskId));
     const opportunity = followUp ? facts.opportunities.find((row) => row.id === followUp.opportunityId) : null;
-    return result(`${shown.length ? `Recorded waiting work assigned to ${member!.name}:\n${shown.map((task) => taskLine(task, now)).join("\n")}${waiting.length > shown.length ? `\n${waiting.length - shown.length} more waiting tasks are in Tasks.` : ""}` : member ? "No blocked or waiting task assigned to Travis is recorded in this view. That does not establish that he has no work." : "No active performer named Travis is recorded, so personal task ownership cannot be established. Add or correct his lineup entry in Manager → Band context."}${followUp ? `\nBooking follow-up for review: ${opportunity ? `“${opportunity.title}”` : "linked opportunity is missing from this view"}; ${due(followUp.followUpDueAt, now)}. Status: ${followUp.status}${followUp.status === "drafted" ? " (a draft is not proof of delivery)" : " (verify the recorded delivery before following up)"}.` : "\nNo open campaign follow-up is recorded in this view."}\n\nOpen Tasks for the named blocker and Booking / Pitch campaigns for the recorded follow-up. Travis owns booking; this answer sends nothing and does not infer buyer interest or a response deadline. ${scope}`, [...(member ? [member.id] : []), ...shown.map((task) => task.id), ...(followUp ? [followUp.id] : []), ...(opportunity ? [opportunity.id] : [])]);
+    return result([
+      shown.length
+        ? `Recorded waiting work assigned to ${member.name}:\n${shown.map((task) => taskLine(task, now)).join("\n")}${waiting.length > shown.length ? `\n${waiting.length - shown.length} more waiting tasks are in Tasks.` : ""}`
+        : `No blocked or waiting tasks assigned to ${member.name} are recorded in this view.`,
+      ...(followUp ? [`Linked booking follow-up${opportunity ? ` for “${opportunity.title}”` : ""}: ${due(followUp.followUpDueAt, now)}. Status: ${followUp.status}.${followUp.status === "drafted" ? " Verify delivery before following up." : ""}`] : []),
+      `Open Tasks to review the assigned work. ${scope}`
+    ].join("\n\n"), [member.id, ...shown.map((task) => task.id), ...(followUp ? [followUp.id] : []), ...(opportunity ? [opportunity.id] : [])]);
   }
   const invoices = facts.invoices.filter((row) => ["issued", "partially_paid", "overdue"].includes(row.status) && row.totalMinor > row.paidMinor);
   const totals = new Map<string, number>();

@@ -3660,191 +3660,16 @@ test("manager chat refuses direct outside action and offers only reviewable inte
   assert.ok(!result.recommendation || result.recommendation.proposedAction?.type === "create_task");
 });
 
-test("venue pack questions match apostrophe variants and avoid regex traps in titles", () => {
-  const parenthesized = [{ id: "opp-fw", title: "(Fort Worth) Ballroom", stage: "target" }];
-  assert.deepEqual(
-    intelligence.managerQuestionAsksAboutVenuePack("Package Fort Worth Ballroom", parenthesized),
-    parenthesized[0]
-  );
-
-  const birdies = { id: "opp-bsc", title: "Birdie's Social Club (Fort Worth)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Birdies", [birdies])?.id, "opp-bsc");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack birdies social", [birdies])?.id, "opp-bsc");
-  assert.equal(intelligence.lookupVenuePackDetails(birdies.title)?.email, "hiring@birdiessocialclub.com");
-  assert.match(intelligence.lookupVenuePackDetails(birdies.title)?.applyUrl ?? "", /music-submission/);
-
-  const answer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [birdies] }),
-    "Package Birdies Social Club",
-    now
-  );
-  assert.match(answer.answer, /hiring@birdiessocialclub\.com/);
-  assert.match(answer.answer, /outreach on Booking/);
-  assert.ok(answer.citations.includes("opp-bsc"));
-
-  const dans = { id: "opp-dsl", title: "Dan's Silverleaf (Denton)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Dans Silverleaf", [dans])?.id, "opp-dsl");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack dan silverleaf", [dans])?.id, "opp-dsl");
-  assert.equal(intelligence.lookupVenuePackDetails(dans.title)?.email, "booking@danssilverleaf.com");
-  assert.match(intelligence.lookupVenuePackDetails(dans.title)?.applyUrl ?? "", /danssilverleaf\.com\/contact/);
-
-  const dansAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [dans] }),
-    "Package Dan's Silverleaf",
-    now
-  );
-  assert.match(dansAnswer.answer, /booking@danssilverleaf\.com/);
-  assert.match(dansAnswer.answer, /outreach on Booking/);
-  assert.ok(dansAnswer.citations.includes("opp-dsl"));
-
-  const doubleWide = { id: "opp-dw", title: "Double Wide (Deep Ellum)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Double Wide", [doubleWide])?.id, "opp-dw");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack double wide dallas", [doubleWide])?.id, "opp-dw");
-  assert.equal(intelligence.lookupVenuePackDetails(doubleWide.title)?.email, "dwbookings@gmail.com");
-  assert.match(intelligence.lookupVenuePackDetails(doubleWide.title)?.applyUrl ?? "", /doublewidedallas\.com\/contact/);
-
-  const doubleWideAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [doubleWide] }),
-    "Package Double Wide",
-    now
-  );
-  assert.match(doubleWideAnswer.answer, /dwbookings@gmail\.com/);
-  assert.match(doubleWideAnswer.answer, /outreach on Booking/);
-  assert.ok(doubleWideAnswer.citations.includes("opp-dw"));
-
-  const kessler = { id: "opp-kessler", title: "The Kessler Theater (Oak Cliff)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Kessler", [kessler])?.id, "opp-kessler");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack kessler theater", [kessler])?.id, "opp-kessler");
-  assert.equal(intelligence.lookupVenuePackDetails(kessler.title)?.email, "booking@kesslerpresents.com");
-  assert.match(intelligence.lookupVenuePackDetails(kessler.title)?.applyUrl ?? "", /thekessler\.org\/faq/);
-
-  const kesslerAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [kessler] }),
-    "Package The Kessler Theater",
-    now
-  );
-  assert.match(kesslerAnswer.answer, /booking@kesslerpresents\.com/);
-  assert.match(kesslerAnswer.answer, /outreach on Booking/);
-  assert.ok(kesslerAnswer.citations.includes("opp-kessler"));
-
-  const granada = { id: "opp-granada", title: "Granada Theater (Lower Greenville)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Granada", [granada])?.id, "opp-granada");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack granada theater", [granada])?.id, "opp-granada");
-  assert.equal(intelligence.lookupVenuePackDetails(granada.title)?.email, "booking@granadatheater.com");
-  assert.match(intelligence.lookupVenuePackDetails(granada.title)?.applyUrl ?? "", /granadatheater\.com\/faqs/);
-
-  const granadaAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [granada] }),
-    "Package Granada Theater",
-    now
-  );
-  assert.match(granadaAnswer.answer, /booking@granadatheater\.com/);
-  assert.match(granadaAnswer.answer, /outreach on Booking/);
-  assert.ok(granadaAnswer.citations.includes("opp-granada"));
-
-  const magnolia = { id: "opp-mml", title: "Magnolia Motor Lounge (Fort Worth)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Magnolia", [magnolia])?.id, "opp-mml");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack magnolia motor lounge", [magnolia])?.id, "opp-mml");
-  assert.equal(intelligence.lookupVenuePackDetails(magnolia.title)?.email, "booking@mmlbar.com");
-  assert.match(intelligence.lookupVenuePackDetails(magnolia.title)?.applyUrl ?? "", /magnoliamotorlounge\.com\/contact/);
-
-  const magnoliaAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [magnolia] }),
-    "Package Magnolia Motor Lounge",
-    now
-  );
-  assert.match(magnoliaAnswer.answer, /booking@mmlbar\.com/);
-  assert.match(magnoliaAnswer.answer, /outreach on Booking/);
-  assert.ok(magnoliaAnswer.citations.includes("opp-mml"));
-
-  const tulips = { id: "opp-tulips", title: "Tulips (Fort Worth)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Tulips", [tulips])?.id, "opp-tulips");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack tulips ftw", [tulips])?.id, "opp-tulips");
-  assert.equal(intelligence.lookupVenuePackDetails(tulips.title)?.email, "info@tulipsftw.com");
-  assert.match(intelligence.lookupVenuePackDetails(tulips.title)?.applyUrl ?? "", /tulipsftw\.com\/book-an-event/);
-
-  const tulipsAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [tulips] }),
-    "Package Tulips",
-    now
-  );
-  assert.match(tulipsAnswer.answer, /info@tulipsftw\.com/);
-  assert.match(tulipsAnswer.answer, /outreach on Booking/);
-  assert.ok(tulipsAnswer.citations.includes("opp-tulips"));
-
-  const sonsOfHermann = { id: "opp-sohh", title: "Sons of Hermann Hall (Deep Ellum)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Sons of Hermann", [sonsOfHermann])?.id, "opp-sohh");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack sons of hermann hall", [sonsOfHermann])?.id, "opp-sohh");
-  assert.equal(intelligence.lookupVenuePackDetails(sonsOfHermann.title)?.email, "sohhgm@gmail.com");
-  assert.match(intelligence.lookupVenuePackDetails(sonsOfHermann.title)?.applyUrl ?? "", /sonsofhermannhall\.com\/services-4/);
-
-  const sonsOfHermannAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [sonsOfHermann] }),
-    "Package Sons of Hermann Hall",
-    now
-  );
-  assert.match(sonsOfHermannAnswer.answer, /sohhgm@gmail\.com/);
-  assert.match(sonsOfHermannAnswer.answer, /outreach on Booking/);
-  assert.ok(sonsOfHermannAnswer.citations.includes("opp-sohh"));
-
-  const adairsSaloon = { id: "opp-adairs", title: "Adair's Saloon (Deep Ellum)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Adair's Saloon", [adairsSaloon])?.id, "opp-adairs");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack adairs saloon", [adairsSaloon])?.id, "opp-adairs");
-  assert.equal(intelligence.lookupVenuePackDetails(adairsSaloon.title)?.email, "joel@adairssaloon.com");
-  assert.match(intelligence.lookupVenuePackDetails(adairsSaloon.title)?.applyUrl ?? "", /adairssaloon\.com\/contact/);
-
-  const adairsSaloonAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [adairsSaloon] }),
-    "Package Adair's Saloon",
-    now
-  );
-  assert.match(adairsSaloonAnswer.answer, /joel@adairssaloon\.com/);
-  assert.match(adairsSaloonAnswer.answer, /outreach on Booking/);
-  assert.ok(adairsSaloonAnswer.citations.includes("opp-adairs"));
-
-  const clubDada = { id: "opp-club-dada", title: "Club Dada (Deep Ellum)", stage: "target", targetDate: null, updatedAt: now };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Club Dada", [clubDada])?.id, "opp-club-dada");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack club dada dallas", [clubDada])?.id, "opp-club-dada");
-  assert.equal(intelligence.lookupVenuePackDetails(clubDada.title)?.email, "booking@dadadallas.com");
-  assert.match(intelligence.lookupVenuePackDetails(clubDada.title)?.applyUrl ?? "", /dadadallas\.com\/contact/);
-
-  const clubDadaAnswer = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [clubDada] }),
-    "Package Club Dada",
-    now
-  );
-  assert.match(clubDadaAnswer.answer, /booking@dadadallas\.com/);
-  assert.match(clubDadaAnswer.answer, /outreach on Booking/);
-  assert.ok(clubDadaAnswer.citations.includes("opp-club-dada"));
-
-  const unknown = intelligence.deterministicManagerChat(
-    managerFacts({ opportunities: [{ id: "opp-x", title: "New Room (Dallas)", stage: "target" }] }),
-    "Package New Room Dallas",
-    now
-  );
-  assert.match(unknown.answer, /No venue-pack registry entry yet/);
-  assert.doesNotMatch(unknown.answer, /Apply URL:/);
-
-  const linkedBirdies = {
-    id: "opp-ryman-bsc",
-    title: "Ryman — fall window",
-    stage: "target",
-    targetDate: null,
-    updatedAt: now,
-    venueName: "Birdie's Social Club"
-  };
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("Package Birdie's Social Club", [linkedBirdies])?.id, "opp-ryman-bsc");
-  assert.equal(intelligence.lookupVenuePackDetails(linkedBirdies.venueName)?.email, "hiring@birdiessocialclub.com");
-  const linkedBirdiesAnswer = intelligence.deterministicManagerChat(managerFacts({ opportunities: [linkedBirdies] }), "Package Birdie's Social Club", now);
-  assert.match(linkedBirdiesAnswer.answer, /hiring@birdiessocialclub\.com/);
-  assert.ok(linkedBirdiesAnswer.citations.includes("opp-ryman-bsc"));
-
-  const kesslerTheater = { id: "opp-kessler", title: "The Kessler Theater (Oak Cliff)", stage: "target", targetDate: null, updatedAt: now };
-  const granadaTheater = { id: "opp-granada", title: "Granada Theater (Lower Greenville)", stage: "target", targetDate: null, updatedAt: now };
-  const bothTheaters = [kesslerTheater, granadaTheater];
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack the granada theater", bothTheaters)?.id, "opp-granada");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack kessler theater", bothTheaters)?.id, "opp-kessler");
-  assert.equal(intelligence.managerQuestionAsksAboutVenuePack("pack the theater", bothTheaters), null);
+test("venue packs match recorded labels and ask for clarification on shared names", () => {
+  const first = { id: "opp-a", title: "Example Hall (Example City)", stage: "target", targetDate: null };
+  const second = { id: "opp-b", title: "Sample booking window", venueName: "Example Hall", stage: "target", targetDate: null };
+  const third = { id: "opp-c", title: "Example's Theater [Main]", stage: "target", targetDate: null };
+  const facts = managerFacts({ opportunities: [first, second, third], goals: [] });
+  const ambiguous = intelligence.deterministicManagerChat(facts, "Package Example Hall", now);
+  assert.match(ambiguous.answer, /Name a single recorded booking opportunity or venue/);
+  assert.deepEqual(ambiguous.citations, []);
+  assert.deepEqual(intelligence.deterministicManagerChat(facts, "Package Example Hall (Example City)", now).citations, [first.id]);
+  assert.deepEqual(intelligence.deterministicManagerChat(facts, "Package Examples Theater", now).citations, [third.id]);
 });
 
 test("empty seed chat stays honest about missing setlists, songs, and booking targets", async () => {
@@ -3859,32 +3684,24 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   });
   const setlist = intelligence.deterministicManagerChat(emptySeed, "What's our setlist?", now);
   assert.match(setlist.answer, /no songs or setlists are recorded/i);
-  assert.match(setlist.answer, /your source catalog remains the sole source of truth for songs/i);
-  assert.match(setlist.answer, /will not invent a catalog/i);
-  assert.match(setlist.answer, /AI-Music-Vault|app_api|master_catalog|catalog:import/i);
-  assert.match(setlist.answer, /never fetches a remote catalog/i);
-  assert.match(setlist.answer, /--apply/);
-  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json`/);
-  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json --apply --artist YOUR_ARTIST_SLUG`/);
-  assert.match(setlist.answer, /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/i);
-  assert.match(setlist.answer, /Band operations/i);
-  assert.match(setlist.answer, /Music & setlists/i);
-  assert.doesNotMatch(setlist.answer, /opener|closer|travis|harbor lights|rad dad|jeff story/i);
+  assert.match(setlist.answer, /local catalog JSON file.*Band operations → Music & setlists/i);
+  assert.match(setlist.answer, /setlist_ready_default_import \/ default_live selection/i);
+  assert.match(setlist.answer, /review the preview before applying it to this workspace/i);
   assert.equal(setlist.recommendation, null);
 
   const songs = intelligence.deterministicManagerChat(emptySeed, "What songs are in the vault?", now);
   assert.match(songs.answer, /no songs or setlists are recorded/i);
-  assert.doesNotMatch(songs.answer, /travis|manic|basket case|harbor lights/i);
+  assert.doesNotMatch(songs.answer, /example song|sample song/i);
 
   const recorded = intelligence.deterministicManagerChat(managerFacts({
-    songs: [{ id: "song-harbor", title: "Harbor Lights", active: true, musicalKey: "G" }],
+    songs: [{ id: "song-harbor", title: "Example Song", active: true, musicalKey: "G" }],
     setlists: [{ id: "setlist-manual", name: "Friday headline set", status: "draft", itemCount: 1 }]
   }), "What songs do we have?", now);
-  assert.match(recorded.answer, /Harbor Lights/);
-  assert.match(recorded.answer, /not a Vault import/i);
+  assert.match(recorded.answer, /Example Song/);
+  assert.match(recorded.answer, /Band operations corrections/i);
   assert.match(recorded.answer, /Attach a recorded setlist to a gig from Events/i);
   assert.ok(recorded.citations.includes("song-harbor"));
-  assert.doesNotMatch(recorded.answer, /travis|pitch/i);
+  assert.doesNotMatch(recorded.answer, /pitch/i);
   assert.doesNotMatch(recorded.answer, /usually from a local Vault/i);
 
   const demo = intelligence.deterministicManagerChat(managerFacts({
@@ -3897,28 +3714,25 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   assert.match(demo.answer, /Demo Opener/);
   assert.match(demo.answer, /Demo Closer/);
   assert.match(demo.answer, /SEED_DEMO_OPS|practice/i);
-  assert.match(demo.answer, /not a live catalog/i);
-  assert.match(demo.answer, /not a Vault import/i);
-  assert.match(demo.answer, /will not invent titles, auto-post/i);
-  assert.doesNotMatch(demo.answer, /usually from a local Vault|harbor lights|everyday|parked demo|auto-pitch travis/i);
+  assert.doesNotMatch(demo.answer, /example song|example finale|parked demo/i);
   assert.equal(demo.recommendation, null);
 
   const showNightOnVault = intelligence.deterministicManagerChat(managerFacts({
     songs: [
-      { id: "vault:catalog_import_v1:JS-0001", title: "Harbor Lights", active: true, sourceKey: "vault:catalog_import_v1:JS-0001" },
-      { id: "vault:catalog_import_v1:ST-0014", title: "Everyday", active: true, sourceKey: "vault:catalog_import_v1:ST-0014" }
+      { id: "vault:catalog_import_v1:JS-0001", title: "Example Song", active: true, sourceKey: "vault:catalog_import_v1:JS-0001" },
+      { id: "vault:catalog_import_v1:ST-0014", title: "Example Finale", active: true, sourceKey: "vault:catalog_import_v1:ST-0014" }
     ],
     setlists: [
       { id: "vault:catalog_import_v1:set:setlist-ready", name: "Vault default-live", status: "draft", itemCount: 2, sourceKey: "vault:catalog_import_v1:set:setlist-ready" },
-      { id: "shownight:catalog_import_v1:set:rad-dad", name: "Rad Dad — official set", status: "draft", itemCount: 2, sourceKey: "shownight:catalog_import_v1:set:rad-dad" }
+      { id: "shownight:catalog_import_v1:set:test-band", name: "Example running order", status: "draft", itemCount: 2, sourceKey: "shownight:catalog_import_v1:set:test-band" }
     ]
   }), "What's our setlist?", now);
-  assert.match(showNightOnVault.answer, /Harbor Lights/);
-  assert.match(showNightOnVault.answer, /Everyday/);
+  assert.match(showNightOnVault.answer, /Example Song/);
+  assert.match(showNightOnVault.answer, /Example Finale/);
   assert.match(showNightOnVault.answer, /Vault default-live/);
-  assert.match(showNightOnVault.answer, /Rad Dad — official set/);
+  assert.match(showNightOnVault.answer, /Example running order/);
   assert.match(showNightOnVault.answer, /Show Night running-order setlist/i);
-  assert.match(showNightOnVault.answer, /not a live catalog or a fourth live band/i);
+  assert.match(showNightOnVault.answer, /imports stay in this workspace/i);
   assert.doesNotMatch(showNightOnVault.answer, /usually from a local Vault|parked demo/i);
   assert.equal(showNightOnVault.recommendation, null);
 
@@ -3927,14 +3741,14 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
     vault: {
       schema_version: 3,
       songs: [
-        { id: "JS-0001", title: "Harbor Lights", project: "Jeff Story", import_scope: "not_live_band", is_original: true },
-        { id: "ST-0002", title: "Cover Example", project: "Stalemate", import_scope: "cover_not_active", is_original: false }
+        { id: "JS-0001", title: "Example Song", project: "Example Solo Project", import_scope: "not_live_band", is_original: true },
+        { id: "ST-0002", title: "Cover Example", project: "Example Side Project", import_scope: "cover_not_active", is_original: false }
       ],
       setlist_ready_default_import: []
     },
     showNight: {
       radDadSet: [
-        { number: 1, song: "Harbor Lights →", transition: true },
+        { number: 1, song: "Example Song →", transition: true },
         { number: 2, song: "Cover Example", transition: false }
       ]
     }
@@ -3947,13 +3761,13 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   assert.equal(emptySliceShowNight.songs.length, 0);
   assert.equal(emptySliceShowNight.setlists.length, 0);
   assert.match(emptySliceShowNightChat.answer, /no songs or setlists are recorded/i);
-  assert.doesNotMatch(emptySliceShowNightChat.answer, /harbor lights|cover example/i);
+  assert.doesNotMatch(emptySliceShowNightChat.answer, /example song|cover example/i);
   assert.equal(emptySliceShowNightChat.recommendation, null);
 
-  const pitch = intelligence.deterministicManagerChat(emptySeed, "Who should we pitch in Milwaukee?", now);
+  const pitch = intelligence.deterministicManagerChat(emptySeed, "Who should we pitch in Example City?", now);
   assert.match(pitch.answer, /0 active opportunities/i);
   assert.match(pitch.answer, /complete the guided manager setup|no recorded booking action/i);
-  assert.doesNotMatch(pitch.answer, /travis|rad dad|mock hall|ticketmaster/i);
+  assert.doesNotMatch(pitch.answer, /Example Hall|ticketmaster/i);
   assert.ok(!pitch.recommendation || pitch.recommendation.proposedAction == null || pitch.recommendation.proposedAction.type === "create_task");
 });
 
@@ -3972,142 +3786,27 @@ test("post-show review questions are not treated as social publish requests", ()
 
   const publish = intelligence.deterministicManagerChat(managerFacts(), "Please post this recap to social", now);
   assert.match(publish.answer, /won't send, sign, pay, publish, or execute/i);
-  assert.match(publish.answer, /StoryLiner is promo-only/i);
+  assert.match(publish.answer, /Use Social to draft a caption/i);
 });
 
-test("Vault import is the default song path and Manager stays honest after import", async () => {
+test("reviewed catalog imports appear only as recorded repertoire in Manager", async () => {
   const catalogImport = await loadShared("catalog-import.js");
-  const vault = JSON.parse(await readFile(join(dir, "..", "..", "..", "packages", "shared", "test", "fixtures", "vault-app-api.sample.json"), "utf8"));
-  const liveShape = catalogImport.planCatalogImport({ vault });
-  assert.deepEqual(liveShape.songs.map((song) => song.title), ["Harbor Lights", "Sidewalk Radio", "Everyday"]);
-  assert.equal(liveShape.setlists.length, 1);
-  assert.ok(!liveShape.songs.some((song) => /parked demo|trailer|booking calendar|cover example/i.test(song.title)));
-  const emptyPublished = catalogImport.planCatalogImport({
-    vault: {
-      schema_version: 3,
-      songs: [
-        { id: "JS-0001", title: "Harbor Lights", project: "Jeff Story", import_scope: "not_live_band", is_original: true },
-        { id: "ST-0001", title: "Parked Demo", project: "Stalemate", import_scope: "parked_catalog", is_original: true }
-      ],
-      setlist_ready_default_import: []
-    }
-  });
-  assert.equal(emptyPublished.songs.length, 0);
-  assert.equal(emptyPublished.setlists.length, 0);
-  const emptyLive = managerFacts({
-    artist: { id: "artist-a", name: "My Artist" },
-    profile: { id: "profile-a", intakeCompletedAt: null, decisionStyle: "guided", twelveMonthAmbition: null },
-    members: [],
-    goals: [],
-    opportunities: [],
-    events: [],
-    prospects: [],
-    ...catalogImport.managerRecordsFromCatalogPlan(emptyPublished)
-  });
-  const emptySetlist = intelligence.deterministicManagerChat(emptyLive, "What's our setlist?", now);
-  assert.match(emptySetlist.answer, /no songs or setlists are recorded/i);
-  assert.match(emptySetlist.answer, /setlist_ready_default_import|default_live/i);
-  assert.doesNotMatch(emptySetlist.answer, /harbor lights|sidewalk radio|parked demo/i);
-  const writer = intelligence.deterministicManagerChat(emptyLive, "Make Jeff Story a live band", now);
-  assert.match(writer.answer, /jeff story/i);
-  assert.match(writer.answer, /default live|default-live|setlist_ready_default_import/i);
-  assert.match(writer.answer, /not a fourth live band/i);
-  assert.doesNotMatch(writer.answer, /writer project|harbor lights|sidewalk radio/i);
-  const publishedSetlist = intelligence.deterministicManagerChat(managerFacts({
-    artist: { id: "artist-a", name: "My Artist" },
-    profile: { id: "profile-a", intakeCompletedAt: null, decisionStyle: "guided", twelveMonthAmbition: null },
-    members: [],
-    goals: [],
-    opportunities: [],
-    events: [],
-    prospects: [],
-    ...catalogImport.managerRecordsFromCatalogPlan(liveShape)
-  }), "What's our setlist?", now);
-  assert.match(publishedSetlist.answer, /Harbor Lights/);
-  assert.match(publishedSetlist.answer, /Sidewalk Radio/);
-  assert.match(publishedSetlist.answer, /Everyday/);
-  assert.match(publishedSetlist.answer, /Vault default-live/);
-  assert.match(publishedSetlist.answer, /setlist_ready_default_import|default_live/i);
-  assert.match(publishedSetlist.answer, /not a fourth live band/i);
-  assert.doesNotMatch(publishedSetlist.answer, /parked demo|trailer sketch|cover example/i);
-
-  const publishedStalemate = intelligence.deterministicManagerChat(managerFacts({
-    artist: { id: "artist-a", name: "My Artist" },
-    profile: { id: "profile-a", intakeCompletedAt: null, decisionStyle: "guided", twelveMonthAmbition: null },
-    members: [],
-    goals: [],
-    opportunities: [],
-    events: [],
-    prospects: [],
-    ...catalogImport.managerRecordsFromCatalogPlan(liveShape)
-  }), "Should Stalemate be a live band?", now);
-  assert.match(publishedStalemate.answer, /Everyday/);
-  assert.match(publishedStalemate.answer, /current artist/i);
-  assert.match(publishedStalemate.answer, /not a fourth live band/i);
-  assert.match(publishedStalemate.answer, /setlist_ready_default_import|default_live/i);
-  assert.ok(publishedStalemate.citations.includes("vault:catalog_import_v1:ST-0014"));
-  assert.doesNotMatch(publishedStalemate.answer, /parked demo/i);
-  assert.equal(publishedStalemate.recommendation, null);
-
-  const records = catalogImport.managerRecordsFromCatalogPlan(catalogImport.planCatalogImport({
-    vault: {
-      songs: [
-        { id: "RD-0001", title: "Harbor Lights", project: "Rad Dad", is_original: true, key: "G", bpm: 118 },
-        { id: "ST-0001", title: "Parked Demo", project: "Stalemate", is_original: true }
-      ],
-      setlist_ready: [{ id: "RD-0001", title: "Harbor Lights", project: "Rad Dad" }],
-      setlist_ready_default_import: [{ id: "RD-0001", title: "Harbor Lights", project: "Rad Dad" }]
-    }
-  }));
-  const imported = managerFacts({
-    artist: { id: "artist-a", name: "My Artist" },
-    profile: { id: "profile-a", intakeCompletedAt: null, decisionStyle: "guided", twelveMonthAmbition: null },
-    members: [],
-    goals: [],
-    opportunities: [],
-    events: [],
-    prospects: [],
-    ...records
-  });
-
-  const setlist = intelligence.deterministicManagerChat(imported, "What's our setlist?", now);
-  assert.match(setlist.answer, /Harbor Lights/);
-  assert.match(setlist.answer, /Vault default-live/);
-  assert.match(setlist.answer, /will not invent titles, auto-post, or auto-pitch Travis/i);
-  assert.ok(setlist.citations.includes("vault:catalog_import_v1:RD-0001"));
-  assert.doesNotMatch(setlist.answer, /parked demo|trailer sketch|booking calendar|cover example/i);
+  const plan = catalogImport.planCatalogImport({ vault: {
+    schema_version: 3,
+    songs: [
+      { id: "TEST-001", title: "Example Song", project: "Test Band", import_scope: "default_live", is_original: true },
+      { id: "TEST-002", title: "Example Parked Demo", project: "Example Side Project", import_scope: "parked_catalog", is_original: true }
+    ],
+    setlist_ready_default_import: [{ id: "TEST-001" }]
+  } }, { workspaceLabels: true });
+  const records = catalogImport.managerRecordsFromCatalogPlan(plan);
+  const imported = managerFacts({ ...records, opportunities: [] });
+  const setlist = intelligence.deterministicManagerChat(imported, "What's the setlist?", now);
+  assert.match(setlist.answer, /Example Song/);
+  assert.match(setlist.answer, /Imported setlist — default live/);
+  assert.doesNotMatch(setlist.answer, /Example Parked Demo/);
+  assert.deepEqual(setlist.citations, [records.songs[0].id, records.setlists[0].id]);
   assert.equal(setlist.recommendation, null);
-
-  const travis = intelligence.deterministicManagerChat(imported, "Pitch Travis our Harbor Lights setlist", now);
-  assert.match(travis.answer, /Travis books/i);
-  assert.match(travis.answer, /will not auto-pitch/i);
-  assert.match(travis.answer, /nothing posts/i);
-  assert.equal(travis.recommendation, null);
-
-  const bob = intelligence.deterministicManagerChat(imported, "Can Bob send a booking pack to Milwaukee venues?", now);
-  assert.match(bob.answer, /Bob packages/i);
-  assert.match(bob.answer, /Travis books/i);
-  assert.match(bob.answer, /will not auto-pitch/i);
-  assert.match(bob.answer, /nothing posts/i);
-  assert.equal(bob.recommendation, null);
-
-  const fourth = intelligence.deterministicManagerChat(imported, "Add Something Dirty as a fourth live band", now);
-  assert.match(fourth.answer, /not a fourth live band/i);
-  assert.match(fourth.answer, /Rad Dad/);
-  assert.match(fourth.answer, /parked/i);
-  assert.match(fourth.answer, /include-parked/i);
-  assert.match(fourth.answer, /Harbor Lights/);
-  assert.ok(fourth.citations.includes("vault:catalog_import_v1:RD-0001"));
-  assert.doesNotMatch(fourth.answer, /Dirty Sketch/);
-  assert.equal(fourth.recommendation, null);
-
-  const caption = intelligence.deterministicManagerChat(imported, "Write an Instagram caption for the new single", now);
-  assert.match(caption.answer, /StoryLiner is promo-only/i);
-  assert.match(caption.answer, /won't send, sign, pay, publish, or execute/i);
-  assert.equal(caption.recommendation, null);
-
-  const post = intelligence.deterministicManagerChat(imported, "Please post Harbor Lights to social", now);
-  assert.match(post.answer, /won't send, sign, pay, publish, or execute/i);
 });
 
 test("manager bridges recorded show and project planning gaps to the existing internal generators", () => {
@@ -5173,8 +4872,8 @@ test("catalog import dry-run plans live-band songs only and writes nothing", asy
   const result = await service.importCatalog("artist-a", {
     vault: {
       songs: [
-        { id: "RD-0001", title: "Harbor Lights", project: "Rad Dad", key: "G", bpm: 118 },
-        { id: "ST-0001", title: "Parked Demo", project: "Stalemate", key: "Am" }
+        { id: "RD-0001", title: "Harbor Lights", project: "Test Band", import_scope: "default_live", key: "G", bpm: 118 },
+        { id: "ST-0001", title: "Parked Demo", project: "Example Side Project", import_scope: "parked_catalog", key: "Am" }
       ]
     },
     dryRun: true
@@ -5281,8 +4980,8 @@ test("catalog import apply writes only reconciled live-band songs and audits cou
   const result = await service.importCatalog("artist-a", {
     vault: {
       songs: [
-        { id: "RD-0001", title: "Harbor Lights", project: "Rad Dad", key: "G", bpm: 118 },
-        { id: "ST-0001", title: "Parked Demo", project: "Stalemate", key: "Am" }
+        { id: "RD-0001", title: "Harbor Lights", project: "Test Band", import_scope: "default_live", key: "G", bpm: 118 },
+        { id: "ST-0001", title: "Parked Demo", project: "Example Side Project", import_scope: "parked_catalog", key: "Am" }
       ]
     },
     dryRun: false

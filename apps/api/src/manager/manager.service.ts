@@ -14,6 +14,8 @@ import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
   managerQuestionNeedsRecordedDeskAnswer,
+  managerQuestionAsksAboutVenuePack,
+  managerQuestionAsksForBookingPackage,
   deterministicManagerPlanHealth,
   mergeManagerBriefCandidates,
   managerQuestionAsksAboutFollowThrough,
@@ -2357,6 +2359,27 @@ export class ManagerService {
     const subjectReference = resolveManagerSubjectReference(input.message, managerSubjectCandidates(facts));
     const responseAdaptation = managerResponseAdaptationPolicy(facts.profile?.decisionStyle ?? "guided", responseFeedback);
     const naturalFeedbackAnswer = managerNaturalFeedbackAcknowledgement(naturalFeedback);
+    const packageOpportunities = managerQuestionAsksForBookingPackage(input.message)
+      ? facts.opportunities.map((row) => ({ ...row, venueName: row.venue?.artistId === artistId ? row.venue.name : null }))
+      : null;
+    const packTarget = packageOpportunities && managerQuestionAsksAboutVenuePack(input.message, packageOpportunities);
+    const venue = facts.opportunities.find((row) => row.id === packTarget?.id)?.venue;
+    const ownedVenue = venue?.artistId === artistId ? venue : null;
+    const [contacts, bookingProfile] = packTarget ? await Promise.all([
+      ownedVenue ? this.prisma.client.contact.findMany({
+        where: { artistId, venueId: ownedVenue.id, OR: [{ email: { not: null } }, { phone: { not: null } }] },
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 3, select: { fullName: true, email: true, phone: true }
+      }) : [],
+      this.prisma.client.artistBookingProfile.findUnique({ where: { artistId }, select: { pressKitUrl: true, liveVideoUrl: true } })
+    ]) : [[], null] as const;
+    const recordedChatFacts = packageOpportunities ? {
+      ...sharedFacts,
+      opportunities: packageOpportunities,
+      bookingPackage: packTarget ? {
+        opportunityId: packTarget.id, market: ownedVenue ? [ownedVenue.city, ownedVenue.region, ownedVenue.country].filter(Boolean).join(", ") : null,
+        contacts: [...contacts], ...bookingProfile
+      } : null
+    } : sharedFacts;
     const fallback = memoryCaptureRoute
       ? deterministicManagerChat(sharedFacts, input.message, now, continuity, subjectReference, responseAdaptation)
       : naturalFeedbackAnswer
@@ -2377,7 +2400,7 @@ export class ManagerService {
         ? { answer: eventCapture.message, citations: eventCapture.duplicateEventId ? [eventCapture.duplicateEventId] : eventCapture.action?.bandMemberIds.slice(0, 8) ?? [], recommendation: eventCapture.action ? managerConversationEventRecommendation(eventCapture.action) : null }
       : writeClaimRoute
         ? { answer: writeClaim.message ?? "I did not change a booking, invoice, catalog, or setlist record from this chat.", citations: [], recommendation: null }
-      : deterministicManagerChat(sharedFacts, input.message, now, continuity, subjectReference, responseAdaptation);
+      : deterministicManagerChat(recordedChatFacts, input.message, now, continuity, subjectReference, responseAdaptation);
     const coachingTopics = managerCoachingTopics(input.message).map((topic) => topic.id);
     const unknownCoachingTopic = managerUnrecognizedCoachingTopic(input.message);
     const coachingRoute = coachingTopics.length > 0 || Boolean(unknownCoachingTopic);

@@ -1190,30 +1190,25 @@ export function catalogRecordProvenance(
   };
 }
 
-function catalogStatusMessage(provenance: CatalogRecordProvenance, legacyManagerCopy: boolean): string {
+function catalogStatusMessage(provenance: CatalogRecordProvenance): string {
   if (provenance.source === "none") {
-    if (!legacyManagerCopy) return "No songs are recorded. Preview a local catalog JSON file in Band operations → Music & setlists. The default import uses the published setlist_ready_default_import / default_live selection.";
-    return `No songs are recorded. Vault is the catalog. The default import uses the published setlist_ready_default_import / default_live slice from a local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\`. ${CATALOG_CLI_APPLY_HINT} ${CATALOG_BAND_OPS_IMPORT_HINT} This empty table is not a second catalog.`;
+    return "No songs are recorded. Preview a local catalog JSON file in Band operations → Music & setlists. The default import uses the published setlist_ready_default_import / default_live selection.";
   }
   const countLabel = `${provenance.songCount} song${provenance.songCount === 1 ? "" : "s"} recorded`;
   if (provenance.source === "vault") {
-    if (!legacyManagerCopy) return `${countLabel} (${provenance.vaultSongCount} from catalog JSON). The default import uses the published setlist_ready_default_import / default_live selection for this workspace. Duration stays unknown until recorded.`;
-    return `${countLabel} (${provenance.vaultSongCount} from Vault). Default import is Vault's published setlist_ready_default_import / default_live slice on the current artist — not a fourth live band. Duration stays unknown until Band operations records it.`;
+    return `${countLabel} (${provenance.vaultSongCount} from catalog JSON). The default import uses the published setlist_ready_default_import / default_live selection for this workspace. Duration stays unknown until recorded.`;
   }
   if (provenance.source === "show_night") {
-    if (!legacyManagerCopy) return `${countLabel} from a Show Night running-order import in this workspace.`;
-    return `${countLabel} from Show Night on the current artist — not a fourth live band. Vault remains the catalog; Show Night is a running-order import, not a second catalog.`;
+    return `${countLabel} from a Show Night running-order import in this workspace.`;
   }
   if (provenance.source === "demo") {
-    if (!legacyManagerCopy) return `${countLabel} from practice data. The default catalog JSON import still uses the published setlist_ready_default_import / default_live selection.`;
-    return `${countLabel} from SEED_DEMO_OPS practice data. This is not a live catalog and not a Vault import. Default import is still the published setlist_ready_default_import / default_live slice.`;
+    return `${countLabel} from practice data. The default catalog JSON import still uses the published setlist_ready_default_import / default_live selection.`;
   }
   if (provenance.source === "manual") {
-    if (!legacyManagerCopy) return `${countLabel} as Band operations corrections. The default catalog JSON import still uses the published setlist_ready_default_import / default_live selection.`;
-    return `${countLabel} as Band operations corrections. This is not a Vault import and not a second catalog. Default import remains the published setlist_ready_default_import / default_live slice.`;
+    return `${countLabel} as Band operations corrections. The default catalog JSON import still uses the published setlist_ready_default_import / default_live selection.`;
   }
   const parts = [
-    provenance.vaultSongCount ? `${provenance.vaultSongCount} from ${legacyManagerCopy ? "Vault" : "catalog JSON"}` : null,
+    provenance.vaultSongCount ? `${provenance.vaultSongCount} from catalog JSON` : null,
     provenance.showNightSongCount ? `${provenance.showNightSongCount} from Show Night` : null,
     provenance.demoSongCount ? `${provenance.demoSongCount} practice/demo` : null,
     provenance.manualSongCount ? `${provenance.manualSongCount} Band operations` : null,
@@ -1224,13 +1219,11 @@ function catalogStatusMessage(provenance: CatalogRecordProvenance, legacyManager
       ? `${provenance.demoSetlistCount} practice/demo setlist${provenance.demoSetlistCount === 1 ? "" : "s"}`
       : null,
     provenance.vaultSetlistCount && !provenance.vaultSongCount
-      ? `${provenance.vaultSetlistCount} ${legacyManagerCopy ? "Vault" : "catalog JSON"} setlist${provenance.vaultSetlistCount === 1 ? "" : "s"}`
+      ? `${provenance.vaultSetlistCount} catalog JSON setlist${provenance.vaultSetlistCount === 1 ? "" : "s"}`
       : null
   ].filter((part): part is string => Boolean(part));
   const breakdown = `${countLabel} (${parts.join(", ")}).`;
-  return legacyManagerCopy
-    ? `${breakdown} Vault rows follow the published setlist_ready_default_import / default_live slice on the current artist; Show Night, practice/demo, and one-off rows are not a live catalog or a fourth live band.`
-    : `${breakdown} Imports stay in this workspace. The default catalog JSON import uses the published setlist_ready_default_import / default_live selection.`;
+  return `${breakdown} Imports stay in this workspace. The default catalog JSON import uses the published setlist_ready_default_import / default_live selection.`;
 }
 
 type CatalogStatusRecords = {
@@ -1238,26 +1231,20 @@ type CatalogStatusRecords = {
   setlists: { sourceKey?: string | null }[];
 };
 
-function describeCatalogStatus(input: CatalogStatusRecords, legacyManagerCopy: boolean): SongCatalogStatus {
+export function describeWorkspaceCatalogStatus(input: CatalogStatusRecords): SongCatalogStatus {
   const provenance = catalogRecordProvenance(input.songs, input.setlists);
   return {
     policyVersion: CATALOG_IMPORT_POLICY_VERSION,
     empty: provenance.songCount === 0,
     setlistCount: input.setlists.length,
     defaultImport: "pnpm catalog:import -- --source ./app_api.json",
-    message: catalogStatusMessage(provenance, legacyManagerCopy),
+    message: catalogStatusMessage(provenance),
     ...provenance
   };
 }
 
-/** Keep the wording used in the Manager's pinned deterministic answers. */
-export function describeSongCatalogStatus(input: CatalogStatusRecords): SongCatalogStatus {
-  return describeCatalogStatus(input, true);
-}
-
-export function describeWorkspaceCatalogStatus(input: CatalogStatusRecords): SongCatalogStatus {
-  return describeCatalogStatus(input, false);
-}
+/** Catalog status uses the same workspace wording in Manager and Operations. */
+export const describeSongCatalogStatus = describeWorkspaceCatalogStatus;
 
 export function managerRecordsFromCatalogPlan(plan: CatalogImportPlan) {
   return {
