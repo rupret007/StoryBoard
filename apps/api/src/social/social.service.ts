@@ -4,9 +4,11 @@ import {
   resolveSocialCaptionVoice,
   resolveSocialVoice,
   SOCIAL_SHOW_NOT_RECORDED,
+  SOCIAL_VOICE_KEYS,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
   socialDropInputSchema,
+  voiceProfileFor,
   type SocialDropInput,
   type SocialPlatform,
   type SocialPostBatchPayload,
@@ -31,6 +33,10 @@ function parseOptionalDate(value?: string | null): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function builtInCaptionVoice(artistName: string): SocialVoiceKey {
+  return SOCIAL_VOICE_KEYS.find((voice) => resolveSocialCaptionVoice(artistName, voice) !== "unknown") ?? "unknown";
+}
+
 @Injectable()
 export class SocialService {
   constructor(
@@ -44,8 +50,10 @@ export class SocialService {
   async workspace(artistId: string, canManage: boolean) {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const env = this.execution.env();
+    const accountVoice = resolveSocialVoice(artist.name);
+    const initialVoice = builtInCaptionVoice(artist.name);
     if (canManage && socialAdapterMode(env) === "mock") {
-      await this.ensureMockAccounts(artistId, artist.name, resolveSocialVoice(artist.name));
+      await this.ensureMockAccounts(artistId, artist.name, accountVoice);
     }
     const [posts, accounts, connections, events, voiceProfile] = await Promise.all([
       this.prisma.client.socialPost.findMany({
@@ -78,7 +86,9 @@ export class SocialService {
           timezone: true
         }
       }),
-      this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
+      canManage && initialVoice !== "unknown"
+        ? this.ensureVoiceProfile(artistId, initialVoice)
+        : this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
     ]);
     const voiceKey = resolveSocialCaptionVoice(artist.name, voiceProfile?.voiceKey);
     return {
@@ -116,7 +126,7 @@ export class SocialService {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     // Preserve the account-matching key used by posting. Drafting requires this artist's profile.
     const voiceKey = resolveSocialVoice(artist.name);
-    const voiceRow = await this.ensureVoiceProfile(artistId);
+    const voiceRow = await this.ensureVoiceProfile(artistId, builtInCaptionVoice(artist.name));
     const captionVoice = resolveSocialCaptionVoice(artist.name, voiceRow.voiceKey);
     if (socialAdapterMode(this.execution.env()) === "mock") {
       await this.ensureMockAccounts(artistId, artist.name, voiceKey);
@@ -397,21 +407,27 @@ export class SocialService {
     }
   }
 
-  private async ensureVoiceProfile(artistId: string) {
-    const existing = await this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } });
+  private async ensureVoiceProfile(artistId: string, voiceKey: SocialVoiceKey) {
+    const profiles = this.prisma.client.socialVoiceProfile;
+    const where = { artistId };
+    const existing = await profiles.findUnique({ where });
     if (existing) return existing;
-    return this.prisma.client.socialVoiceProfile.create({
+
+    const profile = voiceProfileFor(voiceKey);
+    await profiles.createMany({
       data: {
         artistId,
-        voiceKey: "unknown",
-        toneDescription: "Neutral voice based on this workspace’s confirmed facts.",
-        toneRules: [],
-        bannedPhrases: [],
-        bannedTopics: [],
-        emojiTolerance: 1,
+        voiceKey,
+        toneDescription: profile?.toneDescription ?? "Neutral voice based on this workspace’s confirmed facts.",
+        toneRules: profile?.toneRules ?? [],
+        bannedPhrases: profile?.bannedPhrases ?? [],
+        bannedTopics: profile?.bannedTopics ?? [],
+        emojiTolerance: profile?.emojiTolerance ?? 1,
         confirmedFacts: []
-      }
+      },
+      skipDuplicates: true
     });
+    return profiles.findUniqueOrThrow({ where });
   }
 
   private async ensureMockAccounts(artistId: string, artistName: string, voiceKey: SocialVoiceKey) {

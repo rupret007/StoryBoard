@@ -157,7 +157,8 @@ export class VenueBookingService {
         created: false,
         contactLinked: Boolean(prospect.contactId),
         applicationTask: null,
-        outreachNote: OUTREACH_NOTE
+        outreachNote: OUTREACH_NOTE,
+        travisNote: OUTREACH_NOTE
       };
     }
 
@@ -227,7 +228,8 @@ export class VenueBookingService {
       created: true,
       contactLinked: Boolean(prospect.contactId),
       applicationTask,
-      outreachNote: OUTREACH_NOTE
+      outreachNote: OUTREACH_NOTE,
+      travisNote: OUTREACH_NOTE
     };
   }
 }

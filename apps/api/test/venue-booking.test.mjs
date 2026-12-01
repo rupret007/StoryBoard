@@ -1,5 +1,9 @@
-import test from "node:test";
-import { DFW_VENUE_PACK_CANONICAL, DFW_WEB_APPLICATION_VENUE_SLUGS } from "@storyboard/shared";
+import test, { after, before } from "node:test";
+import {
+  DFW_VENUE_PACK_CANONICAL,
+  DFW_WEB_APPLICATION_VENUE_SLUGS,
+  resolveVenuePackOutreachContext
+} from "@storyboard/shared";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
@@ -12,9 +16,29 @@ const load = async (file) => {
 
 const { VenueBookingService } = await load("venue-booking.service.js");
 
-const markerSlug = DFW_WEB_APPLICATION_VENUE_SLUGS.values().next().value;
+const markerSlug = "example-hall";
 const venuePackMarker = `seed:dfw-venue-pack:${markerSlug}`;
 const exampleApplyUrl = "https://venue.example.com/apply";
+const catalogVenue = {
+  slug: markerSlug,
+  name: "Example Hall",
+  city: "Example City",
+  region: "Example Region",
+  capacity: null,
+  matchKeys: ["example hall"],
+  email: "booking@catalog.example.com",
+  phone: "555-0101",
+  applyUrl: "https://catalog.example.com/apply"
+};
+
+before(() => {
+  DFW_VENUE_PACK_CANONICAL.push(catalogVenue);
+  DFW_WEB_APPLICATION_VENUE_SLUGS.add(markerSlug);
+});
+after(() => {
+  DFW_VENUE_PACK_CANONICAL.pop();
+  DFW_WEB_APPLICATION_VENUE_SLUGS.delete(markerSlug);
+});
 
 const exampleVenue = {
   id: "venue-example",
@@ -149,10 +173,10 @@ test("getPackDetail surfaces booking email, apply URL, and web-application flag"
   assert.equal(detail.pack.webApplicationFirst, true);
 });
 
-const catalogName = DFW_VENUE_PACK_CANONICAL.find((pack) => pack.slug === markerSlug).name;
-for (const [label, name] of [["exact", catalogName], ["partial", `Example Hall with ${catalogName}`]]) {
+for (const [label, name] of [["exact", catalogVenue.name], ["partial", `${catalogVenue.name} Annex`]]) {
   test(`a venue with a ${label} catalog name match cannot inherit outreach`, async () => {
     const venue = { ...exampleVenue, id: "venue-other", name, notes: null };
+    assert.equal(resolveVenuePackOutreachContext(venue).pack, catalogVenue);
     const { service, state } = serviceFixture({ venue });
     const detail = await service.getPackDetail(venue.artistId, venue.id);
     assert.deepEqual(detail.contacts, []);
@@ -256,6 +280,7 @@ test("createProspectFromVenue links contact and creates application task for web
   assert.equal(state.tasks.length, 1);
   assert.match(state.tasks[0].title, /Submit application at/);
   assert.match(result.outreachNote, /Your team owns outreach.*Nothing sends automatically/);
+  assert.equal(result.travisNote, result.outreachNote);
 });
 
 test("createProspectFromVenue is idempotent per venue", async () => {
@@ -266,6 +291,7 @@ test("createProspectFromVenue is idempotent per venue", async () => {
   assert.equal(second.created, false);
   assert.equal(second.contactLinked, true);
   assert.match(second.outreachNote, /Your team owns outreach.*Nothing sends automatically/);
+  assert.equal(second.travisNote, second.outreachNote);
   assert.equal(state.prospects.length, 1);
   assert.equal(state.tasks.length, 1);
 });

@@ -1787,7 +1787,7 @@ test("manager chat refuses booking invoice catalog and setlist writes without cl
   assert.equal(catalog.status, "refused");
   assert.equal(catalog.kind, "catalog_import");
   assert.match(catalog.message, /did not import or apply a catalog/i);
-  assert.match(catalog.message, /catalog:import|--apply/i);
+  assert.match(catalog.message, /`pnpm catalog:import -- --source \.\/app_api\.json --apply`/);
 
   const setlist = writeClaim.resolveManagerWriteClaim("Save the setlist");
   assert.equal(setlist.status, "refused");
@@ -3861,6 +3861,8 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   assert.match(setlist.answer, /AI-Music-Vault|app_api|master_catalog|catalog:import/i);
   assert.match(setlist.answer, /never fetches a remote catalog/i);
   assert.match(setlist.answer, /--apply/);
+  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json`/);
+  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json --apply`/);
   assert.match(setlist.answer, /rad dad/i);
   assert.match(setlist.answer, /not a second catalog/i);
   assert.match(setlist.answer, /Band operations/i);
@@ -5199,6 +5201,7 @@ test("catalog status reports an empty song library and points to local JSON impo
   assert.equal(status.source, "none");
   assert.equal(status.defaultImport, "pnpm catalog:import -- --source ./app_api.json");
   assert.match(status.message, /No songs are recorded.*Preview a local catalog JSON file/i);
+  assert.match(status.message, /Band operations → Music & setlists/i);
 });
 
 test("catalog status identifies seeded songs as practice data", async () => {

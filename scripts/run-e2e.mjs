@@ -108,7 +108,7 @@ execFileSync("node", ["scripts/reset-test-database.mjs"], {
 });
 execFileSync("node", ["prisma/seed.mjs"], {
   cwd: root,
-  env,
+  env: { ...env, SEED_DFW_VENUE_PACKS: "false" },
   stdio: "inherit"
 });
 // Playwright starts the production servers, so make this command self-contained:

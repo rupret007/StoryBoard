@@ -289,7 +289,7 @@ test("live Vault schema 3 sample uses the published default-live slice and field
   assert.equal(emptyStatus.source, "none");
   assert.match(emptyStatus.message, /No songs are recorded.*Preview a local catalog JSON file/i);
   assert.match(emptyStatus.message, /setlist_ready_default_import|default_live/i);
-  assert.match(emptyStatus.message, /Band operations/i);
+  assert.match(emptyStatus.message, /Band operations → Music & setlists/i);
 
   const importedStatus = shared.describeWorkspaceCatalogStatus({
     songs: plan.songs.map((song) => ({ sourceKey: song.sourceKey })),
@@ -327,7 +327,7 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   assert.equal(shared.catalogSourceKind("shownight:catalog_import_v1:song:rad-dad:harbor-lights"), "show_night");
   assert.equal(shared.catalogSourceKind("seed:demo:opener"), "demo");
   assert.equal(shared.catalogSourceKind(null), "manual");
-  assert.equal(shared.catalogSourceLabel("vault:catalog_import_v1:JS-0001"), "Vault import");
+  assert.equal(shared.catalogSourceLabel("vault:catalog_import_v1:JS-0001"), "Catalog JSON import");
   assert.equal(shared.catalogSourceLabel("shownight:catalog_import_v1:set:rad-dad"), "Show Night");
   assert.equal(shared.catalogSourceLabel("seed:demo:setlist"), "Practice data");
   assert.equal(shared.catalogSourceLabel(null), "Band operations");
@@ -638,7 +638,7 @@ test("catalog:import CLI dry-runs app_api and refuses the Vault spine and remote
     await writeFile(official, JSON.stringify(officialSetDump));
     const officialDryRun = spawnSync(process.execPath, [script, "--show-night", official], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
     assert.equal(officialDryRun.status, 0, officialDryRun.stderr);
-    assert.match(officialDryRun.stdout, /setlist Rad Dad — official set/);
+    assert.match(officialDryRun.stdout, /setlist Show Night official set/);
     assert.match(officialDryRun.stdout, /song Harbor Lights/);
     assert.doesNotMatch(officialDryRun.stdout, /Parked Demo/);
 

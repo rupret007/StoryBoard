@@ -1814,7 +1814,7 @@ function deterministicManagerChatBase(
     const activeSongs = songs.filter((song) => song.active !== false);
     if (!songs.length && !setlists.length) {
       return {
-        answer: `No songs or setlists are recorded for this artist. StoryBoard will not invent a catalog. Vault is the sole catalog; default import is the published setlist_ready_default_import / default_live slice (Rad Dad + Jeff Story + recorded Rad Dad plays) from a local app_api.json (\`pnpm catalog:import\`, dry-run by default; \`--apply\` writes). ${CATALOG_BAND_OPS_IMPORT_HINT} That empty table is not a second catalog. StoryBoard never fetches a remote catalog.`,
+        answer: `No songs or setlists are recorded for this artist. StoryBoard will not invent a catalog. Vault is the sole catalog; default import is the published setlist_ready_default_import / default_live slice (Rad Dad + Jeff Story + recorded Rad Dad plays) from a local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\` and apply the reviewed import with \`pnpm catalog:import -- --source ./app_api.json --apply\`. ${CATALOG_BAND_OPS_IMPORT_HINT} That empty table is not a second catalog. StoryBoard never fetches a remote catalog.`,
         citations: [],
         recommendation: null
       };

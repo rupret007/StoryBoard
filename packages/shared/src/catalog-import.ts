@@ -12,7 +12,6 @@ export const CATALOG_IMPORT_SCOPES = [
   "not_setlist_ready",
   "cover_not_active"
 ] as const;
-export const VAULT_SAMPLE_CATALOG_RELATIVE_PATH = "packages/shared/test/fixtures/vault-app-api.sample.json";
 export const VAULT_DEFAULT_LIVE_SETLIST_NAME = "Vault default-live";
 export const VAULT_SETLIST_READY_SETLIST_NAME = "Vault setlist-ready";
 export const VAULT_SPINE_IMPORT_ERROR =
@@ -1190,8 +1189,8 @@ export function catalogRecordProvenance(
 
 function catalogStatusMessage(provenance: CatalogRecordProvenance, legacyManagerCopy: boolean): string {
   if (provenance.source === "none") {
-    if (!legacyManagerCopy) return "No songs are recorded. Preview a local catalog JSON file in Band operations. The default import uses the published setlist_ready_default_import / default_live selection.";
-    return "No songs are recorded. Vault is the catalog; default import is the published setlist_ready_default_import / default_live slice from a local app_api.json (`pnpm catalog:import`, then --apply). Preview the same local JSON in Band operations → Music & setlists. This empty table is not a second catalog.";
+    if (!legacyManagerCopy) return "No songs are recorded. Preview a local catalog JSON file in Band operations → Music & setlists. The default import uses the published setlist_ready_default_import / default_live selection.";
+    return "No songs are recorded. Vault is the catalog; default import is the published setlist_ready_default_import / default_live slice from a local app_api.json (`pnpm catalog:import -- --source ./app_api.json`, then add `--apply`). Preview the same local JSON in Band operations → Music & setlists. This empty table is not a second catalog.";
   }
   const countLabel = `${provenance.songCount} song${provenance.songCount === 1 ? "" : "s"} recorded`;
   if (provenance.source === "vault") {
@@ -1242,7 +1241,7 @@ function describeCatalogStatus(input: CatalogStatusRecords, legacyManagerCopy: b
     policyVersion: CATALOG_IMPORT_POLICY_VERSION,
     empty: provenance.songCount === 0,
     setlistCount: input.setlists.length,
-    defaultImport: legacyManagerCopy ? "pnpm catalog:import" : "pnpm catalog:import -- --source ./app_api.json",
+    defaultImport: "pnpm catalog:import -- --source ./app_api.json",
     message: catalogStatusMessage(provenance, legacyManagerCopy),
     ...provenance
   };

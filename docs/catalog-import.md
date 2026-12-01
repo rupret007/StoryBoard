@@ -121,9 +121,9 @@ Vault import.
 
 `POST /manager/chat` questions about the setlist, song library, or catalog stay
 record-bound. An empty library says so and points at this import (Band
-operations → Music & setlists, or `pnpm catalog:import`; dry-run,
-`--apply` to write, no remote fetch). After a Vault import it lists only
-recorded live-band rows and names the published default-live setlist. A
+operations → Music & setlists, or `pnpm catalog:import -- --source ./app_api.json`
+to preview, with `--apply` to write, no remote fetch). After a Vault import it
+lists only recorded live-band rows and names the published default-live setlist. A
 Stalemate-origin row already in that slice stays current-artist repertoire —
 not a fourth live band. `SEED_DEMO_OPS` practice rows, Show Night running-order
 imports, and Band operations one-offs keep their own provenance; they are
