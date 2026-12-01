@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const page = readFileSync(join(root, "src/app/(app)/prospects/page.tsx"), "utf8");
 const client = readFileSync(join(root, "src/app/(app)/prospects/prospects-client.tsx"), "utf8");
+const profileForm = readFileSync(join(root, "src/components/booking-profile-form.tsx"), "utf8");
 
 test("Find shows loads profile and prospects independently of contacts and sprints", () => {
   assert.match(page, /Promise\.allSettled\(/);
@@ -24,10 +25,11 @@ test("Find shows loads profile and prospects independently of contacts and sprin
 test("a contact or sprint failure does not hide recorded prospects or claim a missing profile", () => {
   assert.match(client, /contextError/);
   assert.match(client, /Reload context/);
-  assert.match(client, /Profile unavailable/);
-  assert.match(client, /profileAvailable \? \(initialProfile\.ready \? "Ready to book"/);
+  assert.match(client, /initialProfile=\{profileAvailable \? initialProfile : null\}/);
+  assert.match(profileForm, /readiness \? \(readiness\.ready \? "Ready to book"[^\n]+: "Profile unavailable"/);
   assert.match(client, /!loadError && !prospectsAvailable \? <p role="alert"/);
   assert.match(client, /An unavailable list does not mean this band has no leads/);
-  assert.match(client, /!canEditProfile \|\| busy === "profile"/);
+  assert.match(profileForm, /const canEdit = Boolean\(artistId && initialProfile\)/);
+  assert.match(profileForm, /disabled=\{!canEdit \|\| busy\}/);
   assert.doesNotMatch(client, /\{!loadError && initialProspects\.length === 0 \? <div className="mt-5"><EmptyState title="No prospects yet"/);
 });

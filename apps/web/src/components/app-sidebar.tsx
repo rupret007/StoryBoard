@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   Bell,
+  BookUser,
   BrainCircuit,
   Building2,
   CalendarRange,
@@ -40,6 +41,7 @@ import type { ApprovalLifecycleCounts } from "@/lib/types";
 
 const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/dashboard": LayoutDashboard,
+  "/band": BookUser,
   "/manager": BrainCircuit,
   "/operations": CalendarRange,
   "/venues": Building2,
@@ -274,6 +276,7 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
 
 export function MobileAppNav({ approvalAttention, operatorEmail, memberships, currentArtistId, showTeamLink }: SidebarProps) {
   const bandName = memberships.find((band) => band.artistId === currentArtistId)?.artistName ?? memberships[0]?.artistName ?? "Choose a band";
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [navScreen, setNavScreen] = useState<MobileNavScreen>("root");
   const dialogId = useId();
@@ -388,6 +391,17 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
               <button ref={closeButtonRef} type="button" aria-label="Close navigation" className="sb-btn-ghost min-h-11 min-w-11" onClick={() => setOpen(false)}><X className="h-5 w-5" aria-hidden /></button>
             </div>
             <div className="flex-1 overflow-y-auto">
+              {navScreen === "root" ? (
+                <div className="mb-2 border-b border-[var(--border)] pb-2">
+                  <NavLinkRow
+                    href="/band"
+                    label="Band profile"
+                    pathname={pathname}
+                    approvalAttention={approvalAttention}
+                    onNavigate={() => setOpen(false)}
+                  />
+                </div>
+              ) : null}
               <NavigationLinks
                 approvalAttention={approvalAttention}
                 variant="mobile"

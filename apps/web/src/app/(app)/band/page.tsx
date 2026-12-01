@@ -1,0 +1,43 @@
+import { PageHeader } from "@storyboard/ui";
+import { BookingProfileForm } from "@/components/booking-profile-form";
+import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
+import type { BandMember, BookingProfileResponse } from "@/lib/types";
+import { BandMembers } from "./band-members";
+
+export default async function BandPage() {
+  const access = await serverBandAccess().catch(() => null);
+  const [profile, members] = access
+    ? await Promise.all([
+        serverApiFetch<BookingProfileResponse>("/booking-profile", {
+          cache: "no-store", artistId: access.artistId
+        }).catch(() => null),
+        serverApiFetch<BandMember[]>("/manager/members", {
+          cache: "no-store", artistId: access.artistId
+        }).catch(() => null)
+      ])
+    : [null, null];
+  const editorArtistId = access?.canManage ? access.artistId : null;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Band profile" description="Set up your booking details and the people who play in your band." />
+      {access ? (
+        <>
+          {access.accessState === "read_only" ? (
+            <p className="text-sm text-[var(--text-muted)]">
+              You have read-only access. An owner or member can update this profile and roster.
+            </p>
+          ) : null}
+          <BookingProfileForm key={access.artistId} artistId={editorArtistId} initialProfile={profile} />
+          <BandMembers
+            key={`members-${access.artistId}`}
+            artistId={editorArtistId}
+            initialMembers={members?.map(({ id, name, roles, instruments, active }) => ({ id, name, roles, instruments, active })) ?? null}
+          />
+        </>
+      ) : (
+        <p role="alert" className="text-sm text-amber-200">Your band access could not be verified. Reload this page to try again.</p>
+      )}
+    </div>
+  );
+}
