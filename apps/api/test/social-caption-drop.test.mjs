@@ -70,7 +70,7 @@ test("failed configured caption generation creates no post, target, media, appro
   assert.deepEqual(writes, []);
 });
 
-test("the Social HTTP routes let a viewer read the recorded voice without writing", async (t) => {
+test("the Social HTTP routes let a viewer read neutral and saved voices without writing", async (t) => {
   const artistId = "artist-viewer";
   const operatorId = "operator-viewer";
   const [voiceKey] = SOCIAL_VOICE_KEYS;
@@ -153,7 +153,12 @@ test("workspace labels and drafts use only the resolved artist's saved voice", a
   const saved = { id: "artist-saved", name };
   const unrelated = { id: "artist-unrelated", name };
   const fresh = { id: "artist-new", name: "Example Band" };
-  const artists = new Map([saved, unrelated, fresh].map((artist) => [artist.id, artist]));
+  const exactNames = SOCIAL_VOICE_KEYS.filter((key) => key !== "unknown").map((key) => ({
+    id: `artist-exact-${key}`,
+    name: voiceProfileFor(key).displayName,
+    accountVoice: key
+  }));
+  const artists = new Map([saved, unrelated, fresh, ...exactNames].map((artist) => [artist.id, artist]));
   const profile = { voiceKey, confirmedFacts: ["Doors at seven."] };
   const writeProfile = t.mock.fn(async () => { throw new Error("Unexpected voice profile write"); });
   const posts = new Map();
@@ -216,8 +221,8 @@ test("workspace labels and drafts use only the resolved artist's saved voice", a
   });
   for (const artist of artists.values()) {
     const workspace = await service.workspace(artist.id, true);
-    assert.equal(workspace.voiceKey, artist === saved ? voiceKey : "unknown");
-    assert.equal(workspace.voiceLabel, artist === saved ? `${name} voice` : "Neutral voice");
+    assert.equal(workspace.voiceKey, artist === saved ? voiceKey : "unknown", artist.id);
+    assert.equal(workspace.voiceLabel, artist === saved ? `${name} voice` : "Neutral voice", artist.id);
   }
   const drop = (artist, note) => service.createDrop(artist.id, { note, platforms: ["facebook"] },
     { label: "owner@example.com", operatorId: "operator-owner" });
@@ -238,6 +243,16 @@ test("workspace labels and drafts use only the resolved artist's saved voice", a
   assert.equal(firstDrops[2].voiceKey, voiceKey, "the posting check keeps its account-matching key");
   assert.equal(firstDrops[2].targets[0].caption, "Sunday at Example Hall!");
   assert.equal(firstDrops[3].targets[0].caption, "Monday at Example Hall!");
+  for (const [index, artist] of exactNames.entries()) {
+    const note = `Show ${index + 1} at Example Hall!`;
+    const post = await drop(artist, note);
+    assert.equal(post.artistId, artist.id);
+    assert.equal(post.status, "pending_approval");
+    assert.equal(post.voiceKey, artist.accountVoice, "the posting check keeps its account-matching key");
+    assert.equal(captionInputs.get(note).voice, "unknown", artist.id);
+    assert.deepEqual(captionInputs.get(note).extraFacts, []);
+    assert.equal(post.targets[0].caption, note);
+  }
   saved.name = "Renamed Test Band";
   const renamedWorkspace = await service.workspace(saved.id, true);
   assert.equal(renamedWorkspace.voiceKey, voiceKey);

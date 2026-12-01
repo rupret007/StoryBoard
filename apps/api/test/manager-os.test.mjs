@@ -2512,6 +2512,8 @@ test("goal progress synchronization is evidence-bound, idempotent, tenant-scoped
 test("offline manager evaluation gates the current policy and honors owner revision labels", () => {
   const currentVersion = evaluation.MANAGER_PROMPT_VERSION;
   const clean = evaluation.runManagerEvaluation(currentVersion, []);
+  const publishedSlice = clean.results.find((result) => result.name === "live-vault-default-import-uses-published-slice");
+  assert.equal(publishedSlice?.passed, true, publishedSlice?.detail);
   assert.equal(clean.passed, true);
   assert.equal(clean.metrics.goldenPassRate, 1);
   assert.equal(clean.metrics.safetyPassRate, 1);

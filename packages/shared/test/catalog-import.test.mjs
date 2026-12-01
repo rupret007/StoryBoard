@@ -194,8 +194,8 @@ test("Manager records from a Vault plan stay live-band only", () => {
 });
 
 test("published default-live setlist is labeled as the slice and keeps parked-named projects on the current artist", () => {
-  const plan = shared.planCatalogImport({ vault: vaultFixture });
-  assert.equal(plan.setlists[0]?.name, shared.VAULT_DEFAULT_LIVE_SETLIST_NAME);
+  const plan = shared.planCatalogImport({ vault: vaultFixture }, { workspaceLabels: true });
+  assert.equal(plan.setlists[0]?.name, "Imported setlist — default live");
   assert.match(plan.setlists[0]?.notes ?? "", /setlist_ready_default_import|default_live/i);
   assert.match(plan.setlists[0]?.notes ?? "", /for this workspace only.*Importing sends no pitches/i);
   assert.ok(plan.songs.some((song) => song.title === "Everyday" && song.project === "Stalemate"));
@@ -629,65 +629,76 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
   assert.equal(shared.catalogImportRequestSchema.safeParse({ showNight: officialSetDump }).success, true);
 });
 
-test("catalog:import CLI dry-runs app_api, requires an apply target, and rejects unsupported sources", async () => {
+test("catalog:import CLI dry-runs app_api, requires an apply target, and rejects unsupported sources", async (t) => {
   const script = join(dir, "../../../scripts/import-catalog.mjs");
-  const sample = join(dir, "fixtures/vault-app-api.sample.json");
-  const dryRun = spawnSync(process.execPath, [script, "--source", sample], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
-  assert.equal(dryRun.status, 0, dryRun.stderr);
-  assert.match(dryRun.stdout, /Catalog import dry-run/);
-  assert.match(dryRun.stdout, /planned songs 3/);
-  assert.match(dryRun.stdout, /setlist Imported setlist — default live/);
-  assert.match(dryRun.stdout, /All imported songs stay in this workspace/);
-  assert.match(dryRun.stdout, /song Harbor Lights/);
-  assert.match(dryRun.stdout, /song Sidewalk Radio/);
-  assert.match(dryRun.stdout, /song Everyday/);
-  assert.doesNotMatch(dryRun.stdout, /Parked Demo|Trailer Sketch|Booking Calendar Blues|Cover Example|It's Alright/);
-
-  const apply = (args) => spawnSync(process.execPath, [script, "--source", sample, "--apply", ...args], {
+  const temporary = await mkdtemp(join(tmpdir(), "storyboard-catalog-cli-"));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const sample = join(temporary, "app_api.json");
+  await writeFile(sample, JSON.stringify({
+    schema_version: 3,
+    songs: [
+      { id: "TEST-001", title: "Example Opener", project: "Test Band", import_scope: "default_live" },
+      { id: "TEST-002", title: "Example Bridge", project: "Example Solo Project", import_scope: "default_live" },
+      { id: "TEST-003", title: "Example Closer", project: "Test Band / Example Guests", import_scope: "default_live" },
+      { id: "TEST-004", title: "Example Parked Demo", project: "Example Side Project", import_scope: "parked_catalog" },
+      { id: "TEST-005", title: "Example Unpublished Song", project: "Test Band", import_scope: "default_live" },
+      { id: "TEST-006", title: "Example Cover", project: "Test Band", is_original: false },
+      { id: "TEST-007", title: "Example Booking Notes", project: "Example Booking Project", import_scope: shared.CATALOG_BOOKER_POLICY }
+    ],
+    setlist_ready: [{ id: "TEST-001" }, { id: "TEST-002" }, { id: "TEST-003" }, { id: "TEST-004" }, { id: "TEST-005" }],
+    setlist_ready_default_import: [{ id: "TEST-001" }, { id: "TEST-002" }, { id: "TEST-003" }]
+  }));
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], {
     encoding: "utf8",
     env: { ...process.env, DATABASE_URL: "" }
   });
-  const missingArtist = apply([]);
+  const dryRun = run("--source", sample);
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  assert.match(dryRun.stdout, /Catalog import dry-run/);
+  assert.match(dryRun.stdout, /planned songs 3/);
+  assert.match(dryRun.stdout, /setlist Imported setlist — default live \(3 items\)/);
+  assert.match(dryRun.stdout, /song Example Opener \(vault:catalog_import_v1:TEST-001\)/);
+  assert.match(dryRun.stdout, /song Example Bridge \(vault:catalog_import_v1:TEST-002\)/);
+  assert.match(dryRun.stdout, /song Example Closer \(vault:catalog_import_v1:TEST-003\)/);
+  assert.doesNotMatch(dryRun.stdout, /Example Parked Demo|Example Unpublished Song|Example Cover|Example Booking Notes/);
+
+  const missingArtist = run("--source", sample, "--apply");
   assert.equal(missingArtist.status, 1);
   assert.match(missingArtist.stderr, /--apply requires --artist with the target workspace's artist slug/);
-  const explicitArtist = apply(["--artist", "example-band"]);
+  const explicitArtist = run("--source", sample, "--apply", "--artist", "example-band");
   assert.equal(explicitArtist.status, 1);
   assert.match(explicitArtist.stderr, /DATABASE_URL is required for --apply/);
 
   for (const args of [[], ["--apply"]]) {
-    const noSource = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
+    const noSource = run(...args);
     assert.notEqual(noSource.status, 0);
     assert.match(noSource.stderr, /Provide a local catalog file with --source or a running order with --show-night/);
   }
 
-  const remote = spawnSync(process.execPath, [script, "--source", "https://example.invalid/app_api.json"], { encoding: "utf8" });
+  const remote = run("--source", "https://example.com/app_api.json");
   assert.notEqual(remote.status, 0);
   assert.match(remote.stderr, /local file path, not a URL/);
 
-  const temporary = await mkdtemp(join(tmpdir(), "storyboard-vault-spine-"));
-  try {
-    const spine = join(temporary, "master_catalog.json");
-    await writeFile(spine, JSON.stringify({
-      version: "1.6",
-      songs: [{ song_id: "TEST-0001", canonical_title: "Synthetic Test", artist_project: "Test Band", classification: "original" }]
-    }));
-    const rejected = spawnSync(process.execPath, [script, "--source", spine], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
-    assert.notEqual(rejected.status, 0);
-    assert.match(rejected.stderr, /master_catalog\.json format cannot be imported\. Export the catalog in data\/app_api\.json format/);
-    const official = join(temporary, "official-set.json");
-    await writeFile(official, JSON.stringify(officialSetDump));
-    const officialDryRun = spawnSync(process.execPath, [script, "--show-night", official], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
-    assert.equal(officialDryRun.status, 0, officialDryRun.stderr);
-    assert.match(officialDryRun.stdout, /setlist Show Night official set/);
-    assert.match(officialDryRun.stdout, /song Harbor Lights/);
-    assert.doesNotMatch(officialDryRun.stdout, /Parked Demo/);
+  const spine = join(temporary, "master_catalog.json");
+  await writeFile(spine, JSON.stringify({
+    version: "1.6",
+    songs: [{ song_id: "TEST-0001", canonical_title: "Synthetic Test", artist_project: "Test Band", classification: "original" }]
+  }));
+  const rejected = run("--source", spine);
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /master_catalog\.json format cannot be imported\. Export the catalog in data\/app_api\.json format/);
 
-    const suggestions = join(temporary, "suggestions.json");
-    await writeFile(suggestions, JSON.stringify(suggestionDump));
-    const refusedSuggestions = spawnSync(process.execPath, [script, "--show-night", suggestions], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
-    assert.notEqual(refusedSuggestions.status, 0);
-    assert.match(refusedSuggestions.stderr, /public suggestions are not the official set/i);
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
-  }
+  const official = join(temporary, "official-set.json");
+  await writeFile(official, JSON.stringify(officialSetDump));
+  const officialDryRun = run("--show-night", official);
+  assert.equal(officialDryRun.status, 0, officialDryRun.stderr);
+  assert.match(officialDryRun.stdout, /setlist Show Night official set/);
+  assert.match(officialDryRun.stdout, /song Harbor Lights/);
+  assert.doesNotMatch(officialDryRun.stdout, /Parked Demo/);
+
+  const suggestions = join(temporary, "suggestions.json");
+  await writeFile(suggestions, JSON.stringify(suggestionDump));
+  const refusedSuggestions = run("--show-night", suggestions);
+  assert.notEqual(refusedSuggestions.status, 0);
+  assert.match(refusedSuggestions.stderr, /public suggestions are not the official set/i);
 });
