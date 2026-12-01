@@ -25,6 +25,7 @@ import { BookingAdvisorModule } from "./advisor/booking-advisor.module";
 import { ManagerModule } from "./manager/manager.module";
 import { OperationsModule } from "./operations/operations.module";
 import { SocialModule } from "./social/social.module";
+import { SetupModule } from "./setup/setup.module";
 
 @Module({
   imports: [
@@ -53,7 +54,8 @@ import { SocialModule } from "./social/social.module";
     BookingAdvisorModule,
     ManagerModule,
     OperationsModule,
-    SocialModule
+    SocialModule,
+    SetupModule
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]

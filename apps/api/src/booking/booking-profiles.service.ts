@@ -8,6 +8,23 @@ export type BookingProfileReadiness = {
   missing: string[];
 };
 
+export function bookingProfileReadiness(profile: {
+  homeCity: string | null;
+  genres: string[];
+  targetCapacityMin: number | null;
+  targetCapacityMax: number | null;
+  bookingPitch: string | null;
+} | null): BookingProfileReadiness {
+  const missing: string[] = [];
+  if (!profile?.homeCity?.trim()) missing.push("home market");
+  if (!profile?.genres?.length) missing.push("at least one genre");
+  if (profile?.targetCapacityMin == null || profile.targetCapacityMax == null) {
+    missing.push("target capacity range");
+  }
+  if (!profile?.bookingPitch?.trim()) missing.push("booking pitch");
+  return { ready: missing.length === 0, missing };
+}
+
 @Injectable()
 export class BookingProfilesService {
   constructor(
@@ -15,38 +32,18 @@ export class BookingProfilesService {
     private readonly audit: AuditService
   ) {}
 
-  private readiness(profile: {
-    homeCity: string | null;
-    genres: string[];
-    targetCapacityMin: number | null;
-    targetCapacityMax: number | null;
-    bookingPitch: string | null;
-  } | null): BookingProfileReadiness {
-    const missing: string[] = [];
-    if (!profile?.homeCity?.trim()) missing.push("home market");
-    if (!profile?.genres?.length) missing.push("at least one genre");
-    if (
-      profile?.targetCapacityMin == null ||
-      profile.targetCapacityMax == null
-    ) {
-      missing.push("target capacity range");
-    }
-    if (!profile?.bookingPitch?.trim()) missing.push("booking pitch");
-    return { ready: missing.length === 0, missing };
-  }
-
   async get(artistId: string) {
     const profile = await this.prisma.client.artistBookingProfile.findUnique({
       where: { artistId }
     });
-    return { profile, ...this.readiness(profile) };
+    return { profile, ...bookingProfileReadiness(profile) };
   }
 
   async assertReady(artistId: string) {
     const profile = await this.prisma.client.artistBookingProfile.findUnique({
       where: { artistId }
     });
-    const readiness = this.readiness(profile);
+    const readiness = bookingProfileReadiness(profile);
     if (!profile || !readiness.ready) {
       throw new BadRequestException(
         `Complete the booking profile before continuing: ${readiness.missing.join(", ") || "booking profile"}.`
@@ -98,7 +95,7 @@ export class BookingProfilesService {
       create,
       update
     });
-    const readiness = this.readiness(profile);
+    const readiness = bookingProfileReadiness(profile);
     await this.audit.log({
       artistId,
       aggregateType: "ArtistBookingProfile",

@@ -200,7 +200,7 @@ export function VenuesClient({
         <div role="alert" className="text-sm text-red-200">{formError}</div>
       ) : null}
       {canManage && !loadError ? (
-      <SurfaceCard>
+      <SurfaceCard id="add-venue" className="scroll-mt-20">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Add venue
         </h2>

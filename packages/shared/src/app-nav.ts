@@ -22,6 +22,7 @@ export type AppNavLink = {
 
 export const APP_NAV_LINKS = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/setup", label: "Get started" },
   { href: "/manager", label: "Manager" },
   { href: "/operations", label: "Band operations" },
   { href: "/venues", label: "Venues" },

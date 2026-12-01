@@ -389,7 +389,7 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
   function newConversation() { setConversationId(null); setMessages([]); setQuestion(""); setError(""); }
   if (profileLoadError) return <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile could not be loaded</h2><p className="mt-2 text-sm text-[var(--text-secondary)]" role="alert">A failed load is not incomplete setup. Refresh to try again; StoryBoard will not ask you to redo intake from a missing profile fetch.</p><button type="button" className="sb-btn-secondary mt-4" onClick={() => router.refresh()}>Reload Manager</button></SurfaceCard>;
   if (!profile?.intakeCompletedAt) return canManage
-    ? <Intake busy={busy} error={error} onSubmit={async (payload) => act("/manager/intake/complete", payload)} />
+    ? <div id="band-context" className="scroll-mt-20"><Intake busy={busy} error={error} onSubmit={async (payload) => act("/manager/intake/complete", payload)} /></div>
     : <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile has not been completed</h2><p className="mt-2 text-sm text-[var(--text-secondary)]">You have read-only access. An owner or member can complete the guided setup; the Manager workspace will become readable here afterward.</p><Badge variant="neutral" className="mt-4">Read only</Badge></SurfaceCard>;
   const firstPriorityFactors = brief?.trace?.priorityRanking?.today[0]?.factors
     .filter((factor) => factor.impact > 0 && !factor.code.startsWith("declared_") && factor.code !== "recorded_evidence")
