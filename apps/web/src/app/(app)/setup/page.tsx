@@ -26,9 +26,11 @@ function SetupStepCard({ step, isNext = false, access }: {
   const action = stepActions[step.id];
   const ownerOnly = action.role === "owner";
   const canEdit = ownerOnly ? access.isOwner : access.canManage;
-  const link = canEdit
-    ? { label: action.edit, href: step.href }
-    : action.view && { label: action.view.label, href: action.view.href ?? step.href };
+  const link = step.id === "press_kit" && step.done
+    ? { label: "Preview press kit", href: step.href }
+    : canEdit
+      ? { label: action.edit, href: step.href }
+      : action.view && { label: action.view.label, href: action.view.href ?? step.href };
   const Icon = step.done ? Check : Circle;
   const Heading = step.id === "team" ? "h3" : "h2";
 

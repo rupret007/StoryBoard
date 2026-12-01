@@ -27,6 +27,7 @@ import { ManagerModule } from "./manager/manager.module";
 import { OperationsModule } from "./operations/operations.module";
 import { SocialModule } from "./social/social.module";
 import { SetupModule } from "./setup/setup.module";
+import { EpkModule } from "./epk/epk.module";
 
 @Module({
   imports: [
@@ -57,7 +58,8 @@ import { SetupModule } from "./setup/setup.module";
     ManagerModule,
     OperationsModule,
     SocialModule,
-    SetupModule
+    SetupModule,
+    EpkModule
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]
