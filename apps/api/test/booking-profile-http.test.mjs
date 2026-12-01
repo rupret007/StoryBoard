@@ -85,6 +85,15 @@ test("booking-profile GET and PUT enforce the requested artist and that artist's
     assert.deepEqual(response.json().profile, { ...profiles.get(artistId), artistId, homeCity });
   }
 
+  async function expectSavedProfile(artistId, operatorId, homeCity) {
+    const response = await request("PUT", artistId, operatorId, { homeCity });
+    assert.equal(response.statusCode, 200);
+    const { profile, ready, missing } = response.json();
+    assert.deepEqual(profile, { ...profiles.get(artistId), artistId, homeCity });
+    assert.equal(ready, false);
+    assert.deepEqual(missing, ["at least one genre", "target capacity range", "booking pitch"]);
+  }
+
   await expectProfile(first, member, "Test City");
   await expectProfile(second, member, "Example City");
   assert.equal((await request("GET", first, otherMember)).statusCode, 403);
@@ -95,11 +104,11 @@ test("booking-profile GET and PUT enforce the requested artist and that artist's
   await expectProfile(second, member, "Example City");
   assert.deepEqual(audits, []);
 
-  assert.equal((await request("PUT", first, member, { homeCity: "Updated Test City" })).statusCode, 200);
+  await expectSavedProfile(first, member, "Updated Test City");
   await expectProfile(first, member, "Updated Test City");
   await expectProfile(second, member, "Example City");
 
-  assert.equal((await request("PUT", second, otherMember, { homeCity: "Updated Example City" })).statusCode, 200);
+  await expectSavedProfile(second, otherMember, "Updated Example City");
   await expectProfile(first, member, "Updated Test City");
   await expectProfile(second, member, "Updated Example City");
   assert.deepEqual(audits.map(({ artistId, actorOperatorId, action }) => [artistId, actorOperatorId, action]), [

@@ -5,33 +5,53 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { BandMember } from "@/lib/types";
 
-type Member = Pick<BandMember, "id" | "name" | "roles" | "instruments" | "active">;
-type MemberUpdate = Partial<Omit<Member, "id">>;
+export type RosterMember = Pick<BandMember, "id" | "name" | "roles" | "instruments" | "active"> & { updatedAt: string };
+type MemberUpdate = Partial<Omit<RosterMember, "id" | "updatedAt">>;
+
+function confirmsSave(snapshot: RosterMember[] | null, saved: RosterMember) {
+  const row = snapshot?.find((member) => member.id === saved.id);
+  if (!row) return false;
+  return row.updatedAt > saved.updatedAt ||
+    (row.updatedAt === saved.updatedAt && row.name === saved.name && row.active === saved.active &&
+      JSON.stringify(row.roles) === JSON.stringify(saved.roles) &&
+      JSON.stringify(row.instruments) === JSON.stringify(saved.instruments));
+}
 
 export function BandMembers({
   artistId,
   initialMembers
 }: {
   artistId: string | null;
-  initialMembers: Member[] | null;
+  initialMembers: RosterMember[] | null;
 }) {
-  const [roster, setRoster] = useState({ snapshot: initialMembers, members: initialMembers });
-  const [editing, setEditing] = useState<Member | "new" | null>(null);
+  const [roster, setRoster] = useState({ snapshot: initialMembers, pending: new Map<string, RosterMember>() });
+  const [editing, setEditing] = useState<RosterMember | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const { members } = roster;
   if (roster.snapshot !== initialMembers) {
-    setRoster({ snapshot: initialMembers, members: initialMembers });
+    // A profile-triggered refresh may have read the roster before a save committed.
+    const pending = new Map(roster.pending);
+    roster.pending.forEach((saved) => {
+      if (confirmsSave(initialMembers, saved)) pending.delete(saved.id);
+    });
+    setRoster({ snapshot: initialMembers, pending });
   }
 
-  function openEditor(member: Member | "new" | null) {
+  let members = initialMembers;
+  if (members && roster.pending.size > 0) {
+    const merged = new Map(members.map((member) => [member.id, member]));
+    roster.pending.forEach((saved) => merged.set(saved.id, saved));
+    members = Array.from(merged.values()).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+  }
+
+  function openEditor(member: RosterMember | "new" | null) {
     setEditing(member);
     setError(null);
     setStatus("");
   }
 
-  async function saveMember(member: Member | null, json: MemberUpdate) {
+  async function saveMember(member: RosterMember | null, json: MemberUpdate) {
     if (!artistId || !members || busy) return;
     setBusy(true);
     setError(null);
@@ -39,13 +59,13 @@ export function BandMembers({
     try {
       const apiFetch = scopedApiFetch(artistId);
       const saved = member
-        ? await apiFetch<Member>(`/manager/members/${encodeURIComponent(member.id)}`, { method: "PATCH", json })
-        : await apiFetch<Member>("/manager/members", { method: "POST", json });
+        ? await apiFetch<RosterMember>(`/manager/members/${encodeURIComponent(member.id)}`, { method: "PATCH", json })
+        : await apiFetch<RosterMember>("/manager/members", { method: "POST", json });
       setRoster((current) => {
-        if (!current.members) return current;
-        const updated = [...current.members.filter((row) => row.id !== saved.id), saved];
-        updated.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
-        return { ...current, members: updated };
+        const pending = new Map(current.pending);
+        if (confirmsSave(current.snapshot, saved)) pending.delete(saved.id);
+        else pending.set(saved.id, saved);
+        return { ...current, pending };
       });
       setEditing(null);
       setStatus(`${saved.name} ${member ? "updated" : "added"}.`);
@@ -130,7 +150,7 @@ function MemberForm({
   onSave,
   onCancel
 }: {
-  member?: Member;
+  member?: RosterMember;
   busy: boolean;
   onSave: (json: MemberUpdate) => Promise<void>;
   onCancel: () => void;

@@ -1,8 +1,8 @@
 import { PageHeader } from "@storyboard/ui";
 import { BookingProfileForm } from "@/components/booking-profile-form";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import type { BandMember, BookingProfileResponse } from "@/lib/types";
-import { BandMembers } from "./band-members";
+import type { BookingProfileResponse } from "@/lib/types";
+import { BandMembers, type RosterMember } from "./band-members";
 
 export default async function BandPage() {
   const access = await serverBandAccess().catch(() => null);
@@ -11,7 +11,7 @@ export default async function BandPage() {
         serverApiFetch<BookingProfileResponse>("/booking-profile", {
           cache: "no-store", artistId: access.artistId
         }).catch(() => null),
-        serverApiFetch<BandMember[]>("/manager/members", {
+        serverApiFetch<RosterMember[]>("/manager/members", {
           cache: "no-store", artistId: access.artistId
         }).catch(() => null)
       ])
@@ -32,7 +32,7 @@ export default async function BandPage() {
           <BandMembers
             key={`members-${access.artistId}`}
             artistId={editorArtistId}
-            initialMembers={members?.map(({ id, name, roles, instruments, active }) => ({ id, name, roles, instruments, active })) ?? null}
+            initialMembers={members?.map(({ id, name, roles, instruments, active, updatedAt }) => ({ id, name, roles, instruments, active, updatedAt })) ?? null}
           />
         </>
       ) : (

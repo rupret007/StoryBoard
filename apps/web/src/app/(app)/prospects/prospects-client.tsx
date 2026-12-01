@@ -181,7 +181,7 @@ export function ProspectsClient({
       ) : null}
 
       <BookingProfileForm
-        key={profileAvailable ? "loaded" : "unavailable"}
+        key={artistId ?? "unavailable"}
         artistId={canManage ? artistId : null}
         initialProfile={profileAvailable ? initialProfile : null}
         linkToBand

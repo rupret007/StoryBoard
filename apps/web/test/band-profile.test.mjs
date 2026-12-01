@@ -5,7 +5,7 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const profilePath = "../src/components/booking-profile-form.tsx";
-const prospects = read("../src/app/(app)/prospects/prospects-client.tsx");
+const prospectsPath = "../src/app/(app)/prospects/prospects-client.tsx";
 const artistId = "test-band";
 const profileFields = {
   homeCity: "Test City",
@@ -18,7 +18,10 @@ const profileFields = {
   pressKitUrl: "https://example.com/press",
   liveVideoUrl: "https://example.com/live"
 };
-const member = { id: "test-performer", name: "Test Performer", roles: [], instruments: [], active: true };
+const member = {
+  id: "test-performer", name: "Test Performer", roles: [], instruments: [], active: true,
+  updatedAt: "2030-01-01T00:00:00.000Z"
+};
 
 const profileResponse = (profile, missing = []) => ({ profile, ready: missing.length === 0, missing });
 const control = (nodes, label) => elements(nodes.find((node) => node.type === "label" && node.props.children[0].props.children === label))
@@ -67,6 +70,17 @@ function fixture(fetch) {
         roster: nodes.find((node) => node.type === BandMembers).props
       };
     },
+    mountFindShows: () => {
+      const { ProspectsClient } = loadWebModule(prospectsPath, {
+        imports: {
+          ...imports,
+          "@/components/booking-profile-form": { BookingProfileForm },
+          "@/components/buyer-contact-linker": { BuyerContactLinker: "div" }
+        }
+      });
+      return mount(ProspectsClient);
+    },
+    BookingProfileForm,
     mountProfile: () => mount(BookingProfileForm),
     mountRoster: () => mount(BandMembers),
     refreshCount: () => refreshes
@@ -74,8 +88,39 @@ function fixture(fetch) {
 }
 
 test("Find shows shares the booking editor and links to Band profile", () => {
-  assert.match(prospects, /<BookingProfileForm\b[^>]+linkToBand/);
+  assert.match(read(prospectsPath), /<BookingProfileForm\b[^>]+linkToBand/);
   assert.match(read(profilePath), /href="\/band"/);
+});
+
+test("Find shows keeps the booking draft through a failed profile refresh and resets it for a different artist", () => {
+  const { mountFindShows, mountProfile, BookingProfileForm } = fixture(() => assert.fail("Unexpected request"));
+  const findShows = mountFindShows();
+  const props = {
+    artistId, accessState: "manage", loadError: null, contextError: "",
+    profileAvailable: true, prospectsAvailable: true, initialProfile: profileResponse(profileFields),
+    initialProspects: [], contacts: [], sprints: []
+  };
+  let editorKey;
+  let booking;
+  function renderProfile(page) {
+    const { key, props } = findShows(page).find((node) => node.type === BookingProfileForm);
+    if (!booking || key !== editorKey) {
+      editorKey = key;
+      booking = mountProfile();
+    }
+    return booking(props);
+  }
+
+  control(renderProfile(props), "Home city").onChange({ target: { value: "Edited Test City" } });
+  const unavailable = renderProfile({ ...props, profileAvailable: false });
+  assert.ok(hasText(unavailable, "Profile unavailable"));
+  assert.ok(!unavailable.some((node) => node.type === "form"));
+  assert.equal(control(renderProfile(props), "Home city").value, "Edited Test City");
+
+  const otherArtist = {
+    ...props, artistId: "example-band", initialProfile: profileResponse({ ...profileFields, homeCity: "Example City" })
+  };
+  assert.equal(control(renderProfile(otherArtist), "Home city").value, "Example City");
 });
 
 test("Band profile recovers from failed loads, preserves edits on refresh, and pins requests to the rendered artist", async () => {
@@ -84,6 +129,7 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   let failure = true;
   let serverProfile = profileResponse(profileFields);
   let serverMembers = [member];
+  let savedMember;
   const requests = [];
   const { loadBand, mountProfile, mountRoster, refreshCount } = fixture(async (url, { headers, method = "GET", body, cache }) => {
     const path = new URL(url).pathname;
@@ -97,7 +143,8 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
       return Response.json(serverProfile);
     }
     if (method === "PATCH") {
-      return Response.json({ ...member, ...JSON.parse(body) });
+      savedMember = { ...member, ...JSON.parse(body), updatedAt: "2030-01-02T00:00:00.000Z" };
+      return Response.json(savedMember);
     }
     return Response.json(path === "/booking-profile" ? serverProfile : serverMembers);
   });
@@ -141,6 +188,15 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   assert.equal(refreshCount(), 1);
 
   currentArtistId = artistId;
+  page = await loadBand();
+  const staleRoster = roster(page.roster);
+  assert.ok(hasText(staleRoster, "Inactive"));
+  assert.ok(!hasText(staleRoster, "Active"));
+
+  serverMembers = [savedMember];
+  page = await loadBand();
+  assert.ok(hasText(roster(page.roster), "Inactive"));
+
   serverMembers = [];
   serverProfile = profileResponse({ ...serverProfile.profile, homeCity: null }, ["home market"]);
   page = await loadBand();
