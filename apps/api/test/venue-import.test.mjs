@@ -11,25 +11,17 @@ const otherBand = "example-band";
 const operator = { id: "test-operator", email: "operator@example.com", name: null };
 const example = { name: "Example Hall", city: "Sample City" };
 
-function fixture({ role = "member", existing = [], transactionError } = {}) {
-  const state = { reads: [], venues: [...existing], contacts: [], audit: [], transactions: 0 };
-  const venueRead = {
+function fixture({ role = "member", existing = [], transactionError, auditError } = {}) {
+  const state = { reads: [], venues: [...existing], contacts: [], audit: [], writes: [], transactions: 0 };
+  const venueRead = (data) => ({
     findMany: async ({ where }) => {
       state.reads.push(where);
-      return state.venues.filter((row) => row.artistId === where.artistId);
+      return data.venues.filter((row) => row.artistId === where.artistId);
     }
-  };
-  const tx = {
-    venue: {
-      ...venueRead,
-      createMany: async ({ data }) => state.venues.push(...data)
-    },
-    contact: { createMany: async ({ data }) => state.contacts.push(...data) },
-    auditEvent: { create: async ({ data }) => state.audit.push(data) }
-  };
+  });
   const prisma = {
     client: {
-      venue: venueRead,
+      venue: venueRead(state),
       artistMembership: {
         findUnique: async ({ where: { operatorId_artistId: where } }) =>
           where.operatorId === operator.id && where.artistId === artistId ? { role } : null
@@ -38,7 +30,27 @@ function fixture({ role = "member", existing = [], transactionError } = {}) {
         state.transactions++;
         assert.equal(options.isolationLevel, "Serializable");
         if (transactionError) throw transactionError;
-        return run(tx);
+        const staged = { venues: [...state.venues], contacts: [...state.contacts], audit: [...state.audit] };
+        const result = await run({
+          venue: {
+            ...venueRead(staged),
+            createMany: async ({ data }) => {
+              state.writes.push("venue");
+              staged.venues.push(...data);
+            }
+          },
+          contact: { createMany: async ({ data }) => {
+            state.writes.push("contact");
+            staged.contacts.push(...data);
+          } },
+          auditEvent: { create: async ({ data }) => {
+            state.writes.push("audit");
+            if (auditError) throw auditError;
+            staged.audit.push(data);
+          } }
+        });
+        Object.assign(state, staged);
+        return result;
       }
     }
   };
@@ -46,9 +58,10 @@ function fixture({ role = "member", existing = [], transactionError } = {}) {
   const controller = new VenuesController(
     venues, undefined, new MembershipService(prisma), new RolePolicyService(prisma)
   );
-  const run = (rows, dryRun = true, header = artistId) =>
-    controller.importVenues({ rows, dryRun }, operator, { storyboardSession: { currentArtistId: otherBand } }, header);
-  return { run, state };
+  const run = (rows, { header = artistId, ...input } = {}) =>
+    controller.importVenues({ rows, dryRun: true, ...input }, operator, { storyboardSession: { currentArtistId: otherBand } }, header);
+  const apply = (rows, { planHash }) => run(rows, { dryRun: false, expectedPlanHash: planHash });
+  return { run, apply, state };
 }
 
 test("dry run scopes venue reads to the current band, normalizes duplicates, and writes nothing", async () => {
@@ -65,14 +78,14 @@ test("dry run scopes venue reads to the current band, normalizes duplicates, and
   ]);
   assert.deepEqual(plan.rows, [
     { status: "skip_duplicate", reason: "Already in this band’s venues" },
-    { status: "create" },
+    { status: "create", contact: { fullName: "Example Loft booking", contactKind: "venue_staff", email: "booking@example.com" } },
     { status: "skip_duplicate", reason: "Matches an earlier row in this CSV" },
-    { status: "create" }
+    { status: "create", contact: null }
   ]);
   assert.equal(plan.createCount, 2);
   assert.equal(plan.contactCount, 1);
   assert.deepEqual(state, {
-    reads: [{ artistId }], venues: existing, contacts: [], audit: [], transactions: 0
+    reads: [{ artistId }], venues: existing, contacts: [], audit: [], writes: [], transactions: 0
   });
 });
 
@@ -102,7 +115,7 @@ test("invalid rows explain the first issue and do not reserve a duplicate key", 
 });
 
 test("import writes only eligible venues, linked contacts and one audit in the transaction", async () => {
-  const { run, state } = fixture({ role: "owner" });
+  const { run, apply, state } = fixture({ role: "owner" });
   const rows = [{
     ...example, state: "Example State", capacity: 300,
     website: "https://example.com/hall", bookingUrl: "https://example.com/hall/apply",
@@ -110,10 +123,13 @@ test("import writes only eligible venues, linked contacts and one audit in the t
   }, {
     ...example, name: "Example Loft", contactName: "Example Contact", contactKind: "promoter"
   }, example, {}];
-  const result = await run(rows, false);
+  const preview = await run(rows);
+  const result = await apply(rows, preview);
+  assert.deepEqual(result, preview);
   assert.deepEqual(result.rows.map(({ status }) => status), ["create", "create", "skip_duplicate", "invalid"]);
   assert.equal(result.createCount, 2);
   assert.equal(result.contactCount, 2);
+  assert.deepEqual(result.rows[1].contact, { fullName: "Example Contact", contactKind: "promoter", email: null });
   assert.equal(state.transactions, 1);
   const [hall, loft] = state.venues;
   assert.deepEqual(hall, {
@@ -128,7 +144,8 @@ test("import writes only eligible venues, linked contacts and one audit in the t
     artistId, aggregateId: artistId, aggregateType: "Artist", action: "venues.imported", severity: "info",
     actorLabel: operator.email, actorOperatorId: operator.id, metadata: { venueCount: 2, contactCount: 2 }
   }]);
-  assert.equal((await run(rows, false)).createCount, 0);
+  await assert.rejects(apply(rows, preview), { status: 409 });
+  assert.equal((await apply(rows, await run(rows))).createCount, 0);
   assert.equal(state.audit.length, 1);
 });
 
@@ -136,7 +153,8 @@ test("rejects invalid batch envelopes before reading venues", async () => {
   const { run, state } = fixture();
   await assert.rejects(run(Array(501).fill(example)), { status: 400 });
   await assert.rejects(run([]), { status: 400 });
-  await assert.rejects(run([example], "true"), { status: 400 });
+  await assert.rejects(run([example], { dryRun: "true" }), { status: 400 });
+  await assert.rejects(run([example], { dryRun: false }), { status: 400 });
   assert.deepEqual(state.reads, []);
   assert.equal(state.transactions, 0);
 });
@@ -145,8 +163,9 @@ test("viewers and users without membership in the requested band get 403", async
   const viewer = fixture({ role: "viewer" });
   const member = fixture();
   for (const dryRun of [true, false]) {
-    await assert.rejects(viewer.run([example], dryRun), { status: 403 });
-    await assert.rejects(member.run([example], dryRun, otherBand), { status: 403 });
+    const input = dryRun ? {} : { dryRun: false, expectedPlanHash: "0".repeat(64) };
+    await assert.rejects(viewer.run([example], input), { status: 403 });
+    await assert.rejects(member.run([example], { ...input, header: otherBand }), { status: 403 });
   }
   for (const { state } of [viewer, member]) {
     assert.deepEqual(state.reads, []);
@@ -154,7 +173,41 @@ test("viewers and users without membership in the requested band get 403", async
   }
 });
 
-test("a conflicting import asks the operator to preview the current data", async () => {
-  const { run } = fixture({ transactionError: { code: "P2034" } });
-  await assert.rejects(run([example], false), { status: 409, message: /preview the CSV again/i });
+test("a newly added duplicate invalidates the entire reviewed batch before any write", async () => {
+  const { run, apply, state } = fixture();
+  const rows = [example, { ...example, name: "Example Loft", bookingEmail: "booking@example.com" }];
+  const preview = await run(rows);
+  const existing = { ...example, artistId };
+  state.venues.push(existing);
+
+  await assert.rejects(apply(rows, preview), { status: 409, message: /preview the CSV again/i });
+  assert.equal(state.transactions, 1);
+  assert.deepEqual(state.writes, []);
+  assert.deepEqual(state.venues, [existing]);
+});
+
+test("an edited contact invalidates the reviewed batch even when both counts still match", async () => {
+  const { run, apply, state } = fixture();
+  const rows = [{ ...example, bookingEmail: "booking@example.com" }];
+  const preview = await run(rows);
+  await assert.rejects(apply([{ ...rows[0], contactName: "Example Staff" }], preview), { status: 409 });
+  assert.deepEqual(state.writes, []);
+});
+
+test("a serialization conflict asks the operator to preview the current data", async () => {
+  const { run, apply } = fixture({ transactionError: { code: "P2034" } });
+  const rows = [example];
+  await assert.rejects(apply(rows, await run(rows)), { status: 409, message: /preview the CSV again/i });
+});
+
+test("a late audit failure rejects the import and rolls back the staged venue and contact writes", async () => {
+  const auditError = new Error("Example audit failure");
+  const { run, apply, state } = fixture({ auditError });
+  const rows = [{ ...example, bookingEmail: "booking@example.com" }];
+
+  await assert.rejects(apply(rows, await run(rows)), auditError);
+  assert.deepEqual(state.writes, ["venue", "contact", "audit"]);
+  assert.deepEqual(state.venues, []);
+  assert.deepEqual(state.contacts, []);
+  assert.deepEqual(state.audit, []);
 });

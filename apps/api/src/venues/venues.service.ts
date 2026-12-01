@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
@@ -7,6 +7,14 @@ import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { PrismaService } from "../prisma/prisma.service";
 import type { VenuePatchInput } from "./venue-patch.schema";
+
+type ImportRowResult = VenueImportResult["rows"][number];
+type PlannedRow = Exclude<ImportRowResult, { status: "create" }> | (
+  Extract<ImportRowResult, { status: "create" }> & {
+    venue: Pick<Prisma.VenueCreateManyInput, "name" | "city" | "region" | "capacity" | "notes">;
+  }
+);
+const importConflictMessage = "The import plan changed. Preview the CSV again.";
 
 function venueKey({ name, city }: { name: string; city: string }) {
   return JSON.stringify([name, city].map((value) =>
@@ -45,9 +53,7 @@ export class VenuesService {
         select: { name: true, city: true }
       })).map(venueKey));
       const seen = new Set<string>();
-      const venues: Prisma.VenueCreateManyInput[] = [];
-      const contacts: Prisma.ContactCreateManyInput[] = [];
-      const rows = input.rows.map((value): VenueImportResult["rows"][number] => {
+      const plan = input.rows.map((value): PlannedRow => {
         const parsed = venueImportRowSchema.safeParse(value);
         if (!parsed.success) {
           const issue = parsed.error.issues[0];
@@ -64,28 +70,41 @@ export class VenuesService {
         if (seen.has(key)) return { status: "skip_duplicate", reason: "Matches an earlier row in this CSV" };
         seen.add(key);
 
-        const venueId = randomUUID();
-        venues.push({
-          id: venueId, artistId, name: row.name, city: row.city,
-          region: row.state ?? null, capacity: row.capacity ?? null,
-          notes: [
-            row.bookingUrl && `Apply URL: ${row.bookingUrl}`,
-            row.website && `Website: ${row.website}`,
-            row.notes
-          ].filter(Boolean).join("\n") || null
-        });
-        if (row.contactName || row.bookingEmail) {
-          contacts.push({
-            artistId, venueId,
+        return {
+          status: "create",
+          venue: {
+            name: row.name, city: row.city, region: row.state ?? null, capacity: row.capacity ?? null,
+            notes: [
+              row.bookingUrl && `Apply URL: ${row.bookingUrl}`,
+              row.website && `Website: ${row.website}`,
+              row.notes
+            ].filter(Boolean).join("\n") || null
+          },
+          contact: row.contactName || row.bookingEmail ? {
             fullName: row.contactName ?? `${row.name} booking`,
             contactKind: row.contactKind ?? "venue_staff",
             email: row.bookingEmail ?? null
-          });
-        }
-        return { status: "create" };
+          } : null
+        };
       });
 
-      if (!input.dryRun && venues.length) {
+      // Include the workspace, every row's disposition, and all values to be written.
+      const planHash = createHash("sha256").update(JSON.stringify([artistId, plan])).digest("hex");
+      if (!input.dryRun && input.expectedPlanHash !== planHash) {
+        throw new ConflictException(importConflictMessage);
+      }
+
+      const creates = plan.filter((row) => row.status === "create");
+      const createCount = creates.length;
+      const contactCount = creates.filter((row) => row.contact !== null).length;
+      if (!input.dryRun && createCount) {
+        const venues: Prisma.VenueCreateManyInput[] = [];
+        const contacts: Prisma.ContactCreateManyInput[] = [];
+        for (const { venue, contact } of creates) {
+          const id = randomUUID();
+          venues.push({ ...venue, id, artistId });
+          if (contact) contacts.push({ ...contact, venueId: id, artistId });
+        }
         await db.venue.createMany({ data: venues });
         if (contacts.length) await db.contact.createMany({ data: contacts });
         await this.audit.log({
@@ -95,10 +114,13 @@ export class VenuesService {
           action: "venues.imported",
           actorLabel: operator.email,
           actorOperatorId: operator.id,
-          metadata: { venueCount: venues.length, contactCount: contacts.length }
+          metadata: { venueCount: createCount, contactCount }
         }, db);
       }
-      return { rows, createCount: venues.length, contactCount: contacts.length };
+      return {
+        planHash, createCount, contactCount,
+        rows: plan.map((row) => row.status === "create" ? { status: row.status, contact: row.contact } : row)
+      };
     };
 
     if (input.dryRun) return run(this.prisma.client);
@@ -107,7 +129,7 @@ export class VenuesService {
       return await this.prisma.client.$transaction(run, { isolationLevel: "Serializable" });
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error.code === "P2034") {
-        throw new ConflictException("Venues changed during import. Preview the CSV again.");
+        throw new ConflictException(importConflictMessage);
       }
       throw error;
     }

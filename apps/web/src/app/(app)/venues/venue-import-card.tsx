@@ -25,6 +25,11 @@ const statusLabels = {
   skip_duplicate: "Skip duplicate",
   invalid: "Invalid"
 };
+const contactKindLabels = {
+  general: "General",
+  promoter: "Promoter",
+  venue_staff: "Venue staff"
+};
 const maxBytes = 1_048_576;
 const csvSizeError = "Split this CSV into smaller files. The request limit is 1 MB.";
 const tooLarge = (text: string) => text.length > maxBytes || new TextEncoder().encode(text).length > maxBytes;
@@ -36,10 +41,11 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
   const router = useRouter();
   const [source, setSource] = useState("");
   const [mapping, setMapping] = useState<Partial<Record<VenueImportField, number>>>({});
-  const [preview, setPreview] = useState<{ rows: MappedRow[]; result: VenueImportResult } | null>(null);
+  const [preview, setPreview] = useState<{ artistId: string; rows: MappedRow[]; result: VenueImportResult } | null>(null);
   const [busy, setBusy] = useState<"file" | "preview" | "import" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const reviewed = preview?.artistId === artistId ? preview : null;
 
   const csv = useMemo(() => {
     if (!source.trim()) return null;
@@ -95,17 +101,23 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
 
   async function submit(dryRun: boolean) {
     if (busy || !canPreview) return;
-    const rows = dryRun
-      ? csv.rows.map((row): MappedRow => Object.fromEntries(mappedColumns.flatMap(({ field, index }) => {
-          const value = row[index]?.trim() ?? "";
-          if (!value) return [];
-          return [[field, field === "capacity" && /^\d+$/.test(value) ? Number(value) : value]];
-        })))
-      : preview?.rows.filter((_, index) => preview.result.rows[index]?.status === "create");
-    if (!rows?.length) return;
+    const json = dryRun ? {
+      dryRun,
+      rows: csv.rows.map((row): MappedRow => Object.fromEntries(mappedColumns.flatMap(({ field, index }) => {
+        const value = row[index]?.trim() ?? "";
+        if (!value) return [];
+        return [[field, field === "capacity" && /^\d+$/.test(value) ? Number(value) : value]];
+      })))
+    } : reviewed?.result.createCount ? {
+      dryRun,
+      rows: reviewed.rows,
+      expectedPlanHash: reviewed.result.planHash
+    } : null;
+    if (!json) return;
     resetPreview();
-    const json = { dryRun, rows };
-    if (tooLarge(JSON.stringify(json))) {
+    // Leave room for the review hash when checking the preview's request size.
+    const applyJson = dryRun ? { ...json, dryRun: false, expectedPlanHash: "0".repeat(64) } : json;
+    if (tooLarge(JSON.stringify(applyJson))) {
       setError(csvSizeError);
       return;
     }
@@ -113,11 +125,10 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
     try {
       const result = await scopedApiFetch(artistId)<VenueImportResult>("/venues/import", { method: "POST", json });
       if (dryRun) {
-        setPreview({ rows, result });
+        setPreview({ artistId, rows: json.rows, result });
       } else {
         const { createCount, contactCount } = result;
-        const skipped = rows.length - createCount;
-        setNotice(`Imported ${createCount} ${createCount === 1 ? "venue" : "venues"} and ${contactCount} linked ${contactCount === 1 ? "contact" : "contacts"}.${skipped ? ` Skipped ${skipped} already on file.` : ""}`);
+        setNotice(`Imported ${createCount} ${createCount === 1 ? "venue" : "venues"} and ${contactCount} linked ${contactCount === 1 ? "contact" : "contacts"}.`);
         router.refresh();
       }
     } catch (err) {
@@ -127,7 +138,6 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
     }
   }
 
-  const toCreate = preview?.result.createCount ?? 0;
   const previewColumns = mappedColumns.filter(({ index }) => index >= 0);
   return (
     <SurfaceCard id="import-venues">
@@ -176,7 +186,7 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
             </button>
           </>
         ) : null}
-        {preview ? (
+        {reviewed ? (
           <div className="space-y-3">
             <div className="max-h-96 overflow-auto" tabIndex={0} role="region" aria-label="CSV import preview">
               <table className="w-full text-left text-sm">
@@ -185,24 +195,37 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
                     {["Row", "Plan", ...previewColumns.map(({ label }) => label)].map((label) => (
                       <th key={label} scope="col" className="px-3 py-2">{label}</th>
                     ))}
+                    {reviewed.result.contactCount > 0 ? <th scope="col" className="px-3 py-2">Contact to create</th> : null}
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.result.rows.map((plan, index) => (
+                  {reviewed.result.rows.map((plan, index) => (
                     <tr key={index} className="border-b border-[var(--border)] align-top">
                       <td className="px-3 py-2">{index + 1}</td>
                       <td className="min-w-40 px-3 py-2">{statusLabels[plan.status]}{"reason" in plan ? ` — ${plan.reason}` : ""}</td>
                       {previewColumns.map(({ field }) => (
-                        <td key={field} className="max-w-60 break-words px-3 py-2">{preview.rows[index]?.[field] ?? "—"}</td>
+                        <td key={field} className="max-w-60 break-words px-3 py-2">{reviewed.rows[index]?.[field] ?? "—"}</td>
                       ))}
+                      {reviewed.result.contactCount > 0 ? (
+                        <td className="min-w-40 max-w-60 break-words px-3 py-2">
+                          {plan.status === "create" && plan.contact ? (
+                            <>
+                              <div>{plan.contact.fullName}</div>
+                              <div>{contactKindLabels[plan.contact.contactKind]}</div>
+                              {plan.contact.email ? <div>{plan.contact.email}</div> : null}
+                            </>
+                          ) : "—"}
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {toCreate ? (
+            {reviewed.result.createCount ? (
               <button type="button" className="sb-btn-primary" onClick={() => void submit(false)}>
-                Import {toCreate} {toCreate === 1 ? "venue" : "venues"}
+                Import {reviewed.result.createCount} {reviewed.result.createCount === 1 ? "venue" : "venues"}
+                {" and "}{reviewed.result.contactCount} linked {reviewed.result.contactCount === 1 ? "contact" : "contacts"}
               </button>
             ) : <p role="status">No new venues to import.</p>}
           </div>

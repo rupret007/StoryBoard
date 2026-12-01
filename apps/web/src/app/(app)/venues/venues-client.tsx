@@ -263,7 +263,7 @@ export function VenuesClient({
         </form>
       </SurfaceCard>
       ) : null}
-      {canManage && artistId && !loadError ? <VenueImportCard artistId={artistId} /> : null}
+      {canManage && artistId && !loadError ? <VenueImportCard key={artistId} artistId={artistId} /> : null}
       {initialVenues.length > 0 ? (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
         <VenueTable
