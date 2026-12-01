@@ -15,11 +15,15 @@ export function BandMembers({
   artistId: string | null;
   initialMembers: Member[] | null;
 }) {
-  const [members, setMembers] = useState(initialMembers);
+  const [roster, setRoster] = useState({ snapshot: initialMembers, members: initialMembers });
   const [editing, setEditing] = useState<Member | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const { members } = roster;
+  if (roster.snapshot !== initialMembers) {
+    setRoster({ snapshot: initialMembers, members: initialMembers });
+  }
 
   function openEditor(member: Member | "new" | null) {
     setEditing(member);
@@ -37,9 +41,12 @@ export function BandMembers({
       const saved = member
         ? await apiFetch<Member>(`/manager/members/${encodeURIComponent(member.id)}`, { method: "PATCH", json })
         : await apiFetch<Member>("/manager/members", { method: "POST", json });
-      const updated = member ? members.map((row) => row.id === saved.id ? saved : row) : [...members, saved];
-      updated.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
-      setMembers(updated);
+      setRoster((current) => {
+        if (!current.members) return current;
+        const updated = [...current.members.filter((row) => row.id !== saved.id), saved];
+        updated.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+        return { ...current, members: updated };
+      });
       setEditing(null);
       setStatus(`${saved.name} ${member ? "updated" : "added"}.`);
     } catch (caught) {
@@ -68,7 +75,7 @@ export function BandMembers({
           {artistId ? "No members yet — add the people who play in this band" : "No members yet."}
         </p>
       ) : null}
-      {artistId && editing === "new" ? (
+      {artistId && members && editing === "new" ? (
         <MemberForm busy={busy} onSave={(json) => saveMember(null, json)} onCancel={() => openEditor(null)} />
       ) : null}
       {members?.length ? (

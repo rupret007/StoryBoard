@@ -23,15 +23,33 @@ export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
 export function mountComponent(Component) {
   const state = [];
   let cursor = 0;
+  let rendering = false;
+  let rerender = false;
   return {
     useState(initial) {
       const index = cursor++;
       if (!(index in state)) state[index] = initial;
-      return [state[index], (value) => { state[index] = value; }];
+      return [state[index], (value) => {
+        const next = typeof value === "function" ? value(state[index]) : value;
+        if (!Object.is(state[index], next)) {
+          state[index] = next;
+          if (rendering) rerender = true;
+        }
+      }];
     },
     render(props) {
-      cursor = 0;
-      return Component(props);
+      rendering = true;
+      try {
+        for (let attempt = 0; attempt < 25; attempt++) {
+          cursor = 0;
+          rerender = false;
+          const tree = Component(props);
+          if (!rerender) return tree;
+        }
+        throw new Error("Component did not settle after render-phase state updates");
+      } finally {
+        rendering = false;
+      }
     }
   };
 }

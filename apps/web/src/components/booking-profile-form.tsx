@@ -19,6 +19,8 @@ const fields = [
   { key: "liveVideoUrl", label: "Live video URL (optional)", type: "url" }
 ] as const;
 
+type ProfileField = (typeof fields)[number]["key"] | "bookingPitch";
+
 export function BookingProfileForm({
   initialProfile,
   artistId,
@@ -29,8 +31,16 @@ export function BookingProfileForm({
   linkToBand?: boolean;
 }) {
   const router = useRouter();
-  const profile = initialProfile?.profile;
-  const [form, setForm] = useState({
+  const [draft, setDraft] = useState<Partial<Record<ProfileField, string>>>({});
+  const [saved, setSaved] = useState<{
+    previousProfile: BookingProfileResponse | null;
+    response: BookingProfileResponse;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const readiness = saved?.previousProfile === initialProfile ? saved.response : initialProfile;
+  const profile = readiness?.profile;
+  const defaults = {
     homeCity: profile?.homeCity ?? "",
     homeRegion: profile?.homeRegion ?? "",
     homeCountry: profile?.homeCountry ?? "US",
@@ -40,15 +50,17 @@ export function BookingProfileForm({
     bookingPitch: profile?.bookingPitch ?? "",
     pressKitUrl: profile?.pressKitUrl ?? "",
     liveVideoUrl: profile?.liveVideoUrl ?? ""
-  });
-  const [saved, setSaved] = useState<{
-    previousProfile: BookingProfileResponse | null;
-    response: BookingProfileResponse;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const readiness = saved?.previousProfile === initialProfile ? saved.response : initialProfile;
+  };
+  const form = { ...defaults, ...draft };
   const canEdit = Boolean(artistId && initialProfile);
+
+  function changeField(key: ProfileField, value: string) {
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      if (value === defaults[key]) delete next[key];
+      return next;
+    });
+  }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,18 +71,19 @@ export function BookingProfileForm({
       const updated = await scopedApiFetch(artistId)<BookingProfileResponse>("/booking-profile", {
         method: "PUT",
         json: {
-          homeCity: form.homeCity.trim() || null,
-          homeRegion: form.homeRegion.trim() || null,
-          homeCountry: form.homeCountry.trim() || null,
+          homeCity: form.homeCity || null,
+          homeRegion: form.homeRegion || null,
+          homeCountry: form.homeCountry || null,
           genres: form.genres.split(",").map((genre) => genre.trim()).filter(Boolean),
           targetCapacityMin: form.targetCapacityMin ? Number(form.targetCapacityMin) : null,
           targetCapacityMax: form.targetCapacityMax ? Number(form.targetCapacityMax) : null,
-          bookingPitch: form.bookingPitch.trim() || null,
-          pressKitUrl: form.pressKitUrl.trim() || null,
-          liveVideoUrl: form.liveVideoUrl.trim() || null
+          bookingPitch: form.bookingPitch || null,
+          pressKitUrl: form.pressKitUrl || null,
+          liveVideoUrl: form.liveVideoUrl || null
         }
       });
       setSaved({ previousProfile: initialProfile, response: updated });
+      setDraft({});
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save the booking profile.");
@@ -109,7 +122,7 @@ export function BookingProfileForm({
                   type={type}
                   className="sb-input mt-1.5"
                   value={form[key]}
-                  onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+                  onChange={(event) => changeField(key, event.target.value)}
                 />
               </label>
             ))}
@@ -118,7 +131,7 @@ export function BookingProfileForm({
               <textarea
                 className="sb-input mt-1.5 min-h-20"
                 value={form.bookingPitch}
-                onChange={(event) => setForm({ ...form, bookingPitch: event.target.value })}
+                onChange={(event) => changeField("bookingPitch", event.target.value)}
                 placeholder="Describe your sound, audience draw, and what makes you a good fit."
               />
             </label>
