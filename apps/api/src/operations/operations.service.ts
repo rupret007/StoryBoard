@@ -132,7 +132,7 @@ export class OperationsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly approvals: ApprovalsService) {}
 
   private async auditWrite(artistId: string, type: string, id: string, action: string, actorLabel: string, actorOperatorId: string, metadata: Record<string, unknown>) { await this.audit.log({ artistId, aggregateType: type, aggregateId: id, action, actorLabel, actorOperatorId, metadata }); }
-  private async assertArtistRecord(kind: "venue"|"contact"|"opportunity"|"project"|"setlist"|"goal"|"event"|"member"|"deal"|"invoice"|"settlement"|"template", artistId: string, id: string) {
+  private async assertArtistRecord(kind: "venue"|"contact"|"opportunity"|"project"|"setlist"|"goal"|"event"|"member"|"deal"|"invoice"|"settlement", artistId: string, id: string) {
     const where = { id, artistId }; let row: { id: string } | null = null;
     if (kind === "venue") row = await this.prisma.client.venue.findFirst({ where, select: { id: true } });
     else if (kind === "contact") row = await this.prisma.client.contact.findFirst({ where, select: { id: true } });
@@ -145,7 +145,6 @@ export class OperationsService {
     else if (kind === "deal") row = await this.prisma.client.dealOffer.findFirst({ where, select: { id: true } });
     else if (kind === "invoice") row = await this.prisma.client.invoice.findFirst({ where, select: { id: true } });
     else if (kind === "settlement") row = await this.prisma.client.settlement.findFirst({ where, select: { id: true } });
-    else row = await this.prisma.client.documentTemplate.findFirst({ where, select: { id: true } });
     if (!row) throw new NotFoundException("Record not found"); return row;
   }
   private async validateEventRelations(artistId: string, input: EventCreate | EventPatch) {
@@ -579,7 +578,20 @@ export class OperationsService {
     });
   }
   async createTemplate(artistId: string, input: { kind: string; name: string; bodyTemplate: string }, actorLabel: string, actorOperatorId: string) { const latest = await this.prisma.client.documentTemplate.aggregate({ where: { artistId, kind: input.kind }, _max: { version: true } }); const row = await this.prisma.client.documentTemplate.create({ data: { artistId, ...input, version: (latest._max.version ?? 0) + 1 } }); await this.auditWrite(artistId, "DocumentTemplate", row.id, "document_template.created", actorLabel, actorOperatorId, { kind: row.kind, version: row.version }); return row; }
-  async activateTemplate(artistId: string, id: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("template", artistId, id); const template = await this.prisma.client.documentTemplate.findUniqueOrThrow({ where: { id } }); await this.prisma.client.$transaction([this.prisma.client.documentTemplate.updateMany({ where: { artistId, kind: template.kind }, data: { active: false } }), this.prisma.client.documentTemplate.update({ where: { id }, data: { active: true } })]); await this.auditWrite(artistId, "DocumentTemplate", id, "document_template.activated", actorLabel, actorOperatorId, { kind: template.kind, version: template.version }); return this.prisma.client.documentTemplate.findUniqueOrThrow({ where: { id } }); }
+  async activateTemplate(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
+    const where = { id, artistId };
+    const template = await this.prisma.client.documentTemplate.findUnique({ where });
+    if (!template) throw new NotFoundException("Record not found");
+    if (template.kind === "pitch_first") {
+      throw new BadRequestException("First-pitch templates use the latest version automatically.");
+    }
+    await this.prisma.client.$transaction([
+      this.prisma.client.documentTemplate.updateMany({ where: { artistId, kind: template.kind }, data: { active: false } }),
+      this.prisma.client.documentTemplate.update({ where, data: { active: true } })
+    ]);
+    await this.auditWrite(artistId, "DocumentTemplate", id, "document_template.activated", actorLabel, actorOperatorId, { kind: template.kind, version: template.version });
+    return this.prisma.client.documentTemplate.findUniqueOrThrow({ where });
+  }
   async generateDealDocument(artistId: string, dealId: string, templateId: string | undefined, actorLabel: string, actorOperatorId: string) {
     await this.assertArtistRecord("deal", artistId, dealId);
     const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId, artistId }, include: { artist: true } });

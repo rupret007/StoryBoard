@@ -50,13 +50,58 @@ test("an owner cannot activate another band's template by ID", async () => {
   const id = "second-test-pitch";
   const { templates } = fixture({
     documentTemplate: {
-      findFirst: async (query) => {
-        assert.deepEqual(query, { where: { id, artistId: testBand }, select: { id: true } });
+      findUnique: async (query) => {
+        assert.deepEqual(query, { where: { id, artistId: testBand } });
         return null;
       }
     }
   });
   await assert.rejects(() => templates.activate(id, operator, request), { status: 404 });
+});
+
+test("an owner cannot activate a first-pitch version in their own band", async () => {
+  const id = "test-pitch-v1";
+  const { templates } = fixture({
+    documentTemplate: {
+      findUnique: async ({ where }) => {
+        assert.deepEqual(where, { id, artistId: testBand });
+        return { ...pitch, id, artistId: testBand, version: 1, active: false };
+      }
+    }
+  });
+  await assert.rejects(() => templates.activate(id, operator, request), {
+    status: 400,
+    message: "First-pitch templates use the latest version automatically."
+  });
+});
+
+test("an owner can still activate an agreement template in their own band", async () => {
+  const id = "test-agreement";
+  const where = { id, artistId: testBand };
+  const template = { ...where, kind: "agreement", version: 2, active: false };
+  const activeTemplate = { ...template, active: true };
+  const writes = [];
+  const { templates } = fixture({
+    $transaction: (queries) => Promise.all(queries),
+    documentTemplate: {
+      findUnique: async (query) => {
+        assert.deepEqual(query, { where });
+        return template;
+      },
+      updateMany: async (query) => writes.push(query),
+      update: async (query) => writes.push(query),
+      findUniqueOrThrow: async (query) => {
+        assert.deepEqual(query, { where });
+        return activeTemplate;
+      }
+    }
+  }, { log: async ({ artistId, action }) => writes.push({ artistId, action }) });
+  assert.deepEqual(await templates.activate(id, operator, request), activeTemplate);
+  assert.deepEqual(writes, [
+    { where: { artistId: testBand, kind: "agreement" }, data: { active: false } },
+    { where, data: { active: true } },
+    { artistId: testBand, action: "document_template.activated" }
+  ]);
 });
 
 test("a member cannot create a pitch in the selected band even when they own the session band", async () => {
@@ -150,9 +195,12 @@ test("agreement generation rejects explicit active pitch and foreign agreement t
       }
     },
     documentTemplate: {
-      findFirst: async ({ where }) => rows.find((row) =>
-        row.id === where.id && row.artistId === where.artistId && row.active === where.active && row.kind !== where.kind?.not
-      ) ?? null
+      findFirst: async ({ where }) => {
+        assert.equal(where.artistId, testBand);
+        return rows.find((row) =>
+          row.id === where.id && row.artistId === where.artistId && row.active === where.active && row.kind !== where.kind?.not
+        ) ?? null;
+      }
     }
   });
   for (const template of rows) {

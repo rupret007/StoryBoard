@@ -14,6 +14,11 @@ const stepActions: Record<SetupStepId, string> = {
   team: "Open Team"
 };
 
+const readOnlySteps: Partial<Record<SetupStepId, { href: string; detail: string }>> = {
+  venues: { href: "/venues", detail: "An owner or member can add venues." },
+  first_campaign: { href: "/booking-campaigns", detail: "An owner or member can create a draft campaign." }
+};
+
 export default async function SetupPage() {
   const status = await getSetupStatus().catch(() => null);
 
@@ -38,10 +43,14 @@ export default async function SetupPage() {
           </SurfaceCard>
           {status.nextStepId === null ? (
             <SurfaceCard className="border-[var(--accent)]/50 bg-[var(--accent-muted)]">
-              <h2 className="text-lg font-semibold">You’re ready to draft your first pitches</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">Nothing sends without your approval.</p>
+              <h2 className="text-lg font-semibold">Setup complete</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {status.canManage
+                  ? "If your campaign has no ready recipients, qualify a prospect in Find shows, add them to the campaign, and link a contact with an email before preparing pitches."
+                  : "An owner or member can qualify a prospect in Find shows, add them to the campaign, and link a contact with an email before preparing pitches."}
+              </p>
               <Link href="/booking-campaigns" className="sb-btn-primary mt-4 min-h-11">
-                Draft your first pitches <ArrowRight className="h-4 w-4" aria-hidden />
+                Open pitch campaigns <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </SurfaceCard>
           ) : null}
@@ -49,6 +58,7 @@ export default async function SetupPage() {
             {status.steps.map((step) => {
               const isNext = step.id === status.nextStepId;
               const Icon = step.done ? Check : Circle;
+              const readOnlyStep = status.canManage ? undefined : readOnlySteps[step.id];
               return (
                 <li key={step.id} aria-current={isNext ? "step" : undefined}>
                   <SurfaceCard className={isNext ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}>
@@ -62,9 +72,11 @@ export default async function SetupPage() {
                           </Badge>
                           {step.id === "team" ? <Badge>Optional</Badge> : null}
                         </div>
-                        <p className="mt-2 text-sm text-[var(--text-secondary)]">{step.detail}</p>
+                        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                          {step.done ? step.detail : readOnlyStep?.detail ?? step.detail}
+                        </p>
                       </div>
-                      <Link href={step.href} className={`${isNext ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11 self-start sm:shrink-0 sm:self-center`}>
+                      <Link href={readOnlyStep?.href ?? step.href} className={`${isNext ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11 self-start sm:shrink-0 sm:self-center`}>
                         {stepActions[step.id]} <ArrowRight className="h-4 w-4" aria-hidden />
                       </Link>
                     </div>
