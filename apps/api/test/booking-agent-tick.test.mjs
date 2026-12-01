@@ -17,7 +17,8 @@ const { MembershipService } = load("auth/membership.service");
 const { RolePolicyService } = load("auth/role-policy.service");
 const { approvalActionIsExecutable } = load("approvals/approval-lifecycle");
 const { AuditService } = load("audit/audit.service");
-const { classifyBookingAgentReply, answerBookingAgentReply, defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
+const { classifyBookingAgentReply, answerBookingAgentReply, evaluateBookingAgentDates,
+  defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
 
 const artistId = "example-band";
 const actor = { id: "example-owner", email: "owner@example.com", name: null };
@@ -40,7 +41,22 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
   const settings = { ...defaults, enabled: true, killSwitchEngaged: false, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
-  const replies = [], tasks = [];
+  const replies = [], tasks = [], opportunities = [], events = [], calendarHolds = [];
+  let liveCalendarCalls = 0;
+  let receivedAt = now;
+  const received = new Map();
+  const getThread = mailbox.getTrackedThread.bind(mailbox);
+  mailbox.getTrackedThread = async (thread) => (await getThread(thread)).map((message) => {
+    if (!received.has(message.messageId)) received.set(message.messageId, receivedAt.toISOString());
+    return { ...message, receivedAt: received.get(message.messageId) };
+  });
+  const update = (table, where, data) => {
+    forArtist(where.artistId);
+    const row = table.find((item) => Object.entries(where).every(([key, value]) => item[key] === value));
+    assert.ok(row);
+    Object.assign(row, data);
+    return { ...row };
+  };
   const forArtist = (id) => assert.equal(id, artistId);
   const db = {
     $queryRaw: async (sql, id) => { forArtist(id); assert.match(sql.join(""), /FOR NO KEY UPDATE/); },
@@ -67,10 +83,50 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         replies.push(row);
         return [row];
       },
-      update: async ({ where, data }) => Object.assign(replies.find((row) => row.artistId === where.artistId && row.id === where.id), data),
-      findMany: async ({ where, skip, take }) => replies.filter((row) => row.artistId === where.artistId).slice(skip, skip + take)
+      update: async ({ where, data }) => update(replies, where, data),
+      findFirst: async ({ where }) => {
+        const reply = replies.find((row) => row.artistId === where.artistId && row.id === where.id && row.status === where.status);
+        return reply && { ...reply, action: rows.find((row) => row.artistId === where.artistId && row.id === reply.actionId) };
+      },
+      findMany: async ({ where, skip = 0, take }) => replies.filter((row) => row.artistId === where.artistId &&
+        (!where.status || row.status === where.status) && (!where.escalationReason ||
+          (where.escalationReason.in.includes(row.escalationReason) && rows.some((action) =>
+            action.artistId === where.action.artistId && action.id === row.actionId && action.venueKey === where.action.venueKey))))
+        .slice(skip, take === undefined ? undefined : skip + take)
     },
-    task: { create: async ({ data }) => { forArtist(data.artistId); tasks.push(data); } },
+    task: {
+      create: async ({ data }) => { forArtist(data.artistId); tasks.push(data); },
+      findFirst: async ({ where }) => tasks.find((task) => task.artistId === where.artistId &&
+        task.status !== where.status.not && where.sourceKey.in.includes(task.sourceKey))
+    },
+    bookingOpportunity: {
+      findFirst: async ({ where }) => opportunities.find((row) =>
+        row.artistId === where.artistId && row.id === where.id && row.venueId === where.venueId),
+      findMany: async ({ where }) => opportunities.filter((row) =>
+        row.artistId === where.artistId && where.stage.in.includes(row.stage) && row.id !== where.id?.not && row.targetDate),
+      update: async ({ where, data }) => update(opportunities, where, data)
+    },
+    bandEvent: {
+      findMany: async ({ where, include }) => {
+        forArtist(where.artistId);
+        return events.filter((row) => row.artistId === where.artistId &&
+          (where.status === "hold" ? row.status === "hold" : !where.status || where.status.in.includes(row.status)) &&
+          (!where.OR || row.opportunityId !== where.OR[1].opportunityId.not) &&
+          (!where.startsAt || row.startsAt) && (!where.bookingAgentHoldReplyId || row.bookingAgentHoldReplyId) &&
+          (!where.bookingAgentHoldReply || replies.some((reply) => reply.artistId === where.artistId &&
+            reply.id === row.bookingAgentHoldReplyId && rows.some((action) => action.id === reply.actionId &&
+              Object.entries(where.bookingAgentHoldReply.action).every(([key, value]) => action[key] === value)))))
+          .map((row) => include ? { ...row, bookingAgentHoldReply: replies.find((reply) => reply.id === row.bookingAgentHoldReplyId) } : row);
+      },
+      create: async ({ data }) => {
+        forArtist(data.artistId);
+        const event = { id: `event-${events.length}`, updatedAt: now, ...data };
+        events.push(event);
+        opportunities.find((row) => row.artistId === data.artistId && row.id === data.opportunityId).event = event;
+        return event;
+      },
+      update: async ({ where, data }) => update(events, where, data)
+    },
     documentTemplate: { findFirst: async ({ where, orderBy }) => {
       assert.deepEqual(where, { artistId, kind: "pitch_first" });
       assert.deepEqual(orderBy, { version: "desc" });
@@ -116,6 +172,8 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         });
       },
       findUniqueOrThrow: async ({ where }) => rows.find((row) => row.artistId === where.artistId && row.id === where.id),
+      findUnique: async ({ where: { artistId_idempotencyKey: key } }) =>
+        rows.find((row) => row.artistId === key.artistId && row.idempotencyKey === key.idempotencyKey),
       create: async ({ data }) => {
         forArtist(data.artistId);
         assert.ok(rows.every((row) => row.artistId !== data.artistId || row.idempotencyKey !== data.idempotencyKey));
@@ -162,6 +220,13 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     gmail: (registry, input, mock) => {
       assert.equal(registry.gmail, mailbox);
       return gate.gmail({ gmail: mailbox.providerProbe }, input, mock);
+    },
+    calendar: () => {
+      const calendar = gate.calendar({ calendar: { mode: "real", proposeHold: async () => { liveCalendarCalls++; } } });
+      return { mode: calendar.mode, proposeHold: async (input) => {
+        calendarHolds.push(input);
+        return calendar.proposeHold(input);
+      } };
     }
   }, {
     createMany: async (id, specs, { tx }) => {
@@ -175,7 +240,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     }
   }, mailbox);
   const controller = new BookingAgentController(agent, new MembershipService(prisma), new RolePolicyService(prisma));
-  return { agent, controller, db, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies, tasks };
+  return { agent, controller, db, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies,
+    tasks, opportunities, events, calendarHolds, get liveCalendarCalls() { return liveCalendarCalls; },
+    setReceivedAt: (at) => { receivedAt = at; } };
 }
 
 test("kill switch and disabled ticks only audit the skip", async () => {
@@ -315,6 +382,10 @@ const replyCases = [
   ["", "We’d love to have you!", "yes"],
   ["", "Yes, let's book.", "yes"],
   ["", "Confirmed.", "yes"],
+  ["", "Yes, confirmed for June 21, 2031.", "yes", ["2031-06-21"]],
+  ["", "Yes, confirmed for 2031-06-21?", "needs_info", ["2031-06-21"]],
+  ["", "Confirmed. June 21.", "unknown"],
+  ["", "Confirmed. Let's move to 2031-06-22.", "unknown", ["2031-06-22"]],
   ["Confirmed", "", "yes"],
   ["", "Confirmed?", "needs_info"],
   ["", "Confirmed!?", "needs_info"],
@@ -380,7 +451,7 @@ test("answers contain only profile facts and require every request to match", ()
 test("ingestion classifies every scripted kind, hands off declines and sensitive replies, and skips the user", async () => {
   const scripts = [
     ["yes", "yes", "escalated"], ["no", "no", "escalated"], ["counter", "counter_offer", "escalated"],
-    ["offered_date", "offered_date", "escalated"], ["unknown", "unknown", "escalated"],
+    ["offered_date", "offered_date", "answer_drafted"], ["unknown", "unknown", "escalated"],
     ["out_of_office", "out_of_office", "ignored"], ["opt_out", "opt_out", "opted_out"],
     ["needs_info", "needs_info", "answer_drafted"],
     ["needs_info", "needs_info", "escalated", "Could you share a live video? What is your fee?"],
@@ -498,4 +569,169 @@ test("automatic mode sends nothing for sensitive replies or a question from a ne
   assert.equal(f.approvals.length, 0);
   assert.equal(f.mailbox.messagesFor(second.targetEmail).length, 1);
   assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+const offeredDay = "2031-06-21";
+const later = new Date("2031-06-02T15:05:00Z");
+const datedOffer = `We can offer ${offeredDay}.`;
+async function negotiationFixture(settings = {}, fee = 50_000) {
+  const f = fixture({ autonomyLevel: "auto_within_limits", minFeeMinor: 25_000, ...settings },
+    [prospect("first", { opportunityId: "example-opportunity" })]);
+  const opportunity = { id: "example-opportunity", artistId, venueId: null, title: "Example Hall",
+    stage: "outreach", proposedFeeMinor: fee, deals: [], updatedAt: now };
+  f.opportunities.push(opportunity);
+  const { actions: [pitch] } = await f.agent.tick(artistId, { now });
+  const ingest = async (kind, body, at = now, received = at) => {
+    f.setReceivedAt(received);
+    f.mailbox.scriptReply(pitch.providerThreadId, { kind, body, subject: `Re: ${pitch.subject}` });
+    return (await f.agent.ingestReplies(artistId, { now: at }, actor)).replies[0];
+  };
+  return { ...f, opportunity, pitch, ingest, assertMockOnly: () => {
+    assert.equal(f.liveCalendarCalls, 0);
+    assert.equal(f.mailbox.realProviderCalls, 0);
+  } };
+}
+
+test("mock pitch, date offer, tentative hold and explicit venue confirmation", async () => {
+  const f = await negotiationFixture();
+  const offer = await f.ingest("offered_date", datedOffer);
+  assert.equal(f.rows.at(-1).idempotencyKey, `negotiate:${offer.id}`);
+  const messages = f.mailbox.messagesFor(f.pitch.targetEmail);
+  assert.equal(messages[1].threadId, f.pitch.providerThreadId);
+  assert.equal(messages[1].body, `We can hold ${offeredDay}. Please confirm.`);
+  assert.equal(f.opportunity.stage, "hold");
+  assert.equal(f.events[0].status, "hold");
+  assert.deepEqual(f.calendarHolds, [{
+    kind: "hold", title: "Example Hall", start: offeredDay, end: "2031-06-22", timeZone: "America/Chicago"
+  }]);
+  assert.ok(!f.audit.some(({ action }) => action === "show_confirmed"));
+  const confirmation = `Yes, confirmed for ${offeredDay}.`;
+  const reply = await f.ingest("yes", confirmation, later);
+  assert.equal(reply.status, "confirmed");
+  assert.equal(f.opportunity.stage, "confirmed");
+  assert.equal(f.events[0].status, "confirmed");
+  assert.deepEqual(f.audit.find(({ action }) => action === "show_confirmed").metadata,
+    { replyId: reply.id, quotedLine: confirmation, eventId: f.events[0].id, date: offeredDay });
+  assert.deepEqual(await f.controller.negotiate(actor, {}, artistId), { replies: [] });
+  for (const role of ["viewer", "member"]) {
+    await assert.rejects(f.controller.negotiate({ ...actor, id: `example-${role}` }, {}, artistId), { status: 403 });
+  }
+  const member = { ...actor, id: "example-member" };
+  f.events.push({ ...f.events[0], id: "other-event", artistId: "example-other-band" });
+  assert.deepEqual((await f.controller.holds(member, {}, artistId)).map(({ id }) => id), [f.events[0].id]);
+  await assert.rejects(f.controller.holds(member, {}, "example-other-band"), { status: 403 });
+  f.assertMockOnly();
+});
+
+test("ambiguous or sensitive confirmations preserve the hold and open review tasks", async () => {
+  const cases = [
+    [`Yes, confirmed for ${offeredDay}.`, false, later, "yes"],
+    ["Yes, confirmed for 2031-06-22.", true, later, "ambiguous_hold_reply"],
+    [`Yes, confirmed for ${offeredDay}.`, true, now, "ambiguous_hold_reply"],
+    ["Yes, confirmed, but the fee is $200.", true, later, "money_or_contract"],
+    ["Yes, let's book the show.", true, later, "money_or_contract", true]
+  ];
+  for (const [body, hold, received, reason, priorMoney] of cases) {
+    const f = await negotiationFixture();
+    if (hold) await f.ingest("offered_date", datedOffer);
+    if (priorMoney) await f.ingest("unknown", "The fee is $200.", later);
+    const reply = await f.ingest("yes", body, later, received);
+    assert.equal(reply.escalationReason, reason, body);
+    assert.equal(f.tasks.at(-1).sourceKey, `booking_agent_reply:${reply.id}`);
+    assert.equal(f.opportunity.stage, hold ? "hold" : "outreach");
+    assert.equal(f.mailbox.messagesFor(f.pitch.targetEmail).length, hold ? 2 : 1);
+    f.assertMockOnly();
+  }
+});
+
+test("a clear decline releases a hold and an undated affirmative can confirm the sole hold", async () => {
+  for (const [kind, body, event, stage, status] of [
+    ["no", "No.", "cancelled", "closed", "hold_released"],
+    ["yes", "Yes, let's book the show.", "confirmed", "confirmed", "confirmed"]
+  ]) {
+    const f = await negotiationFixture();
+    await f.ingest("offered_date", datedOffer);
+    assert.equal((await f.ingest(kind, body, later)).status, status);
+    assert.equal(f.events[0].status, event);
+    assert.equal(f.opportunity.stage, stage);
+    assert.equal(f.calendarHolds.length, 1);
+  }
+});
+
+test("blackouts and occupied dates get alternatives, and missing or low fees escalate acceptance", async () => {
+  for (const [settings, fee, busy] of [
+    [{ blackoutDates: [offeredDay] }, null], [{}, 50_000, true]
+  ]) {
+    const f = await negotiationFixture(settings, fee);
+    if (busy) f.events.push({ artistId, startsAt: new Date(`${offeredDay}T00:00:00Z`), status: "confirmed" });
+    await f.ingest("offered_date", datedOffer);
+    const alternative = f.mailbox.messagesFor(f.pitch.targetEmail)[1].body;
+    assert.match(alternative, /2031-06-16, 2031-06-17, 2031-06-18/);
+    assert.doesNotMatch(alternative, new RegExp(offeredDay));
+    assert.equal(f.calendarHolds.length, 0);
+  }
+  for (const [fee, reason] of [[null, "fee_unknown"], [500, "minimum_fee"]]) {
+    const f = await negotiationFixture({}, fee);
+    assert.equal((await f.ingest("offered_date", datedOffer)).escalationReason, reason);
+    assert.equal(f.rows.length, 1);
+    assert.equal(f.calendarHolds.length, 0);
+  }
+});
+
+test("drafts and approval reviews reserve no hold, and the kill switch interrupts a planned negotiation", async () => {
+  for (const [level, status] of [["draft_only", "answer_drafted"], ["approve_each", "approval_requested"]]) {
+    const f = await negotiationFixture();
+    f.settings.autonomyLevel = level;
+    assert.equal((await f.ingest("offered_date", datedOffer)).status, status);
+    assert.equal(f.calendarHolds.length, 0);
+    if (level === "approve_each") assert.equal(approvalActionIsExecutable(f.approvals[0].actionType), false);
+  }
+  const f = await negotiationFixture();
+  const createClaim = f.db.bookingAgentAction.create;
+  f.db.bookingAgentAction.create = async (args) => {
+    const claim = await createClaim(args);
+    f.settings.killSwitchEngaged = true;
+    return claim;
+  };
+  assert.equal((await f.ingest("offered_date", datedOffer)).status, "ignored");
+  assert.equal(f.rows.at(-1).status, "blocked");
+  assert.equal(f.mailbox.messagesFor(f.pitch.targetEmail).length, 1);
+  assert.equal(f.calendarHolds.length, 0);
+  assert.equal(f.events.length, 0);
+  f.assertMockOnly();
+});
+
+test("overlapping ingestion runs place at most one band hold for the same day", async () => {
+  const targets = [prospect("first", { opportunityId: "first-opportunity" }), prospect("second", { opportunityId: "second-opportunity" })];
+  const f = fixture({ autonomyLevel: "auto_within_limits" }, targets);
+  f.opportunities.push(...targets.map(({ opportunityId, name }) => ({
+    id: opportunityId, artistId, venueId: null, title: name, stage: "outreach", proposedFeeMinor: 50_000, deals: [], updatedAt: now
+  })));
+  const { actions } = await f.agent.tick(artistId, { now });
+  for (const { providerThreadId } of actions) f.mailbox.scriptReply(providerThreadId, { kind: "offered_date", body: datedOffer });
+  await Promise.all([f.agent.ingestReplies(artistId, { now }), f.agent.ingestReplies(artistId, { now })]);
+  assert.equal(f.events.length, 1);
+  assert.equal(f.calendarHolds.length, 1);
+  assert.equal(f.rows.filter(({ body }) => body === `We can hold ${offeredDay}. Please confirm.`).length, 1);
+});
+
+test("date rules use local calendar days, inclusive ranges, and known limits", () => {
+  for (const [overrides, dates, reasons] of [
+    [{}, ["2031-06-15", "2031-06-16"], [["minimum_notice"], []]],
+    [{ settings: { timeZone: "Asia/Tokyo" } }, ["2031-06-16", "2031-06-17"], [["minimum_notice"], []]],
+    [{ feeMinor: null, distanceKm: null }, ["2031-06-16"], [[]]],
+    [{ settings: { blackoutDates: ["2031-06-16..2031-06-18"] }, occupied: [{ start: "2031-06-18", end: "2031-06-19" }] },
+      ["2031-06-16", "2031-06-18", "2031-06-19", "2031-06-20"], [["blackout_date"], ["blackout_date", "already_booked"], ["already_booked"], []]],
+    [{ feeMinor: 99, distanceKm: 26 }, ["2031-06-20"], [["minimum_fee", "maximum_distance"]]],
+    [{ feeMinor: 100, distanceKm: 25, window: { start: "2031-06-20", end: "2031-06-21" } },
+      ["2031-06-19", "2031-06-20", "2031-06-21", "2031-06-22"], [["outside_window"], [], [], ["outside_window"]]]
+  ]) {
+    const { acceptable, rejected } = evaluateBookingAgentDates({
+      now: dayAfterUtcMidnight, occupied: [], ...overrides, offeredDates: dates,
+      settings: { ...defaults, minFeeMinor: 100, maxDistanceKm: 25, ...overrides.settings }
+    });
+    assert.deepEqual(dates.map((date) => acceptable.includes(date) ? [] : rejected.find((r) => r.date === date)?.reasons), reasons);
+  }
+  assert.deepEqual(evaluateBookingAgentDates({ now, occupied: [], settings: defaults,
+    window: { start: "2031-06-19", end: "2031-06-20" } }).proposal, ["2031-06-19", "2031-06-20"]);
 });

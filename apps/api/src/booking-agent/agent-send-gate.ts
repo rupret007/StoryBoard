@@ -13,4 +13,8 @@ export class AgentSendGate {
     return this.config.get<boolean>("BOOKING_AGENT_REAL_SEND_ENABLED") === true &&
       evaluateOutboundDecision(input).action === "send" ? registry.gmail : mock ?? mockAdapters.gmail;
   }
+
+  calendar(registry: Pick<StoryboardAdapterRegistry, "calendar">) {
+    return registry.calendar.mode === "mock" ? registry.calendar : mockAdapters.calendar;
+  }
 }

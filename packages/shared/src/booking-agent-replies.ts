@@ -7,8 +7,8 @@ const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
 const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email)|take (?:me|us) off (?:your|the) list)\b/i;
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
-const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b/i;
-const affirmative = /(?:^|[.!\n]\s*)(?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) book(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) confirmed|(?:booking |show )?confirmed)(?:[.!]|$)/i;
+const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b|^\s*no[.!]?\s*$/i;
+const affirmative = /(?:^|[.!]\s*)((?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) book(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) confirmed|(?:booking |show )?confirmed)(?: (?:for|on) (?:\d{4}-\d{2}-\d{2}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}))?)(?:[.!](?![!?])|$)/i;
 const dateOffer = /\b(?:we (?:can|could) (?:offer|do|host)|we have|are you (?:free|available)|how about|would .+ work|does .+ work|can you (?:do|play))\b/i;
 const counter = /\b(?:counter[ -]?offer|instead|(?:shorter|longer|different) (?:set|slot)|if you (?:can|could)|we (?:can|could) (?:offer|do) .*(?:opening|support|slot))\b/i;
 const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -45,29 +45,42 @@ function dateEvidence(text: string, referenceDate?: string) {
       if (offset !== undefined) dates.push(new Date(Date.parse(referenceDate) + offset * 86_400_000).toISOString().slice(0, 10));
     }
   }
-  const extractedDates = [...new Set(dates.filter((date) => z.iso.date().safeParse(date).success))];
-  return { hasDate: extractedDates.length > 0 || named.some((match) => !match[3]) || relatives.length > 0, extractedDates };
+  const valid = dates.filter((date) => z.iso.date().safeParse(date).success);
+  const extractedDates = [...new Set(valid)];
+  const unresolvedDate = valid.length !== dates.length || named.some((match) => !match[3]) ||
+    relatives.some(([word]) => !referenceDate || !/^(today|tomorrow)$/i.test(word)) || /\b\d{1,2}\/\d{1,2}\b/.test(text);
+  return { hasDate: extractedDates.length > 0 || named.some((match) => !match[3]) || relatives.length > 0, extractedDates, unresolvedDate };
 }
 
 export function classifyBookingAgentReply(subject: string, body: string, referenceDate?: string) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
-  const content = authoredBody(body).normalize("NFKC").replace(/[‘’]/g, "'");
+  const authored = authoredBody(body);
+  const content = authored.normalize("NFKC").replace(/[‘’]/g, "'");
   // Reply-prefixed subjects are unreliable evidence of a booking decision.
   const authoredSubject = replyPrefix.test(header) ? "" : header;
   const text = [authoredSubject, content].filter(Boolean).join("\n");
   const clauses = text.match(/[^.!?\n]+[!?]*/g)?.map((clause) => clause.trim()).filter(Boolean) ?? [];
   const questions = clauses.filter((clause) => clause.endsWith("?") ||
     /^(?:please\s+|(?:can|could|would|will) you\b|(?:what|where|when|who|how)\b|(?:send|share|tell)\b)/i.test(clause));
-  const { extractedDates, hasDate } = dateEvidence(text, referenceDate);
+  const { extractedDates, hasDate, unresolvedDate } = dateEvidence(text, referenceDate);
   const evidence = [header, content].join("\n");
   const mentionsMoneyOrContract = requiresHumanEscalation(evidence);
-  function result(kind: BookingAgentReplyKind, confidence = 0.95) {
-    return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions };
+  function result(kind: BookingAgentReplyKind, confidence = 0.95, affirmativeLine?: string) {
+    return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (outOfOffice.test(header) || /^this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content) || /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(content)) return result("out_of_office");
-  if (decline.test(text)) return result("no");
-  if (!negative.test(evidence) && !mentionsMoneyOrContract && affirmative.test(text.replace(/\n/g, ".\n").replace(/[!.]+\?/g, "?"))) return result("yes");
+  if (decline.test(content) || decline.test(text)) return result("no");
+  if (!questions.length && !unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
+    for (const line of [authored, authoredSubject && subject.trim()].join("\n").split("\n")) {
+      const clause = affirmative.exec(line.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[!.]+\?/g, "?"))?.[1];
+      if (!clause) continue;
+      const affirmed = dateEvidence(clause).extractedDates;
+      if (extractedDates.length === affirmed.length && (affirmed.length || !/\b(?:for|on)\b/i.test(clause))) {
+        return result("yes", 0.95, line);
+      }
+    }
+  }
   if (counter.test(text)) return result("counter_offer", 0.85);
   if (hasDate && !negative.test(evidence) && dateOffer.test(text)) return result("offered_date", 0.9);
   if (questions.length) return result("needs_info", 0.85);

@@ -9,7 +9,7 @@ A1 ships the policy and band settings. New bands start disabled, with the kill s
 3. Apply the outbound policy, then draft, request approval, or deliver through the email adapter according to the decision.
 4. Follow up when due while respecting the venue's history, reply state, and suppression records.
 5. Ingest replies on tracked threads. Suppress opt-outs and route financial, contractual, or ambiguous replies to a human. Answer simple questions using verified EPK facts.
-6. Propose or accept dates within the band's rules after checking availability. Create a tentative calendar hold through the existing approval flow.
+6. Propose dates within the band's rules after checking availability. A tentative acceptance delivered to the simulated mailbox creates a mock calendar hold.
 7. Mark the show confirmed only after an explicit venue yes to the specific date and material terms. Preserve the source reply. Silence, tentative language, and a calendar hold do not confirm a show.
 
 ## Autonomy and safety
@@ -38,12 +38,26 @@ A1 ships the policy and band settings. New bands start disabled, with the kill s
 Owners can run `POST /booking-agent/replies/ingest` on tracked mock threads. Any
 band member can page through the results at `GET /booking-agent/replies`.
 Reply opt-outs take effect even while ingestion is otherwise read-only. A clear
-decline also closes the agent prospect or campaign recipient. Human review
-tasks reference the recorded reply and leave show confirmation to a later phase.
+decline closes the agent prospect or campaign recipient. Human review tasks
+reference the recorded reply.
 
 Answers use available booking-profile facts. Show format and lineup questions
 go to human review until verified EPK fields are available. Reply approvals
 contain the proposed answer for review and cannot invoke Gmail execution.
+
+## Mock date negotiation
+
+Ingestion processes date replies automatically. Owners can also run
+`POST /booking-agent/negotiate` to process pending replies. Band members can
+read agent-created holds through `GET /booking-agent/holds`.
+
+The agent checks blackouts, existing holds and bookings, and 14 days' notice
+in the band's time zone. It uses the linked campaign or market sprint window
+when available and can suggest up to three alternatives. Accepting a date
+requires a fee recorded on the linked opportunity and no unresolved terms.
+Drafts and approval reviews leave the calendar free. A mock send reserves the
+date on the opportunity and its band event. A later explicit venue affirmation
+confirms the hold and records the reply evidence. A clear decline releases it.
 
 ## Delivery plan
 

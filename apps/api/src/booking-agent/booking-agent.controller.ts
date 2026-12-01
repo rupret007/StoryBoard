@@ -63,6 +63,18 @@ export class BookingAgentController {
     return this.agent.replies(await this.artistId(actor, req, header), page, limit);
   }
 
+  @Post("negotiate")
+  async negotiate(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.negotiate(artistId, {}, actor);
+  }
+
+  @Get("holds")
+  async holds(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    return this.agent.holds(await this.artistId(actor, req, header));
+  }
+
   @Get("settings")
   async settings(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     return this.agent.settings(await this.artistId(actor, req, header));
