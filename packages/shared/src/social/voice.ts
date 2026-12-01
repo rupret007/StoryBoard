@@ -148,14 +148,6 @@ export function voiceProfileFor(voice: SocialVoiceKey): SocialVoiceProfile | nul
   return null;
 }
 
-/** Both keys must come from bindings for the same resolved artist ID. */
-export function resolveSocialCaptionVoice(
-  recordedVoice?: SocialVoiceKey,
-  configuredVoice?: SocialVoiceProfile["voiceKey"]
-): SocialVoiceKey {
-  return voiceProfileFor(recordedVoice ?? "unknown")?.voiceKey ?? configuredVoice ?? "unknown";
-}
-
 export function resolveSocialVoice(bandName: string): SocialVoiceKey {
   const name = (bandName ?? "").toLowerCase().replace(/\s+/g, " ").trim();
   if (name.includes("rad dad")) return "rad_dad";

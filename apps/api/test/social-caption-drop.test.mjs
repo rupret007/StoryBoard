@@ -24,31 +24,6 @@ const { RolePolicyService } = await load("auth/role-policy.service.js");
 const { SessionAuthGuard } = await load("auth/session-auth.guard.js");
 const { signSessionPayload } = await load("auth/session-cookie.js");
 const { PrismaService } = await load("prisma/prisma.service.js");
-const { validateEnv } = await load("config/env.validation.js");
-
-function validateVoiceBindings(bindings) {
-  return validateEnv({
-    DATABASE_URL: "example-database",
-    REDIS_URL: "example-cache",
-    SESSION_SECRET: "example-test-session",
-    SOCIAL_BUILTIN_VOICE_BINDINGS: bindings
-  });
-}
-
-test("built-in voice config validates exact artist ID bindings", () => {
-  const [voiceKey, otherVoice] = SOCIAL_VOICE_KEYS;
-  assert.deepEqual(validateVoiceBindings().SOCIAL_BUILTIN_VOICE_BINDINGS, new Map());
-  assert.deepEqual(
-    validateVoiceBindings(` ${voiceKey}: artist-one, ${otherVoice}:artist-two `).SOCIAL_BUILTIN_VOICE_BINDINGS,
-    new Map([["artist-one", voiceKey], ["artist-two", otherVoice]])
-  );
-  for (const invalid of [
-    "unknown:artist-one", "example-voice:artist-one", `${voiceKey}:`, `${voiceKey}:Test Band`,
-    `${voiceKey}:artist-one:extra`, `${voiceKey}:artist-one,`, `${voiceKey}:artist-one,${otherVoice}:artist-one`
-  ]) {
-    assert.throws(() => validateVoiceBindings(invalid), /SOCIAL_BUILTIN_VOICE_BINDINGS/);
-  }
-});
 
 test("failed configured caption generation creates no post, target, media, approval, or send", async () => {
   const [voiceKey] = SOCIAL_VOICE_KEYS;
@@ -162,23 +137,25 @@ test("the Social HTTP routes let a viewer read the recorded voice without writin
   assert.deepEqual(workspace.accounts, []);
 
   recordedProfile = { voiceKey };
-  const configured = await app.inject({ method: "GET", url: "/social", headers });
-  assert.equal(configured.statusCode, 200);
-  assert.equal(configured.json().voiceKey, voiceKey);
-  assert.equal(configured.json().voiceLabel, `${name} voice`);
+  const saved = await app.inject({ method: "GET", url: "/social", headers });
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.json().voiceKey, voiceKey);
+  assert.equal(saved.json().voiceLabel, `${name} voice`);
   const denied = await app.inject({ method: "POST", url: "/social/drops", headers, payload: { note: "Test draft" } });
   assert.equal(denied.statusCode, 403);
   assert.equal(write.mock.callCount(), 0);
 });
 
-test("concurrent first drops use the resolved artist's voice profile, with a neutral fallback", async () => {
+test("workspace labels and drafts use only the resolved artist's saved voice", async (t) => {
   const { displayName, voiceKey } = voiceProfileFor(SOCIAL_VOICE_KEYS[0]);
-  assert.equal(resolveSocialVoice(displayName), voiceKey, "the display name must collide with the legacy resolver");
-  const matched = { id: "artist-matched", name: "Example Band" };
-  const unconfigured = { id: "artist-unconfigured", name: displayName };
-  const artists = new Map([matched, unconfigured].map((artist) => [artist.id, artist]));
-  const profiles = new Map();
-  const insertAttempts = [];
+  const name = `Test Band (${displayName} tribute)`;
+  assert.equal(resolveSocialVoice(name), voiceKey, "the fictional name must trigger the legacy account resolver");
+  const saved = { id: "artist-saved", name };
+  const unrelated = { id: "artist-unrelated", name };
+  const fresh = { id: "artist-new", name: "Example Band" };
+  const artists = new Map([saved, unrelated, fresh].map((artist) => [artist.id, artist]));
+  const profile = { voiceKey, confirmedFacts: ["Doors at seven."] };
+  const writeProfile = t.mock.fn(async () => { throw new Error("Unexpected voice profile write"); });
   const posts = new Map();
   const captionInputs = new Map();
   const listForArtist = async ({ where }) => {
@@ -196,20 +173,10 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
       return artists.get(where.id);
     } },
     socialVoiceProfile: {
-      findUnique: async ({ where }) => profiles.get(profileArtistId(where)) ?? null,
-      findUniqueOrThrow: async ({ where }) => {
-        const profile = profiles.get(profileArtistId(where));
-        assert.ok(profile);
-        return profile;
-      },
-      createMany: async ({ data, skipDuplicates }) => {
-        assert.ok(artists.has(data.artistId));
-        assert.equal(skipDuplicates, true);
-        insertAttempts.push(data.artistId);
-        if (profiles.has(data.artistId)) return { count: 0 };
-        profiles.set(data.artistId, data);
-        return { count: 1 };
-      }
+      findUnique: async ({ where }) => profileArtistId(where) === saved.id ? profile : null,
+      create: writeProfile,
+      createMany: writeProfile,
+      upsert: writeProfile
     },
     socialAccount: { findMany: listForArtist },
     integrationConnection: { findMany: listForArtist },
@@ -233,10 +200,10 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
     assert.equal(post.artistId, artistId);
     return post;
   };
-  const env = validateVoiceBindings(`${voiceKey}:${matched.id}`);
   const service = new SocialService({ client }, { create: async (artistId, approval) => {
-    await readPost(artistId, approval.payload.postId);
+    const post = await readPost(artistId, approval.payload.postId);
     assert.equal(approval.status, "pending");
+    assert.equal(approval.payload.voiceKey, post.voiceKey);
     return { id: `approval-${approval.payload.postId}` };
   } }, { log: async () => {} }, {
     env: () => ({ SOCIAL_ADAPTER: "real" }), requirePost: readPost, getPost: readPost
@@ -246,37 +213,39 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
       captionInputs.set(input.note, input);
       return completeSocialCaptionDrafts(input);
     }
-  }, new ConfigService(env));
-  assert.equal((await service.workspace(matched.id, false)).voiceKey, voiceKey);
-  assert.equal((await service.workspace(unconfigured.id, true)).voiceKey, "unknown");
-  assert.equal(profiles.size, 0);
+  });
+  for (const artist of artists.values()) {
+    const workspace = await service.workspace(artist.id, true);
+    assert.equal(workspace.voiceKey, artist === saved ? voiceKey : "unknown");
+    assert.equal(workspace.voiceLabel, artist === saved ? `${name} voice` : "Neutral voice");
+  }
   const drop = (artist, note) => service.createDrop(artist.id, { note, platforms: ["facebook"] },
     { label: "owner@example.com", operatorId: "operator-owner" });
   const firstDrops = await Promise.all([
-    drop(matched, "Friday at Example Hall."),
-    drop(matched, "Saturday at Example Hall."),
-    drop(unconfigured, "Sunday at Example Hall!")
+    drop(saved, "Friday at Example Hall."),
+    drop(saved, "Saturday at Example Hall."),
+    drop(unrelated, "Sunday at Example Hall!"),
+    drop(fresh, "Monday at Example Hall!")
   ]);
-  assert.equal(insertAttempts.filter((id) => id === matched.id).length, 2);
-  assert.equal(profiles.size, 2);
-  assert.equal(profiles.get(matched.id).voiceKey, voiceKey);
-  assert.equal(profiles.get(unconfigured.id).voiceKey, "unknown");
-  assert.deepEqual(firstDrops.map((post) => post.artistId), [matched.id, matched.id, unconfigured.id]);
+  assert.deepEqual(firstDrops.map((post) => post.artistId), [saved.id, saved.id, unrelated.id, fresh.id]);
   for (const post of firstDrops) {
     assert.equal(post.status, "pending_approval");
     assert.equal(post.targets.length, 1);
-    assert.equal(captionInputs.get(post.note).voice, post.artistId === matched.id ? voiceKey : "unknown");
+    const input = captionInputs.get(post.note);
+    assert.equal(input.voice, post.artistId === saved.id ? voiceKey : "unknown");
+    assert.deepEqual(input.extraFacts, post.artistId === saved.id ? profile.confirmedFacts : []);
   }
+  assert.equal(firstDrops[2].voiceKey, voiceKey, "the posting check keeps its account-matching key");
   assert.equal(firstDrops[2].targets[0].caption, "Sunday at Example Hall!");
-  const recorded = profiles.get(matched.id);
-  recorded.confirmedFacts = ["Doors at seven."];
-  matched.name = "Renamed Example Band";
-  env.SOCIAL_BUILTIN_VOICE_BINDINGS.clear();
-  const later = await drop(matched, "Another Friday at Example Hall.");
-  assert.equal(profiles.get(matched.id), recorded);
-  assert.equal(insertAttempts.length, 3);
+  assert.equal(firstDrops[3].targets[0].caption, "Monday at Example Hall!");
+  saved.name = "Renamed Test Band";
+  const renamedWorkspace = await service.workspace(saved.id, true);
+  assert.equal(renamedWorkspace.voiceKey, voiceKey);
+  assert.equal(renamedWorkspace.voiceLabel, "Renamed Test Band voice");
+  const later = await drop(saved, "Another Friday at Example Hall.");
   assert.equal(captionInputs.get(later.note).voice, voiceKey);
   assert.deepEqual(captionInputs.get(later.note).extraFacts, ["Doors at seven."]);
+  assert.equal(writeProfile.mock.callCount(), 0);
 });
 
 test("caption budget and validation failures cannot persist a drop or prepare an approval", async (t) => {

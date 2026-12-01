@@ -546,11 +546,12 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
     songs: [{ song_id: "TEST-0001", canonical_title: "Harbor Lights", artist_project: "Test Band", classification: "original" }]
   }), shared.VAULT_SPINE_IMPORT_ERROR);
 
-  const legacyPlan = shared.planCatalogImport({ showNight: officialSetDump });
-  const officialProject = legacyPlan.songs[0]?.project;
-  assert.ok(officialProject);
   const leftover = shared.planCatalogImport({ showNight: officialSetDump }, { workspaceLabels: true });
-  assert.deepEqual(leftover.songs.map((song) => song.project), [officialProject, officialProject]);
+  assert.deepEqual(leftover.songs.map((song) => song.project), [null, null]);
+  assert.deepEqual(leftover.songs.map((song) => song.sourceKey), [
+    "shownight:catalog_import_v1:song:rad-dad:harbor-lights",
+    "shownight:catalog_import_v1:song:rad-dad:cover-example"
+  ]);
   assert.equal(leftover.setlists[0]?.name, "Show Night official set");
   assert.match(leftover.setlists[0]?.notes ?? "", /Test Band \+ Example Guests/);
   assert.deepEqual(leftover.setlists[0]?.items.map((item) => item.label), ["Harbor Lights", "Cover Example"]);
@@ -577,8 +578,7 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
   assert.deepEqual(withVault.skipped.find((row) => row.source === "show_night"), {
     reason: "cover_not_active",
     title: "Cover Example",
-    source: "show_night",
-    project: officialProject
+    source: "show_night"
   });
   const preview = shared.describeCatalogImportPreview({
     dryRun: true,
@@ -587,7 +587,7 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
     created: { songs: 0, setlists: 0 }
   });
   assert.deepEqual(preview.setlists, [{ name: "Show Night official set", itemCount: 1 }]);
-  assert.equal(JSON.stringify(preview).includes(officialProject), false);
+  assert.doesNotMatch(JSON.stringify(preview), /rad dad/i);
   assert.ok(withVault.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Example Guests"));
   assert.ok(!withVault.songs.some((song) => /cover example|parked demo/i.test(song.title)));
   const leftoverStatus = shared.describeWorkspaceCatalogStatus({
@@ -669,7 +669,7 @@ test("catalog:import CLI dry-runs app_api, requires an apply target, and rejects
     const spine = join(temporary, "master_catalog.json");
     await writeFile(spine, JSON.stringify({
       version: "1.6",
-      songs: [{ song_id: "TEST-0001", canonical_title: "Synthetic Test", artist_project: "Rad Dad", classification: "original" }]
+      songs: [{ song_id: "TEST-0001", canonical_title: "Synthetic Test", artist_project: "Test Band", classification: "original" }]
     }));
     const rejected = spawnSync(process.execPath, [script, "--source", spine], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
     assert.notEqual(rejected.status, 0);

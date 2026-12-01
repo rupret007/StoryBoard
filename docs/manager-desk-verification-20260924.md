@@ -41,7 +41,7 @@ accessed. No private catalog is included. Vault remains the sole catalog.
 ```bash
 pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm manager:eval
 node scripts/manager-desk-transcript.mjs
-pnpm catalog:import
+pnpm catalog:import -- --source packages/shared/test/fixtures/vault-app-api.sample.json
 ```
 
 The transcript script calls the same deterministic chat function used by the
@@ -58,7 +58,7 @@ checked-in shape sample only; it does not apply it.
 | 1 | `git fetch origin` exit 0; `gh pr list --state open` exit 0: only draft #42; `git merge-base --is-ancestor origin/main HEAD` exit 0. | Extend #42 without rebase or a second draft. |
 | 2 | Initial `pnpm typecheck` passed. New fixture compilation initially failed (exit 2: incomplete readiness fixture); fixed fixture shape. `pnpm manager:eval` then passed 116/116, safety 100%. | Add requested-checkpoint, local-day, nearest-missing-schedule and AI-enabled service regressions. |
 | 2 follow-up | `node --test apps/api/test/manager-desk.test.mjs` exit 0: 18/18; initial service harness failures were missing fixture projections, corrected before the full gate. | Full repository gate and transcript replay. |
-| 3 | `pnpm catalog:import` exit 0: checked-in shape sample preview only, 3 planned songs / 1 setlist; no apply. | Reuse existing importer; document missing-data guidance. |
+| 3 | The local catalog preview exited 0 with 3 planned songs and 1 setlist from the checked-in shape sample. | Reuse existing importer; document missing-data guidance. |
 | 4 | `pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm manager:eval` exit 0: 106 shared + 317 API tests; both builds; 119/119 evals, safety 100%. | Commit and update the existing draft only. |
 | Transcript | `node scripts/manager-desk-transcript.mjs` exit 0, 17/17 focused checks; replay under `TZ=Pacific/Honolulu` and `TZ=Asia/Tokyo`, both `cmp` exit 0. | Attach this reproducible offline evidence to #42. |
 

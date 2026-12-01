@@ -342,7 +342,7 @@ export function SocialClient({
           </div>
         </div>
         <p className="mt-4 text-sm text-[var(--text-secondary)]">
-          Drafts use your band’s voice profile when one matches. Otherwise, they use a neutral voice. An account check runs before every send.
+          Drafts use a neutral voice by default and use this workspace’s saved voice profile when available. An account check runs before every send.
           Manager chat still will not publish.
         </p>
         <p

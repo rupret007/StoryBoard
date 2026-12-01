@@ -22,13 +22,17 @@ test("catalog JSON preview uses workspace-neutral setlist names and reuses recor
     song: { findMany: findForArtist([]) },
     setlist: { findMany: findForArtist([{ id: "setlist-a", name: "Existing imported setlist", sourceKey: catalogSetlistKey }]) }
   } }, {}, {});
+  const showNight = {
+    event: { name: "Test Band Showcase", venue: "Example Hall" },
+    radDadSet: [{ song: "Example Opener" }]
+  };
   const result = await service.importCatalog(artistId, {
     dryRun: true,
     vault: {
       songs: [{ id: "example-opener", title: "Example Opener", project: "Test Band", is_original: true }],
       setlist_ready_default_import: [{ id: "example-opener" }]
     },
-    showNight: { radDadSet: [{ song: "Example Opener" }] }
+    showNight
   }, "owner@example.com", "test-operator");
 
   assert.equal(result.dryRun, true);
@@ -37,6 +41,14 @@ test("catalog JSON preview uses workspace-neutral setlist names and reuses recor
   assert.deepEqual(result.plan.setlists.map(({ name }) => name), ["Imported setlist — default live", "Show Night official set"]);
   assert.deepEqual(result.reconciliation.createSetlists.map(({ name }) => name), ["Show Night official set"]);
   assert.equal(result.reconciliation.skipSetlists[0].sourceKey, catalogSetlistKey);
+
+  const showOnly = await service.importCatalog(artistId, { dryRun: true, showNight }, "owner@example.com", "test-operator");
+  const sourceKey = "shownight:catalog_import_v1:song:rad-dad:example-opener";
+  assert.deepEqual(showOnly.plan.songs.map(({ title, project, origin, sourceKey }) => ({ title, project, origin, sourceKey })), [
+    { title: "Example Opener", project: null, origin: "show_night", sourceKey }
+  ]);
+  assert.equal(showOnly.plan.setlists[0].sourceKey, "shownight:catalog_import_v1:set:rad-dad");
+  assert.equal(showOnly.plan.setlists[0].items[0].songSourceKey, sourceKey);
 });
 
 function serviceFixture() {

@@ -33,7 +33,7 @@ development, use [Run locally](#run-locally-from-zero) and the
   catalog JSON imports for songs and setlists, projects, offers, invoices, expenses, and
   settlements.
 - **Social (Phase 1):** drop media plus a note, draft per-platform captions in
-  your band’s voice when a profile matches, approve once, then post. Facebook photo/video, Instagram feed or Reel, YouTube private upload,
+  a neutral voice by default or in the workspace’s saved voice, then approve and post. Facebook photo/video, Instagram feed or Reel, YouTube private upload,
   and TikTok inbox transfer. Only an owner can approve; simulation, private
   upload, processing, and confirmed public publication have distinct receipts.
   See [`docs/SOCIAL_MANAGER_PLAN.md`](docs/SOCIAL_MANAGER_PLAN.md).
@@ -138,7 +138,7 @@ Postgres and Redis ports.
 | `pnpm infra:up` / `infra:down` | Docker Postgres + Redis |
 | `pnpm container:up` / `container:down` | Local container bundle |
 | `pnpm db:generate` / `db:migrate` / `db:seed` / `db:studio` | Prisma client, migrations, seed, Studio |
-| `pnpm catalog:import -- --source ./app_api.json` | Preview a local catalog JSON export. Apply with `--apply --artist YOUR_ARTIST_SLUG` using your workspace's artist slug. |
+| `pnpm catalog:import -- --source ./app_api.json` | Preview a local catalog JSON export. Apply with `pnpm catalog:import -- --source ./app_api.json --apply --artist example-band` using your workspace’s artist slug. |
 | `pnpm db:audit-relationships` | Read-only check for historical cross-artist record links |
 | `pnpm db:backup` / `db:restore:drill` | Private backup and empty-target restore drill |
 | `pnpm preflight` | Docker + Postgres + Redis smoke (needs infra + `.env`) |

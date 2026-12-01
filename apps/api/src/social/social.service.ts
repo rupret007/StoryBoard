@@ -1,14 +1,11 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import {
   resolveRecordedSocialShow,
-  resolveSocialCaptionVoice,
   resolveSocialVoice,
   SOCIAL_SHOW_NOT_RECORDED,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
   socialDropInputSchema,
-  voiceProfileFor,
   type SocialDropInput,
   type SocialPlatform,
   type SocialPostBatchPayload,
@@ -17,7 +14,6 @@ import {
 import { ApprovalStatus, AuditSeverity } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
-import type { StoryboardEnv } from "../config/env.validation";
 import { PrismaService } from "../prisma/prisma.service";
 import { connectReadiness, socialAdapterMode } from "./social-credentials";
 import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
@@ -41,17 +37,14 @@ export class SocialService {
     private readonly approvals: ApprovalsService,
     private readonly audit: AuditService,
     private readonly execution: SocialExecutionService,
-    private readonly captions: SocialCaptionService,
-    private readonly config?: ConfigService<StoryboardEnv>
+    private readonly captions: SocialCaptionService
   ) {}
 
   async workspace(artistId: string, canManage: boolean) {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const env = this.execution.env();
-    const accountVoice = resolveSocialVoice(artist.name);
-    const configuredVoice = this.configuredCaptionVoice(artistId);
     if (canManage && socialAdapterMode(env) === "mock") {
-      await this.ensureMockAccounts(artistId, artist.name, accountVoice);
+      await this.ensureMockAccounts(artistId, artist.name, resolveSocialVoice(artist.name));
     }
     const [posts, accounts, connections, events, voiceProfile] = await Promise.all([
       this.prisma.client.socialPost.findMany({
@@ -84,11 +77,9 @@ export class SocialService {
           timezone: true
         }
       }),
-      canManage && configuredVoice
-        ? this.ensureVoiceProfile(artistId, configuredVoice)
-        : this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
+      this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
     ]);
-    const voiceKey = resolveSocialCaptionVoice(voiceProfile?.voiceKey, configuredVoice);
+    const voiceKey = voiceProfile?.voiceKey ?? "unknown";
     return {
       artist: { id: artist.id, name: artist.name },
       voiceKey,
@@ -122,13 +113,14 @@ export class SocialService {
   ) {
     const input = socialDropInputSchema.parse(raw);
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
-    // Preserve the account-matching key used by posting. Drafting requires this artist's profile.
-    const voiceKey = resolveSocialVoice(artist.name);
-    const configuredVoice = this.configuredCaptionVoice(artistId);
-    const voiceRow = await this.ensureVoiceProfile(artistId, configuredVoice ?? "unknown");
-    const captionVoice = resolveSocialCaptionVoice(voiceRow.voiceKey, configuredVoice);
+    // Posting checks use the existing account-matching key.
+    const accountVoice = resolveSocialVoice(artist.name);
+    const voiceRow = await this.prisma.client.socialVoiceProfile.findUnique({
+      where: { artistId },
+      select: { voiceKey: true, confirmedFacts: true }
+    });
     if (socialAdapterMode(this.execution.env()) === "mock") {
-      await this.ensureMockAccounts(artistId, artist.name, voiceKey);
+      await this.ensureMockAccounts(artistId, artist.name, accountVoice);
     }
     const uploaded = input.mediaAssetId
       ? await this.prisma.client.socialMediaAsset.findFirst({
@@ -147,7 +139,7 @@ export class SocialService {
       ? voiceRow.confirmedFacts.filter((row): row is string => typeof row === "string")
       : [];
     const drafted = await this.captions.draft({
-      voice: captionVoice,
+      voice: voiceRow?.voiceKey ?? "unknown",
       note: input.note,
       mediaKind,
       show,
@@ -177,7 +169,7 @@ export class SocialService {
           artistId,
           eventId: input.eventId ?? null,
           note: input.note,
-          voiceKey,
+          voiceKey: accountVoice,
           status: "pending_approval",
           captionSource: drafted.source,
           captionNotice: drafted.notice,
@@ -214,7 +206,7 @@ export class SocialService {
     const approval = await this.approvals.create(artistId, {
       title: `Social post: ${input.note.slice(0, 80)}`,
       actionType: SOCIAL_POST_ACTION_TYPE,
-      payload: this.payloadFromPost(loaded, voiceKey),
+      payload: this.payloadFromPost(loaded, accountVoice),
       eventId: input.eventId ?? null,
       sourceKey: `social_post:${created}`,
       proposedBy: actor.label,
@@ -233,7 +225,7 @@ export class SocialService {
       action: "social.drop.created",
       actorLabel: actor.label,
       actorOperatorId: actor.operatorId,
-      metadata: { voiceKey, platforms: drafts.map((row) => row.platform), captionSource: drafted.source }
+      metadata: { voiceKey: accountVoice, platforms: drafts.map((row) => row.platform), captionSource: drafted.source }
     });
     return this.execution.getPost(artistId, created);
   }
@@ -404,33 +396,6 @@ export class SocialService {
       const message = error instanceof Error ? error.message : SOCIAL_SHOW_NOT_RECORDED;
       throw new BadRequestException(message);
     }
-  }
-
-  private configuredCaptionVoice(artistId: string) {
-    return this.config?.get("SOCIAL_BUILTIN_VOICE_BINDINGS", { infer: true })?.get(artistId);
-  }
-
-  private async ensureVoiceProfile(artistId: string, voiceKey: SocialVoiceKey) {
-    const profiles = this.prisma.client.socialVoiceProfile;
-    const where = { artistId };
-    const existing = await profiles.findUnique({ where });
-    if (existing) return existing;
-
-    const profile = voiceProfileFor(voiceKey);
-    await profiles.createMany({
-      data: {
-        artistId,
-        voiceKey,
-        toneDescription: profile?.toneDescription ?? "Neutral voice based on this workspace’s confirmed facts.",
-        toneRules: profile?.toneRules ?? [],
-        bannedPhrases: profile?.bannedPhrases ?? [],
-        bannedTopics: profile?.bannedTopics ?? [],
-        emojiTolerance: profile?.emojiTolerance ?? 1,
-        confirmedFacts: []
-      },
-      skipDuplicates: true
-    });
-    return profiles.findUniqueOrThrow({ where });
   }
 
   private async ensureMockAccounts(artistId: string, artistName: string, voiceKey: SocialVoiceKey) {

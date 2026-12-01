@@ -989,7 +989,7 @@ export function planCatalogImport(input: {
           bpm: null,
           notes: clipNotes(`Show Night official set${row.special ? " · special" : ""}`),
           active: row.isOriginal !== false,
-          project: "Rad Dad",
+          project: workspaceLabels ? null : "Rad Dad",
           origin: "show_night"
         });
         if (!sourceKey) continue;
