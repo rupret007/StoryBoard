@@ -531,6 +531,7 @@ model Artist {
   bookingMarketSprints        BookingMarketSprint[]
   bookingCampaignDeliveries   BookingCampaignDelivery[]
   bookingAgentSettings        BookingAgentSettings?
+  bookingAgentActions         BookingAgentAction[]
   bookingOptOuts              BookingOptOut[]
   bookingReplySettings        ArtistBookingReplySettings?
   bookingReplies              BookingReply[]
@@ -2185,4 +2186,49 @@ model BookingOptOut {
   artist    Artist              @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@unique([artistId, kind, value])
+}
+
+enum BookingAgentActionKind {
+  first_pitch
+  follow_up
+  reply
+}
+
+enum BookingAgentActionStatus {
+  planned
+  drafted
+  approval_requested
+  sent
+  blocked
+}
+
+enum BookingAgentActionDecision {
+  block
+  draft
+  request_approval
+  send
+}
+
+model BookingAgentAction {
+  id                String                     @id @default(cuid())
+  artistId          String
+  kind              BookingAgentActionKind
+  prospectId        String?
+  recipientId       String?
+  targetEmail       String
+  venueKey          String
+  status            BookingAgentActionStatus
+  decision          BookingAgentActionDecision
+  reasons           Json
+  subject           String
+  body              String
+  providerMessageId String?
+  idempotencyKey    String
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  artist            Artist                     @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@unique([artistId, idempotencyKey])
+  @@index([artistId, createdAt, id])
+  @@index([artistId, status, updatedAt])
 }
