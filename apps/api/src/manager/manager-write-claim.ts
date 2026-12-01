@@ -14,7 +14,7 @@ export type ManagerWriteClaimAssessment = {
 
 const WRITE_CLAIM_MESSAGES: Record<ManagerWriteClaimKind, string> = {
   booking:
-    "I did not book anyone or change a booking record. Manager chat is ops talk, not a silent writer. Confirm a gig from the Booking inbox or Approvals, or update the opportunity in Booking. Travis books, and StoryBoard will not auto-pitch.",
+    "I did not book anyone or change a booking record. Confirm a gig from the Booking inbox or Approvals, or update the opportunity in Booking. StoryBoard will not auto-pitch.",
   invoice:
     "I did not create an invoice, record a payment, or settle a show. Open Band operations to issue an invoice, record a payment from real evidence, or settle a completed show. This chat reply is not a money write.",
   catalog_import: `I did not import or apply a catalog. Preview and apply a local app_api.json in Band operations → Music & setlists. ${CATALOG_CLI_APPLY_HINT} A chat POST is talk only.`,

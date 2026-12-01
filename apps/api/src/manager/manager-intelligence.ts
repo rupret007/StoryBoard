@@ -1,4 +1,4 @@
-import { CATALOG_BAND_OPS_IMPORT_HINT, CATALOG_CLI_APPLY_HINT, describeSongCatalogStatus, describeTaskDueDate, formatRecordedShowTime, VENUE_PACK_REGISTRY } from "@storyboard/shared";
+import { describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
 import type { ManagerGoalTargetDirection, ManagerWorkstream } from "../generated/prisma/enums";
 import { approvalLifecycleStage, type ApprovalLifecycleStage } from "../approvals/approval-lifecycle";
 import type { ShowReadiness } from "../operations/event-readiness";
@@ -93,6 +93,10 @@ export type ManagerFacts = {
     decisionStyle: string;
     twelveMonthAmbition: string | null;
     educationTopics?: string[];
+    homeCity?: string | null;
+    homeRegion?: string | null;
+    homeCountry?: string | null;
+    genres?: string[];
   } | null;
   members: { id: string; name: string; roles?: string[]; instruments?: string[] }[];
   goals: { id: string; title: string; workstream: ManagerWorkstream; status: string; deadline: Date | null; currentValue: number | null; targetValue: number | null; targetUnit?: string | null; targetDirection?: ManagerGoalTargetDirection; measurementKind?: string; createdAt?: Date; updatedAt?: Date }[];
@@ -100,6 +104,13 @@ export type ManagerFacts = {
   initiatives: { id: string; goalId: string | null; title: string; status: string; dueAt: Date | null }[];
   tasks: { id: string; title: string; status: string; dueAt: Date | null; updatedAt?: Date; initiativeId?: string | null; eventId?: string | null; ownerLabel?: string | null; bandMemberId?: string | null; blockedReason?: string | null; waitingOn?: string | null; deferralCount?: number; lastDeferredAt?: Date | null; prerequisites?: { prerequisiteTask: { id: string; title: string; status: string; dueAt: Date | null } }[]; dependents?: { task: { id: string; title: string; status: string; dueAt: Date | null } }[] }[];
   opportunities: { id: string; title: string; stage: string; updatedAt?: Date; targetDate: Date | null; venueId?: string | null; venueName?: string | null }[];
+  bookingPackage?: {
+    opportunityId: string;
+    market: string | null;
+    contacts: { fullName: string; email: string | null; phone: string | null }[];
+    pressKitUrl?: string | null;
+    liveVideoUrl?: string | null;
+  } | null;
   events: {
     id: string;
     title: string;
@@ -1124,13 +1135,13 @@ export function managerQuestionAsksForDeskSnapshot(question: string) {
 }
 
 export function managerQuestionAsksAboutCatalog(question: string) {
-  return /\b(setlists?|song library|song catalog|vault|app_api|master_catalog|what songs|our songs|import (?:the )?(?:catalog|songs)|show night)\b/i.test(question);
+  return /\b(setlists?|song library|catalog|vault|app_api|master_catalog|what songs|our songs|import (?:the )?songs|show night)\b/i.test(question);
 }
 
 export function managerQuestionNeedsRecordedDeskAnswer(question: string) {
   return Boolean(managerPilotQuestion(question)) || managerQuestionAsksAboutBandWorkspace(question) || managerQuestionAsksAboutSchedule(question) || managerQuestionAsksForDeskSnapshot(question)
     || managerQuestionAsksAboutCatalog(question) || managerQuestionAsksAboutPipelineStages(question)
-    || /\b(package|pack|packs)\b/i.test(question)
+    || managerQuestionAsksForBookingPackage(question)
     || /\b(invoices?|unpaid|overdue|receivables?|next[- ]due|money|paid|payment|deposit|cash)\b/i.test(question);
 }
 
@@ -1140,109 +1151,30 @@ export function managerQuestionAsksAboutPromoCopy(question: string) {
     || /\b(social (?:post|caption|copy)|write (?:a |the )?(?:caption|post)|post (?:this |the |.{0,40} )?to social)\b/i.test(withoutPostShow);
 }
 
-export function managerQuestionAsksAboutBookerPitch(question: string) {
-  if (/\b(?:bob|package|pack|packs)\b/i.test(question) && /\b(?:booking|pitch|buyer|venue|show)\b/i.test(question)) return true;
-  return /\b(?:travis|bob)\b/i.test(question) && /\b(?:pitch|outreach|campaign|buyer|book(?:ing|s|ed)?|send|email|contact|package|pack|packs)\b/i.test(question);
+export function managerQuestionAsksForBookingPackage(question: string) {
+  return /^\s*(?:(?:can|could|would) you\s+|please\s+)?(?:package|pack)\b/i.test(question)
+    || /\b(?:booking|venue|pitch|outreach) (?:package|pack)s?\b/i.test(question)
+    || /\b(?:prepare|build|draft) (?:a |the )?(?:package|pack) for\b/i.test(question);
 }
 
-function normalizeVenuePackMatchText(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^\w\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-const GENERIC_VENUE_WORDS = new Set([
-  "theater",
-  "theatre",
-  "hall",
-  "club",
-  "lounge",
-  "saloon",
-  "ballroom",
-  "social",
-  "room",
-  "live",
-  "music",
-  "tasting"
-]);
-
-function expandParentheticalVenueLabel(label: string): string {
-  return label.replace(/\(([^)]*)\)/g, " $1 ").replace(/\s+/g, " ").trim();
-}
-
-function opportunityVenuePackLabel(opp: ManagerFacts["opportunities"][number]): string {
-  return opp.venueName ?? opp.title;
-}
-
-function significantVenueWords(label: string): string[] {
-  const normalized = normalizeVenuePackMatchText(label);
-  const stop = new Set(["the", "a", "an", "and", "of", "in", "at", "for", "on"]);
-  return normalized.split(" ").filter((word) => word.length > 0 && !stop.has(word));
-}
-
-function venueLabelWordSource(label: string): string {
-  const trimmed = label.trim();
-  const withoutParens = trimmed.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
-  if (/^\([^)]+\)/.test(trimmed)) {
-    return expandParentheticalVenueLabel(label);
-  }
-  return withoutParens || expandParentheticalVenueLabel(label);
-}
-
-function distinctiveVenueWords(label: string): string[] {
-  const words = significantVenueWords(venueLabelWordSource(label));
-  const distinctive = words.filter((word) => !GENERIC_VENUE_WORDS.has(word) && word.length > 2);
-  return distinctive.length ? distinctive : words;
-}
-
-function questionContainsVenueWord(questionNorm: string, word: string): boolean {
-  if (questionNorm.includes(word)) return true;
-  const tokens = questionNorm.split(" ").filter((token) => token.length >= 3);
-  return tokens.some((token) => word.startsWith(token) || token.startsWith(word));
-}
-
-function venuePackMatchScore(questionNorm: string, label: string): number {
-  const coreNorm = normalizeVenuePackMatchText(expandParentheticalVenueLabel(label));
-  if (!coreNorm) return 0;
-  if (questionNorm.includes(coreNorm)) return 1000 + coreNorm.length;
-  const required = distinctiveVenueWords(label);
-  if (!required.length) return 0;
-  const matched = required.filter((word) => questionContainsVenueWord(questionNorm, word));
-  if (!matched.length) return 0;
-  const minMatched = required.length > 1 && required.some((word) => word.length >= 5) ? 1 : required.length;
-  if (matched.length < minMatched) return 0;
-  if (required.every((word) => word.length <= 4) && matched.length < required.length) return 0;
-  return matched.length;
+function normalizeVenueLabel(value: string) {
+  return value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/['’]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 export function managerQuestionAsksAboutVenuePack(question: string, opportunities: ManagerFacts["opportunities"]): ManagerFacts["opportunities"][number] | null {
-  if (!/\b(?:package|pack|packs)\b/i.test(question)) return null;
-  const questionNorm = normalizeVenuePackMatchText(question);
-  let best: { opp: ManagerFacts["opportunities"][number]; score: number } | null = null;
-  for (const opp of opportunities) {
-    const label = opportunityVenuePackLabel(opp);
-    const score = venuePackMatchScore(questionNorm, label);
-    if (!score) continue;
-    if (!best || score > best.score) best = { opp, score };
-  }
-  return best?.opp ?? null;
-}
-
-type VenuePackDetails = { email: string; phone?: string; applyUrl: string };
-
-export function lookupVenuePackDetails(opportunityLabel: string): VenuePackDetails | null {
-  const normalized = normalizeVenuePackMatchText(expandParentheticalVenueLabel(opportunityLabel));
-  let best: { key: string; details: VenuePackDetails } | null = null;
-  for (const [key, details] of Object.entries(VENUE_PACK_REGISTRY)) {
-    const keyNorm = normalizeVenuePackMatchText(key);
-    if (normalized.includes(keyNorm) && (!best || keyNorm.length > normalizeVenuePackMatchText(best.key).length)) {
-      best = { key, details };
-    }
-  }
-  return best?.details ?? null;
+  if (!managerQuestionAsksForBookingPackage(question)) return null;
+  const target = normalizeVenueLabel(question).replace(/^.*?\b(?:package|pack|packs)\b/, "").trim()
+    .replace(/^(?:for|to)\s+/, "").replace(/^the /, "");
+  if (!target) return null;
+  const labels = (opportunity: ManagerFacts["opportunities"][number]) =>
+    [opportunity.venueName, opportunity.title, opportunity.title.replace(/\s*\([^)]*\)$/, "")]
+      .filter((label): label is string => Boolean(label)).map((label) => normalizeVenueLabel(label).replace(/^the /, ""));
+  const exact = opportunities.filter((opportunity) => labels(opportunity).includes(target));
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1 || target.length < 3) return null;
+  const prefixes = opportunities.filter((opportunity) => labels(opportunity).some((label) => label.startsWith(`${target} `)));
+  return prefixes.length === 1 ? prefixes[0]! : null;
 }
 
 export function managerQuestionAsksAboutPipelineStages(question: string) {
@@ -1253,33 +1185,9 @@ export function managerQuestionAsksAboutPipelineStages(question: string) {
   return false;
 }
 
-export function managerQuestionAsksAboutFourthBand(question: string) {
-  if (/\b(?:fourth|4th|another|new)(?: live)? band\b/i.test(question)) return true;
-  return (/\bstalemate\b/i.test(question) && /\b(import|catalog|setlist)\b/i.test(question))
-    || (/\b(trailer swift|something dirty)\b/i.test(question) && /\b(live|band|import|catalog|setlist|artist|create|add)\b/i.test(question));
-}
-
-export function managerQuestionAsksAboutBandWorkspace(question: string) {
-  return /\bstalemate\b/i.test(question)
-    && /\b(live band|band workspace|own band|separate band|pilot band)\b/i.test(question)
-    && !/\b(import|catalog|setlist|send|post|pay|sign|email|message)\b/i.test(question);
-}
-
-export function managerQuestionAsksAboutWriterProjectAsLiveBand(question: string) {
-  return /\bjeff story\b/i.test(question)
-    && /\b(live|band|fourth|4th|catalog|import|artist|setlist)\b/i.test(question);
-}
-
-function recordedVaultCatalog(facts: ManagerFacts) {
-  const songs = (facts.songs ?? []).filter((song) => song.active !== false && (song.sourceKey ?? song.id).startsWith("vault:"));
-  const titles = songs.slice(0, 5).map((song) => song.title);
-  return {
-    songs,
-    citations: songs.map((song) => song.id).slice(0, 10),
-    titleClause: titles.length
-      ? ` Recorded songs (${titles.join(", ")}) stay on the current artist — not a fourth live band.`
-      : ""
-  };
+function managerQuestionAsksAboutBandWorkspace(question: string) {
+  return /\bband workspaces?\b/i.test(question)
+    || (/\b(?:create|add|set up)\b/i.test(question) && /\b(?:another|new|separate) band\b/i.test(question));
 }
 
 const PIPELINE_STAGE_ORDER = ["target", "outreach", "conversation", "offer", "hold", "confirmed"] as const;
@@ -1359,7 +1267,7 @@ function deterministicManagerChatBase(
   const followThroughQuestion = managerQuestionAsksAboutFollowThrough(question);
   const memoryCapture = assessManagerMemoryCapture(question);
 
-  if (subjectReference?.status === "needs_clarification") return {
+  if (subjectReference?.status === "needs_clarification" && !managerQuestionAsksForBookingPackage(question)) return {
     answer: subjectReference.clarification ?? "Which StoryBoard record do you mean?",
     citations: subjectReference.candidates.map((candidate) => candidate.id).slice(0, 10),
     recommendation: null
@@ -1468,57 +1376,8 @@ function deterministicManagerChatBase(
 
   if (managerQuestionAsksAboutPromoCopy(question) || (externalRequest && /\b(social|caption|storyliner|instagram|tiktok)\b/i.test(question))) {
     return {
-      answer: "StoryBoard is the band-business OS: booking, setlists, invoices, and recorded ops. StoryLiner is promo-only. I won't send, sign, pay, publish, or execute a caption or social post from this conversation. Approve-and-post lives on Social after an explicit approval record.",
+      answer: "Use Social to draft a caption for the active band and review the post before approving it. I won't send, sign, pay, publish, or execute outside work from this conversation.",
       citations: [],
-      recommendation: null
-    };
-  }
-
-  const venuePackTarget = managerQuestionAsksAboutVenuePack(question, facts.opportunities);
-  if (venuePackTarget) {
-    const venuePackDetails = lookupVenuePackDetails(opportunityVenuePackLabel(venuePackTarget));
-    const applyDetails = venuePackDetails
-      ? `\nContact: ${venuePackDetails.email}${venuePackDetails.phone ? ` / ${venuePackDetails.phone}` : ""}\nApply URL: ${venuePackDetails.applyUrl}\n`
-      : "\nContact: No venue-pack registry entry yet — confirm the buyer email and apply link in CRM.\n";
-      
-    return {
-      answer: `Package summary for ${venuePackTarget.title}:\n\nPositioning: Live music application target in DFW.${applyDetails}\nLinks: [Live links placeholders]\nSet formats: Standard sets\n\nTravis owns the send. Jeff+Travis yes before pitch. StoryBoard will not auto-pitch venues.\nNext: After you both agree, Travis submits via the Apply URL when one is listed; move the opportunity to outreach on Booking once the send is recorded.\nNothing posts from this conversation.`,
-      citations: [venuePackTarget.id],
-      recommendation: null
-    };
-  }
-
-  if (managerQuestionAsksAboutBookerPitch(question)) {
-    return {
-      answer: "Travis books. Bob packages. StoryBoard will not auto-pitch venues or invent a buyer. Record a real prospect, then review a booking pack or campaign in Approvals. Nothing posts from this conversation.",
-      citations: [],
-      recommendation: null
-    };
-  }
-
-  if (managerQuestionAsksAboutWriterProjectAsLiveBand(question)) {
-    const recorded = recordedVaultCatalog(facts);
-    return {
-      answer: `Jeff Story is already part of Vault's default live repertoire with Rad Dad.${recorded.titleClause} StoryBoard consumes the published setlist_ready_default_import / default_live slice from a local app_api.json — it does not invent a catalog. Parked catalogs stay parked and are not a fourth live band. Import locally; nothing posts from this conversation.`,
-      citations: recorded.citations,
-      recommendation: null
-    };
-  }
-
-  if (managerQuestionAsksAboutBandWorkspace(question)) {
-    const recorded = recordedVaultCatalog(facts);
-    return {
-      answer: `Stalemate can have its own band workspace, separate from Rad Dad. The current artist is ${facts.artist.name}.${recorded.titleClause} Any Stalemate-origin song already imported through Vault's setlist_ready_default_import / default_live slice is repertoire of the current artist, not a fourth live band created by that import. A band owner can create a separate workspace from Team. That does not authorize importing Rad Dad's default slice into Stalemate: preview an approved local Vault feed for the selected band first. No workspace or catalog change was made by this answer.`,
-      citations: recorded.citations,
-      recommendation: null
-    };
-  }
-
-  if (managerQuestionAsksAboutFourthBand(question)) {
-    const recorded = recordedVaultCatalog(facts);
-    return {
-      answer: `StoryBoard imports onto the selected band only. Rad Dad and Stalemate can have separate band workspaces; a catalog import does not create another band. Vault's default setlist_ready_default_import / default_live slice is published for its recorded live repertoire (Rad Dad + Jeff Story + recorded Rad Dad plays). A Stalemate, hybrid, or Jeff Story song in that slice is repertoire, not a fourth live band.${recorded.titleClause} Catalogs marked parked by Vault remain excluded unless an operator explicitly approves an opt-in with --include-parked. A Stalemate workspace does not authorize importing Rad Dad's default slice into it. Review an approved local Vault file for the selected band first; do not invent songs or import without that review.`,
-      citations: recorded.citations,
       recommendation: null
     };
   }
@@ -1526,6 +1385,49 @@ function deterministicManagerChatBase(
   const writeClaim = resolveManagerWriteClaim(question);
   if (writeClaim.status === "refused" && writeClaim.message) {
     return { answer: writeClaim.message, citations: [], recommendation: null };
+  }
+
+  if (managerQuestionAsksForBookingPackage(question)) {
+    const target = managerQuestionAsksAboutVenuePack(question, facts.opportunities);
+    if (!target) return {
+      answer: "Name a single recorded booking opportunity or venue for your band. If the target is missing, add it in Booking and record its contact in CRM. StoryBoard will not auto-pitch. Review any proposed outreach through Approvals.",
+      citations: [],
+      recommendation: null
+    };
+
+    const { profile } = facts;
+    const pack = facts.bookingPackage?.opportunityId === target.id ? facts.bookingPackage : null;
+    const artist = facts.artist.name.trim() || "your band";
+    const market = [profile?.homeCity, profile?.homeRegion, profile?.homeCountry].map((value) => value?.trim()).filter(Boolean).join(", ");
+    const genres = profile?.genres?.map((genre) => genre.trim()).filter(Boolean).join(", ");
+    const lineup = facts.members.slice(0, responsePolicy.itemLimit).map((member) => member.name).join(", ");
+    const goals = facts.goals.filter((goal) => goal.status === "active" && goal.workstream === "live").slice(0, responsePolicy.itemLimit);
+    const contacts = pack?.contacts.map((contact) => [contact.fullName, contact.email, contact.phone].filter(Boolean).join(" · "));
+    const links = [pack?.pressKitUrl ? `Press kit: ${pack.pressKitUrl}` : null, pack?.liveVideoUrl ? `Live video: ${pack.liveVideoUrl}` : null].filter(Boolean);
+    return {
+      answer: [
+        `Booking package for ${artist} · ${target.title} (${target.stage})`,
+        ...(pack?.market ? [`Venue market: ${pack.market}.`] : []),
+        market ? `Home market: ${market}.` : "Add your home market in Manager → Band context.",
+        genres ? `Genres: ${genres}.` : "Add your genres in Manager → Band context.",
+        lineup ? `Recorded lineup: ${lineup}${facts.members.length > responsePolicy.itemLimit ? " (partial list)" : ""}.` : "Add your lineup in Manager → Band context.",
+        ...(goals.length ? [`Active live goals: ${goals.map((goal) => goal.title).join(" · ")}`] : []),
+        contacts?.length ? `Recorded venue contacts: ${contacts.join(" / ")}.` : "Add or confirm the venue's booking contact in CRM.",
+        links.length ? links.join("\n") : "Add your press kit or live video to the Booking profile.",
+        "Confirm the venue's submission process and the set format your band can offer. Review any proposed outreach through Approvals. StoryBoard will not auto-pitch."
+      ].join("\n\n"),
+      citations: [target.id, ...goals.map((goal) => goal.id)],
+      recommendation: null
+    };
+  }
+
+  if (managerQuestionAsksAboutBandWorkspace(question)) {
+    const artist = facts.artist.name.trim() || "your band";
+    return {
+      answer: `A band owner can create a separate band workspace from Team. You're currently viewing ${artist}. Catalog imports add repertoire to the selected workspace only. Switch to the intended band before previewing and applying its local catalog file in Band operations → Music & setlists.`,
+      citations: [],
+      recommendation: null
+    };
   }
 
   if (externalRequest) {
@@ -1742,8 +1644,8 @@ function deterministicManagerChatBase(
     const qualifiedProspects = facts.prospects.filter((prospect) => prospect.status === "qualified");
     const overdueFollowUps = facts.campaignRecipients.filter((recipient) => describeTaskDueDate(recipient.followUpDueAt, now)?.timing === "past" && ["drafted", "sent"].includes(recipient.status));
     const setlistLine = !activeSongs.length && !setlists.length
-      ? "No songs or setlists are recorded yet. Preview a local Vault app_api.json in Band operations → Music & setlists, then apply the reviewed import (docs/catalog-import.md). Vault remains the sole catalog."
-      : `${activeSongs.length} active song${activeSongs.length === 1 ? "" : "s"} and ${setlists.length} setlist${setlists.length === 1 ? "" : "s"} are recorded${setlists[0] ? `; first in view: "${setlists[0].name}"` : ""}.${!setlists.length ? " No running order is recorded; build one from recorded Vault songs in Band operations → Music & setlists." : setlists.every((setlist) => setlist.itemCount === 0) ? " Recorded setlists are empty; add recorded Vault songs before using a running order." : ""}`;
+      ? "No songs or setlists are recorded yet. Add songs or preview a local catalog JSON file in Band operations → Music & setlists."
+      : `${activeSongs.length} active song${activeSongs.length === 1 ? "" : "s"} and ${setlists.length} setlist${setlists.length === 1 ? "" : "s"} are recorded${setlists[0] ? `; first in view: "${setlists[0].name}"` : ""}.${!setlists.length ? " No running order is recorded; build one from recorded songs in Band operations → Music & setlists." : setlists.every((setlist) => setlist.itemCount === 0) ? " Recorded setlists are empty; add recorded songs before using a running order." : ""}`;
     const bookingLine = `${facts.opportunities.length} active opportunit${facts.opportunities.length === 1 ? "y" : "ies"}, ${qualifiedProspects.length} qualified prospect${qualifiedProspects.length === 1 ? "" : "s"}, ${unreadReplies.length} unread repl${unreadReplies.length === 1 ? "y" : "ies"}, and ${overdueFollowUps.length} overdue follow-up${overdueFollowUps.length === 1 ? "" : "s"}.`;
     const invoiceLine = invoiceCalendarSummary(facts, now);
     const upcomingEvents = deskEvents(facts, now);
@@ -1814,32 +1716,24 @@ function deterministicManagerChatBase(
     const activeSongs = songs.filter((song) => song.active !== false);
     if (!songs.length && !setlists.length) {
       return {
-        answer: `No songs or setlists are recorded for this artist. Your source catalog remains the sole source of truth for songs. StoryBoard uses imported songs for workspace operations and will not invent a catalog. The default import uses the published setlist_ready_default_import / default_live selection in your local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\`. ${CATALOG_CLI_APPLY_HINT} ${CATALOG_BAND_OPS_IMPORT_HINT} StoryBoard never fetches a remote catalog.`,
+        answer: `No songs or setlists are recorded for ${facts.artist.name.trim() || "your band"}. Add songs or preview a local catalog JSON file in Band operations → Music & setlists. The import uses the file's published setlist_ready_default_import / default_live selection when available. Review the preview before applying it to this workspace.`,
         citations: [],
         recommendation: null
       };
     }
-    const recorded = recordedVaultCatalog(facts);
     const songLines = activeSongs.slice(0, responsePolicy.itemLimit).map((song) => `• ${song.title}${song.musicalKey ? ` (${song.musicalKey})` : ""}`);
     const setlistLines = setlists.slice(0, responsePolicy.itemLimit).map((setlist) => `• ${setlist.name} — ${setlist.status}${setlist.itemCount != null ? `; ${setlist.itemCount} item${setlist.itemCount === 1 ? "" : "s"}` : ""}`);
-    const status = describeSongCatalogStatus({
+    const status = describeWorkspaceCatalogStatus({
       songs: songs.map((song) => ({ sourceKey: song.sourceKey ?? null })),
       setlists: setlists.map((setlist) => ({ sourceKey: setlist.sourceKey ?? null }))
     });
-    const vaultSlice = recorded.songs.length
-      ? " A Stalemate, hybrid, or Jeff Story row in that slice is current-artist repertoire — not a fourth live band."
-      : "";
     const nextStep = setlists.length && setlists.every((setlist) => setlist.itemCount === 0)
-      ? " Recorded setlists are empty; add recorded Vault songs in Band operations → Music & setlists before using a running order."
+      ? " Recorded setlists are empty; add recorded songs in Band operations → Music & setlists before using a running order."
       : setlists.length
       ? " Attach a recorded setlist to a gig from Events."
       : " Build or import a running order in Band operations.";
-    const closer = recorded.songs.length
-      ? " StoryBoard will not invent titles, auto-post, or auto-pitch Travis."
-      : " StoryBoard will not invent titles, auto-post, or treat a parked catalog as another live band.";
-    const provenance = `${status.message}${vaultSlice}${nextStep}${closer}`;
     return {
-      answer: `${activeSongs.length} song${activeSongs.length === 1 ? "" : "s"} and ${setlists.length} setlist${setlists.length === 1 ? "" : "s"} are recorded.${songLines.length ? `\n\nSongs:\n${songLines.join("\n")}` : ""}${setlistLines.length ? `\n\nSetlists:\n${setlistLines.join("\n")}` : ""}\n\n${provenance}`,
+      answer: `${activeSongs.length} song${activeSongs.length === 1 ? "" : "s"} and ${setlists.length} setlist${setlists.length === 1 ? "" : "s"} are recorded.${songLines.length ? `\n\nSongs:\n${songLines.join("\n")}` : ""}${setlistLines.length ? `\n\nSetlists:\n${setlistLines.join("\n")}` : ""}\n\n${status.message}${nextStep}`,
       citations: unique([...activeSongs.map((song) => song.id), ...setlists.map((setlist) => setlist.id)]).slice(0, 10),
       recommendation: null
     };
