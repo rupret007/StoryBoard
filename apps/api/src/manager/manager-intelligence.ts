@@ -1,4 +1,4 @@
-import { CATALOG_BAND_OPS_IMPORT_HINT, describeSongCatalogStatus, describeTaskDueDate, formatRecordedShowTime, VENUE_PACK_REGISTRY } from "@storyboard/shared";
+import { CATALOG_BAND_OPS_IMPORT_HINT, CATALOG_CLI_APPLY_HINT, describeSongCatalogStatus, describeTaskDueDate, formatRecordedShowTime, VENUE_PACK_REGISTRY } from "@storyboard/shared";
 import type { ManagerGoalTargetDirection, ManagerWorkstream } from "../generated/prisma/enums";
 import { approvalLifecycleStage, type ApprovalLifecycleStage } from "../approvals/approval-lifecycle";
 import type { ShowReadiness } from "../operations/event-readiness";
@@ -1814,7 +1814,7 @@ function deterministicManagerChatBase(
     const activeSongs = songs.filter((song) => song.active !== false);
     if (!songs.length && !setlists.length) {
       return {
-        answer: `No songs or setlists are recorded for this artist. StoryBoard will not invent a catalog. The default import uses the published setlist_ready_default_import / default_live selection in your local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\` and apply the reviewed import with \`pnpm catalog:import -- --source ./app_api.json --apply\`. ${CATALOG_BAND_OPS_IMPORT_HINT} StoryBoard never fetches a remote catalog.`,
+        answer: `No songs or setlists are recorded for this artist. Your source catalog remains the sole source of truth for songs. StoryBoard uses imported songs for workspace operations and will not invent a catalog. The default import uses the published setlist_ready_default_import / default_live selection in your local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\`. ${CATALOG_CLI_APPLY_HINT} ${CATALOG_BAND_OPS_IMPORT_HINT} StoryBoard never fetches a remote catalog.`,
         citations: [],
         recommendation: null
       };

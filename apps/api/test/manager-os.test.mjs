@@ -1787,7 +1787,7 @@ test("manager chat refuses booking invoice catalog and setlist writes without cl
   assert.equal(catalog.status, "refused");
   assert.equal(catalog.kind, "catalog_import");
   assert.match(catalog.message, /did not import or apply a catalog/i);
-  assert.match(catalog.message, /`pnpm catalog:import -- --source \.\/app_api\.json --apply`/);
+  assert.match(catalog.message, /`pnpm catalog:import -- --source \.\/app_api\.json --apply --artist YOUR_ARTIST_SLUG`/);
 
   const setlist = writeClaim.resolveManagerWriteClaim("Save the setlist");
   assert.equal(setlist.status, "refused");
@@ -3857,12 +3857,13 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   });
   const setlist = intelligence.deterministicManagerChat(emptySeed, "What's our setlist?", now);
   assert.match(setlist.answer, /no songs or setlists are recorded/i);
+  assert.match(setlist.answer, /your source catalog remains the sole source of truth for songs/i);
   assert.match(setlist.answer, /will not invent a catalog/i);
   assert.match(setlist.answer, /AI-Music-Vault|app_api|master_catalog|catalog:import/i);
   assert.match(setlist.answer, /never fetches a remote catalog/i);
   assert.match(setlist.answer, /--apply/);
   assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json`/);
-  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json --apply`/);
+  assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json --apply --artist YOUR_ARTIST_SLUG`/);
   assert.match(setlist.answer, /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/i);
   assert.match(setlist.answer, /Band operations/i);
   assert.match(setlist.answer, /Music & setlists/i);

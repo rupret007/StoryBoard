@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { ConfigService } from "@nestjs/config";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
-import { completeSocialCaptionDrafts, SOCIAL_VOICE_KEYS, voiceProfileFor } from "@storyboard/shared";
+import { completeSocialCaptionDrafts, resolveSocialVoice, SOCIAL_VOICE_KEYS, voiceProfileFor } from "@storyboard/shared";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -49,14 +49,6 @@ test("built-in voice config validates exact artist ID bindings", () => {
     assert.throws(() => validateVoiceBindings(invalid), /SOCIAL_BUILTIN_VOICE_BINDINGS/);
   }
 });
-
-function useTestBandVoice(t) {
-  const profile = voiceProfileFor(SOCIAL_VOICE_KEYS[0]);
-  const originalName = profile.displayName;
-  t.after(() => { profile.displayName = originalName; });
-  profile.displayName = "Test Band";
-  return profile;
-}
 
 test("failed configured caption generation creates no post, target, media, approval, or send", async () => {
   const [voiceKey] = SOCIAL_VOICE_KEYS;
@@ -179,8 +171,9 @@ test("the Social HTTP routes let a viewer read the recorded voice without writin
   assert.equal(write.mock.callCount(), 0);
 });
 
-test("concurrent first drops use the resolved artist's voice profile, with a neutral fallback", async (t) => {
-  const { displayName, voiceKey } = useTestBandVoice(t);
+test("concurrent first drops use the resolved artist's voice profile, with a neutral fallback", async () => {
+  const { displayName, voiceKey } = voiceProfileFor(SOCIAL_VOICE_KEYS[0]);
+  assert.equal(resolveSocialVoice(displayName), voiceKey, "the display name must collide with the legacy resolver");
   const matched = { id: "artist-matched", name: "Example Band" };
   const unconfigured = { id: "artist-unconfigured", name: displayName };
   const artists = new Map([matched, unconfigured].map((artist) => [artist.id, artist]));
@@ -262,7 +255,7 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
   const firstDrops = await Promise.all([
     drop(matched, "Friday at Example Hall."),
     drop(matched, "Saturday at Example Hall."),
-    drop(unconfigured, "Sunday at Example Hall.")
+    drop(unconfigured, "Sunday at Example Hall!")
   ]);
   assert.equal(insertAttempts.filter((id) => id === matched.id).length, 2);
   assert.equal(profiles.size, 2);
@@ -274,6 +267,7 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
     assert.equal(post.targets.length, 1);
     assert.equal(captionInputs.get(post.note).voice, post.artistId === matched.id ? voiceKey : "unknown");
   }
+  assert.equal(firstDrops[2].targets[0].caption, "Sunday at Example Hall!");
   const recorded = profiles.get(matched.id);
   recorded.confirmedFacts = ["Doors at seven."];
   matched.name = "Renamed Example Band";

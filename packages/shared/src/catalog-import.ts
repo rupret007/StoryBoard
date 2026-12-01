@@ -350,6 +350,9 @@ export const CATALOG_NON_VAULT_EMPTY_SETLIST_HINT =
 export const CATALOG_BAND_OPS_IMPORT_HINT =
   "In the app, preview that same local JSON in Band operations → Music & setlists.";
 
+export const CATALOG_CLI_APPLY_HINT =
+  "Apply the reviewed import with `pnpm catalog:import -- --source ./app_api.json --apply --artist YOUR_ARTIST_SLUG`. Replace `YOUR_ARTIST_SLUG` with this workspace's artist slug.";
+
 export const CATALOG_SOURCE_LABELS = {
   vault: "Catalog JSON import",
   show_night: "Show Night",
@@ -986,7 +989,7 @@ export function planCatalogImport(input: {
           bpm: null,
           notes: clipNotes(`Show Night official set${row.special ? " · special" : ""}`),
           active: row.isOriginal !== false,
-          project: workspaceLabels ? null : "Rad Dad",
+          project: "Rad Dad",
           origin: "show_night"
         });
         if (!sourceKey) continue;
@@ -1190,7 +1193,7 @@ export function catalogRecordProvenance(
 function catalogStatusMessage(provenance: CatalogRecordProvenance, legacyManagerCopy: boolean): string {
   if (provenance.source === "none") {
     if (!legacyManagerCopy) return "No songs are recorded. Preview a local catalog JSON file in Band operations → Music & setlists. The default import uses the published setlist_ready_default_import / default_live selection.";
-    return "No songs are recorded. Vault is the catalog; default import is the published setlist_ready_default_import / default_live slice from a local app_api.json (`pnpm catalog:import -- --source ./app_api.json`, then add `--apply`). Preview the same local JSON in Band operations → Music & setlists. This empty table is not a second catalog.";
+    return `No songs are recorded. Vault is the catalog. The default import uses the published setlist_ready_default_import / default_live slice from a local app_api.json. Preview with \`pnpm catalog:import -- --source ./app_api.json\`. ${CATALOG_CLI_APPLY_HINT} ${CATALOG_BAND_OPS_IMPORT_HINT} This empty table is not a second catalog.`;
   }
   const countLabel = `${provenance.songCount} song${provenance.songCount === 1 ? "" : "s"} recorded`;
   if (provenance.source === "vault") {

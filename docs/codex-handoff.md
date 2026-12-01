@@ -355,7 +355,8 @@ With Postgres up: `pnpm db:migrate` after schema changes; always `pnpm db:genera
 ## Suggested next work (not committed; pick with the user)
 
 1. **Apply a real local Vault catalog (operator machine):** Vault import is the
-   documented default song path (`pnpm catalog:import`, dry-run then `--apply`).
+   documented default song path (`pnpm catalog:import`, dry-run then
+   `--apply --artist YOUR_ARTIST_SLUG` with the target workspace's artist slug).
    Default planning consumes Vault's published
    `setlist_ready_default_import` / `default_live` slice (20 ids on live
    schema 3). An empty published slice stays empty.

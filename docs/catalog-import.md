@@ -81,10 +81,12 @@ Content-Type: application/json
 }
 ```
 
-Apply only after reviewing the plan:
+Apply only after reviewing the plan. Replace `example-band` with the target
+workspace's artist slug. Pass the same slug on dry-run to check existing rows
+when the database is configured.
 
 ```bash
-pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json --apply --artist default
+pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json --apply --artist example-band
 ```
 
 Or `POST /songs/import` with `"dryRun": false`. Existing titles and source keys

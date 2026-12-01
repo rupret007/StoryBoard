@@ -19,6 +19,7 @@ if (!connectionString) {
 
 const seedEmail = process.env.SEED_OPERATOR_EMAIL?.trim() || "dev@localhost";
 const seedName = process.env.SEED_OPERATOR_NAME?.trim() || "Local Dev";
+const seedArtistSlug = "default";
 
 async function main() {
   const client = new pg.Client({ connectionString });
@@ -27,7 +28,7 @@ async function main() {
   try {
     let artistRes = await client.query(
       `SELECT id FROM "Artist" WHERE slug = $1`,
-      ["default"]
+      [seedArtistSlug]
     );
     let artistId;
     if (artistRes.rows.length === 0) {
@@ -36,7 +37,7 @@ async function main() {
       await client.query(
         `INSERT INTO "Artist" ("id","name","slug","createdAt","updatedAt")
          VALUES ($1,$2,$3,$4,$5)`,
-        [artistId, "My Artist", "default", now, now]
+        [artistId, "My Artist", seedArtistSlug, now, now]
       );
     } else {
       artistId = artistRes.rows[0].id;
@@ -112,7 +113,7 @@ function importLocalCatalog() {
     };
   }
   const apply = /^(1|true|yes)$/i.test(process.env.VAULT_CATALOG_APPLY ?? "");
-  const args = [resolve("scripts/import-catalog.mjs"), "--source", resolve(requested)];
+  const args = [resolve("scripts/import-catalog.mjs"), "--source", resolve(requested), "--artist", seedArtistSlug];
   if (apply) args.push("--apply");
   const result = spawnSync(process.execPath, args, { stdio: "inherit", env: process.env });
   if (result.status !== 0) throw new Error("Catalog JSON import failed");

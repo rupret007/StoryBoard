@@ -546,7 +546,11 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
     songs: [{ song_id: "TEST-0001", canonical_title: "Harbor Lights", artist_project: "Test Band", classification: "original" }]
   }), shared.VAULT_SPINE_IMPORT_ERROR);
 
+  const legacyPlan = shared.planCatalogImport({ showNight: officialSetDump });
+  const officialProject = legacyPlan.songs[0]?.project;
+  assert.ok(officialProject);
   const leftover = shared.planCatalogImport({ showNight: officialSetDump }, { workspaceLabels: true });
+  assert.deepEqual(leftover.songs.map((song) => song.project), [officialProject, officialProject]);
   assert.equal(leftover.setlists[0]?.name, "Show Night official set");
   assert.match(leftover.setlists[0]?.notes ?? "", /Test Band \+ Example Guests/);
   assert.deepEqual(leftover.setlists[0]?.items.map((item) => item.label), ["Harbor Lights", "Cover Example"]);
@@ -570,7 +574,20 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
   assert.ok(official);
   assert.deepEqual(official.items.map((item) => item.label), ["Harbor Lights"]);
   assert.equal(withVault.songs.every((song) => song.origin === "vault"), true);
-  assert.ok(withVault.skipped.some((row) => row.reason === "cover_not_active" && row.title === "Cover Example" && row.source === "show_night"));
+  assert.deepEqual(withVault.skipped.find((row) => row.source === "show_night"), {
+    reason: "cover_not_active",
+    title: "Cover Example",
+    source: "show_night",
+    project: officialProject
+  });
+  const preview = shared.describeCatalogImportPreview({
+    dryRun: true,
+    plan: withVault,
+    reconciliation: shared.reconcileCatalogImport(withVault, { songs: [], setlists: [] }),
+    created: { songs: 0, setlists: 0 }
+  });
+  assert.deepEqual(preview.setlists, [{ name: "Show Night official set", itemCount: 1 }]);
+  assert.equal(JSON.stringify(preview).includes(officialProject), false);
   assert.ok(withVault.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Example Guests"));
   assert.ok(!withVault.songs.some((song) => /cover example|parked demo/i.test(song.title)));
   const leftoverStatus = shared.describeWorkspaceCatalogStatus({
@@ -612,7 +629,7 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
   assert.equal(shared.catalogImportRequestSchema.safeParse({ showNight: officialSetDump }).success, true);
 });
 
-test("catalog:import CLI dry-runs app_api and refuses the Vault spine and remote URLs", async () => {
+test("catalog:import CLI dry-runs app_api, requires an apply target, and rejects unsupported sources", async () => {
   const script = join(dir, "../../../scripts/import-catalog.mjs");
   const sample = join(dir, "fixtures/vault-app-api.sample.json");
   const dryRun = spawnSync(process.execPath, [script, "--source", sample], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });
@@ -625,6 +642,17 @@ test("catalog:import CLI dry-runs app_api and refuses the Vault spine and remote
   assert.match(dryRun.stdout, /song Sidewalk Radio/);
   assert.match(dryRun.stdout, /song Everyday/);
   assert.doesNotMatch(dryRun.stdout, /Parked Demo|Trailer Sketch|Booking Calendar Blues|Cover Example|It's Alright/);
+
+  const apply = (args) => spawnSync(process.execPath, [script, "--source", sample, "--apply", ...args], {
+    encoding: "utf8",
+    env: { ...process.env, DATABASE_URL: "" }
+  });
+  const missingArtist = apply([]);
+  assert.equal(missingArtist.status, 1);
+  assert.match(missingArtist.stderr, /--apply requires --artist with the target workspace's artist slug/);
+  const explicitArtist = apply(["--artist", "example-band"]);
+  assert.equal(explicitArtist.status, 1);
+  assert.match(explicitArtist.stderr, /DATABASE_URL is required for --apply/);
 
   for (const args of [[], ["--apply"]]) {
     const noSource = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });

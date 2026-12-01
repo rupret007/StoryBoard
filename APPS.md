@@ -18,12 +18,13 @@ catalog, a promo publisher, or a rehearsal room.
 1. In Vault, keep `data/master_catalog.json` as the spine. Regenerate the slim
    StoryBoard feed with `python3 scripts/export_app_api.py` → `data/app_api.json`.
    StoryBoard rejects the spine as an import file.
-2. On a machine that already has those **local** files, dry-run then apply:
+2. On a machine that already has those **local** files, dry-run then apply. Replace
+   `example-band` with the target workspace's artist slug.
 
    ```bash
-   pnpm catalog:import -- --source /path/to/app_api.json
-   pnpm catalog:import -- --source /path/to/app_api.json --apply --artist default
-   pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json --apply --artist default
+   pnpm catalog:import -- --source /path/to/app_api.json --artist example-band
+   pnpm catalog:import -- --source /path/to/app_api.json --apply --artist example-band
+   pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json --apply --artist example-band
    ```
 
    Seed skips catalog import when `VAULT_CATALOG_PATH` is unset. Set it to the

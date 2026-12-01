@@ -25,12 +25,12 @@ creates booking pitches, contacts, or a second artist.
 Usage:
   pnpm catalog:import -- --source ./app_api.json
   pnpm catalog:import -- --source ./app_api.json --show-night ./show.json
-  pnpm catalog:import -- --source ./app_api.json --apply --artist default
+  pnpm catalog:import -- --source ./app_api.json --apply --artist example-band
 
 Options:
   --source <path>          Local catalog JSON export in app_api.json format
   --show-night <path>      Local Show Night show.json or official-set dump
-  --artist <slug>          Artist slug (default: default)
+  --artist <slug>          Workspace artist slug (required for --apply)
   --include-parked         Also import parked catalog projects
   --include-guest-sets     Import Show Night guest sets onto the same artist
   --include-all-projects   Import every catalog project onto the same artist
@@ -43,7 +43,7 @@ function parseArgs(argv) {
   const options = {
     source: null,
     showNight: null,
-    artist: "default",
+    artist: null,
     includeParked: false,
     includeGuestSets: false,
     includeAllProjects: false,
@@ -60,7 +60,7 @@ function parseArgs(argv) {
     else if (arg === "--include-all-projects") options.includeAllProjects = true;
     else if (arg === "--source" || arg === "--show-night" || arg === "--artist") {
       const value = argv[index + 1];
-      if (!value || value.startsWith("--")) throw new Error(`${arg} requires a value`);
+      if (!value?.trim() || value.startsWith("--")) throw new Error(`${arg} requires a value`);
       if (arg === "--source") options.source = value;
       if (arg === "--show-night") options.showNight = value;
       if (arg === "--artist") options.artist = value;
@@ -178,6 +178,7 @@ async function main() {
     assertLocalPath(options.source, "--source");
     assertLocalPath(options.showNight, "--show-night");
     if (!options.source && !options.showNight) throw new Error("Provide a local catalog file with --source or a running order with --show-night");
+    if (options.apply && !options.artist) throw new Error("--apply requires --artist with the target workspace's artist slug");
     const vault = options.source ? await readJson(resolve(options.source)) : undefined;
     const showNight = options.showNight ? await readJson(resolve(options.showNight)) : undefined;
     const request = shared.catalogImportRequestSchema.parse({
@@ -190,7 +191,7 @@ async function main() {
     });
     const plan = shared.planCatalogImport(request, { workspaceLabels: true });
     let existing = { songs: [], setlists: [] };
-    if (process.env.DATABASE_URL) {
+    if (options.artist && process.env.DATABASE_URL) {
       const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
       await client.connect();
       try {
@@ -213,7 +214,7 @@ async function main() {
     if (options.apply) {
       await applyPlan(options.artist, reconciliation);
     } else {
-      console.log("Re-run with --apply to write these rows. Existing titles/source keys are skipped.");
+      console.log("Re-run with --apply and the target workspace's --artist slug to write these rows. Existing titles/source keys are skipped.");
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
