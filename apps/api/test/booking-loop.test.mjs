@@ -137,7 +137,7 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   const plan = viewer.json();
   assert.equal(plan.artistId, active);
   assert.deepEqual(plan.steps.map(({ count }) => count), [3, 3, 3, 1, 4]);
-  assert.equal(plan.steps[3].href, "/booking-campaigns?from=weekly-loop#new-campaign");
+  assert.equal(plan.steps[3].href, "/booking-campaigns#new-campaign");
   assert.equal(plan.nextStepId, "replies");
   assert.deepEqual(plan.targets.map(({ name }) => name), ["Test Room", "Test Hall", "Test Festival"]);
   assert.equal(plan.firstRun, null);

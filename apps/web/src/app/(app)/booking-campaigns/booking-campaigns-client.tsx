@@ -3,10 +3,14 @@
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CheckCircle2, MailCheck, Plus, Send, UserRoundPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
-import { campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite, describeTaskDueDate } from "@storyboard/shared";
+import {
+  bookingTemplateVariables, campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite,
+  describeTaskDueDate, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
+} from "@storyboard/shared";
+import { PitchTemplates } from "./pitch-templates";
 import type {
   BookingCampaign,
   BookingMarketSprint,
@@ -29,17 +33,6 @@ type PreparedCampaign = {
   previews: Preview[];
 };
 
-const defaultSubject = "Booking inquiry — {{artistName}}";
-const defaultBody = `Hi {{contactName}},
-
-{{bookingPitch}}
-
-We'd love to talk about {{prospectName}} in {{market}}.
-{{pressKitUrl}}
-
-Thanks,
-{{artistName}}`;
-
 function messageFrom(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
@@ -47,8 +40,8 @@ function messageFrom(error: unknown) {
 export function BookingCampaignsClient({
   artistId,
   isOwner,
-  pitchTemplate,
-  fromWeeklyLoop = false,
+  pitchTemplates,
+  previewValues,
   initialCampaigns,
   qualifiedProspects,
   contacts,
@@ -59,8 +52,8 @@ export function BookingCampaignsClient({
 }: {
   artistId: string | null;
   isOwner: boolean;
-  pitchTemplate: DocumentTemplate | null | undefined;
-  fromWeeklyLoop?: boolean;
+  pitchTemplates: DocumentTemplate[] | undefined;
+  previewValues: BookingTemplateValues | undefined;
   initialCampaigns: BookingCampaign[];
   qualifiedProspects: BookingProspect[];
   contacts: Contact[];
@@ -70,17 +63,31 @@ export function BookingCampaignsClient({
   loadError: string | null;
 }) {
   const canManage = Boolean(artistId) && accessState === "manage" && campaignsLoaded && !loadError;
-  const weeklyTemplateUnavailable = fromWeeklyLoop && !pitchTemplate;
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
   const router = useRouter();
   const [form, setForm] = useState({
     name: "",
-    subjectTemplate: defaultSubject,
-    bodyTemplate: (fromWeeklyLoop ? pitchTemplate?.bodyTemplate : undefined) ?? defaultBody,
     defaultFollowUpDays: "7",
     deliveryMode: "draft_only" as "draft_only" | "send_on_execution",
     marketSprintId: ""
   });
+  const firstPitch = pitchTemplates?.find((template) => template.kind === "pitch_first");
+  const followUp = pitchTemplates?.find((template) => template.kind === "pitch_followup");
+  const firstPitchOption = {
+    id: firstPitch?.id ?? "starter",
+    name: firstPitch ? `${firstPitch.name} (first pitch, v${firstPitch.version})` : "Built-in first pitch",
+    ...splitPitchTemplate("pitch_first", firstPitch?.bodyTemplate ?? starterPitchTemplates[0].bodyTemplate)
+  };
+  const pitchOptions = [
+    firstPitchOption,
+    ...(followUp ? [{
+      id: followUp.id,
+      name: `${followUp.name} (follow-up, v${followUp.version})`,
+      ...splitPitchTemplate("pitch_followup", followUp.bodyTemplate)
+    }] : [])
+  ];
+  const [pitchDraft, setPitchDraft] = useState<typeof firstPitchOption | null>(null);
+  const pitch = pitchDraft ?? firstPitchOption;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
@@ -88,7 +95,6 @@ export function BookingCampaignsClient({
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    if (weeklyTemplateUnavailable) return;
     if (!canManage) {
       setError(
         "Campaign creation is disabled until the campaign list and your workspace permissions are available."
@@ -102,14 +108,15 @@ export function BookingCampaignsClient({
         method: "POST",
         json: {
           name: form.name,
-          subjectTemplate: form.subjectTemplate,
-          bodyTemplate: form.bodyTemplate,
+          subjectTemplate: pitch.subjectTemplate,
+          bodyTemplate: pitch.bodyTemplate,
           defaultFollowUpDays: Number(form.defaultFollowUpDays),
-          deliveryMode: fromWeeklyLoop ? "draft_only" : form.deliveryMode,
+          deliveryMode: form.deliveryMode,
           marketSprintId: form.marketSprintId || null
         }
       });
-      setForm({ ...form, name: "" });
+      setForm({ ...form, name: "", deliveryMode: "draft_only" });
+      setPitchDraft(null);
       router.refresh();
     } catch (caught) {
       setError(messageFrom(caught));
@@ -176,105 +183,39 @@ export function BookingCampaignsClient({
     <div className="space-y-6">
       {loadError ? <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">{loadError}<button type="button" className="sb-btn-secondary ml-2" onClick={() => router.refresh()}>Retry loading</button></p> : null}
       {error ? <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
-      {canManage && weeklyTemplateUnavailable ? (
-        <SurfaceCard id="new-campaign" className="scroll-mt-20">
-          <p role="alert">{pitchTemplate === undefined
-            ? "Your first-pitch template could not be loaded. Refresh to try again."
-            : "Save a first-pitch template below to start your weekly draft batch."}</p>
-        </SurfaceCard>
-      ) : canManage ? <SurfaceCard id="new-campaign" className="scroll-mt-20">
+      {canManage ? <SurfaceCard id="new-campaign" className="scroll-mt-20">
         <div>
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">New draft campaign</h2>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">Available variables: artistName, contactName, prospectName, market, bookingPitch, and pressKitUrl. Each campaign is limited to 25 recipients.</p>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">Available variables {bookingTemplateVariables.map((name) => `{{${name}}}`).join(", ")}. Each campaign is limited to 25 recipients.</p>
         </div>
         <form className="mt-4 grid gap-3" onSubmit={(event) => void create(event)}>
           <label className="block"><span className="sb-label">Campaign name</span><input required className="sb-input mt-1.5" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="First booking outreach" /></label>
-          <div className="grid gap-3 md:grid-cols-[1fr_160px]"><label className="block"><span className="sb-label">Subject template</span><input required className="sb-input mt-1.5" value={form.subjectTemplate} onChange={(event) => setForm({ ...form, subjectTemplate: event.target.value })} /></label><label className="block"><span className="sb-label">Follow-up days</span><input required min="1" max="90" type="number" className="sb-input mt-1.5" value={form.defaultFollowUpDays} onChange={(event) => setForm({ ...form, defaultFollowUpDays: event.target.value })} /></label></div>
-          {fromWeeklyLoop ? (
-            <p className="text-sm text-[var(--text-secondary)]">An approved weekly batch creates Gmail drafts after a separate Execute action.</p>
-          ) : (
-            <label className="block"><span className="sb-label">Delivery after approval</span><select className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</span></label>
-          )}
+          <label className="block"><span className="sb-label">Start from template</span>
+            <select className="sb-select mt-1.5" value={pitch.id} onChange={(event) => {
+              const selected = pitchOptions.find((option) => option.id === event.target.value);
+              if (selected) setPitchDraft(selected);
+            }}>
+              {pitchOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+              {pitchDraft && !pitchOptions.some((option) => option.id === pitchDraft.id)
+                ? <option value={pitchDraft.id}>{pitchDraft.name} (in this draft)</option> : null}
+            </select>
+          </label>
+          <div className="grid gap-3 md:grid-cols-[1fr_160px]"><label className="block"><span className="sb-label">Subject template</span><input required maxLength={240} className="sb-input mt-1.5" value={pitch.subjectTemplate} onChange={(event) => setPitchDraft({ ...pitch, subjectTemplate: event.target.value })} /></label><label className="block"><span className="sb-label">Follow-up days</span><input required min="1" max="90" type="number" className="sb-input mt-1.5" value={form.defaultFollowUpDays} onChange={(event) => setForm({ ...form, defaultFollowUpDays: event.target.value })} /></label></div>
+          <label className="block"><span className="sb-label">Delivery after approval</span><select className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</span></label>
           <label className="block"><span className="sb-label">Market sprint</span><select className="sb-select mt-1.5" value={form.marketSprintId} onChange={(event) => setForm({ ...form, marketSprintId: event.target.value })}><option value="">Unassigned</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>
-          <label className="block"><span className="sb-label">Email template</span><textarea required className="sb-input mt-1.5 min-h-48 font-mono text-sm" value={form.bodyTemplate} onChange={(event) => setForm({ ...form, bodyTemplate: event.target.value })} /></label>
-          {pitchTemplate ? (
-            <div><button type="button" className="sb-btn-secondary" onClick={() => setForm({ ...form, bodyTemplate: pitchTemplate.bodyTemplate })}>Use saved first-pitch template</button></div>
-          ) : null}
+          <label className="block"><span className="sb-label">Email template</span><textarea required maxLength={12_000} className="sb-input mt-1.5 min-h-48 font-mono text-sm" value={pitch.bodyTemplate} onChange={(event) => setPitchDraft({ ...pitch, bodyTemplate: event.target.value })} /></label>
           <div><button className="sb-btn-primary" disabled={busy === "create"} type="submit"><Plus className="h-4 w-4" />Create campaign</button></div>
         </form>
       </SurfaceCard> : !campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Campaign creation is disabled because the current campaign list could not be loaded. Refresh before making changes.</p></SurfaceCard> : accessState === "read_only" ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">You have read-only access. An owner or member can create campaigns, link recipients, and prepare approvals.</p></SurfaceCard> : <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Campaign changes are unavailable until StoryBoard load the required data and verify your workspace role.</p></SurfaceCard>}
 
-      {artistId ? <FirstPitchTemplate artistId={artistId} isOwner={isOwner} template={pitchTemplate} /> : null}
+      {artistId && accessState === "manage" ? (
+        <PitchTemplates artistId={artistId} isOwner={isOwner} templates={pitchTemplates} previewValues={previewValues} />
+      ) : null}
 
       {previews.length > 0 ? <SurfaceCard><div className="flex items-center gap-2"><MailCheck className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Personalized email preview</h2></div><p className="mt-1 text-xs text-[var(--text-muted)]">{previewDeliveryMode === "send_on_execution" ? "These messages are pending approval. They send only after a person approves the batch and separately chooses Execute." : "These messages are pending approval. Execution creates Gmail drafts only; it never sends them."}</p><div className="mt-4 space-y-3">{previews.map((preview) => <div key={preview.recipientId} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><p className="text-xs text-[var(--text-muted)]">To: {preview.to}</p><p className="mt-1 font-medium text-[var(--text-primary)]">{preview.subject}</p><pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-[var(--text-secondary)]">{preview.body}</pre><p className="mt-2 text-xs text-[var(--text-muted)]">Follow up: {(() => { const due = describeTaskDueDate(preview.followUpDueAt); return due ? `${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : "date unavailable"; })()}</p></div>)}</div><a className="sb-btn-secondary mt-4" href="/approvals"><CheckCircle2 className="h-4 w-4" />Open approval center</a></SurfaceCard> : null}
 
       {!campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Pitch campaigns could not be loaded. Refresh the page; StoryBoard is not treating the missing response as an empty workspace.</p></SurfaceCard> : initialCampaigns.length === 0 ? <EmptyState title="No pitch campaigns yet" description="Complete your quick booking profile, qualify a prospect, then create a carefully reviewed batch of Gmail drafts." icon={<Send className="h-6 w-6" />} /> : <div className="space-y-5">{initialCampaigns.map((campaign) => <CampaignCard key={campaign.id} artistId={artistId} campaign={campaign} qualifiedProspects={qualifiedProspects} contacts={contacts} busy={busy} accessState={canManage ? "manage" : accessState === "read_only" ? "read_only" : "unavailable"} onAdd={addRecipient} onPrepare={prepare} onUpdateRecipient={updateRecipient} />)}</div>}
     </div>
-  );
-}
-
-function FirstPitchTemplate({ artistId, isOwner, template }: {
-  artistId: string;
-  isOwner: boolean;
-  template: DocumentTemplate | null | undefined;
-}) {
-  const router = useRouter();
-  const [saving, setSaving] = useState(false);
-  const [refreshing, startRefresh] = useTransition();
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const busy = saving || refreshing;
-
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const bodyTemplate = String(new FormData(event.currentTarget).get("body") ?? "").trim();
-    if (!isOwner || busy || !bodyTemplate) return;
-    setSaving(true);
-    setSaved(false);
-    setError(null);
-    try {
-      await scopedApiFetch(artistId)("/document-templates", {
-        method: "POST",
-        json: { kind: "pitch_first", name: "First pitch", bodyTemplate }
-      });
-      setSaved(true);
-      // Keep the editor disabled while the refresh replaces it with the new version.
-      startRefresh(() => router.refresh());
-    } catch (caught) {
-      setError(messageFrom(caught));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <SurfaceCard id="first-pitch-template" className="scroll-mt-20">
-      <h2 className="text-sm font-semibold">First-pitch template</h2>
-      {template === undefined ? (
-        <p role="alert" className="mt-2 text-sm text-[var(--text-secondary)]">The first-pitch template could not be loaded. Refresh to try again.</p>
-      ) : isOwner ? (
-        <form className="mt-3 space-y-3" onSubmit={(event) => void save(event)}>
-          <p className="text-sm text-[var(--text-secondary)]">Save a reusable message body you can load into a new draft campaign.</p>
-          <label className="block">
-            <span className="sb-label">First-pitch email body</span>
-            <textarea
-              key={template?.id ?? "new"}
-              name="body"
-              required
-              disabled={busy}
-              maxLength={12_000}
-              defaultValue={template?.bodyTemplate ?? defaultBody}
-              className="sb-input mt-1.5 min-h-40 font-mono text-sm"
-            />
-          </label>
-          <button type="submit" className="sb-btn-secondary" disabled={busy}>{busy ? "Saving…" : "Save pitch template"}</button>
-          {saved && !busy ? <p role="status" className="text-sm text-emerald-300">Pitch template saved.</p> : null}
-          {error ? <p role="alert" className="text-sm text-rose-100">{error}</p> : null}
-        </form>
-      ) : (
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">An owner can save a reusable first-pitch email body here.</p>
-      )}
-    </SurfaceCard>
   );
 }
 

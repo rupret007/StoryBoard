@@ -2,13 +2,13 @@ import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Pat
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
-import { templateVariableErrors } from "@storyboard/shared";
+import { isPitchTemplateKind } from "@storyboard/shared";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
-import { OperationsService } from "./operations.service";
+import { documentTemplateKindSchema, OperationsService } from "./operations.service";
 
 abstract class ArtistController {
   constructor(protected readonly operations: OperationsService, protected readonly membership: MembershipService, protected readonly roles: RolePolicyService) {}
@@ -70,19 +70,6 @@ export class ProjectsController extends ArtistController {
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchProject(artistId, id, this.parse(projectPatchSchema, body), op.email, op.id); }
 }
 
-const templateCreateSchema = z.object({
-  kind: z.enum(["agreement", "invoice", "settlement", "pitch_first"]),
-  name: z.string().trim().min(1).max(160),
-  bodyTemplate: z.string().trim().min(1).max(30_000)
-}).strict().superRefine(({ kind, bodyTemplate }, ctx) => {
-  if (kind !== "pitch_first") return;
-  if (bodyTemplate.length > 12_000) {
-    ctx.addIssue({ code: "custom", path: ["bodyTemplate"], message: "A pitch template can have at most 12,000 characters." });
-  }
-  for (const message of templateVariableErrors(bodyTemplate)) {
-    ctx.addIssue({ code: "custom", path: ["bodyTemplate"], message });
-  }
-});
 const generateDocumentSchema = z.object({ templateId: z.string().trim().min(1).optional() }).strict();
 @Controller("deals") @UseGuards(SessionAuthGuard)
 export class DealsController extends ArtistController {
@@ -100,10 +87,13 @@ export class DocumentTemplatesController extends ArtistController {
   @Get() async list(
     @CurrentOperator() op: RequestOperator,
     @Req() req: FastifyRequest,
-    @Headers("x-artist-id") h?: string
+    @Headers("x-artist-id") h?: string,
+    @Query("kind") rawKind?: string
   ) {
     const artistId = await this.artistId(op.id, req, h);
-    return this.operations.templates(artistId);
+    const kind = rawKind === undefined ? undefined : this.parse(documentTemplateKindSchema, rawKind);
+    if (kind && isPitchTemplateKind(kind)) await this.roles.assertMinRole(op.id, artistId, "member");
+    return this.operations.templates(artistId, kind);
   }
   @Get("latest-pitch") async latestPitch(
     @CurrentOperator() op: RequestOperator,
@@ -111,9 +101,26 @@ export class DocumentTemplatesController extends ArtistController {
     @Headers("x-artist-id") h?: string
   ) {
     const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertMinRole(op.id, artistId, "member");
     return this.operations.latestPitchTemplate(artistId);
   }
-  @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertOwner(op.id, artistId); return this.operations.createTemplate(artistId, this.parse(templateCreateSchema, body), op.email, op.id); }
+  @Post("starter-pitches") async addStarterPitches(
+    @CurrentOperator() op: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") h?: string
+  ) {
+    return this.operations.addStarterPitchTemplates(await this.mutable(op, req, h), op.email, op.id);
+  }
+  @Post() async create(
+    @Body() body: unknown,
+    @CurrentOperator() op: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") h?: string
+  ) {
+    const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertOwner(op.id, artistId);
+    return this.operations.createTemplate(artistId, body, op.email, op.id);
+  }
   @Put(":id/activate") async activate(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertOwner(op.id, artistId); return this.operations.activateTemplate(artistId, id, op.email, op.id); }
 }
 

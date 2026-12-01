@@ -218,13 +218,22 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   const rootRows = drawer.getByTestId("mobile-nav-root-rows");
   await expect(rootRows.locator(":scope > a, :scope > button")).toHaveCount(8);
   await expect(rootRows.getByRole("link", { name: "Venues" })).toBeVisible();
-  await expect(rootRows.getByRole("link", { name: "Find shows" })).toHaveCount(0);
+  await expect(rootRows.getByRole("link", { name: "Find venues & shows" })).toHaveCount(0);
   await drawer.getByRole("button", { name: "Booking", exact: true }).click();
   await expect(drawer.getByRole("link", { name: "Booking pipeline" })).toBeVisible();
-  await expect(drawer.getByRole("link", { name: "Find shows" })).toBeVisible();
-  await expect(drawer.getByRole("link", { name: "Booking inbox" })).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Pitch campaigns" })).toBeVisible();
   await drawer.getByRole("button", { name: "Back to main navigation" }).click();
   await expect(drawer.getByTestId("mobile-nav-root-rows")).toBeVisible();
+  await drawer.getByRole("button", { name: "More", exact: true }).click();
+  const more = drawer.getByRole("navigation", { name: "More", exact: true });
+  const advanced = more.getByRole("button", { name: "Advanced", exact: true });
+  await expect(advanced).toHaveAttribute("aria-expanded", "false");
+  await expect(more.getByRole("link", { name: "Glossary" })).toBeVisible();
+  await advanced.click();
+  await expect(more.getByRole("link", { name: "Find venues & shows" })).toBeVisible();
+  await expect(more.getByRole("link", { name: "Local booking pushes" })).toBeVisible();
+  await expect(more.getByRole("link", { name: "Booking replies" })).toBeVisible();
+  await drawer.getByRole("button", { name: "Back to main navigation" }).click();
   await expect(drawer.getByRole("button", { name: "Sign out", exact: true })).toHaveClass(/min-h-11/);
 
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -273,7 +282,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByRole("button", { name: "Create campaign" }).click();
   await page.getByLabel(`Prospect for ${campaignName}`).selectOption({ label: `${prospectName} · Austin` });
   await page.getByLabel(`Add recipient to ${campaignName}`).click();
-  await expect(page.getByText("ready")).toBeVisible();
+  await expect(page.getByText("ready", { exact: true })).toBeVisible();
   await page.getByLabel(`Preview campaign ${campaignName}`).click();
   await expect(page.getByText("Personalized email preview")).toBeVisible();
   await expect(page.getByText(/execution creates Gmail drafts only/i)).toBeVisible();
@@ -642,7 +651,7 @@ test("catalog preview and explicit apply stay pinned to the music workspace band
   expect(apply.postDataJSON().dryRun).toBe(false);
 });
 
-test("novice manager intake produces grounded work and band operations records", async ({ page }) => {
+test("novice manager intake produces grounded work and Band admin records", async ({ page }) => {
   const suffix = Date.now().toString(36);
   await signInForBrowserTest(page);
   const artistId = await activeArtistId(page);
@@ -2122,6 +2131,7 @@ test("Tasks and Contacts report a load failure instead of a fake-empty workspace
     expect(injected, `expected to inject a loadError fixture into ${path}`).toBe(true);
   }
 
+  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "Advanced", exact: true }).click();
   await expectLoadErrorRendersInstead("Tasks", "/tasks", '"initialTasks":', "No tasks");
   await page.goto("/"); // return to a neutral page so the next link click is a fresh transition
   await expectLoadErrorRendersInstead("Contacts", "/contacts", '"initialContacts":', "No contacts");

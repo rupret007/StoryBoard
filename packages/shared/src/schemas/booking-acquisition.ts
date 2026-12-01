@@ -218,6 +218,56 @@ export const bookingTemplateVariables = [
 export type BookingTemplateVariable = (typeof bookingTemplateVariables)[number];
 export type BookingTemplateValues = Record<BookingTemplateVariable, string>;
 
+export const pitchTemplateKinds = ["pitch_first", "pitch_followup"] as const;
+export type PitchTemplateKind = (typeof pitchTemplateKinds)[number];
+
+export function isPitchTemplateKind(kind: string): kind is PitchTemplateKind {
+  return kind === "pitch_first" || kind === "pitch_followup";
+}
+
+const firstPitchSubject = "Booking inquiry — {{artistName}}";
+const followUpSubject = "Following up — {{artistName}}";
+
+export const starterPitchTemplates = [
+  {
+    kind: "pitch_first",
+    name: "First pitch",
+    bodyTemplate: `Subject: ${firstPitchSubject}
+
+Hi {{contactName}},
+
+{{bookingPitch}}
+
+Would you be open to talking about a show at {{prospectName}} in {{market}}?
+{{pressKitUrl}}
+
+Thanks,
+{{artistName}}`
+  },
+  {
+    kind: "pitch_followup",
+    name: "Follow-up pitch",
+    bodyTemplate: `Subject: ${followUpSubject}
+
+Hi {{contactName}},
+
+I'm following up on our booking inquiry for {{prospectName}}. Are you considering acts for any upcoming dates?
+
+Thanks,
+{{artistName}}`
+  }
+] as const;
+
+export function splitPitchTemplate(kind: PitchTemplateKind, template: string) {
+  // Store the subject in the first line of DocumentTemplate.bodyTemplate.
+  // Earlier body-only versions use the default subject for their kind.
+  const header = /^Subject:[ \t]*([^\r\n]*)(?:\r?\n|$)/i.exec(template);
+  return {
+    subjectTemplate: header ? header[1]!.trim() : kind === "pitch_first" ? firstPitchSubject : followUpSubject,
+    bodyTemplate: template.slice(header?.[0].length ?? 0).trim()
+  };
+}
+
 const templateToken = /{{\s*([^{}]+?)\s*}}/g;
 
 export function templateVariableErrors(template: string): string[] {

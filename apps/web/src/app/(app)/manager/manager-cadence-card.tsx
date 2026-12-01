@@ -47,7 +47,7 @@ export function ManagerCadenceCard({
   }, [initialSettings]);
 
   useEffect(() => {
-    if (!timezone) setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Chicago");
+    if (!timezone) setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   }, [timezone]);
 
   async function save(event: React.FormEvent) {
@@ -81,8 +81,9 @@ export function ManagerCadenceCard({
     }
   }
 
+  const savedWeekday = WEEKDAYS.find((day) => day.value === settings.weeklyDay);
   const scheduleText = settings.scheduleEnabled && timezone
-    ? `${cadence === "weekly" ? `${WEEKDAYS.find((day) => day.value === settings.weeklyDay)?.label ?? "Monday"}s` : "Every day"} after ${hourLabel(settings.dailyHour)} in ${timezone}`
+    ? `${cadence === "weekly" ? (savedWeekday ? `${savedWeekday.label}s` : "Weekly") : "Every day"} after ${hourLabel(settings.dailyHour)} in ${timezone}`
     : "On request only";
   const providerPolicy = initialProviderContextPolicy ? {
     ...initialProviderContextPolicy,
@@ -134,7 +135,7 @@ export function ManagerCadenceCard({
             </label>
 
             <div className="grid gap-4 md:grid-cols-3">
-              <label><span className="sb-label">Timezone</span><input aria-label="Manager schedule timezone" className="sb-input mt-1.5" value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="America/Chicago" /></label>
+              <label><span className="sb-label">Timezone</span><input aria-label="Manager schedule timezone" className="sb-input mt-1.5" value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="IANA timezone" /></label>
               <label><span className="sb-label">Prepare after</span><select aria-label="Manager schedule hour" className="sb-select mt-1.5 w-full" value={settings.dailyHour} onChange={(event) => setSettings((current) => ({ ...current, dailyHour: Number(event.target.value) }))}>{Array.from({ length: 15 }, (_, index) => index + 6).map((hour) => <option value={hour} key={hour}>{hourLabel(hour)}</option>)}</select></label>
               {cadence === "weekly" ? <label><span className="sb-label">Weekly day</span><select aria-label="Manager schedule weekday" className="sb-select mt-1.5 w-full" value={settings.weeklyDay} onChange={(event) => setSettings((current) => ({ ...current, weeklyDay: Number(event.target.value) }))}>{WEEKDAYS.map((day) => <option value={day.value} key={day.value}>{day.label}</option>)}</select></label> : <label><span className="sb-label">Notify</span><select aria-label="Manager schedule audience" className="sb-select mt-1.5 w-full" value={settings.scheduleAudience} onChange={(event) => setSettings((current) => ({ ...current, scheduleAudience: event.target.value as ManagerSettings["scheduleAudience"] }))}><option value="owners">Owners only</option><option value="team">Owners and members</option></select></label>}
               {cadence === "weekly" ? <label><span className="sb-label">Notify</span><select aria-label="Manager schedule audience" className="sb-select mt-1.5 w-full" value={settings.scheduleAudience} onChange={(event) => setSettings((current) => ({ ...current, scheduleAudience: event.target.value as ManagerSettings["scheduleAudience"] }))}><option value="owners">Owners only</option><option value="team">Owners and members</option></select></label> : null}

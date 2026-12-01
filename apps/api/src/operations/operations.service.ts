@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
+import { isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
 import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus } from "../generated/prisma/enums";
@@ -36,6 +37,29 @@ type ExpensePatch = z.infer<typeof expensePatchSchema>;
 type SettlementCreate = z.infer<typeof settlementCreateSchema>;
 type SettlementPatch = z.infer<typeof settlementPatchSchema>;
 type CatalogImportInput = z.infer<typeof catalogImportRequestSchema>;
+
+export const documentTemplateKindSchema = z.enum(["agreement", "invoice", "settlement", ...pitchTemplateKinds]);
+type DocumentTemplateKind = z.infer<typeof documentTemplateKindSchema>;
+const templateCreateSchema = z.object({
+  kind: documentTemplateKindSchema,
+  name: z.string().trim().min(1).max(160),
+  bodyTemplate: z.string().trim().min(1).max(30_000)
+}).strict().superRefine(({ kind, bodyTemplate }, ctx) => {
+  if (!isPitchTemplateKind(kind)) return;
+  const pitch = splitPitchTemplate(kind, bodyTemplate);
+  const errors = [
+    ...templateVariableErrors(pitch.subjectTemplate),
+    ...templateVariableErrors(pitch.bodyTemplate)
+  ];
+  if (!pitch.subjectTemplate || pitch.subjectTemplate.length > 240) {
+    errors.push("A pitch subject must have 1–240 characters.");
+  }
+  if (!pitch.bodyTemplate || pitch.bodyTemplate.length > 12_000) {
+    errors.push("A pitch body must have 1–12,000 characters.");
+  }
+  for (const message of errors) ctx.addIssue({ code: "custom", path: ["bodyTemplate"], message });
+});
+type TemplateCreate = z.infer<typeof templateCreateSchema>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -565,9 +589,9 @@ export class OperationsService {
   async createDeal(artistId: string, input: DealCreate, actorLabel: string, actorOperatorId: string) { await this.validateDealRelations(artistId, input); const row = await this.prisma.client.dealOffer.create({ data: { artistId, ...cleanDates(input), ...(input.status === "accepted" ? { acceptedAt: new Date() } : {}) } as Prisma.DealOfferUncheckedCreateInput }); await this.snapshotDealMemo(row.id); await this.auditWrite(artistId, "DealOffer", row.id, "deal.created", actorLabel, actorOperatorId, { status: row.status, amountMinor: row.offerAmountMinor ?? null }); return row; }
   async patchDeal(artistId: string, id: string, input: DealPatch, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, id); await this.validateDealRelations(artistId, input); const row = await this.prisma.client.dealOffer.update({ where: { id }, data: { ...cleanDates(input), ...(input.status === "accepted" ? { acceptedAt: new Date() } : {}) } }); await this.snapshotDealMemo(id); await this.auditWrite(artistId, "DealOffer", id, "deal.updated", actorLabel, actorOperatorId, { fields: Object.keys(input), status: row.status }); return row; }
   private async snapshotDealMemo(dealOfferId: string) { const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealOfferId } }); const latest = await this.prisma.client.dealMemo.aggregate({ where: { dealOfferId }, _max: { version: true } }); return this.prisma.client.dealMemo.create({ data: { dealOfferId, version: (latest._max.version ?? 0) + 1, termsSnapshot: { status: deal.status, amountMinor: deal.offerAmountMinor, currency: deal.currency, depositMinor: deal.depositMinor, depositDueAt: deal.depositDueAt, balanceDueAt: deal.balanceDueAt, performanceDate: deal.performanceDate, terms: deal.terms, cancellationTerms: deal.cancellationTerms, buyerName: deal.buyerName, buyerEmail: deal.buyerEmail } } }); }
-  templates(artistId: string) {
+  templates(artistId: string, kind?: DocumentTemplateKind) {
     return this.prisma.client.documentTemplate.findMany({
-      where: { artistId, kind: { not: "pitch_first" } },
+      where: { artistId, kind: kind ?? { notIn: [...pitchTemplateKinds] } },
       orderBy: [{ kind: "asc" }, { version: "desc" }]
     });
   }
@@ -577,13 +601,52 @@ export class OperationsService {
       orderBy: { version: "desc" }
     });
   }
-  async createTemplate(artistId: string, input: { kind: string; name: string; bodyTemplate: string }, actorLabel: string, actorOperatorId: string) { const latest = await this.prisma.client.documentTemplate.aggregate({ where: { artistId, kind: input.kind }, _max: { version: true } }); const row = await this.prisma.client.documentTemplate.create({ data: { artistId, ...input, version: (latest._max.version ?? 0) + 1 } }); await this.auditWrite(artistId, "DocumentTemplate", row.id, "document_template.created", actorLabel, actorOperatorId, { kind: row.kind, version: row.version }); return row; }
+  async createTemplate(artistId: string, input: unknown, actorLabel: string, actorOperatorId: string) {
+    const parsed = templateCreateSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.writeTemplates((tx) => this.createTemplateVersion(tx, artistId, parsed.data, actorLabel, actorOperatorId));
+  }
+
+  addStarterPitchTemplates(artistId: string, actorLabel: string, actorOperatorId: string) {
+    return this.writeTemplates(async (tx) => {
+      const existing = await tx.documentTemplate.count({ where: { artistId, kind: { in: [...pitchTemplateKinds] } } });
+      if (existing) return [];
+      const created = [];
+      for (const template of starterPitchTemplates) {
+        created.push(await this.createTemplateVersion(tx, artistId, template, actorLabel, actorOperatorId));
+      }
+      return created;
+    });
+  }
+
+  private async writeTemplates<T>(write: (tx: Prisma.TransactionClient) => Promise<T>) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.client.$transaction(write, { isolationLevel: "Serializable" });
+      } catch (error) {
+        const code = prismaErrorCode(error);
+        if (code !== "P2002" && code !== "P2034") throw error;
+        if (attempt === 2) throw new ConflictException("Templates changed while saving. Please try again.");
+      }
+    }
+  }
+
+  private async createTemplateVersion(tx: Prisma.TransactionClient, artistId: string, input: TemplateCreate, actorLabel: string, actorOperatorId: string) {
+    const latest = await tx.documentTemplate.aggregate({ where: { artistId, kind: input.kind }, _max: { version: true } });
+    const row = await tx.documentTemplate.create({ data: { artistId, ...input, version: (latest._max.version ?? 0) + 1 } });
+    await this.audit.log({
+      artistId, aggregateType: "DocumentTemplate", aggregateId: row.id, action: "document_template.created",
+      actorLabel, actorOperatorId, metadata: { kind: row.kind, version: row.version }
+    }, tx);
+    return row;
+  }
+
   async activateTemplate(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
     const where = { id, artistId };
     const template = await this.prisma.client.documentTemplate.findUnique({ where });
     if (!template) throw new NotFoundException("Record not found");
-    if (template.kind === "pitch_first") {
-      throw new BadRequestException("First-pitch templates use the latest version automatically.");
+    if (isPitchTemplateKind(template.kind)) {
+      throw new BadRequestException("Pitch templates use the latest version automatically.");
     }
     await this.prisma.client.$transaction([
       this.prisma.client.documentTemplate.updateMany({ where: { artistId, kind: template.kind }, data: { active: false } }),
@@ -597,7 +660,7 @@ export class OperationsService {
     const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId, artistId }, include: { artist: true } });
     const template = templateId
       ? await this.prisma.client.documentTemplate.findFirst({
-        where: { id: templateId, artistId, active: true, kind: { not: "pitch_first" } }
+        where: { id: templateId, artistId, active: true, kind: { notIn: [...pitchTemplateKinds] } }
       })
       : await this.prisma.client.documentTemplate.findFirst({
         where: { artistId, kind: "agreement", active: true },

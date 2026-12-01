@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import type { BandMember, ProjectReadinessResponse } from "@/lib/types";
-import { calendarDateToNoonUtcIso, describeTaskDueDate, parseCurrencyToMinor, utcCalendarDateInputValue } from "@storyboard/shared";
+import { APP_NAV_LABELS, calendarDateToNoonUtcIso, describeTaskDueDate, parseCurrencyToMinor, utcCalendarDateInputValue } from "@storyboard/shared";
 
 function dateInput(value?: string | null) { return utcCalendarDateInputValue(value); }
 function dollars(value?: number | null) { return value == null ? "" : (value / 100).toFixed(2); }
@@ -47,7 +47,7 @@ export function ProjectClient({ artistId, initialData, members, accessState }: {
   }
   const completion = readiness.totalMilestones ? Math.round(readiness.completedMilestones / readiness.totalMilestones * 100) : 0;
   return <div className="space-y-5 pb-12">
-    <div className="flex flex-wrap items-center justify-between gap-3"><a className="sb-btn-ghost" href="/operations"><ArrowLeft className="h-4 w-4" /> Band operations</a><button className="sb-btn-secondary" type="button" onClick={() => router.refresh()}><RefreshCw className="h-4 w-4" /> Refresh</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><a className="sb-btn-ghost" href="/operations"><ArrowLeft className="h-4 w-4" /> {APP_NAV_LABELS["/operations"]}</a><button className="sb-btn-secondary" type="button" onClick={() => router.refresh()}><RefreshCw className="h-4 w-4" /> Refresh</button></div>
     {accessState === "read_only" ? <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access to this project. An owner or member can change milestones, facts, budgets, and assets.</p> : accessState === "unavailable" ? <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your project permissions could not be verified. Changes are disabled until you refresh.</p> : null}
     {error ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</p> : null}
     <fieldset className="m-0 min-w-0 space-y-5 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>

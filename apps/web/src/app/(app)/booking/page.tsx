@@ -1,4 +1,4 @@
-import { NO_AUTO_PITCH_COPY } from "@storyboard/shared";
+import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { BookingClient } from "./booking-client";
 import { serverApiFetch } from "@/lib/api-server";
@@ -46,7 +46,7 @@ export default async function BookingPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Booking pipeline"
+        title={APP_NAV_LABELS["/booking"]}
         description={`Stage opportunities from target to close. ${NO_AUTO_PITCH_COPY}.`}
       />
       <BookingClient

@@ -1,5 +1,5 @@
 import { getSetupStatus } from "@/lib/setup-status";
-import type { SetupStatus, SetupStepId } from "@storyboard/shared";
+import { APP_NAV_LABELS, type SetupStatus, type SetupStepId } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { ArrowRight, Check, Circle } from "lucide-react";
 import Link from "next/link";
@@ -67,6 +67,7 @@ export default async function SetupPage() {
       <PageHeader
         title="Get booking-ready"
         description="Set up your band for its first batch of booking pitches."
+        actions={<Link href="/help/glossary" className="sb-btn-secondary min-h-11">{APP_NAV_LABELS["/help/glossary"]}</Link>}
       />
       {status ? (
         <>
@@ -86,8 +87,8 @@ export default async function SetupPage() {
               <h2 className="text-lg font-semibold">Setup complete</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
                 {status.canManage
-                  ? "If your campaign has no ready recipients, qualify a prospect in Find shows, add them to the campaign, and link a contact with an email before preparing pitches."
-                  : "An owner or member can qualify a prospect in Find shows, add them to the campaign, and link a contact with an email before preparing pitches."}
+                  ? `If your campaign has no ready recipients, qualify a prospect in ${APP_NAV_LABELS["/prospects"]}, add them to the campaign, and link a contact with an email before preparing pitches.`
+                  : `An owner or member can qualify a prospect in ${APP_NAV_LABELS["/prospects"]}, add them to the campaign, and link a contact with an email before preparing pitches.`}
               </p>
               <Link href="/booking-campaigns" className="sb-btn-primary mt-4 min-h-11">
                 Open pitch campaigns <ArrowRight className="h-4 w-4" aria-hidden />

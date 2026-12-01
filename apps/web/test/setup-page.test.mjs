@@ -18,7 +18,7 @@ async function renderSetup(status) {
     exports,
     require(name) {
       if (name === "@/lib/setup-status") return { getSetupStatus: async () => status };
-      if (name === "@storyboard/ui") return { Badge: "span", PageHeader: () => null, SurfaceCard: "section" };
+      if (name === "@storyboard/ui") return { Badge: "span", PageHeader: ({ actions }) => actions, SurfaceCard: "section" };
       if (name === "next/link") return { default: "a" };
       return require(name);
     }
@@ -47,9 +47,14 @@ test("all required steps can be complete while the separate optional invite is s
   assert.match(html, /6 of 6 required steps complete/);
   assert.match(html, /<progress[^>]*value="6"[^>]*max="6"/);
   assert.match(html, /<h2[^>]*>Setup complete<\/h2>/);
-  assert.match(html, /qualify a prospect in Find shows, add them to the campaign, and link a contact with an email before preparing pitches/);
+  assert.match(html, /qualify a prospect in Find venues &amp; shows, add them to the campaign, and link a contact with an email before preparing pitches/);
   assert.match(html, /href="\/booking-campaigns"[^>]*>Open pitch campaigns/);
   assert.match(html, /<\/ol><section aria-labelledby="setup-optional"[^>]*>.*Teammate invite.*To do/);
+});
+
+test("Get started links to the glossary even when setup status is unavailable", async () => {
+  const html = await renderSetup(null);
+  assert.match(html, /href="\/help\/glossary"[^>]*>Glossary<\/a>/);
 });
 
 test("viewers see who can complete each step and get read-only links", async () => {

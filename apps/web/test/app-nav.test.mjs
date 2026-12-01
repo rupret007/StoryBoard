@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadWebModule } from "./component-harness.mjs";
 
@@ -22,53 +23,62 @@ test("S03 phone header badge uses the shared word-or-number helper, never a myst
   assert.doesNotMatch(sidebar, />\s*\?\s*</);
 });
 
-test("S03 phone drawer renders clustered booking rows, not the flat 16-item list", () => {
-  assert.match(sidebar, /mobileNavRootRows\(\)\.map/);
-  assert.match(sidebar, /mobileNavClusterRows\(screen, Boolean\(showTeamLink\)\)/);
-  assert.match(sidebar, /variant="mobile"/);
-  assert.match(sidebar, /onOpenCluster/);
-  assert.match(sidebar, /Back to main navigation/);
-  assert.match(sidebar, /aria-haspopup="true"/);
-  assert.match(sidebar, /data-testid="mobile-nav-root-rows"/);
-  assert.match(sidebar, /data-testid=\{`mobile-nav-\$\{screen\}-rows`\}/);
-  assert.match(sidebar, /item\.kind === "cluster"/);
-  assert.match(sidebar, /APP_NAV_LINKS\.map/);
-});
-
-test("Band profile appears once in the phone drawer, inside the More navigation landmark", () => {
-  let state;
-  const { MobileAppNav } = loadWebModule("../src/components/app-sidebar.tsx", {
+function renderNav(pathname, { screen, showTeamLink = false } = {}) {
+  const state = screen ? [true, screen] : [];
+  let nextId = 0;
+  const { AppSidebar, MobileAppNav } = loadWebModule("../src/components/app-sidebar.tsx", {
     imports: {
       "@/components/operator-session": { OperatorSession: () => null },
-      "next/navigation": { usePathname: () => "/band" },
+      "next/navigation": { usePathname: () => pathname },
       "next/link": { default: "a" },
       react: {
-        useState: () => [state.shift(), () => {}],
+        useState: (initial) => [state.length ? state.shift() : initial, () => {}],
         useRef: (current) => ({ current }),
-        useId: () => "example-nav",
+        useId: () => "example-nav-" + ++nextId,
         useEffect: () => {}
       }
     }
   });
-  function render(screen) {
-    state = [true, screen];
-    return renderToStaticMarkup(MobileAppNav({ approvalAttention: null, memberships: [], currentArtistId: null }));
-  }
+  return renderToStaticMarkup(createElement(screen ? MobileAppNav : AppSidebar, {
+    approvalAttention: null, memberships: [], currentArtistId: null, showTeamLink
+  }));
+}
 
-  const root = render("root");
-  const booking = render("booking");
-  const more = render("more");
+test("desktop navigation and phone More reveal Advanced on an active nested route", () => {
+  for (const options of [{}, { screen: "more" }]) {
+    const defaultNav = renderNav("/band", options);
+    assert.match(defaultNav, /href="\/band" aria-current="page"/);
+    assert.match(defaultNav, /aria-expanded="false"[^>]*>[^]*?Advanced<\/button>/);
+    assert.doesNotMatch(defaultNav, /href="\/operations"/);
+    assert.equal([...defaultNav.matchAll(/href="\/help\/glossary"/g)].length, 1);
+
+    const activeNav = renderNav("/operations/events/example", { ...options, showTeamLink: true });
+    assert.match(activeNav, /aria-expanded="true"[^>]*>[^]*?Advanced<\/button>/);
+    assert.match(activeNav, /href="\/operations" aria-current="page"[^>]*>[^]*?Band admin/);
+    assert.match(activeNav, /href="\/prospects"[^>]*>[^]*?Find venues &amp; shows/);
+    assert.match(activeNav, /href="\/team"/);
+    assert.doesNotMatch(renderNav("/operations", options), /href="\/team"/);
+  }
+  assert.match(renderNav("/help/glossary"), /<footer[^>]*>[^]*?href="\/help\/glossary" aria-current="page"/);
+});
+
+test("phone drawer keeps core Booking links together and Band profile under More", () => {
+  const root = renderNav("/band", { screen: "root" });
+  const booking = renderNav("/band", { screen: "booking" });
+  const more = renderNav("/band", { screen: "more" });
   const rootRows = root.match(/data-testid="mobile-nav-root-rows">(.*?)<\/nav>/)[1];
   assert.equal([...rootRows.matchAll(/<(?:a|button)\b/g)].length, APP_NAV_MOBILE_ROOT_MAX_ROWS);
-  assert.equal([...(`${root}${booking}${more}`).matchAll(/href="\/booking-loop"/g)].length, 1);
-  assert.match(booking, /<nav[^>]+aria-label="Booking"[^>]*>[^]*?<a href="\/booking-loop"[^>]*>[^]*?Weekly loop[^]*?<\/nav>/);
+  assert.match(booking, /aria-label="Booking"[^]*?Booking pipeline[^]*?Weekly loop[^]*?Pitch campaigns/);
+  assert.doesNotMatch(booking, /href="\/(?:prospects|booking-inbox)"/);
+  assert.match(booking, /Back to main navigation/);
   assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/band"/g)].length, 1);
+  assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/booking-loop"/g)].length, 1);
   assert.match(more, /<nav[^>]+aria-label="More"[^>]*>[^]*?<a href="\/band" aria-current="page"[^]*?Band profile[^]*?<\/nav>/);
 });
 
 test("Get started appears once in desktop navigation and once under More on mobile", () => {
   const isSetup = (item) => item.href === "/setup";
-  const setupLink = { href: "/setup", label: "Get started" };
+  const setupLink = { href: "/setup", label: "Get started", tier: "core" };
   assert.deepEqual(APP_NAV_LINKS.filter(isSetup), [setupLink]);
 
   const main = mobileNavRootRows();

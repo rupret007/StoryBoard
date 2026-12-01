@@ -9,7 +9,7 @@ const page = readFileSync(join(root, "src/app/(app)/prospects/page.tsx"), "utf8"
 const client = readFileSync(join(root, "src/app/(app)/prospects/prospects-client.tsx"), "utf8");
 const profileForm = readFileSync(join(root, "src/components/booking-profile-form.tsx"), "utf8");
 
-test("Find shows loads profile and prospects independently of contacts and sprints", () => {
+test("Find venues & shows loads profile and prospects independently of contacts and sprints", () => {
   assert.match(page, /Promise\.allSettled\(/);
   assert.match(page, /let profileAvailable = false/);
   assert.match(page, /let prospectsAvailable = false/);

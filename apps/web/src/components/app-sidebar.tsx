@@ -5,10 +5,12 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   Bell,
+  BookOpen,
   BookUser,
   BrainCircuit,
   Building2,
   CalendarRange,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -27,14 +29,16 @@ import {
   Users,
   X
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ComponentType } from "react";
+import { useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
-  APP_NAV_LINKS,
+  APP_NAV_LABELS,
+  appNavRows,
   approvalCountBadgeText,
   mobileNavClusterActive,
   mobileNavClusterRows,
   mobileNavRootRows,
   navPathActive,
+  type AppNavLink,
   type MobileNavScreen
 } from "@storyboard/shared";
 import { OperatorSession } from "@/components/operator-session";
@@ -60,7 +64,8 @@ const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/summary": CalendarRange,
   "/notifications": Bell,
   "/activity": Activity,
-  "/team": UserCog
+  "/team": UserCog,
+  "/help/glossary": BookOpen
 };
 
 type SidebarProps = {
@@ -144,6 +149,29 @@ function NavLinkRow({
   );
 }
 
+function AdvancedLinks({ defaultOpen, children }: { defaultOpen: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const linksId = useId();
+
+  return (
+    <div className="mt-2 border-t border-[var(--border)] pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={linksId}
+        className={`w-full ${navItemClass(false)}`}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronDown className={`h-4 w-4 shrink-0 opacity-80 ${open ? "" : "-rotate-90"}`} aria-hidden />
+        Advanced
+      </button>
+      <div id={linksId} hidden={!open} className="space-y-0.5 pl-2">
+        {open ? children : null}
+      </div>
+    </div>
+  );
+}
+
 function NavigationLinks({
   approvalAttention,
   showTeamLink,
@@ -160,25 +188,26 @@ function NavigationLinks({
   onOpenCluster?: (screen: Exclude<MobileNavScreen, "root">) => void;
 }) {
   const pathname = usePathname();
+  const renderLink = ({ href, label }: AppNavLink) => (
+    <NavLinkRow
+      key={href}
+      href={href}
+      label={label}
+      pathname={pathname}
+      approvalAttention={approvalAttention}
+      {...(onNavigate ? { onNavigate } : {})}
+    />
+  );
 
-  if (variant === "mobile" && screen !== "root") {
+  if (variant === "mobile" && screen === "booking") {
     return (
-      <nav className="space-y-0.5" aria-label={screen === "booking" ? "Booking" : "More"} data-testid={`mobile-nav-${screen}-rows`}>
-        {mobileNavClusterRows(screen, Boolean(showTeamLink)).map((item) => (
-          <NavLinkRow
-            key={item.href}
-            href={item.href}
-            label={item.label}
-            pathname={pathname}
-            approvalAttention={approvalAttention}
-            {...(onNavigate ? { onNavigate } : {})}
-          />
-        ))}
+      <nav className="space-y-0.5" aria-label="Booking" data-testid="mobile-nav-booking-rows">
+        {mobileNavClusterRows("booking").map(renderLink)}
       </nav>
     );
   }
 
-  if (variant === "mobile") {
+  if (variant === "mobile" && screen === "root") {
     return (
       <nav className="space-y-0.5" aria-label="Main" data-testid="mobile-nav-root-rows">
         {mobileNavRootRows().map((item) => {
@@ -200,42 +229,24 @@ function NavigationLinks({
               </button>
             );
           }
-          return (
-            <NavLinkRow
-              key={item.href}
-              href={item.href}
-              label={item.label}
-              pathname={pathname}
-              approvalAttention={approvalAttention}
-              {...(onNavigate ? { onNavigate } : {})}
-            />
-          );
+          return renderLink(item);
         })}
       </nav>
     );
   }
 
+  const isMore = variant === "mobile";
+  const rows = isMore ? mobileNavClusterRows("more", showTeamLink) : appNavRows(showTeamLink);
+  const glossary = rows.find((item) => item.href === "/help/glossary");
+  const advanced = rows.filter((item) => item.tier === "advanced" && item !== glossary);
+
   return (
-    <nav className="space-y-0.5" aria-label="Main">
-      {APP_NAV_LINKS.map((item) => (
-        <NavLinkRow
-          key={item.href}
-          href={item.href}
-          label={item.label}
-          pathname={pathname}
-          approvalAttention={approvalAttention}
-          {...(onNavigate ? { onNavigate } : {})}
-        />
-      ))}
-      {showTeamLink ? (
-        <NavLinkRow
-          href="/team"
-          label="Team"
-          pathname={pathname}
-          approvalAttention={approvalAttention}
-          {...(onNavigate ? { onNavigate } : {})}
-        />
-      ) : null}
+    <nav className="space-y-0.5" aria-label={isMore ? "More" : "Main"} data-testid={isMore ? "mobile-nav-more-rows" : undefined}>
+      {rows.filter((item) => item.tier === "core").map(renderLink)}
+      <AdvancedLinks key={pathname} defaultOpen={advanced.some((item) => navPathActive(item.href, pathname))}>
+        {advanced.map(renderLink)}
+      </AdvancedLinks>
+      {isMore && glossary ? renderLink(glossary) : null}
     </nav>
   );
 }
@@ -264,6 +275,7 @@ function ApprovalAttentionSummary({ approvalAttention, onNavigate }: { approvalA
 
 export function AppSidebar({ approvalAttention, operatorEmail, memberships, currentArtistId, showTeamLink }: SidebarProps) {
   const bandName = memberships.find((band) => band.artistId === currentArtistId)?.artistName ?? memberships[0]?.artistName ?? "Choose a band";
+  const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-1)] lg:flex">
       <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-6">
@@ -272,7 +284,10 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
       </div>
       <div className="flex-1 overflow-y-auto p-3"><NavigationLinks approvalAttention={approvalAttention} {...(showTeamLink ? { showTeamLink: true } : {})} /></div>
       {operatorEmail ? <OperatorSession email={operatorEmail} memberships={memberships} currentArtistId={currentArtistId} /> : null}
-      <div className="border-t border-[var(--border)] p-4"><ApprovalAttentionSummary approvalAttention={approvalAttention} /></div>
+      <footer className="space-y-2 border-t border-[var(--border)] p-4">
+        <ApprovalAttentionSummary approvalAttention={approvalAttention} />
+        <NavLinkRow href="/help/glossary" label={APP_NAV_LABELS["/help/glossary"]} pathname={pathname} approvalAttention={approvalAttention} />
+      </footer>
     </aside>
   );
 }

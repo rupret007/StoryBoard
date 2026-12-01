@@ -1,3 +1,4 @@
+import { APP_NAV_LABELS } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact } from "@/lib/types";
@@ -58,7 +59,7 @@ export default async function ProspectsPage() {
         parts.push("Contacts could not be loaded. Recorded prospects are still shown; buyer links may be incomplete.");
       }
       if (sprintRows.status === "rejected") {
-        parts.push("Market sprints could not be loaded. Recorded prospects are still shown.");
+        parts.push(`${APP_NAV_LABELS["/market-sprints"]} could not be loaded. Recorded prospects are still shown.`);
       }
       contextError = parts.join(" ");
     }
@@ -71,7 +72,7 @@ export default async function ProspectsPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Find shows"
+        title={APP_NAV_LABELS["/prospects"]}
         description="Research one market at a time, qualify the right rooms or buyers, then turn each lead into a deliberate booking opportunity."
       />
       <ProspectsClient

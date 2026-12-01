@@ -87,12 +87,12 @@ function fixture(fetch) {
   };
 }
 
-test("Find shows shares the booking editor and links to Band profile", () => {
+test("Find venues & shows shares the booking editor and links to Band profile", () => {
   assert.match(read(prospectsPath), /<BookingProfileForm\b[^>]+linkToBand/);
   assert.match(read(profilePath), /href="\/band"/);
 });
 
-test("Find shows keeps the booking draft through a failed profile refresh and resets it for a different artist", () => {
+test("Find venues & shows keeps the booking draft through a failed profile refresh and resets it for a different artist", () => {
   const { mountFindShows, mountProfile, BookingProfileForm } = fixture(() => assert.fail("Unexpected request"));
   const findShows = mountFindShows();
   const props = {
@@ -210,7 +210,7 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   assert.equal(page.roster.artistId, null);
 });
 
-test("the shared editor preserves the original Find shows payload serialization", async () => {
+test("the shared editor preserves the prospecting page's payload serialization", async () => {
   let payload;
   const { mountProfile } = fixture(async (_url, { body }) => {
     payload = JSON.parse(body);
