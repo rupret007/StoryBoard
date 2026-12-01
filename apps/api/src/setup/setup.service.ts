@@ -39,14 +39,14 @@ export class SetupService {
     const steps: SetupStatus["steps"] = [
       {
         id: "profile",
-        title: "Complete your booking profile",
+        title: "Booking profile",
         done: ready,
         detail: ready ? "Your booking profile is ready." : `Add ${missing.join(", ")} in Find shows, then save your profile.`,
         href: "/prospects#booking-profile"
       },
       {
         id: "members",
-        title: "Add a band member",
+        title: "Active band member",
         done: Boolean(member),
         detail: member
           ? "Your lineup has an active member."
@@ -55,7 +55,7 @@ export class SetupService {
       },
       {
         id: "press_kit",
-        title: "Add a press kit or live video",
+        title: "Press kit or live video",
         done: hasPressMaterials,
         detail: hasPressMaterials
           ? "Your booking profile includes a press kit or live video link."
@@ -64,14 +64,14 @@ export class SetupService {
       },
       {
         id: "venues",
-        title: "Add three venues",
+        title: "Three venues",
         done: venueCount >= 3,
         detail: `${venueCount} of 3 venues added.${venueCount < 3 ? " Use Add venue to save rooms you want to play." : ""}`,
         href: "/venues#add-venue"
       },
       {
         id: "templates",
-        title: "Save a first-pitch template",
+        title: "First-pitch template",
         done: Boolean(template),
         detail: template
           ? "Your first-pitch template is available for draft campaigns."
@@ -80,7 +80,7 @@ export class SetupService {
       },
       {
         id: "first_campaign",
-        title: "Create your first pitch campaign",
+        title: "First pitch campaign",
         done: Boolean(campaign),
         detail: campaign
           ? "You have a pitch campaign to work from."
@@ -89,7 +89,7 @@ export class SetupService {
       },
       {
         id: "team",
-        title: "Invite a teammate",
+        title: "Teammate invite",
         done: membershipCount > 1 || Boolean(invite),
         detail: membershipCount > 1 || invite
           ? "Your workspace has a teammate or a pending invite."
@@ -97,11 +97,12 @@ export class SetupService {
         href: "/team"
       }
     ];
+    const requiredSteps = steps.filter((step) => step.id !== "team");
     return {
       artistId,
-      completed: steps.filter((step) => step.done).length,
-      total: steps.length,
-      nextStepId: steps.find((step) => step.id !== "team" && !step.done)?.id ?? null,
+      completed: requiredSteps.filter((step) => step.done).length,
+      total: requiredSteps.length,
+      nextStepId: requiredSteps.find((step) => !step.done)?.id ?? null,
       steps
     };
   }

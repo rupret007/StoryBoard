@@ -71,7 +71,7 @@ test("a new workspace starts with the booking profile and no completed steps", a
   const status = await get();
   assert.equal(status.artistId, emptyArtist);
   assert.equal(status.completed, 0);
-  assert.equal(status.total, 7);
+  assert.equal(status.total, 6);
   assert.equal(status.nextStepId, "profile");
   assert.deepEqual(status.steps.map((step) => step.id), [
     "profile", "members", "press_kit", "venues", "templates", "first_campaign", "team"
@@ -86,6 +86,7 @@ test("a viewer can read the explicitly selected band, and the optional step neve
   const status = await get(readyArtist);
   assert.equal(status.artistId, readyArtist);
   assert.equal(status.completed, 6);
+  assert.equal(status.total, 6);
   assert.equal(status.nextStepId, null);
   assert.ok(status.steps.filter((step) => step.id !== "team").every((step) => step.done));
   assert.equal(status.steps.find((step) => step.id === "team").done, false);
@@ -94,11 +95,11 @@ test("a viewer can read the explicitly selected band, and the optional step neve
 
 test("a second membership or pending invite completes the optional team step", async () => {
   for (const options of [{ membershipCount: 2 }, { pendingInvite: true }]) {
-    const status = await fixture(readyArtist, options).get(readyArtist);
-    assert.equal(status.completed, 7);
-    assert.equal(status.total, 7);
-    assert.equal(status.nextStepId, null);
-    assert.ok(status.steps.every((step) => step.done));
+    const status = await fixture(emptyArtist, options).get();
+    assert.equal(status.completed, 0);
+    assert.equal(status.total, 6);
+    assert.equal(status.nextStepId, "profile");
+    assert.equal(status.steps.find((step) => step.id === "team").done, true);
   }
 });
 

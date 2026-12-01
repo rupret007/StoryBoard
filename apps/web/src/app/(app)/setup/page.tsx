@@ -1,26 +1,66 @@
 import { getSetupStatus } from "@/lib/setup-status";
-import type { SetupStepId } from "@storyboard/shared";
+import type { SetupStatus, SetupStepId } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { ArrowRight, Check, Circle } from "lucide-react";
 import Link from "next/link";
 
-const stepActions: Record<SetupStepId, string> = {
-  profile: "Open booking profile",
-  members: "Open Manager",
-  press_kit: "Open press kit fields",
-  venues: "Open venues",
-  templates: "Open pitch template",
-  first_campaign: "Open campaign drafts",
-  team: "Open Team"
+const stepActions: Record<SetupStepId, {
+  role: "owner" | "member";
+  edit: string;
+  view?: { label: string; href?: string };
+}> = {
+  profile: { role: "member", edit: "Edit booking profile", view: { label: "View booking profile" } },
+  members: { role: "member", edit: "Open lineup setup", view: { label: "View Manager" } },
+  press_kit: { role: "member", edit: "Edit press kit fields", view: { label: "View press kit fields" } },
+  venues: { role: "member", edit: "Open venues", view: { label: "View venues", href: "/venues" } },
+  templates: { role: "owner", edit: "Edit pitch template", view: { label: "View pitch campaigns", href: "/booking-campaigns" } },
+  first_campaign: { role: "member", edit: "Open campaign drafts", view: { label: "View pitch campaigns", href: "/booking-campaigns" } },
+  team: { role: "owner", edit: "Manage invites" }
 };
 
-const readOnlySteps: Partial<Record<SetupStepId, { href: string; detail: string }>> = {
-  venues: { href: "/venues", detail: "An owner or member can add venues." },
-  first_campaign: { href: "/booking-campaigns", detail: "An owner or member can create a draft campaign." }
-};
+function SetupStepCard({ step, isNext = false, access }: {
+  step: SetupStatus["steps"][number];
+  isNext?: boolean;
+  access: { canManage: boolean; isOwner: boolean };
+}) {
+  const action = stepActions[step.id];
+  const ownerOnly = action.role === "owner";
+  const canEdit = ownerOnly ? access.isOwner : access.canManage;
+  const link = canEdit
+    ? { label: action.edit, href: step.href }
+    : action.view && { label: action.view.label, href: action.view.href ?? step.href };
+  const Icon = step.done ? Check : Circle;
+  const Heading = step.id === "team" ? "h3" : "h2";
+
+  return (
+    <SurfaceCard className={isNext ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Icon className={step.done ? "h-4 w-4 text-emerald-300" : "h-4 w-4 text-[var(--text-muted)]"} aria-hidden />
+            <Heading className="text-sm font-semibold">{step.title}</Heading>
+            <Badge variant={step.done ? "success" : isNext ? "accent" : "neutral"}>
+              {step.done ? "Complete" : isNext ? "Next step" : "To do"}
+            </Badge>
+          </div>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
+            {ownerOnly ? "Only an owner can complete this step." : "An owner or member can complete this step."}
+            {step.done || canEdit ? ` ${step.detail}` : null}
+          </p>
+        </div>
+        {link ? (
+          <Link href={link.href} className={`${isNext && canEdit ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11 self-start sm:shrink-0 sm:self-center`}>
+            {link.label} <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        ) : null}
+      </div>
+    </SurfaceCard>
+  );
+}
 
 export default async function SetupPage() {
   const status = await getSetupStatus().catch(() => null);
+  const invite = status?.steps.find((step) => step.id === "team");
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -32,7 +72,7 @@ export default async function SetupPage() {
         <>
           <SurfaceCard padding="sm">
             <label htmlFor="setup-progress" className="text-sm font-medium">
-              {status.completed} of {status.total} steps complete
+              {status.completed} of {status.total} required steps complete
             </label>
             <progress
               id="setup-progress"
@@ -55,36 +95,18 @@ export default async function SetupPage() {
             </SurfaceCard>
           ) : null}
           <ol className="space-y-3">
-            {status.steps.map((step) => {
-              const isNext = step.id === status.nextStepId;
-              const Icon = step.done ? Check : Circle;
-              const readOnlyStep = status.canManage ? undefined : readOnlySteps[step.id];
-              return (
-                <li key={step.id} aria-current={isNext ? "step" : undefined}>
-                  <SurfaceCard className={isNext ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Icon className={step.done ? "h-4 w-4 text-emerald-300" : "h-4 w-4 text-[var(--text-muted)]"} aria-hidden />
-                          <h2 className="text-sm font-semibold">{step.title}</h2>
-                          <Badge variant={step.done ? "success" : isNext ? "accent" : "neutral"}>
-                            {step.done ? "Complete" : isNext ? "Next step" : "To do"}
-                          </Badge>
-                          {step.id === "team" ? <Badge>Optional</Badge> : null}
-                        </div>
-                        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                          {step.done ? step.detail : readOnlyStep?.detail ?? step.detail}
-                        </p>
-                      </div>
-                      <Link href={readOnlyStep?.href ?? step.href} className={`${isNext ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11 self-start sm:shrink-0 sm:self-center`}>
-                        {stepActions[step.id]} <ArrowRight className="h-4 w-4" aria-hidden />
-                      </Link>
-                    </div>
-                  </SurfaceCard>
-                </li>
-              );
-            })}
+            {status.steps.filter((step) => step.id !== "team").map((step) => (
+              <li key={step.id} aria-current={step.id === status.nextStepId ? "step" : undefined}>
+                <SetupStepCard step={step} isNext={step.id === status.nextStepId} access={status} />
+              </li>
+            ))}
           </ol>
+          {invite ? (
+            <section aria-labelledby="setup-optional" className="space-y-3">
+              <h2 id="setup-optional" className="text-sm font-semibold">Optional setup</h2>
+              <SetupStepCard step={invite} access={status} />
+            </section>
+          ) : null}
         </>
       ) : (
         <SurfaceCard>

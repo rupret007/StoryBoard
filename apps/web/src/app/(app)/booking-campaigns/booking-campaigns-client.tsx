@@ -3,7 +3,7 @@
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CheckCircle2, MailCheck, Plus, Send, UserRoundPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import { campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite, describeTaskDueDate } from "@storyboard/shared";
@@ -206,13 +206,15 @@ function FirstPitchTemplate({ artistId, isOwner, template }: {
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busy = saving || refreshing;
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const bodyTemplate = String(new FormData(event.currentTarget).get("body") ?? "").trim();
-    if (!isOwner || saving || !bodyTemplate) return;
+    if (!isOwner || busy || !bodyTemplate) return;
     setSaving(true);
     setSaved(false);
     setError(null);
@@ -222,7 +224,8 @@ function FirstPitchTemplate({ artistId, isOwner, template }: {
         json: { kind: "pitch_first", name: "First pitch", bodyTemplate }
       });
       setSaved(true);
-      router.refresh();
+      // Keep the editor disabled while the refresh replaces it with the new version.
+      startRefresh(() => router.refresh());
     } catch (caught) {
       setError(messageFrom(caught));
     } finally {
@@ -244,13 +247,14 @@ function FirstPitchTemplate({ artistId, isOwner, template }: {
               key={template?.id ?? "new"}
               name="body"
               required
+              disabled={busy}
               maxLength={12_000}
               defaultValue={template?.bodyTemplate ?? defaultBody}
               className="sb-input mt-1.5 min-h-40 font-mono text-sm"
             />
           </label>
-          <button type="submit" className="sb-btn-secondary" disabled={saving}>{saving ? "Saving…" : "Save pitch template"}</button>
-          {saved ? <p role="status" className="text-sm text-emerald-300">Pitch template saved.</p> : null}
+          <button type="submit" className="sb-btn-secondary" disabled={busy}>{busy ? "Saving…" : "Save pitch template"}</button>
+          {saved && !busy ? <p role="status" className="text-sm text-emerald-300">Pitch template saved.</p> : null}
           {error ? <p role="alert" className="text-sm text-rose-100">{error}</p> : null}
         </form>
       ) : (
