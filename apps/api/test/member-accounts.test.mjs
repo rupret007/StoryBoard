@@ -12,25 +12,28 @@ const { OperationsService } = require("../dist/operations/operations.service.js"
 function fixture() {
   let state = {
     members: [
-      { id: "performer-a", artistId: "band-a", name: "Player", linkedOperatorId: null },
-      { id: "performer-b", artistId: "band-b", name: "Example Performer", linkedOperatorId: null }
+      { id: "performer-a", artistId: "band-a", name: "Player", linkedOperatorId: null, active: true },
+      { id: "performer-b", artistId: "band-b", name: "Example Performer", linkedOperatorId: null, active: true }
     ],
     participant: { id: "participant-a", response: "unknown", assignment: "Lead vocal", notes: "Bring guitar" },
     audits: []
   };
   let failAudit = false;
   const memberships = new Map([["owner", "owner"], ["player", "member"], ["viewer", "viewer"]]);
+  const matchesWhere = (member, where) => Object.entries(where).every(([key, value]) =>
+    value === undefined || member[key] === value
+  );
   const makeClient = (getState) => ({
     artistMembership: { findUnique: async ({ where }) => where.operatorId_artistId.artistId === "band-a" && memberships.has(where.operatorId_artistId.operatorId) ? { role: memberships.get(where.operatorId_artistId.operatorId) } : null },
     bandMember: {
-      findMany: async ({ where }) => getState().members.filter((member) => member.artistId === where.artistId),
+      findMany: async ({ where = {} } = {}) => getState().members.filter((member) => matchesWhere(member, where)),
       findUnique: async ({ where }) => {
         const { artistId, linkedOperatorId } = where.artistId_linkedOperatorId;
         return structuredClone(getState().members.find((member) => member.artistId === artistId && member.linkedOperatorId === linkedOperatorId) ?? null);
       },
-      findFirst: async ({ where }) => structuredClone(getState().members.find((member) =>
-        member.id === where.id && member.artistId === where.artistId && (!where.linkedOperatorId || where.linkedOperatorId === member.linkedOperatorId)
-      ) ?? null),
+      findFirst: async ({ where = {} } = {}) => structuredClone(
+        getState().members.find((member) => matchesWhere(member, where)) ?? null
+      ),
       update: async ({ where, data }) => Object.assign(getState().members.find((member) => member.id === where.id), data),
       create: async ({ data }) => {
         const member = { id: `performer-${getState().members.length + 1}`, ...data };
@@ -61,7 +64,9 @@ test("member routes use the requested band and grant viewers read-only roster ac
   await assert.rejects(() => controller.members(viewer, req, "band-b"), { status: 403 });
   await assert.rejects(() => controller.createMember({ name: "Test Performer" }, viewer, req, band), { status: 403 });
   await assert.rejects(() => controller.patchMember("performer-a", { active: false }, viewer, req, band), { status: 403 });
+  const otherMember = structuredClone(state().members.find((member) => member.id === "performer-b"));
   await assert.rejects(() => controller.patchMember("performer-b", { active: false }, player, req, band), { status: 404 });
+  assert.deepEqual(state().members.find((member) => member.id === otherMember.id), otherMember);
   assert.equal(state().audits.length, 0);
 
   const created = await controller.createMember({ name: "Test Performer", instruments: ["Drums"] }, player, req, band);

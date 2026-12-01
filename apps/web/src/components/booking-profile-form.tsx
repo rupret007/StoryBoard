@@ -3,6 +3,7 @@
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Save } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { BookingProfileResponse } from "@/lib/types";
@@ -27,6 +28,7 @@ export function BookingProfileForm({
   artistId: string | null;
   linkToBand?: boolean;
 }) {
+  const router = useRouter();
   const profile = initialProfile?.profile;
   const [form, setForm] = useState({
     homeCity: profile?.homeCity ?? "",
@@ -39,10 +41,13 @@ export function BookingProfileForm({
     pressKitUrl: profile?.pressKitUrl ?? "",
     liveVideoUrl: profile?.liveVideoUrl ?? ""
   });
-  const [saved, setSaved] = useState<BookingProfileResponse | null>(null);
+  const [saved, setSaved] = useState<{
+    previousProfile: BookingProfileResponse | null;
+    response: BookingProfileResponse;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const readiness = initialProfile && (saved ?? initialProfile);
+  const readiness = saved?.previousProfile === initialProfile ? saved.response : initialProfile;
   const canEdit = Boolean(artistId && initialProfile);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
@@ -65,7 +70,8 @@ export function BookingProfileForm({
           liveVideoUrl: form.liveVideoUrl.trim() || null
         }
       });
-      setSaved(updated);
+      setSaved({ previousProfile: initialProfile, response: updated });
+      router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save the booking profile.");
     } finally {
