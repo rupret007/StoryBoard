@@ -485,6 +485,7 @@ model Operator {
   managerEvaluationRunsCreated      ManagerEvaluationRun[]       @relation("ManagerEvaluationRunner")
   bandMemberCheckInsRecorded        BandMemberCheckIn[]          @relation("BandMemberCheckInRecorder")
   approvalReconciliationsRecorded   ApprovalReconciliation[]     @relation("ApprovalReconciliationRecorder")
+  bookingAgentSettingsUpdated       BookingAgentSettings[]
   socialPostsCreated                SocialPost[]                 @relation("SocialPostCreator")
 }
 
@@ -529,6 +530,8 @@ model Artist {
   bookingCampaigns            BookingCampaign[]
   bookingMarketSprints        BookingMarketSprint[]
   bookingCampaignDeliveries   BookingCampaignDelivery[]
+  bookingAgentSettings        BookingAgentSettings?
+  bookingOptOuts              BookingOptOut[]
   bookingReplySettings        ArtistBookingReplySettings?
   bookingReplies              BookingReply[]
   advisorRuns                 BookingAdvisorRun[]
@@ -2131,4 +2134,55 @@ model SocialAnalyticsSnapshot {
   artist     Artist         @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@index([artistId, platform, capturedAt])
+}
+
+enum BookingAgentAutonomyLevel {
+  draft_only
+  approve_each
+  auto_within_limits
+}
+
+enum BookingOptOutKind {
+  email
+  domain
+}
+
+enum BookingOptOutSource {
+  manual
+  reply
+}
+
+model BookingAgentSettings {
+  id                  String                    @id @default(cuid())
+  artistId            String                    @unique
+  enabled             Boolean                   @default(false)
+  killSwitchEngaged   Boolean                   @default(true)
+  autonomyLevel       BookingAgentAutonomyLevel @default(draft_only)
+  dailySendCap        Int                       @default(10)
+  minFeeMinor         Int?
+  maxDistanceKm       Int?
+  blackoutDates       Json                      @default("[]")
+  maxFollowUps        Int                       @default(2)
+  followUpDays        Json                      @default("[7,14]")
+  quietHoursStart     Int                       @default(9)
+  quietHoursEnd       Int                       @default(17)
+  timeZone            String                    @default("America/Chicago")
+  updatedByOperatorId String?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  artist              Artist                    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  updatedBy           Operator?                 @relation(fields: [updatedByOperatorId], references: [id], onDelete: SetNull)
+}
+
+model BookingOptOut {
+  id        String              @id @default(cuid())
+  artistId  String
+  kind      BookingOptOutKind
+  value     String
+  reason    String?
+  source    BookingOptOutSource
+  createdAt DateTime            @default(now())
+  artist    Artist              @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@unique([artistId, kind, value])
 }
