@@ -275,7 +275,6 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
 }
 
 export function MobileAppNav({ approvalAttention, operatorEmail, memberships, currentArtistId, showTeamLink }: SidebarProps) {
-  const pathname = usePathname();
   const bandName = memberships.find((band) => band.artistId === currentArtistId)?.artistName ?? memberships[0]?.artistName ?? "Choose a band";
   const [open, setOpen] = useState(false);
   const [navScreen, setNavScreen] = useState<MobileNavScreen>("root");
@@ -391,11 +390,6 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
               <button ref={closeButtonRef} type="button" aria-label="Close navigation" className="sb-btn-ghost min-h-11 min-w-11" onClick={() => setOpen(false)}><X className="h-5 w-5" aria-hidden /></button>
             </div>
             <div className="flex-1 overflow-y-auto">
-              {navScreen === "root" ? (
-                <nav aria-label="Setup" className="mb-2 border-b border-[var(--border)] pb-2">
-                  <NavLinkRow href="/setup" label="Get started" pathname={pathname} approvalAttention={approvalAttention} onNavigate={() => setOpen(false)} />
-                </nav>
-              ) : null}
               <NavigationLinks
                 approvalAttention={approvalAttention}
                 variant="mobile"

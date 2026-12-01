@@ -57,6 +57,7 @@ export const APP_NAV_BOOKING_CLUSTER = [
 ] as const satisfies readonly AppNavLink[];
 
 export const APP_NAV_MORE_CLUSTER = [
+  { href: "/setup", label: "Get started" },
   { href: "/social", label: "Social" },
   { href: "/approvals", label: "Approvals" },
   { href: "/summary", label: "Weekly summary" },

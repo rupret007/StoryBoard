@@ -19,7 +19,7 @@ export default async function BookingCampaignsPage() {
     artistId = access.artistId;
     isOwner = access.isOwner;
     accessState = access.accessState;
-    const [campaignRows, prospectRows, contactRows, sprintRows, templateRows] =
+    const [campaignRows, prospectRows, contactRows, sprintRows, templateResult] =
     await Promise.allSettled([
       serverApiFetch<BookingCampaign[]>("/booking-campaigns", {
         cache: "no-store", artistId
@@ -31,7 +31,7 @@ export default async function BookingCampaignsPage() {
       serverApiFetch<BookingMarketSprint[]>("/market-sprints", {
         cache: "no-store", artistId
       }),
-      serverApiFetch<DocumentTemplate[]>("/document-templates?kind=pitch_first", {
+      serverApiFetch<DocumentTemplate | null>("/document-templates/latest-pitch", {
         cache: "no-store", artistId
       })
     ]);
@@ -40,7 +40,7 @@ export default async function BookingCampaignsPage() {
     if (prospectRows.status === "fulfilled") prospects = prospectRows.value;
     if (contactRows.status === "fulfilled") contacts = contactRows.value;
     if (sprintRows.status === "fulfilled") sprints = sprintRows.value;
-    if (templateRows.status === "fulfilled") pitchTemplate = templateRows.value[0] ?? null;
+    if (templateResult.status === "fulfilled") pitchTemplate = templateResult.value;
     const supportingDataLoadFailed = [prospectRows, contactRows, sprintRows].some(
       (result) => result.status === "rejected"
     );

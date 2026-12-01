@@ -100,11 +100,18 @@ export class DocumentTemplatesController extends ArtistController {
   @Get() async list(
     @CurrentOperator() op: RequestOperator,
     @Req() req: FastifyRequest,
-    @Headers("x-artist-id") h?: string,
-    @Query("kind") kind?: string
+    @Headers("x-artist-id") h?: string
   ) {
     const artistId = await this.artistId(op.id, req, h);
-    return this.operations.templates(artistId, typeof kind === "string" ? kind : undefined);
+    return this.operations.templates(artistId);
+  }
+  @Get("latest-pitch") async latestPitch(
+    @CurrentOperator() op: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") h?: string
+  ) {
+    const artistId = await this.artistId(op.id, req, h);
+    return this.operations.latestPitchTemplate(artistId);
   }
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertOwner(op.id, artistId); return this.operations.createTemplate(artistId, this.parse(templateCreateSchema, body), op.email, op.id); }
   @Put(":id/activate") async activate(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertOwner(op.id, artistId); return this.operations.activateTemplate(artistId, id, op.email, op.id); }
