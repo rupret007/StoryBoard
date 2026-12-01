@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  APP_NAV_LABELS,
   afterShowWriteAllowed,
   catalogSourceLabel,
   parseCurrencyToMinor,
@@ -100,7 +101,7 @@ export function DayOfClient({ artistId, initialData, accessState }: { artistId: 
   const phoneHref = sanitizeTelHref(event.contact?.phone);
   const emailHref = sanitizeMailtoHref(event.contact?.email);
   return <div className="space-y-5 pb-16">
-    <div className="flex flex-wrap items-center justify-between gap-3"><a href="/operations" className="sb-btn-ghost"><ArrowLeft className="h-4 w-4" /> Band operations</a><button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}><RefreshCw className="h-4 w-4" /> Refresh now</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><a href="/operations" className="sb-btn-ghost"><ArrowLeft className="h-4 w-4" /> {APP_NAV_LABELS["/operations"]}</a><button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}><RefreshCw className="h-4 w-4" /> Refresh now</button></div>
     {accessState === "read_only" ? <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access to this show. An owner or member can change availability, tasks, and the run of show.</p> : accessState === "unavailable" ? <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your show permissions could not be verified. Changes are disabled until you refresh.</p> : null}
     {error ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</p> : null}
     <fieldset className="m-0 min-w-0 space-y-5 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
@@ -152,7 +153,7 @@ function LiveSetPanel({ liveRun, eventId, busy, onMutate }: { liveRun: OpsLiveRu
   return <section data-testid="ops-live-set" aria-labelledby="ops-live-set-heading">
     <SurfaceCard>
       <div className="flex items-center gap-2"><ListMusic className="h-4 w-4 text-[var(--accent)]" /><h2 id="ops-live-set-heading" className="font-semibold">Running order</h2></div>
-      {set.availability === "unassigned" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">No setlist is assigned to this show. Attach the set in Band operations. StoryBoard will not substitute another set or invent a song.</p>
+      {set.availability === "unassigned" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">No setlist is assigned to this show. Attach the set in {APP_NAV_LABELS["/operations"]}. StoryBoard will not substitute another set or invent a song.</p>
         : set.availability === "missing_record" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">This show points to a setlist that was not returned. Review the assignment instead of substituting another set.</p>
         : set.availability === "empty" ? <p className="mt-3 text-sm text-[var(--text-secondary)]">The assigned set has no recorded items. StoryBoard will not invent a running order.</p>
         : <>

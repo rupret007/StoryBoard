@@ -1,4 +1,4 @@
-export const APP_NAV_POLICY_VERSION = "app_nav_v1" as const;
+export const APP_NAV_POLICY_VERSION = "app_nav_v2" as const;
 
 export type ApprovalCountBadgeSource = {
   attentionTotal?: number;
@@ -15,97 +15,99 @@ export function approvalCountBadgeText(counts: ApprovalCountBadgeSource): string
   return String(total);
 }
 
-export type AppNavLink = {
-  href: string;
-  label: string;
-};
+export const APP_NAV_LABELS = {
+  "/operations": "Band admin",
+  "/booking": "Booking pipeline",
+  "/prospects": "Find venues & shows",
+  "/market-sprints": "Local booking pushes",
+  "/booking-inbox": "Booking replies",
+  "/help/glossary": "Glossary"
+} as const;
 
-export const APP_NAV_LINKS = [
+const navLinks = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/setup", label: "Get started" },
   { href: "/band", label: "Band profile" },
   { href: "/manager", label: "Manager" },
-  { href: "/operations", label: "Band operations" },
+  { href: "/operations", label: APP_NAV_LABELS["/operations"] },
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
-  { href: "/booking", label: "Booking" },
-  { href: "/prospects", label: "Find shows" },
-  { href: "/market-sprints", label: "Market sprints" },
+  { href: "/booking", label: APP_NAV_LABELS["/booking"] },
+  { href: "/prospects", label: APP_NAV_LABELS["/prospects"] },
+  { href: "/market-sprints", label: APP_NAV_LABELS["/market-sprints"] },
   { href: "/booking-campaigns", label: "Pitch campaigns" },
-  { href: "/booking-inbox", label: "Booking inbox" },
+  { href: "/booking-inbox", label: APP_NAV_LABELS["/booking-inbox"] },
   { href: "/tasks", label: "Tasks" },
   { href: "/social", label: "Social" },
   { href: "/approvals", label: "Approvals" },
   { href: "/summary", label: "Weekly summary" },
   { href: "/notifications", label: "Notifications" },
-  { href: "/activity", label: "Activity" }
-] as const satisfies readonly AppNavLink[];
-
-/** The four booking-related tools nested under the phone "Booking" entry. */
-export const APP_NAV_BOOKING_TOOL_HREFS = [
-  "/prospects",
-  "/market-sprints",
-  "/booking-campaigns",
-  "/booking-inbox"
+  { href: "/activity", label: "Activity" },
+  { href: "/team", label: "Team" },
+  { href: "/help/glossary", label: APP_NAV_LABELS["/help/glossary"] }
 ] as const;
 
-export const APP_NAV_BOOKING_CLUSTER = [
-  { href: "/booking", label: "Booking pipeline" },
-  { href: "/prospects", label: "Find shows" },
-  { href: "/market-sprints", label: "Market sprints" },
-  { href: "/booking-campaigns", label: "Pitch campaigns" },
-  { href: "/booking-inbox", label: "Booking inbox" }
-] as const satisfies readonly AppNavLink[];
+type AppNavHref = (typeof navLinks)[number]["href"];
 
-export const APP_NAV_MORE_CLUSTER = [
-  { href: "/setup", label: "Get started" },
-  { href: "/band", label: "Band profile" },
-  { href: "/social", label: "Social" },
-  { href: "/approvals", label: "Approvals" },
-  { href: "/summary", label: "Weekly summary" },
-  { href: "/notifications", label: "Notifications" },
-  { href: "/activity", label: "Activity" }
-] as const satisfies readonly AppNavLink[];
+export type AppNavLink = {
+  href: AppNavHref;
+  label: string;
+  tier: "core" | "advanced";
+};
+
+const coreHrefs = new Set<AppNavHref>([
+  "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts",
+  "/booking", "/booking-campaigns", "/approvals", "/summary"
+]);
+
+export const APP_NAV_LINKS: readonly AppNavLink[] = navLinks.map((link) => ({
+  ...link,
+  tier: coreHrefs.has(link.href) ? "core" : "advanced"
+}));
+
+export function appNavRows(showTeamLink = false): AppNavLink[] {
+  return APP_NAV_LINKS.filter(({ href }) => href !== "/team" || showTeamLink);
+}
 
 export type MobileNavScreen = "root" | "booking" | "more";
 
 export type MobileNavRootItem =
-  | { kind: "link"; href: string; label: string }
+  | ({ kind: "link" } & AppNavLink)
   | { kind: "cluster"; id: Exclude<MobileNavScreen, "root">; label: string };
 
-export const APP_NAV_MOBILE_ROOT = [
-  { kind: "link", href: "/dashboard", label: "Dashboard" },
-  { kind: "link", href: "/manager", label: "Manager" },
-  { kind: "link", href: "/operations", label: "Band operations" },
-  { kind: "link", href: "/venues", label: "Venues" },
-  { kind: "link", href: "/contacts", label: "Contacts" },
+const mobileRoot = [
+  "/dashboard",
+  "/manager",
+  "/venues",
+  "/contacts",
   { kind: "cluster", id: "booking", label: "Booking" },
-  { kind: "link", href: "/tasks", label: "Tasks" },
+  "/approvals",
+  "/summary",
   { kind: "cluster", id: "more", label: "More" }
-] as const satisfies readonly MobileNavRootItem[];
+] as const satisfies readonly (AppNavHref | Extract<MobileNavRootItem, { kind: "cluster" }>)[];
+
+export const APP_NAV_MOBILE_ROOT: readonly MobileNavRootItem[] = mobileRoot.map((item) =>
+  typeof item === "string"
+    ? { kind: "link", ...APP_NAV_LINKS.find(({ href }) => href === item)! }
+    : item
+);
 
 export const APP_NAV_MOBILE_ROOT_MAX_ROWS = 8;
 
-export function mobileNavRootRows(): MobileNavRootItem[] {
-  return APP_NAV_MOBILE_ROOT.map((item) =>
-    item.kind === "link"
-      ? { kind: "link", href: item.href, label: item.label }
-      : { kind: "cluster", id: item.id, label: item.label }
-  );
+const bookingHrefs = new Set<AppNavHref>(["/booking", "/booking-campaigns"]);
+const primaryMobileHrefs = new Set<AppNavHref>(mobileRoot.filter((item) => typeof item === "string"));
+
+export function mobileNavRootRows(): readonly MobileNavRootItem[] {
+  return APP_NAV_MOBILE_ROOT;
 }
 
 export function mobileNavClusterRows(
   screen: Exclude<MobileNavScreen, "root">,
   showTeamLink = false
 ): AppNavLink[] {
-  const rows: AppNavLink[] =
-    screen === "booking"
-      ? APP_NAV_BOOKING_CLUSTER.map((item) => ({ href: item.href, label: item.label }))
-      : APP_NAV_MORE_CLUSTER.map((item) => ({ href: item.href, label: item.label }));
-  if (screen === "more" && showTeamLink) {
-    rows.push({ href: "/team", label: "Team" });
-  }
-  return rows;
+  return appNavRows(showTeamLink).filter(({ href }) =>
+    screen === "booking" ? bookingHrefs.has(href) : !bookingHrefs.has(href) && !primaryMobileHrefs.has(href)
+  );
 }
 
 export function mobileNavClusterActive(

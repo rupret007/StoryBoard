@@ -1,4 +1,4 @@
-import { NO_AUTO_PITCH_COPY, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
+import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, parseOpsWorkspaceFocus, parseOpsWorkspaceTab } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
 import type {
@@ -172,7 +172,7 @@ export default async function OperationsPage({
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Band operations"
+        title={APP_NAV_LABELS["/operations"]}
         description={NO_AUTO_PITCH_COPY}
       />
       <OperationsClient

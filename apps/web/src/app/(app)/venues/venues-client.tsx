@@ -5,7 +5,7 @@ import { Building2, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { isSafeHttpUrl } from "@storyboard/shared";
+import { APP_NAV_LABELS, isSafeHttpUrl } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueImportCard } from "./venue-import-card";
@@ -678,7 +678,7 @@ function VenuePackPanel({
           <p>{actionNotice}</p>
           <div className="flex flex-col gap-2">
             <Link href="/prospects" className="text-[var(--accent)] hover:underline">
-              View in Find shows →
+              View in {APP_NAV_LABELS["/prospects"]} →
             </Link>
             <Link href="/booking-campaigns" className="text-[var(--accent)] hover:underline">
               Add to a pitch campaign →
