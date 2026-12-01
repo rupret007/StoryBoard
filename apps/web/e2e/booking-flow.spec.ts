@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { dateTimeLocalToIso, DFW_WEB_APPLICATION_VENUE_SLUGS, instantToDateTimeLocal } from "@storyboard/shared";
+import { dateTimeLocalToIso, instantToDateTimeLocal } from "@storyboard/shared";
+import canonicalVenue from "../../api/test/fixtures/e2e-venue-pack.json";
 
 const browserTestWebUrl = process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000";
 const browserTestApiUrl = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";
@@ -143,11 +144,11 @@ async function ensureQualifiedProspect(page: Page, artistId: string) {
 test("/venues keeps same-name and same-slug outreach bound to the selected venue ID", async ({ page }, testInfo) => {
   await signInForBrowserTest(page);
   const artistId = await activeArtistId(page);
-  const name = `Example Hall ${Date.now().toString(36)}`;
+  const { name, slug } = canonicalVenue;
   const city = `E2E venue ID ${Date.now().toString(36)}`;
-  const marker = `seed:dfw-venue-pack:${DFW_WEB_APPLICATION_VENUE_SLUGS.values().next().value}`;
+  const marker = `seed:dfw-venue-pack:${slug}`;
   const applyUrl = "https://other-venue.example.test/apply";
-  const recordedCity = "Example City";
+  const recordedCity = `Recorded ${city}`;
   const recordedApplyUrl = "https://venue.example.com/apply";
   const recordedVenue = await artistApi<{ id: string }>(page, artistId, "/venues", "POST", {
     name, city: recordedCity, notes: `${marker} Apply URL: ${recordedApplyUrl}`
@@ -167,6 +168,7 @@ test("/venues keeps same-name and same-slug outreach bound to the selected venue
   const duplicateRow = page.getByRole("row").filter({ has: page.locator(`input[value="${city}"]`) });
   await duplicateRow.getByRole("button", { name: `View ${name} pack` }).click();
   await expect(page.getByText("No contact email on file", { exact: true })).toBeVisible();
+  await expect(page.getByText(canonicalVenue.email, { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open application" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Create prospect", exact: true })).toBeDisabled();
 

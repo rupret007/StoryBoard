@@ -42,7 +42,7 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
     ["Manager desk snapshot", /Setlists: No songs or setlists/],
     ["What is today's schedule?", /No event for today is recorded/],
     ["Which invoices are unpaid?", /No unpaid invoices are recorded/],
-    ["What is our setlist?", /Vault is the sole catalog/]
+    ["What is our setlist?", /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/]
   ]) {
     const result = await service.chat("fixture", { message: question }, "offline@test", "operator");
     assert.match(result.message.content, expected);

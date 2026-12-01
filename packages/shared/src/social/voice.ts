@@ -148,11 +148,12 @@ export function voiceProfileFor(voice: SocialVoiceKey): SocialVoiceProfile | nul
   return null;
 }
 
-/** Drafting requires an artist-owned profile whose name still matches the workspace. */
-export function resolveSocialCaptionVoice(artistName: string, recordedVoice?: SocialVoiceKey): SocialVoiceKey {
-  const name = artistName.toLowerCase().replace(/\s+/g, " ").trim();
-  const profile = voiceProfileFor(recordedVoice ?? "unknown");
-  return profile && profile.displayName.toLowerCase() === name ? profile.voiceKey : "unknown";
+/** Both keys must come from bindings for the same resolved artist ID. */
+export function resolveSocialCaptionVoice(
+  recordedVoice?: SocialVoiceKey,
+  configuredVoice?: SocialVoiceProfile["voiceKey"]
+): SocialVoiceKey {
+  return voiceProfileFor(recordedVoice ?? "unknown")?.voiceKey ?? configuredVoice ?? "unknown";
 }
 
 export function resolveSocialVoice(bandName: string): SocialVoiceKey {

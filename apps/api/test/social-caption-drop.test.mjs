@@ -24,6 +24,31 @@ const { RolePolicyService } = await load("auth/role-policy.service.js");
 const { SessionAuthGuard } = await load("auth/session-auth.guard.js");
 const { signSessionPayload } = await load("auth/session-cookie.js");
 const { PrismaService } = await load("prisma/prisma.service.js");
+const { validateEnv } = await load("config/env.validation.js");
+
+function validateVoiceBindings(bindings) {
+  return validateEnv({
+    DATABASE_URL: "example-database",
+    REDIS_URL: "example-cache",
+    SESSION_SECRET: "example-test-session",
+    SOCIAL_BUILTIN_VOICE_BINDINGS: bindings
+  });
+}
+
+test("built-in voice config validates exact artist ID bindings", () => {
+  const [voiceKey, otherVoice] = SOCIAL_VOICE_KEYS;
+  assert.deepEqual(validateVoiceBindings().SOCIAL_BUILTIN_VOICE_BINDINGS, new Map());
+  assert.deepEqual(
+    validateVoiceBindings(` ${voiceKey}: artist-one, ${otherVoice}:artist-two `).SOCIAL_BUILTIN_VOICE_BINDINGS,
+    new Map([["artist-one", voiceKey], ["artist-two", otherVoice]])
+  );
+  for (const invalid of [
+    "unknown:artist-one", "example-voice:artist-one", `${voiceKey}:`, `${voiceKey}:Test Band`,
+    `${voiceKey}:artist-one:extra`, `${voiceKey}:artist-one,`, `${voiceKey}:artist-one,${otherVoice}:artist-one`
+  ]) {
+    assert.throws(() => validateVoiceBindings(invalid), /SOCIAL_BUILTIN_VOICE_BINDINGS/);
+  }
+});
 
 function useTestBandVoice(t) {
   const profile = voiceProfileFor(SOCIAL_VOICE_KEYS[0]);
@@ -33,15 +58,15 @@ function useTestBandVoice(t) {
   return profile;
 }
 
-test("failed configured caption generation creates no post, target, media, approval, or send", async (t) => {
-  const { displayName, voiceKey } = useTestBandVoice(t);
+test("failed configured caption generation creates no post, target, media, approval, or send", async () => {
+  const [voiceKey] = SOCIAL_VOICE_KEYS;
   const writes = [];
   const unexpectedWrite = (name) => async () => { writes.push(name); throw new Error(`Unexpected ${name}`); };
   const prisma = {
     client: {
       artist: { findUniqueOrThrow: async ({ where }) => {
         assert.deepEqual(where, { id: "artist-caption" });
-        return { id: where.id, name: `${displayName} Annex` };
+        return { id: where.id, name: "Renamed Test Band" };
       } },
       socialVoiceProfile: { findUnique: async ({ where }) => {
         assert.deepEqual(where, { artistId: "artist-caption" });
@@ -62,7 +87,7 @@ test("failed configured caption generation creates no post, target, media, appro
     { log: unexpectedWrite("audit") },
     { env: () => ({ SOCIAL_ADAPTER: "real" }), executeApproved: unexpectedWrite("send") },
     { draft: (input) => {
-      assert.equal(input.voice, "unknown", "a partial name match must not set the drafting voice");
+      assert.equal(input.voice, voiceKey, "the recorded voice survives a workspace rename");
       return captionService.draft(input, {
         responses: { create: async () => { throw new Error("Synthetic provider failure"); } }
       });
@@ -81,7 +106,8 @@ test("failed configured caption generation creates no post, target, media, appro
 test("the Social HTTP routes let a viewer read the recorded voice without writing", async (t) => {
   const artistId = "artist-viewer";
   const operatorId = "operator-viewer";
-  const { displayName: name, voiceKey } = useTestBandVoice(t);
+  const [voiceKey] = SOCIAL_VOICE_KEYS;
+  const name = "Renamed Test Band";
   const secret = "social-caption-test-session";
   const write = t.mock.fn(async () => { throw new Error("Unexpected Social write"); });
   let recordedProfile = null;
@@ -155,13 +181,17 @@ test("the Social HTTP routes let a viewer read the recorded voice without writin
 
 test("concurrent first drops use the resolved artist's voice profile, with a neutral fallback", async (t) => {
   const { displayName, voiceKey } = useTestBandVoice(t);
-  const matched = { id: "artist-matched", name: displayName };
-  const unconfigured = { id: "artist-unconfigured", name: `${displayName} Annex` };
+  const matched = { id: "artist-matched", name: "Example Band" };
+  const unconfigured = { id: "artist-unconfigured", name: displayName };
   const artists = new Map([matched, unconfigured].map((artist) => [artist.id, artist]));
   const profiles = new Map();
   const insertAttempts = [];
   const posts = new Map();
   const captionInputs = new Map();
+  const listForArtist = async ({ where }) => {
+    assert.ok(artists.has(where.artistId));
+    return [];
+  };
   const profileArtistId = (where) => {
     assert.ok(artists.has(where?.artistId), "a profile read must name a known artist ID");
     assert.deepEqual(where, { artistId: where.artistId });
@@ -188,11 +218,11 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
         return { count: 1 };
       }
     },
-    socialAccount: { findMany: async ({ where }) => {
-      assert.ok(artists.has(where.artistId));
-      return [];
-    } },
+    socialAccount: { findMany: listForArtist },
+    integrationConnection: { findMany: listForArtist },
+    bandEvent: { findMany: listForArtist },
     socialPost: {
+      findMany: listForArtist,
       create: async ({ data }) => {
         const post = { ...data, id: `post-${posts.size + 1}`, targets: [], mediaAsset: null };
         posts.set(post.id, post);
@@ -210,16 +240,23 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
     assert.equal(post.artistId, artistId);
     return post;
   };
+  const env = validateVoiceBindings(`${voiceKey}:${matched.id}`);
   const service = new SocialService({ client }, { create: async (artistId, approval) => {
     await readPost(artistId, approval.payload.postId);
     assert.equal(approval.status, "pending");
     return { id: `approval-${approval.payload.postId}` };
   } }, { log: async () => {} }, {
     env: () => ({ SOCIAL_ADAPTER: "real" }), requirePost: readPost, getPost: readPost
-  }, { draft: async (input) => {
-    captionInputs.set(input.note, input);
-    return completeSocialCaptionDrafts(input);
-  } });
+  }, {
+    draftingStatus: () => ({}),
+    draft: async (input) => {
+      captionInputs.set(input.note, input);
+      return completeSocialCaptionDrafts(input);
+    }
+  }, new ConfigService(env));
+  assert.equal((await service.workspace(matched.id, false)).voiceKey, voiceKey);
+  assert.equal((await service.workspace(unconfigured.id, true)).voiceKey, "unknown");
+  assert.equal(profiles.size, 0);
   const drop = (artist, note) => service.createDrop(artist.id, { note, platforms: ["facebook"] },
     { label: "owner@example.com", operatorId: "operator-owner" });
   const firstDrops = await Promise.all([
@@ -239,9 +276,12 @@ test("concurrent first drops use the resolved artist's voice profile, with a neu
   }
   const recorded = profiles.get(matched.id);
   recorded.confirmedFacts = ["Doors at seven."];
+  matched.name = "Renamed Example Band";
+  env.SOCIAL_BUILTIN_VOICE_BINDINGS.clear();
   const later = await drop(matched, "Another Friday at Example Hall.");
   assert.equal(profiles.get(matched.id), recorded);
   assert.equal(insertAttempts.length, 3);
+  assert.equal(captionInputs.get(later.note).voice, voiceKey);
   assert.deepEqual(captionInputs.get(later.note).extraFacts, ["Doors at seven."]);
 });
 

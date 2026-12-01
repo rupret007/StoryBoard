@@ -3863,11 +3863,10 @@ test("empty seed chat stays honest about missing setlists, songs, and booking ta
   assert.match(setlist.answer, /--apply/);
   assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json`/);
   assert.match(setlist.answer, /`pnpm catalog:import -- --source \.\/app_api\.json --apply`/);
-  assert.match(setlist.answer, /rad dad/i);
-  assert.match(setlist.answer, /not a second catalog/i);
+  assert.match(setlist.answer, /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/i);
   assert.match(setlist.answer, /Band operations/i);
   assert.match(setlist.answer, /Music & setlists/i);
-  assert.doesNotMatch(setlist.answer, /opener|closer|travis|harbor lights/i);
+  assert.doesNotMatch(setlist.answer, /opener|closer|travis|harbor lights|rad dad|jeff story/i);
   assert.equal(setlist.recommendation, null);
 
   const songs = intelligence.deterministicManagerChat(emptySeed, "What songs are in the vault?", now);
@@ -4004,7 +4003,6 @@ test("Vault import is the default song path and Manager stays honest after impor
   });
   const emptySetlist = intelligence.deterministicManagerChat(emptyLive, "What's our setlist?", now);
   assert.match(emptySetlist.answer, /no songs or setlists are recorded/i);
-  assert.match(emptySetlist.answer, /not a second catalog/i);
   assert.match(emptySetlist.answer, /setlist_ready_default_import|default_live/i);
   assert.doesNotMatch(emptySetlist.answer, /harbor lights|sidewalk radio|parked demo/i);
   const writer = intelligence.deterministicManagerChat(emptyLive, "Make Jeff Story a live band", now);

@@ -1,3 +1,4 @@
+import { SOCIAL_VOICE_KEYS, voiceProfileFor, type SocialVoiceProfile } from "@storyboard/shared";
 import { z } from "zod";
 
 const socialCaptionCallLimit = z.number().int().min(0).max(2_147_483_647);
@@ -5,6 +6,27 @@ export const socialCaptionDailyCallLimitSchema = z.union([
   socialCaptionCallLimit,
   z.string().regex(/^(?:0|[1-9]\d*)$/).transform(Number).pipe(socialCaptionCallLimit)
 ]).default(100);
+
+const socialBuiltInVoiceBindingsSchema = z.string().default("").transform((value, ctx) => {
+  const bindings = new Map<string, SocialVoiceProfile["voiceKey"]>();
+  if (!value.trim()) return bindings;
+
+  for (const entry of value.split(",")) {
+    const [key, artistId, extra] = entry.split(":").map((part) => part.trim());
+    const voiceKey = SOCIAL_VOICE_KEYS.find((candidate) => candidate === key);
+    const profile = voiceKey && voiceProfileFor(voiceKey);
+    if (!profile || !artistId || !/^[a-zA-Z0-9_-]+$/.test(artistId) || extra !== undefined) {
+      ctx.addIssue({ code: "custom", message: "Expected comma-separated built-in voiceKey:artistId pairs" });
+      return z.NEVER;
+    }
+    if (bindings.has(artistId)) {
+      ctx.addIssue({ code: "custom", message: "Each artist ID may appear only once" });
+      return z.NEVER;
+    }
+    bindings.set(artistId, profile.voiceKey);
+  }
+  return bindings;
+});
 
 const envSchema = z
   .object({
@@ -104,6 +126,7 @@ const envSchema = z
       .transform((value) => (value === "real" ? "real" : "mock")),
     SOCIAL_MEDIA_DIR: z.string().optional(),
     SOCIAL_CAPTION_DAILY_CALL_LIMIT: socialCaptionDailyCallLimitSchema,
+    SOCIAL_BUILTIN_VOICE_BINDINGS: socialBuiltInVoiceBindingsSchema,
     META_APP_ID: z.string().optional(),
     META_APP_SECRET: z.string().optional(),
     YOUTUBE_CLIENT_ID: z.string().optional(),

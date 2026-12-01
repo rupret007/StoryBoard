@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import {
   resolveRecordedSocialShow,
   resolveSocialCaptionVoice,
   resolveSocialVoice,
   SOCIAL_SHOW_NOT_RECORDED,
-  SOCIAL_VOICE_KEYS,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
   socialDropInputSchema,
@@ -17,6 +17,7 @@ import {
 import { ApprovalStatus, AuditSeverity } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
+import type { StoryboardEnv } from "../config/env.validation";
 import { PrismaService } from "../prisma/prisma.service";
 import { connectReadiness, socialAdapterMode } from "./social-credentials";
 import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
@@ -33,10 +34,6 @@ function parseOptionalDate(value?: string | null): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function builtInCaptionVoice(artistName: string): SocialVoiceKey {
-  return SOCIAL_VOICE_KEYS.find((voice) => resolveSocialCaptionVoice(artistName, voice) !== "unknown") ?? "unknown";
-}
-
 @Injectable()
 export class SocialService {
   constructor(
@@ -44,14 +41,15 @@ export class SocialService {
     private readonly approvals: ApprovalsService,
     private readonly audit: AuditService,
     private readonly execution: SocialExecutionService,
-    private readonly captions: SocialCaptionService
+    private readonly captions: SocialCaptionService,
+    private readonly config?: ConfigService<StoryboardEnv>
   ) {}
 
   async workspace(artistId: string, canManage: boolean) {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const env = this.execution.env();
     const accountVoice = resolveSocialVoice(artist.name);
-    const initialVoice = builtInCaptionVoice(artist.name);
+    const configuredVoice = this.configuredCaptionVoice(artistId);
     if (canManage && socialAdapterMode(env) === "mock") {
       await this.ensureMockAccounts(artistId, artist.name, accountVoice);
     }
@@ -86,11 +84,11 @@ export class SocialService {
           timezone: true
         }
       }),
-      canManage && initialVoice !== "unknown"
-        ? this.ensureVoiceProfile(artistId, initialVoice)
+      canManage && configuredVoice
+        ? this.ensureVoiceProfile(artistId, configuredVoice)
         : this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
     ]);
-    const voiceKey = resolveSocialCaptionVoice(artist.name, voiceProfile?.voiceKey);
+    const voiceKey = resolveSocialCaptionVoice(voiceProfile?.voiceKey, configuredVoice);
     return {
       artist: { id: artist.id, name: artist.name },
       voiceKey,
@@ -126,8 +124,9 @@ export class SocialService {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     // Preserve the account-matching key used by posting. Drafting requires this artist's profile.
     const voiceKey = resolveSocialVoice(artist.name);
-    const voiceRow = await this.ensureVoiceProfile(artistId, builtInCaptionVoice(artist.name));
-    const captionVoice = resolveSocialCaptionVoice(artist.name, voiceRow.voiceKey);
+    const configuredVoice = this.configuredCaptionVoice(artistId);
+    const voiceRow = await this.ensureVoiceProfile(artistId, configuredVoice ?? "unknown");
+    const captionVoice = resolveSocialCaptionVoice(voiceRow.voiceKey, configuredVoice);
     if (socialAdapterMode(this.execution.env()) === "mock") {
       await this.ensureMockAccounts(artistId, artist.name, voiceKey);
     }
@@ -405,6 +404,10 @@ export class SocialService {
       const message = error instanceof Error ? error.message : SOCIAL_SHOW_NOT_RECORDED;
       throw new BadRequestException(message);
     }
+  }
+
+  private configuredCaptionVoice(artistId: string) {
+    return this.config?.get("SOCIAL_BUILTIN_VOICE_BINDINGS", { infer: true })?.get(artistId);
   }
 
   private async ensureVoiceProfile(artistId: string, voiceKey: SocialVoiceKey) {

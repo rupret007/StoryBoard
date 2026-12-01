@@ -439,7 +439,7 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   assert.equal(demoStatus.source, "demo");
   assert.equal(demoStatus.demoSongCount, 2);
   assert.match(demoStatus.message, /2 songs recorded from practice data/i);
-  assert.doesNotMatch(demoStatus.message, /from catalog JSON/i);
+  assert.doesNotMatch(demoStatus.message, /live catalog|from catalog JSON/i);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(demoStatus), false);
 
   const showNightStatus = shared.describeWorkspaceCatalogStatus({
@@ -517,13 +517,14 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
 });
 
 const officialSetDump = {
-  show: { title: "Rad Dad + Friends", venue: "Example Room", date: "Saturday, September 19, 2026" },
+  show: { title: "Test Band + Example Guests", venue: "Example Room", date: "Saturday, September 19, 2026" },
   sets: [
-    { slug: "stalemate", title: "Stalemate" },
-    { slug: "rad-dad", title: "Rad Dad" }
+    { slug: "example-guests", title: "Example Guests" },
+    // The export format uses this legacy protocol slug for its official set.
+    { slug: "rad-dad", title: "Test Band" }
   ],
   songs: [
-    { setSlug: "stalemate", position: 1, title: "Parked Demo", isOriginal: true },
+    { setSlug: "example-guests", position: 1, title: "Parked Demo", isOriginal: true },
     { setSlug: "rad-dad", position: 1, title: "Harbor Lights →", isOriginal: true, transition: true },
     { setSlug: "rad-dad", position: 2, title: "Cover Example", isOriginal: false }
   ],
@@ -534,7 +535,7 @@ const suggestionDump = {
   suggestions: [{ title: "Cover Example", artist: "Example Artist", notes: "please add this" }]
 };
 
-test("live Show Night official-set dump binds rad-dad and refuses suggestion rows", () => {
+test("Show Night official-set dump honors the official slug and refuses suggestion rows", () => {
   assert.equal(shared.showNightPayloadLooksLikeOfficialSetDump(officialSetDump), true);
   assert.equal(shared.showNightPayloadLooksLikeOfficialSetDump(showNightFixture), false);
   assert.equal(shared.showNightPayloadLooksLikeSuggestion(suggestionDump), true);
@@ -542,25 +543,35 @@ test("live Show Night official-set dump binds rad-dad and refuses suggestion row
   assert.equal(shared.showNightCatalogPayloadError(suggestionDump), shared.SHOW_NIGHT_OFFICIAL_SET_IMPORT_ERROR);
   assert.equal(shared.showNightCatalogPayloadError({
     version: "1.6",
-    songs: [{ song_id: "RD-0001", canonical_title: "Harbor Lights", artist_project: "Rad Dad", classification: "original" }]
+    songs: [{ song_id: "TEST-0001", canonical_title: "Harbor Lights", artist_project: "Test Band", classification: "original" }]
   }), shared.VAULT_SPINE_IMPORT_ERROR);
 
-  const leftover = shared.planCatalogImport({ showNight: officialSetDump });
-  assert.equal(leftover.setlists[0]?.name, "Rad Dad — official set");
+  const leftover = shared.planCatalogImport({ showNight: officialSetDump }, { workspaceLabels: true });
+  assert.equal(leftover.setlists[0]?.name, "Show Night official set");
+  assert.match(leftover.setlists[0]?.notes ?? "", /Test Band \+ Example Guests/);
   assert.deepEqual(leftover.setlists[0]?.items.map((item) => item.label), ["Harbor Lights", "Cover Example"]);
   assert.equal(leftover.songs.find((song) => song.title === "Harbor Lights")?.active, true);
   assert.equal(leftover.songs.find((song) => song.title === "Cover Example")?.active, false);
-  assert.ok(leftover.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Stalemate"));
+  assert.ok(leftover.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Example Guests"));
   assert.ok(!leftover.songs.some((song) => song.title === "Parked Demo"));
-  assert.ok(!leftover.setlists.some((setlist) => /stalemate/i.test(setlist.name) && !/guest/i.test(setlist.name)));
+  assert.equal(leftover.setlists.length, 1);
 
-  const withVault = shared.planCatalogImport({ vault: vaultFixture, showNight: officialSetDump });
+  const fictionalVault = {
+    schema_version: 3,
+    songs: [
+      ...["Harbor Lights", "Example Opener", "Example Closer"].map((title, index) => ({
+        id: `test-${index}`, title, project: "Test Band", import_scope: "default_live", is_original: true
+      })),
+      { id: "test-cover", title: "Cover Example", project: "Test Band", import_scope: "cover_not_active", is_original: false }
+    ]
+  };
+  const withVault = shared.planCatalogImport({ vault: fictionalVault, showNight: officialSetDump }, { workspaceLabels: true });
   const official = withVault.setlists.find((setlist) => setlist.sourceKey.endsWith(":set:rad-dad"));
   assert.ok(official);
   assert.deepEqual(official.items.map((item) => item.label), ["Harbor Lights"]);
   assert.equal(withVault.songs.every((song) => song.origin === "vault"), true);
   assert.ok(withVault.skipped.some((row) => row.reason === "cover_not_active" && row.title === "Cover Example" && row.source === "show_night"));
-  assert.ok(withVault.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Stalemate"));
+  assert.ok(withVault.skipped.some((row) => row.reason === "guest_set_skipped" && row.title === "Example Guests"));
   assert.ok(!withVault.songs.some((song) => /cover example|parked demo/i.test(song.title)));
   const leftoverStatus = shared.describeWorkspaceCatalogStatus({
     songs: withVault.songs.map((song) => ({ sourceKey: song.sourceKey })),
@@ -572,9 +583,10 @@ test("live Show Night official-set dump binds rad-dad and refuses suggestion row
   assert.equal(leftoverStatus.showNightSetlistCount, 1);
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(leftoverStatus), true);
 
-  const guests = shared.planCatalogImport({ showNight: officialSetDump, includeGuestSets: true });
-  assert.ok(guests.setlists.some((setlist) => setlist.name === "Stalemate — guest set"));
-  assert.match(guests.setlists.find((setlist) => setlist.name.startsWith("Stalemate"))?.notes ?? "", /not a new live band|current artist only/i);
+  const guests = shared.planCatalogImport({ showNight: officialSetDump, includeGuestSets: true }, { workspaceLabels: true });
+  const guestSet = guests.setlists.find((setlist) => setlist.name === "Example Guests — guest set");
+  assert.ok(guestSet);
+  assert.match(guestSet.notes ?? "", /current artist only/i);
 
   const suggestionPlan = shared.planCatalogImport({ showNight: suggestionDump });
   assert.deepEqual(suggestionPlan.songs, []);
