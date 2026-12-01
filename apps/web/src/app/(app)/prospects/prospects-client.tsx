@@ -1,10 +1,11 @@
 "use client";
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { Compass, ExternalLink, Plus, Save, Search, Sparkles } from "lucide-react";
+import { Compass, ExternalLink, Plus, Search, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { BookingProfileForm } from "@/components/booking-profile-form";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import type { BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact } from "@/lib/types";
 
@@ -51,20 +52,8 @@ export function ProspectsClient({
 }) {
   const router = useRouter();
   const canManage = Boolean(artistId) && accessState === "manage" && !loadError;
-  const canEditProfile = canManage && profileAvailable;
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
   const profile = initialProfile.profile;
-  const [profileForm, setProfileForm] = useState({
-    homeCity: profile?.homeCity ?? "",
-    homeRegion: profile?.homeRegion ?? "",
-    homeCountry: profile?.homeCountry ?? "US",
-    genres: profile?.genres.join(", ") ?? "",
-    targetCapacityMin: profile?.targetCapacityMin?.toString() ?? "",
-    targetCapacityMax: profile?.targetCapacityMax?.toString() ?? "",
-    bookingPitch: profile?.bookingPitch ?? "",
-    pressKitUrl: profile?.pressKitUrl ?? "",
-    liveVideoUrl: profile?.liveVideoUrl ?? ""
-  });
   const [market, setMarket] = useState({
     city: profile?.homeCity ?? "",
     region: profile?.homeRegion ?? "",
@@ -85,41 +74,6 @@ export function ProspectsClient({
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  async function saveProfile(event: React.FormEvent) {
-    event.preventDefault();
-    if (!canEditProfile) return;
-    setBusy("profile");
-    setError(null);
-    try {
-      await apiFetch("/booking-profile", {
-        method: "PUT",
-        json: {
-          homeCity: profileForm.homeCity || null,
-          homeRegion: profileForm.homeRegion || null,
-          homeCountry: profileForm.homeCountry || null,
-          genres: profileForm.genres
-            .split(",")
-            .map((genre) => genre.trim())
-            .filter(Boolean),
-          targetCapacityMin: profileForm.targetCapacityMin
-            ? Number(profileForm.targetCapacityMin)
-            : null,
-          targetCapacityMax: profileForm.targetCapacityMax
-            ? Number(profileForm.targetCapacityMax)
-            : null,
-          bookingPitch: profileForm.bookingPitch || null,
-          pressKitUrl: profileForm.pressKitUrl || null,
-          liveVideoUrl: profileForm.liveVideoUrl || null
-        }
-      });
-      router.refresh();
-    } catch (caught) {
-      setError(messageFrom(caught));
-    } finally {
-      setBusy(null);
-    }
-  }
 
   async function searchMarket(event: React.FormEvent) {
     event.preventDefault();
@@ -226,33 +180,13 @@ export function ProspectsClient({
         </p>
       ) : null}
 
+      <BookingProfileForm
+        key={artistId ?? "unavailable"}
+        artistId={canManage ? artistId : null}
+        initialProfile={profileAvailable ? initialProfile : null}
+        linkToBand
+      />
       <fieldset disabled={!canManage} className="min-w-0 space-y-6">
-      <SurfaceCard id="booking-profile" className="scroll-mt-20">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Quick booking profile</h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Save a draft any time. Complete market, genres, capacity, and pitch before converting a lead or starting a campaign.
-            </p>
-          </div>
-          <Badge variant={profileAvailable && initialProfile.ready ? "success" : "warning"}>
-            {profileAvailable ? (initialProfile.ready ? "Ready to book" : `Missing: ${initialProfile.missing.join(", ")}`) : "Profile unavailable"}
-          </Badge>
-        </div>
-        <form className="mt-4 grid gap-3 md:grid-cols-2" onSubmit={(event) => void saveProfile(event)}>
-          <FormInput label="Home city" value={profileForm.homeCity} onChange={(homeCity) => setProfileForm({ ...profileForm, homeCity })} />
-          <FormInput label="Region / state" value={profileForm.homeRegion} onChange={(homeRegion) => setProfileForm({ ...profileForm, homeRegion })} />
-          <FormInput label="Country code" value={profileForm.homeCountry} onChange={(homeCountry) => setProfileForm({ ...profileForm, homeCountry })} />
-          <FormInput label="Genres (comma separated)" value={profileForm.genres} onChange={(genres) => setProfileForm({ ...profileForm, genres })} />
-          <FormInput label="Capacity minimum" type="number" value={profileForm.targetCapacityMin} onChange={(targetCapacityMin) => setProfileForm({ ...profileForm, targetCapacityMin })} />
-          <FormInput label="Capacity maximum" type="number" value={profileForm.targetCapacityMax} onChange={(targetCapacityMax) => setProfileForm({ ...profileForm, targetCapacityMax })} />
-          <label className="block md:col-span-2"><span className="sb-label">Short booking pitch</span><textarea className="sb-input mt-1.5 min-h-20" value={profileForm.bookingPitch} onChange={(event) => setProfileForm({ ...profileForm, bookingPitch: event.target.value })} placeholder="A concise, human pitch: sound, draw, recent proof, and why this room or buyer fits." /></label>
-          <FormInput label="Press kit URL (optional)" type="url" value={profileForm.pressKitUrl} onChange={(pressKitUrl) => setProfileForm({ ...profileForm, pressKitUrl })} />
-          <FormInput label="Live video URL (optional)" type="url" value={profileForm.liveVideoUrl} onChange={(liveVideoUrl) => setProfileForm({ ...profileForm, liveVideoUrl })} />
-          <div className="md:col-span-2"><button className="sb-btn-secondary" disabled={!canEditProfile || busy === "profile"} type="submit"><Save className="h-4 w-4" />Save profile</button></div>
-        </form>
-      </SurfaceCard>
-
       <SurfaceCard>
         <div className="flex items-center gap-2"><Compass className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Search one market</h2></div>
         <p className="mt-1 text-xs text-[var(--text-muted)]">Ticketmaster is optional. If it is unavailable, this stays an honest manual prospecting workspace.</p>

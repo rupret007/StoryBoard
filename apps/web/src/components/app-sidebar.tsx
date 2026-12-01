@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   Bell,
+  BookUser,
   BrainCircuit,
   Building2,
   CalendarRange,
@@ -42,6 +43,7 @@ import type { ApprovalLifecycleCounts } from "@/lib/types";
 const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/dashboard": LayoutDashboard,
   "/setup": ListChecks,
+  "/band": BookUser,
   "/manager": BrainCircuit,
   "/operations": CalendarRange,
   "/venues": Building2,
