@@ -58,9 +58,9 @@ export class SetupService {
         title: "Press kit or live video",
         done: hasPressMaterials,
         detail: hasPressMaterials
-          ? "Your booking profile includes a press kit or live video link."
+          ? "Preview the press kit assembled from your band profile."
           : "Save a press kit URL or live video URL in your booking profile.",
-        href: "/band"
+        href: hasPressMaterials ? "/band/epk" : "/band"
       },
       {
         id: "venues",

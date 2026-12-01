@@ -42,13 +42,19 @@ const incomplete = {
 };
 
 test("all required steps can be complete while the separate optional invite is still to do", async () => {
-  const steps = incomplete.steps.map((step) => ({ ...step, done: step.id !== "team", detail: step.id !== "team" ? "Ready." : step.detail }));
+  const steps = incomplete.steps.map((step) => ({
+    ...step,
+    done: step.id !== "team",
+    detail: step.id !== "team" ? "Ready." : step.detail,
+    href: step.id === "press_kit" ? "/band/epk" : step.href
+  }));
   const html = await renderSetup({ ...incomplete, completed: 6, nextStepId: null, steps, canManage: true, isOwner: true });
   assert.match(html, /6 of 6 required steps complete/);
   assert.match(html, /<progress[^>]*value="6"[^>]*max="6"/);
   assert.match(html, /<h2[^>]*>Setup complete<\/h2>/);
   assert.match(html, /qualify a prospect in Find shows, add them to the campaign, and link a contact with an email before preparing pitches/);
   assert.match(html, /href="\/booking-campaigns"[^>]*>Open pitch campaigns/);
+  assert.match(html, /href="\/band\/epk"[^>]*>Preview press kit/);
   assert.match(html, /<\/ol><section aria-labelledby="setup-optional"[^>]*>.*Teammate invite.*To do/);
 });
 
