@@ -11,7 +11,7 @@ import { BookingAgentService } from "./booking-agent.service";
 
 const killSwitchBody = z.strictObject({ engaged: z.boolean() });
 const tickBody = z.strictObject({ dryRun: z.boolean().optional() });
-const actionsQuery = z.strictObject({
+const pageQuery = z.strictObject({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25)
 });
@@ -46,8 +46,21 @@ export class BookingAgentController {
 
   @Get("actions")
   async actions(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
-    const { page, limit } = parse(actionsQuery, query);
+    const { page, limit } = parse(pageQuery, query);
     return this.agent.actions(await this.artistId(actor, req, header), page, limit);
+  }
+
+  @Post("replies/ingest")
+  async ingestReplies(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.ingestReplies(artistId, {}, actor);
+  }
+
+  @Get("replies")
+  async replies(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
+    const { page, limit } = parse(pageQuery, query);
+    return this.agent.replies(await this.artistId(actor, req, header), page, limit);
   }
 
   @Get("settings")

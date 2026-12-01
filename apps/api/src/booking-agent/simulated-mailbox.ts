@@ -1,15 +1,17 @@
 import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integrations/adapters/adapter.types";
 
 const replyBodies = {
-  yes: "Yes, we'd like to discuss a show.",
+  yes: "Yes, let's book the show.",
   no: "Thanks for reaching out. We'll pass this time.",
   counter: "Could we discuss a shorter set?",
   needs_info: "Could you share a live video?",
   offered_date: "Would June 14, 2031 work for you?",
-  opt_out: "Please remove us from your outreach list."
+  opt_out: "Please remove us from your outreach list.",
+  out_of_office: "I am out of the office.",
+  unknown: "Message received."
 };
 
-type ScriptedReply = { kind: keyof typeof replyBodies; body?: string };
+type ScriptedReply = { kind: keyof typeof replyBodies; body?: string; subject?: string; fromEmail?: string; isFromUser?: boolean };
 type Outbound = GmailDraft & { kind: "draft" | "send"; id: string; threadId: string };
 
 export class SimulatedMailbox implements GmailAdapter {
@@ -19,6 +21,7 @@ export class SimulatedMailbox implements GmailAdapter {
   private providerAttempts = 0;
   private readonly outbound = new Map<string, Outbound[]>();
   private readonly replies = new Map<string, ScriptedReply[]>();
+  private readonly received = new Map<string, GmailThreadMessage[]>();
   private readonly threads = new Map<string, string>();
 
   constructor() {
@@ -44,8 +47,8 @@ export class SimulatedMailbox implements GmailAdapter {
     return (this.outbound.get(email.trim().toLowerCase()) ?? []).map((message) => ({ ...message }));
   }
 
-  scriptReply(email: string, reply: ScriptedReply) {
-    const key = email.trim().toLowerCase();
+  scriptReply(emailOrThreadId: string, reply: ScriptedReply) {
+    const key = emailOrThreadId.trim().toLowerCase();
     this.replies.set(key, [...(this.replies.get(key) ?? []), { ...reply }]);
   }
 
@@ -70,12 +73,15 @@ export class SimulatedMailbox implements GmailAdapter {
 
   async getTrackedThread(threadId: string): Promise<GmailThreadMessage[]> {
     const fromEmail = this.threads.get(threadId);
-    const reply = fromEmail && this.replies.get(fromEmail)?.shift();
-    if (!fromEmail || !reply) return [];
-    return [{
-      messageId: `simulated-reply-${++this.sequence}`, threadId, fromEmail,
-      receivedAt: new Date().toISOString(), isFromUser: false,
-      bodyText: reply.body ?? replyBodies[reply.kind]
-    }];
+    if (!fromEmail) return [];
+    const history = this.received.get(threadId) ?? [];
+    const reply = this.replies.get(threadId)?.shift() ?? this.replies.get(fromEmail)?.shift();
+    if (reply) history.push({
+      messageId: `simulated-reply-${++this.sequence}`, threadId, fromEmail: reply.fromEmail ?? fromEmail,
+      receivedAt: new Date().toISOString(), isFromUser: reply.isFromUser ?? false,
+      subject: reply.subject, bodyText: reply.body ?? replyBodies[reply.kind]
+    });
+    this.received.set(threadId, history);
+    return history.map((message) => ({ ...message }));
   }
 }

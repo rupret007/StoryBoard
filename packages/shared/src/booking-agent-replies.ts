@@ -1,0 +1,104 @@
+import { z } from "zod";
+import { requiresHumanEscalation } from "./booking-agent-policy";
+
+export type BookingAgentReplyKind = "yes" | "no" | "counter_offer" | "needs_info" | "offered_date" | "opt_out" | "out_of_office" | "unknown";
+
+const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
+const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email)|take (?:me|us) off (?:your|the) list)\b/i;
+const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
+const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
+const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b/i;
+const affirmative = /(?:^|[.!\n]\s*)(?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) book(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) confirmed|(?:booking |show )?confirmed)(?:[.!]|$)/i;
+const dateOffer = /\b(?:we (?:can|could) (?:offer|do|host)|we have|are you (?:free|available)|how about|would .+ work|does .+ work|can you (?:do|play))\b/i;
+const counter = /\b(?:counter[ -]?offer|instead|(?:shorter|longer|different) (?:set|slot)|if you (?:can|could)|we (?:can|could) (?:offer|do) .*(?:opening|support|slot))\b/i;
+const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const month = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/gi;
+const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?:next|this) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
+
+const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
+const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
+
+function authoredBody(body: string) {
+  const lines = [];
+  const source = body.split(/\r?\n/).map((line) => line.trim());
+  for (const [index, line] of source.entries()) {
+    if (!line || line.startsWith(">")) continue;
+    const wrappedQuote = /^on /i.test(line) && /.+ wrote:$/i.test(source[index + 1] ?? "");
+    if (mailBoundary.test(line) || wrappedQuote || (lines.length && signOff.test(line))) break;
+    lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+function dateEvidence(text: string, referenceDate?: string) {
+  const dates: string[] = text.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+  const named = [...text.matchAll(month)];
+  const relatives = [...text.matchAll(relative)];
+  for (const [, name, day, year] of named) {
+    if (!name || !day || !year) continue;
+    const number = monthNames.findIndex((candidate) => candidate.startsWith(name.toLowerCase().slice(0, 3))) + 1;
+    dates.push(`${year}-${String(number).padStart(2, "0")}-${day.padStart(2, "0")}`);
+  }
+  if (referenceDate && z.iso.date().safeParse(referenceDate).success) {
+    for (const [word] of relatives) {
+      const offset = { today: 0, tomorrow: 1 }[word.toLowerCase()];
+      if (offset !== undefined) dates.push(new Date(Date.parse(referenceDate) + offset * 86_400_000).toISOString().slice(0, 10));
+    }
+  }
+  const extractedDates = [...new Set(dates.filter((date) => z.iso.date().safeParse(date).success))];
+  return { hasDate: extractedDates.length > 0 || named.some((match) => !match[3]) || relatives.length > 0, extractedDates };
+}
+
+export function classifyBookingAgentReply(subject: string, body: string, referenceDate?: string) {
+  const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
+  const content = authoredBody(body).normalize("NFKC").replace(/[‘’]/g, "'");
+  // Reply-prefixed subjects are unreliable evidence of a booking decision.
+  const authoredSubject = replyPrefix.test(header) ? "" : header;
+  const text = [authoredSubject, content].filter(Boolean).join("\n");
+  const clauses = text.match(/[^.!?\n]+[!?]*/g)?.map((clause) => clause.trim()).filter(Boolean) ?? [];
+  const questions = clauses.filter((clause) => clause.endsWith("?") ||
+    /^(?:please\s+|(?:can|could|would|will) you\b|(?:what|where|when|who|how)\b|(?:send|share|tell)\b)/i.test(clause));
+  const { extractedDates, hasDate } = dateEvidence(text, referenceDate);
+  const evidence = [header, content].join("\n");
+  const mentionsMoneyOrContract = requiresHumanEscalation(evidence);
+  function result(kind: BookingAgentReplyKind, confidence = 0.95) {
+    return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions };
+  }
+  if (optOut.test(evidence)) return result("opt_out", 1);
+  if (outOfOffice.test(header) || /^this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content) || /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(content)) return result("out_of_office");
+  if (decline.test(text)) return result("no");
+  if (!negative.test(evidence) && !mentionsMoneyOrContract && affirmative.test(text.replace(/\n/g, ".\n").replace(/[!.]+\?/g, "?"))) return result("yes");
+  if (counter.test(text)) return result("counter_offer", 0.85);
+  if (hasDate && !negative.test(evidence) && dateOffer.test(text)) return result("offered_date", 0.9);
+  if (questions.length) return result("needs_info", 0.85);
+  return result("unknown", 0.25);
+}
+
+type ProfileFacts = {
+  pressKitUrl: string | null; liveVideoUrl: string | null; genres: string[];
+  homeCity: string | null; homeRegion: string | null; homeCountry: string | null;
+  targetCapacityMin: number | null; targetCapacityMax: number | null;
+};
+
+export function answerBookingAgentReply(subject: string, body: string, profile: ProfileFacts | null) {
+  if (!profile) return null;
+  // Match complete requests and reject any extra clause that could change their meaning.
+  const text = [subject.trim().replace(replyPrefix, ""), authoredBody(body)].join("\n")
+    .normalize("NFKC").replace(/[‘’]/g, "'");
+  const requests = text.split(/[.!?\n]+/).map((part) => part.trim().replace(/^(?:hi|hello|hey|thanks),\s*/i, ""))
+    .filter((part) => part && !/^(?:(?:hi|hello|hey)(?: there)?|(?:thanks|thank you)(?: for reaching out)?),?$/i.test(part));
+  const { pressKitUrl, liveVideoUrl, genres, homeCity, homeRegion, homeCountry, targetCapacityMin, targetCapacityMax } = profile;
+  const market = [homeCity, homeRegion, homeCountry].filter(Boolean).join(", ");
+  const answers = requests.map((request) => {
+    const fact = request.replace(/^(?:(?:(?:can|could|would) you )?(?:please )?(?:send|share|provide) (?:me |us )?|do you have |what(?: is|'s) )/i, "");
+    if (/^(?:(?:a |the )?link to )?(?:an? |the |your )?(?:press kit|epk)(?: link)?$/i.test(fact) && pressKitUrl) return `Press kit: ${pressKitUrl}`;
+    if (/^(?:(?:a |the )?link to )?(?:a |the |your )?live (?:video|performance video)(?: link)?$/i.test(fact) && liveVideoUrl) return `Live video: ${liveVideoUrl}`;
+    if (/^(?:what (?:genre(?:s)?|style|kind of music) (?:do you play|are you)|your (?:genre|style))$/i.test(fact) && genres.length) return `Genres: ${genres.join(", ")}`;
+    if (/^where (?:are you (?:based|from)|is the band based)$/i.test(fact) && market) return `Home market: ${market}`;
+    if (/^what (?:venue )?capacity (?:do you (?:typically )?play|are you targeting)$/i.test(fact) && targetCapacityMin != null && targetCapacityMax != null) {
+      return `Target venue capacity: ${targetCapacityMin}–${targetCapacityMax}`;
+    }
+    return null;
+  });
+  return answers.length && answers.every(Boolean) ? [...new Set(answers)].join("\n") : null;
+}
