@@ -10,6 +10,7 @@ import {
   Req,
   UseGuards
 } from "@nestjs/common";
+import { venueImportSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
@@ -147,6 +148,22 @@ export class VenuesController {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     return this.venues.create(artistId, body, operator.email, operator.id);
+  }
+
+  @Post("import")
+  async importVenues(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = venueImportSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.flatten());
+    }
+    return this.venues.importRows(artistId, parsed.data, operator);
   }
 
   @Patch(":id")

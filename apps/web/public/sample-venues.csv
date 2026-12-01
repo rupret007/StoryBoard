@@ -1,0 +1,4 @@
+name,city,state,capacity,website,bookingEmail,bookingUrl,contactName,contactKind,notes
+Example Hall,Sample City,Example State,300,https://example.com/hall,booking@example.com,,Example Booking Team,venue_staff,"Load-in near the stage, through the side door"
+Example Loft,Demo City,Example State,120,https://example.com/loft,,https://example.com/loft/apply,,,Seated room
+Example Pavilion,Model Town,Example State,500,https://example.com/pavilion,pavilion@example.com,,,,Outdoor stage

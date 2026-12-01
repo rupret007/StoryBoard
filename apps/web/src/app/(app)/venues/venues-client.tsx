@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { isSafeHttpUrl } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
+import { VenueImportCard } from "./venue-import-card";
 
 type VenuePackDetail = {
   venue: Venue;
@@ -199,8 +200,23 @@ export function VenuesClient({
       {formError ? (
         <div role="alert" className="text-sm text-red-200">{formError}</div>
       ) : null}
+      {initialVenues.length === 0 && !loadError ? (
+        <EmptyState
+          title="No venues yet"
+          description={canManage
+            ? "Add your first venue or import a CSV of venues and booking contacts."
+            : "An owner or member can add the first venue for this band."}
+          icon={<Building2 className="h-6 w-6" />}
+          action={canManage ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              <a href="#add-venue" className="sb-btn-secondary">Add venue</a>
+              <a href="#import-venues" className="sb-btn-secondary">Import CSV</a>
+            </div>
+          ) : null}
+        />
+      ) : null}
       {canManage && !loadError ? (
-      <SurfaceCard>
+      <SurfaceCard id="add-venue">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Add venue
         </h2>
@@ -247,7 +263,8 @@ export function VenuesClient({
         </form>
       </SurfaceCard>
       ) : null}
-
+      {canManage && artistId && !loadError ? <VenueImportCard artistId={artistId} /> : null}
+      {initialVenues.length > 0 ? (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
         <VenueTable
           artistId={artistId}
@@ -275,6 +292,7 @@ export function VenuesClient({
           onRetry={() => selectedId && void loadPack(selectedId)}
         />
       </div>
+      ) : null}
     </div>
   );
 }
@@ -311,20 +329,6 @@ function VenueTable({
       </SurfaceCard>
     );
   }
-  if (allCount === 0) {
-    return (
-      <EmptyState
-        title="No venues yet"
-        description={
-          canManage
-            ? "Venues anchor your CRM and booking outreach. Add one above to get started."
-            : "No venues are recorded for this band yet. An owner or member can add the first room."
-        }
-        icon={<Building2 className="h-6 w-6" />}
-      />
-    );
-  }
-
   return (
     <SurfaceCard padding="none" className="overflow-hidden">
       <div className="border-b border-[var(--border)] px-4 py-3">
