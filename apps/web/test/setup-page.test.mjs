@@ -31,9 +31,9 @@ const incomplete = {
   total: 6,
   nextStepId: "profile",
   steps: [
-    ["profile", "Booking profile", "Save your profile.", "/prospects#booking-profile"],
-    ["members", "Active band member", "Add a name in Manager.", "/manager#band-context"],
-    ["press_kit", "Press kit or live video", "Save a press kit URL.", "/prospects#booking-profile"],
+    ["profile", "Booking profile", "Save your profile.", "/band"],
+    ["members", "Active band member", "Add a name in Manager.", "/band"],
+    ["press_kit", "Press kit or live video", "Save a press kit URL.", "/band"],
     ["venues", "Three venues", "Use Add venue.", "/venues#add-venue"],
     ["templates", "First-pitch template", "Save a reusable email body.", "/booking-campaigns#first-pitch-template"],
     ["first_campaign", "First pitch campaign", "Choose Create campaign.", "/booking-campaigns#new-campaign"],
@@ -56,8 +56,8 @@ test("viewers see who can complete each step and get read-only links", async () 
   const html = await renderSetup({ ...incomplete, canManage: false, isOwner: false });
   assert.equal([...html.matchAll(/An owner or member can complete this step\./g)].length, 5);
   assert.equal([...html.matchAll(/Only an owner can complete this step\./g)].length, 2);
-  assert.match(html, /href="\/prospects#booking-profile"[^>]*>View booking profile/);
-  assert.match(html, /href="\/manager#band-context"[^>]*>View Manager/);
+  assert.match(html, /href="\/band"[^>]*>View booking profile/);
+  assert.match(html, /href="\/band"[^>]*>View Manager/);
   assert.match(html, /href="\/venues"[^>]*>View venues/);
   assert.match(html, /href="\/booking-campaigns"[^>]*>View pitch campaigns/);
   assert.doesNotMatch(html, /Save your profile|Add a name in Manager|Save a press kit URL|Use Add venue|Save a reusable email body|Choose Create campaign|Use Team to invite/);
@@ -66,8 +66,8 @@ test("viewers see who can complete each step and get read-only links", async () 
 
 test("members get links to the forms they can use and owner guidance for templates and invites", async () => {
   const html = await renderSetup({ ...incomplete, canManage: true, isOwner: false });
-  assert.match(html, /href="\/prospects#booking-profile"[^>]*>Edit booking profile/);
-  assert.match(html, /href="\/manager#band-context"[^>]*>Open lineup setup/);
+  assert.match(html, /href="\/band"[^>]*>Edit booking profile/);
+  assert.match(html, /href="\/band"[^>]*>Open lineup setup/);
   assert.match(html, /href="\/venues#add-venue"/);
   assert.match(html, /href="\/booking-campaigns#new-campaign"/);
   assert.match(html, /First-pitch template<\/h2>.*?Only an owner can complete this step\.<\/p>/);

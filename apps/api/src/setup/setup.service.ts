@@ -42,7 +42,7 @@ export class SetupService {
         title: "Booking profile",
         done: ready,
         detail: ready ? "Your booking profile is ready." : `Add ${missing.join(", ")} in Find shows, then save your profile.`,
-        href: "/prospects#booking-profile"
+        href: "/band"
       },
       {
         id: "members",
@@ -51,7 +51,7 @@ export class SetupService {
         detail: member
           ? "Your lineup has an active member."
           : "Add a name in Manager’s guided setup and submit it. After guided setup, use Edit context → Working lineup.",
-        href: "/manager#band-context"
+        href: "/band"
       },
       {
         id: "press_kit",
@@ -60,7 +60,7 @@ export class SetupService {
         detail: hasPressMaterials
           ? "Your booking profile includes a press kit or live video link."
           : "Save a press kit URL or live video URL in your booking profile.",
-        href: "/prospects#booking-profile"
+        href: "/band"
       },
       {
         id: "venues",

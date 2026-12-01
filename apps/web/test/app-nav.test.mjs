@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWebModule } from "./component-harness.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sidebar = readFileSync(join(root, "src/components/app-sidebar.tsx"), "utf8");
@@ -31,6 +33,35 @@ test("S03 phone drawer renders clustered booking rows, not the flat 16-item list
   assert.match(sidebar, /data-testid=\{`mobile-nav-\$\{screen\}-rows`\}/);
   assert.match(sidebar, /item\.kind === "cluster"/);
   assert.match(sidebar, /APP_NAV_LINKS\.map/);
+});
+
+test("Band profile appears once in the phone drawer, inside the More navigation landmark", () => {
+  let state;
+  const { MobileAppNav } = loadWebModule("../src/components/app-sidebar.tsx", {
+    imports: {
+      "@/components/operator-session": { OperatorSession: () => null },
+      "next/navigation": { usePathname: () => "/band" },
+      "next/link": { default: "a" },
+      react: {
+        useState: () => [state.shift(), () => {}],
+        useRef: (current) => ({ current }),
+        useId: () => "example-nav",
+        useEffect: () => {}
+      }
+    }
+  });
+  function render(screen) {
+    state = [true, screen];
+    return renderToStaticMarkup(MobileAppNav({ approvalAttention: null, memberships: [], currentArtistId: null }));
+  }
+
+  const root = render("root");
+  const booking = render("booking");
+  const more = render("more");
+  const rootRows = root.match(/data-testid="mobile-nav-root-rows">(.*?)<\/nav>/)[1];
+  assert.equal([...rootRows.matchAll(/<(?:a|button)\b/g)].length, APP_NAV_MOBILE_ROOT_MAX_ROWS);
+  assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/band"/g)].length, 1);
+  assert.match(more, /<nav[^>]+aria-label="More"[^>]*>[^]*?<a href="\/band" aria-current="page"[^]*?Band profile[^]*?<\/nav>/);
 });
 
 test("Get started appears once in desktop navigation and once under More on mobile", () => {

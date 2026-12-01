@@ -2,21 +2,44 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
+const { MembershipService } = require("../dist/auth/membership.service.js");
+const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
 const { validateMemberAccountLink } = require("../dist/manager/member-account-link.js");
+const { ManagerController } = require("../dist/manager/manager.controller.js");
 const { ManagerService } = require("../dist/manager/manager.service.js");
 const { OperationsService } = require("../dist/operations/operations.service.js");
 
 function fixture() {
-  let state = { member: { id: "performer-a", artistId: "band-a", name: "Player", linkedOperatorId: null }, participant: { id: "participant-a", response: "unknown", assignment: "Lead vocal", notes: "Bring guitar" }, audits: [] };
+  let state = {
+    members: [
+      { id: "performer-a", artistId: "band-a", name: "Player", linkedOperatorId: null, active: true },
+      { id: "performer-b", artistId: "band-b", name: "Example Performer", linkedOperatorId: null, active: true }
+    ],
+    participant: { id: "participant-a", response: "unknown", assignment: "Lead vocal", notes: "Bring guitar" },
+    audits: []
+  };
   let failAudit = false;
   const memberships = new Map([["owner", "owner"], ["player", "member"], ["viewer", "viewer"]]);
+  const matchesWhere = (member, where) => Object.entries(where).every(([key, value]) =>
+    value === undefined || member[key] === value
+  );
   const makeClient = (getState) => ({
     artistMembership: { findUnique: async ({ where }) => where.operatorId_artistId.artistId === "band-a" && memberships.has(where.operatorId_artistId.operatorId) ? { role: memberships.get(where.operatorId_artistId.operatorId) } : null },
     bandMember: {
-      findUnique: async ({ where }) => getState().member.linkedOperatorId === where.artistId_linkedOperatorId.linkedOperatorId ? structuredClone(getState().member) : null,
-      findFirst: async ({ where }) => where.artistId === "band-a" && where.id === "performer-a" && (!where.linkedOperatorId || where.linkedOperatorId === getState().member.linkedOperatorId) ? structuredClone(getState().member) : null,
-      update: async ({ data }) => Object.assign(getState().member, data),
-      create: async ({ data }) => Object.assign(getState().member, data)
+      findMany: async ({ where = {} } = {}) => getState().members.filter((member) => matchesWhere(member, where)),
+      findUnique: async ({ where }) => {
+        const { artistId, linkedOperatorId } = where.artistId_linkedOperatorId;
+        return structuredClone(getState().members.find((member) => member.artistId === artistId && member.linkedOperatorId === linkedOperatorId) ?? null);
+      },
+      findFirst: async ({ where = {} } = {}) => structuredClone(
+        getState().members.find((member) => matchesWhere(member, where)) ?? null
+      ),
+      update: async ({ where, data }) => Object.assign(getState().members.find((member) => member.id === where.id), data),
+      create: async ({ data }) => {
+        const member = { id: `performer-${getState().members.length + 1}`, ...data };
+        getState().members.push(member);
+        return member;
+      }
     },
     bandEvent: { findFirst: async ({ where }) => where.artistId === "band-a" && where.id === "event-a" ? { id: "event-a" } : null },
     eventParticipant: { upsert: async ({ update }) => Object.assign(getState().participant, update) },
@@ -25,8 +48,39 @@ function fixture() {
   const client = makeClient(() => state);
   client.$transaction = async (work) => { const draft = structuredClone(state); const result = await work(makeClient(() => draft)); state = draft; return result; };
   const audit = { log: async (entry, tx) => { assert.ok(tx, "audit must commit with the mutation"); return tx.auditEvent.create({ data: entry }); } };
-  return { client, manager: new ManagerService({ client }, audit, { get: () => false }), operations: new OperationsService({ client }, audit, {}), state: () => state, failAudit: () => { failAudit = true; } };
+  return { client, manager: new ManagerService({ client }, audit, { get: () => false }), operations: new OperationsService({ client }, audit, {}), state: () => ({ ...state, member: state.members[0] }), failAudit: () => { failAudit = true; } };
 }
+
+test("member routes use the requested band and grant viewers read-only roster access", async () => {
+  const { manager, client, state } = fixture();
+  const prisma = { client };
+  const controller = new ManagerController(manager, new MembershipService(prisma), new RolePolicyService(prisma));
+  const req = { storyboardSession: { currentArtistId: "band-b" } };
+  const viewer = { id: "viewer", email: "viewer@example.com" };
+  const player = { id: "player", email: "player@example.com" };
+  const band = "band-a";
+
+  assert.deepEqual((await controller.members(viewer, req, band)).map((member) => member.id), ["performer-a"]);
+  await assert.rejects(() => controller.members(viewer, req, "band-b"), { status: 403 });
+  await assert.rejects(() => controller.createMember({ name: "Test Performer" }, viewer, req, band), { status: 403 });
+  await assert.rejects(() => controller.patchMember("performer-a", { active: false }, viewer, req, band), { status: 403 });
+  const otherMember = structuredClone(state().members.find((member) => member.id === "performer-b"));
+  await assert.rejects(() => controller.patchMember("performer-b", { active: false }, player, req, band), { status: 404 });
+  assert.deepEqual(state().members.find((member) => member.id === otherMember.id), otherMember);
+  assert.equal(state().audits.length, 0);
+
+  const created = await controller.createMember({ name: "Test Performer", instruments: ["Drums"] }, player, req, band);
+  assert.equal(created.artistId, band);
+  assert.equal(created.active, true);
+  const inactive = await controller.patchMember(created.id, { active: false }, player, req, band);
+  assert.equal(inactive.active, false);
+  assert.deepEqual(inactive.instruments, ["Drums"]);
+  assert.deepEqual((await controller.members(viewer, req, band)).map((member) => member.id), ["performer-a", created.id]);
+  assert.deepEqual(state().audits.map(({ artistId, action }) => [artistId, action]), [
+    [band, "manager.member_created"],
+    [band, "manager.member_updated"]
+  ]);
+});
 
 test("performer accounts require owner approval and current same-band member access", async () => {
   const f = fixture();
