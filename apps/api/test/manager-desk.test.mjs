@@ -38,14 +38,16 @@ test("AI-enabled Manager service persists recorded desk answers without attempti
   service.sharedFacts = (value) => value;
   service.safeFacts = () => ({});
   service.knownIds = () => new Set();
-  for (const [question, expected] of [
+  for (const [question, ...expected] of [
     ["Manager desk snapshot", /Setlists: No songs or setlists/],
     ["What is today's schedule?", /No event for today is recorded/],
     ["Which invoices are unpaid?", /No unpaid invoices are recorded/],
-    ["What is our setlist?", /Vault is the sole catalog/]
+    ["What is our setlist?",
+      /Your source catalog remains the sole source of truth for songs/,
+      /published setlist_ready_default_import \/ default_live selection in your local app_api\.json/]
   ]) {
-    const result = await service.chat("fixture", { message: question }, "offline@test", "operator");
-    assert.match(result.message.content, expected);
+    const result = await service.chat("fixture", { message: question }, "offline@example.com", "operator");
+    for (const wording of expected) assert.match(result.message.content, wording);
     const run = runs.at(-1);
     assert.equal(run.mode, "deterministic");
     assert.equal(run.trace.recordedDesk.providerBypassed, true);

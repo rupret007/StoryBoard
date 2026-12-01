@@ -17,6 +17,7 @@ import { TasksService } from "../tasks/tasks.service";
 import type { VenueCreateOpportunityInput, VenueCreateProspectInput } from "./venue-booking.schema";
 
 const VENUE_PROSPECT_SOURCE = "venue_crm";
+const OUTREACH_NOTE = "Your team owns outreach. StoryBoard records prospects and drafts only. Nothing sends automatically.";
 
 @Injectable()
 export class VenueBookingService {
@@ -156,8 +157,8 @@ export class VenueBookingService {
         created: false,
         contactLinked: Boolean(prospect.contactId),
         applicationTask: null,
-        travisNote:
-          "Travis owns the send. StoryBoard records prospects and drafts only — nothing auto-pitches from here."
+        outreachNote: OUTREACH_NOTE,
+        travisNote: OUTREACH_NOTE
       };
     }
 
@@ -227,8 +228,8 @@ export class VenueBookingService {
       created: true,
       contactLinked: Boolean(prospect.contactId),
       applicationTask,
-      travisNote:
-        "Travis owns the send. StoryBoard records prospects and drafts only — nothing auto-pitches from here."
+      outreachNote: OUTREACH_NOTE,
+      travisNote: OUTREACH_NOTE
     };
   }
 }

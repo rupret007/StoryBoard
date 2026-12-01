@@ -12,7 +12,7 @@ test("Social composer starts a new drop, media first, before Connect", () => {
   assert.doesNotMatch(client, /useState<SocialPost \| null>\(initial\?\.posts\[0\]/);
   const composerAt = client.indexOf('data-testid="social-composer"');
   const dropzoneAt = client.indexOf('data-testid="social-file-dropzone"');
-  const noteAt = client.indexOf('placeholder="Manic live at Burlington, Friday"');
+  const noteAt = client.indexOf('placeholder="Live at Example Hall on Friday"');
   const connectAt = client.indexOf('data-testid="social-connect-accounts"');
   assert.ok(composerAt > 0 && dropzoneAt > composerAt);
   assert.ok(noteAt > dropzoneAt, "Official upload-first flows put the file ahead of the caption note");

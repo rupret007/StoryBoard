@@ -47,7 +47,7 @@ export function CatalogImportForm({ artistId, canManage }: { artistId: string | 
     const vault = parseLocalVaultFeedJson(vaultText);
     const showNight = parseLocalShowNightJson(showNightText);
     if (vault == null && showNight == null) {
-      throw new Error("Provide a local Vault data/app_api.json feed and/or a Show Night show.json or official-set dump");
+      throw new Error("Provide a local catalog JSON file, a Show Night show.json or official-set dump, or both");
     }
     return {
       ...(vault !== undefined ? { vault } : {}),
@@ -86,15 +86,15 @@ export function CatalogImportForm({ artistId, canManage }: { artistId: string | 
 
   return (
     <SurfaceCard>
-      <h2 className="font-semibold">Import catalog</h2>
+      <h2 className="font-semibold">Import catalog JSON</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">
-        Vault is the catalog brain. Choose or paste its <strong>local data/app_api.json feed</strong>, not the master catalog spine — StoryBoard will not fetch a URL, auto-post, or invent a fourth live band. Travis books. Show Night accepts a local <strong>show.json</strong> or official-set dump; public suggestions are not the official set and are not fetched. Preview first; apply writes the reviewed songs and setlists onto this artist only. Parked catalogs and guest sets stay out unless you use the CLI flags.
+        Choose or paste a local catalog export in <strong>app_api.json format</strong> or a Show Night <strong>show.json</strong> or official-set dump. Preview first, then apply to save the reviewed songs and setlists in this workspace. The default import includes songs from parked projects only when the export publishes them in its default selection. Guest sets require opt-in. StoryBoard never fetches a URL, sends a pitch, or publishes a post from an import.
       </p>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <label>
-          <span className="sb-label">Vault StoryBoard feed (data/app_api.json)</span>
+          <span className="sb-label">Catalog export (app_api.json)</span>
           <input
-            aria-label="Local Vault catalog file"
+            aria-label="Local catalog JSON file"
             className="sb-input mt-1.5"
             type="file"
             accept=".json,application/json"
@@ -102,7 +102,7 @@ export function CatalogImportForm({ artistId, canManage }: { artistId: string | 
             onChange={(event) => void readLocalFile(event.target.files?.[0], updateVault)}
           />
           <textarea
-            aria-label="Vault JSON"
+            aria-label="Catalog JSON"
             className="sb-input mt-2 min-h-28 font-mono text-xs"
             value={vaultText}
             disabled={controlsDisabled}
@@ -126,7 +126,6 @@ export function CatalogImportForm({ artistId, canManage }: { artistId: string | 
             value={showNightText}
             disabled={controlsDisabled}
             onChange={(event) => updateShowNight(event.target.value)}
-            placeholder='{"radDadSet":[]}'
           />
         </label>
       </div>

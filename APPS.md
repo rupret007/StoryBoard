@@ -18,20 +18,19 @@ catalog, a promo publisher, or a rehearsal room.
 1. In Vault, keep `data/master_catalog.json` as the spine. Regenerate the slim
    StoryBoard feed with `python3 scripts/export_app_api.py` → `data/app_api.json`.
    StoryBoard rejects the spine as an import file.
-2. On a machine that already has those **local** files, dry-run then apply:
+2. On a machine that already has those **local** files, dry-run then apply. Replace
+   `example-band` with the target workspace's artist slug.
 
    ```bash
-   pnpm catalog:import
-   pnpm catalog:import -- --source /path/to/app_api.json
-   pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json --apply --artist default
+   pnpm catalog:import -- --source /path/to/app_api.json --artist example-band
+   pnpm catalog:import -- --source /path/to/app_api.json --apply --artist example-band
+   pnpm catalog:import -- --source /path/to/app_api.json --show-night /path/to/show.json --apply --artist example-band
    ```
 
-   `pnpm catalog:import` with no `--source` dry-runs the checked-in
-   `app_api.json` shape. Seed does the same when `VAULT_CATALOG_PATH` is
-   unset. Point `VAULT_CATALOG_PATH` at the local `data/app_api.json` feed and set
-   `VAULT_CATALOG_APPLY=true` to write. HTTP / Band operations equivalent:
-   paste or choose the same local JSON in **Music & setlists**
-   (`POST /songs/import`, `dryRun` defaults true). Show Night accepts a local
+   Seed skips catalog import when `VAULT_CATALOG_PATH` is unset. Set it to the
+   local `data/app_api.json` feed to preview, and set `VAULT_CATALOG_APPLY=true`
+   to write. In Band operations, paste or choose the same local JSON in
+   **Music & setlists** (`POST /songs/import`, `dryRun` defaults true). Show Night accepts a local
    `show.json` or official-set dump; public suggestions are not the official
    set. The Band operations preview names planned titles and parked / cover /
    Travis skips. Remote catalog URLs are rejected.

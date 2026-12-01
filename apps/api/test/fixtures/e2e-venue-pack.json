@@ -1,0 +1,10 @@
+{
+  "slug": "example-hall",
+  "name": "Example Hall",
+  "city": "Example City",
+  "region": "Example Region",
+  "capacity": null,
+  "matchKeys": ["example hall"],
+  "email": "canonical@example.com",
+  "applyUrl": "https://canonical.example.com/apply"
+}

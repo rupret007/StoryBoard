@@ -21,7 +21,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
         method: "POST",
         json: { name: name.trim() }
       });
-      router.refresh();
+      window.location.replace("/setup");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not create artist"
@@ -74,7 +74,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)]"
-              placeholder="e.g. North River Band"
+              placeholder="Your band name"
               autoComplete="organization"
             />
           </label>

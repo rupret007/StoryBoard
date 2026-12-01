@@ -5,8 +5,6 @@ import { resolve } from "node:path";
 import pg from "pg";
 import { randomBytes } from "crypto";
 
-const SAMPLE_CATALOG = resolve("packages/shared/test/fixtures/vault-app-api.sample.json");
-
 function cuidLike() {
   const t = Date.now().toString(36);
   const r = randomBytes(8).toString("hex");
@@ -21,6 +19,7 @@ if (!connectionString) {
 
 const seedEmail = process.env.SEED_OPERATOR_EMAIL?.trim() || "dev@localhost";
 const seedName = process.env.SEED_OPERATOR_NAME?.trim() || "Local Dev";
+const seedArtistSlug = "default";
 
 async function main() {
   const client = new pg.Client({ connectionString });
@@ -29,7 +28,7 @@ async function main() {
   try {
     let artistRes = await client.query(
       `SELECT id FROM "Artist" WHERE slug = $1`,
-      ["default"]
+      [seedArtistSlug]
     );
     let artistId;
     if (artistRes.rows.length === 0) {
@@ -38,7 +37,7 @@ async function main() {
       await client.query(
         `INSERT INTO "Artist" ("id","name","slug","createdAt","updatedAt")
          VALUES ($1,$2,$3,$4,$5)`,
-        [artistId, "My Artist", "default", now, now]
+        [artistId, "My Artist", seedArtistSlug, now, now]
       );
     } else {
       artistId = artistRes.rows[0].id;
@@ -85,47 +84,46 @@ async function main() {
       demo = await seedGenericDemoOps(client, artistId);
     }
 
-    const vaultImport = importLocalVaultCatalog();
-    if (vaultImport.empty) {
-      console.log(vaultImport.message);
+    const catalogImport = importLocalCatalog();
+    if (catalogImport.empty) {
+      console.log(catalogImport.message);
     }
 
-    const dfwVenuePacks = await seedDfwVenuePackRows(client, artistId);
+    const dfwVenuePacks = /^(1|true|yes)$/i.test(process.env.SEED_DFW_VENUE_PACKS ?? "")
+      ? await seedDfwVenuePackRows(client, artistId)
+      : null;
 
-    console.log("Seed OK:", { artistId, operatorId, email: seedEmail, demoOps: demo, vaultImport, dfwVenuePacks });
+    console.log("Seed OK:", { artistId, operatorId, demoOps: demo, catalogImport, ...(dfwVenuePacks ? { dfwVenuePacks } : {}) });
   } finally {
     await client.end();
   }
 }
 
-function importLocalVaultCatalog() {
+function importLocalCatalog() {
   const requested = process.env.VAULT_CATALOG_PATH?.trim();
   if (requested && (/^[a-z][a-z0-9+.-]*:\/\//i.test(requested) || requested.startsWith("//"))) {
     throw new Error("VAULT_CATALOG_PATH must be a local file path, not a URL");
   }
-  const source = requested || SAMPLE_CATALOG;
-  if (!existsSync(source)) {
+  if (!requested || !existsSync(requested)) {
     return {
       empty: true,
       skipped: true,
-      reason: requested ? "VAULT_CATALOG_PATH missing" : "sample fixture missing",
-      message: "Song table left empty. Vault is the catalog. Place a local app_api.json and run pnpm catalog:import."
+      reason: requested ? "Catalog file missing" : "No catalog file selected",
+      message: "No songs were imported. To preview a catalog, run pnpm catalog:import -- --source ./app_api.json."
     };
   }
   const apply = /^(1|true|yes)$/i.test(process.env.VAULT_CATALOG_APPLY ?? "");
-  const args = [resolve("scripts/import-catalog.mjs"), "--source", resolve(source)];
+  const args = [resolve("scripts/import-catalog.mjs"), "--source", resolve(requested), "--artist", seedArtistSlug];
   if (apply) args.push("--apply");
   const result = spawnSync(process.execPath, args, { stdio: "inherit", env: process.env });
-  if (result.status !== 0) throw new Error("Vault catalog import failed");
+  if (result.status !== 0) throw new Error("Catalog JSON import failed");
   return {
     empty: !apply,
     skipped: false,
     applied: apply,
-    source: resolve(source),
-    usedSample: !requested,
     message: apply
-      ? `Applied Vault catalog from ${resolve(source)}.`
-      : `Song table left empty after a Vault dry-run of ${resolve(source)}. Re-run with VAULT_CATALOG_APPLY=true or pnpm catalog:import -- --apply to write. This empty table is not a second catalog.`
+      ? "Catalog JSON applied."
+      : "Catalog JSON previewed. Set VAULT_CATALOG_APPLY=true to apply the selected file."
   };
 }
 
