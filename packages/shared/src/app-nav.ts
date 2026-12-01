@@ -38,6 +38,7 @@ const navLinks = [
   { href: "/prospects", label: APP_NAV_LABELS["/prospects"] },
   { href: "/market-sprints", label: APP_NAV_LABELS["/market-sprints"] },
   { href: "/booking-campaigns", label: "Pitch campaigns" },
+  { href: "/booking-agent", label: "Booking agent" },
   { href: "/booking-inbox", label: APP_NAV_LABELS["/booking-inbox"] },
   { href: "/tasks", label: "Tasks" },
   { href: "/social", label: "Social" },

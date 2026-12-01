@@ -63,7 +63,7 @@ test("navigation has one labeled, tiered entry per href and the expected core ro
     assert.ok(tier === "core" || tier === "advanced", href);
     assert.ok(label.trim(), href);
   }
-  for (const href of ["/operations", "/prospects", "/market-sprints", "/booking-inbox", "/tasks", "/social", "/notifications", "/activity", "/team", "/help/glossary"]) {
+  for (const href of ["/operations", "/prospects", "/market-sprints", "/booking-inbox", "/booking-agent", "/tasks", "/social", "/notifications", "/activity", "/team", "/help/glossary"]) {
     assert.ok(APP_NAV_LINKS.some((link) => link.href === href && link.tier === "advanced"), href);
   }
   const labels = Object.fromEntries(APP_NAV_LINKS.map(({ href, label }) => [href, label]));

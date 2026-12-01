@@ -1,0 +1,45 @@
+# Autonomous booking agent
+
+A1 ships the policy and band settings. New bands start disabled, with the kill switch engaged and autonomy set to `draft_only`. Real sending ships off. The settings page does not start an agent run.
+
+## Booking loop
+
+1. Discover public venue leads, then choose targets that match the band's profile and booking rules.
+2. Compose a pitch from band-approved templates and the electronic press kit (EPK). Use verified venue and contact records.
+3. Apply the outbound policy, then draft, request approval, or deliver through the email adapter according to the decision.
+4. Follow up when due while respecting the venue's history, reply state, and suppression records.
+5. Ingest replies on tracked threads. Suppress opt-outs and route financial, contractual, or ambiguous replies to a human. Answer simple questions using verified EPK facts.
+6. Propose or accept dates within the band's rules after checking availability. Create a tentative calendar hold through the existing approval flow.
+7. Mark the show confirmed only after an explicit venue yes to the specific date and material terms. Preserve the source reply. Silence, tentative language, and a calendar hold do not confirm a show.
+
+## Autonomy and safety
+
+| Level | Outbound behavior |
+| --- | --- |
+| `draft_only` (default) | Prepare drafts. A human sends from Approvals or Gmail. Escalation stops automated preparation and routes the issue to a human. |
+| `approve_each` | Create one `ApprovalRequest` per outbound message for individual human approval. |
+| `auto_within_limits` | Send only when every automatic limit passes. A failed limit falls back to an individual human approval. |
+
+- The kill switch takes precedence over all levels and stops all agent work. Owners and members can engage it, and only owners can disengage it. Disabled bands also do no agent work. Future workers must reread current settings and suppression before every side effect, including at dispatch for queued work. An already accepted provider request cannot be recalled.
+- For automatic sends, the daily cap starts at 10 and cannot exceed 50. Count sends against the band's local calendar day. The default sending window is 09:00 inclusive to 17:00 exclusive in `America/Chicago`. A 00:00–24:00 window permits all hours. Blackouts are dates or inclusive `YYYY-MM-DD..YYYY-MM-DD` ranges. If the proposal supplies a date, fee in minor units, or distance in km, compare it to the applicable limit. By default, permit two follow-ups per venue, with at least 7 and 14 elapsed days respectively since the last outbound message.
+- Suppression and first-pitch dedupe are hard blocks at every level. Match normalized email and domain, including subdomains. A first pitch duplicates a prior pitch to either the same venue or the same email. Future delivery must reserve dedupe and cap atomically per band, use stable idempotency keys, and quarantine uncertain delivery outcomes.
+- Evaluate the subject and body of outbound messages and inbound replies for money and contract language. Fees, deposits, contracts, riders, insurance, exclusivity and legal terms always require human escalation. The A1 detector deliberately favors recall. Future reply handling must escalate uncertainty before composing an answer.
+- Manager provider writes go through `ApprovalRequest`. The planned exception applies only to booking-agent email in `auto_within_limits` after a send decision and with `BOOKING_AGENT_REAL_SEND_ENABLED=true`. When the flag is false or unset, the agent send gate always selects the mock Gmail adapter, even for a connected band. Adapter selection by itself grants no permission to send. A1 invokes neither adapter. See the [integration boundary](../apps/api/src/integrations/README.md).
+
+## Data model and access
+
+- `BookingAgentSettings` has one row per artist and records the enabled state, kill switch, autonomy, limits, local time zone, last updating operator, and timestamps. Reads return defaults until the first settings or switch write. Owners edit settings. All band roles can read.
+- `BookingOptOut` stores artist, email or domain, normalized value, optional reason, manual or reply source, and creation time. Artist + kind + value is unique. Owners and members can add a suppression. Owner deletion corrects manual entries. Opt-outs recorded from replies are permanent.
+- Each settings or kill-switch change and suppression addition or removal writes an actor-attributed `AuditEvent` with aggregate type `booking_agent` in the same transaction. Settings changes include before and after values, including the autonomy level.
+- Later phases need band-scoped pitch and follow-up history, delivery claims and receipts, tracked reply evidence, and run records. All endpoints and records resolve to the active artist and follow membership checks.
+
+## Delivery plan
+
+| PR | Scope |
+| --- | --- |
+| A1 | Policy, settings, suppression, audit, and adapter selection. |
+| A2 | Simulated venue inbox and agent tick for targeting, composition, dedupe, and gated delivery. |
+| A3 | Reply ingestion, classification, EPK answers, and escalation. |
+| A4 | Date negotiation, calendar holds, and explicit confirmation. |
+| A5 | Follow-up scheduler and mock public-source discovery adapters. |
+| A6 | Agent console, audit view, and run history. |
