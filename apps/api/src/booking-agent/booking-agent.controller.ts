@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Put, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
 import { bookingAgentSettingsPatch, bookingOptOutSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -10,6 +10,11 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { BookingAgentService } from "./booking-agent.service";
 
 const killSwitchBody = z.strictObject({ engaged: z.boolean() });
+const tickBody = z.strictObject({ dryRun: z.boolean().optional() });
+const actionsQuery = z.strictObject({
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25)
+});
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
@@ -30,6 +35,19 @@ export class BookingAgentController {
 
   private artistId(operator: RequestOperator, req: FastifyRequest, header?: string) {
     return this.membership.resolveArtistId(operator.id, req.storyboardSession ?? null, header);
+  }
+
+  @Post("tick")
+  async tick(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Body() body: unknown) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.tick(artistId, parse(tickBody, body === undefined ? {} : body), actor);
+  }
+
+  @Get("actions")
+  async actions(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
+    const { page, limit } = parse(actionsQuery, query);
+    return this.agent.actions(await this.artistId(actor, req, header), page, limit);
   }
 
   @Get("settings")

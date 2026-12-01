@@ -22,7 +22,7 @@ function fixture() {
   const audit = [];
   const matching = (row, where) => Object.entries(where).every(([key, val]) => row[key] === val);
   const tx = {
-    $queryRaw: async (_sql, artistId) => assert.ok(settings.has(artistId)),
+    $queryRaw: async (_sql, artistId) => assert.match(artistId, /^example-(owner|member|viewer)-band$/),
     auditEvent: { create: async ({ data }) => audit.push(data) },
     bookingAgentSettings: {
       findUnique: async ({ where: { artistId } }) => settings.get(artistId),
