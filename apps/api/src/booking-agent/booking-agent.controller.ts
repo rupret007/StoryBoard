@@ -1,0 +1,73 @@
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Put, Req, UseGuards } from "@nestjs/common";
+import { bookingAgentSettingsPatch, bookingOptOutSchema } from "@storyboard/shared";
+import type { FastifyRequest } from "fastify";
+import { z } from "zod";
+import { CurrentOperator } from "../auth/current-operator.decorator";
+import { MembershipService } from "../auth/membership.service";
+import type { RequestOperator } from "../auth/request-operator";
+import { RolePolicyService } from "../auth/role-policy.service";
+import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { BookingAgentService } from "./booking-agent.service";
+
+const killSwitchBody = z.strictObject({ engaged: z.boolean() });
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new BadRequestException(
+    parsed.error.issues.map(({ path, message }) => path.length ? `${path.join(".")}: ${message}` : message)
+  );
+  return parsed.data;
+}
+
+@Controller("booking-agent")
+@UseGuards(SessionAuthGuard)
+export class BookingAgentController {
+  constructor(
+    private readonly agent: BookingAgentService,
+    private readonly membership: MembershipService,
+    private readonly roles: RolePolicyService
+  ) {}
+
+  private artistId(operator: RequestOperator, req: FastifyRequest, header?: string) {
+    return this.membership.resolveArtistId(operator.id, req.storyboardSession ?? null, header);
+  }
+
+  @Get("settings")
+  async settings(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    return this.agent.settings(await this.artistId(actor, req, header));
+  }
+
+  @Put("settings")
+  async put(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Body() body: unknown) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.changeSettings(artistId, actor, parse(bookingAgentSettingsPatch, body));
+  }
+
+  @Post("kill-switch")
+  async killSwitch(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Body() body: unknown) {
+    const artistId = await this.artistId(actor, req, header);
+    const { engaged } = parse(killSwitchBody, body);
+    await this.roles.assertMinRole(actor.id, artistId, engaged ? "member" : "owner");
+    return this.agent.setKillSwitch(artistId, actor, engaged);
+  }
+
+  @Get("opt-outs")
+  async optOuts(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    return this.agent.optOuts(await this.artistId(actor, req, header));
+  }
+
+  @Post("opt-outs")
+  async addOptOut(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Body() body: unknown) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertCanMutateWorkflow(actor.id, artistId);
+    return this.agent.addOptOut(artistId, actor, parse(bookingOptOutSchema, body));
+  }
+
+  @Delete("opt-outs/:id")
+  async removeOptOut(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Param("id") id: string) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.removeOptOut(artistId, actor, id);
+  }
+}

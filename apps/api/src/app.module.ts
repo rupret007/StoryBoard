@@ -6,6 +6,7 @@ import { ApprovalsModule } from "./approvals/approvals.module";
 import { ArtistsModule } from "./artists/artists.module";
 import { AuditEventsModule } from "./audit-events/audit-events.module";
 import { AuditModule } from "./audit/audit.module";
+import { BookingAgentModule } from "./booking-agent/booking-agent.module";
 import { BookingModule } from "./booking/booking.module";
 import { CommandsModule } from "./commands/commands.module";
 import { ContactsModule } from "./contacts/contacts.module";
@@ -42,6 +43,7 @@ import { SetupModule } from "./setup/setup.module";
     ArtistsModule,
     VenuesModule,
     ContactsModule,
+    BookingAgentModule,
     BookingModule,
     TasksModule,
     ApprovalsModule,

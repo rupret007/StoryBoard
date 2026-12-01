@@ -36,3 +36,4 @@ export * from "./venue-pack-resolve";
 export * from "./app-nav";
 export * from "./operator-copy";
 export * from "./setup-status";
+export * from "./booking-agent-policy";
