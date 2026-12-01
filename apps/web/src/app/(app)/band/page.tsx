@@ -1,4 +1,5 @@
 import { PageHeader } from "@storyboard/ui";
+import Link from "next/link";
 import { BookingProfileForm } from "@/components/booking-profile-form";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingProfileResponse } from "@/lib/types";
@@ -20,7 +21,11 @@ export default async function BandPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Band profile" description="Set up your booking details and the people who play in your band." />
+      <PageHeader
+        title="Band profile"
+        description="Set up your booking details and the people who play in your band."
+        actions={access ? <Link href="/band/epk" className="sb-btn-secondary">Preview press kit</Link> : null}
+      />
       {access ? (
         <>
           {access.accessState === "read_only" ? (
