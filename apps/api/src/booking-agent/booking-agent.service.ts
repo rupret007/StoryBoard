@@ -480,6 +480,8 @@ export class BookingAgentService {
         const draft = await gmail.draftMessage(message);
         return save("answer_drafted", { status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null });
       }
+      // Send first: the hold and the mock calendar call happen only after a successful send.
+      const sent = await gmail.sendMessage(message);
       if (plan && "hold" in plan && plan.hold) {
         const { opportunity, date, startsAt } = plan.hold;
         await tx.bookingOpportunity.update({
@@ -496,7 +498,6 @@ export class BookingAgentService {
           end: new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10), timeZone: settings.timeZone });
         await this.log(tx, artistId, actor, opportunity.id, "hold_placed", { replyId: reply.id, eventId: event.id, date, mockCalendarId: mock.eventId });
       }
-      const sent = await gmail.sendMessage(message);
       return save("auto_answered", { status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null });
     });
   }
