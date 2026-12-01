@@ -132,7 +132,7 @@ export class OperationsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly approvals: ApprovalsService) {}
 
   private async auditWrite(artistId: string, type: string, id: string, action: string, actorLabel: string, actorOperatorId: string, metadata: Record<string, unknown>) { await this.audit.log({ artistId, aggregateType: type, aggregateId: id, action, actorLabel, actorOperatorId, metadata }); }
-  private async assertArtistRecord(kind: "venue"|"contact"|"opportunity"|"project"|"setlist"|"goal"|"event"|"member"|"deal"|"invoice"|"settlement"|"template", artistId: string, id: string) {
+  private async assertArtistRecord(kind: "venue"|"contact"|"opportunity"|"project"|"setlist"|"goal"|"event"|"member"|"deal"|"invoice"|"settlement", artistId: string, id: string) {
     const where = { id, artistId }; let row: { id: string } | null = null;
     if (kind === "venue") row = await this.prisma.client.venue.findFirst({ where, select: { id: true } });
     else if (kind === "contact") row = await this.prisma.client.contact.findFirst({ where, select: { id: true } });
@@ -145,7 +145,6 @@ export class OperationsService {
     else if (kind === "deal") row = await this.prisma.client.dealOffer.findFirst({ where, select: { id: true } });
     else if (kind === "invoice") row = await this.prisma.client.invoice.findFirst({ where, select: { id: true } });
     else if (kind === "settlement") row = await this.prisma.client.settlement.findFirst({ where, select: { id: true } });
-    else row = await this.prisma.client.documentTemplate.findFirst({ where, select: { id: true } });
     if (!row) throw new NotFoundException("Record not found"); return row;
   }
   private async validateEventRelations(artistId: string, input: EventCreate | EventPatch) {
@@ -566,10 +565,57 @@ export class OperationsService {
   async createDeal(artistId: string, input: DealCreate, actorLabel: string, actorOperatorId: string) { await this.validateDealRelations(artistId, input); const row = await this.prisma.client.dealOffer.create({ data: { artistId, ...cleanDates(input), ...(input.status === "accepted" ? { acceptedAt: new Date() } : {}) } as Prisma.DealOfferUncheckedCreateInput }); await this.snapshotDealMemo(row.id); await this.auditWrite(artistId, "DealOffer", row.id, "deal.created", actorLabel, actorOperatorId, { status: row.status, amountMinor: row.offerAmountMinor ?? null }); return row; }
   async patchDeal(artistId: string, id: string, input: DealPatch, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, id); await this.validateDealRelations(artistId, input); const row = await this.prisma.client.dealOffer.update({ where: { id }, data: { ...cleanDates(input), ...(input.status === "accepted" ? { acceptedAt: new Date() } : {}) } }); await this.snapshotDealMemo(id); await this.auditWrite(artistId, "DealOffer", id, "deal.updated", actorLabel, actorOperatorId, { fields: Object.keys(input), status: row.status }); return row; }
   private async snapshotDealMemo(dealOfferId: string) { const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealOfferId } }); const latest = await this.prisma.client.dealMemo.aggregate({ where: { dealOfferId }, _max: { version: true } }); return this.prisma.client.dealMemo.create({ data: { dealOfferId, version: (latest._max.version ?? 0) + 1, termsSnapshot: { status: deal.status, amountMinor: deal.offerAmountMinor, currency: deal.currency, depositMinor: deal.depositMinor, depositDueAt: deal.depositDueAt, balanceDueAt: deal.balanceDueAt, performanceDate: deal.performanceDate, terms: deal.terms, cancellationTerms: deal.cancellationTerms, buyerName: deal.buyerName, buyerEmail: deal.buyerEmail } } }); }
-  templates(artistId: string) { return this.prisma.client.documentTemplate.findMany({ where: { artistId }, orderBy: [{ kind: "asc" }, { version: "desc" }] }); }
+  templates(artistId: string) {
+    return this.prisma.client.documentTemplate.findMany({
+      where: { artistId, kind: { not: "pitch_first" } },
+      orderBy: [{ kind: "asc" }, { version: "desc" }]
+    });
+  }
+  latestPitchTemplate(artistId: string) {
+    return this.prisma.client.documentTemplate.findFirst({
+      where: { artistId, kind: "pitch_first" },
+      orderBy: { version: "desc" }
+    });
+  }
   async createTemplate(artistId: string, input: { kind: string; name: string; bodyTemplate: string }, actorLabel: string, actorOperatorId: string) { const latest = await this.prisma.client.documentTemplate.aggregate({ where: { artistId, kind: input.kind }, _max: { version: true } }); const row = await this.prisma.client.documentTemplate.create({ data: { artistId, ...input, version: (latest._max.version ?? 0) + 1 } }); await this.auditWrite(artistId, "DocumentTemplate", row.id, "document_template.created", actorLabel, actorOperatorId, { kind: row.kind, version: row.version }); return row; }
-  async activateTemplate(artistId: string, id: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("template", artistId, id); const template = await this.prisma.client.documentTemplate.findUniqueOrThrow({ where: { id } }); await this.prisma.client.$transaction([this.prisma.client.documentTemplate.updateMany({ where: { artistId, kind: template.kind }, data: { active: false } }), this.prisma.client.documentTemplate.update({ where: { id }, data: { active: true } })]); await this.auditWrite(artistId, "DocumentTemplate", id, "document_template.activated", actorLabel, actorOperatorId, { kind: template.kind, version: template.version }); return this.prisma.client.documentTemplate.findUniqueOrThrow({ where: { id } }); }
-  async generateDealDocument(artistId: string, dealId: string, templateId: string | undefined, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, dealId); const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId }, include: { artist: true } }); const template = templateId ? await this.prisma.client.documentTemplate.findFirst({ where: { id: templateId, artistId, active: true } }) : await this.prisma.client.documentTemplate.findFirst({ where: { artistId, kind: "agreement", active: true }, orderBy: { version: "desc" } }); if (!template) throw new BadRequestException("An owner-reviewed active agreement template is required"); const fields: Record<string,string> = { artistName: deal.artist.name, buyerName: deal.buyerName ?? "Unknown buyer", performanceDate: deal.performanceDate?.toISOString().slice(0,10) ?? "TBD", amount: deal.offerAmountMinor == null ? "TBD" : (deal.offerAmountMinor / 100).toFixed(2), currency: deal.currency, terms: deal.terms ?? "Not specified", cancellationTerms: deal.cancellationTerms ?? "Not specified" }; const unknown = [...template.bodyTemplate.matchAll(/{{\s*([A-Za-z0-9_]+)\s*}}/g)].map((match) => match[1]!).filter((name) => !(name in fields)); if (unknown.length) throw new BadRequestException(`Unknown template variable: ${unknown[0]}`); const rendered = template.bodyTemplate.replace(/{{\s*([A-Za-z0-9_]+)\s*}}/g, (_, name: string) => fields[name] ?? ""); const latest = await this.prisma.client.agreement.aggregate({ where: { dealOfferId: dealId }, _max: { version: true } }); const version = (latest._max.version ?? 0) + 1; const title = `${deal.title} agreement v${version}`; const { bytes, sha256 } = renderTextPdf(title, `${rendered}\n\n${template.legalDisclaimer}`); const agreement = await this.prisma.client.agreement.create({ data: { artistId, dealOfferId: dealId, templateId: template.id, version, title, renderedText: rendered, signerName: deal.buyerName, signerEmail: deal.buyerEmail, snapshots: { create: { artistId, kind: "agreement", version, sha256, contentBase64: bytes.toString("base64") } } }, include: { snapshots: true } }); await this.auditWrite(artistId, "Agreement", agreement.id, "agreement.generated", actorLabel, actorOperatorId, { dealId, templateId: template.id, version, sha256 }); return agreement; }
+  async activateTemplate(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
+    const where = { id, artistId };
+    const template = await this.prisma.client.documentTemplate.findUnique({ where });
+    if (!template) throw new NotFoundException("Record not found");
+    if (template.kind === "pitch_first") {
+      throw new BadRequestException("First-pitch templates use the latest version automatically.");
+    }
+    await this.prisma.client.$transaction([
+      this.prisma.client.documentTemplate.updateMany({ where: { artistId, kind: template.kind }, data: { active: false } }),
+      this.prisma.client.documentTemplate.update({ where, data: { active: true } })
+    ]);
+    await this.auditWrite(artistId, "DocumentTemplate", id, "document_template.activated", actorLabel, actorOperatorId, { kind: template.kind, version: template.version });
+    return this.prisma.client.documentTemplate.findUniqueOrThrow({ where });
+  }
+  async generateDealDocument(artistId: string, dealId: string, templateId: string | undefined, actorLabel: string, actorOperatorId: string) {
+    await this.assertArtistRecord("deal", artistId, dealId);
+    const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId, artistId }, include: { artist: true } });
+    const template = templateId
+      ? await this.prisma.client.documentTemplate.findFirst({
+        where: { id: templateId, artistId, active: true, kind: { not: "pitch_first" } }
+      })
+      : await this.prisma.client.documentTemplate.findFirst({
+        where: { artistId, kind: "agreement", active: true },
+        orderBy: { version: "desc" }
+      });
+    if (!template) throw new BadRequestException("An owner-reviewed active agreement template is required");
+    const fields: Record<string, string> = { artistName: deal.artist.name, buyerName: deal.buyerName ?? "Unknown buyer", performanceDate: deal.performanceDate?.toISOString().slice(0,10) ?? "TBD", amount: deal.offerAmountMinor == null ? "TBD" : (deal.offerAmountMinor / 100).toFixed(2), currency: deal.currency, terms: deal.terms ?? "Not specified", cancellationTerms: deal.cancellationTerms ?? "Not specified" };
+    const unknown = [...template.bodyTemplate.matchAll(/{{\s*([A-Za-z0-9_]+)\s*}}/g)].map((match) => match[1]!).filter((name) => !(name in fields));
+    if (unknown.length) throw new BadRequestException(`Unknown template variable: ${unknown[0]}`);
+    const rendered = template.bodyTemplate.replace(/{{\s*([A-Za-z0-9_]+)\s*}}/g, (_, name: string) => fields[name] ?? "");
+    const latest = await this.prisma.client.agreement.aggregate({ where: { dealOfferId: dealId }, _max: { version: true } });
+    const version = (latest._max.version ?? 0) + 1;
+    const title = `${deal.title} agreement v${version}`;
+    const { bytes, sha256 } = renderTextPdf(title, `${rendered}\n\n${template.legalDisclaimer}`);
+    const agreement = await this.prisma.client.agreement.create({ data: { artistId, dealOfferId: dealId, templateId: template.id, version, title, renderedText: rendered, signerName: deal.buyerName, signerEmail: deal.buyerEmail, snapshots: { create: { artistId, kind: "agreement", version, sha256, contentBase64: bytes.toString("base64") } } }, include: { snapshots: true } });
+    await this.auditWrite(artistId, "Agreement", agreement.id, "agreement.generated", actorLabel, actorOperatorId, { dealId, templateId: template.id, version, sha256 });
+    return agreement;
+  }
   async prepareDealDelivery(artistId: string, dealId: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, dealId); const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId }, include: { agreements: { include: { snapshots: true }, orderBy: { version: "desc" }, take: 1 } } }); const agreement = deal.agreements[0]; if (!agreement) throw new BadRequestException("Generate and review an agreement first"); if (!deal.buyerEmail) throw new BadRequestException("Buyer email is required"); return this.approvals.create(artistId, { title: `Prepare delivery of ${agreement.title}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: deal.buyerEmail, subject: agreement.title, body: `Please review the attached agreement. StoryBoard document snapshot: ${agreement.snapshots[0]?.id ?? "unavailable"}. A human must attach the approved PDF before sending.` } }] }, opportunityId: deal.opportunityId, proposedBy: actorLabel, actorOperatorId, status: ApprovalStatus.pending }); }
 
   invoices(artistId: string) { return this.prisma.client.invoice.findMany({ where: { artistId }, include: { payments: true, dealOffer: true, event: true }, orderBy: { updatedAt: "desc" } }); }

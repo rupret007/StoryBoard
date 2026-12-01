@@ -22,6 +22,7 @@ export type AppNavLink = {
 
 export const APP_NAV_LINKS = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/setup", label: "Get started" },
   { href: "/manager", label: "Manager" },
   { href: "/operations", label: "Band operations" },
   { href: "/venues", label: "Venues" },
@@ -56,6 +57,7 @@ export const APP_NAV_BOOKING_CLUSTER = [
 ] as const satisfies readonly AppNavLink[];
 
 export const APP_NAV_MORE_CLUSTER = [
+  { href: "/setup", label: "Get started" },
   { href: "/social", label: "Social" },
   { href: "/approvals", label: "Approvals" },
   { href: "/summary", label: "Weekly summary" },

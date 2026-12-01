@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Compass,
   Ellipsis,
+  ListChecks,
   LayoutDashboard,
   ListTodo,
   MailSearch,
@@ -40,6 +41,7 @@ import type { ApprovalLifecycleCounts } from "@/lib/types";
 
 const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/dashboard": LayoutDashboard,
+  "/setup": ListChecks,
   "/manager": BrainCircuit,
   "/operations": CalendarRange,
   "/venues": Building2,

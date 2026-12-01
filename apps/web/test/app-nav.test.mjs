@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sidebar = readFileSync(join(root, "src/components/app-sidebar.tsx"), "utf8");
+const { APP_NAV_LINKS, APP_NAV_MOBILE_ROOT_MAX_ROWS, mobileNavClusterRows, mobileNavRootRows } =
+  createRequire(import.meta.url)("@storyboard/shared");
 
 test("S03 phone header badge uses the shared word-or-number helper, never a mystery mark", () => {
   assert.match(sidebar, /approvalCountBadgeText/);
@@ -28,4 +31,21 @@ test("S03 phone drawer renders clustered booking rows, not the flat 16-item list
   assert.match(sidebar, /data-testid=\{`mobile-nav-\$\{screen\}-rows`\}/);
   assert.match(sidebar, /item\.kind === "cluster"/);
   assert.match(sidebar, /APP_NAV_LINKS\.map/);
+});
+
+test("Get started appears once in desktop navigation and once under More on mobile", () => {
+  const isSetup = (item) => item.href === "/setup";
+  const setupLink = { href: "/setup", label: "Get started" };
+  assert.deepEqual(APP_NAV_LINKS.filter(isSetup), [setupLink]);
+
+  const main = mobileNavRootRows();
+  assert.ok(main.length <= APP_NAV_MOBILE_ROOT_MAX_ROWS);
+  const clusters = main.filter((item) => item.kind === "cluster");
+  assert.ok(clusters.some((item) => item.id === "more"));
+  for (const showTeamLink of [false, true]) {
+    const mobile = [...main, ...clusters.flatMap((item) => mobileNavClusterRows(item.id, showTeamLink))];
+    assert.deepEqual(mobile.filter(isSetup), [setupLink]);
+    assert.ok(mobileNavClusterRows("more", showTeamLink).some(isSetup));
+  }
+  assert.doesNotMatch(sidebar, /href="\/setup"/);
 });

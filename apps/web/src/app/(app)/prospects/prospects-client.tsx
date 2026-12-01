@@ -227,7 +227,7 @@ export function ProspectsClient({
       ) : null}
 
       <fieldset disabled={!canManage} className="min-w-0 space-y-6">
-      <SurfaceCard>
+      <SurfaceCard id="booking-profile" className="scroll-mt-20">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Quick booking profile</h2>

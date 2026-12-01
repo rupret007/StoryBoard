@@ -1,12 +1,13 @@
 import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
+import { getSetupStatus } from "@/lib/setup-status";
 import type {
   DashboardInsights,
   DashboardStats,
   Task,
   WeeklySummary
 } from "@/lib/types";
-import { describeTaskDueDate } from "@storyboard/shared";
+import { describeTaskDueDate, type SetupStatus } from "@storyboard/shared";
 import {
   ArrowRight,
   CircleAlert,
@@ -21,20 +22,22 @@ export default async function DashboardPage() {
   let tasks: Task[] = [];
   let summary: WeeklySummary | null = null;
   let insights: DashboardInsights | null = null;
+  let setupStatus: SetupStatus | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
   let summaryLoadError = false;
   let insightsLoadError = false;
   let error: string | null = null;
   try {
-    const [statsResult, tasksResult, summaryResult, insightsResult] =
+    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult] =
       await Promise.allSettled([
         serverApiFetch<DashboardStats>("/dashboard/stats", { cache: "no-store" }),
         serverApiFetch<Task[]>("/tasks", { cache: "no-store" }),
         serverApiFetch<WeeklySummary>("/weekly-summary", { cache: "no-store" }),
         serverApiFetch<DashboardInsights>("/dashboard/insights", {
           cache: "no-store"
-        })
+        }),
+        getSetupStatus()
       ]);
     if (statsResult.status === "fulfilled") stats = statsResult.value;
     else statsLoadError = true;
@@ -44,6 +47,7 @@ export default async function DashboardPage() {
     else summaryLoadError = true;
     if (insightsResult.status === "fulfilled") insights = insightsResult.value;
     else insightsLoadError = true;
+    if (setupResult.status === "fulfilled") setupStatus = setupResult.value;
   } catch (e) {
     error = e instanceof Error ? e.message : "Could not reach the API.";
   }
@@ -51,6 +55,14 @@ export default async function DashboardPage() {
   const commandCenterUnavailable =
     Boolean(error) ||
     (statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError);
+  const setupCard = setupStatus?.nextStepId ? (
+    <SurfaceCard padding="none" className="border-[var(--accent)]/40 bg-[var(--accent-muted)]">
+      <Link href="/setup" className="flex min-h-11 items-center justify-between gap-3 rounded-[var(--radius-xl)] px-4 py-3 text-sm font-semibold text-[var(--accent)] hover:text-[var(--accent-hover)]">
+        Finish setup ({setupStatus.completed}/{setupStatus.total})
+        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+      </Link>
+    </SurfaceCard>
+  ) : null;
 
   const now = new Date();
   const overdueList = tasksLoadError
@@ -68,6 +80,7 @@ export default async function DashboardPage() {
           title="Command center"
           description="Connect the API to see live operational data."
         />
+        {setupCard}
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -109,13 +122,6 @@ export default async function DashboardPage() {
         { label: "Needs reconciliation", value: approvalAttention.needsReconciliation, href: "/approvals#needs-reconciliation" }
       ]
     : [];
-  const isNewWorkspace = Boolean(
-    stats &&
-      stats.venues === 0 &&
-      stats.contacts === 0 &&
-      stats.bookingOpportunities === 0
-  );
-
   return (
     <div className="space-y-10">
       <PageHeader
@@ -131,6 +137,8 @@ export default async function DashboardPage() {
           </Link>
         }
       />
+
+      {setupCard}
 
       {statsLoadError ? (
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
@@ -176,22 +184,6 @@ export default async function DashboardPage() {
               <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>
-        </SurfaceCard>
-      ) : null}
-
-      {isNewWorkspace ? (
-        <SurfaceCard elevated className="border-[var(--accent)]/20 bg-[var(--accent-muted)]/30">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">Start your next show</p>
-              <h2 className="mt-1 text-xl font-semibold text-[var(--text-primary)]">Build one market, one deliberate step at a time.</h2>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">Start with the booking profile, add a target, then qualify and pitch it when the details are ready.</p>
-            </div>
-            <Link href="/prospects" className="sb-btn-primary min-h-11 shrink-0">Set up booking profile<ArrowRight className="h-4 w-4" /></Link>
-          </div>
-          <ol className="mt-5 grid gap-3 border-t border-[var(--accent)]/15 pt-5 sm:grid-cols-3">
-            {["Complete profile", "Add a qualified lead", "Create a reviewed pitch"].map((step, index) => <li key={step} className="flex items-center gap-3 text-sm text-[var(--text-secondary)]"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-1)] font-mono text-xs text-[var(--accent)]">{index + 1}</span>{step}</li>)}
-          </ol>
         </SurfaceCard>
       ) : null}
 

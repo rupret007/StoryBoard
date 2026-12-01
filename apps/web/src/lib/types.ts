@@ -513,7 +513,7 @@ export type DealOffer = { id: string; title: string; status: string; offerAmount
 export type Invoice = { id: string; number: string; status: string; recipientName: string; currency: string; totalMinor: number; paidMinor: number; dueAt?: string | null; eventId?: string | null; event?: { id: string; title: string } | null };
 export type Settlement = { id: string; status: string; currency: string; grossMinor: number; expenseMinor: number; netMinor: number; event: BandEvent };
 export type Expense = { id: string; eventId?: string | null; projectId?: string | null; category: string; description: string; amountMinor: number; currency: string; incurredAt: string; event?: BandEvent | null; project?: ArtistProject | null };
-export type DocumentTemplate = { id: string; kind: string; name: string; version: number; active: boolean; legalDisclaimer: string };
+export type DocumentTemplate = { id: string; kind: string; name: string; version: number; bodyTemplate: string; active: boolean; legalDisclaimer: string };
 
 export type AuditEvent = {
   id: string;
