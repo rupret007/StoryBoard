@@ -75,7 +75,7 @@ export class SetupService {
         done: Boolean(template),
         detail: template
           ? "Your first-pitch template is available for draft campaigns."
-          : "Save a reusable email body in the First-pitch template section of Pitch campaigns.",
+          : "Add starter templates or save a reusable first pitch in the Pitch templates section.",
         href: "/booking-campaigns#first-pitch-template"
       },
       {
@@ -84,7 +84,7 @@ export class SetupService {
         done: Boolean(campaign),
         detail: campaign
           ? "You have a pitch campaign to work from."
-          : "Name your draft, load your saved first-pitch template, and choose Create campaign.",
+          : "Name your draft, review the starting template, and choose Create campaign.",
         href: "/booking-campaigns#new-campaign"
       },
       {

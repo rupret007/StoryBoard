@@ -13,13 +13,13 @@ export { ApiHttpError };
 export async function serverBandAccess() {
   const me = await serverApiFetch<{
     currentArtistId: string | null;
-    memberships: { artistId: string; role: string }[];
+    memberships: { artistId: string; artistName: string; role: string }[];
   }>("/auth/me", { cache: "no-store" });
   const membership = me.memberships.find((row) => row.artistId === me.currentArtistId) ?? me.memberships[0];
   if (!membership) throw new Error("Your band could not be verified. Reload this page before trying again.");
   const canManage = membership.role === "owner" || membership.role === "member";
   const accessState: "manage" | "read_only" | "unavailable" = canManage ? "manage" : membership.role === "viewer" ? "read_only" : "unavailable";
-  return { artistId: membership.artistId, role: membership.role, canManage, isOwner: membership.role === "owner", accessState };
+  return { artistId: membership.artistId, artistName: membership.artistName, role: membership.role, canManage, isOwner: membership.role === "owner", accessState };
 }
 
 /**

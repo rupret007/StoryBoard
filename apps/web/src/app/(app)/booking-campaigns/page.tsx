@@ -1,6 +1,7 @@
 import { PageHeader } from "@storyboard/ui";
+import { pitchTemplateKinds, type BookingTemplateValues } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import type { BookingCampaign, BookingMarketSprint, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
+import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 
 export default async function BookingCampaignsPage() {
@@ -8,7 +9,8 @@ export default async function BookingCampaignsPage() {
   let prospects: BookingProspect[] = [];
   let contacts: Contact[] = [];
   let sprints: BookingMarketSprint[] = [];
-  let pitchTemplate: DocumentTemplate | null | undefined;
+  let pitchTemplates: DocumentTemplate[] | undefined;
+  let previewValues: BookingTemplateValues | undefined;
   let artistId: string | null = null;
   let isOwner = false;
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
@@ -19,7 +21,8 @@ export default async function BookingCampaignsPage() {
     artistId = access.artistId;
     isOwner = access.isOwner;
     accessState = access.accessState;
-    const [campaignRows, prospectRows, contactRows, sprintRows, templateResult] =
+    const readOptions = { cache: "no-store", artistId } as const;
+    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult] =
     await Promise.allSettled([
       serverApiFetch<BookingCampaign[]>("/booking-campaigns", {
         cache: "no-store", artistId
@@ -31,16 +34,28 @@ export default async function BookingCampaignsPage() {
       serverApiFetch<BookingMarketSprint[]>("/market-sprints", {
         cache: "no-store", artistId
       }),
-      serverApiFetch<DocumentTemplate | null>("/document-templates/latest-pitch", {
-        cache: "no-store", artistId
-      })
+      access.canManage ? serverApiFetch<BookingProfileResponse>("/booking-profile", readOptions) : null,
+      access.canManage ? Promise.all(pitchTemplateKinds.map((kind) =>
+        serverApiFetch<DocumentTemplate[]>(`/document-templates?kind=${kind}`, readOptions)
+      )) : []
     ]);
     campaignsLoaded = campaignRows.status === "fulfilled";
     if (campaignRows.status === "fulfilled") campaigns = campaignRows.value;
     if (prospectRows.status === "fulfilled") prospects = prospectRows.value;
     if (contactRows.status === "fulfilled") contacts = contactRows.value;
     if (sprintRows.status === "fulfilled") sprints = sprintRows.value;
-    if (templateResult.status === "fulfilled") pitchTemplate = templateResult.value;
+    if (templateResult.status === "fulfilled") pitchTemplates = templateResult.value.flat();
+    if (profileResult.status === "fulfilled" && profileResult.value) {
+      const { profile } = profileResult.value;
+      previewValues = {
+        artistName: access.artistName,
+        bookingPitch: profile?.bookingPitch ?? "",
+        pressKitUrl: profile?.pressKitUrl ?? "",
+        contactName: "Example Booker",
+        prospectName: "Example Hall",
+        market: "Example City"
+      };
+    }
     const supportingDataLoadFailed = [prospectRows, contactRows, sprintRows].some(
       (result) => result.status === "rejected"
     );
@@ -62,7 +77,8 @@ export default async function BookingCampaignsPage() {
         key={artistId ?? "unavailable"}
         artistId={artistId}
         isOwner={isOwner}
-        pitchTemplate={pitchTemplate}
+        pitchTemplates={pitchTemplates}
+        previewValues={previewValues}
         initialCampaigns={campaigns}
         qualifiedProspects={prospects.filter((prospect) => prospect.status === "qualified")}
         contacts={contacts}
