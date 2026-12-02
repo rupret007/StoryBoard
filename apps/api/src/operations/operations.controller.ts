@@ -15,6 +15,7 @@ import { fanCreate, fanExport, fanImport, fanList, fanPatch, fanSummaryQuery, Fa
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
 import { rehearsalCreate, rehearsalPreview, rehearsalQuery } from "./rehearsal-schedule";
 import { timeOffCreate, timeOffQuery } from "./member-unavailability";
+import { timeOffRuleCreate, timeOffRuleQuery } from "./time-off-rules";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
 
 import { ledgerDate, ledgerEntry, ledgerQuery, LedgerService } from "./ledger.service";
@@ -41,6 +42,24 @@ export class MemberUnavailabilityController extends ArtistController {
 
   @Delete(":id") async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.removeTimeOff(await this.mutable(op, req, h), id, op.email, op.id);
+  }
+}
+
+@Controller("time-off/rules") @UseGuards(SessionAuthGuard)
+export class TimeOffRulesController extends ArtistController {
+  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
+
+  @Get() async list(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.timeOffRules(await this.artistId(op.id, req, h), this.parse(timeOffRuleQuery, query).bandMemberId);
+  }
+
+  @Post() async add(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.operations.addTimeOffRule(artistId, this.parse(timeOffRuleCreate, body), op.email, op.id);
+  }
+
+  @Delete(":id") async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.removeTimeOffRule(await this.mutable(op, req, h), id, op.email, op.id);
   }
 }
 

@@ -1150,6 +1150,14 @@ boundaries. A block covers up to 366 calendar days, including the start and
 end. Owners and members can add and remove blocks for any band member.
 Viewers can read the list. The upcoming list starts on the current UTC date.
 
+Use **Repeats** for weekly or monthly time off. The start and optional end
+dates are inclusive. Days 29–31 are skipped in months without that date.
+Owners and members can add and remove up to 20 rules per band member through
+`POST /time-off/rules` and `DELETE /time-off/rules/:id`.
+All band roles can use `GET /time-off/rules` with an optional `bandMemberId`
+filter. Recurring occurrences count as time off in event and rehearsal
+warnings. Expansion is limited to the first 400 calendar days per window.
+
 `GET /events/:id/conflicts` checks only the event's start date in its recorded
 timezone. It uses UTC when the timezone is missing or invalid. Matching blocks
 take precedence over an unavailable event response for the same member, and

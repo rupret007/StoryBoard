@@ -569,6 +569,7 @@ model Artist {
   managerSettings             ManagerSettings?
   bandMembers                 BandMember[]
   memberUnavailability        MemberUnavailability[]
+  memberUnavailabilityRules   MemberUnavailabilityRule[]
   bandMemberCheckIns          BandMemberCheckIn[]
   managerGoals                ManagerGoal[]
   managerInitiatives          ManagerInitiative[]
@@ -676,6 +677,7 @@ model BandMember {
   assignedTasks           Task[]
   checkIns                BandMemberCheckIn[]
   unavailability          MemberUnavailability[]
+  unavailabilityRules     MemberUnavailabilityRule[]
 
   @@unique([artistId, linkedOperatorId])
   @@unique([id, artistId])
@@ -694,6 +696,28 @@ model MemberUnavailability {
   bandMember   BandMember @relation(fields: [bandMemberId, artistId], references: [id, artistId], onDelete: Cascade)
 
   @@index([artistId, startsOn])
+}
+
+enum TimeOffFrequency {
+  weekly
+  monthly
+}
+
+model MemberUnavailabilityRule {
+  id           String           @id @default(cuid())
+  artistId     String
+  bandMemberId String
+  frequency    TimeOffFrequency
+  weekday      Int?
+  dayOfMonth   Int?
+  startsOn     DateTime         @db.Date
+  untilOn      DateTime?        @db.Date
+  note         String?          @db.VarChar(200)
+  createdAt    DateTime         @default(now())
+  artist       Artist           @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  bandMember   BandMember       @relation(fields: [bandMemberId, artistId], references: [id, artistId], onDelete: Cascade)
+
+  @@index([artistId, bandMemberId])
 }
 
 model BandMemberCheckIn {

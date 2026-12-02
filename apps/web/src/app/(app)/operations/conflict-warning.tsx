@@ -4,6 +4,10 @@ export function dateRangeLabel(startsOn: string, endsOn: string) {
   return startsOn === endsOn ? startsOn : `${startsOn} – ${endsOn}`;
 }
 
+export function recurringConflictLabel(memberName: string, summary: string) {
+  return `${memberName} — away (${summary.charAt(0).toLowerCase()}${summary.slice(1)})`;
+}
+
 export function ConflictWarning({ conflicts, compact = false }: { conflicts: RehearsalConflict[] | undefined; compact?: boolean }) {
   if (!conflicts?.length) return null;
   const amber = "rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-100";
@@ -16,7 +20,8 @@ export function ConflictWarning({ conflicts, compact = false }: { conflicts: Reh
         }
         const { bandMemberId, memberName, startsOn, endsOn, source } = conflict;
         return <li className={className} key={JSON.stringify([bandMemberId, startsOn, endsOn, source])}>
-          Conflict: {memberName} is unavailable ({startsOn && endsOn ? dateRangeLabel(startsOn, endsOn) : "event response"})
+          {source === "time_off" ? recurringConflictLabel(memberName, conflict.summary)
+            : `Conflict: ${memberName} is unavailable (${startsOn && endsOn ? dateRangeLabel(startsOn, endsOn) : "event response"})`}
         </li>;
       })}
     </ul>
