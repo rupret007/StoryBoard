@@ -8,7 +8,8 @@ import type {
   Venue
 } from "@/lib/types";
 
-export default async function BookingPage() {
+export default async function BookingPage({ searchParams }: { searchParams: Promise<{ opportunity?: string | string[] }> }) {
+  const { opportunity } = await searchParams;
   let opportunities: BookingOpportunity[] = [];
   let venues: Venue[] = [];
   let opportunityRisks: Record<string, "low" | "med" | "high"> = {};
@@ -55,6 +56,7 @@ export default async function BookingPage() {
         accessState={accessState}
         loadError={loadError}
         initialOpportunities={opportunities}
+        focusedOpportunityId={typeof opportunity === "string" ? opportunity : null}
         venues={venues}
         opportunityRisks={opportunityRisks}
         insightsLoadError={insightsLoadError}

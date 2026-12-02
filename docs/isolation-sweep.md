@@ -1,0 +1,76 @@
+# Cross-band isolation sweep
+
+[isolation-sweep.test.mjs](../apps/api/test/isolation-sweep.test.mjs) discovers compiled controllers and checks every declared route for `SessionAuthGuard` or an exact method/path exception. It reads the Nest module graph for global guard providers and checks both class and handler metadata. The current global guard is `CsrfOriginGuard`. The sweep calls handlers with the real membership and role services, a fictional two-band dataset, and fake dependencies. The non-member check requests Band B while the operator's session is set to Band A. The viewer check requests Band A with a viewer membership.
+
+## Controller inventory
+
+**Header** means `CurrentOperator` plus `MembershipService.resolveArtistId` using `x-artist-id`, then the current session band or first membership as fallbacks. All controllers below use `SessionAuthGuard`. Auth uses it on individual session handlers. **Member** means `RolePolicyService.assertCanMutateWorkflow` or an equivalent member minimum. **Owner** means `assertOwner` or a service-side owner check. Each row has route metadata and non-member coverage where applicable, plus viewer denial for band changes. The last column records deeper checks and gaps.
+
+| Controller and route prefix | Band resolution | Write policy | Record-level coverage |
+| --- | --- | --- | --- |
+| ApprovalsController `/approvals` | Header | Member. Social approval actions also require owner in the service. | List, detail, approve/reject/execute and reconciliation reject cross-band records. Includes calendar-hold approvals. |
+| ArtistsController `/artists` | Default slug, then explicit membership | GET has a legacy bootstrap side effect, described below. | Foreign default artist denied. |
+| AuditEventsController `/audit-events` | Header | Read-only | Two-band event feed, including booking-agent audit rows. |
+| AuthController `/auth` | `me` enumerates the signed-in operator's memberships. Session switch checks the body band. | Logout and session switch affect the current session. | `me` filters memberships and discards a stale band. Viewer session switch succeeds for an owned membership and fails for a foreign band. |
+| BookingAdvisorController `/booking-advisor` | Header | Member for generation, feedback and outcomes. Owner for settings. | Latest-run read. Feedback/outcome record IDs untested here. |
+| BookingAgentController `/booking-agent` | Header | Owner for tick, reply ingestion, settings, opt-out removal and kill-switch release. Member for engagement and adding opt-outs. | Action/reply lists and statuses, tracked threads, settings, opt-outs and foreign opt-out deletion. Audit via AuditEventsController. |
+| BookingCampaignsController `/booking-campaigns` | Header | Member. Owner required to select immediate delivery. | List/detail. Recipient and delivery paths untested here. |
+| BookingLoopController `/booking-loop` | Header | Read-only | Existing `booking-loop.test.mjs` covers header, viewer and tenant queries. |
+| BookingMarketSprintsController `/market-sprints` | Header | Member | List and foreign detail. Related funnel queries untested here. |
+| BookingOpportunitiesController `/booking-opportunities` | Header | Member | List/detail, patch and stage transition on foreign IDs, including opportunities in `hold`. |
+| BookingProfilesController `/booking-profile` | Header | Member | Band-keyed profile read. |
+| BookingProspectsController `/booking-prospects` | Header | Member | List/detail, patch, contact attachment and conversion reject foreign IDs. Discovery provider data untested here. |
+| BookingRepliesController `/booking-replies` | Header | Member. Owner for settings. | Inbox list/detail. Sync, analysis and approval preparation internals untested here. |
+| CommandsController `/commands` | Header | Member | Route boundary. Individual command handlers and queued work untested here. |
+| ContactsController `/contacts` | Header | Member | List/detail/update. Existing `artist-ownership.test.mjs` checks venue links. |
+| DashboardController `/dashboard` | Header | Read-only | Stats count only Band A. Approval attention is stubbed and insights internals are untested here. |
+| EpkController `/epk` | Header | Read-only | Two-band profile selection, foreign header and stale session. Existing `epk-http.test.mjs` checks projection and viewer access. |
+| IntegrationsGoogleLinkController `/integrations/google/authorize` | Query band, explicit membership | Owner, including this GET | Foreign and missing bands both return 403 before the artist lookup. |
+| IntegrationsStatusController `/integrations/status` | Query band, session or first membership via MembershipService | Read-only | Route boundary. Connection and adapter reads untested here. |
+| ManagerController `/manager` | Header | Member for most changes. Owner for settings, eval changes and memory sensitivity changes. | Band-keyed profile read. Existing `member-accounts.test.mjs` covers account links. Remaining Manager service queries are outside this sweep. |
+| MembershipsController `/memberships` | Query/body band checked in admin and invite services | Owner for roster/invite reads and administration. Invite acceptance uses token and account email. | Real service role checks for team routes. Existing `membership-invite-roles.test.mjs` covers acceptance. |
+| OnboardingController `/onboarding` | Body source band for additional workspace. First workspace requires no memberships. | Additional workspace requires ownership of the source band. | Real service owner check. Existing `onboarding-retry.test.mjs` covers first-workspace eligibility. |
+| SetupController `/setup-status` | Header | Read-only | Route boundary. Existing `setup-status.test.mjs` covers viewer selection and non-members. |
+| SocialController `/social` | Header. OAuth start also accepts a query band. | Member for media and drops. Owner for approve-and-post and OAuth start. | Foreign post detail rejected. Upload/file and publishing internals untested here. |
+| TasksController `/tasks` | Header | Member | List/detail, patch and prerequisite add/remove. Existing `artist-ownership.test.mjs` checks related records. |
+| VenuesController `/venues` | Header | Member | List/detail/update. Existing `venue-booking.test.mjs` checks pack and prospect paths. |
+| WeeklySummaryController `/weekly-summary` | Header | Read-only | Two-band pipeline, tasks, pending approvals, audit and commands. |
+| WorkflowNotificationsController `/workflow/notifications` | Header and recipient operator | Viewer may mark their own notification as read. | List/count/mark-read reject foreign band and other-recipient records. |
+| WorkflowSettingsController `/workflow` | Header | Owner for escalation, Telegram settings and registration tokens. Viewer may edit their own preferences. | Personal write checks artist/operator key. Owner controls also deny members. |
+| EventsController `/events` | Header | Member | List and foreign detail. Scheduling and logistics records untested here. |
+| SongsController `/songs` | Header | Member | List. Import and catalog status internals untested here. |
+| SetlistsController `/setlists` | Header | Member | List. Linked songs and change internals untested here. |
+| ProjectsController `/projects` | Header | Member | Project detail. Readiness and plan generation untested here. |
+| DealsController `/deals` | Header | Member | List. Agreement and delivery details untested here. |
+| DocumentTemplatesController `/document-templates` | Header | Owner for create/activate, member for starter pitches and pitch template reads | Agreement template list. Template mutation internals untested here. |
+| InvoicesController `/invoices` | Header | Member | List. Payment and update internals untested here. |
+| ExpensesController `/expenses` | Header | Member | List. Expense writes untested at the service layer here. |
+| SettlementsController `/settlements` | Header | Member | List. Settlement edits and finalization untested at the service layer here. |
+
+## Routes with other authentication or write boundaries
+
+| Controller | Session-guard exception and authorization |
+| --- | --- |
+| AppController | `GET /health`, `/ready`, `/meta` are public diagnostics/product metadata. |
+| AuthController | `GET /auth/operator/google/start`, `/auth/operator/google/callback` establish a session via OAuth state. `GET /auth/dev/login` is deployment-gated. |
+| GoogleOAuthCallbackController | `GET /auth/google/callback` uses signed state, the matching operator session and a current owner check for the signed band. Existing `google-oauth-callback.test.mjs` covers denial before token exchange. |
+| SocialOAuthController | `GET /auth/meta/callback`, `/auth/youtube-publish/callback`, `/auth/tiktok/callback` use signed state, the matching operator and current band ownership. Existing `social-oauth.test.mjs` checks the owner boundary. |
+| SocialMediaPublicController | `GET /social/media/:id/public/:token` uses the token for that file. The sweep checks the exception metadata. |
+| StripeWebhookController | `POST /integrations/stripe/webhook` verifies the raw-body signature. The sweep checks the exception metadata. |
+| TelegramWebhookController | `POST /integrations/telegram/webhook` uses a band-bound `/start` token and checks the webhook secret when configured. The sweep checks the exception metadata. |
+
+The exact viewer-write exceptions are `POST /auth/session/artist`, `PATCH /workflow/preferences` and `PATCH /workflow/notifications/:id/read`. Logout, first-workspace creation and invite acceptance use the operator or invite policies above. `GET /manager/settings` and `GET /booking-advisor/settings` can initialize default settings for the resolved band. The sweep checks non-member denial on those GETs.
+
+## Findings and limits
+
+- Fixed an existence leak in Google authorization. With OAuth configured, the old lookup gave an authenticated non-member 400 for a missing band and 403 for an existing foreign band. Membership and owner checks now run before the lookup.
+- `GET /artists/default` can create a global default record when the slug is missing, before the handler checks membership. The foreign-default read is covered. Review the legacy bootstrap contract before removing the write-on-read behavior.
+- BookingAgentController has no dedicated holds, audit or status route. The sweep checks pipeline holds and calendar-hold approvals in their owning services, booking-agent audit rows in the audit feed, and agent statuses/settings on their existing reads.
+- The fake database exercises selected predicates and top-level rows. Nested Prisma relations, database constraints, transactions under concurrency, provider execution and background jobs require separate verification. The suite reads guard declarations, including module-level `APP_GUARD`, and calls handlers directly. CI provides full-suite and browser coverage.
+
+Run from the repository root after building shared and generating the Prisma client.
+
+```sh
+pnpm --filter @storyboard/api exec nest build -b swc
+node --test apps/api/test/isolation-sweep.test.mjs
+```

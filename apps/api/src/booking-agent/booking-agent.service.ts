@@ -13,6 +13,7 @@ import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integratio
 import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentSendGate } from "./agent-send-gate";
+import { consoleActions, consoleAudit, consoleHolds, consoleReplies, consoleStatus } from "./booking-agent-console";
 import { composeFirstPitch, composePitch, pitchProspectInclude, qualifiedPitchProspect, selectFirstPitchTargets } from "./first-pitch";
 import { requestFirstPitchApproval } from "./first-pitch-approval";
 import { countReservedSends, firstPitchHistory, localDay } from "./first-pitch-history";
@@ -41,12 +42,16 @@ export class BookingAgentService {
     return bookingAgentSettingsSchema.parse(row ?? defaultBookingAgentSettings);
   }
 
-  async actions(artistId: string, page: number, limit: number) {
-    const rows = await this.prisma.client.bookingAgentAction.findMany({
-      where: { artistId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * limit, take: limit + 1
-    });
-    return { page, limit, hasMore: rows.length > limit, actions: rows.slice(0, limit) };
+  actions(artistId: string, page: number, limit: number, owner: boolean, filters: Parameters<typeof consoleActions>[5]) {
+    return consoleActions(this.prisma.client, artistId, page, limit, owner, filters);
+  }
+
+  async status(artistId: string, now = new Date()) {
+    return consoleStatus(this.prisma.client, artistId, await this.settings(artistId), now);
+  }
+
+  auditEvents(artistId: string, page: number, limit: number, owner: boolean, runs: boolean) {
+    return consoleAudit(this.prisma.client, artistId, page, limit, owner, runs);
   }
 
   async discover(artistId: string, { now = new Date() }: Pick<TickOptions, "now">, actor?: RequestOperator) {
@@ -261,12 +266,8 @@ export class BookingAgentService {
     });
   }
 
-  async replies(artistId: string, page: number, limit: number) {
-    const rows = await this.prisma.client.bookingAgentReply.findMany({
-      where: { artistId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * limit, take: limit + 1
-    });
-    return { page, limit, hasMore: rows.length > limit, replies: rows.slice(0, limit) };
+  replies(artistId: string, page: number, limit: number, owner: boolean) {
+    return consoleReplies(this.prisma.client, artistId, page, limit, owner);
   }
 
   async ingestReplies(artistId: string, { now, negotiate = true }: Pick<TickOptions, "now"> & { negotiate?: boolean }, actor?: RequestOperator) {
@@ -411,13 +412,8 @@ export class BookingAgentService {
     } });
   }
 
-  holds(artistId: string) {
-    return this.prisma.client.bandEvent.findMany({
-      where: { artistId, bookingAgentHoldReplyId: { not: null } },
-      select: { id: true, opportunityId: true, venueId: true, title: true, startsAt: true, timezone: true,
-        status: true, bookingAgentHoldReplyId: true },
-      orderBy: [{ startsAt: "asc" }, { id: "asc" }]
-    });
+  holds(artistId: string, owner: boolean) {
+    return consoleHolds(this.prisma.client, artistId, owner);
   }
 
   async negotiate(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator) {

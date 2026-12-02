@@ -23,6 +23,7 @@ const stageStyle: Record<string, "accent" | "violet" | "neutral" | "success" | "
 
 export function BookingClient({
   initialOpportunities,
+  focusedOpportunityId,
   venues,
   opportunityRisks = {},
   artistId,
@@ -31,6 +32,7 @@ export function BookingClient({
   insightsLoadError = false
 }: {
   initialOpportunities: BookingOpportunity[];
+  focusedOpportunityId?: string | null;
   venues: Venue[];
   artistId: string | null;
   accessState: "manage" | "read_only" | "unavailable";
@@ -65,7 +67,8 @@ export function BookingClient({
     }
     return m;
   }, [opportunities]);
-  const visibleStage = chosenStage ?? STAGES.find((stage) => byStage[stage].length > 0) ?? "target";
+  const visibleStage = chosenStage ?? STAGES.find((stage) => byStage[stage].some((row) => row.id === focusedOpportunityId)) ??
+    STAGES.find((stage) => byStage[stage].length > 0) ?? "target";
 
   async function createOpp(e: React.FormEvent) {
     e.preventDefault();
@@ -260,7 +263,7 @@ function OppCard({
   const target = describeBookingTarget({ targetDate: o.targetDate, stage: o.stage });
 
   return (
-    <SurfaceCard padding="sm" className="border-[var(--border-strong)]">
+    <SurfaceCard id={`opportunity-${o.id}`} padding="sm" className="border-[var(--border-strong)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="font-medium leading-snug text-[var(--text-primary)]">
           {o.title}

@@ -3,6 +3,7 @@
 import { scopedApiFetch, type ApiFetchInit } from "@/lib/api";
 import { bookingAutonomyLevels, type BookingAgentSettings, type BookingOptOut } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 export type OptOutRow = BookingOptOut & { id: string; reason: string | null; source: "manual" | "reply" };
@@ -27,16 +28,14 @@ export function BookingAgentClient(props: {
   settings: BookingAgentSettings | null; optOuts: OptOutRow[] | null;
 }) {
   const [settings, setSettings] = useState(props.settings);
-  const [engaged, setEngaged] = useState(props.settings?.killSwitchEngaged);
   const [optOuts, setOptOuts] = useState(props.optOuts);
   const [pending, setPending] = useState(false);
-  const [switchPending, setSwitchPending] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const router = useRouter();
   const fetchBand = scopedApiFetch(props.artistId);
 
-  async function mutate(run: () => Promise<void>, success: string, emergency = false) {
-    const setBusy = emergency ? setSwitchPending : setPending;
-    setBusy(true);
+  async function mutate(run: () => Promise<void>, success: string) {
+    setPending(true);
     setFeedback("");
     try {
       await run();
@@ -44,30 +43,25 @@ export function BookingAgentClient(props: {
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Change could not be saved. Reload to check the current state.");
     } finally {
-      setBusy(false);
+      setPending(false);
     }
-  }
-
-  function changeKillSwitch(next: boolean) {
-    void mutate(async () => {
-      const result = await fetchBand<{ engaged: boolean }>("/booking-agent/kill-switch", {
-        method: "POST", json: { engaged: next }
-      });
-      setEngaged(result.engaged);
-    }, next ? "Kill switch engaged." : "Kill switch disengaged.", true);
   }
 
   function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const list = (key: string) => String(data.get(key) ?? "").split(",").map((value) => value.trim()).filter(Boolean);
-    void mutate(async () => setSettings(await fetchBand<BookingAgentSettings>("/booking-agent/settings", {
-      method: "PUT", json: {
-        enabled: data.has("enabled"), autonomyLevel: data.get("autonomyLevel"),
-        ...Object.fromEntries(numberFields.map(([key]) => [key, data.get(key) === "" ? null : Number(data.get(key))])),
-        timeZone: data.get("timeZone"), blackoutDates: list("blackoutDates"), followUpDays: list("followUpDays").map(Number)
-      }
-    })), "Settings saved.");
+    void mutate(async () => {
+      const saved = await fetchBand<BookingAgentSettings>("/booking-agent/settings", {
+        method: "PUT", json: {
+          enabled: data.has("enabled"), autonomyLevel: data.get("autonomyLevel"),
+          ...Object.fromEntries(numberFields.map(([key]) => [key, data.get(key) === "" ? null : Number(data.get(key))])),
+          timeZone: data.get("timeZone"), blackoutDates: list("blackoutDates"), followUpDays: list("followUpDays").map(Number)
+        }
+      });
+      setSettings(saved);
+      router.refresh();
+    }, "Settings saved.");
   }
 
   function changeOptOut(init: ApiFetchInit, id?: string) {
@@ -83,18 +77,7 @@ export function BookingAgentClient(props: {
   }
 
   return <>
-    <SurfaceCard className="space-y-3">
-      <h2 className="text-lg font-semibold">{!settings ? "Agent status unavailable" : !settings.enabled || engaged ? "Agent is OFF" : "Agent enabled in settings"}</h2>
-      <p>{engaged === undefined ? "Kill switch status unavailable" : engaged ? "Kill switch engaged" : "Kill switch disengaged"}</p>
-      <p className="text-sm">Real sending is globally disabled in this build. Booking workflows are unavailable.</p>
-      {props.canManage && <div className="flex flex-wrap gap-2">
-        <button className="sb-btn-secondary" type="button" disabled={switchPending}
-          onClick={() => changeKillSwitch(true)}>Engage kill switch</button>
-        {props.isOwner && engaged === true && <button className="sb-btn-secondary" type="button" disabled={switchPending}
-          onClick={() => changeKillSwitch(false)}>Disengage kill switch</button>}
-      </div>}
-      <p role="status">{feedback}</p>
-    </SurfaceCard>
+    <p role="status">{feedback}</p>
     {settings ? <SurfaceCard>
       <h2 className="text-lg font-semibold">Autonomy and limits</h2>
       <form onSubmit={saveSettings}>

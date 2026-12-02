@@ -70,7 +70,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     auditEvent: {
       create: async ({ data }) => audit.push(data),
       findMany: async ({ where }) => audit.filter((event) => event.artistId === where.artistId &&
-        event.action === where.action && event.createdAt >= where.createdAt.gte)
+        event.action === where.action && (!where.createdAt || event.createdAt >= where.createdAt.gte))
     },
     venue: { findMany: async ({ where }) => venues.filter((venue) => venue.artistId === where.artistId) },
     contact: { findMany: async ({ where }) => prospects.map(({ contact }) => contact).filter(
@@ -114,6 +114,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         .slice(skip, take === undefined ? undefined : skip + take)
     },
     task: {
+      findMany: async ({ where }) => tasks.filter((row) => row.artistId === where.artistId && where.sourceKey.in.includes(row.sourceKey)),
       create: async ({ data }) => { forArtist(data.artistId); tasks.push(data); },
       findFirst: async ({ where }) => tasks.find((task) => task.artistId === where.artistId &&
         task.status !== where.status.not && where.sourceKey.in.includes(task.sourceKey))
@@ -159,6 +160,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         }
       },
       findMany: async ({ where }) => {
+        if (where.id?.in) return prospects.filter((row) => row.artistId === where.artistId && where.id.in.includes(row.id));
         if (where.kind) return prospects.filter((p) => p.artistId === where.artistId).map((p) => ({ ...p }));
         assert.equal(where.contact.artistId, artistId);
         return prospects.filter((p) => p.artistId === where.artistId && p.status === where.status && p.contact?.artistId === where.contact.artistId);
@@ -399,10 +401,15 @@ test("tick is owner-only and dry run is audited while viewer action history is s
   assert.deepEqual(f.mailbox.messagesFor("first@example.com"), []);
   assert.equal(f.audit[0].metadata.dryRun, true);
   await f.controller.tick(actor, req, artistId, {});
+  f.rows[0].body += " Contact first@example.com.";
   const viewer = { ...actor, id: "example-viewer" };
   const page = await f.controller.actions(viewer, req, artistId, { page: "1", limit: "1" });
   assert.equal(page.hasMore, true);
   assert.equal(page.actions.length, 1);
+  assert.equal(page.actions[0].targetName, "Example Hall first");
+  assert.equal(page.actions[0].targetEmail, "•••@example.com");
+  assert.doesNotMatch(JSON.stringify(page), /first@example\.com/);
+  assert.equal((await f.controller.actions(actor, req, artistId, {})).actions[0].targetEmail, "first@example.com");
   await assert.rejects(f.controller.actions(viewer, req, "example-other-band", {}), { status: 403 });
 });
 
@@ -593,7 +600,7 @@ test("only owners can ingest, and disabled or killed agents honor opt-outs witho
     assert.equal(f.approvals.length, 0);
     const page = await f.controller.replies(viewer, {}, artistId, { limit: "1" });
     assert.equal(page.hasMore, true);
-    assert.equal(page.replies[0].artistId, artistId);
+    assert.equal(page.replies[0].status, "opted_out");
     await assert.rejects(f.controller.replies(viewer, {}, foreignId, {}), { status: 403 });
 
     // The suppression blocks a fresh prospect whose address has no pitch history.
@@ -667,7 +674,7 @@ test("mock pitch, date offer, tentative hold and explicit venue confirmation", a
   }
   const member = { ...actor, id: "example-member" };
   f.events.push({ ...f.events[0], id: "other-event", artistId: "example-other-band" });
-  assert.deepEqual((await f.controller.holds(member, {}, artistId)).map(({ id }) => id), [f.events[0].id]);
+  assert.deepEqual((await f.controller.holds(member, {}, artistId)).map(({ id, evidence }) => [id, evidence]), [[f.events[0].id, confirmation]]);
   await assert.rejects(f.controller.holds(member, {}, "example-other-band"), { status: 403 });
   f.assertMockOnly();
 });
