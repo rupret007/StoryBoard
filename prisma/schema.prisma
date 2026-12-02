@@ -545,6 +545,7 @@ model Artist {
   operatingProfile            ArtistOperatingProfile?
   managerSettings             ManagerSettings?
   bandMembers                 BandMember[]
+  memberUnavailability        MemberUnavailability[]
   bandMemberCheckIns          BandMemberCheckIn[]
   managerGoals                ManagerGoal[]
   managerInitiatives          ManagerInitiative[]
@@ -645,9 +646,25 @@ model BandMember {
   memberSplits            MemberSplit[]
   assignedTasks           Task[]
   checkIns                BandMemberCheckIn[]
+  unavailability          MemberUnavailability[]
 
   @@unique([artistId, linkedOperatorId])
+  @@unique([id, artistId])
   @@index([artistId, active])
+}
+
+model MemberUnavailability {
+  id           String     @id @default(cuid())
+  artistId     String
+  bandMemberId String
+  startsOn     DateTime   @db.Date
+  endsOn       DateTime   @db.Date
+  note         String?    @db.VarChar(200)
+  createdAt    DateTime   @default(now())
+  artist       Artist     @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  bandMember   BandMember @relation(fields: [bandMemberId, artistId], references: [id, artistId], onDelete: Cascade)
+
+  @@index([artistId, startsOn])
 }
 
 model BandMemberCheckIn {

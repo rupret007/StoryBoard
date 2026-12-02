@@ -11,6 +11,7 @@ import type {
   DocumentTemplate,
   Expense,
   Invoice,
+  MemberUnavailability,
   Setlist,
   Settlement,
   ShowReadiness,
@@ -89,7 +90,8 @@ export default async function OperationsPage({
     memberRows,
     contactRows,
     venueRows,
-    bookingRows
+    bookingRows,
+    timeOffRows
   ] = await Promise.allSettled([
     serverApiFetch<BandEvent[]>("/events", readOptions),
     serverApiFetch<ShowReadiness[]>("/events/readiness?days=120", readOptions),
@@ -104,7 +106,8 @@ export default async function OperationsPage({
     serverApiFetch<BandMember[]>("/manager/members", readOptions),
     serverApiFetch<Contact[]>("/contacts", readOptions),
     serverApiFetch<Venue[]>("/venues", readOptions),
-    serverApiFetch<BookingOpportunity[]>("/booking-opportunities", readOptions)
+    serverApiFetch<BookingOpportunity[]>("/booking-opportunities", readOptions),
+    artistId ? serverApiFetch<MemberUnavailability[]>(`/members/unavailability?from=${new Date().toISOString().slice(0, 10)}`, readOptions) : null
   ]);
 
   if (eventRows.status === "fulfilled") {
@@ -190,6 +193,7 @@ export default async function OperationsPage({
         dealsAvailable={dealsAvailable}
         invoicesAvailable={invoicesAvailable}
         initialEvents={events}
+        timeOffRows={timeOffRows.status === "fulfilled" ? timeOffRows.value : null}
         initialReadiness={readiness}
         initialSongs={songs}
         initialSetlists={setlists}
