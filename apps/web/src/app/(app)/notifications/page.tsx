@@ -52,5 +52,13 @@ export default async function NotificationsPage() {
   const role = me.memberships.find((m) => m.artistId === activeArtistId)?.role;
   const isOwner = role === "owner";
 
-  return <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />;
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        title="Notifications"
+        description="Control how StoryBoard reaches you for this artist. Email stays draft-based until you send from your inbox."
+      />
+      <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />
+    </div>
+  );
 }

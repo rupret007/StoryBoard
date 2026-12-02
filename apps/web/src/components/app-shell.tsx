@@ -27,7 +27,7 @@ export function AppShell({
     <div className="flex min-h-screen">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-[var(--accent)] focus:px-4 focus:text-sm focus:font-semibold focus:text-[#042f2e]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-[var(--accent)] focus:px-4 focus:text-sm focus:font-semibold focus:text-[var(--on-accent)]"
       >
         Skip to content
       </a>
@@ -39,8 +39,15 @@ export function AppShell({
         {...(showTeamLink ? { showTeamLink: true } : {})}
       />
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <main id="main" className="relative flex-1 px-4 py-5 pb-48 sm:px-6 sm:py-8 sm:pb-56 md:px-10 lg:px-12 lg:pb-80">
-          <div className="mx-auto max-w-6xl"><MobileAppNav approvalAttention={approvalAttention} {...(operatorEmail ? { operatorEmail } : {})} memberships={memberships ?? []} currentArtistId={currentArtistId ?? null} {...(showTeamLink ? { showTeamLink: true } : {})} />{children}</div>
+        <MobileAppNav
+          approvalAttention={approvalAttention}
+          {...(operatorEmail ? { operatorEmail } : {})}
+          memberships={memberships ?? []}
+          currentArtistId={currentArtistId ?? null}
+          {...(showTeamLink ? { showTeamLink: true } : {})}
+        />
+        <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-48 sm:px-6 sm:py-8 sm:pb-56 md:px-10 lg:px-12 lg:pb-80">
+          <div className="mx-auto max-w-6xl">{children}</div>
         </main>
         <div data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 py-4 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12">
           <div className="mx-auto flex max-w-6xl flex-col gap-3">

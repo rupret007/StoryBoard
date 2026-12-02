@@ -207,11 +207,11 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   await signInForBrowserTest(page);
   await expect(page.getByTestId("workspace-command-panel")).toHaveCSS("position", "static");
 
+  await expect(page.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
   await page.getByRole("button", { name: "Open navigation" }).click();
   const drawer = page.getByRole("dialog", { name: "Navigation" });
   await expect(drawer).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("hidden");
-  await expect(page.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
   await expect(page.locator("main#main")).toHaveCount(1);
   await expect(page.getByTestId("approval-count-badge").first()).toHaveText(/^(Approvals|\d+)$/);
   await expect(page.getByTestId("approval-count-badge").first()).not.toHaveText("?");
@@ -283,7 +283,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByLabel(`Prospect for ${campaignName}`).selectOption({ label: `${prospectName} · Austin` });
   await page.getByLabel(`Add recipient to ${campaignName}`).click();
   await expect(page.getByText("ready", { exact: true })).toBeVisible();
-  await page.getByLabel(`Preview campaign ${campaignName}`).click();
+  await page.getByLabel(`Preview & request approval for ${campaignName}`).click();
   await expect(page.getByText("Personalized email preview")).toBeVisible();
   await expect(page.getByText(/execution creates Gmail drafts only/i)).toBeVisible();
   await expect(page.getByText(`morgan-${suffix}@example.test`, { exact: true })).toBeVisible();
@@ -1646,7 +1646,7 @@ test("approved immediate-send campaigns remain executable and create follow-up w
   await expect(campaignCard).toContainText("sent");
   await expect(campaignCard.getByRole("button", { name: `Mark ${prospectName} as replied`, exact: true })).toBeVisible();
   await page.goto("/tasks");
-  await expect(page.getByRole("cell", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();
 });
 
 test("day-of live run advances the assigned set without inventing a song", async ({ page }) => {

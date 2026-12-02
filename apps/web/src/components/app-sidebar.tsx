@@ -218,8 +218,7 @@ function NavigationLinks({
               <button
                 key={item.id}
                 type="button"
-                aria-haspopup="true"
-                aria-expanded={false}
+                data-nav-cluster={item.id}
                 className={`w-full ${navItemClass(active)}`}
                 onClick={() => onOpenCluster?.(item.id)}
               >
@@ -298,17 +297,21 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
   const [navScreen, setNavScreen] = useState<MobileNavScreen>("root");
   const dialogId = useId();
   const dialogTitleId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
+  const previousCluster = useRef<Exclude<MobileNavScreen, "root"> | null>(null);
   const mobileLabel = attentionLabel(approvalAttention);
   const headerBadge = approvalCountBadgeText(approvalAttention);
 
   useEffect(() => {
     const desktopViewport = window.matchMedia("(min-width: 1024px)");
     const closeAtDesktopBreakpoint = () => {
-      if (desktopViewport.matches) setOpen(false);
+      const dialog = dialogRef.current;
+      if (desktopViewport.matches && dialog?.open) {
+        dialog.close();
+        document.getElementById("main")?.focus({ preventScroll: true });
+      }
     };
 
     closeAtDesktopBreakpoint();
@@ -317,111 +320,83 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
   }, []);
 
   useEffect(() => {
-    if (!open) {
-      setNavScreen("root");
-      return;
-    }
-    const previousFocus = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : triggerRef.current;
+    if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setOpen(false);
-        return;
-      }
-      if (event.key !== "Tab" || !dialogRef.current) return;
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      );
-      if (focusable.length === 0) {
-        event.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    document.addEventListener("keydown", onKeyDown);
     return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (previousFocus?.isConnected) previousFocus.focus();
-      else triggerRef.current?.focus();
     };
   }, [open]);
 
   useEffect(() => {
-    if (!open || navScreen === "root") return;
-    const frame = window.requestAnimationFrame(() => backButtonRef.current?.focus());
-    return () => window.cancelAnimationFrame(frame);
+    if (!open) return;
+    if (navScreen !== "root") {
+      backButtonRef.current?.focus();
+    } else if (previousCluster.current) {
+      dialogRef.current?.querySelector<HTMLButtonElement>(`[data-nav-cluster="${previousCluster.current}"]`)?.focus();
+      previousCluster.current = null;
+    }
   }, [open, navScreen]);
 
   return (
     <>
-      <header className="sticky top-0 z-20 -mx-4 mb-5 flex min-h-16 items-center justify-between border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-20 mt-5 flex min-h-16 items-center justify-between border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
         <div className="min-w-0 flex-1 pr-3"><p className="text-sm font-semibold text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
         <div className="flex shrink-0 items-center gap-2">
-          <Link href="/approvals" aria-label={mobileLabel} title={mobileLabel} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold ${approvalAttention?.attentionTotal === 0 ? "border-[var(--border)] bg-[var(--surface-1)] text-[var(--text-muted)]" : attentionTone(approvalAttention)}`}>
+          <Link href="/approvals" aria-label={`Approvals: ${mobileLabel}`} title={mobileLabel} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold ${approvalAttention?.attentionTotal === 0 ? "border-[var(--border)] bg-[var(--surface-1)] text-[var(--text-muted)]" : attentionTone(approvalAttention)}`}>
             <ShieldCheck className="h-4 w-4" aria-hidden />
             <span data-testid="approval-count-badge" className="whitespace-nowrap">{headerBadge}</span>
           </Link>
-          <button ref={triggerRef} type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={open} aria-controls={dialogId} className="sb-btn-secondary min-h-11 min-w-11 px-3" onClick={() => setOpen(true)}><Menu className="h-5 w-5" aria-hidden /></button>
+          <button type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={open} aria-controls={dialogId} className="sb-btn-secondary min-h-11 min-w-11 px-3" onClick={(event) => {
+            event.currentTarget.focus();
+            dialogRef.current?.showModal();
+            closeButtonRef.current?.focus();
+            setOpen(true);
+          }}><Menu className="h-5 w-5" aria-hidden /></button>
         </div>
       </header>
-      {open ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button type="button" tabIndex={-1} aria-label="Close navigation" className="absolute inset-0 bg-black/65" onClick={() => setOpen(false)} />
-          <aside ref={dialogRef} id={dialogId} role="dialog" aria-modal="true" aria-labelledby={dialogTitleId} tabIndex={-1} className="relative flex h-full w-[min(88vw,340px)] flex-col bg-[var(--surface-1)] p-4 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between gap-2">
-              {navScreen === "root" ? (
-                <p id={dialogTitleId} className="font-semibold">Navigation</p>
-              ) : (
-                <>
-                  <p id={dialogTitleId} className="sr-only">Navigation</p>
-                  <button
-                    ref={backButtonRef}
-                    type="button"
-                    className="sb-btn-ghost min-h-11 px-2"
-                    onClick={() => setNavScreen("root")}
-                  >
-                    <ChevronLeft className="h-4 w-4" aria-hidden />
-                    Back to main navigation
-                  </button>
-                </>
-              )}
-              <button ref={closeButtonRef} type="button" aria-label="Close navigation" className="sb-btn-ghost min-h-11 min-w-11" onClick={() => setOpen(false)}><X className="h-5 w-5" aria-hidden /></button>
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              <NavigationLinks
-                approvalAttention={approvalAttention}
-                variant="mobile"
-                screen={navScreen}
-                {...(showTeamLink ? { showTeamLink: true } : {})}
-                onNavigate={() => setOpen(false)}
-                onOpenCluster={(nextScreen) => setNavScreen(nextScreen)}
-              />
-            </div>
-            <div className="mt-3"><ApprovalAttentionSummary approvalAttention={approvalAttention} onNavigate={() => setOpen(false)} /></div>
-            {operatorEmail ? <OperatorSession email={operatorEmail} memberships={memberships} currentArtistId={currentArtistId} /> : null}
-          </aside>
+      <dialog ref={dialogRef} id={dialogId} aria-modal="true" aria-labelledby={dialogTitleId}
+        className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent text-[var(--text-primary)] backdrop:bg-black/65"
+        onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
+        onClose={() => { setOpen(false); setNavScreen("root"); previousCluster.current = null; }}
+      >
+        <div className="relative flex h-full w-[min(88vw,340px)] flex-col bg-[var(--surface-1)] p-4 shadow-2xl">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            {navScreen === "root" ? (
+              <p id={dialogTitleId} className="font-semibold">Navigation</p>
+            ) : (
+              <>
+                <p id={dialogTitleId} className="sr-only">Navigation</p>
+                <button
+                  ref={backButtonRef}
+                  type="button"
+                  className="sb-btn-ghost min-h-11 px-2"
+                  onClick={() => setNavScreen("root")}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
+                  Back to main navigation
+                </button>
+              </>
+            )}
+            <button ref={closeButtonRef} type="button" aria-label="Close navigation" className="sb-btn-ghost min-h-11 min-w-11" onClick={() => dialogRef.current?.close()}><X className="h-5 w-5" aria-hidden /></button>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <NavigationLinks
+              approvalAttention={approvalAttention}
+              variant="mobile"
+              screen={navScreen}
+              {...(showTeamLink ? { showTeamLink: true } : {})}
+              onNavigate={() => dialogRef.current?.close()}
+              onOpenCluster={(nextScreen) => {
+                previousCluster.current = nextScreen;
+                setNavScreen(nextScreen);
+              }}
+            />
+          </div>
+          <div className="mt-3"><ApprovalAttentionSummary approvalAttention={approvalAttention} onNavigate={() => dialogRef.current?.close()} /></div>
+          {open && operatorEmail ? <OperatorSession email={operatorEmail} memberships={memberships} currentArtistId={currentArtistId} /> : null}
         </div>
-      ) : null}
+      </dialog>
     </>
   );
 }

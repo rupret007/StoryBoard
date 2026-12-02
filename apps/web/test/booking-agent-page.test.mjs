@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 import shared from "@storyboard/shared";
 
 const base = "../src/app/(app)/booking-agent/";
 const deps = {
-  "next/link": { default: "a" }, "next/navigation": { useRouter: () => ({ refresh() {} }) },
+  "next/link": { default: ({ prefetch, scroll, ...props }) => createElement("a", props) },
+  "next/navigation": { useRouter: () => ({ refresh() {} }) },
   "@/lib/api": { scopedApiFetch: (artistId) => assert.equal(artistId, "test-band") },
   "@storyboard/ui": { SurfaceCard: "section", Badge: "span", PageHeader: ({ title }) => title }
 };
@@ -66,6 +68,8 @@ test("activity filters, pagination, band time and message drawer render recorded
   assert.deepEqual(reads, ["/booking-agent/status", "/booking-agent/actions?kind=first_pitch&status=blocked&page=2"]);
   assert.match(html, /Jun 1, 2030, 10:00 PM.*First pitch.*Example Hall.*•••@example.com.*This address or domain has opted out/);
   assert.match(html, /page=3/);
+  assert.match(html, /<caption[^>]*>Booking agent activity · America\/Chicago<\/caption>/);
+  assert.match(html, /<th scope="col">Decision<\/th>/);
   assert.match((await render("viewer", live, { tab: "activity" })).html, /agent hasn’t done anything yet.*Settings.*Booking agent docs/);
 
   let opened = false, harness;
@@ -74,8 +78,59 @@ test("activity filters, pagination, band time and message drawer render recorded
   } } });
   harness = mountComponent(ActivityTable);
   const props = { actions: [action], timeZone: live.timeZone };
-  elements(harness.render(props)).find(({ props }) => props["aria-label"]?.startsWith("View")).props.onClick();
+  let focused = false;
+  elements(harness.render(props)).find(({ props }) => props["aria-label"]?.startsWith("View")).props.onClick({
+    currentTarget: { focus: () => { focused = true; } }
+  });
+  assert.ok(focused);
   assert.ok(opened);
   const detail = renderToStaticMarkup(harness.render(props));
+  assert.match(detail, /<dialog aria-modal="true" aria-labelledby="agent-action-title"[^>]*>.*<form[^>]*method="dialog".*id="agent-action-title">Action detail/);
   assert.match(detail, /Example pitch.*Example message.*Policy reasons.*This address or domain has opted out/);
+});
+
+test("console tabs pair with panels and only the selected view is exposed", async () => {
+  const { html } = await render("viewer", live, { tab: "activity" });
+  assert.match(html, /role="tablist" aria-label="Booking agent"/);
+  for (const tab of ["overview", "activity", "replies", "holds", "audit", "settings"]) {
+    const selected = tab === "activity";
+    assert.match(html, new RegExp(`href="/booking-agent\\?tab=${tab}" role="tab" id="agent-tab-${tab}"[^>]*aria-selected="${selected}" aria-controls="agent-panel-${tab}" tabIndex="${selected ? 0 : -1}"`, "i"));
+    assert.match(html, new RegExp(`role="tabpanel" id="agent-panel-${tab}" aria-labelledby="agent-tab-${tab}" ${selected ? 'tabindex="0"' : 'hidden=""'}`, "i"));
+  }
+});
+
+test("console arrows wrap and move focus, while Space activates the focused link", () => {
+  const { BookingAgentTabs } = loadWebModule(base + "console-client.tsx", { imports: { ...deps, react: {
+    useState: (...args) => harness.useState(...args)
+  } } });
+  const harness = mountComponent(BookingAgentTabs);
+  const tabs = ["overview", "activity", "settings"].map((id) => ({ id, label: id, href: `/booking-agent?tab=${id}` }));
+  const renderTabs = () => elements(harness.render({ tabs, activeTab: "overview" }));
+  const tabElements = () => renderTabs().filter(({ props }) => props.role === "tab");
+  let focus = 0, clicked;
+  const anchors = tabs.map(({ href }, index) => ({
+    focus: () => { focus = index; tabElements()[index].props.onFocus(); },
+    click: () => { clicked = href; },
+    closest: () => ({ querySelectorAll: () => anchors })
+  }));
+  const key = (key) => {
+    let prevented = false;
+    tabElements()[focus].props.onKeyDown({ key, currentTarget: anchors[focus], preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  for (const [name, expected] of [["ArrowLeft", 2], ["ArrowRight", 0], ["End", 2], ["Home", 0], ["ArrowRight", 1]]) {
+    assert.ok(key(name));
+    assert.equal(focus, expected);
+    assert.equal(tabElements()[focus].props.tabIndex, 0);
+    assert.equal(tabElements()[0].props["aria-selected"], true);
+  }
+  assert.equal(clicked, undefined);
+  assert.ok(key(" "));
+  assert.equal(clicked, "/booking-agent?tab=activity");
+  assert.equal(key("Enter"), false); // Native link activation.
+  assert.equal(key("Tab"), false);
+  renderTabs().find(({ props }) => props.role === "tablist").props.onBlur({
+    currentTarget: { contains: () => false }, relatedTarget: null
+  });
+  assert.equal(tabElements()[0].props.tabIndex, 0);
 });

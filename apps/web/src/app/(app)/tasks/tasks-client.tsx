@@ -64,11 +64,13 @@ export function TasksClient({
   const [bandMemberId, setBandMemberId] = useState("");
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [createNotice, setCreateNotice] = useState("");
 
   async function createTask(e: React.FormEvent) {
     e.preventDefault();
     if (!artistId || !canManage || busy) return;
     setCreateError("");
+    setCreateNotice("");
     if (!title.trim()) {
       setCreateError("Enter a task title.");
       return;
@@ -89,6 +91,7 @@ export function TasksClient({
       setOpportunityId("");
       setDueAt("");
       setBandMemberId("");
+      setCreateNotice(`Task created: ${title.trim()}.`);
       router.refresh();
     } catch (err) {
       setCreateError(
@@ -178,6 +181,7 @@ export function TasksClient({
             </button>
           </div>
         </form>
+        <p role="status" className="sr-only">{createNotice}</p>
         {createError ? <p role="alert" className="mt-3 text-sm text-red-200">{createError}</p> : null}
       </SurfaceCard>
 
@@ -281,28 +285,29 @@ function TaskSection({
           <ListTodo className="h-4 w-4 text-[var(--accent)]" />
         )}
         <div>
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
             {title}
-          </h3>
+          </h2>
           <p className="text-xs text-[var(--text-muted)]">{subtitle}</p>
         </div>
         <Badge variant={tone === "danger" ? "danger" : tone === "warning" ? "warning" : tone === "success" ? "success" : "neutral"} className="ml-auto">
           {tasks.length}
         </Badge>
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} tasks table`}>
         <table className="w-full min-w-[1420px] text-left text-sm">
+          <caption className="sr-only">{title} tasks</caption>
           <thead className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <tr>
-              <th className="pb-2 pr-4">Task</th>
-              <th className="pb-2 pr-4">Status</th>
-              <th className="pb-2 pr-4">Owner</th>
-              <th className="pb-2 pr-4">Due</th>
-              <th className="pb-2 pr-4">Waiting on</th>
-              <th className="pb-2 pr-4">Blocker</th>
-              <th className="pb-2 pr-4">Prerequisites</th>
-              <th className="pb-2 pr-4">Opportunity</th>
-              <th className="pb-2 w-24" />
+              <th scope="col" className="pb-2 pr-4">Task</th>
+              <th scope="col" className="pb-2 pr-4">Status</th>
+              <th scope="col" className="pb-2 pr-4">Owner</th>
+              <th scope="col" className="pb-2 pr-4">Due</th>
+              <th scope="col" className="pb-2 pr-4">Waiting on</th>
+              <th scope="col" className="pb-2 pr-4">Blocker</th>
+              <th scope="col" className="pb-2 pr-4">Prerequisites</th>
+              <th scope="col" className="pb-2 pr-4">Opportunity</th>
+              <th scope="col" className="pb-2 w-24"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -400,7 +405,7 @@ function TaskRow({
 
   return (
     <tr id={`task-${t.id}`} className="border-t border-[var(--border)]">
-      <td className="py-3 pr-4 text-[var(--text-primary)]">{t.title}</td>
+      <th scope="row" className="py-3 pr-4 text-left font-normal text-[var(--text-primary)]">{t.title}</th>
       <td className="py-3 pr-4">
         <select
           className="sb-select py-1.5 text-xs"
@@ -444,6 +449,7 @@ function TaskRow({
       <td className="py-3">
         <button
           type="button"
+          aria-label={`Save task: ${t.title}`}
           disabled={busy || !changed || (status === "blocked" && !blockedReason.trim())}
           onClick={() => void save()}
           className="sb-btn-secondary py-1.5 text-xs disabled:opacity-40"

@@ -86,6 +86,7 @@ export function BuyerContactLinker({
       <div className="flex flex-wrap gap-2 text-xs">
         <button
           type="button"
+          aria-pressed={mode === "existing"}
           className={mode === "existing" ? "sb-btn-secondary py-1.5" : "sb-btn-ghost py-1.5"}
           onClick={() => setMode("existing")}
           disabled={!contacts.length}
@@ -94,6 +95,7 @@ export function BuyerContactLinker({
         </button>
         <button
           type="button"
+          aria-pressed={mode === "new"}
           className={mode === "new" ? "sb-btn-secondary py-1.5" : "sb-btn-ghost py-1.5"}
           onClick={() => setMode("new")}
         >

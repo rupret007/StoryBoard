@@ -5,7 +5,7 @@ import {
 
 export function ApiUnreachableCard() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6">
       <div
         className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-8 py-10 shadow-lg"
         data-testid="api-unreachable"
@@ -22,6 +22,6 @@ export function ApiUnreachableCard() {
           </button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

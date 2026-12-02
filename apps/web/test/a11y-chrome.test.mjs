@@ -5,19 +5,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readSource = (file) => readFileSync(join(root, "src", file), "utf8");
 
 function hexChannel(value) {
   const n = value / 255;
   return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
 }
 
-function relativeLuminance(hex) {
-  const n = hex.replace("#", "");
-  return (
-    0.2126 * hexChannel(parseInt(n.slice(0, 2), 16)) +
-    0.7152 * hexChannel(parseInt(n.slice(2, 4), 16)) +
-    0.0722 * hexChannel(parseInt(n.slice(4, 6), 16))
-  );
+function relativeLuminance([red, green, blue]) {
+  return 0.2126 * hexChannel(red) + 0.7152 * hexChannel(green) + 0.0722 * hexChannel(blue);
 }
 
 function contrastRatio(a, b) {
@@ -28,32 +24,70 @@ function contrastRatio(a, b) {
 }
 
 function cssToken(css, name) {
-  const match = css.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`));
-  assert.ok(match, `${name} must be a hex color in globals.css`);
-  return match[1];
+  const match = css.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6}|rgba\\([^)]+\\));`, "i"));
+  assert.ok(match, `${name} must be a color in globals.css`);
+  return match[1].startsWith("#")
+    ? match[1].slice(1).match(/../g).map((pair) => parseInt(pair, 16))
+    : match[1].slice(5, -1).split(",").map(Number);
 }
 
-test("S07 muted token is not the failing #64748b and meets 4.5:1 on every surface", () => {
-  const css = readFileSync(join(root, "src/app/globals.css"), "utf8");
-  const muted = cssToken(css, "--text-muted");
-  assert.notEqual(muted.toLowerCase(), "#64748b");
-  for (const surface of ["--canvas", "--surface-0", "--surface-subtle", "--surface-1", "--surface-2", "--surface-3"]) {
-    const background = cssToken(css, surface);
-    const ratio = contrastRatio(muted, background);
-    assert.ok(ratio >= 4.5, `${muted} on ${surface} ${background} is ${ratio.toFixed(2)}:1`);
+function composite([red, green, blue, alpha], background) {
+  return [red, green, blue].map((value, index) => value * alpha + background[index] * (1 - alpha));
+}
+
+test("text, focus outlines and control borders meet WCAG contrast on their design surfaces", () => {
+  const css = readSource("app/globals.css");
+  const color = (name) => cssToken(css, name);
+  const check = (foreground, name, background, minimum) => {
+    const ratio = contrastRatio(color(foreground), background);
+    assert.ok(ratio >= minimum, `${foreground} against ${name} is ${ratio.toFixed(2)}:1 (minimum ${minimum}:1)`);
+  };
+
+  const text = ["--text-primary", "--text-secondary", "--text-muted", "--accent", "--accent-hover"];
+  const surfaces = ["--canvas", "--surface-0", "--surface-subtle", "--surface-1", "--surface-2", "--surface-3"];
+  for (const surface of surfaces) {
+    for (const token of [...text, "--success", "--warning", "--danger", "--secondary"]) {
+      check(token, surface, color(surface), 4.5);
+    }
+    check("--control-border", surface, color(surface), 3);
+    check("--accent", surface, color(surface), 3);
   }
+
+  // Bound the contrast on tinted cards over the page gradients by applying each tint at full token opacity.
+  const canvas = composite(color("--accent-glow"), composite(color("--secondary-muted"), color("--canvas")));
+  const tinted = composite(color("--accent-muted"), canvas);
+  for (const token of text) check(token, "tinted canvas", tinted, 4.5);
+  check("--accent", "tinted canvas", tinted, 3);
+  check("--control-border", "tinted canvas", tinted, 3);
+  check("--on-accent", "--accent", color("--accent"), 4.5);
+  check("--on-accent", "--accent-hover", color("--accent-hover"), 4.5);
+
+  for (const control of ["sb-input", "sb-select", "sb-btn-secondary"]) {
+    assert.match(css, new RegExp(`\\.${control} \\{[^}]*border-color: var\\(--control-border\\)`));
+  }
+  assert.match(css, /:focus-visible\s*\{[^}]*outline: 2px solid var\(--accent\)/);
+  assert.doesNotMatch(css, /outline-none|outline:\s*(?:none|0)\b/);
 });
 
-test("S07 skip link is the first chrome control and lands on main", () => {
-  const shell = readFileSync(join(root, "src/components/app-shell.tsx"), "utf8");
+test("app layout skips the desktop and mobile navigation and supplies a focusable main landmark", () => {
+  const layout = readSource("app/(app)/layout.tsx");
+  const shell = readSource("components/app-shell.tsx");
+  const sidebar = readSource("components/app-sidebar.tsx");
+  assert.match(layout, /<AppShell\b[^]*?\{children\}[^]*?<\/AppShell>/);
   assert.match(shell, /<div className="flex min-h-screen">\s*<a[\s\S]*?href="#main"[\s\S]*?>[\s\S]*?Skip to content/);
-  assert.match(shell, /<main id="main"/);
+  assert.match(shell, /<main id="main" tabIndex=\{-1\}[^]*?\{children\}[^]*?<\/main>/);
   assert.match(shell, /focus:min-h-11/);
   const skipIndex = shell.indexOf("Skip to content");
   const sidebarIndex = shell.indexOf("<AppSidebar");
+  const mobileIndex = shell.indexOf("<MobileAppNav");
   const mainIndex = shell.indexOf('<main id="main"');
   assert.ok(skipIndex !== -1 && sidebarIndex !== -1 && skipIndex < sidebarIndex);
-  assert.ok(mainIndex !== -1 && skipIndex < mainIndex);
+  assert.ok(mobileIndex > skipIndex && mainIndex > mobileIndex);
+  // One page banner only (the mobile header); the desktop sidebar must not add a second, nested one.
+  assert.equal((sidebar.match(/<header\b/g) ?? []).length, 1);
+  assert.doesNotMatch(sidebar, /role="banner"/);
+  assert.match(sidebar, /<nav[^>]*aria-label="Main"/);
+  assert.match(readSource("components/sign-in-gate.tsx"), /<main\b[^]*?<h1[^>]*>\s*Sign in to StoryBoard/);
 });
 
 test("S07 Sign out is a min-h-11 target and approval labels stay at 11px", () => {
