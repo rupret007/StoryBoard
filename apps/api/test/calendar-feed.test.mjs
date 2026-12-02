@@ -46,6 +46,15 @@ test("ICS escapes text, folds at 75 UTF-8 octets and emits only the allowed fiel
   assert.doesNotMatch(unfolded, /Private notes|999999|contact@example.com/);
 });
 
+test("ICS summary does not repeat the event type when the title is just the type", () => {
+  const unfolded = renderCalendar("Test Band", [
+    { ...example, type: "rehearsal", title: "Rehearsal" }, { ...example, type: "rehearsal", title: " rehearsal " },
+    { ...example, type: "rehearsal", title: "Example Rehearsal" }
+  ]).replaceAll("\r\n ", "");
+  const summaries = unfolded.split("\r\n").filter((line) => line.startsWith("SUMMARY:"));
+  assert.deepEqual(summaries, ["SUMMARY:Rehearsal", "SUMMARY:Rehearsal", "SUMMARY:Example Rehearsal (Rehearsal)"]);
+});
+
 test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP log redaction", async () => {
   const tokens = [], audits = [], logs = [];
   const events = [

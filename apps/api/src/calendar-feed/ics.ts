@@ -54,7 +54,7 @@ export function renderCalendar(artistName: string, events: FeedEvent[]): string 
       : event.locationName;
     lines.push(
       "BEGIN:VEVENT", `UID:${escapeText(event.id)}@storyboard`, `DTSTAMP:${utc(event.updatedAt)}`,
-      `DTSTART:${utc(event.startsAt)}`, `DTEND:${utc(end)}`, `SUMMARY:${escapeText(`${event.title} (${type})`)}`
+      `DTSTART:${utc(event.startsAt)}`, `DTEND:${utc(end)}`, `SUMMARY:${escapeText(event.title.trim().toLowerCase() === event.type ? type : `${event.title} (${type})`)}`
     );
     if (location) lines.push(`LOCATION:${escapeText(location)}`);
     lines.push(`STATUS:${statuses[event.status]}`, "END:VEVENT");

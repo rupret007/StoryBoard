@@ -36,12 +36,12 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
   ]);
   return <div className="space-y-6">
     <PageHeader title={data.event.title} description="Run the assigned set from a recorded cursor, keep the show-day checkpoints honest, and record after-show facts without inventing a result." />
-    <Link className="text-sm underline" href={`/fans${eventQuery}`}>Fans from this show{fans ? `: ${fans.subscribed + fans.unsubscribed}` : ""}</Link>
+    <Link className="inline-flex min-h-11 items-center text-sm underline" href={`/fans${eventQuery}`}>Fans from this show{fans ? `: ${fans.subscribed + fans.unsubscribed}` : ""}</Link>
     {showFiles.some(Boolean) && <section className="space-y-2">
       <h2 className="font-semibold">Stage plot &amp; input list</h2>
       <ul className="space-y-1">
         {showFiles.map((file) => file && <li key={file.id} className="[overflow-wrap:anywhere]">
-          <a className="underline" href={assetDownloadUrl(artistId, file.id)}>{assetKindLabels[file.kind]} · {file.title}</a>
+          <a className="inline-flex min-h-11 items-center underline [overflow-wrap:anywhere]" href={assetDownloadUrl(artistId, file.id)}>{assetKindLabels[file.kind]} · {file.title}</a>
         </li>)}
       </ul>
     </section>}

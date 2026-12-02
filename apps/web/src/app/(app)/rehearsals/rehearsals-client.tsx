@@ -125,7 +125,7 @@ export function RehearsalsClient({ artistId, canManage }: { artistId: string; ca
       {!loadError && rows === null ? <p role="status" className="text-sm">Loading rehearsals…</p> : null}
       {!loadError && rows?.length === 0 ? <p className="text-sm">{canManage ? "No rehearsals scheduled. Pick a time above — StoryBoard will flag anyone who's away." : "No rehearsals scheduled."}</p> : null}
       {rows?.map((row) => <article key={row.id} className={`min-w-0 ${wrap}`}><SurfaceCard>
-        <h3 className="font-medium"><Link className="underline" href={`/operations/events/${encodeURIComponent(row.id)}`}>{row.title}</Link></h3>
+        <h3 className="font-medium"><Link className="inline-flex min-h-11 items-center underline [overflow-wrap:anywhere]" href={`/operations/events/${encodeURIComponent(row.id)}`}>{row.title}</Link></h3>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">{formatRecordedShowTime(row.startsAt, row.timezone)}</p>
         {row.locationName ? <p className="text-sm">{row.locationName}</p> : null}
         <p className="mt-2 text-sm">{rsvpSummary(row.rsvp)}{row.availableMembers.length ? ` · ${row.availableMembers.join(", ")}` : ""}</p>

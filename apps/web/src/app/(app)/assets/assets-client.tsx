@@ -94,10 +94,10 @@ export function AssetsClient({ artistId, canManage, initialFiles }: {
             <time dateTime={file.createdAt}>{new Date(file.createdAt).toLocaleDateString("en", { timeZone: "UTC" })}</time>
           </p>
           <div className="flex flex-wrap gap-3">
-            <a className="underline" href={assetDownloadUrl(artistId, file.id)}>Download</a>
+            <a className="inline-flex min-h-11 items-center px-2 underline" href={assetDownloadUrl(artistId, file.id)}>Download</a>
             {canManage && <>
-              <button className="underline" disabled={busy} onClick={() => setRenaming(file.id)}>Rename</button>
-              <button className="underline" disabled={busy} onClick={() => {
+              <button type="button" className="inline-flex min-h-11 items-center px-2 underline" disabled={busy} onClick={() => setRenaming(file.id)}>Rename</button>
+              <button type="button" className="inline-flex min-h-11 items-center px-2 underline" disabled={busy} onClick={() => {
                 if (window.confirm(`Delete "${file.title}"?`)) void run(() => mutate(`/assets/${file.id}`, { method: "DELETE" }));
               }}>Delete</button>
             </>}
