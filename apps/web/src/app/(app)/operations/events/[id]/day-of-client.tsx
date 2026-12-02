@@ -20,6 +20,7 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 import { ArrowLeft, Check, ClipboardCheck, Clock3, ListMusic, Mail, MapPin, Pencil, Phone, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ConflictWarning } from "../../conflict-warning";
 import { apiFetch } from "@/lib/api";
 import type { EventDayOfResponse } from "@/lib/types";
 import { MerchSales, merchMoney, type ShowMerch } from "../../merch-cards";
@@ -106,6 +107,7 @@ export function DayOfClient({ artistId, initialData, accessState, merch }: { art
     <div className="flex flex-wrap items-center justify-between gap-3"><a href="/operations" className="sb-btn-ghost"><ArrowLeft className="h-4 w-4" /> {APP_NAV_LABELS["/operations"]}</a><button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}><RefreshCw className="h-4 w-4" /> Refresh now</button></div>
     {accessState === "read_only" ? <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access to this show. An owner or member can change availability, tasks, and the run of show.</p> : accessState === "unavailable" ? <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your show permissions could not be verified. Changes are disabled until you refresh.</p> : null}
     {error ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</p> : null}
+    <ConflictWarning conflicts={data.conflicts} />
     <fieldset className="m-0 min-w-0 space-y-5 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
     <LiveRunHeader liveRun={liveRun} />
     <LiveSetPanel liveRun={liveRun} eventId={event.id} busy={busy !== null} onMutate={mutate} />
