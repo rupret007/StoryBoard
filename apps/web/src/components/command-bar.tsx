@@ -55,10 +55,10 @@ export function CommandBar({ artistId }: { artistId?: string }) {
 
   return (
     <section
-      className="rounded-[var(--radius-xl)] border border-cyan-500/20 bg-[var(--surface-1)]/95 p-4 shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)] md:p-5"
+      className="rounded-[var(--radius-xl)] border border-cyan-500/20 bg-[var(--surface-1)]/95 p-4 shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)] md:px-5"
       aria-label="StoryBoard command"
     >
-      <div className="mb-3 flex items-center gap-2 text-[var(--text-primary)]">
+      <div className="mb-2 flex items-center gap-2 text-[var(--text-primary)]">
         <Terminal className="h-4 w-4 text-[var(--accent)]" aria-hidden />
         <span className="text-sm font-semibold">Command</span>
         <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
@@ -99,7 +99,7 @@ export function CommandBar({ artistId }: { artistId?: string }) {
           )}
         </button>
       </form>
-      <p className="mt-3 text-xs leading-relaxed text-[var(--text-muted)]">
+      <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
         {COMMAND_HELPER_COPY}
       </p>
 
