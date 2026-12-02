@@ -45,7 +45,16 @@ export default async function AppLayout({
 
   if (me.memberships.length === 0) {
     const showDev = process.env.AUTH_DEV_BYPASS === "true";
-    return <OnboardingGate showDevHint={showDev} />;
+    const eligibility = await serverApiFetch<{ canCreateFirstWorkspace: boolean }>(
+      "/onboarding/eligibility",
+      { cache: "no-store" }
+    ).catch(() => null);
+    return (
+      <OnboardingGate
+        showDevHint={showDev}
+        canCreateFirstWorkspace={eligibility?.canCreateFirstWorkspace === true}
+      />
+    );
   }
 
   const activeMembership = me.memberships.find((m) => m.artistId === me.currentArtistId) ?? me.memberships[0]!;

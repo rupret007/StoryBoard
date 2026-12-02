@@ -43,7 +43,8 @@ const outsideArtistPolicy = new Map(Object.entries({
   "GET /auth/me": "Operator-scoped membership enumeration",
   "POST /auth/logout": "Clears the operator's session cookie",
   "POST /memberships/invites/accept": "Pending invite token and signed-in email grant membership",
-  "POST /onboarding/artist": "Creates the first workspace only for an operator with no memberships"
+  "GET /onboarding/eligibility": "Checks workspace creation eligibility for the signed-in operator",
+  "POST /onboarding/artist": "Creates the first workspace only when sign-up policy permits and the operator has no memberships"
 }));
 
 const personalWrites = new Map(Object.entries({

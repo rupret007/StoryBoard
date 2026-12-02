@@ -17,7 +17,7 @@ function findElements(node, type) {
   return node?.props ? findElements(node.props.children, type) : [];
 }
 
-function onboarding() {
+function onboarding(canCreateFirstWorkspace) {
   const exports = {};
   const state = [];
   const requests = [];
@@ -47,33 +47,55 @@ function onboarding() {
       return require(name);
     }
   });
+  function render() {
+    index = 0;
+    return exports.OnboardingGate({ showDevHint: false, canCreateFirstWorkspace });
+  }
   return {
     requests, navigation,
     succeed: response.resolve,
+    render,
     form(button) {
-      index = 0;
-      const forms = findElements(exports.OnboardingGate({ showDevHint: false }), "form");
+      const forms = findElements(render(), "form");
       return forms.find((form) => findElements(form, "button").some(({ props }) => props.children === button));
     }
   };
 }
 
-for (const { testName, button, input, path, json, navigation } of [
+const inviteOnlyNote = "StoryBoard is invite-only. Ask a band owner for an invitation link, then paste it below.";
+
+test("eligible operators see the new band and accept-invite forms", () => {
+  const gate = onboarding(true);
+  assert.ok(gate.form("Create workspace"));
+  assert.ok(gate.form("Accept invitation"));
+  assert.ok(!findElements(gate.render(), "p").some(({ props }) => props.children === inviteOnlyNote));
+});
+
+test("ineligible operators see the invite-only note and can still accept an invite", () => {
+  const gate = onboarding(false);
+  assert.equal(gate.form("Create workspace"), undefined);
+  assert.ok(gate.form("Accept invitation"));
+  assert.ok(findElements(gate.render(), "p").some(({ props }) => props.children === inviteOnlyNote));
+});
+
+for (const { testName, canCreateFirstWorkspace, button, input, path, json, navigation } of [
   {
     testName: "creating the first workspace navigates to setup",
+    canCreateFirstWorkspace: true,
     button: "Create workspace", input: "  Test Band  ",
     path: "/onboarding/artist", json: { name: "Test Band" },
     navigation: ["replace", "/setup"]
   },
   {
     testName: "accepting an invite refreshes the current route",
+    canCreateFirstWorkspace: false,
     button: "Accept invitation", input: "https://example.com/onboarding?invite=test-invite",
     path: "/memberships/invites/accept", json: { token: "test-invite" },
     navigation: ["refresh"]
   }
 ]) {
   test(testName, async () => {
-    const gate = onboarding();
+    const gate = onboarding(canCreateFirstWorkspace);
     findElements(gate.form(button), "input")[0].props.onChange({ target: { value: input } });
     gate.form(button).props.onSubmit({ preventDefault() {} });
     assert.deepEqual(gate.requests, [{ path, method: "POST", json }]);

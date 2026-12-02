@@ -23,6 +23,21 @@ state matches that signed cookie with a timing-safe comparison. A matching state
 cookie is cleared before token exchange, making it single-use; missing,
 invalid, or replayed callbacks redirect with `authError=invalid_state`.
 
+## Sign-up and first workspace
+
+- `SIGNUP_MODE=invite_only` is the default. New Google operators need a verified
+  email that matches an active pending invite or the bootstrap owner email on an
+  empty instance. Invitations grant access to the inviting band through invite
+  acceptance. First-workspace creation in this mode requires bootstrap.
+- `SIGNUP_MODE=open` allows any verified Google email to register and any operator
+  with zero memberships to create a first workspace. Established Google operators
+  can sign in in either mode.
+- Set `BOOTSTRAP_OWNER_EMAIL` to a valid Google email on an empty instance. Sign
+  in with that verified address and create the first workspace. StoryBoard
+  compares the trimmed, lowercase email and checks that no workspace exists.
+  Remove the setting after creating the first workspace, or leave it unset when
+  bootstrap is unnecessary.
+
 ## Membership and roles (phase 3B)
 
 - Tables: **`Operator`**, **`ArtistMembership`** (`owner` | `member` | **`viewer`**), linked to **`Artist`**.
@@ -46,7 +61,9 @@ Enforced in the API via **`RolePolicyService`** (not a generic permissions engin
 
 ## Onboarding (web)
 
-- **`/auth/me` first** in the app shell: operators with **no** memberships see **create artist / accept token** (no dependency on seed in production).
+- The app shell checks **`/auth/me`** first. Operators with no memberships can
+  accept an invitation and see the workspace creation form when
+  **`GET /onboarding/eligibility`** permits it.
 - Deep link for invites: **`/onboarding?invite=<token>`** (standalone layout; must be signed in).
 
 ## Local development without Google
@@ -56,7 +73,8 @@ Enforced in the API via **`RolePolicyService`** (not a generic permissions engin
 2. Visit **`GET /auth/dev/login`** on the API. The web sign-in screen shows the
    local-only link when `AUTH_DEV_BYPASS=true`, including in the
    production-built local container demo.
-3. Works if the operator **exists**. With **no** memberships, use onboarding or seed for convenience.
+3. Works if the operator **exists**. With **no** memberships, accept an invite,
+   use workspace creation if eligible, or seed a local owner membership.
 
 ## Protected routes
 

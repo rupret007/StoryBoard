@@ -9,6 +9,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { google } from "googleapis";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RequestOperator } from "./request-operator";
+import { SignupPolicyService } from "./signup-policy.service";
 import {
   readSessionFromCookieHeader,
   SESSION_COOKIE_NAME,
@@ -25,11 +26,14 @@ import {
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
+export class SignupNotAllowedError extends Error {}
+
 @Injectable()
 export class AuthService {
   constructor(
     private readonly config: ConfigService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly signupPolicy: SignupPolicyService
   ) {}
 
   private sessionSecret(): string {
@@ -252,7 +256,7 @@ export class AuthService {
     });
     const payload = ticket.getPayload();
     const sub = payload?.sub?.trim();
-    const email = payload?.email?.trim()?.toLowerCase();
+    const email = this.signupPolicy.normalizeEmail(payload?.email ?? "");
     if (!sub || !email) {
       throw new BadRequestException("Google profile missing sub or email");
     }
@@ -261,11 +265,21 @@ export class AuthService {
         ? payload.name.trim()
         : null;
 
-    const operator = await this.prisma.client.operator.upsert({
-      where: { googleSub: sub },
-      create: { email, name, googleSub: sub },
-      update: { email, name }
-    });
+    const where = { googleSub: sub };
+    const existing = await this.prisma.client.operator.findUnique({ where, select: { id: true } });
+    if (!existing && !(await this.signupPolicy.mayCreateOperator({
+      email,
+      emailVerified: payload?.email_verified
+    }))) {
+      throw new SignupNotAllowedError("Operator sign-up is not allowed");
+    }
+    const operator = existing
+      ? await this.prisma.client.operator.update({ where, data: { email, name } })
+      : await this.prisma.client.operator.upsert({
+          where,
+          create: { email, name, googleSub: sub },
+          update: { email, name }
+        });
 
     const sessionPayload = this.newSessionPayload(operator.id, null);
     this.applySessionCookie(reply, sessionPayload);

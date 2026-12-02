@@ -11,7 +11,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { AuthService } from "./auth.service";
+import { AuthService, SignupNotAllowedError } from "./auth.service";
 import { CurrentOperator } from "./current-operator.decorator";
 import { MembershipService } from "./membership.service";
 import { RolePolicyService } from "./role-policy.service";
@@ -69,8 +69,8 @@ export class AuthController {
     }
     try {
       await this.auth.completeGoogleOperatorLogin(code, reply);
-    } catch {
-      return loginFailure("operator_login_failed");
+    } catch (error) {
+      return loginFailure(error instanceof SignupNotAllowedError ? "not_invited" : "operator_login_failed");
     }
     return reply.code(302).redirect(destination);
   }
