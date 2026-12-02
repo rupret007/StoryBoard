@@ -35,6 +35,7 @@ const navLinks = [
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
   { href: "/fans", label: "Fans" },
+  { href: "/assets", label: "Files" },
   { href: "/booking", label: APP_NAV_LABELS["/booking"] },
   { href: "/booking-loop", label: APP_NAV_LABELS["/booking-loop"] },
   { href: "/prospects", label: APP_NAV_LABELS["/prospects"] },
@@ -61,7 +62,7 @@ export type AppNavLink = {
 };
 
 const coreHrefs = new Set<AppNavHref>([
-  "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/fans",
+  "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/fans", "/assets",
   "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"
 ]);
 

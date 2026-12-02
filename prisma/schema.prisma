@@ -584,6 +584,7 @@ model Artist {
   socialVoiceProfile          SocialVoiceProfile?
   socialAccounts              SocialAccount[]
   socialMediaAssets           SocialMediaAsset[]
+  bandAssets                  BandAsset[]
   socialPosts                 SocialPost[]
   socialSendLogs              SocialSendLog[]
   socialInboxItems            SocialInboxItem[]
@@ -2401,4 +2402,31 @@ model Fan {
 
   @@unique([artistId, email])
   @@index([artistId, createdAt])
+}
+
+enum BandAssetKind {
+  stage_plot
+  input_list
+  logo
+  rider
+  photo
+  other
+}
+
+model BandAsset {
+  id                   String        @id @default(uuid())
+  artistId             String
+  artist               Artist        @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  kind                 BandAssetKind
+  title                String        @db.VarChar(120)
+  filename             String        @db.VarChar(200)
+  mimeType             String
+  byteSize             Int
+  sha256               String
+  storageKey           String
+  uploadedByOperatorId String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  @@index([artistId, kind, createdAt])
 }
