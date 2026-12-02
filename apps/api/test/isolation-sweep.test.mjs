@@ -176,7 +176,7 @@ function matches(row, where = {}) {
       equals: (expected) => value.mode === "insensitive" ? row[key]?.toUpperCase() === expected.toUpperCase() : row[key] === expected,
       mode: (mode) => mode === "insensitive",
       in: (list) => list.includes(row[key]), notIn: (list) => !list.includes(row[key]),
-      not: (other) => row[key] !== other, gte: (min) => row[key] >= min, lt: (max) => row[key] < max,
+      not: (other) => row[key] !== other, gt: (min) => row[key] > min, gte: (min) => row[key] >= min, lt: (max) => row[key] < max,
       lte: (max) => row[key] <= max,
       startsWith: (prefix) => String(row[key]).startsWith(prefix)
     };
@@ -293,7 +293,8 @@ function accessFixture(route, role, target) {
       "GET /booking-agent/actions": {},
       "GET /booking-agent/replies": {},
       "GET /booking-agent/audit": {},
-      "GET /events/calendar": { from: "2042-06-01", to: "2042-06-30" }
+      "GET /events/calendar": { from: "2042-06-01", to: "2042-06-30" },
+      "GET /rehearsals": { from: "2042-06-01", to: "2042-06-30" }
     })[route] ?? { artistId: target, operatorId: other.id },
     body: route === "POST /booking-agent/kill-switch" ? { engaged: true } :
       { artistId: target, sourceArtistId: target, operatorId: other.id,
@@ -1074,4 +1075,71 @@ test("viewers can read time off and linked members can manage their own and the 
   }
   assert.equal(audits.length, 6);
   assert.ok(audits.every(({ metadata }) => !JSON.stringify(metadata).includes("Example note")));
+});
+
+test("rehearsal reads and preview use the resolved band, and creation only invites its active members", async () => {
+  const body = { startsAt: "2042-06-06T00:30:00Z", timezone: "America/Chicago" };
+  const startsAt = new Date(body.startsAt);
+  const [member, foreign] = bandRows("player", { active: true, name: "Example Player", linkedOperatorId: actor.id });
+  const inactive = { ...member, id: "inactive-player", active: false };
+  const [rehearsal, foreignRehearsal] = bandRows("rehearsal", {
+    ...body, startsAt, endsAt: null, type: "rehearsal", status: "confirmed", title: "Example Rehearsal", participants: []
+  });
+  const gig = { ...rehearsal, id: "gig-a", type: "gig", title: "Example Gig" };
+  const foreignGig = { ...gig, id: "gig-b", artistId: BAND_B };
+  const cancelled = { ...rehearsal, id: "cancelled-rehearsal", status: "cancelled" };
+  const [block, foreignBlock] = bandRows("block", {
+    bandMemberId: member.id, bandMember: member, startsOn: new Date("2042-06-05"), endsOn: new Date("2042-06-05")
+  });
+  const events = [rehearsal, foreignRehearsal, gig, foreignGig, cancelled];
+  const audit = [];
+  const prisma = database({
+    bandEvent: { ...readRows(events), create: async ({ data }) => {
+      assert.equal(data.artistId, BAND_A);
+      assert.deepEqual(data.participants.createMany.data, [{ bandMemberId: member.id }]);
+      const row = { ...data, id: "created-rehearsal" };
+      events.push(row);
+      return row;
+    } },
+    bandMember: readRows([member, foreign, inactive]),
+    memberUnavailability: readRows([block, { ...foreignBlock, bandMemberId: foreign.id, bandMember: foreign }])
+  });
+  const dependencies = { OperationsService: new OperationsService(prisma, { log: async (entry, tx) => {
+    assert.equal(tx, prisma.client);
+    audit.push(entry);
+  } }) };
+  const call = (key, input) => invoke(key, { prisma, dependencies, ...input });
+  const query = { from: "2042-06-05", to: "2042-06-05" };
+  const { RehearsalsController } = await load("operations/operations.controller.js");
+  assert.ok(modules.some((ref) =>
+    Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, ref.module ?? ref)?.includes(RehearsalsController)
+  ));
+  const listed = await call("GET /rehearsals", { query, prisma: database({}, "viewer") });
+  assert.deepEqual(listed.map(({ id }) => id), [rehearsal.id]);
+  assert.deepEqual(listed[0].conflicts.map((row) => row.eventId ?? row.bandMemberId), [member.id, gig.id]);
+  const conflicts = await call("POST /rehearsals/preview", { body });
+  assert.deepEqual(conflicts.map((row) => row.eventId ?? row.bandMemberId), [member.id, rehearsal.id, gig.id]);
+  assert.equal(events.length, 5);
+  assert.equal(audit.length, 0);
+  const result = await call("POST /rehearsals", { body: { ...body, notes: "Example notes" } });
+  assert.equal(result.event.title, "Rehearsal");
+  assert.equal(result.event.productionNotes, "Example notes");
+  assert.deepEqual(result.conflicts, conflicts);
+  assert.equal(audit[0].action, "event.created");
+  await assert.rejects(() => call("POST /events/:id/my-availability", {
+    params: { id: foreignRehearsal.id }, body: { bandMemberId: member.id, response: "available" }
+  }), status(404));
+});
+
+test("rehearsal routes reject invalid ranges, slots and foreign identifiers", async () => {
+  for (const query of [{}, { from: "2042-01-01", to: "2042-04-03" }, { from: "2042-06-02", to: "2042-06-01" }]) {
+    await assert.rejects(() => invoke("GET /rehearsals", { query }), status(400));
+  }
+  for (const key of ["POST /rehearsals", "POST /rehearsals/preview"]) {
+    const slot = { startsAt: "2042-06-06T00:30:00Z", timezone: "UTC" };
+    for (const body of [{ ...slot, timezone: "Test/Invalid" }, { ...slot, endsAt: slot.startsAt },
+      { ...slot, startsAt: "2042-06-06T00:30" }, { ...slot, eventId: "foreign-rehearsal" }]) {
+      await assert.rejects(() => invoke(key, { body }), status(400));
+    }
+  }
 });
