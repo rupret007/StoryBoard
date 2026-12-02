@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   answerBookingAgentReply, bookingAgentSettingsSchema, bookingOptOutSchema, classifyBookingAgentReply, defaultBookingAgentSettings,
   evaluateBookingAgentDates, evaluateOutboundDecision, isBookingOptedOut,
@@ -13,19 +13,28 @@ import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integratio
 import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentSendGate } from "./agent-send-gate";
-import { composeFirstPitch, pitchProspectInclude, qualifiedPitchProspect, selectFirstPitchTargets } from "./first-pitch";
+import { composeFirstPitch, composePitch, pitchProspectInclude, qualifiedPitchProspect, selectFirstPitchTargets } from "./first-pitch";
 import { requestFirstPitchApproval } from "./first-pitch-approval";
 import { countReservedSends, firstPitchHistory, localDay } from "./first-pitch-history";
+import { dueFollowUp, followUpHistory } from "./follow-ups";
 import { bookingContext, occupiedDates, pendingTerms, prepareDateReply, replyDates } from "./negotiation";
+import { collectDiscovery, saveDiscovery } from "./venue-discovery";
+import { VENUE_DISCOVERY_SOURCES, type VenueDiscoverySource } from "./venue-discovery-sources";
 
 export const BOOKING_AGENT_MOCK_GMAIL = Symbol("BOOKING_AGENT_MOCK_GMAIL");
 type TickOptions = { now?: Date | undefined; dryRun?: boolean | undefined };
+
+export async function lockBookingAgentArtist(tx: Prisma.TransactionClient, artistId: string) {
+  // Serialize reservations, dispatch, settings and suppression before reading current state.
+  await tx.$queryRaw`SELECT "id" FROM "Artist" WHERE "id" = ${artistId} FOR NO KEY UPDATE`;
+}
 
 @Injectable()
 export class BookingAgentService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService,
     private readonly sendGate: AgentSendGate, private readonly approvals: ApprovalsService,
-    @Inject(BOOKING_AGENT_MOCK_GMAIL) private readonly gmail: GmailAdapter & { mode: "mock" }) {}
+    @Inject(BOOKING_AGENT_MOCK_GMAIL) private readonly gmail: GmailAdapter & { mode: "mock" },
+    @Optional() @Inject(VENUE_DISCOVERY_SOURCES) private readonly discoverySources: VenueDiscoverySource[] = []) {}
 
   async settings(artistId: string, tx: Prisma.TransactionClient = this.prisma.client) {
     const row = await tx.bookingAgentSettings.findUnique({ where: { artistId } });
@@ -40,10 +49,55 @@ export class BookingAgentService {
     return { page, limit, hasMore: rows.length > limit, actions: rows.slice(0, limit) };
   }
 
+  async discover(artistId: string, { now = new Date() }: Pick<TickOptions, "now">, actor?: RequestOperator) {
+    const settings = await this.settings(artistId);
+    if (!settings.enabled || settings.killSwitchEngaged) return { skipped: "inactive" };
+    const discovery = await collectDiscovery(this.prisma.client, artistId, this.discoverySources, localDay(now, settings.timeZone), settings.timeZone);
+    return this.prisma.client.$transaction(async (tx) => {
+      await lockBookingAgentArtist(tx, artistId);
+      const current = await this.settings(artistId, tx);
+      if (!current.enabled || current.killSwitchEngaged) return { skipped: "inactive" };
+      const counts = await saveDiscovery(tx, artistId, discovery, localDay(now, current.timeZone), current.blackoutDates);
+      await this.log(tx, artistId, actor, randomUUID(), "discovery_completed", counts);
+      return counts;
+    });
+  }
+
+  run(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator) {
+    return this.prisma.client.$transaction(async (tx) => {
+      // Keep the loop exclusive across workers while each step commits under the
+      // existing artist row lock. Settings and opt-outs can still change mid-run.
+      const runKey = `booking_agent_run:${artistId}`;
+      const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${runKey}, 0)) AS acquired`;
+      if (!lock?.acquired) return { skipped: "already_running" };
+      const settings = await this.settings(artistId, tx);
+      if (settings.killSwitchEngaged || !settings.enabled) return { skipped: settings.killSwitchEngaged ? "kill_switch" : "disabled" };
+      const counts = { ingested: 0, checkedThreads: 0, failedThreads: 0, failedReplies: 0, negotiated: 0, followUps: 0, pitches: 0 };
+      const failedSteps: string[] = [];
+      const step = async (name: string, work: () => Promise<void>) => {
+        try { await work(); } catch { failedSteps.push(name); }
+      };
+      await step("ingest", async () => {
+        const { created, checkedThreads, failedThreads, failedReplies } =
+          await this.ingestReplies(artistId, { now, negotiate: false }, actor);
+        Object.assign(counts, { ingested: created, checkedThreads, failedThreads, failedReplies });
+      });
+      const inboxComplete = !failedSteps.length && !counts.failedThreads && !counts.failedReplies;
+      if (inboxComplete) {
+        await step("negotiate", async () => { counts.negotiated = (await this.negotiate(artistId, { now }, actor)).replies.length; });
+        await step("follow_ups", async () => { counts.followUps = (await this.followUps(artistId, { now }, actor)).actions.length; });
+        await step("tick", async () => { counts.pitches = (await this.tick(artistId, { now }, actor)).actions?.length ?? 0; });
+      }
+      const result = { counts, failedSteps, inboxComplete };
+      await this.log(tx, artistId, actor, randomUUID(), "run_completed", result);
+      return result;
+    }, { timeout: 5 * 60_000 });
+  }
+
   async tick(artistId: string, { now, dryRun = false }: TickOptions, actor?: RequestOperator) {
     const runId = randomUUID();
     const plan = await this.prisma.client.$transaction(async (tx) => {
-      await this.lockArtist(tx, artistId);
+      await lockBookingAgentArtist(tx, artistId);
       const settings = await this.settings(artistId, tx);
       const skip = async (reason: string) => {
         await this.log(tx, artistId, actor, runId, "tick_skipped", { reason, dryRun });
@@ -101,11 +155,56 @@ export class BookingAgentService {
     return { actions };
   }
 
+  async followUps(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator) {
+    const claims = await this.prisma.client.$transaction(async (tx) => {
+      await lockBookingAgentArtist(tx, artistId);
+      const settings = await this.settings(artistId, tx);
+      if (!settings.enabled || settings.killSwitchEngaged || !settings.maxFollowUps) return [];
+      const at = now ?? new Date();
+      const [artist, history, optOuts, reserved, template] = await Promise.all([
+        tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, bookingProfile: true } }),
+        followUpHistory(tx, artistId), this.optOuts(artistId, tx),
+        countReservedSends(tx, artistId, at, settings.timeZone),
+        tx.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } })
+      ]);
+      const byVenue = new Map<string, BookingAgentAction[]>();
+      for (const action of history) {
+        const group = byVenue.get(action.venueKey);
+        if (group) group.push(action);
+        else byVenue.set(action.venueKey, [action]);
+      }
+      let sentToday = reserved;
+      const data: Prisma.BookingAgentActionCreateManyInput[] = [];
+      for (const [venueKey, actions] of byVenue) {
+        const first = actions.find((action) => action.kind === "first_pitch" &&
+          (action.status === "drafted" || action.status === "sent"));
+        if (!first || isBookingOptedOut(first.targetEmail, optOuts)) continue;
+        const due = await dueFollowUp(tx, first, actions, settings, at);
+        if (!due) continue;
+        const message = composePitch(artist.name, artist.bookingProfile, due.prospect, template?.bodyTemplate, "pitch_followup");
+        const kind = "follow_up";
+        const decision = evaluateOutboundDecision({
+          kind, target: { venueId: venueKey, email: first.targetEmail }, settings, optOuts,
+          text: `${message.subject}\n${message.body}`, now: at, sentToday,
+          followUpsSent: due.followUpsSent, lastSentAt: due.lastSentAt
+        });
+        if (decision.action === "send") sentToday++;
+        data.push({ artistId, kind, venueKey, targetEmail: first.targetEmail, prospectId: due.prospect.id,
+          idempotencyKey: due.idempotencyKey, ...message, decision: decision.action, reasons: decision.reasons,
+          status: decision.action === "block" ? "blocked" : "planned", createdAt: at, updatedAt: at });
+      }
+      return data.length ? tx.bookingAgentAction.createManyAndReturn({ data, skipDuplicates: true }) : [];
+    });
+    const actions = [];
+    for (const claim of claims) actions.push(claim.status === "planned" ? await this.dispatch(claim, now, actor) : claim);
+    return { actions };
+  }
+
   private dispatch(action: BookingAgentAction, now?: Date, actor?: RequestOperator) {
     // The committed claim prevents repeat effects if this transaction loses the receipt.
     return this.prisma.client.$transaction(async (tx) => {
       const { artistId, id, targetEmail, subject, body } = action;
-      await this.lockArtist(tx, artistId);
+      await lockBookingAgentArtist(tx, artistId);
       const current = await tx.bookingAgentAction.findUniqueOrThrow({ where: { id, artistId } });
       if (current.status !== "planned") return current;
       const settings = await this.settings(artistId, tx);
@@ -118,26 +217,34 @@ export class BookingAgentService {
         status: "blocked", decision: "block", reasons, idempotencyKey: `${action.idempotencyKey}:${id}`
       });
       if (settings.killSwitchEngaged || !settings.enabled) return block([settings.killSwitchEngaged ? "kill_switch" : "disabled"]);
-      const prospect = await tx.bookingProspect.findFirst({
+      const followUp = action.kind === "follow_up";
+      const history = followUp ? await followUpHistory(tx, artistId, action.venueKey) : [];
+      const first = history.find((entry) => entry.kind === "first_pitch" && entry.targetEmail === targetEmail &&
+        (entry.status === "sent" || entry.status === "drafted"));
+      const due = first && await dueFollowUp(tx, first, history, settings, startedAt, id);
+      if (followUp && (!due || due.idempotencyKey !== action.idempotencyKey)) return block(["follow_up_context_changed"]);
+      const prospect = due?.prospect ?? await tx.bookingProspect.findFirst({
         where: { ...qualifiedPitchProspect(artistId), id: action.prospectId ?? "" },
         select: { id: true, venueId: true, contact: { select: { id: true, email: true } } }
       });
       const contact = prospect?.contact;
-      if (!prospect || (prospect.venueId ?? prospect.id) !== action.venueKey ||
+      if (!prospect || (!followUp && (prospect.venueId ?? prospect.id) !== action.venueKey) ||
         contact?.email?.trim().toLowerCase() !== targetEmail) return block(["target_changed"]);
       const optOuts = await this.optOuts(artistId, tx);
       const sentToday = await countReservedSends(tx, artistId, startedAt, settings.timeZone, id);
       at = now ?? new Date();
       const day = localDay(at, settings.timeZone);
-      const input = {
-        kind: "first_pitch" as const, target: { venueId: action.venueKey, email: targetEmail },
+      const context = {
+        target: { venueId: action.venueKey, email: targetEmail },
         text: `${subject}\n${body}`, settings, pitchHistory: [], optOuts, now: at, sentToday
       };
+      const input = due ? { ...context, kind: "follow_up" as const, followUpsSent: due.followUpsSent, lastSentAt: due.lastSentAt }
+        : { ...context, kind: "first_pitch" as const };
       const decision = evaluateOutboundDecision(input);
       if (decision.action === "block") return block(decision.reasons);
       if (day !== localDay(startedAt, settings.timeZone) || day !== localDay(action.createdAt, settings.timeZone) ||
         decision.action !== action.decision) return block(["tick_context_changed", ...decision.reasons]);
-      const message = { to: targetEmail, subject, body };
+      const message = { to: targetEmail, subject, body, ...(due?.threadId ? { threadId: due.threadId } : {}) };
       if (decision.action === "request_approval") {
         const recipientId = await requestFirstPitchApproval(tx, this.approvals, action, prospect.id, contact.id, message, day, actor);
         return save({ status: "approval_requested", recipientId });
@@ -162,7 +269,7 @@ export class BookingAgentService {
     return { page, limit, hasMore: rows.length > limit, replies: rows.slice(0, limit) };
   }
 
-  async ingestReplies(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator) {
+  async ingestReplies(artistId: string, { now, negotiate = true }: Pick<TickOptions, "now"> & { negotiate?: boolean }, actor?: RequestOperator) {
     if (this.gmail.mode !== "mock") throw new Error("Booking agent ingestion requires mock Gmail");
     const { timeZone } = await this.settings(artistId);
     const actions = await this.prisma.client.bookingAgentAction.findMany({
@@ -203,17 +310,23 @@ export class BookingAgentService {
     // Honor opt-outs across the batch before planning any replies.
     candidates.sort((a, b) => Number(b.classification.kind === "opt_out") - Number(a.classification.kind === "opt_out"));
     const replies = [];
+    let failedReplies = 0;
     for (const candidate of candidates) {
-      const result = await this.prisma.client.$transaction(async (tx) => {
-        await this.lockArtist(tx, artistId);
-        return this.recordReply(tx, candidate, now ?? new Date(), actor);
-      });
-      if (!result) continue;
-      const { reply, claim } = result;
-      replies.push(claim ? await this.dispatchReply(reply, claim, candidate.message, now, actor) : reply);
+      try {
+        const result = await this.prisma.client.$transaction(async (tx) => {
+          await lockBookingAgentArtist(tx, artistId);
+          return this.recordReply(tx, candidate, now ?? new Date(), actor);
+        });
+        if (!result) continue;
+        const { reply, claim } = result;
+        replies.push(reply);
+        if (claim) replies[replies.length - 1] = await this.dispatchReply(reply, claim, candidate.message, now, actor);
+      } catch {
+        failedReplies++;
+      }
     }
-    const negotiated = new Map((await this.negotiate(artistId, { now }, actor)).replies.map((reply) => [reply.id, reply]));
-    return { checkedThreads: threads.size, failedThreads, created: replies.length,
+    const negotiated = new Map(negotiate ? (await this.negotiate(artistId, { now }, actor)).replies.map((reply) => [reply.id, reply]) : []);
+    return { checkedThreads: threads.size, failedThreads, failedReplies, created: replies.length,
       replies: replies.map((reply) => negotiated.get(reply.id) ?? reply) };
   }
 
@@ -315,7 +428,7 @@ export class BookingAgentService {
     const replies = [];
     for (const { id } of pending) {
       const result = await this.prisma.client.$transaction(async (tx) => {
-        await this.lockArtist(tx, artistId);
+        await lockBookingAgentArtist(tx, artistId);
         const settings = await this.settings(artistId, tx);
         if (!settings.enabled || settings.killSwitchEngaged) return;
         const reply = await tx.bookingAgentReply.findFirst({ where: { artistId, id, status: "pending_negotiation" }, include: { action: true } });
@@ -435,7 +548,7 @@ export class BookingAgentService {
     // Commit the unique claim before touching the mock mailbox. An uncertain receipt is never retried.
     return this.prisma.client.$transaction(async (tx) => {
       const { artistId, id, subject, body } = claim;
-      await this.lockArtist(tx, artistId);
+      await lockBookingAgentArtist(tx, artistId);
       const current = await tx.bookingAgentAction.findUniqueOrThrow({ where: { artistId, id } });
       const settings = await this.settings(artistId, tx);
       const startedAt = now ?? new Date();
@@ -533,14 +646,9 @@ export class BookingAgentService {
   }
 
   private async lockSettings(tx: Prisma.TransactionClient, artistId: string) {
-    await this.lockArtist(tx, artistId);
+    await lockBookingAgentArtist(tx, artistId);
     await tx.bookingAgentSettings.createMany({ data: { artistId }, skipDuplicates: true });
     return tx.bookingAgentSettings.findUniqueOrThrow({ where: { artistId } });
-  }
-
-  private async lockArtist(tx: Prisma.TransactionClient, artistId: string) {
-    // Serialize reservations, dispatch, settings and suppression before reading current state.
-    await tx.$queryRaw`SELECT "id" FROM "Artist" WHERE "id" = ${artistId} FOR NO KEY UPDATE`;
   }
 
   optOuts(artistId: string, tx: Prisma.TransactionClient = this.prisma.client) {
@@ -549,7 +657,7 @@ export class BookingAgentService {
 
   addOptOut(artistId: string, actor: RequestOperator, entry: BookingOptOut & { reason?: string | undefined }) {
     return this.prisma.client.$transaction(async (tx) => {
-      await this.lockArtist(tx, artistId);
+      await lockBookingAgentArtist(tx, artistId);
       const [row] = await tx.bookingOptOut.createManyAndReturn({
         data: { ...entry, reason: entry.reason ?? null, artistId, source: "manual" }, skipDuplicates: true
       });
@@ -561,7 +669,7 @@ export class BookingAgentService {
 
   removeOptOut(artistId: string, actor: RequestOperator, id: string) {
     return this.prisma.client.$transaction(async (tx) => {
-      await this.lockArtist(tx, artistId);
+      await lockBookingAgentArtist(tx, artistId);
       const where = { artistId, id, source: "manual" as const };
       const row = await tx.bookingOptOut.findFirst({ where });
       if (!row || (await tx.bookingOptOut.deleteMany({ where })).count !== 1) throw new NotFoundException();

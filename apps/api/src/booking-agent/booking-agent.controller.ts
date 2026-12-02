@@ -7,6 +7,7 @@ import { MembershipService } from "../auth/membership.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { RolePolicyService } from "../auth/role-policy.service";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { BookingAgentScheduler } from "./booking-agent.scheduler";
 import { BookingAgentService } from "./booking-agent.service";
 
 const killSwitchBody = z.strictObject({ engaged: z.boolean() });
@@ -30,11 +31,26 @@ export class BookingAgentController {
   constructor(
     private readonly agent: BookingAgentService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    private readonly scheduler: BookingAgentScheduler
   ) {}
 
   private artistId(operator: RequestOperator, req: FastifyRequest, header?: string) {
     return this.membership.resolveArtistId(operator.id, req.storyboardSession ?? null, header);
+  }
+
+  @Post("run")
+  async run(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.run(artistId, {}, actor);
+  }
+
+  @Post("discover")
+  async discover(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.agent.discover(artistId, {}, actor);
   }
 
   @Post("tick")
@@ -84,7 +100,9 @@ export class BookingAgentController {
   async put(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Body() body: unknown) {
     const artistId = await this.artistId(actor, req, header);
     await this.roles.assertOwner(actor.id, artistId);
-    return this.agent.changeSettings(artistId, actor, parse(bookingAgentSettingsPatch, body));
+    const result = await this.agent.changeSettings(artistId, actor, parse(bookingAgentSettingsPatch, body));
+    await this.scheduler.sync(artistId);
+    return result;
   }
 
   @Post("kill-switch")
@@ -92,7 +110,9 @@ export class BookingAgentController {
     const artistId = await this.artistId(actor, req, header);
     const { engaged } = parse(killSwitchBody, body);
     await this.roles.assertMinRole(actor.id, artistId, engaged ? "member" : "owner");
-    return this.agent.setKillSwitch(artistId, actor, engaged);
+    const result = await this.agent.setKillSwitch(artistId, actor, engaged);
+    await this.scheduler.sync(artistId);
+    return result;
   }
 
   @Get("opt-outs")

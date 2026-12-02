@@ -9,6 +9,9 @@ const require = createRequire(import.meta.url);
 const load = (path) => require(`../dist/${path}.js`);
 const { BookingAgentService } = load("booking-agent/booking-agent.service");
 const { BookingAgentController } = load("booking-agent/booking-agent.controller");
+const { BookingAgentScheduler } = load("booking-agent/booking-agent.scheduler");
+const { StoryboardQueueService } = load("queue/storyboard-queue.service");
+const { MockVenueDiscoverySource, TicketmasterVenueDiscoverySource } = load("booking-agent/venue-discovery-sources");
 const { AgentSendGate } = load("booking-agent/agent-send-gate");
 const { SimulatedMailbox } = load("booking-agent/simulated-mailbox");
 const { composeFirstPitch, selectFirstPitchTargets } = load("booking-agent/first-pitch");
@@ -17,7 +20,7 @@ const { MembershipService } = load("auth/membership.service");
 const { RolePolicyService } = load("auth/role-policy.service");
 const { approvalActionIsExecutable } = load("approvals/approval-lifecycle");
 const { AuditService } = load("audit/audit.service");
-const { classifyBookingAgentReply, answerBookingAgentReply, evaluateBookingAgentDates,
+const { classifyBookingAgentReply, answerBookingAgentReply, evaluateBookingAgentDates, inferLikelyOpenDates,
   defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
 
 const artistId = "example-band";
@@ -37,11 +40,11 @@ const prospect = (id, overrides = {}) => ({
   ...overrides
 });
 
-function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]) {
+function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = []) {
   const settings = { ...defaults, enabled: true, killSwitchEngaged: false, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
-  const replies = [], tasks = [], opportunities = [], events = [], calendarHolds = [];
+  const replies = [], tasks = [], opportunities = [], events = [], calendarHolds = [], venues = [];
   let liveCalendarCalls = 0;
   let receivedAt = now;
   const received = new Map();
@@ -60,8 +63,20 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
   const forArtist = (id) => assert.equal(id, artistId);
   const db = {
     $queryRaw: async (sql, id) => { forArtist(id); assert.match(sql.join(""), /FOR NO KEY UPDATE/); },
-    bookingAgentSettings: { findUnique: async ({ where }) => { forArtist(where.artistId); return settings; } },
-    auditEvent: { create: async ({ data }) => audit.push(data) },
+    bookingAgentSettings: {
+      findUnique: async ({ where }) => { forArtist(where.artistId); return settings; },
+      findMany: async ({ where }) => settings.enabled === where.enabled && settings.killSwitchEngaged === where.killSwitchEngaged ? [{ artistId }] : []
+    },
+    auditEvent: {
+      create: async ({ data }) => audit.push(data),
+      findMany: async ({ where }) => audit.filter((event) => event.artistId === where.artistId &&
+        event.action === where.action && event.createdAt >= where.createdAt.gte)
+    },
+    venue: { findMany: async ({ where }) => venues.filter((venue) => venue.artistId === where.artistId) },
+    contact: { findMany: async ({ where }) => prospects.map(({ contact }) => contact).filter(
+      (contact) => contact?.artistId === where.artistId && contact.email) },
+    artistBookingProfile: { findUnique: async ({ where }) => { forArtist(where.artistId); return profile; } },
+    bookingMarketSprint: { findMany: async ({ where }) => { forArtist(where.artistId); return []; } },
     artist: { findUniqueOrThrow: async ({ where }) => { forArtist(where.id); return { name: "Test Band", bookingProfile: profile }; } },
     bookingOptOut: {
       findMany: async ({ where }) => { forArtist(where.artistId); return optOuts; },
@@ -85,6 +100,10 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       },
       update: async ({ where, data }) => update(replies, where, data),
       findFirst: async ({ where }) => {
+        if (where.OR) return replies.find((row) => row.artistId === where.artistId && where.OR.some(({ action, threadId }) =>
+          threadId?.in.includes(row.threadId) || action && rows.some((entry) => entry.id === row.actionId &&
+            entry.artistId === action.artistId && action.OR.some((match) =>
+              match.venueKey === entry.venueKey || match.targetEmail === entry.targetEmail))));
         const reply = replies.find((row) => row.artistId === where.artistId && row.id === where.id && row.status === where.status);
         return reply && { ...reply, action: rows.find((row) => row.artistId === where.artistId && row.id === reply.actionId) };
       },
@@ -128,9 +147,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       update: async ({ where, data }) => update(events, where, data)
     },
     documentTemplate: { findFirst: async ({ where, orderBy }) => {
-      assert.deepEqual(where, { artistId, kind: "pitch_first" });
+      forArtist(where.artistId);
       assert.deepEqual(orderBy, { version: "desc" });
-      return { bodyTemplate: "Subject: Hello {{prospectName}}\nHi {{contactName}}, {{bookingPitch}}" };
+      return where.kind === "pitch_first" ? { bodyTemplate: "Subject: Hello {{prospectName}}\nHi {{contactName}}, {{bookingPitch}}" } : null;
     } },
     bookingProspect: {
       updateMany: async ({ where, data }) => {
@@ -140,10 +159,20 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         }
       },
       findMany: async ({ where }) => {
+        if (where.kind) return prospects.filter((p) => p.artistId === where.artistId).map((p) => ({ ...p }));
         assert.equal(where.contact.artistId, artistId);
         return prospects.filter((p) => p.artistId === where.artistId && p.status === where.status && p.contact?.artistId === where.contact.artistId);
       },
-      findFirst: async ({ where }) => prospects.find((p) => p.id === where.id && p.artistId === where.artistId && p.contact.artistId === where.contact.artistId)
+      findFirst: async ({ where }) => prospects.find((p) => p.id === where.id && p.artistId === where.artistId &&
+        p.contact?.artistId === where.contact.artistId &&
+        (!where.status || (where.status.in?.includes(p.status) ?? where.status === p.status))),
+      create: async ({ data }) => {
+        forArtist(data.artistId);
+        const row = { ...data, id: `discovered-${prospects.length}` };
+        prospects.push(row);
+        return { ...row };
+      },
+      update: async ({ where, data }) => update(prospects, where, data)
     },
     bookingCampaignRecipient: { findMany: async ({ where }) => {
       forArtist(where.campaign.artistId);
@@ -157,6 +186,8 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         const scoped = rows.filter((row) => row.artistId === where.artistId);
         if (where.providerThreadId) return scoped.filter((row) =>
           where.kind.in.includes(row.kind) && where.status.in.includes(row.status) && row.providerThreadId != null);
+        if (where.kind?.in) return scoped.filter((row) => where.kind.in.includes(row.kind) &&
+          (!where.venueKey || row.venueKey === where.venueKey)).sort((a, b) => b.updatedAt - a.updatedAt);
         if (where.kind) return scoped.filter((row) => row.kind === where.kind && row.status !== where.status.not);
         return scoped.filter((row) => row.id !== where.id?.not && row.updatedAt >= where.updatedAt.gte &&
           row.updatedAt < where.updatedAt.lt && (row.status === "sent" || (row.status === "planned" && row.decision === "send")));
@@ -199,14 +230,32 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       },
       update: async ({ where, data }) => Object.assign(campaigns.find((c) => c.artistId === where.artistId && c.id === where.id), data)
     },
-    bookingCampaignDelivery: { create: async ({ data }) => { forArtist(data.artistId); deliveries.push(data); } },
+    bookingCampaignDelivery: {
+      findFirst: async () => null,
+      create: async ({ data }) => { forArtist(data.artistId); deliveries.push(data); }
+    },
     artistMembership: { findUnique: async ({ where: { operatorId_artistId: key } }) => {
       if (key.artistId !== artistId) return null;
       return { role: key.operatorId.replace("example-", "") };
     } }
   };
   let active = Promise.resolve();
-  const prisma = { client: { ...db, $transaction: (run) => {
+  const runLocks = new Set();
+  const prisma = { client: { ...db, $transaction: async (run, options) => {
+    if (options?.timeout) {
+      let acquiredKey;
+      try {
+        return await run({ ...db, $queryRaw: async (sql, key) => {
+          assert.match(sql.join(""), /pg_try_advisory_xact_lock/);
+          if (runLocks.has(key)) return [{ acquired: false }];
+          acquiredKey = key;
+          runLocks.add(key);
+          return [{ acquired: true }];
+        } });
+      } finally {
+        runLocks.delete(acquiredKey);
+      }
+    }
     const result = active.then(() => run(db));
     active = result.catch(() => {});
     return result;
@@ -238,9 +287,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         return approval;
       });
     }
-  }, mailbox);
+  }, mailbox, sources);
   const controller = new BookingAgentController(agent, new MembershipService(prisma), new RolePolicyService(prisma));
-  return { agent, controller, db, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies,
+  return { agent, controller, db, prisma, prospects, venues, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies,
     tasks, opportunities, events, calendarHolds, get liveCalendarCalls() { return liveCalendarCalls; },
     setReceivedAt: (at) => { receivedAt = at; } };
 }
@@ -753,4 +802,164 @@ test("date rules use local calendar days, inclusive ranges, and known limits", (
   }
   assert.deepEqual(evaluateBookingAgentDates({ now, occupied: [], settings: defaults,
     window: { start: "2031-06-19", end: "2031-06-20" } }).proposal, ["2031-06-19", "2031-06-20"]);
+});
+
+const afterDays = (days) => new Date(now.getTime() + days * 86_400_000);
+const auto = { autonomyLevel: "auto_within_limits" };
+
+test("follow-ups wait seven and fourteen elapsed days respectively, stay on thread and enforce the cap", async () => {
+  const f = fixture(auto, [prospect("first")]);
+  const { actions: [pitch] } = await f.agent.tick(artistId, { now });
+  for (const [days, expected] of [[6, 0], [7, 1], [7, 0], [14, 0], [20, 0], [21, 1], [40, 0]]) {
+    assert.equal((await f.agent.followUps(artistId, { now: afterDays(days) })).actions.length, expected);
+  }
+  assert.deepEqual(f.rows.slice(1).map(({ idempotencyKey, providerThreadId, status }) => [idempotencyKey, providerThreadId, status]),
+    [1, 2].map((n) => [`follow_up:first:${n}`, pitch.providerThreadId, "sent"]));
+  assert.match(f.rows[1].body, /following up on our booking inquiry/);
+  assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+test("due follow-ups respect draft mode, quiet hours, daily cap, the kill switch and permanent suppression", async () => {
+  const f = fixture(auto, [prospect("first"), prospect("second")]);
+  await f.agent.tick(artistId, { now });
+  const due = afterDays(7);
+  f.settings.killSwitchEngaged = true;
+  assert.deepEqual((await f.agent.followUps(artistId, { now: due })).actions, []);
+  Object.assign(f.settings, { killSwitchEngaged: false, dailySendCap: 1 });
+  f.db.documentTemplate.findFirst = async () => ({ bodyTemplate: "Subject: Checking in\nHello {{prospectName}}" });
+  const capped = (await f.agent.followUps(artistId, { now: due })).actions;
+  assert.deepEqual(capped.map(({ status, reasons }) => [status, reasons]), [["sent", []], ["approval_requested", ["daily_cap"]]]);
+  assert.equal(f.approvals[0].payload.campaign.deliveryMode, "draft_only");
+  assert.equal(capped[0].subject, "Checking in");
+  assert.equal((await f.agent.followUps(artistId, { now: afterDays(21) })).actions.length, 1);
+  f.db.bookingCampaignDelivery.findFirst = async ({ where }) =>
+    where.recipientId === capped[1].recipientId && where.artistId === artistId ? { updatedAt: afterDays(8) } : null;
+  assert.equal((await f.agent.followUps(artistId, { now: afterDays(22) })).actions[0].idempotencyKey, "follow_up:second:2");
+
+  const quiet = fixture(auto, [prospect("first")]);
+  await quiet.agent.tick(artistId, { now });
+  assert.deepEqual((await quiet.agent.followUps(artistId, { now: new Date("2031-06-10T01:00:00Z") })).actions[0].reasons, ["quiet_hours"]);
+  assert.equal(quiet.mailbox.messagesFor("first@example.com").length, 1);
+
+  const draft = fixture({}, [prospect("first"), prospect("second")]);
+  await draft.agent.tick(artistId, { now });
+  draft.optOuts.push({ kind: "email", value: "second@example.com" });
+  const [first] = (await draft.agent.followUps(artistId, { now: due })).actions;
+  assert.equal(first.status, "drafted");
+  draft.optOuts.pop();
+  draft.audit.push({ artistId, action: "opt_out_added", createdAt: due, metadata: { kind: "email", value: "second@example.com" } });
+  assert.deepEqual((await draft.agent.followUps(artistId, { now: afterDays(8) })).actions, []);
+});
+
+test("discovery → human qualification → mock run → follow-up → replies, with band isolation", async () => {
+  const f = fixture(auto, [], [new MockVenueDiscoverySource()]);
+  f.venues.push(
+    { artistId, id: "example-crm", name: "  example HALL ", city: profile.homeCity, notes: "Website: https://www.example.com/",
+      contacts: [{ email: "private@example.com" }] },
+    { artistId: "example-other-band", id: "example-foreign-venue", name: "Example Foreign Hall", city: profile.homeCity, contacts: [] });
+  assert.deepEqual(await f.agent.discover(artistId, { now }), { created: 1, updated: 0, failedSources: 0, ambiguous: 0 });
+  const [lead] = f.prospects;
+  assert.equal(lead.venueId, "example-crm");
+  assert.equal(lead.status, "discovered");
+  assert.equal(lead.sourceMetadata.publicBookingEmail, "booking@example.com");
+  assert.equal(lead.sourceMetadata.discoverySources.mock_venue_discovery.sourceUrl, "https://example.com/shows");
+  assert.ok(!JSON.stringify(lead).includes("private@example.com"));
+  assert.ok(lead.sourceMetadata.likelyOpenDates.includes("2031-06-09"));
+  assert.equal((await f.agent.discover(artistId, { now })).created, 0);
+  assert.equal((await f.agent.run(artistId, { now }, actor)).counts.pitches, 0);
+  Object.assign(lead, { status: "qualified", contact: { artistId, id: "example-booker", email: "booking@example.com" } });
+  const runs = await Promise.all([f.agent.run(artistId, { now }, actor), f.agent.run(artistId, { now }, actor)]);
+  assert.equal(runs[0].counts.pitches, 1);
+  assert.deepEqual(runs[1], { skipped: "already_running" });
+  assert.equal((await f.agent.run(artistId, { now: afterDays(7) })).counts.followUps, 1);
+  f.mailbox.scriptReply("booking@example.com", { kind: "opt_out" });
+  f.agent.negotiate = async () => { throw new Error("Example negotiation failure"); };
+  const result = await f.agent.run(artistId, { now: afterDays(21) });
+  assert.equal(result.counts.ingested, 1);
+  assert.equal(result.counts.followUps, 0);
+  assert.deepEqual(result.failedSteps, ["negotiate"]);
+  assert.equal(f.optOuts[0].source, "reply");
+  assert.equal(f.audit.filter(({ action }) => action === "run_completed").length, 4);
+  assert.equal(f.mailbox.realProviderCalls, 0);
+  for (const method of ["run", "discover"]) {
+    await assert.rejects(f.controller[method]({ ...actor, id: "example-viewer" }, {}, artistId), { status: 403 });
+    await assert.rejects(f.controller[method](actor, {}, "example-other-band"), { status: 403 });
+  }
+});
+
+test("an ordinary reply also stops follow-ups even when a foreign band has the same venue key", async () => {
+  const f = fixture(auto, [prospect("first")]);
+  await f.agent.tick(artistId, { now });
+  f.replies.push({ artistId: "example-other-band", threadId: f.rows[0].providerThreadId, actionId: f.rows[0].id });
+  assert.equal((await f.agent.followUps(artistId, { now: afterDays(7) })).actions.length, 1);
+  f.mailbox.scriptReply("first@example.com", { kind: "out_of_office" });
+  await f.agent.ingestReplies(artistId, { now: afterDays(8) });
+  assert.equal((await f.agent.followUps(artistId, { now: afterDays(21) })).actions.length, 0);
+});
+
+test("the loop records opt-outs on readable threads when another thread fails", async () => {
+  const f = fixture(auto);
+  const { actions: [first] } = await f.agent.tick(artistId, { now });
+  const getThread = f.mailbox.getTrackedThread;
+  f.mailbox.getTrackedThread = async (thread) => {
+    if (thread === first.providerThreadId) throw new Error("Example thread failure");
+    return getThread(thread);
+  };
+  f.mailbox.scriptReply("second@example.com", { kind: "opt_out" });
+  const { counts, inboxComplete } = await f.agent.run(artistId, { now: afterDays(7) });
+  assert.equal(inboxComplete, false);
+  assert.deepEqual([counts.failedThreads, counts.ingested, counts.followUps], [1, 1, 0]);
+  assert.equal(f.optOuts[0].value, "second@example.com");
+});
+
+test("discovery merges website and booking email identities and infers only unlisted, non-blackout days", async () => {
+  const dateWindow = { start: "2031-06-03", end: "2031-06-30" };
+  const recentShows = ["2031-05-26", "2031-06-09", "2031-05-19", "invalid"];
+  assert.deepEqual(inferLikelyOpenDates({ today: "2031-06-02", dateWindow, recentShows,
+    blackoutDates: ["2031-06-16..2031-06-25"] }), ["2031-06-30"]);
+  const mock = new MockVenueDiscoverySource();
+  const [hall] = await mock.search({ market: { city: profile.homeCity }, today: "2031-06-02" });
+  const tm = new TicketmasterVenueDiscoverySource({ mode: "mock", searchMarket: async () => ({
+    venues: [{ id: "example-id", name: "example hall", city: profile.homeCity, url: "https://example.com/listing" }],
+    events: [{ venueName: "Example Hall", city: profile.homeCity, startAt: "2031-05-26T19:00:00Z" }]
+  }) });
+  const aliases = { id: "example_public_data", mode: "mock", search: async () => [
+    { ...hall, ref: "domain", name: "Example Alias", website: "https://www.example.com/schedule", publicBookingEmail: null },
+    { ...hall, ref: "email", name: "Example Second Alias", website: null }
+  ] };
+  const f = fixture({}, [], [mock, tm, aliases]);
+  assert.equal((await f.agent.discover(artistId, { now })).created, 1);
+  assert.equal(f.prospects.length, 1);
+  assert.equal(f.prospects[0].sourceMetadata.discoverySources.ticketmaster.sourceUrl, "https://example.com/listing");
+});
+
+test("periodic jobs are opt-in, unique per band, removed on changes, and recheck settings at start", async () => {
+  const env = validateEnv({ DATABASE_URL: "example", REDIS_URL: "example", SESSION_SECRET: "example-fixture" });
+  assert.equal(env.BOOKING_AGENT_SCHEDULER_ENABLED, false);
+  const f = fixture();
+  const queue = new StoryboardQueueService({ get: (key) => env[key] });
+  const jobs = new Map();
+  queue.queue = {
+    upsertJobScheduler: async (key, interval, template) => jobs.set(key, { interval, template }),
+    removeJobScheduler: async (key) => jobs.delete(key)
+  };
+  const scheduler = new BookingAgentScheduler(queue, f.prisma, f.agent);
+  await scheduler.sync(artistId);
+  assert.equal(jobs.size, 0);
+  assert.equal(await queue.runScheduledBookingAgent(artistId), undefined);
+  env.BOOKING_AGENT_SCHEDULER_ENABLED = true;
+  await scheduler.sync(artistId);
+  await scheduler.sync(artistId);
+  assert.equal(jobs.size, 1);
+  assert.equal([...jobs.values()][0].template.data.artistId, artistId);
+  for (const [field, value, reason] of [["killSwitchEngaged", true, "kill_switch"], ["enabled", false, "disabled"]]) {
+    const prior = f.settings[field];
+    f.settings[field] = value;
+    assert.deepEqual(await queue.runScheduledBookingAgent(artistId), { skipped: reason });
+    await scheduler.sync(artistId);
+    assert.equal(jobs.size, 0);
+    f.settings[field] = prior;
+    await scheduler.sync(artistId);
+  }
+  assert.equal(f.audit.length, 0);
 });
