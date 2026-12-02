@@ -3,8 +3,58 @@
 import { scopedApiFetch } from "@/lib/api";
 import { bookingAgentReasonLabel, type BookingAgentSettings } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+export function BookingAgentTabs({ tabs, activeTab, children }: {
+  tabs: { id: string; label: string; href: string }[];
+  activeTab: string;
+  children: ReactNode;
+}) {
+  const [focusedTab, setFocusedTab] = useState<string | null>(null);
+
+  function handleTabKey(event: KeyboardEvent<HTMLAnchorElement>, index: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === " ") {
+      event.preventDefault();
+      event.currentTarget.click();
+      return;
+    }
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+      case "ArrowRight": next = (index + 1) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  }
+
+  return <>
+    <div role="tablist" aria-label="Booking agent" className="flex flex-wrap gap-2"
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocusedTab(null); }}>
+      {tabs.map(({ id, label, href }, index) => (
+        <Link key={id} href={href} prefetch={false} scroll={false} role="tab" id={`agent-tab-${id}`}
+          className={id === activeTab ? "sb-btn-primary" : "sb-btn-secondary"}
+          aria-selected={id === activeTab} aria-controls={`agent-panel-${id}`}
+          tabIndex={id === (focusedTab ?? activeTab) ? 0 : -1}
+          onFocus={() => setFocusedTab(id)} onKeyDown={(event) => handleTabKey(event, index)}>
+          {label}
+        </Link>
+      ))}
+    </div>
+    {/* Keep the shared agent controls mounted while the server supplies the active view. */}
+    <div role="tabpanel" id={`agent-panel-${activeTab}`} aria-labelledby={`agent-tab-${activeTab}`} tabIndex={0} className="space-y-4">
+      {children}
+    </div>
+    {tabs.filter(({ id }) => id !== activeTab).map(({ id }) => (
+      <div key={id} role="tabpanel" id={`agent-panel-${id}`} aria-labelledby={`agent-tab-${id}`} hidden />
+    ))}
+  </>;
+}
 
 export type AgentStatus = {
   settings: Pick<BookingAgentSettings, "enabled" | "killSwitchEngaged" | "autonomyLevel" | "timeZone" | "dailySendCap">;
@@ -65,6 +115,10 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
   }
 
   return <SurfaceCard className="space-y-3">
+    <div className="sr-only">
+      <p role="status">{switchFeedback}</p>
+      <p role="status">{runFeedback}</p>
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="text-lg font-semibold">{!status ? "Agent status unavailable" : !status.settings.enabled ? "Agent OFF" :
@@ -88,8 +142,8 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
     </>}
     {overview && isOwner && <button type="button" className="sb-btn-secondary" disabled={!ready || runBusy || switchBusy}
       onClick={() => void runOnce()}>{runBusy ? "Running…" : "Run once now"}</button>}
-    {switchFeedback && <p role="status">{switchFeedback}</p>}
-    {runFeedback && <p role="status">{runFeedback}</p>}
+    {switchFeedback && <p aria-hidden="true">{switchFeedback}</p>}
+    {runFeedback && <p aria-hidden="true">{runFeedback}</p>}
   </SurfaceCard>;
 }
 
@@ -98,19 +152,20 @@ export function ActivityTable({ actions, timeZone }: { actions: ActionRow[]; tim
   const drawer = useRef<HTMLDialogElement>(null);
   const time = new Intl.DateTimeFormat("en", { timeZone, dateStyle: "medium", timeStyle: "short" });
   return <>
-    <div className="overflow-x-auto"><table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Booking agent activity"><table className="w-full text-left text-sm [&_td]:p-2 [&_th]:p-2">
+      <caption className="sr-only">Booking agent activity · {timeZone}</caption>
       <thead><tr>{["Time", "Kind", "Venue or prospect", "Target email", "Decision", "Status", "Reasons"].map((title) =>
         <th key={title} scope="col">{title}</th>)}</tr></thead>
       <tbody>{actions.map((row) => <tr key={row.id} className="border-t border-[var(--border)] align-top">
         <td><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time></td>
         <td><button className="text-left underline" type="button" aria-label={`View ${words(row.kind)} details for ${row.targetName ?? row.targetEmail}`}
-          onClick={() => { setSelected(row); drawer.current?.showModal(); }}>{words(row.kind)}</button></td>
+          onClick={(event) => { event.currentTarget.focus(); setSelected(row); drawer.current?.showModal(); }}>{words(row.kind)}</button></td>
         <td>{row.targetName ?? "Unavailable"}</td><td>{row.targetEmail}</td><td>{words(row.decision)}</td>
         <td>{row.status === "sent" ? "Sent (mock)" : words(row.status)}</td>
         <td>{row.reasons.map(bookingAgentReasonLabel).join(" ") || "No policy restrictions recorded."}</td>
       </tr>)}</tbody>
     </table></div>
-    <dialog ref={drawer} aria-labelledby="agent-action-title" onClose={() => setSelected(null)}
+    <dialog ref={drawer} aria-modal="true" aria-labelledby="agent-action-title" onClose={() => setSelected(null)}
       className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-xl space-y-4 overflow-y-auto bg-[var(--surface-1)] p-6 text-[var(--text-primary)] backdrop:bg-black/60">
       <form method="dialog" className="text-right"><button className="sb-btn-secondary">Close</button></form>
       <h2 className="text-lg font-semibold" id="agent-action-title">Action detail</h2>

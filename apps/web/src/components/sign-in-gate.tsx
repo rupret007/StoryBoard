@@ -4,7 +4,7 @@ export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLo
   const api = publicApiBaseUrl();
   const inviteQuery = inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : "";
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-8 py-10 shadow-lg">
         <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
           Sign in to StoryBoard
@@ -22,7 +22,7 @@ export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLo
         {showDevLogin ? (
           <a
             href={`${api}/auth/dev/login${inviteQuery}`}
-            className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-2)]"
+            className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--control-border)] px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-2)]"
           >
             Dev login (local only)
           </a>
@@ -31,6 +31,6 @@ export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLo
           New here? You can accept an invitation or create your band after sign-in.
         </p>
       </div>
-    </div>
+    </main>
   );
 }

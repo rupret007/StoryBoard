@@ -49,7 +49,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6 py-16">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6 py-16">
       <div className="w-full max-w-lg space-y-10">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
@@ -73,7 +73,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)]"
+              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)]"
               placeholder="Your band name"
               autoComplete="organization"
             />
@@ -100,7 +100,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
               required
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
+              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
               placeholder="Paste an invite link or token"
               autoComplete="off"
             />
@@ -108,14 +108,14 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
           <button
             type="submit"
             disabled={busy !== null}
-            className="mt-4 w-full rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-2)] disabled:opacity-50"
+            className="mt-4 w-full rounded-lg border border-[var(--control-border)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-2)] disabled:opacity-50"
           >
             {busy === "invite" ? "Accepting…" : "Accept invitation"}
           </button>
         </form>
 
         {error ? (
-          <p className="text-center text-sm text-amber-200/90">{error}</p>
+          <p role="alert" className="text-center text-sm text-amber-200/90">{error}</p>
         ) : null}
 
         {showDevHint ? (
@@ -128,6 +128,6 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
           </p>
         ) : null}
       </div>
-    </div>
+    </main>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, SurfaceCard } from "@storyboard/ui";
+import { SurfaceCard } from "@storyboard/ui";
 import type {
   TelegramNotifyCategories,
   WorkflowNotifyPrefs
@@ -249,21 +249,18 @@ export function NotificationsClient({
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title="Notifications"
-        description="Control how StoryBoard reaches you for this artist. Email stays draft-based until you send from your inbox."
-      />
-
       {error ? (
         <SurfaceCard className="border-red-500/25 bg-red-950/20 text-sm text-red-200">
-          {error}
+          <p role="alert">{error}</p>
         </SurfaceCard>
       ) : null}
-      {message ? (
-        <SurfaceCard className="border-emerald-500/25 bg-emerald-950/20 text-sm text-emerald-100">
-          {message}
-        </SurfaceCard>
-      ) : null}
+      <div role="status" className={message ? undefined : "sr-only"}>
+        {message ? (
+          <SurfaceCard className="border-emerald-500/25 bg-emerald-950/20 text-sm text-emerald-100">
+            {message}
+          </SurfaceCard>
+        ) : null}
+      </div>
 
       <SurfaceCard elevated className="space-y-6">
         <div className="flex items-center gap-2">
@@ -276,13 +273,14 @@ export function NotificationsClient({
           In-app items appear in the Workflow strip. Email creates a Gmail draft (or mock) when
           workflow email is enabled on your account.
         </p>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Notification channels">
           <table className="w-full min-w-[480px] text-left text-sm">
+            <caption className="sr-only">Notification channels by category</caption>
             <thead>
               <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
-                <th className="pb-2 font-medium">Category</th>
-                <th className="pb-2 font-medium">In-app</th>
-                <th className="pb-2 font-medium">Email draft</th>
+                <th scope="col" className="pb-2 font-medium">Category</th>
+                <th scope="col" className="pb-2 font-medium">In-app</th>
+                <th scope="col" className="pb-2 font-medium">Email draft</th>
               </tr>
             </thead>
             <tbody>
@@ -291,10 +289,11 @@ export function NotificationsClient({
                   key={key}
                   className="border-b border-[var(--border)] last:border-0"
                 >
-                  <td className="py-3 text-[var(--text-primary)]">{label}</td>
+                  <th scope="row" className="py-3 text-left font-normal text-[var(--text-primary)]">{label}</th>
                   <td className="py-3">
                     <input
                       type="checkbox"
+                      aria-label={`In-app notifications for ${label}`}
                       className="h-4 w-4 rounded border-[var(--border)]"
                       checked={prefs[key].inApp}
                       onChange={(ev) =>
@@ -305,6 +304,7 @@ export function NotificationsClient({
                   <td className="py-3">
                     <input
                       type="checkbox"
+                      aria-label={`Email draft notifications for ${label}`}
                       className="h-4 w-4 rounded border-[var(--border)]"
                       checked={prefs[key].email}
                       onChange={(ev) =>
@@ -495,14 +495,12 @@ export function NotificationsClient({
                             setCopyHint("Copied");
                             setTimeout(() => setCopyHint(null), 2000);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-0)] px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--control-border)] bg-[var(--surface-0)] px-2.5 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-2)]"
                         >
                           <Copy className="h-3.5 w-3.5" aria-hidden />
                           Copy link or /start command
                         </button>
-                        {copyHint ? (
-                          <span className="text-[var(--success)]">{copyHint}</span>
-                        ) : null}
+                        <span role="status" className={copyHint ? "text-[var(--success)]" : "sr-only"}>{copyHint}</span>
                       </div>
                     </div>
                   ) : null}
@@ -530,7 +528,7 @@ export function NotificationsClient({
                 type="text"
                 disabled={!isOwner}
                 placeholder="e.g. 123456789"
-                className="mt-1 w-full max-w-md rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 font-mono text-sm text-[var(--text-primary)] disabled:cursor-not-allowed"
+                className="mt-1 w-full max-w-md rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 font-mono text-sm text-[var(--text-primary)] disabled:cursor-not-allowed"
                 value={telegramDraft.telegramChatId}
                 onChange={(ev) =>
                   setTelegramDraft({
@@ -578,7 +576,7 @@ export function NotificationsClient({
                 type="button"
                 onClick={() => void saveTelegram()}
                 disabled={savingTg}
-                className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-lg border border-[var(--control-border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60"
               >
                 {savingTg ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -612,7 +610,7 @@ export function NotificationsClient({
               min={0}
               max={365}
               disabled={!isOwner}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)] disabled:cursor-not-allowed"
+              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)] disabled:cursor-not-allowed"
               value={escalation.workflowOverdueGraceDays ?? ""}
               onChange={(ev) => {
                 const v = ev.target.value;
@@ -631,7 +629,7 @@ export function NotificationsClient({
               min={1}
               max={365}
               disabled={!isOwner}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)] disabled:cursor-not-allowed"
+              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)] disabled:cursor-not-allowed"
               value={escalation.workflowStaleFollowupDays ?? ""}
               onChange={(ev) => {
                 const v = ev.target.value;
@@ -652,7 +650,7 @@ export function NotificationsClient({
               min={0}
               max={365}
               disabled={!isOwner}
-              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)] disabled:cursor-not-allowed"
+              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)] disabled:cursor-not-allowed"
               value={escalation.workflowPendingApprovalDays ?? ""}
               onChange={(ev) => {
                 const v = ev.target.value;
@@ -670,7 +668,7 @@ export function NotificationsClient({
             type="button"
             onClick={() => void saveEscalation()}
             disabled={savingEsc}
-            className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--control-border)] bg-[var(--surface-2)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] disabled:opacity-60"
           >
             {savingEsc ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

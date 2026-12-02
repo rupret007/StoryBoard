@@ -131,7 +131,7 @@ export function BookingClient({
               className="sb-input mt-1.5"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Ryman — fall window"
+              placeholder="e.g. Example Hall — fall window"
             />
           </label>
           <label className="block w-full sm:w-56">

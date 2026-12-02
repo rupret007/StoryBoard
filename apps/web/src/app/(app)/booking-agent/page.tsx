@@ -3,7 +3,7 @@ import { bookingAgentReasonLabel, defaultBookingAgentSettings, isValidIanaTimeZo
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { BookingAgentClient, type OptOutRow } from "./booking-agent-client";
-import { ActivityTable, AgentControls, type ActionRow, type AgentStatus } from "./console-client";
+import { ActivityTable, AgentControls, BookingAgentTabs, type ActionRow, type AgentStatus } from "./console-client";
 
 const sections = ["Overview", "Activity", "Replies", "Holds", "Audit", "Settings"];
 const kinds = ["first_pitch", "follow_up", "reply"];
@@ -19,6 +19,7 @@ type Audit = { id: string; actorLabel: string | null; action: string; createdAt:
 
 const words = (value: string) => value.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
 const href = (tab: string, query = new URLSearchParams()) => `/booking-agent?${new URLSearchParams({ tab, ...Object.fromEntries(query) })}`;
+const tabs = sections.map((label) => ({ id: label.toLowerCase(), label, href: href(label.toLowerCase()) }));
 function pageQuery(filters: URLSearchParams, page: number) {
   const query = new URLSearchParams(filters);
   query.set("page", String(page));
@@ -60,8 +61,11 @@ function auditSummary(metadata: Audit["metadata"]) {
 export default async function BookingAgentPage({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
   const access = await serverBandAccess().catch(() => null);
-  if (!access) return <p role="alert">Band access could not be verified. Reload to try again.</p>;
-  const tab = sections.find((section) => section.toLowerCase() === query.tab)?.toLowerCase() ?? "overview";
+  if (!access) return <div className="space-y-4">
+    <PageHeader title="Booking agent" />
+    <p role="alert">Band access could not be verified. Reload to try again.</p>
+  </div>;
+  const tab = tabs.find(({ id }) => id === query.tab)?.id ?? "overview";
   const requestedPage = typeof query.page === "string" ? Number(query.page) : NaN;
   const page = Number.isInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 100_000 ? requestedPage : 1;
   const filters = new URLSearchParams();
@@ -91,13 +95,7 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
   const stamp = (date: string) => <time dateTime={date}>{time.format(new Date(date))}</time>;
   const paging = (data: Page) => <Pagination tab={tab} page={page} hasMore={data.hasMore} filters={filters} />;
   const unavailable = <p role="alert">{words(tab)} could not be loaded. Reload to try again.</p>;
-  return <div className="space-y-4">
-    <PageHeader title="Booking agent" />
-    <nav aria-label="Booking agent" className="flex flex-wrap gap-2">
-      {sections.map((section) => <Link key={section} href={href(section.toLowerCase())} prefetch={false}
-        className={section.toLowerCase() === tab ? "sb-btn-primary" : "sb-btn-secondary"}
-        aria-current={section.toLowerCase() === tab ? "page" : undefined}>{section}</Link>)}
-    </nav>
+  const panel = <>
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
     {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline">Run history</Link></p>}
     {tab === "activity" && <SurfaceCard className="space-y-4">
@@ -156,6 +154,11 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
       </> : unavailable}
     </SurfaceCard>}
     {tab === "settings" && <BookingAgentClient key={access.artistId} {...access} settings={settings} optOuts={optOuts} />}
+  </>;
+
+  return <div className="space-y-4">
+    <PageHeader title="Booking agent" />
+    <BookingAgentTabs tabs={tabs} activeTab={tab}>{panel}</BookingAgentTabs>
     <p className="text-sm"><a className="underline" href={docs}>Read the booking agent design and safety rules</a></p>
   </div>;
 }

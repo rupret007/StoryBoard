@@ -249,7 +249,7 @@ export function ApprovalsClient({
                         Rejection reason (optional)
                         <input
                           className="sb-input mt-1 text-xs"
-                          aria-label={`Reason for rejecting ${approval.title}`}
+                          aria-label={`Rejection reason (optional) for ${approval.title}`}
                           value={reason}
                           onChange={(event) => setReason(event.target.value)}
                         />
@@ -555,9 +555,11 @@ function ReconciliationCard({
               />
             </label>
             {outcome === "external_effect_observed" ? (
-              <label className="block">
-                <span className="sb-label">Provider reference</span>
+              <div>
+                <label className="sb-label" htmlFor={`provider-reference-${approval.id}`}>Provider reference</label>
                 <input
+                  id={`provider-reference-${approval.id}`}
+                  aria-describedby={`provider-reference-help-${approval.id}`}
                   required
                   maxLength={500}
                   className="sb-input mt-1.5"
@@ -568,10 +570,10 @@ function ReconciliationCard({
                   }
                   placeholder="Calendar event ID, Drive URL, Gmail draft ID, or another stable reference"
                 />
-                <span className="mt-1 block text-xs text-[var(--text-muted)]">
+                <p id={`provider-reference-help-${approval.id}`} className="mt-1 block text-xs text-[var(--text-muted)]">
                   A reference records what exists; it does not establish that the requested work succeeded.
-                </span>
-              </label>
+                </p>
+              </div>
             ) : null}
             <label className="block">
               <span className="sb-label">Review note</span>
