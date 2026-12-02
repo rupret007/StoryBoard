@@ -45,7 +45,9 @@ test("phone invitation survives sign-in and joins the separately created band", 
   await recipient.getByRole("link", { name: "Dev login (local only)" }).click();
   await expect(recipient).toHaveURL(new RegExp(`/onboarding\\?invite=${token}`));
   await expect(recipient.getByText(`Signed in as ${me.operator.email}.`, { exact: false })).toBeVisible();
-  await expect(recipient.getByRole("alert")).toHaveText("This invitation link is not valid for this account.");
+  // Next adds its own empty route-announcer alert; target the invite alert by its text.
+    await expect(recipient.getByRole("alert").filter({ hasText: "This invitation link is not valid for this account." }))
+      .toHaveText("This invitation link is not valid for this account.");
   const wrong = recipient.waitForResponse((r) => r.url().endsWith("/memberships/invites/accept") && r.request().method() === "POST");
   await recipient.getByRole("button", { name: "Join band", exact: true }).click();
   expect((await wrong).status()).toBe(400);
