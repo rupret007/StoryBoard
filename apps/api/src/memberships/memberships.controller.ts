@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -84,6 +86,15 @@ export class MembershipsController {
       throw new BadRequestException("artistId query required");
     }
     return this.invites.listPending(id, operator.id);
+  }
+
+  @Post("invites/preview")
+  @HttpCode(HttpStatus.OK)
+  async previewInvite(
+    @Body() body: { token?: string } | undefined,
+    @CurrentOperator() operator: RequestOperator
+  ) {
+    return this.invites.preview(body?.token, operator.email);
   }
 
   @Post("invites/accept")

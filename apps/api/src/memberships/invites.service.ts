@@ -143,6 +143,35 @@ export class InvitesService {
     });
   }
 
+  async preview(token: string | undefined, operatorEmail: string) {
+    const t = typeof token === "string" ? token.trim() : "";
+    const invite = t ? await this.prisma.client.artistMembershipInvite.findUnique({
+      where: {
+        tokenHash: hashInviteToken(t),
+        email: normalizeInviteEmail(operatorEmail),
+        status: MembershipInviteStatus.pending,
+        revokedAt: null,
+        acceptedAt: null,
+        acceptedOperatorId: null,
+        expiresAt: { gt: new Date() }
+      },
+      select: {
+        artist: { select: { name: true } },
+        role: true,
+        expiresAt: true
+      }
+    }) : null;
+
+    if (!invite) {
+      throw new NotFoundException("This invitation link is not valid for this account.");
+    }
+    return {
+      artistName: invite.artist.name,
+      role: invite.role,
+      expiresAt: invite.expiresAt.toISOString()
+    };
+  }
+
   async revoke(
     inviteId: string,
     artistId: string,
