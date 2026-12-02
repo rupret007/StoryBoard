@@ -27,7 +27,7 @@ export const timeOffInclude = { bandMember: { select: { name: true } } } as cons
 
 type EventTime = { startsAt?: Date | null; timezone?: string | null };
 type Response = { response: string; bandMember: { id: string; artistId: string; name: string } };
-export type EventConflictInput = EventTime & { participants?: Response[] };
+export type EventConflictInput = EventTime & { throughDay?: string | null; participants?: Response[] };
 
 export function eventLocalDate(event: EventTime) {
   if (!event.startsAt) return null;
@@ -46,7 +46,7 @@ type Conflict = {
   source: "blocked_date" | "event_response";
 };
 
-export function schedulingConflicts(artistId: string, day: string | null, blocks: Block[], participants: Response[] = []) {
+export function schedulingConflicts(artistId: string, day: string | null, blocks: Block[], participants: Response[] = [], throughDay = day) {
   const conflicts: Conflict[] = [];
   const seenRanges = new Set<string>();
   const seenMembers = new Set<string>();
@@ -54,7 +54,7 @@ export function schedulingConflicts(artistId: string, day: string | null, blocks
     const { bandMemberId } = block;
     const startsOn = dateOnly(block.startsOn);
     const endsOn = dateOnly(block.endsOn);
-    if (!day || day < startsOn || day > endsOn) continue;
+    if (!day || (throughDay ?? day) < startsOn || day > endsOn) continue;
     const key = JSON.stringify([bandMemberId, startsOn, endsOn]);
     if (seenRanges.has(key)) continue;
     seenRanges.add(key);
