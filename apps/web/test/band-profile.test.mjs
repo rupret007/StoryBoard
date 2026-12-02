@@ -1,11 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const profilePath = "../src/components/booking-profile-form.tsx";
-const prospectsPath = "../src/app/(app)/prospects/prospects-client.tsx";
 const artistId = "test-band";
 const profileFields = {
   homeCity: "Test City",
@@ -65,62 +62,60 @@ function fixture(fetch) {
   return {
     async loadBand() {
       const nodes = elements(await BandPage());
+      const editor = nodes.find((node) => node.type === BookingProfileForm);
       return {
-        editor: nodes.find((node) => node.type === BookingProfileForm).props,
+        editor: editor.props,
+        editorKey: editor.key,
         roster: nodes.find((node) => node.type === BandMembers).props
       };
     },
-    mountFindShows: () => {
-      const { ProspectsClient } = loadWebModule(prospectsPath, {
-        imports: {
-          ...imports,
-          "@/components/booking-profile-form": { BookingProfileForm },
-          "@/components/buyer-contact-linker": { BuyerContactLinker: "div" }
-        }
-      });
-      return mount(ProspectsClient);
-    },
-    BookingProfileForm,
     mountProfile: () => mount(BookingProfileForm),
     mountRoster: () => mount(BandMembers),
     refreshCount: () => refreshes
   };
 }
 
-test("Find venues & shows shares the booking editor and links to Band profile", () => {
-  assert.match(read(prospectsPath), /<BookingProfileForm\b[^>]+linkToBand/);
-  assert.match(read(profilePath), /href="\/band"/);
-});
-
-test("Find venues & shows keeps the booking draft through a failed profile refresh and resets it for a different artist", () => {
-  const { mountFindShows, mountProfile, BookingProfileForm } = fixture(() => assert.fail("Unexpected request"));
-  const findShows = mountFindShows();
-  const props = {
-    artistId, accessState: "manage", loadError: null, contextError: "",
-    profileAvailable: true, prospectsAvailable: true, initialProfile: profileResponse(profileFields),
-    initialProspects: [], contacts: [], sprints: []
-  };
-  let editorKey;
+test("Band profile keeps the booking draft through a failed profile refresh and resets it for a different artist", async () => {
+  let currentArtistId = artistId;
+  let profileAvailable = true;
+  const { loadBand, mountProfile } = fixture(async (url, { headers, method = "GET" }) => {
+    assert.equal(method, "GET");
+    const path = new URL(url).pathname;
+    if (path === "/auth/me") {
+      return Response.json({
+        operator: { id: "test-operator" }, currentArtistId,
+        memberships: [{ artistId, role: "member" }, { artistId: "example-band", role: "member" }]
+      });
+    }
+    assert.equal(headers.get("x-artist-id"), currentArtistId);
+    if (path === "/manager/members") return Response.json([]);
+    assert.equal(path, "/booking-profile");
+    if (!profileAvailable) return new Response(null, { status: 503 });
+    return Response.json(profileResponse({
+      ...profileFields, homeCity: currentArtistId === artistId ? profileFields.homeCity : "Example City"
+    }));
+  });
+  let previousEditorKey;
   let booking;
-  function renderProfile(page) {
-    const { key, props } = findShows(page).find((node) => node.type === BookingProfileForm);
-    if (!booking || key !== editorKey) {
-      editorKey = key;
+  async function renderProfile() {
+    const { editor, editorKey } = await loadBand();
+    if (!booking || editorKey !== previousEditorKey) {
+      previousEditorKey = editorKey;
       booking = mountProfile();
     }
-    return booking(props);
+    return booking(editor);
   }
 
-  control(renderProfile(props), "Home city").onChange({ target: { value: "Edited Test City" } });
-  const unavailable = renderProfile({ ...props, profileAvailable: false });
+  control(await renderProfile(), "Home city").onChange({ target: { value: "Edited Test City" } });
+  profileAvailable = false;
+  const unavailable = await renderProfile();
   assert.ok(hasText(unavailable, "Profile unavailable"));
   assert.ok(!unavailable.some((node) => node.type === "form"));
-  assert.equal(control(renderProfile(props), "Home city").value, "Edited Test City");
+  profileAvailable = true;
+  assert.equal(control(await renderProfile(), "Home city").value, "Edited Test City");
 
-  const otherArtist = {
-    ...props, artistId: "example-band", initialProfile: profileResponse({ ...profileFields, homeCity: "Example City" })
-  };
-  assert.equal(control(renderProfile(otherArtist), "Home city").value, "Example City");
+  currentArtistId = "example-band";
+  assert.equal(control(await renderProfile(), "Home city").value, "Example City");
 });
 
 test("Band profile recovers from failed loads, preserves edits on refresh, and pins requests to the rendered artist", async () => {
@@ -208,16 +203,30 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   page = await loadBand();
   assert.equal(page.editor.artistId, null);
   assert.equal(page.roster.artistId, null);
+  const readOnly = booking(page.editor);
+  assert.equal(readOnly.find((node) => node.type === "fieldset").props.disabled, true);
+  assert.ok(!readOnly.some((node) => node.type === "button" && node.props.type === "submit"));
 });
 
-test("the shared editor preserves the prospecting page's payload serialization", async () => {
+test("the Band profile editor preserves booking payload serialization", async () => {
   let payload;
-  const { mountProfile } = fixture(async (_url, { body }) => {
+  const { loadBand, mountProfile } = fixture(async (url, { body, headers, method = "GET" }) => {
+    const path = new URL(url).pathname;
+    if (path === "/auth/me") {
+      return Response.json({
+        operator: { id: "test-operator" }, currentArtistId: artistId, memberships: [{ artistId, role: "member" }]
+      });
+    }
+    assert.equal(headers.get("x-artist-id"), artistId);
+    if (path === "/manager/members") return Response.json([]);
+    assert.equal(path, "/booking-profile");
+    if (method === "GET") return Response.json(profileResponse(profileFields));
+    assert.equal(method, "PUT");
     payload = JSON.parse(body);
     return Response.json(profileResponse(payload));
   });
   const booking = mountProfile();
-  const props = { artistId, initialProfile: profileResponse(profileFields), linkToBand: true };
+  const { editor: props } = await loadBand();
   for (const [label, value] of [
     ["Home city", " Test City "],
     ["Region / state", "   "],

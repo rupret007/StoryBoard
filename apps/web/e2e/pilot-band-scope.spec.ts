@@ -74,6 +74,10 @@ test("booking profile and campaign drafts stay in their open band after another 
   const selected = await page.request.post(`${api}/auth/session/artist`, { headers: { origin: web }, data: { artistId: bandA } });
   expect(selected.ok()).toBe(true);
   await page.goto("/prospects");
+  const profileSummary = page.locator("#booking-profile");
+  await expect(profileSummary.getByText("Ready to book")).toBeVisible();
+  await profileSummary.getByRole("link", { name: "Edit on Band profile" }).click();
+  await expect(page).toHaveURL(/\/band#booking-profile$/);
   const pitch = `Synthetic band A edited pitch ${suffix}`;
   await page.getByRole("textbox", { name: "Short booking pitch", exact: true }).fill(pitch);
 
