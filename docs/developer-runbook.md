@@ -1110,6 +1110,20 @@ patches are validated against both the submitted fields and the event's saved
 timestamps; load-in, soundcheck, doors, set, and curfew cannot be reordered by
 a partial update. Every successful event or availability write is audited.
 
+Use **Time off** in Band operations to record vacations and other blocked days.
+`GET /members/unavailability` accepts optional `from` and `to` calendar dates
+(`YYYY-MM-DD`) and returns ranges overlapping that window, including both
+boundaries. A block covers up to 366 calendar days, including the start and
+end. Owners and members can add and remove blocks for any band member.
+Viewers can read the list. The upcoming list starts on the current UTC date.
+
+`GET /events/:id/conflicts` checks only the event's start date in its recorded
+timezone. It uses UTC when the timezone is missing or invalid. Matching blocks
+take precedence over an unavailable event response for the same member, and
+identical ranges appear once. For an undated event, only event responses apply
+and the response dates are null. Warnings are informational and saving remains
+available.
+
 The same editor shows the `event_logistics_v1` Calendar and Drive state. A gig
 must be `confirmed` and have `startsAt`, `endsAt`, and `timezone`; the end must
 follow the start. **Prepare approvals** creates or reuses only the one or two
