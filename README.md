@@ -138,6 +138,7 @@ Postgres and Redis ports.
 | `pnpm infra:up` / `infra:down` | Docker Postgres + Redis |
 | `pnpm container:up` / `container:down` | Local container bundle |
 | `pnpm db:generate` / `db:migrate` / `db:seed` / `db:studio` | Prisma client, migrations, seed, Studio |
+| `pnpm demo:seed` / `demo:reset` | Create or remove the opt-in [fictional demo workspace](docs/demo-workspace.md) |
 | `pnpm catalog:import -- --source ./app_api.json` | Preview a local catalog JSON export. Apply with `pnpm catalog:import -- --source ./app_api.json --apply --artist example-band` using your workspace’s artist slug. |
 | `pnpm db:audit-relationships` | Read-only check for historical cross-artist record links |
 | `pnpm db:backup` / `db:restore:drill` | Private backup and empty-target restore drill |
