@@ -1924,6 +1924,7 @@ model MerchItem {
   priceMinor Int
   currency   String      @default("USD")
   onHand     Int         @default(0)
+  lowStockAt Int?
   active     Boolean     @default(true)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt

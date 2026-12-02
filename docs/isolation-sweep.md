@@ -46,6 +46,7 @@
 | InvoicesController `/invoices` | Header | Member | List. Payment and update internals untested here. |
 | ExpensesController `/expenses` | Header | Member | List. Expense writes untested at the service layer here. |
 | SettlementsController `/settlements` | Header | Member | List. Settlement edits and finalization untested at the service layer here. |
+| MerchController `/merch` | Header | Member | Inventory, low-stock alerts, sales and summaries. Viewers can read their band's low-stock list. Foreign item, sale and event IDs cannot be used. |
 
 ## Routes with other authentication or write boundaries
 

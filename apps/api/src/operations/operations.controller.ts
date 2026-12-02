@@ -231,6 +231,9 @@ export class MerchController extends ArtistController<MerchService> {
   @Get("items") async items(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.items(await this.artistId(op.id, req, h));
   }
+  @Get("low-stock") async lowStock(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.lowStockItems(await this.artistId(op.id, req, h));
+  }
   @Post("items") async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.createItem(await this.mutable(op, req, h), this.parse(merchItemCreate, body), op);
   }

@@ -15,6 +15,7 @@ import { deterministicEventDayOf } from "./event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "./project-plan";
 import { SHOW_ADVANCE_VERSION, showAdvanceSourceKey, showAdvanceTaskSpecs } from "./show-advance";
 import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, planEventLogisticsApprovals } from "./event-logistics";
+import { summarizeMerchSales } from "./merch.service";
 
 type EventCreate = z.infer<typeof eventCreateSchema>;
 type EventPatch = z.infer<typeof eventPatchSchema>;
@@ -918,7 +919,28 @@ export class OperationsService {
     return row;
   }
 
-  settlements(artistId: string) { return this.prisma.client.settlement.findMany({ where: { artistId }, include: { event: true, expenses: true, splits: { include: { bandMember: true } } }, orderBy: { updatedAt: "desc" } }); }
+  async settlements(artistId: string) {
+    const settlements = await this.prisma.client.settlement.findMany({
+      where: { artistId },
+      include: {
+        event: { include: { merchSales: {
+          where: { artistId, item: { artistId } },
+          select: { itemId: true, quantity: true, unitPriceMinor: true, item: { select: { name: true, variant: true, currency: true } } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+        } } },
+        expenses: true,
+        splits: { include: { bandMember: true } }
+      },
+      orderBy: { updatedAt: "desc" }
+    });
+    return settlements.map(({ event: { merchSales, ...event }, ...settlement }) => ({
+      ...settlement,
+      event,
+      merch: merchSales.some(({ item }) => item.currency.toUpperCase() !== settlement.currency.toUpperCase())
+        ? { mismatchedCurrency: true as const }
+        : summarizeMerchSales(merchSales)
+    }));
+  }
   private async validateSplits(artistId: string, splits: { bandMemberId: string; basisPoints: number }[]) {
     if (new Set(splits.map((split) => split.bandMemberId)).size !== splits.length) throw new BadRequestException("A member may appear only once in a settlement");
     if (!splits.length) return;
