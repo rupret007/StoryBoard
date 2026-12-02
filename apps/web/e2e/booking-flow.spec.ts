@@ -244,6 +244,12 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
   await expect(page.getByRole("navigation", { name: "Main" }).first()).toBeVisible();
   await expect(page.getByTestId("workspace-command-panel")).toHaveCSS("position", "sticky");
+  const dock = await page.getByTestId("workspace-command-panel").boundingBox();
+  expect(dock, "desktop command dock renders").not.toBeNull();
+  // The pinned dock is one compact command row; it must not cover a quarter of an 800px viewport.
+  expect(dock!.height).toBeLessThan(200);
+  await expect(page.getByTestId("workspace-command-panel").getByRole("region", { name: "StoryBoard command" })).toBeVisible();
+  await expect(page.getByTestId("workspace-status-strips")).toHaveCSS("position", "static");
 });
 
 test("manual prospect can gain a buyer and enter an approval-ready campaign", async ({ page }) => {
