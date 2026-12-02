@@ -195,7 +195,7 @@ export function OperationsShowControl({
         </p>
       </div>
 
-      <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3">
+      <div data-testid="ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <SurfaceCard padding="sm" className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Show</p>
@@ -203,14 +203,14 @@ export function OperationsShowControl({
           </div>
           {control.show.availability === "unavailable" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">{control.show.title}</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 StoryBoard could not verify the event list. It will not guess which gig is live.
               </p>
             </>
           ) : control.show.availability === "empty" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">{control.show.title}</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 Add a dated draft, hold, or confirmed gig when the date is known.
               </p>
@@ -221,11 +221,11 @@ export function OperationsShowControl({
                 <Badge variant={phaseVariant(control.show.phase)}>{phaseLabel(control.show.phase)}</Badge>
                 {control.show.status ? <Badge variant={eventStatusVariant(control.show.status)}>{control.show.status}</Badge> : null}
               </div>
-              <h3 className="mt-3 text-lg font-semibold">{control.show.title}</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 {formatRecordedShowTime(control.show.startsAt, control.show.timezone)}
               </p>
-              <p className="mt-1 text-sm text-[var(--text-muted)]">{control.show.location ?? "Location not recorded"}</p>
+              <p className="mt-1 text-sm text-[var(--text-muted)] [overflow-wrap:anywhere]">{control.show.location ?? "Location not recorded"}</p>
               {control.show.phase === "overdue" ? (
                 <div data-testid="ops-show-control-wrap-up" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
                   <p className="text-sm font-semibold text-amber-100">{control.show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}</p>
@@ -266,7 +266,7 @@ export function OperationsShowControl({
           </div>
           {control.set.availability === "unavailable" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">Set data unavailable</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Set data unavailable</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 {control.set.setlistId
                   ? "This show has a setlist ID, but StoryBoard could not verify the running order. It will not substitute another set."
@@ -275,26 +275,26 @@ export function OperationsShowControl({
             </>
           ) : control.set.availability === "empty" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">Waiting for a show</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Waiting for a show</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">Record the next gig first. Its exact assigned set will appear here.</p>
             </>
           ) : control.set.availability === "unassigned" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">No setlist assigned</h3>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No setlist assigned</h3>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                 {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. StoryBoard will not invent a running order.
               </p>
             </>
           ) : control.set.availability === "missing_record" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">Assigned set not found</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Assigned set not found</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 The show points to a setlist that was not returned. Review the assignment instead of substituting another set.
               </p>
             </>
           ) : (
             <>
-              <h3 className="mt-3 text-lg font-semibold">{control.set.name}</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.set.name}</h3>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Badge variant="accent">{catalogSourceLabel(control.set.sourceKey)}</Badge>
                 <Badge variant={control.set.timingStatus === "timed" ? "success" : control.set.timingStatus === "incomplete" ? "warning" : "neutral"}>
@@ -317,12 +317,12 @@ export function OperationsShowControl({
           <div className="mt-3"><Badge>{NO_AUTO_PITCH_COPY}</Badge></div>
           {control.booking.availability === "unavailable" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">Booking posture unavailable</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Booking posture unavailable</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
             </>
           ) : control.booking.availability === "empty" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold">No open pipeline work</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No open pipeline work</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
               <p className="mt-2 text-xs text-[var(--text-muted)]">
                 {control.booking.totalCount} recorded opportunit{control.booking.totalCount === 1 ? "y" : "ies"}
@@ -330,7 +330,7 @@ export function OperationsShowControl({
             </>
           ) : (
             <>
-              <h3 className="mt-3 text-lg font-semibold">{control.booking.title}</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.booking.title}</h3>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Badge variant={control.booking.stage === "hold" ? "warning" : "violet"}>{control.booking.stage}</Badge>
                 <span className="text-xs text-[var(--text-muted)]">
