@@ -168,7 +168,10 @@ function matches(row, where = {}) {
     if (value === undefined) return true;
     if (key === "OR") return value.some((branch) => matches(row, branch));
     if (value === null || typeof value !== "object" || value instanceof Date) return row[key] === value;
+    if (row[key] && typeof row[key] === "object" && !(row[key] instanceof Date)) return matches(row[key], value);
     const checks = {
+      equals: (expected) => value.mode === "insensitive" ? row[key]?.toUpperCase() === expected.toUpperCase() : row[key] === expected,
+      mode: (mode) => mode === "insensitive",
       in: (list) => list.includes(row[key]), notIn: (list) => !list.includes(row[key]),
       not: (other) => row[key] !== other, gte: (min) => row[key] >= min, lt: (max) => row[key] < max,
       lte: (max) => row[key] <= max,
@@ -765,6 +768,62 @@ test("operations reads are filtered for every operations controller", async (t) 
       }
     });
   }
+});
+
+test("ledger scopes member history, writes and CSV to the resolved band", async () => {
+  const { LedgerService } = await load("operations/ledger.service.js");
+  const [own, foreign] = bandRows("ledger-member", { active: true });
+  own.name = "Test Member A";
+  foreign.name = "Test Member B";
+  const occurredOn = new Date("2026-02-01");
+  const entries = [own, foreign].map((member) => ({
+    id: `entry-${member.id}`, artistId: member.artistId, bandMemberId: member.id, occurredOn,
+    amountMinor: 500, currency: "USD", kind: "payment", note: `Private ${member.name}`
+  }));
+  const split = (bandMember, artistId) => ({
+    id: `split-${bandMember.id}`, bandMemberId: bandMember.id, bandMember, amountMinor: 1500,
+    settlement: { artistId, status: "finalized", finalizedAt: new Date("2026-02-02"),
+      currency: "USD", event: { artistId, title: `Example Hall ${artistId}` } }
+  });
+  const audits = [];
+  const prisma = database({
+    bandMember: readRows([own, foreign]),
+    memberSplit: readRows([split(own, BAND_A), split(foreign, BAND_B), split(own, BAND_B), split(foreign, BAND_A)]),
+    memberLedgerEntry: {
+      ...readRows(entries),
+      async create({ data }) { const row = { ...data, id: "new-entry", currency: "USD" }; entries.push(row); return row; },
+      async deleteMany({ where }) {
+        const index = entries.findIndex((row) => matches(row, where));
+        if (index === -1) return { count: 0 };
+        entries.splice(index, 1);
+        return { count: 1 };
+      }
+    },
+    auditEvent: { create: async ({ data }) => audits.push(data) }
+  });
+  const call = (route, args) => invoke(route, { prisma, dependencies: { LedgerService: new LedgerService(prisma, new AuditService(prisma)) }, ...args });
+  const detail = "GET /ledger/members/:bandMemberId";
+  const create = "POST /ledger/entries";
+  const remove = "DELETE /ledger/entries/:id";
+  const body = { bandMemberId: foreign.id, amountMinor: 100, kind: "payment", occurredOn: "2026-02-01", note: "Test private note" };
+  const summary = await call("GET /ledger/members");
+  assert.deepEqual(summary.map(({ bandMemberId, balanceMinor }) => [bandMemberId, balanceMinor]), [[own.id, 1000]]);
+  assert.equal((await call(detail, { params: { bandMemberId: own.id } })).length, 2);
+  await assert.rejects(() => call(detail, { params: body }), status(404));
+  await assert.rejects(() => call(create, { body }), status(404));
+  await assert.rejects(() => call(remove, { params: { id: entries[1].id } }), status(404));
+  await assert.rejects(() => call(create, { body: { ...body, amountMinor: 0 } }), status(400));
+  assert.equal(audits.length, 0);
+  const reply = { headers: (headers) => assert.match(headers["content-disposition"], /^attachment; filename="ledger-[0-9-]+\.csv"$/),
+    type: (type) => assert.match(type, /^text\/csv/) };
+  const csv = await call("GET /ledger/export.csv", { reply });
+  assert.match(csv, /Private Test Member A/);
+  assert.doesNotMatch(csv, /Test Member B|test-band-b/);
+  await assert.rejects(() => call("GET /ledger/export.csv", { target: null, query: { artistId: BAND_B }, reply }), status(403));
+  const saved = await call(create, { body: { ...body, bandMemberId: own.id } });
+  await call(remove, { params: { id: saved.id } });
+  assert.deepEqual(audits.map(({ action }) => action), ["ledger.entry_created", "ledger.entry_deleted"]);
+  assert.ok(audits.every((row) => row.artistId === BAND_A && !JSON.stringify(row).includes(body.note)));
 });
 
 const calendarRoute = "GET /events/calendar";
