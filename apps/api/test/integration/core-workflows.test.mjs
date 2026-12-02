@@ -3147,3 +3147,36 @@ test("database integration: member time off persists and drives local-date confl
   assert.deepEqual(entries.map(({ action }) => action).sort(), ["member.unavailability_added", "member.unavailability_removed"]);
   assert.ok(entries.every(({ metadata }) => !JSON.stringify(metadata).includes("Example vacation")));
 });
+
+test("database integration: rehearsal warnings, invitations and member RSVP", async () => {
+  const { RehearsalsController, EventsController } = await load("operations/operations.controller.js");
+  const artist = await client.artist.create({ data: { name: "Test Rehearsal Band", slug: "test-rehearsal-band" } });
+  const op = await client.operator.create({ data: { email: "rehearsal-owner@example.com" } });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: op.id, role: "owner" } });
+  const member = await client.bandMember.create({ data: { artistId: artist.id, linkedOperatorId: op.id, name: "Example Player" } });
+  await client.bandMember.createMany({ data: [
+    { artistId: artist.id, name: "Example Bassist" }, { artistId: artist.id, name: "Example Former Player", active: false }
+  ] });
+  const operations = new operationsMod.OperationsService(prisma, audit);
+  const deps = [operations, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma)];
+  const rehearsals = new RehearsalsController(...deps);
+  const events = new EventsController(...deps);
+  const req = { storyboardSession: { currentArtistId: artist.id } };
+  const query = { from: "2042-06-05", to: "2042-06-06" };
+  const slot = { startsAt: "2042-06-06T04:30:00Z", endsAt: "2042-06-06T06:30:00Z", timezone: "America/Chicago" };
+  await events.create({ type: "gig", title: "Example Gig", startsAt: "2042-06-06T05:30:00Z" }, op, req);
+  await operations.addTimeOff(artist.id, { bandMemberId: member.id, startsOn: query.to, endsOn: query.to }, op.email, op.id);
+  const preview = await rehearsals.preview(slot, op, req);
+  assert.deepEqual(preview.map(({ source }) => source), ["blocked_date", "event_overlap"]);
+  assert.deepEqual(await rehearsals.list(query, op, req), []);
+  const { event, conflicts } = await rehearsals.create({ ...slot, notes: "Example notes" }, op, req);
+  assert.deepEqual(conflicts, preview);
+  assert.equal(event.participants.length, 2);
+  assert.ok(event.participants.every(({ response }) => response === "unknown"));
+  await events.myAvailability(event.id, { bandMemberId: member.id, response: "available" }, op, req);
+  const [row] = await rehearsals.list(query, op, req);
+  assert.deepEqual(row.rsvp, { available: 1, unavailable: 0, tentative: 0, unknown: 1 });
+  assert.equal(row.myResponse, "available");
+  assert.equal(row.notes, "Example notes");
+  assert.deepEqual(row.conflicts, preview);
+});

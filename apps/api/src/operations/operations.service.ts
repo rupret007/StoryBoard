@@ -9,6 +9,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { renderTextPdf } from "./simple-pdf";
+import { defaultEventDurationMs, effectiveEnd, eventOverlapConflicts, type RehearsalCreate, type RehearsalQuery, type RehearsalSlot } from "./rehearsal-schedule";
 import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
 import { deterministicShowReadiness } from "./event-readiness";
 import { deterministicEventDayOf } from "./event-day-of";
@@ -221,8 +222,8 @@ export class OperationsService {
   }
 
   private async conflictsForEvents(artistId: string, events: EventConflictInput[]) {
-    const dated = events.map((event) => ({ day: eventLocalDate(event), participants: event.participants }));
-    const days = dated.flatMap(({ day }) => day ? [day] : []).sort();
+    const dated = events.map((event) => ({ day: eventLocalDate(event), throughDay: event.throughDay, participants: event.participants }));
+    const days = dated.flatMap(({ day, throughDay }) => day ? [day, throughDay ?? day] : []).sort();
     const from = days[0];
     const to = days.at(-1);
     const blocks = from && to ? await this.prisma.client.memberUnavailability.findMany({
@@ -230,7 +231,7 @@ export class OperationsService {
       include: timeOffInclude,
       orderBy: [{ startsOn: "asc" }, { endsOn: "asc" }, { id: "asc" }]
     }) : [];
-    return dated.map(({ day, participants }) => schedulingConflicts(artistId, day, blocks, participants));
+    return dated.map(({ day, participants, throughDay }) => schedulingConflicts(artistId, day, blocks, participants, throughDay));
   }
 
   async eventConflicts(artistId: string, id: string) {
@@ -268,8 +269,8 @@ export class OperationsService {
       return [{ ...event, startsAt, localDate, venue: location }];
     });
   }
-  async event(artistId: string, id: string) {
-    const row = await this.prisma.client.bandEvent.findFirst({ where: { id, artistId }, include: eventDetailInclude(artistId) });
+  async event(artistId: string, id: string, db: Prisma.TransactionClient = this.prisma.client) {
+    const row = await db.bandEvent.findFirst({ where: { id, artistId }, include: eventDetailInclude(artistId) });
     if (!row) throw new NotFoundException("Event not found");
     const { approvals, ...event } = row;
     return event.type === "gig" ? { ...event, logisticsAssessment: assessEventLogistics(event, approvals) } : event;
@@ -312,7 +313,81 @@ export class OperationsService {
     ]);
     return events.map((event) => deterministicShowReadiness(event, members, now));
   }
-  async createEvent(artistId: string, input: EventCreate, actorLabel: string, actorOperatorId: string) { await this.validateEventRelations(artistId, input); validateEventTimeline(input); const row = await this.prisma.client.bandEvent.create({ data: { artistId, ...cleanDates(input) } as Prisma.BandEventUncheckedCreateInput }); await this.auditWrite(artistId, "BandEvent", row.id, "event.created", actorLabel, actorOperatorId, { type: row.type, status: row.status }); return this.event(artistId, row.id); }
+  private async rehearsalConflicts(artistId: string, slots: { id?: string; startsAt: Date; endsAt: Date | null; timezone: string | null }[]) {
+    if (!slots.length) return [];
+    const from = Math.min(...slots.map(({ startsAt }) => startsAt.getTime()));
+    const to = Math.max(...slots.map(({ startsAt, endsAt }) => effectiveEnd(startsAt, endsAt)));
+    const [timeOff, events] = await Promise.all([
+      this.conflictsForEvents(artistId, slots.map((slot) => ({
+        ...slot, throughDay: eventLocalDate({ ...slot, startsAt: new Date(effectiveEnd(slot.startsAt, slot.endsAt) - 1) })
+      }))),
+      this.prisma.client.bandEvent.findMany({
+        where: { artistId, status: { not: "cancelled" }, startsAt: { not: null, lt: new Date(to) },
+          OR: [{ endsAt: { gt: new Date(from) } }, { endsAt: null, startsAt: { gt: new Date(from - defaultEventDurationMs) } }] },
+        select: { id: true, artistId: true, title: true, type: true, status: true, startsAt: true, endsAt: true },
+        orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+      })
+    ]);
+    return slots.map((slot, index) => [...(timeOff[index] ?? []), ...eventOverlapConflicts(artistId, slot, events)]);
+  }
+
+  async rehearsals(artistId: string, window: RehearsalQuery, operatorId: string) {
+    const [rows, member] = await Promise.all([
+      this.prisma.client.bandEvent.findMany({
+        where: { artistId, type: "rehearsal", status: { not: "cancelled" }, startsAt: calendarCandidateStarts(window) },
+        select: { id: true, title: true, startsAt: true, endsAt: true, timezone: true, locationName: true, productionNotes: true,
+          participants: { where: { bandMember: { artistId } }, select: { bandMemberId: true, response: true, bandMember: { select: { name: true } } } } },
+        orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+      }),
+      this.prisma.client.bandMember.findFirst({ where: { artistId, linkedOperatorId: operatorId, active: true }, select: { id: true } })
+    ]);
+    const slots = rows.flatMap((row) => {
+      const day = eventLocalDate(row);
+      return row.startsAt && day && day >= window.from && day <= window.to ? [{ ...row, startsAt: row.startsAt }] : [];
+    });
+    const conflicts = await this.rehearsalConflicts(artistId, slots);
+    return slots.map(({ participants, productionNotes, ...slot }, index) => {
+      const rsvp = { available: 0, unavailable: 0, tentative: 0, unknown: 0 };
+      for (const { response } of participants) rsvp[response]++;
+      return { ...slot, notes: productionNotes, rsvp, myMemberId: member?.id ?? null,
+        myResponse: member ? participants.find((row) => row.bandMemberId === member.id)?.response ?? "unknown" : null,
+        availableMembers: participants.filter(({ response }) => response === "available").map(({ bandMember }) => bandMember.name),
+        conflicts: conflicts[index] ?? [] };
+    });
+  }
+
+  async previewRehearsal(artistId: string, { startsAt, endsAt, timezone }: RehearsalSlot) {
+    const [conflicts] = await this.rehearsalConflicts(artistId, [{
+      startsAt: new Date(startsAt), endsAt: endsAt ? new Date(endsAt) : null, timezone
+    }]);
+    return conflicts ?? [];
+  }
+
+  async createRehearsal(artistId: string, { notes, ...input }: RehearsalCreate, actorLabel: string, actorOperatorId: string) {
+    const conflicts = await this.previewRehearsal(artistId, input);
+    const event = await this.createEvent(artistId, eventCreateSchema.parse({
+      ...input, type: "rehearsal", productionNotes: notes
+    }), actorLabel, actorOperatorId, true);
+    return { event, conflicts };
+  }
+
+  async createEvent(artistId: string, input: EventCreate, actorLabel: string, actorOperatorId: string, inviteActiveMembers = false) {
+    await this.validateEventRelations(artistId, input);
+    validateEventTimeline(input);
+    const create = async (tx?: Prisma.TransactionClient) => {
+      const db = tx ?? this.prisma.client;
+      const data = { artistId, ...cleanDates(input) } as Prisma.BandEventUncheckedCreateInput;
+      if (inviteActiveMembers) {
+        const members = await db.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } });
+        if (members.length) data.participants = { createMany: { data: members.map(({ id }) => ({ bandMemberId: id })) } };
+      }
+      const row = await db.bandEvent.create({ data });
+      await this.audit.log({ artistId, aggregateType: "BandEvent", aggregateId: row.id, action: "event.created",
+        actorLabel, actorOperatorId, metadata: { type: row.type, status: row.status } }, tx);
+      return this.event(artistId, row.id, db);
+    };
+    return inviteActiveMembers ? this.prisma.client.$transaction(create) : create();
+  }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {
       throw new BadRequestException("After-show facts use the dedicated after-show write. Event details cannot overwrite them.");
