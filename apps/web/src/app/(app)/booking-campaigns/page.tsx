@@ -4,7 +4,10 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 
-export default async function BookingCampaignsPage() {
+export default async function BookingCampaignsPage({ searchParams }: {
+  searchParams?: Promise<{ from?: string | string[] }>;
+} = {}) {
+  const fromWeeklyLoop = (await searchParams)?.from === "weekly-loop";
   let campaigns: BookingCampaign[] = [];
   let prospects: BookingProspect[] = [];
   let contacts: Contact[] = [];
@@ -74,7 +77,7 @@ export default async function BookingCampaignsPage() {
         description="Compose thoughtful booking outreach, preview every personalized message, then explicitly approve and execute either drafts or immediate sends."
       />
       <BookingCampaignsClient
-        key={artistId ?? "unavailable"}
+        key={`${artistId ?? "unavailable"}:${fromWeeklyLoop ? "weekly-loop" : "campaigns"}`}
         artistId={artistId}
         isOwner={isOwner}
         pitchTemplates={pitchTemplates}
@@ -86,6 +89,7 @@ export default async function BookingCampaignsPage() {
         accessState={accessState}
         campaignsLoaded={campaignsLoaded}
         loadError={loadError}
+        lockDraftOnly={fromWeeklyLoop}
       />
     </div>
   );

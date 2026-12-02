@@ -1,0 +1,98 @@
+export const BOOKING_LOOP_FOLLOW_UP_DAYS = 7;
+export const BOOKING_LOOP_TARGET_LIMIT = 10;
+
+export type BookingLoopTarget = {
+  id: string;
+  name: string;
+  city: string;
+  kind: "venue" | "prospect";
+  fitScore: number | null;
+};
+
+export function buildBookingLoop(input: {
+  artistId: string;
+  replyCount: number;
+  campaignFollowUpCount: number;
+  pipelineFollowUpCount: number;
+  targets: BookingLoopTarget[];
+  hasPitchTemplate: boolean;
+  hasReadyProspect: boolean;
+  pendingPitchCount: number;
+}) {
+  const targets = [...input.targets]
+    .sort((a, b) =>
+      (b.fitScore ?? -Infinity) - (a.fitScore ?? -Infinity) ||
+      a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+    )
+    .slice(0, BOOKING_LOOP_TARGET_LIMIT);
+  const steps = [
+    {
+      id: "replies",
+      title: "Replies to handle",
+      count: input.replyCount,
+      detail: input.replyCount
+        ? "Review new replies in the Booking inbox and draft a response where needed."
+        : "No new replies need attention.",
+      href: "/booking-inbox"
+    },
+    {
+      id: "follow-ups",
+      title: "Follow-ups due",
+      count: input.campaignFollowUpCount + input.pipelineFollowUpCount,
+      detail: input.campaignFollowUpCount || input.pipelineFollowUpCount
+        ? `Follow up on recorded outreach older than ${BOOKING_LOOP_FOLLOW_UP_DAYS} days that is still waiting for a reply.`
+        : "No recorded outreach is due for a follow-up.",
+      href: input.pipelineFollowUpCount ? "/booking" : "/booking-campaigns",
+      secondaryHref: input.pipelineFollowUpCount && input.campaignFollowUpCount ? "/booking-campaigns" : null
+    },
+    {
+      id: "targets",
+      title: "Next targets",
+      count: targets.length,
+      detail: targets.length
+        ? "Start with your highest-fit venues and leads that have no pitch underway."
+        : "Add a venue or look for new leads in Find shows.",
+      href: "/prospects"
+    },
+    {
+      id: "draft",
+      title: "Draft this week’s batch",
+      count: Number(input.hasPitchTemplate && (targets.length > 0 || input.hasReadyProspect)),
+      detail: !input.hasPitchTemplate
+        ? "A band owner can save a starter first-pitch template in Pitch campaigns."
+        : targets.length || input.hasReadyProspect
+          ? "Start with your saved first-pitch template, add recipients, and request approval for the drafts."
+          : "Your saved template is ready when you have new targets.",
+      href: input.hasPitchTemplate
+        ? "/booking-campaigns?from=weekly-loop#new-campaign"
+        : "/booking-campaigns#first-pitch-template"
+    },
+    {
+      id: "approvals",
+      title: "Review drafts in Approvals",
+      count: input.pendingPitchCount,
+      detail: input.pendingPitchCount
+        ? "Review pitch drafts awaiting a decision in Approvals."
+        : "No pitch drafts are awaiting review.",
+      href: "/approvals#pending-decisions"
+    }
+  ] as const;
+  const nextStepId = steps.find((step) => {
+    if (step.id === "targets" && input.hasReadyProspect && input.hasPitchTemplate) return false;
+    return step.count > 0;
+  })?.id ?? null;
+  return {
+    artistId: input.artistId,
+    steps,
+    nextStepId,
+    targets,
+    firstRun: nextStepId === null && !input.hasPitchTemplate
+      ? {
+          message: "Ready to start booking? Set up your booking profile, venues, and first pitch.",
+          href: "/setup"
+        }
+      : null
+  };
+}
+
+export type BookingLoop = ReturnType<typeof buildBookingLoop>;

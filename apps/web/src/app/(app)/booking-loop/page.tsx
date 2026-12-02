@@ -1,0 +1,84 @@
+import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
+import type { BookingLoop } from "@storyboard/shared";
+import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+
+async function loadLoop() {
+  const { artistId, canManage } = await serverBandAccess();
+  const loop = await serverApiFetch<BookingLoop>("/booking-loop", {
+    artistId, cache: "no-store"
+  });
+  return { loop, canManage };
+}
+
+export default async function BookingLoopPage() {
+  const data = await loadLoop().catch(() => null);
+  return (
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Weekly booking loop"
+        description="Work through replies, follow-ups, and your next round of pitch drafts."
+      />
+      {!data ? (
+        <SurfaceCard>
+          <p role="alert">The weekly loop could not be loaded. Refresh to try again.</p>
+        </SurfaceCard>
+      ) : (
+        <>
+          {data.loop.firstRun ? (
+            <SurfaceCard>
+              <p>{data.loop.firstRun.message}</p>
+              <Link className="sb-btn-primary mt-3 min-h-11" href={data.loop.firstRun.href}>
+                Get started <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </SurfaceCard>
+          ) : data.loop.nextStepId === null ? (
+            <SurfaceCard><p>You’re caught up. Check back as new booking work comes in.</p></SurfaceCard>
+          ) : null}
+          <ol className="space-y-3">
+            {data.loop.steps.map((step) => {
+              const next = step.id === data.loop.nextStepId;
+              return (
+                <li key={step.id} aria-current={next ? "step" : undefined}>
+                  <SurfaceCard className={next ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm font-semibold">{step.title}</h2>
+                      <Badge variant="neutral">{step.count}</Badge>
+                      {next ? <Badge variant="accent">Next step</Badge> : null}
+                    </div>
+                    <p className="mt-2 text-sm text-[var(--text-secondary)]">{step.detail}</p>
+                    {step.id === "targets" && data.loop.targets.length > 0 ? (
+                      <ul className="mt-3 list-disc space-y-1 break-words pl-5 text-sm">
+                        {data.loop.targets.map((target) => (
+                          <li key={`${target.kind}:${target.id}`}>
+                            {target.name} · {target.city}{target.fitScore !== null ? ` · Fit ${target.fitScore}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Link href={step.href} className={`${next ? "sb-btn-primary" : "sb-btn-secondary"} min-h-11`}>
+                        {step.id === "replies" ? "Open Booking inbox"
+                          : step.id === "targets" ? "Find shows"
+                          : step.id === "approvals" ? "Open Approvals"
+                          : step.href === "/booking" ? "Open Booking pipeline"
+                          : step.id === "draft" && step.count > 0 && data.canManage ? "Start a draft campaign"
+                          : "Open Pitch campaigns"}
+                        <ArrowRight className="h-4 w-4" aria-hidden />
+                      </Link>
+                      {step.id === "targets" ? <Link href="/venues" className="sb-btn-secondary min-h-11">Open Venues</Link> : null}
+                      {step.id === "follow-ups" && step.secondaryHref ? (
+                        <Link href={step.secondaryHref} className="sb-btn-secondary min-h-11">Open Pitch campaigns</Link>
+                      ) : null}
+                    </div>
+                  </SurfaceCard>
+                </li>
+              );
+            })}
+          </ol>
+        </>
+      )}
+    </div>
+  );
+}

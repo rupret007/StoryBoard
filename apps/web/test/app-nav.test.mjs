@@ -69,10 +69,11 @@ test("phone drawer keeps core Booking links together and Band profile under More
   const more = renderNav("/band", { screen: "more" });
   const rootRows = root.match(/data-testid="mobile-nav-root-rows">(.*?)<\/nav>/)[1];
   assert.equal([...rootRows.matchAll(/<(?:a|button)\b/g)].length, APP_NAV_MOBILE_ROOT_MAX_ROWS);
-  assert.match(booking, /aria-label="Booking"[^]*?Booking pipeline[^]*?Pitch campaigns/);
+  assert.match(booking, /aria-label="Booking"[^]*?Booking pipeline[^]*?Weekly loop[^]*?Pitch campaigns/);
   assert.doesNotMatch(booking, /href="\/(?:prospects|booking-inbox)"/);
   assert.match(booking, /Back to main navigation/);
   assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/band"/g)].length, 1);
+  assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/booking-loop"/g)].length, 1);
   assert.match(more, /<nav[^>]+aria-label="More"[^>]*>[^]*?<a href="\/band" aria-current="page"[^]*?Band profile[^]*?<\/nav>/);
 });
 

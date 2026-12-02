@@ -57,7 +57,7 @@ test("navigation has one labeled, tiered entry per href and the expected core ro
   assert.equal(new Set(APP_NAV_LINKS.map(({ href }) => href)).size, APP_NAV_LINKS.length);
   assert.deepEqual(
     APP_NAV_LINKS.filter(({ tier }) => tier === "core").map(({ href }) => href),
-    ["/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/booking", "/booking-campaigns", "/approvals", "/summary"]
+    ["/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"]
   );
   for (const { href, label, tier } of APP_NAV_LINKS) {
     assert.ok(tier === "core" || tier === "advanced", href);
@@ -84,7 +84,7 @@ test("the phone drawer puts advanced routes in More and each available href appe
   );
   const primaryLinks = root.filter((item) => item.kind === "link");
   const booking = shared.mobileNavClusterRows("booking");
-  assert.deepEqual(booking.map((item) => item.label), ["Booking pipeline", "Pitch campaigns"]);
+  assert.deepEqual(booking.map((item) => item.label), ["Booking pipeline", "Weekly loop", "Pitch campaigns"]);
   assert.ok([...primaryLinks, ...booking].every(({ tier }) => tier === "core"));
   for (const showTeamLink of [false, true]) {
     const more = shared.mobileNavClusterRows("more", showTeamLink);
