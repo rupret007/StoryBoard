@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
@@ -13,6 +13,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { eventCalendarQuerySchema } from "./event-calendar";
 import { fanCreate, fanExport, fanImport, fanList, fanPatch, fanSummaryQuery, FansService } from "./fans.service";
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
+import { rehearsalCreate, rehearsalPreview, rehearsalQuery } from "./rehearsal-schedule";
 import { timeOffCreate, timeOffQuery } from "./member-unavailability";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
 
@@ -40,6 +41,26 @@ export class MemberUnavailabilityController extends ArtistController {
 
   @Delete(":id") async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.removeTimeOff(await this.mutable(op, req, h), id, op.email, op.id);
+  }
+}
+
+@Controller("rehearsals") @UseGuards(SessionAuthGuard)
+export class RehearsalsController extends ArtistController {
+  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
+
+  @Get() async list(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    return this.operations.rehearsals(artistId, this.parse(rehearsalQuery, query), op.id);
+  }
+
+  @Post("preview") @HttpCode(200) async preview(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.operations.previewRehearsal(artistId, this.parse(rehearsalPreview, body));
+  }
+
+  @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.operations.createRehearsal(artistId, this.parse(rehearsalCreate, body), op.email, op.id);
   }
 }
 

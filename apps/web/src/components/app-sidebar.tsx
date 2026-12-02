@@ -53,6 +53,7 @@ const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/manager": BrainCircuit,
   "/operations": CalendarRange,
   "/calendar": CalendarDays,
+  "/rehearsals": CalendarRange,
   "/venues": Building2,
   "/contacts": Users,
   "/fans": Users,
