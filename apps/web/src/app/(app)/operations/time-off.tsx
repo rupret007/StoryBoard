@@ -1,7 +1,7 @@
 "use client";
 
 import { SurfaceCard } from "@storyboard/ui";
-import type { FormEvent } from "react";
+import { useId, type FormEvent } from "react";
 import type { BandMember, MemberUnavailability } from "@/lib/types";
 import { dateRangeLabel } from "./conflict-warning";
 
@@ -13,6 +13,7 @@ export function TimeOff({ rows, members, ownMemberId, canManage, busy, save }: {
   busy: boolean;
   save: (path: string, json: unknown, method?: string) => Promise<unknown>;
 }) {
+  const memberSelectId = useId();
   const byMember = new Map<string, { name: string; ranges: MemberUnavailability[] }>();
   for (const row of rows ?? []) {
     const group = byMember.get(row.bandMemberId) ?? { name: row.memberName, ranges: [] };
@@ -52,11 +53,11 @@ export function TimeOff({ rows, members, ownMemberId, canManage, busy, save }: {
         </div>)}
       </div>}
     {canManage && members.length > 0 && rows !== null ? <form onSubmit={add} className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <label className="min-w-0"><span className="sb-label">Member</span>
-        <select className="sb-select mt-1" name="bandMemberId" defaultValue={ownMemberId} required>
+      <div className="min-w-0"><label className="sb-label" htmlFor={memberSelectId}>Member</label>
+        <select id={memberSelectId} className="sb-select mt-1" name="bandMemberId" defaultValue={ownMemberId} required>
           {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
         </select>
-      </label>
+      </div>
       <label className="min-w-0"><span className="sb-label">From</span><input className="sb-input mt-1 min-w-0" name="startsOn" type="date" required /></label>
       <label className="min-w-0"><span className="sb-label">To</span><input className="sb-input mt-1 min-w-0" name="endsOn" type="date" required /></label>
       <label className="min-w-0"><span className="sb-label">Note (optional)</span><input className="sb-input mt-1" name="note" maxLength={200} /></label>
