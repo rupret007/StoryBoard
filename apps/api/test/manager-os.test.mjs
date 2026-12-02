@@ -4314,7 +4314,8 @@ test("live set position stays on the assigned set, is tenant-bound, and does not
         return event;
       }
     },
-    bandMember: { findMany: async () => [] }
+    bandMember: { findMany: async () => [] },
+    memberUnavailability: { findMany: async () => [] }
   };
   const service = new operationsMod.OperationsService({ client }, { log: async (entry) => audits.push(entry) }, {});
   const started = await service.setLiveSetPosition("artist-a", "event-a", { setlistItemId: "item-1" }, "owner@test", "operator-a");
@@ -4391,7 +4392,8 @@ test("after-show writes are version-bound, refuse upcoming gigs, and do not clos
     bandEvent: {
       findFirst: async ({ where }) => where.id === "event-a" && where.artistId === "artist-a" ? event : null
     },
-    bandMember: { findMany: async () => [] }
+    bandMember: { findMany: async () => [] },
+    memberUnavailability: { findMany: async () => [] }
   };
   const service = new operationsMod.OperationsService({ client }, { log: async (entry) => audits.push(entry) }, {});
   const saved = await service.recordAfterShow("artist-a", "event-a", facts, "owner@test", "operator-a", now);

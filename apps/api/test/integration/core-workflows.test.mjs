@@ -2987,3 +2987,30 @@ test("database integration: racing media chunks cannot alter completed review me
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("database integration: member time off persists and drives local-date conflict warnings", async () => {
+  const artist = await client.artist.create({ data: { name: "Test Band Time Off", slug: "test-band-time-off" } });
+  const actor = await client.operator.create({ data: { email: "time-off@example.com" } });
+  const member = await client.bandMember.create({ data: { artistId: artist.id, name: "Example Player" } });
+  const event = await client.bandEvent.create({ data: {
+    artistId: artist.id, title: "Example Gig", type: "gig", timezone: "America/Chicago",
+    startsAt: new Date("2032-06-06T01:00:00Z")
+  } });
+  const operations = new operationsMod.OperationsService(prisma, audit);
+  const block = await operations.addTimeOff(artist.id, {
+    bandMemberId: member.id, startsOn: "2032-06-04", endsOn: "2032-06-05", note: "Example vacation"
+  }, actor.email, actor.id);
+  const stored = await client.memberUnavailability.findUniqueOrThrow({ where: { id: block.id } });
+  assert.equal(stored.startsOn.toISOString(), "2032-06-04T00:00:00.000Z");
+  const rows = await operations.timeOff(artist.id, { from: "2032-06-05", to: "2032-06-05" });
+  assert.deepEqual(rows.map(({ id }) => id), [block.id]);
+  const conflicts = [{ bandMemberId: member.id, memberName: member.name, startsOn: "2032-06-04", endsOn: "2032-06-05", source: "blocked_date" }];
+  assert.deepEqual(await operations.eventConflicts(artist.id, event.id), conflicts);
+  assert.deepEqual((await operations.events(artist.id))[0].conflicts, conflicts);
+  assert.deepEqual((await operations.eventDayOf(artist.id, event.id)).conflicts, conflicts);
+  await operations.removeTimeOff(artist.id, block.id, actor.email, actor.id);
+  assert.deepEqual(await operations.eventConflicts(artist.id, event.id), []);
+  const entries = await client.auditEvent.findMany({ where: { artistId: artist.id, aggregateId: block.id } });
+  assert.deepEqual(entries.map(({ action }) => action).sort(), ["member.unavailability_added", "member.unavailability_removed"]);
+  assert.ok(entries.every(({ metadata }) => !JSON.stringify(metadata).includes("Example vacation")));
+});

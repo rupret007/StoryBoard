@@ -1,8 +1,5 @@
 CREATE TYPE "MemberLedgerKind" AS ENUM ('payment', 'reimbursement', 'advance', 'adjustment');
 
--- Also created by the member time-off migration; IF NOT EXISTS keeps either merge order safe.
-CREATE UNIQUE INDEX IF NOT EXISTS "BandMember_id_artistId_key" ON "BandMember"("id", "artistId");
-
 CREATE TABLE "MemberLedgerEntry" (
     "id" TEXT NOT NULL,
     "artistId" TEXT NOT NULL,
