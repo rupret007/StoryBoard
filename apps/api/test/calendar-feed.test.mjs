@@ -13,6 +13,7 @@ const { CalendarFeedController, CalendarFeedPublicController } = require("../dis
 const { CalendarFeedService } = require("../dist/calendar-feed/calendar-feed.service.js");
 const { calendarFeedHttpOptions } = require("../dist/calendar-feed/calendar-feed-http.js");
 const { renderCalendar } = require("../dist/calendar-feed/ics.js");
+const { CalendarFeedRateLimiter, FeedRateLimiter, CALENDAR_FEED_RATE_LIMIT } = require("../dist/calendar-feed/feed-rate-limit.js");
 const { AuthService } = require("../dist/auth/auth.service.js");
 const { MembershipService } = require("../dist/auth/membership.service.js");
 
@@ -113,6 +114,7 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
     controllers: [CalendarFeedController, CalendarFeedPublicController],
     providers: [
       { provide: CalendarFeedService, useValue: feed },
+      CalendarFeedRateLimiter,
       { provide: MembershipService, useValue: new MembershipService(prisma) },
       { provide: AuthService, useValue: {
         parseSessionFromRequest: (req) => req.headers.cookie === "viewer=a" ? { operatorId: actor.id, currentArtistId: "band-a" }
@@ -157,6 +159,69 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
     assert.ok(tokens[1].revokedAt);
     assert.match(logs.join(""), /\/calendar-feed\/\[redacted\]/);
     assert.ok([old, current, "invalid.ics", "%ZZ"].every((secret) => !logs.join("").includes(secret)));
+  } finally {
+    await app.close();
+  }
+});
+
+test("feed rate limiter counts per key, resets per window and fails closed", () => {
+  let clock = 0;
+  const limiter = new FeedRateLimiter({ limit: 2, windowMs: 1000, maxKeys: 2, now: () => clock });
+  assert.equal(limiter.allow("192.0.2.1"), true);
+  assert.equal(limiter.allow("192.0.2.1"), true);
+  assert.equal(limiter.allow("192.0.2.1"), false);
+  assert.equal(limiter.retryAfterSeconds("192.0.2.1"), 1);
+  assert.equal(limiter.allow("192.0.2.2"), true);
+  // Table full with live windows: a new address is denied rather than evicting someone's window.
+  assert.equal(limiter.allow("192.0.2.3"), false);
+  assert.equal(limiter.allow(undefined), false);
+  assert.equal(limiter.allow(""), false);
+  clock = 1000;
+  assert.equal(limiter.allow("192.0.2.3"), true);
+  assert.equal(limiter.allow("192.0.2.1"), true);
+  const broken = new FeedRateLimiter({ limit: 2, windowMs: 1000, maxKeys: 2, now: () => { throw new Error("clock"); } });
+  assert.equal(broken.allow("192.0.2.1"), false);
+  assert.deepEqual(CALENDAR_FEED_RATE_LIMIT, { limit: 120, windowMs: 600_000, maxKeys: 10_000 });
+});
+
+test("public feed is rate limited per socket address before any token work, with an identical response", async () => {
+  let reads = 0;
+  const feed = { read: async (token) => { reads += 1; if (token !== "A".repeat(42) + "A") throw new (require("@nestjs/common").NotFoundException)(); return "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"; } };
+  const module = await Test.createTestingModule({
+    controllers: [CalendarFeedPublicController],
+    providers: [
+      { provide: CalendarFeedService, useValue: feed },
+      { provide: CalendarFeedRateLimiter, useValue: new FeedRateLimiter({ limit: 2, windowMs: 600_000, maxKeys: 100 }) }
+    ]
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter(calendarFeedHttpOptions), { logger: false });
+  try {
+    await app.init();
+    const get = (token, remoteAddress = "192.0.2.10", headers = {}) =>
+      app.inject({ method: "GET", url: `/calendar-feed/${token}.ics`, remoteAddress, headers });
+    const valid = "A".repeat(43), invalid = "B".repeat(43);
+    assert.equal((await get(valid)).statusCode, 200);
+    assert.equal((await get(invalid)).statusCode, 404);
+    const readsBefore = reads;
+    const limitedValid = await get(valid);
+    const limitedInvalid = await get(invalid);
+    // Spoofed forwarding headers do not move the request into a fresh bucket.
+    const spoofed = await get(valid, "192.0.2.10", { "x-forwarded-for": "198.51.100.7" });
+    assert.equal(reads, readsBefore);
+    for (const response of [limitedValid, limitedInvalid, spoofed]) {
+      assert.equal(response.statusCode, 429);
+      assert.equal(response.body, limitedValid.body);
+      assert.equal(response.headers["cache-control"], "no-store, private");
+      assert.equal(response.headers["x-robots-tag"], "noindex");
+      assert.equal(response.headers["referrer-policy"], "no-referrer");
+      assert.ok(Number(response.headers["retry-after"]) >= 1);
+      assert.ok(!response.body.includes(valid) && !response.body.includes(invalid));
+    }
+    // The uniform 404 for bad links is unchanged for an address that is under its limit.
+    const other = await get(invalid, "192.0.2.11");
+    assert.equal(other.statusCode, 404);
+    assert.equal(other.body, (await get(invalid, "192.0.2.12")).body);
+    assert.equal((await get(valid, "192.0.2.11")).statusCode, 200);
   } finally {
     await app.close();
   }

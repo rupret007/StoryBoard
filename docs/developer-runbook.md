@@ -254,8 +254,18 @@ from 30 days ago through 365 days ahead, including cancellations marked
 `CANCELLED`. Times use UTC and events without an end time last two hours.
 Fastify request logging is silent, and its request serializer redacts feed
 paths if logging is enabled. Apply the same path redaction at any ingress
-that logs requests. StoryBoard has no HTTP throttler. Feed rate limiting
-at public ingress is a follow-up.
+that logs requests.
+
+The public feed route is rate limited in the API process: 120 requests per
+10 minutes per client address, checked before any token parsing or lookup.
+Over the limit, every link (valid or not) gets the same `429` with
+`Retry-After` and the feed's no-store/noindex/no-referrer headers. The limiter
+is in memory (no new dependency), per API process, and fails closed: a missing
+address, a full table of live windows (10,000 addresses) or an internal error
+denies the request. The key is the socket address because `trustProxy` is off,
+so forwarded headers cannot choose the bucket. Behind a reverse proxy, all
+subscribers share the proxy's bucket. Add per-client limiting at that ingress,
+or enable `trustProxy` for that proxy only after a security review.
 
 ## Commands (`POST /commands/execute`)
 
