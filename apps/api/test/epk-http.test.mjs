@@ -6,6 +6,7 @@ import { ConfigService } from "@nestjs/config";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import authMod from "../dist/auth/auth.service.js";
+import signupPolicyMod from "../dist/auth/signup-policy.service.js";
 import membershipMod from "../dist/auth/membership.service.js";
 import guardMod from "../dist/auth/session-auth.guard.js";
 import sessionMod from "../dist/auth/session-cookie.js";
@@ -57,7 +58,7 @@ test("GET /epk uses session membership, permits a viewer, and projects only pres
   const module = await Test.createTestingModule({
     controllers: [controllerMod.EpkController],
     providers: [
-      epkMod.EpkService, authMod.AuthService, membershipMod.MembershipService, guardMod.SessionAuthGuard,
+      epkMod.EpkService, authMod.AuthService, signupPolicyMod.SignupPolicyService, membershipMod.MembershipService, guardMod.SessionAuthGuard,
       { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: signingKey }) },
       { provide: prismaMod.PrismaService, useValue: { client } }
     ]

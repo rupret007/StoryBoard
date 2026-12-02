@@ -7,6 +7,7 @@ import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import auditMod from "../dist/audit/audit.service.js";
 import authMod from "../dist/auth/auth.service.js";
+import signupPolicyMod from "../dist/auth/signup-policy.service.js";
 import membershipMod from "../dist/auth/membership.service.js";
 import rolesMod from "../dist/auth/role-policy.service.js";
 import guardMod from "../dist/auth/session-auth.guard.js";
@@ -55,6 +56,7 @@ test("booking-profile GET and PUT enforce the requested artist and that artist's
       profilesMod.BookingProfilesService,
       auditMod.AuditService,
       authMod.AuthService,
+      signupPolicyMod.SignupPolicyService,
       guardMod.SessionAuthGuard,
       membershipMod.MembershipService,
       rolesMod.RolePolicyService,

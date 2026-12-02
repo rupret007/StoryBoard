@@ -9,6 +9,7 @@ import { Test } from "@nestjs/testing";
 
 const require = createRequire(import.meta.url);
 const { AuthService } = require("../dist/auth/auth.service.js");
+const { SignupPolicyService } = require("../dist/auth/signup-policy.service.js");
 const { MembershipService } = require("../dist/auth/membership.service.js");
 const { SessionAuthGuard } = require("../dist/auth/session-auth.guard.js");
 const { signSessionPayload } = require("../dist/auth/session-cookie.js");
@@ -112,7 +113,7 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   const module = await Test.createTestingModule({
     controllers: [BookingLoopController],
     providers: [
-      AuthService, MembershipService, SessionAuthGuard,
+      AuthService, SignupPolicyService, MembershipService, SessionAuthGuard,
       { provide: PrismaService, useValue: prisma },
       { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: signingKey }) },
       { provide: BookingLoopService, useValue: { get: (artistId) => new BookingLoopService(prisma).get(artistId, now) } }
