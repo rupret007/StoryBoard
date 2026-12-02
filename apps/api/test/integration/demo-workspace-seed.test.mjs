@@ -34,8 +34,8 @@ test("demo seed creates an isolated fictional workspace and reset removes only t
       [operatorId, email, "Demo Test Operator", now, now]);
     await client.query(`INSERT INTO "Artist" ("id","name","slug","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5)`,
       [bystanderId, "Bystander Test Band", bystanderId, now, now]);
-    await client.query(`INSERT INTO "Venue" ("id","artistId","name","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5)`,
-      [id("v-"), bystanderId, "Bystander Hall", now, now]);
+    await client.query(`INSERT INTO "Venue" ("id","artistId","name","city","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id("v-"), bystanderId, "Bystander Hall", "Example City", now, now]);
 
     assert.match(run(email), /Created Demo Band/);
     const { rows: [demo] } = await client.query(`SELECT id, name FROM "Artist" WHERE slug = 'demo-band'`);
