@@ -31,6 +31,7 @@ const navLinks = [
   { href: "/band", label: "Band profile" },
   { href: "/manager", label: "Manager" },
   { href: "/operations", label: APP_NAV_LABELS["/operations"] },
+  { href: "/calendar", label: "Calendar" },
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
   { href: "/booking", label: APP_NAV_LABELS["/booking"] },

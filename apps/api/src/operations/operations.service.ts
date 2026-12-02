@@ -9,6 +9,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { renderTextPdf } from "./simple-pdf";
+import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
 import { deterministicShowReadiness } from "./event-readiness";
 import { deterministicEventDayOf } from "./event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "./project-plan";
@@ -248,6 +249,23 @@ export class OperationsService {
       ...event, conflicts: conflicts[index] ?? [],
       ...(event.type === "gig" ? { logisticsAssessment: assessEventLogistics(event, approvals) } : {})
     }));
+  }
+  async eventCalendar(artistId: string, window: EventCalendarQuery) {
+    const rows = await this.prisma.client.bandEvent.findMany({
+      where: { artistId, startsAt: calendarCandidateStarts(window) },
+      select: {
+        id: true, title: true, type: true, status: true, startsAt: true, endsAt: true,
+        timezone: true, locationName: true, venue: { where: { artistId }, select: { name: true, city: true } }
+      },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+    });
+    return rows.flatMap(({ startsAt, venue, locationName, ...event }) => {
+      if (!startsAt) return [];
+      const localDate = eventLocalDate({ startsAt, timezone: event.timezone });
+      if (!localDate || localDate < window.from || localDate > window.to) return [];
+      const location = venue ?? (locationName ? { name: locationName, city: null } : null);
+      return [{ ...event, startsAt, localDate, venue: location }];
+    });
   }
   async event(artistId: string, id: string) {
     const row = await this.prisma.client.bandEvent.findFirst({ where: { id, artistId }, include: eventDetailInclude(artistId) });
