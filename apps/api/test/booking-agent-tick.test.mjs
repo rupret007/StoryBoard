@@ -15,8 +15,9 @@ const { composeFirstPitch, selectFirstPitchTargets } = load("booking-agent/first
 const { validateEnv } = load("config/env.validation");
 const { MembershipService } = load("auth/membership.service");
 const { RolePolicyService } = load("auth/role-policy.service");
+const { approvalActionIsExecutable } = load("approvals/approval-lifecycle");
 const { AuditService } = load("audit/audit.service");
-const { defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
+const { classifyBookingAgentReply, answerBookingAgentReply, defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
 
 const artistId = "example-band";
 const actor = { id: "example-owner", email: "owner@example.com", name: null };
@@ -25,7 +26,8 @@ const dayAfterUtcMidnight = new Date("2031-06-03T00:30:00Z");
 const profile = {
   homeCity: "Example City", homeRegion: "Example Region", homeCountry: "Example Country",
   genres: ["Example Rock"], targetCapacityMin: 75, targetCapacityMax: 200,
-  bookingPitch: "Test Band plays Example Rock.", pressKitUrl: "https://example.com/press"
+  bookingPitch: "Test Band plays Example Rock.", pressKitUrl: "https://example.com/press",
+  liveVideoUrl: "https://example.com/live"
 };
 const prospect = (id, overrides = {}) => ({
   id, artistId, status: "qualified", venueId: null, name: `Example Hall ${id}`,
@@ -38,19 +40,49 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
   const settings = { ...defaults, enabled: true, killSwitchEngaged: false, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
+  const replies = [], tasks = [];
   const forArtist = (id) => assert.equal(id, artistId);
   const db = {
     $queryRaw: async (sql, id) => { forArtist(id); assert.match(sql.join(""), /FOR NO KEY UPDATE/); },
     bookingAgentSettings: { findUnique: async ({ where }) => { forArtist(where.artistId); return settings; } },
     auditEvent: { create: async ({ data }) => audit.push(data) },
     artist: { findUniqueOrThrow: async ({ where }) => { forArtist(where.id); return { name: "Test Band", bookingProfile: profile }; } },
-    bookingOptOut: { findMany: async ({ where }) => { forArtist(where.artistId); return optOuts; } },
+    bookingOptOut: {
+      findMany: async ({ where }) => { forArtist(where.artistId); return optOuts; },
+      upsert: async ({ where: { artistId_kind_value: key }, create, update }) => {
+        forArtist(key.artistId);
+        const existing = optOuts.find((row) => row.artistId === key.artistId && row.kind === key.kind && row.value === key.value);
+        if (existing) return Object.assign(existing, update);
+        const row = { id: `opt-out-${optOuts.length}`, ...create };
+        optOuts.push(row);
+        return row;
+      }
+    },
+    bookingAgentReply: {
+      createManyAndReturn: async ({ data, skipDuplicates }) => {
+        forArtist(data.artistId);
+        assert.equal(skipDuplicates, true);
+        if (replies.some((row) => row.artistId === data.artistId && row.providerMessageId === data.providerMessageId)) return [];
+        const row = { id: `reply-${replies.length}`, ...data };
+        replies.push(row);
+        return [row];
+      },
+      update: async ({ where, data }) => Object.assign(replies.find((row) => row.artistId === where.artistId && row.id === where.id), data),
+      findMany: async ({ where, skip, take }) => replies.filter((row) => row.artistId === where.artistId).slice(skip, skip + take)
+    },
+    task: { create: async ({ data }) => { forArtist(data.artistId); tasks.push(data); } },
     documentTemplate: { findFirst: async ({ where, orderBy }) => {
       assert.deepEqual(where, { artistId, kind: "pitch_first" });
       assert.deepEqual(orderBy, { version: "desc" });
       return { bodyTemplate: "Subject: Hello {{prospectName}}\nHi {{contactName}}, {{bookingPitch}}" };
     } },
     bookingProspect: {
+      updateMany: async ({ where, data }) => {
+        forArtist(where.artistId);
+        for (const row of prospects.filter((p) => p.artistId === where.artistId && p.id === where.id && p.status === where.status)) {
+          Object.assign(row, data);
+        }
+      },
       findMany: async ({ where }) => {
         assert.equal(where.contact.artistId, artistId);
         return prospects.filter((p) => p.artistId === where.artistId && p.status === where.status && p.contact?.artistId === where.contact.artistId);
@@ -66,8 +98,11 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       findMany: async ({ where, skip = 0, take }) => {
         if (take) return rows.filter((row) => row.artistId === where.artistId).slice(skip, skip + take);
         forArtist(where.artistId);
-        if (where.kind) return rows.filter((row) => row.kind === where.kind && row.status !== where.status.not);
-        return rows.filter((row) => row.id !== where.id?.not && row.updatedAt >= where.updatedAt.gte &&
+        const scoped = rows.filter((row) => row.artistId === where.artistId);
+        if (where.providerThreadId) return scoped.filter((row) =>
+          where.kind.in.includes(row.kind) && where.status.in.includes(row.status) && row.providerThreadId != null);
+        if (where.kind) return scoped.filter((row) => row.kind === where.kind && row.status !== where.status.not);
+        return scoped.filter((row) => row.id !== where.id?.not && row.updatedAt >= where.updatedAt.gte &&
           row.updatedAt < where.updatedAt.lt && (row.status === "sent" || (row.status === "planned" && row.decision === "send")));
       },
       createManyAndReturn: async ({ data, skipDuplicates }) => {
@@ -79,6 +114,19 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
           rows.push(saved);
           return [saved];
         });
+      },
+      findUniqueOrThrow: async ({ where }) => rows.find((row) => row.artistId === where.artistId && row.id === where.id),
+      create: async ({ data }) => {
+        forArtist(data.artistId);
+        assert.ok(rows.every((row) => row.artistId !== data.artistId || row.idempotencyKey !== data.idempotencyKey));
+        const row = { id: `action-${rows.length}`, ...data };
+        rows.push(row);
+        return row;
+      },
+      updateMany: async ({ where, data }) => {
+        forArtist(where.artistId);
+        for (const row of rows.filter((r) => r.artistId === where.artistId && r.status === where.status &&
+          where.OR.some((match) => match.venueKey === r.venueKey || match.targetEmail === r.targetEmail))) Object.assign(row, data);
       },
       update: async ({ where, data }) => Object.assign(rows.find((r) =>
         r.artistId === where.artistId && r.id === where.id && r.status === where.status), data)
@@ -127,7 +175,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     }
   }, mailbox);
   const controller = new BookingAgentController(agent, new MembershipService(prisma), new RolePolicyService(prisma));
-  return { agent, controller, db, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts };
+  return { agent, controller, db, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies, tasks };
 }
 
 test("kill switch and disabled ticks only audit the skip", async () => {
@@ -242,7 +290,7 @@ test("tick is owner-only and dry run is audited while viewer action history is s
   await assert.rejects(f.controller.actions(viewer, req, "example-other-band", {}), { status: 403 });
 });
 
-test("simulated venue inbox records drafts and sends and consumes scripted replies by thread", async () => {
+test("simulated venue inbox records drafts and sends and replays scripted replies by thread", async () => {
   const mailbox = new SimulatedMailbox();
   const message = { to: " Booking@EXAMPLE.com ", subject: "Example pitch", body: "Test Band would like to play Example Hall." };
   const draft = await mailbox.draftMessage(message);
@@ -253,12 +301,201 @@ test("simulated venue inbox records drafts and sends and consumes scripted repli
   kinds.forEach((kind) => mailbox.scriptReply(message.to, { kind, ...(kind === "yes" ? { body: "Example yes" } : {}) }));
   assert.deepEqual(await mailbox.getTrackedThread(other.threadId), []);
   for (const kind of kinds) {
-    const [reply] = await mailbox.getTrackedThread(sent.threadId);
+    const reply = (await mailbox.getTrackedThread(sent.threadId)).at(-1);
     assert.equal(reply.fromEmail, "booking@example.com");
     assert.equal(reply.isFromUser, false);
     assert.ok(reply.bodyText);
     if (kind === "yes") assert.equal(reply.bodyText, "Example yes");
   }
-  assert.deepEqual(await mailbox.getTrackedThread(sent.threadId), []);
+  assert.equal((await mailbox.getTrackedThread(sent.threadId)).length, kinds.length);
   assert.equal(mailbox.realProviderCalls, 0);
+});
+
+const replyCases = [
+  ["", "We’d love to have you!", "yes"],
+  ["", "Yes, let's book.", "yes"],
+  ["", "Confirmed.", "yes"],
+  ["Confirmed", "", "yes"],
+  ["", "Confirmed?", "needs_info"],
+  ["", "Confirmed!?", "needs_info"],
+  ["", "We're not confirmed.", "unknown"],
+  ["", "Confirmed, provided the date is still open.", "unknown"],
+  ["", "Confirmed! But we need to check first.", "unknown"],
+  ["", "We'd love to have you if you can do $200.", "counter_offer", [], true],
+  ["", "Yes, we're confirmed. Please do not contact us.", "opt_out"],
+  ["", "We'll pass, and please unsubscribe.", "opt_out"],
+  ["Re: Don’t contact us", "", "opt_out"],
+  ["", "Thanks,\nPlease remove me.", "opt_out"],
+  ["", "Stop emailing me. We can offer June 14, 2031.", "opt_out", ["2031-06-14"]],
+  ["", "Please remove me. Our rider is attached.", "opt_out", [], true],
+  ["", "Not interested, but another venue might be.", "no"],
+  ["", "Thanks for reaching out. We'll pass this time.", "no"],
+  ["", "We can offer a shorter set instead.", "counter_offer"],
+  ["", "Would June 14, 2031 work for you?", "offered_date", ["2031-06-14"]],
+  ["", "Would 2032-02-29 or 2032-03-01 work?", "offered_date", ["2032-02-29", "2032-03-01"]],
+  ["", "How about tomorrow?", "offered_date", ["2031-06-03"]],
+  ["", "How about next Friday?", "offered_date"],
+  ["", "How about June 14?", "offered_date"],
+  ["", "Would 2031-02-29 work for you?", "needs_info"],
+  ["", "Can you share your EPK? Where are you based?", "needs_info"],
+  ["Automatic reply: Example Hall", "Thank you for writing.", "out_of_office"],
+  ["", "I am currently out of the office until next week.", "out_of_office"],
+  ["Re: Confirmed", "> Yes, let's book!\nWe saw your note.", "unknown"],
+  ["", "We'll take a look.\nOn Example Day, Test Band wrote:\nConfirmed. Unsubscribe.", "unknown"],
+  ["", "Noted.\nOn June 14, 2031 at 9:00 AM\nExample Booker wrote:\nConfirmed.", "unknown"],
+  ["", "FYI\n----- Forwarded message -----\nConfirmed! June 14, 2031.", "unknown"],
+  ["", "Could you share a live video?\n-- \nExample Booker\nUnsubscribe", "needs_info"],
+  ["", "Can you share an EPK?\nBest,\nExample Booker\nContact for rates", "needs_info"]
+];
+
+test("reply classification is deterministic and ignores inherited pitches, signatures, and forwards", () => {
+  for (const [subject, body, kind, dates = [], sensitive = false] of replyCases) {
+    const result = classifyBookingAgentReply(subject, body, "2031-06-02");
+    assert.deepEqual([result.kind, result.extractedDates, result.mentionsMoneyOrContract], [kind, dates, sensitive], body || subject);
+    assert.ok(result.confidence >= 0 && result.confidence <= 1);
+  }
+  assert.deepEqual(classifyBookingAgentReply("", "Can you share an EPK? Where are you based?").questions,
+    ["Can you share an EPK?", "Where are you based?"]);
+  assert.deepEqual(classifyBookingAgentReply("", "How about tomorrow?").extractedDates, []);
+});
+
+test("answers contain only profile facts and require every request to match", () => {
+  assert.equal(answerBookingAgentReply("", [
+    "Please share your press kit link.", "Could you send a live video?", "Where are you based?",
+    "What style do you play?", "What venue capacity do you typically play?"
+  ].join("\n"), profile), [
+    "Press kit: https://example.com/press", "Live video: https://example.com/live",
+    "Home market: Example City, Example Region, Example Country", "Genres: Example Rock", "Target venue capacity: 75–200"
+  ].join("\n"));
+  for (const request of ["Where are you based and can you play Saturday?", "Can you share an EPK? Please confirm",
+    "Can you share an EPK, and how many members are in the band?", "Can you send a rider?",
+    "What is your show format?", "Could you share a live video? Please hold this date."]) {
+    assert.equal(answerBookingAgentReply("", request, profile), null, request);
+  }
+  assert.equal(answerBookingAgentReply("", "Can you share an EPK?", profile), "Press kit: https://example.com/press");
+  assert.equal(answerBookingAgentReply("Re: Can you play Saturday?", "Can you share an EPK?", profile), null);
+  assert.equal(answerBookingAgentReply("", "Can you share an EPK?", { ...profile, pressKitUrl: null }), null);
+});
+
+test("ingestion classifies every scripted kind, hands off declines and sensitive replies, and skips the user", async () => {
+  const scripts = [
+    ["yes", "yes", "escalated"], ["no", "no", "escalated"], ["counter", "counter_offer", "escalated"],
+    ["offered_date", "offered_date", "escalated"], ["unknown", "unknown", "escalated"],
+    ["out_of_office", "out_of_office", "ignored"], ["opt_out", "opt_out", "opted_out"],
+    ["needs_info", "needs_info", "answer_drafted"],
+    ["needs_info", "needs_info", "escalated", "Could you share a live video? What is your fee?"],
+    ["needs_info", "needs_info", "escalated", "Could you share a live video? Have you toured before?"],
+    ["needs_info", "needs_info", "escalated", "Could you share a live video? Please confirm availability"],
+    ["yes", null, null]
+  ];
+  const prospects = scripts.map((_script, index) => prospect(`target-${index}`));
+  const f = fixture({ dailySendCap: 20 }, prospects);
+  const { actions } = await f.agent.tick(artistId, { now }, actor);
+  for (const [index, [kind, , , body]] of scripts.entries()) {
+    f.mailbox.scriptReply(actions[index].providerThreadId, { kind, body, isFromUser: index === scripts.length - 1 });
+  }
+  const runs = await Promise.all([f.agent.ingestReplies(artistId, { now }, actor), f.agent.ingestReplies(artistId, { now }, actor)]);
+  assert.equal(runs.reduce((count, run) => count + run.created, 0), scripts.length - 1);
+  assert.equal((await f.agent.ingestReplies(artistId, { now })).created, 0);
+  for (const [index, [, classification, status]] of scripts.entries()) {
+    const address = `target-${index}@example.com`;
+    const row = f.replies.find((item) => item.fromEmail === address);
+    assert.deepEqual(row && [row.classification, row.status, row.actionId], classification ? [classification, status, actions[index].id] : undefined);
+    assert.equal(f.mailbox.messagesFor(address).length, status === "answer_drafted" ? 2 : 1);
+  }
+  assert.equal(f.replies.find((row) => row.fromEmail === "target-8@example.com").escalationReason, "money_or_contract");
+  assert.deepEqual(f.replies.find((row) => row.classification === "offered_date").extractedDates, ["2031-06-14"]);
+  assert.equal(prospects[1].status, "disqualified");
+  assert.equal(f.tasks.length, scripts.filter(([, , status]) => status === "escalated").length);
+  assert.equal(f.audit.filter((event) => event.action === "reply_ingested" && event.actorOperatorId === actor.id).length, scripts.length - 1);
+  assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+test("answer delivery uses the mock thread and follows autonomy, cap, and quiet hours", async () => {
+  for (const [autonomyLevel, options, ingestedAt, status, delivery] of [
+    ["draft_only", {}, now, "answer_drafted", "draft"],
+    ["approve_each", {}, now, "approval_requested"],
+    ["auto_within_limits", {}, now, "auto_answered", "send"],
+    ["auto_within_limits", { dailySendCap: 1 }, now, "approval_requested"],
+    ["auto_within_limits", {}, dayAfterUtcMidnight, "approval_requested"]
+  ]) {
+    // Seed the tracked thread via a mock send before applying the reply autonomy.
+    const f = fixture({ autonomyLevel: "auto_within_limits" }, [prospect("first")]);
+    const { actions: [pitch] } = await f.agent.tick(artistId, { now });
+    Object.assign(f.settings, { autonomyLevel, ...options });
+    f.mailbox.scriptReply(pitch.providerThreadId, { kind: "needs_info", subject: `Re: ${pitch.subject}` });
+    const { replies: [reply] } = await f.agent.ingestReplies(artistId, { now: ingestedAt });
+    assert.equal(reply.status, status);
+    assert.equal(f.rows.at(-1).idempotencyKey, `reply:${reply.providerMessageId}`);
+    const messages = f.mailbox.messagesFor(pitch.targetEmail);
+    assert.equal(messages.length, delivery ? 2 : 1);
+    assert.equal(f.approvals.length, delivery ? 0 : 1);
+    if (!delivery) assert.equal(approvalActionIsExecutable(f.approvals[0].actionType), false);
+    const answer = delivery ? messages.at(-1) : f.approvals[0].payload.message;
+    assert.equal(answer.kind, delivery);
+    assert.equal(answer.threadId, pitch.providerThreadId);
+    assert.equal(answer.body, "Live video: https://example.com/live");
+    assert.equal(f.mailbox.realProviderCalls, 0);
+  }
+});
+
+test("only owners can ingest, and disabled or killed agents honor opt-outs without other effects", async () => {
+  for (const settings of [{ enabled: false }, { killSwitchEngaged: true }]) {
+    const prospects = [prospect("first"), prospect("second")];
+    const f = fixture({}, prospects);
+    const { actions: [first, second] } = await f.agent.tick(artistId, { now });
+    const foreignId = "example-other-band";
+    const foreignThread = await f.mailbox.draftMessage({ to: first.targetEmail, subject: "Example pitch", body: "Example pitch." });
+    const foreign = { ...first, artistId: foreignId, providerThreadId: foreignThread.threadId, id: "other-pitch" };
+    const pending = { ...first, kind: "follow_up", status: "planned", targetEmail: "other-booker@example.com", id: "follow-up" };
+    f.rows.push(foreign, pending);
+    f.replies.push({ artistId: foreignId, id: "other-reply" });
+    const sender = "alternate@example.com";
+    if (settings.enabled === false) {
+      f.optOuts.push({ id: "old-suppression", artistId, kind: "email", value: sender, source: "manual" });
+    }
+    f.mailbox.scriptReply(first.providerThreadId, { kind: "opt_out", fromEmail: " Alternate@Example.com " });
+    f.mailbox.scriptReply(second.providerThreadId, { kind: "no" });
+    f.mailbox.scriptReply(foreignThread.threadId, { kind: "yes" });
+    Object.assign(f.settings, settings);
+    const viewer = { ...actor, id: "example-viewer" };
+    for (const role of ["viewer", "member"]) {
+      await assert.rejects(f.controller.ingestReplies({ ...actor, id: `example-${role}` }, {}, artistId), { status: 403 });
+    }
+    const { replies } = await f.controller.ingestReplies(actor, {}, artistId);
+    assert.deepEqual(replies.map((r) => [r.fromEmail, r.status]), [[sender, "opted_out"], [second.targetEmail, "ignored"]]);
+    assert.equal(f.optOuts.length, 1);
+    assert.equal(f.optOuts[0].source, "reply");
+    assert.equal(pending.status, "blocked");
+    assert.equal(foreign.status, "drafted");
+    assert.equal(prospects[1].status, "qualified");
+    assert.equal(f.tasks.length, 0);
+    assert.equal(f.approvals.length, 0);
+    const page = await f.controller.replies(viewer, {}, artistId, { limit: "1" });
+    assert.equal(page.hasMore, true);
+    assert.equal(page.replies[0].artistId, artistId);
+    await assert.rejects(f.controller.replies(viewer, {}, foreignId, {}), { status: 403 });
+
+    // The suppression blocks a fresh prospect whose address has no pitch history.
+    prospects.push(prospect("alternate"));
+    Object.assign(f.settings, { enabled: true, killSwitchEngaged: false });
+    assert.deepEqual((await f.agent.tick(artistId, { now })).actions, []);
+    assert.equal(f.mailbox.messagesFor(sender).length, 0);
+    assert.equal(f.mailbox.messagesFor(second.targetEmail).length, 1);
+  }
+});
+
+test("automatic mode sends nothing for sensitive replies or a question from a newly opted-out sender", async () => {
+  const f = fixture({ autonomyLevel: "auto_within_limits" }, [prospect("first"), prospect("second"), prospect("third")]);
+  const { actions: [first, second, third] } = await f.agent.tick(artistId, { now });
+  f.mailbox.scriptReply(first.providerThreadId, { kind: "needs_info", body: "Can you share an EPK? Do you have a contract?" });
+  f.mailbox.scriptReply(second.providerThreadId, { kind: "needs_info" });
+  f.mailbox.scriptReply(third.providerThreadId, { kind: "opt_out", fromEmail: second.targetEmail });
+  const { replies } = await f.agent.ingestReplies(artistId, { now });
+  assert.deepEqual(replies.map((r) => r.status), ["opted_out", "escalated", "ignored"]);
+  assert.equal(replies[1].escalationReason, "money_or_contract");
+  assert.equal(f.rows.length, 3);
+  assert.equal(f.approvals.length, 0);
+  assert.equal(f.mailbox.messagesFor(second.targetEmail).length, 1);
+  assert.equal(f.mailbox.realProviderCalls, 0);
 });

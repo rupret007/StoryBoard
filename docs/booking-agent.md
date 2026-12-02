@@ -33,6 +33,18 @@ A1 ships the policy and band settings. New bands start disabled, with the kill s
 - Each settings or kill-switch change and suppression addition or removal writes an actor-attributed `AuditEvent` with aggregate type `booking_agent` in the same transaction. Settings changes include before and after values, including the autonomy level.
 - Later phases need band-scoped pitch and follow-up history, delivery claims and receipts, tracked reply evidence, and run records. All endpoints and records resolve to the active artist and follow membership checks.
 
+## Mock reply ingestion
+
+Owners can run `POST /booking-agent/replies/ingest` on tracked mock threads. Any
+band member can page through the results at `GET /booking-agent/replies`.
+Reply opt-outs take effect even while ingestion is otherwise read-only. A clear
+decline also closes the agent prospect or campaign recipient. Human review
+tasks reference the recorded reply and leave show confirmation to a later phase.
+
+Answers use available booking-profile facts. Show format and lineup questions
+go to human review until verified EPK fields are available. Reply approvals
+contain the proposed answer for review and cannot invoke Gmail execution.
+
 ## Delivery plan
 
 | PR | Scope |

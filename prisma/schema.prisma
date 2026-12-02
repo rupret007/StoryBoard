@@ -532,6 +532,7 @@ model Artist {
   bookingCampaignDeliveries   BookingCampaignDelivery[]
   bookingAgentSettings        BookingAgentSettings?
   bookingAgentActions         BookingAgentAction[]
+  bookingAgentReplies         BookingAgentReply[]
   bookingOptOuts              BookingOptOut[]
   bookingReplySettings        ArtistBookingReplySettings?
   bookingReplies              BookingReply[]
@@ -2223,12 +2224,61 @@ model BookingAgentAction {
   subject           String
   body              String
   providerMessageId String?
+  providerThreadId  String?
   idempotencyKey    String
   createdAt         DateTime                   @default(now())
   updatedAt         DateTime                   @updatedAt
   artist            Artist                     @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
+  replies           BookingAgentReply[]
+
   @@unique([artistId, idempotencyKey])
+  @@unique([id, artistId])
   @@index([artistId, createdAt, id])
   @@index([artistId, status, updatedAt])
+}
+
+enum BookingAgentReplyClassification {
+  yes
+  no
+  counter_offer
+  needs_info
+  offered_date
+  opt_out
+  out_of_office
+  unknown
+}
+
+enum BookingAgentReplyStatus {
+  new
+  auto_answered
+  answer_drafted
+  approval_requested
+  escalated
+  opted_out
+  ignored
+}
+
+model BookingAgentReply {
+  id                 String                          @id @default(cuid())
+  artistId           String
+  providerMessageId  String
+  threadId           String
+  actionId           String?
+  fromEmail          String
+  subject            String
+  snippet            String
+  classification     BookingAgentReplyClassification
+  confidence         Float
+  extractedDates     Json
+  escalated          Boolean                         @default(false)
+  escalationReason   String?
+  status             BookingAgentReplyStatus         @default(new)
+  createdAt          DateTime                        @default(now())
+  artist             Artist                          @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  action             BookingAgentAction?             @relation(fields: [actionId, artistId], references: [id, artistId], onDelete: Cascade, map: "BookingAgentReply_action_fkey")
+
+  @@unique([artistId, providerMessageId])
+  @@index([artistId, createdAt, id])
+  @@index([actionId, artistId])
 }
