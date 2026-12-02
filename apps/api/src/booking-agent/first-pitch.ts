@@ -56,15 +56,32 @@ export function selectFirstPitchTargets(prospects: Prospect[], profile: ArtistBo
 }
 
 export function composeFirstPitch(artistName: string, profile: ArtistBookingProfile, prospect: Prospect, saved?: string) {
-  const template = splitPitchTemplate("pitch_first", saved ?? starterPitchTemplates[0].bodyTemplate);
+  return composePitch(artistName, profile, prospect, saved);
+}
+
+export function composePitch(artistName: string, profile: ArtistBookingProfile | null, prospect: Prospect,
+  saved?: string, kind: "pitch_first" | "pitch_followup" = "pitch_first") {
+  const fallback = kind === "pitch_first" ? starterPitchTemplates[0] : starterPitchTemplates[1];
   // TODO: Wire in verified EPK facts when the builder lands. See docs/booking-agent.md.
   const values = {
     artistName, contactName: prospect.contact?.fullName ?? "",
     prospectName: prospect.name, market: [prospect.city, prospect.region, prospect.country].filter(Boolean).join(", "),
-    bookingPitch: profile.bookingPitch ?? "", pressKitUrl: profile.pressKitUrl ?? ""
+    bookingPitch: profile?.bookingPitch ?? "", pressKitUrl: profile?.pressKitUrl ?? ""
   };
-  return {
-    subject: renderBookingTemplate(template.subjectTemplate, values).trim(),
-    body: renderBookingTemplate(template.bodyTemplate, values).trim()
+  const render = (text: string) => {
+    const template = splitPitchTemplate(kind, text);
+    return {
+      subject: renderBookingTemplate(template.subjectTemplate, values).trim(),
+      body: renderBookingTemplate(template.bodyTemplate, values).trim()
+    };
   };
+  if (saved !== undefined) {
+    try {
+      const message = render(saved);
+      if (kind === "pitch_first" || (message.subject && message.body)) return message;
+    } catch (error) {
+      if (kind === "pitch_first") throw error;
+    }
+  }
+  return render(fallback.bodyTemplate);
 }

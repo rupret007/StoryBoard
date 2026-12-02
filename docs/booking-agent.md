@@ -1,6 +1,6 @@
 # Autonomous booking agent
 
-A1 ships the policy and band settings. New bands start disabled, with the kill switch engaged and autonomy set to `draft_only`. Real sending ships off. The settings page does not start an agent run.
+New bands start disabled, with the kill switch engaged and autonomy set to `draft_only`. Real sending ships off. Automatic scheduling requires deployment opt-in.
 
 ## Booking loop
 
@@ -9,7 +9,7 @@ A1 ships the policy and band settings. New bands start disabled, with the kill s
 3. Apply the outbound policy, then draft, request approval, or deliver through the email adapter according to the decision.
 4. Follow up when due while respecting the venue's history, reply state, and suppression records.
 5. Ingest replies on tracked threads. Suppress opt-outs and route financial, contractual, or ambiguous replies to a human. Answer simple questions using verified EPK facts.
-6. Propose or accept dates within the band's rules after checking availability. Create a tentative calendar hold through the existing approval flow.
+6. Propose dates within the band's rules after checking availability. A tentative acceptance delivered to the simulated mailbox creates a mock calendar hold.
 7. Mark the show confirmed only after an explicit venue yes to the specific date and material terms. Preserve the source reply. Silence, tentative language, and a calendar hold do not confirm a show.
 
 ## Autonomy and safety
@@ -38,12 +38,54 @@ A1 ships the policy and band settings. New bands start disabled, with the kill s
 Owners can run `POST /booking-agent/replies/ingest` on tracked mock threads. Any
 band member can page through the results at `GET /booking-agent/replies`.
 Reply opt-outs take effect even while ingestion is otherwise read-only. A clear
-decline also closes the agent prospect or campaign recipient. Human review
-tasks reference the recorded reply and leave show confirmation to a later phase.
+decline closes the agent prospect or campaign recipient. Human review tasks
+reference the recorded reply.
 
 Answers use available booking-profile facts. Show format and lineup questions
 go to human review until verified EPK fields are available. Reply approvals
 contain the proposed answer for review and cannot invoke Gmail execution.
+
+## Mock date negotiation
+
+Ingestion processes date replies automatically. Owners can also run
+`POST /booking-agent/negotiate` to process pending replies. Band members can
+read agent-created holds through `GET /booking-agent/holds`.
+
+The agent checks blackouts, existing holds and bookings, and 14 days' notice
+in the band's time zone. It uses the linked campaign or market sprint window
+when available and can suggest up to three alternatives. Accepting a date
+requires a fee recorded on the linked opportunity and no unresolved terms.
+Drafts and approval reviews leave the calendar free. A mock send reserves the
+date on the opportunity and its band event. A later explicit venue affirmation
+confirms the hold and records the reply evidence. A clear decline releases it.
+
+## Scheduled runs and discovery
+
+Set `BOOKING_AGENT_SCHEDULER_ENABLED=true` to register a BullMQ job every
+15 minutes for each enabled band with its kill switch disengaged. The flag
+defaults to false. Settings changes reconcile the band's job, and the worker
+checks current settings at the start of each run. Owners can use
+`POST /booking-agent/run` with the scheduler flag off. Both entry points ingest
+replies, negotiate, prepare follow-ups, and tick first pitches in that order.
+An incomplete inbox check skips negotiation, follow-ups, and first pitches
+for that run. Each completed run
+records a summary audit event with step counts and failures.
+
+Follow-ups use the latest `pitch_followup` template or the built-in copy.
+By default, the first is due 7 days after the pitch and the second 14 days
+after the first follow-up. A pending approval pauses the sequence. Replies,
+suppression, and the follow-up cap stop it. Drafts and automatic sends use
+mock Gmail. Approval requests use the existing draft-only workflow.
+
+Owners can use `POST /booking-agent/discover` to refresh venue prospects for
+active market sprints or the booking profile's home market. The default
+window is 90 days. Discovery uses the band's CRM, including CSV imports,
+Ticketmaster when already configured, and fictional results in development
+when Ticketmaster is unconfigured. Bandsintown's artist-specific event lookup
+does not support market search. Each lead keeps source provenance.
+Likely dates use weekdays seen in the last 90 days of event listings, with
+listed dates and band blackouts excluded. Treat candidate dates as leads to
+verify with the venue. A person reviews and qualifies each new prospect.
 
 ## Delivery plan
 
@@ -53,5 +95,5 @@ contain the proposed answer for review and cannot invoke Gmail execution.
 | A2 | Simulated venue inbox and agent tick for targeting, composition, dedupe, and gated delivery. |
 | A3 | Reply ingestion, classification, EPK answers, and escalation. |
 | A4 | Date negotiation, calendar holds, and explicit confirmation. |
-| A5 | Follow-up scheduler and mock public-source discovery adapters. |
+| A5 | Follow-up scheduler and public-source venue discovery. |
 | A6 | Agent console, audit view, and run history. |

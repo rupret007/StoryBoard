@@ -15,6 +15,8 @@ import {
 } from "./storyboard-job-ids";
 
 export const STORYBOARD_ENRICHMENT_QUEUE = "storyboard-enrichment";
+export const BOOKING_AGENT_RUN_JOB = "booking-agent.run";
+const bookingAgentSchedulePrefix = "booking-agent-run-";
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
@@ -26,6 +28,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(StoryboardQueueService.name);
   private connection?: Redis;
   private worker?: Worker;
+  bookingAgentRunner?: (artistId: string) => Promise<unknown>;
   /** Present when worker is enabled */
   queue?: Queue;
 
@@ -131,9 +134,37 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     }
     this.worker = new Worker(
       STORYBOARD_ENRICHMENT_QUEUE,
-      async (job) => this.jobProcessor.process(job),
+      async (job) => job.name === BOOKING_AGENT_RUN_JOB
+        ? this.runScheduledBookingAgent(job.data.artistId)
+        : this.jobProcessor.process(job),
       { connection: this.connection }
     );
+  }
+
+  bookingAgentSchedulerEnabled() {
+    return this.config.get<boolean>("BOOKING_AGENT_SCHEDULER_ENABLED") === true;
+  }
+
+  runScheduledBookingAgent(artistId: unknown) {
+    if (!this.bookingAgentSchedulerEnabled() || typeof artistId !== "string" || !artistId) return;
+    return this.bookingAgentRunner?.(artistId);
+  }
+
+  async syncBookingAgentSchedule(artistId: string, active: boolean) {
+    const key = bookingAgentSchedulePrefix + artistId;
+    if (active && this.bookingAgentSchedulerEnabled()) {
+      await this.queue?.upsertJobScheduler(key, { every: FIFTEEN_MINUTES_MS }, {
+        name: BOOKING_AGENT_RUN_JOB, data: { artistId }, opts: { removeOnComplete: true, removeOnFail: 100 }
+      });
+    } else {
+      await this.queue?.removeJobScheduler(key);
+    }
+  }
+
+  async scheduledBookingAgentArtists() {
+    return (await this.queue?.getJobSchedulers() ?? [])
+      .filter(({ key }) => key.startsWith(bookingAgentSchedulePrefix))
+      .map(({ key }) => key.slice(bookingAgentSchedulePrefix.length));
   }
 
   async enqueueVenueEnrich(venueId: string) {
