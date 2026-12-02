@@ -286,7 +286,8 @@ function accessFixture(route, role, target) {
       "GET /booking-prospects/discover": { city: "Test City" },
       "GET /booking-agent/actions": {},
       "GET /booking-agent/replies": {},
-      "GET /booking-agent/audit": {}
+      "GET /booking-agent/audit": {},
+      "GET /events/calendar": { from: "2042-06-01", to: "2042-06-30" }
     })[route] ?? { artistId: target, operatorId: other.id },
     body: route === "POST /booking-agent/kill-switch" ? { engaged: true } :
       { artistId: target, sourceArtistId: target, operatorId: other.id,
@@ -764,6 +765,65 @@ test("operations reads are filtered for every operations controller", async (t) 
       }
     });
   }
+});
+
+const calendarRoute = "GET /events/calendar";
+
+test("calendar returns only the resolved band's events, including for a viewer", async () => {
+  const events = bandRows("event", {
+    title: "Test Rehearsal", type: "rehearsal", status: "confirmed",
+    startsAt: new Date("2042-06-06T00:30:00Z"), endsAt: null, timezone: "America/Chicago"
+  });
+  const prisma = database({ bandEvent: readRows(events) }, "viewer");
+  const dependencies = { OperationsService: new OperationsService(prisma) };
+  const query = { from: "2042-06-05", to: "2042-06-05" };
+  const context = { prisma, dependencies, query };
+  assert.deepEqual((await invoke(calendarRoute, context)).map(({ id }) => id), [events[0].id]);
+  const bandB = { ...context, operator: other, target: null, currentArtistId: BAND_B };
+  assert.deepEqual((await invoke(calendarRoute, bandB)).map(({ id }) => id), [events[1].id]);
+});
+
+test("calendar rejects missing, invalid, reversed and over-62-day windows", async () => {
+  for (const query of [
+    {}, { from: "2042-06-01" }, { to: "2042-06-01" },
+    { from: "2042-02-29", to: "2042-03-01" },
+    { from: "2042-06-02", to: "2042-06-01" },
+    { from: "2042-01-01", to: "2042-03-04" }
+  ]) {
+    await assert.rejects(() => invoke(calendarRoute, { query }), status(400));
+  }
+  const prisma = database({ bandEvent: readRows([]) });
+  const dependencies = { OperationsService: new OperationsService(prisma) };
+  const query = { from: "2042-01-01", to: "2042-03-03" };
+  assert.deepEqual(await invoke(calendarRoute, { prisma, dependencies, query }), []);
+});
+
+test("calendar bounds the artist query and buckets starts in event timezones", async () => {
+  const fixture = (id, instant, timezone, venue = null) => ({
+    id, timezone, venue, title: "Test Event", type: "gig", status: "confirmed",
+    startsAt: instant ? new Date(instant) : null, endsAt: null, locationName: null
+  });
+  const findMany = mock.fn(async () => [
+    fixture("east", "2042-06-04T12:00:00Z", "Pacific/Kiritimati"),
+    fixture("outside-local-range", "2042-06-04T23:59:59Z", null),
+    fixture("fallback", "2042-06-05T00:00:00Z", "Invalid/Timezone"),
+    fixture("west", "2042-06-06T00:30:00Z", "America/Chicago", { name: "Example Hall", city: "Test City" }),
+    fixture("undated", null, null)
+  ]);
+  const service = new OperationsService(database({ bandEvent: { findMany } }));
+  const events = await service.eventCalendar(BAND_A, { from: "2042-06-05", to: "2042-06-05" });
+  const [{ where, orderBy, select }] = findMany.mock.calls[0].arguments;
+  assert.deepEqual(where, {
+    artistId: BAND_A,
+    startsAt: { gte: new Date("2042-06-04T00:00:00Z"), lt: new Date("2042-06-07T00:00:00Z") }
+  });
+  assert.deepEqual(orderBy, [{ startsAt: "asc" }, { id: "asc" }]);
+  assert.deepEqual(select.venue, { where: { artistId: BAND_A }, select: { name: true, city: true } });
+  assert.deepEqual(events.map(({ id, localDate, venue }) => [id, localDate, venue]), [
+    ["east", "2042-06-05", null],
+    ["fallback", "2042-06-05", null],
+    ["west", "2042-06-05", { name: "Example Hall", city: "Test City" }]
+  ]);
 });
 
 test("band-keyed booking profiles, advisor runs and Manager profiles select the requested band", async () => {
