@@ -1,0 +1,163 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { Writable } from "node:stream";
+import test from "node:test";
+import { ConfigService } from "@nestjs/config";
+import { FastifyAdapter } from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { CalendarFeedController, CalendarFeedPublicController } = require("../dist/calendar-feed/calendar-feed.controller.js");
+const { CalendarFeedService } = require("../dist/calendar-feed/calendar-feed.service.js");
+const { calendarFeedHttpOptions } = require("../dist/calendar-feed/calendar-feed-http.js");
+const { renderCalendar } = require("../dist/calendar-feed/ics.js");
+const { AuthService } = require("../dist/auth/auth.service.js");
+const { MembershipService } = require("../dist/auth/membership.service.js");
+
+const actor = { id: "test-operator", email: "member@example.com" };
+const now = new Date("2040-02-01T02:30:00Z");
+const day = 86_400_000;
+const example = {
+  id: "test-event", artistId: "band-a", title: "Test Show", type: "gig", status: "cancelled", startsAt: now,
+  endsAt: null, updatedAt: now, locationName: "Example Hall", venue: null,
+  productionNotes: "Private notes", guaranteeMinor: 999999, contact: { email: "contact@example.com" }
+};
+
+test("ICS escapes text, folds at 75 UTF-8 octets and emits only the allowed fields", () => {
+  const title = "Example\\Show, Part; 2\r\n" + "🎵é".repeat(32);
+  const rendered = renderCalendar("Test, Band", [
+    { ...example, title }, { ...example, startsAt: new Date("2040-02-02T19:00:00-06:00"), endsAt: new Date("2040-02-02T22:00:00-06:00") }
+  ]);
+  assert.ok(rendered.endsWith("\r\n"));
+  assert.ok(!/[\r\n]/.test(rendered.replaceAll("\r\n", "")));
+  const lines = rendered.split("\r\n");
+  assert.ok(lines.some((line) => line.startsWith(" ")));
+  assert.ok(lines.every((line) => Buffer.byteLength(line) <= 75));
+  const unfolded = rendered.replaceAll("\r\n ", "");
+  assert.match(unfolded, /X-WR-CALNAME:Test\\, Band \(StoryBoard\)/);
+  assert.ok(unfolded.includes("SUMMARY:Example\\\\Show\\, Part\\; 2\\n" + "🎵é".repeat(32) + " (Gig)"));
+  assert.match(unfolded, /DTSTAMP:20400201T023000Z\r\nDTSTART:20400201T023000Z\r\nDTEND:20400201T043000Z/);
+  assert.match(unfolded, /DTSTART:20400203T010000Z\r\nDTEND:20400203T040000Z/);
+  const eventLines = unfolded.split("BEGIN:VEVENT\r\n")[1].split("END:VEVENT")[0].trim().split("\r\n");
+  assert.deepEqual(eventLines.map((line) => line.split(":")[0]), ["UID", "DTSTAMP", "DTSTART", "DTEND", "SUMMARY", "LOCATION", "STATUS"]);
+  assert.match(unfolded, /STATUS:CANCELLED/);
+  assert.doesNotMatch(unfolded, /Private notes|999999|contact@example.com/);
+});
+
+test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP log redaction", async () => {
+  const tokens = [], audits = [], logs = [];
+  const events = [
+    example,
+    ...[[-30, "Test Lower Boundary"], [365, "Test Upper Boundary"], [-31, "Test Too Old"], [366, "Test Too New"]]
+      .map(([offset, title]) => ({ ...example, startsAt: new Date(+now + offset * day), title })),
+    { ...example, artistId: "band-b", title: "Test Other Band Show" }
+  ];
+  let removed = false, lookups = 0, touches = 0;
+  const matches = (row, where) => Object.entries(where).every(([key, value]) => row[key] === value);
+  const client = {
+    $transaction: (run) => run(client),
+    artistMembership: { findUnique: async ({ where: { operatorId_artistId: scope } }) =>
+      ((!removed && scope.operatorId === actor.id && scope.artistId === "band-a") ||
+        (scope.operatorId === "other-operator" && scope.artistId === "band-b")) ? { id: "test-membership", role: "viewer" } : null },
+    calendarFeedToken: {
+      findFirst: async ({ where }) => tokens.find((row) => matches(row, where)),
+      findUnique: async ({ where }) => { lookups++; return tokens.find((row) => matches(row, where)); },
+      create: async ({ data }) => {
+        const row = { id: String(tokens.length), ...data, createdAt: now, revokedAt: null, lastUsedAt: null, artist: { name: "Test Band" } };
+        tokens.push(row);
+        return row;
+      },
+      updateManyAndReturn: async ({ where, data }) =>
+        tokens.filter((row) => matches(row, where)).map((row) => Object.assign(row, data)),
+      updateMany: async ({ where: { OR, ...where }, data }) => {
+        const row = tokens.find((item) => matches(item, where));
+        if (row && (!OR || !row.lastUsedAt || row.lastUsedAt <= OR[1].lastUsedAt.lte)) {
+          if (data.lastUsedAt) touches++;
+          Object.assign(row, data);
+        }
+      }
+    },
+    bandEvent: { findMany: async ({ where, select }) => {
+      assert.deepEqual(Object.keys(select).sort(), ["endsAt", "id", "locationName", "startsAt", "status", "title", "type", "updatedAt", "venue"]);
+      assert.deepEqual(select.venue.where, { artistId: "band-a" });
+      return events.filter((row) => row.artistId === where.artistId && row.startsAt >= where.startsAt.gte && row.startsAt <= where.startsAt.lte);
+    } }
+  };
+  const prisma = { client };
+  const feed = new CalendarFeedService(prisma, { log: async (entry) => audits.push(entry) }, new ConfigService({ API_URL: "https://example.com/" }));
+  const first = await feed.rotate(actor, "band-a");
+  const token = (result) => new URL(result.url).pathname.split("/").at(-1).slice(0, -4);
+  const old = token(first);
+  assert.match(first.url, /^https:\/\/example\.com\/calendar-feed\/[A-Za-z0-9_-]{43}\.ics$/);
+  assert.equal(tokens[0].tokenHash, createHash("sha256").update(old).digest("hex"));
+  assert.ok(!JSON.stringify(tokens).includes(old));
+  assert.deepEqual(await feed.status(actor.id, "band-a"), { active: true, createdAt: now, lastUsedAt: null });
+  const calendar = await feed.read(old, now);
+  assert.match(calendar, /Test Lower Boundary/);
+  assert.match(calendar, /Test Upper Boundary/);
+  assert.doesNotMatch(calendar, /Test Other Band|Test Too /);
+  await feed.read(old, new Date(+now + 3_599_999));
+  assert.equal(touches, 1);
+  await feed.read(old, new Date(+now + 3_600_000));
+  assert.equal(touches, 2);
+  const current = token(await feed.rotate(actor, "band-a"));
+  assert.ok(tokens[0].revokedAt);
+  assert.notEqual(old, current);
+  assert.deepEqual(audits.map(({ action }) => action), ["calendar_feed.created", "calendar_feed.revoked", "calendar_feed.created"]);
+  assert.ok(audits.every(({ metadata }) => Object.keys(metadata).length === 0));
+  assert.ok([old, current, ...tokens.map((row) => row.tokenHash)].every((value) => !JSON.stringify(audits).includes(value)));
+
+  const module = await Test.createTestingModule({
+    controllers: [CalendarFeedController, CalendarFeedPublicController],
+    providers: [
+      { provide: CalendarFeedService, useValue: feed },
+      { provide: MembershipService, useValue: new MembershipService(prisma) },
+      { provide: AuthService, useValue: {
+        parseSessionFromRequest: (req) => req.headers.cookie === "viewer=a" ? { operatorId: actor.id, currentArtistId: "band-a" }
+          : req.headers.cookie === "viewer=b" ? { operatorId: "other-operator", currentArtistId: "band-b" } : null,
+        loadOperatorOrThrow: async (id) => ({ ...actor, id })
+      } }
+    ]
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter({
+    ...calendarFeedHttpOptions,
+    logger: { ...calendarFeedHttpOptions.logger, level: "info", stream: new Writable({
+      write(chunk, _encoding, done) { logs.push(chunk.toString()); done(); }
+    }) }
+  }), { logger: false });
+  try {
+    await app.init();
+    const fetchFeed = (credential) => app.inject({ method: "GET", url: `/calendar-feed/${credential}.ics` });
+    const good = await fetchFeed(current);
+    assert.equal(good.statusCode, 200);
+    assert.equal(good.headers["content-type"], "text/calendar; charset=utf-8");
+    assert.equal(good.headers["content-disposition"], 'inline; filename="storyboard.ics"');
+    assert.equal(good.headers["x-robots-tag"], "noindex");
+    assert.equal(good.headers["referrer-policy"], "no-referrer");
+    assert.equal(good.headers["cache-control"], "no-store, private");
+    const status = (cookie) => app.inject({ method: "GET", url: "/calendar-feed", headers: { cookie } });
+    assert.deepEqual(Object.keys((await status("viewer=a")).json()).sort(), ["active", "createdAt", "lastUsedAt"]);
+    assert.deepEqual((await status("viewer=b")).json(), { active: false, createdAt: null, lastUsedAt: null });
+    assert.equal((await status("")).statusCode, 401);
+    for (const method of ["GET", "DELETE"]) {
+      const response = await app.inject({ method, url: "/calendar-feed", headers: { cookie: "viewer=b", "x-artist-id": "band-a" } });
+      assert.equal(response.statusCode, 403);
+    }
+    const before = lookups;
+    const malformed = await fetchFeed("invalid");
+    assert.equal(lookups, before);
+    removed = true;
+    for (const result of [malformed, await fetchFeed("A".repeat(43)), await fetchFeed(old),
+      await fetchFeed(current), await fetchFeed("%ZZ"), await fetchFeed("A".repeat(150))]) {
+      assert.equal(result.statusCode, 404);
+      assert.equal(result.body, malformed.body);
+    }
+    assert.ok(tokens[1].revokedAt);
+    assert.match(logs.join(""), /\/calendar-feed\/\[redacted\]/);
+    assert.ok([old, current, "invalid.ics", "%ZZ"].every((secret) => !logs.join("").includes(secret)));
+  } finally {
+    await app.close();
+  }
+});

@@ -1,0 +1,83 @@
+"use client";
+
+import { useState } from "react";
+import { apiFetch } from "@/lib/api";
+
+export type FeedStatus = { active: boolean; createdAt: string | null; lastUsedAt: string | null };
+const inactive: FeedStatus = { active: false, createdAt: null, lastUsedAt: null };
+const formatTime = (value: string) => new Date(value).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string; initialStatus: FeedStatus | null }) {
+  const [status, setStatus] = useState(initialStatus);
+  const [url, setUrl] = useState("");
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function change(method: "POST" | "DELETE") {
+    if (pending) return;
+    if (status?.active && !window.confirm(method === "POST"
+      ? "Replace your private link? The previous link will stop working."
+      : "Turn off your private link? Calendar apps using it will lose access.")) return;
+    setPending(true);
+    setMessage("");
+    setUrl("");
+    try {
+      if (method === "DELETE") {
+        await apiFetch("/calendar-feed", { method, artistId });
+        setStatus(inactive);
+      } else {
+        const result = await apiFetch<{ url: string }>("/calendar-feed", { method, artistId });
+        setUrl(result.url);
+        setStatus({ ...inactive, active: true });
+        const current = await apiFetch<FeedStatus>("/calendar-feed", { artistId, cache: "no-store" });
+        setStatus(current);
+        if (!current.active) setUrl("");
+      }
+    } catch {
+      setMessage("Could not verify your private link. Reload the calendar to check its status.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage("Private link copied.");
+    } catch {
+      setMessage("Select the private calendar link and copy it manually.");
+    }
+  }
+
+  return (
+    <section aria-labelledby="calendar-feed-heading" className="min-w-0 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+      <h2 id="calendar-feed-heading" className="font-semibold">Subscribe on your phone</h2>
+      {status === null ? <p role="alert" className="text-sm">Could not load your private link status. Reload the calendar to try again.</p>
+        : status.active ? (
+          <>
+            <p className="break-words text-sm text-[var(--text-secondary)]">
+              {status.createdAt ? <>Created <time dateTime={status.createdAt}>{formatTime(status.createdAt)}</time>. </> : null}
+              {status.lastUsedAt ? <>Last used <time dateTime={status.lastUsedAt}>{formatTime(status.lastUsedAt)}</time>.</> : "Last used: Never."}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("POST")}>Replace link</button>
+              <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("DELETE")}>Turn off</button>
+            </div>
+          </>
+        ) : <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("POST")}>Create private link</button>}
+      {url ? (
+        <div className="min-w-0 space-y-2 text-sm">
+          <label htmlFor="private-calendar-link" className="block font-medium">Private calendar link</label>
+          <div className="flex min-w-0 gap-2">
+            <input id="private-calendar-link" type="text" readOnly value={url} className="sb-input min-w-0 flex-1" />
+            <button type="button" className="sb-btn-ghost min-h-11 shrink-0" onClick={copy}>Copy</button>
+          </div>
+          <p>Anyone with this link can see your band&apos;s show times and places. Don&apos;t share it. You can turn it off anytime.</p>
+          <p>iPhone: Settings &gt; Calendar &gt; Accounts &gt; Add Subscribed Calendar</p>
+          <p>Google Calendar: Other calendars &gt; From URL</p>
+        </div>
+      ) : null}
+      {message ? <p role="status" className="text-sm">{message}</p> : null}
+    </section>
+  );
+}

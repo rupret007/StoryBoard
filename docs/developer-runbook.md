@@ -246,6 +246,17 @@ database/Redis/worker state; it never returns URLs, credentials, or queue data.
   done, and a completed prerequisite cannot be reopened while completed
   downstream work still depends on it. The Tasks page manages these links.
 
+### Private calendar subscriptions
+
+The Calendar page lets each band member manage their own subscription link.
+Use the public `API_URL` for subscriptions. The feed includes events starting
+from 30 days ago through 365 days ahead, including cancellations marked
+`CANCELLED`. Times use UTC and events without an end time last two hours.
+Fastify request logging is silent, and its request serializer redacts feed
+paths if logging is enabled. Apply the same path redaction at any ingress
+that logs requests. StoryBoard has no HTTP throttler. Feed rate limiting
+at public ingress is a follow-up.
+
 ## Commands (`POST /commands/execute`)
 
 The body is JSON validated with Zod. Provide **either** natural language **`text`** or a structured **`intent`** (optional **`payload`**). If **both** are present, **`intent`** takes precedence over substring parsing on **`text`**.
