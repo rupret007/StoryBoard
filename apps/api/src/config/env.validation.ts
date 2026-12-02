@@ -45,6 +45,12 @@ const envSchema = z
       .string()
       .url()
       .default("http://localhost:4000/auth/operator/google/callback"),
+    SIGNUP_MODE: z.enum(["invite_only", "open"]).default("invite_only"),
+    // A blank value (e.g. `BOOTSTRAP_OWNER_EMAIL=` in .env) means "unset", not an invalid email.
+    BOOTSTRAP_OWNER_EMAIL: z.preprocess(
+      (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+      z.string().trim().email().optional()
+    ),
     AUTH_DEV_BYPASS: z
       .string()
       .optional()

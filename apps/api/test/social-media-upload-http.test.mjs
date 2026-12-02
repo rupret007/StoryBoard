@@ -10,6 +10,7 @@ import controllerMod from "../dist/social/social.controller.js";
 import socialMod from "../dist/social/social.service.js";
 import mediaMod from "../dist/social/social-media.service.js";
 import authMod from "../dist/auth/auth.service.js";
+import signupPolicyMod from "../dist/auth/signup-policy.service.js";
 import guardMod from "../dist/auth/session-auth.guard.js";
 import membershipMod from "../dist/auth/membership.service.js";
 import rolesMod from "../dist/auth/role-policy.service.js";
@@ -54,6 +55,7 @@ before(async () => {
     controllers: [controllerMod.SocialController, OrdinaryController],
     providers: [
       authMod.AuthService,
+      signupPolicyMod.SignupPolicyService,
       guardMod.SessionAuthGuard,
       membershipMod.MembershipService,
       rolesMod.RolePolicyService,

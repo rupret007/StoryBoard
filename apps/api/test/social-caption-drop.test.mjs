@@ -19,6 +19,7 @@ const { SocialMediaService } = await load("social/social-media.service.js");
 const { SocialCaptionService } = await load("social/social-caption.service.js");
 const { SocialCaptionBudgetService } = await load("social/social-caption-budget.service.js");
 const { AuthService } = await load("auth/auth.service.js");
+const { SignupPolicyService } = await load("auth/signup-policy.service.js");
 const { MembershipService } = await load("auth/membership.service.js");
 const { RolePolicyService } = await load("auth/role-policy.service.js");
 const { SessionAuthGuard } = await load("auth/session-auth.guard.js");
@@ -114,7 +115,7 @@ test("the Social HTTP routes let a viewer read neutral and saved voices without 
     { env: () => ({ SOCIAL_ADAPTER: "mock" }) }, { draftingStatus: () => ({}) });
   const module = await Test.createTestingModule({
     controllers: [SocialController],
-    providers: [AuthService, SessionAuthGuard, MembershipService, RolePolicyService,
+    providers: [AuthService, SignupPolicyService, SessionAuthGuard, MembershipService, RolePolicyService,
       { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: secret }) },
       { provide: PrismaService, useValue: prisma },
       { provide: SocialService, useValue: service },

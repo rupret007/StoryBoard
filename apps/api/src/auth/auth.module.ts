@@ -4,6 +4,7 @@ import { AuthService } from "./auth.service";
 import { MembershipService } from "./membership.service";
 import { RolePolicyService } from "./role-policy.service";
 import { SessionAuthGuard } from "./session-auth.guard";
+import { SignupPolicyService } from "./signup-policy.service";
 import { PrismaModule } from "../prisma/prisma.module";
 
 @Module({
@@ -13,13 +14,15 @@ import { PrismaModule } from "../prisma/prisma.module";
     AuthService,
     MembershipService,
     RolePolicyService,
-    SessionAuthGuard
+    SessionAuthGuard,
+    SignupPolicyService
   ],
   exports: [
     AuthService,
     MembershipService,
     RolePolicyService,
-    SessionAuthGuard
+    SessionAuthGuard,
+    SignupPolicyService
   ]
 })
 export class AuthModule {}

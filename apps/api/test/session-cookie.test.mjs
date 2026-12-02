@@ -7,6 +7,7 @@ import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import authControllerMod from "../dist/auth/auth.controller.js";
 import authServiceMod from "../dist/auth/auth.service.js";
+import signupPolicyMod from "../dist/auth/signup-policy.service.js";
 import membershipMod from "../dist/auth/membership.service.js";
 import rolePolicyMod from "../dist/auth/role-policy.service.js";
 import sessionGuardMod from "../dist/auth/session-auth.guard.js";
@@ -90,6 +91,7 @@ test("protected auth/me returns 401 for malformed cookies through the real auth 
     controllers: [AuthController],
     providers: [
       AuthService,
+      signupPolicyMod.SignupPolicyService,
       SessionAuthGuard,
       { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: secret }) },
       { provide: MembershipService, useValue: {} },

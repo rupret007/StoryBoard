@@ -28,7 +28,7 @@ export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLo
           </a>
         ) : null}
         <p className="mt-4 text-xs text-[var(--text-muted)]">
-          New here? You can accept an invitation or create your band after sign-in.
+          New here? StoryBoard is invite-only — sign in from the invitation link your band owner shared.
         </p>
       </div>
     </main>

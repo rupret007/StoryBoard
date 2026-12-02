@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 
-export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
+export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
+  showDevHint: boolean;
+  canCreateFirstWorkspace: boolean;
+}) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [token, setToken] = useState("");
@@ -56,36 +59,40 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
             Welcome to StoryBoard
           </h1>
           <p className="mt-2 text-sm text-[var(--text-secondary)]">
-            Set up your band workspace or accept an invitation from a bandmate.
+            {canCreateFirstWorkspace
+              ? "Set up your band workspace or accept an invitation from a bandmate."
+              : "StoryBoard is invite-only. Ask a band owner for an invitation link, then paste it below."}
           </p>
         </div>
 
-        <form
-          onSubmit={(e) => void onCreateArtist(e)}
-          className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6"
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            New band
-          </p>
-          <label className="mt-3 block text-sm text-[var(--text-secondary)]">
-            Band name
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)]"
-              placeholder="Your band name"
-              autoComplete="organization"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={busy !== null}
-            className="mt-4 min-h-11 w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#05080d] hover:opacity-95 disabled:opacity-50"
+        {canCreateFirstWorkspace && (
+          <form
+            onSubmit={(e) => void onCreateArtist(e)}
+            className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6"
           >
-            {busy === "create" ? "Creating…" : "Create workspace"}
-          </button>
-        </form>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              New band
+            </p>
+            <label className="mt-3 block text-sm text-[var(--text-secondary)]">
+              Band name
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)]"
+                placeholder="Your band name"
+                autoComplete="organization"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={busy !== null}
+              className="mt-4 min-h-11 w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#05080d] hover:opacity-95 disabled:opacity-50"
+            >
+              {busy === "create" ? "Creating…" : "Create workspace"}
+            </button>
+          </form>
+        )}
 
         <form
           onSubmit={(e) => void onAcceptInvite(e)}

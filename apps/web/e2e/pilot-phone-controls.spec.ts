@@ -22,6 +22,10 @@ test.describe("phone member controls at 375px", () => {
     await page.goto(`/onboarding?invite=${unissuedToken}`);
     const google = page.getByRole("link", { name: "Continue with Google" });
     await expect(google).toBeVisible();
+    await expect(page.getByText(
+      "New here? StoryBoard is invite-only — sign in from the invitation link your band owner shared.",
+      { exact: true }
+    )).toBeVisible();
     await expectTapTarget(google);
     await expectFitsPhoneWidth(page);
   });
