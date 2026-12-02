@@ -57,14 +57,14 @@ export class IntegrationsGoogleLinkController {
         "INTEGRATION_SECRETS_ENCRYPTION_KEY must be set to connect Google"
       );
     }
+    await this.membership.assertMembership(operator.id, id);
+    await this.roles.assertOwner(operator.id, id);
     const artistRow = await this.prisma.client.artist.findUnique({
       where: { id }
     });
     if (!artistRow) {
       throw new BadRequestException("Artist not found");
     }
-    await this.membership.assertMembership(operator.id, id);
-    await this.roles.assertOwner(operator.id, id);
     const sessionSecret = this.config.getOrThrow<string>("SESSION_SECRET");
     const state = signOAuthState(
       { artistId: id, issuedAt: Date.now(), operatorId: operator.id },
