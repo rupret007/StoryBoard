@@ -7,6 +7,7 @@ import { ApprovalStatus, InvoiceStatus, SettlementStatus } from "../generated/pr
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { renderTextPdf } from "./simple-pdf";
 import { calendarCandidateStarts, eventLocalDate, type EventCalendarQuery } from "./event-calendar";
 import { deterministicShowReadiness } from "./event-readiness";
@@ -180,9 +181,74 @@ export class OperationsService {
     if (input.setlistId) await this.assertArtistRecord("setlist", artistId, input.setlistId);
   }
 
+  async timeOff(artistId: string, { from, to }: TimeOffQuery) {
+    const rows = await this.prisma.client.memberUnavailability.findMany({
+      where: { artistId, ...(from ? { endsOn: { gte: new Date(from) } } : {}), ...(to ? { startsOn: { lte: new Date(to) } } : {}) },
+      include: timeOffInclude,
+      orderBy: [{ startsOn: "asc" }, { endsOn: "asc" }, { id: "asc" }]
+    });
+    return rows.map(({ bandMember, ...row }) => ({
+      ...row, memberName: bandMember.name, startsOn: dateOnly(row.startsOn), endsOn: dateOnly(row.endsOn)
+    }));
+  }
+
+  async addTimeOff(artistId: string, input: TimeOffCreate, actorLabel: string, actorOperatorId: string) {
+    return this.prisma.client.$transaction(async (tx) => {
+      const member = await tx.bandMember.findFirst({ where: { id: input.bandMemberId, artistId }, select: { name: true } });
+      if (!member) throw new NotFoundException("Band member not found");
+      const row = await tx.memberUnavailability.create({
+        data: { artistId, bandMemberId: input.bandMemberId, startsOn: new Date(input.startsOn), endsOn: new Date(input.endsOn), note: input.note || null }
+      });
+      await this.audit.log({
+        artistId, actorLabel, actorOperatorId, aggregateType: "MemberUnavailability", aggregateId: row.id,
+        action: "member.unavailability_added", metadata: { bandMemberId: row.bandMemberId, startsOn: input.startsOn, endsOn: input.endsOn }
+      }, tx);
+      return { ...row, memberName: member.name, startsOn: input.startsOn, endsOn: input.endsOn };
+    });
+  }
+
+  async removeTimeOff(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
+    return this.prisma.client.$transaction(async (tx) => {
+      const { count } = await tx.memberUnavailability.deleteMany({ where: { id, artistId } });
+      if (!count) throw new NotFoundException("Time off not found");
+      await this.audit.log({
+        artistId, actorLabel, actorOperatorId, aggregateType: "MemberUnavailability", aggregateId: id,
+        action: "member.unavailability_removed", metadata: {}
+      }, tx);
+      return { id };
+    });
+  }
+
+  private async conflictsForEvents(artistId: string, events: EventConflictInput[]) {
+    const dated = events.map((event) => ({ day: eventLocalDate(event), participants: event.participants }));
+    const days = dated.flatMap(({ day }) => day ? [day] : []).sort();
+    const from = days[0];
+    const to = days.at(-1);
+    const blocks = from && to ? await this.prisma.client.memberUnavailability.findMany({
+      where: { artistId, startsOn: { lte: new Date(to) }, endsOn: { gte: new Date(from) } },
+      include: timeOffInclude,
+      orderBy: [{ startsOn: "asc" }, { endsOn: "asc" }, { id: "asc" }]
+    }) : [];
+    return dated.map(({ day, participants }) => schedulingConflicts(artistId, day, blocks, participants));
+  }
+
+  async eventConflicts(artistId: string, id: string) {
+    const event = await this.prisma.client.bandEvent.findFirst({
+      where: { artistId, id },
+      select: { startsAt: true, timezone: true, participants: { where: { response: "unavailable", bandMember: { artistId } }, select: { response: true, bandMember: { select: { id: true, name: true, artistId: true } } } } }
+    });
+    if (!event) throw new NotFoundException("Event not found");
+    const [conflicts] = await this.conflictsForEvents(artistId, [event]);
+    return conflicts ?? [];
+  }
+
   async events(artistId: string) {
     const rows = await this.prisma.client.bandEvent.findMany({ where: { artistId }, include: { venue: true, contact: true, participants: { include: { bandMember: true } }, settlement: true, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }, orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }] });
-    return rows.map(({ approvals, ...event }) => event.type === "gig" ? { ...event, logisticsAssessment: assessEventLogistics(event, approvals) } : event);
+    const conflicts = await this.conflictsForEvents(artistId, rows);
+    return rows.map(({ approvals, ...event }, index) => ({
+      ...event, conflicts: conflicts[index] ?? [],
+      ...(event.type === "gig" ? { logisticsAssessment: assessEventLogistics(event, approvals) } : {})
+    }));
   }
   async eventCalendar(artistId: string, window: EventCalendarQuery) {
     const rows = await this.prisma.client.bandEvent.findMany({
@@ -223,7 +289,9 @@ export class OperationsService {
     if (!event) throw new NotFoundException("Event not found");
     const readiness = deterministicShowReadiness(event, members, now);
     const { approvals, ...eventView } = event;
+    const [conflicts] = await this.conflictsForEvents(artistId, [event]);
     return {
+      conflicts: conflicts ?? [],
       event: eventView.type === "gig" ? { ...eventView, logisticsAssessment: assessEventLogistics(eventView, approvals) } : eventView,
       activeMembers: members,
       readiness,

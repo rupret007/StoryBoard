@@ -10,6 +10,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { eventCalendarQuerySchema } from "./event-calendar";
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
+import { timeOffCreate, timeOffQuery } from "./member-unavailability";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
 
 abstract class ArtistController<Service = OperationsService> {
@@ -17,6 +18,24 @@ abstract class ArtistController<Service = OperationsService> {
   protected artistId(operatorId: string, req: FastifyRequest, header?: string) { return this.membership.resolveArtistId(operatorId, req.storyboardSession ?? null, header); }
   protected parse<T>(schema: z.ZodType<T>, body: unknown): T { const parsed = schema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return parsed.data; }
   protected async mutable(op: RequestOperator, req: FastifyRequest, header?: string) { const artistId = await this.artistId(op.id, req, header); await this.roles.assertCanMutateWorkflow(op.id, artistId); return artistId; }
+}
+
+@Controller("members/unavailability") @UseGuards(SessionAuthGuard)
+export class MemberUnavailabilityController extends ArtistController {
+  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
+
+  @Get() async list(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.timeOff(await this.artistId(op.id, req, h), this.parse(timeOffQuery, query));
+  }
+
+  @Post() async add(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.operations.addTimeOff(artistId, this.parse(timeOffCreate, body), op.email, op.id);
+  }
+
+  @Delete(":id") async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.removeTimeOff(await this.mutable(op, req, h), id, op.email, op.id);
+  }
 }
 
 @Controller("events") @UseGuards(SessionAuthGuard)
@@ -30,6 +49,9 @@ export class EventsController extends ArtistController {
   }
   @Get("readiness") async readiness(@Query("days") value: string | undefined, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const parsed = z.coerce.number().int().min(1).max(365).default(90).safeParse(value); if (!parsed.success) throw new BadRequestException("Invalid readiness horizon"); return this.operations.eventReadinessList(await this.artistId(op.id, req, h), parsed.data); }
   @Get(":id/readiness") async eventReadiness(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.eventReadiness(await this.artistId(op.id, req, h), id); }
+  @Get(":id/conflicts") async conflicts(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.eventConflicts(await this.artistId(op.id, req, h), id);
+  }
   @Get(":id/day-of") async dayOf(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.eventDayOf(await this.artistId(op.id, req, h), id); }
   @Get(":id") async get(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.event(await this.artistId(op.id, req, h), id); }
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createEvent(artistId, this.parse(eventCreateSchema, body), op.email, op.id); }
