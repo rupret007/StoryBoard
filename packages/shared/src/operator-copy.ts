@@ -1,3 +1,5 @@
+export const PITCH_DRAFT_SAFETY_COPY = "This creates a draft. Nothing is sent.";
+
 export const COMMAND_HELPER_COPY =
   "Ask in plain words; risky work creates an approval row — nothing sends silently.";
 

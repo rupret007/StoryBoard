@@ -31,5 +31,5 @@ test("a contact or sprint failure does not hide recorded prospects or claim a mi
   assert.match(client, /An unavailable list does not mean this band has no leads/);
   assert.match(profileForm, /const canEdit = Boolean\(artistId && initialProfile\)/);
   assert.match(profileForm, /disabled=\{!canEdit \|\| busy\}/);
-  assert.doesNotMatch(client, /\{!loadError && initialProspects\.length === 0 \? <div className="mt-5"><EmptyState title="No prospects yet"/);
+  assert.doesNotMatch(client, /\{!loadError && initialProspects\.length === 0 \? <div className="mt-5"><EmptyState title="No booking leads yet"/);
 });

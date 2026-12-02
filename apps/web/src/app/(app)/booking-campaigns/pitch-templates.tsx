@@ -12,10 +12,11 @@ import type { DocumentTemplate } from "@/lib/types";
 
 type PitchTemplateInput = { kind: PitchTemplateKind; name: string; bodyTemplate: string };
 
-export function PitchTemplates({ artistId, isOwner, templates, previewValues }: {
+export function PitchTemplates({ artistId, isOwner, templates, previewValues, firstRun = false }: {
   artistId: string;
   isOwner: boolean;
   templates: DocumentTemplate[] | undefined;
+  firstRun?: boolean;
   previewValues: BookingTemplateValues | undefined;
 }) {
   const router = useRouter();
@@ -57,11 +58,11 @@ export function PitchTemplates({ artistId, isOwner, templates, previewValues }: 
           The newest version of each template is available for new campaigns. Preview uses a fictional venue and contact.
           {!isOwner ? " An owner can save custom versions." : ""}
         </p>
-        {!templates.length ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save()}>
+        {!firstRun && !templates.length ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save()}>
           Add starter templates
         </button> : null}
-        {starterPitchTemplates.map((starter) => (
-          <PitchTemplateVersions key={starter.kind} starter={starter}
+        {(firstRun ? starterPitchTemplates.slice(0, 1) : starterPitchTemplates).map((starter) => (
+          <PitchTemplateVersions key={starter.kind} starter={starter} defaultOpen={firstRun}
             versions={templates.filter((template) => template.kind === starter.kind)}
             previewValues={previewValues} isOwner={isOwner} busy={busy} save={save} />
         ))}
@@ -74,8 +75,9 @@ export function PitchTemplates({ artistId, isOwner, templates, previewValues }: 
   );
 }
 
-function PitchTemplateVersions({ starter, versions, previewValues, isOwner, busy, save }: {
+function PitchTemplateVersions({ starter, versions, previewValues, isOwner, busy, save, defaultOpen }: {
   starter: PitchTemplateInput;
+  defaultOpen: boolean;
   versions: DocumentTemplate[];
   previewValues: BookingTemplateValues | undefined;
   isOwner: boolean;
@@ -87,7 +89,7 @@ function PitchTemplateVersions({ starter, versions, previewValues, isOwner, busy
   const template = selection ? versions.find((version) => version.id === selection) : current;
 
   return (
-    <details className="rounded-xl border border-[var(--border)] p-3">
+    <details open={defaultOpen || undefined} className="rounded-xl border border-[var(--border)] p-3">
       <summary className="cursor-pointer text-sm font-medium">{starter.name} · {current ? `v${current.version} current` : "No saved versions"}</summary>
       <div className="mt-3 space-y-3">
         {current ? <label className="block">
@@ -138,7 +140,7 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
           <label className="block"><span className="sb-label">Pitch subject</span><input required maxLength={240} className="sb-input mt-1.5" value={subjectTemplate} onChange={(event) => setPitch({ ...pitch, subjectTemplate: event.target.value })} /></label>
           <label className="block"><span className="sb-label">Pitch body</span><textarea required maxLength={12_000} className="sb-input mt-1.5 min-h-40 font-mono text-sm" value={bodyTemplate} onChange={(event) => setPitch({ ...pitch, bodyTemplate: event.target.value })} /></label>
           <p className="text-xs text-[var(--text-muted)]">Available variables {bookingTemplateVariables.map((variable) => `{{${variable}}}`).join(", ")}.</p>
-          <button type="submit" className="sb-btn-secondary" disabled={errors.length > 0}>Save new version</button>
+          <button type="submit" className="sb-btn-secondary" disabled={errors.length > 0}>Save template</button>
         </fieldset>
       </form> : isOwner ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit as new version</button> : null}
       {errors.length ? <p role="alert" className="text-sm text-rose-100">{errors.join(" ")}</p> : previewValues ? (

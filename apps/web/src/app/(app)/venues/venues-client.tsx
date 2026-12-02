@@ -42,11 +42,13 @@ type VenueOpportunityResult = {
 export function VenuesClient({
   artistId,
   canManage,
-  initialVenues
+  initialVenues,
+  firstRun = false
 }: {
   artistId: string | null;
   canManage: boolean;
   initialVenues: Venue[];
+  firstRun?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
   const router = useRouter();
@@ -221,7 +223,7 @@ export function VenuesClient({
           Add venue
         </h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Fit score and drive time power routing and outreach ranking.
+          Save one venue you’d like to play or <a className="underline" href="#import-venues">import a list from CSV</a>.
         </p>
         <form
           className="mt-4 grid gap-4 sm:grid-cols-3"
@@ -255,10 +257,11 @@ export function VenuesClient({
               placeholder="Optional"
             />
           </label>
-          <div className="sm:col-span-3">
+          <div className="flex flex-wrap gap-2 sm:col-span-3">
             <button type="submit" disabled={busy} className="sb-btn-primary">
               Create venue
             </button>
+            {firstRun ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
           </div>
         </form>
       </SurfaceCard>

@@ -134,7 +134,7 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   const { loadBand, mountProfile, mountRoster, refreshCount } = fixture(async (url, { headers, method = "GET", body, cache }) => {
     const path = new URL(url).pathname;
     if (path === "/auth/me") {
-      return Response.json({ currentArtistId, memberships: [{ artistId, role }, { artistId: "example-band", role: "member" }] });
+      return Response.json({ operator: { id: "test-operator" }, currentArtistId, memberships: [{ artistId, role }, { artistId: "example-band", role: "member" }] });
     }
     requests.push({ method, path, artistId: headers.get("x-artist-id"), cache });
     if (method === "GET" && failure) return new Response(null, { status: 503 });

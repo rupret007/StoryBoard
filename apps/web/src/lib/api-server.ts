@@ -12,6 +12,7 @@ export { ApiHttpError };
  * writes all use the same band. Missing access is an error, never a default ID. */
 export async function serverBandAccess() {
   const me = await serverApiFetch<{
+    operator: { id: string };
     currentArtistId: string | null;
     memberships: { artistId: string; artistName: string; role: string }[];
   }>("/auth/me", { cache: "no-store" });
@@ -19,7 +20,7 @@ export async function serverBandAccess() {
   if (!membership) throw new Error("Your band could not be verified. Reload this page before trying again.");
   const canManage = membership.role === "owner" || membership.role === "member";
   const accessState: "manage" | "read_only" | "unavailable" = canManage ? "manage" : membership.role === "viewer" ? "read_only" : "unavailable";
-  return { artistId: membership.artistId, artistName: membership.artistName, role: membership.role, canManage, isOwner: membership.role === "owner", accessState };
+  return { operatorId: me.operator.id, artistId: membership.artistId, artistName: membership.artistName, role: membership.role, canManage, isOwner: membership.role === "owner", accessState };
 }
 
 /**

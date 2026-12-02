@@ -93,12 +93,12 @@ export function BookingProfileForm({
   }
 
   return (
-    <SurfaceCard>
+    <SurfaceCard id="booking-profile" className="scroll-mt-20">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold">Booking profile</h2>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Save a draft any time. Complete the home market, genres, capacity, and pitch before converting leads or starting a campaign.
+            Add your home city, genres, venue size, and a short pitch before starting a pitch draft.
           </p>
           {linkToBand ? (
             <Link className="mt-2 inline-block text-sm text-[var(--accent)] underline" href="/band">
@@ -126,7 +126,7 @@ export function BookingProfileForm({
                 />
               </label>
             ))}
-            <label className="block md:col-span-2">
+            <label id="booking-intro" className="block scroll-mt-20 md:col-span-2">
               <span className="sb-label">Short booking pitch</span>
               <textarea
                 className="sb-input mt-1.5 min-h-20"

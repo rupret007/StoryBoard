@@ -14,6 +14,7 @@ async function renderPage(epk) {
   const actions = loadWebModule(`${folder}/epk-actions.tsx`);
   const { default: PressKitPage } = loadWebModule(`${folder}/page.tsx`, {
     imports: {
+      "@/components/first-run-checklist": { PressKitReview: "press-kit-review" },
       "@/lib/api-server": {
         serverBandAccess: async () => ({ artistId, role: "viewer" }),
         serverApiFetch: async (path, options) => {

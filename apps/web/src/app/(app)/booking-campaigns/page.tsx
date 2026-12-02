@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader } from "@storyboard/ui";
 import { pitchTemplateKinds, type BookingTemplateValues } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
@@ -7,7 +8,11 @@ import { BookingCampaignsClient } from "./booking-campaigns-client";
 export default async function BookingCampaignsPage({ searchParams }: {
   searchParams?: Promise<{ from?: string | string[] }>;
 } = {}) {
-  const fromWeeklyLoop = (await searchParams)?.from === "weekly-loop";
+  const source = (await searchParams)?.from;
+  const fromWeeklyLoop = source === "weekly-loop";
+  const firstRunPitch = source === "first-run";
+  const firstRunTemplate = source === "first-run-template";
+  const showCampaignTools = !firstRunPitch && !firstRunTemplate;
   let campaigns: BookingCampaign[] = [];
   let prospects: BookingProspect[] = [];
   let contacts: Contact[] = [];
@@ -27,16 +32,10 @@ export default async function BookingCampaignsPage({ searchParams }: {
     const readOptions = { cache: "no-store", artistId } as const;
     const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult] =
     await Promise.allSettled([
-      serverApiFetch<BookingCampaign[]>("/booking-campaigns", {
-        cache: "no-store", artistId
-      }),
-      serverApiFetch<BookingProspect[]>("/booking-prospects", {
-        cache: "no-store", artistId
-      }),
-      serverApiFetch<Contact[]>("/contacts", { cache: "no-store", artistId }),
-      serverApiFetch<BookingMarketSprint[]>("/market-sprints", {
-        cache: "no-store", artistId
-      }),
+      firstRunTemplate ? [] : serverApiFetch<BookingCampaign[]>("/booking-campaigns", readOptions),
+      showCampaignTools ? serverApiFetch<BookingProspect[]>("/booking-prospects", readOptions) : [],
+      showCampaignTools ? serverApiFetch<Contact[]>("/contacts", readOptions) : [],
+      showCampaignTools ? serverApiFetch<BookingMarketSprint[]>("/market-sprints", readOptions) : [],
       access.canManage ? serverApiFetch<BookingProfileResponse>("/booking-profile", readOptions) : null,
       access.canManage ? Promise.all(pitchTemplateKinds.map((kind) =>
         serverApiFetch<DocumentTemplate[]>(`/document-templates?kind=${kind}`, readOptions)
@@ -64,6 +63,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
     );
     loadError = !campaignsLoaded
       ? "Pitch campaigns could not be loaded. Campaign creation and changes are disabled until you refresh."
+      : firstRunPitch && !pitchTemplates
+      ? "Your pitch template could not be loaded. Refresh to try again."
       : supportingDataLoadFailed
       ? "Some campaign data could not be loaded. Refresh before making changes that depend on missing prospects, contacts, or market sprints."
       : null;
@@ -73,11 +74,14 @@ export default async function BookingCampaignsPage({ searchParams }: {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Pitch campaigns"
-        description="Compose thoughtful booking outreach, preview every personalized message, then explicitly approve and execute either drafts or immediate sends."
+        title={firstRunPitch ? "First pitch draft" : firstRunTemplate ? "Review your pitch template" : "Pitch campaigns"}
+        description={firstRunPitch ? "Use your template to start a message you can edit later." : firstRunTemplate
+          ? "Read the example and save a template to reuse in your draft."
+          : "Write booking pitches, choose who to contact, and review each message."}
+        actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
       />
       <BookingCampaignsClient
-        key={`${artistId ?? "unavailable"}:${fromWeeklyLoop ? "weekly-loop" : "campaigns"}`}
+        key={`${artistId ?? "unavailable"}:${typeof source === "string" ? source : "campaigns"}`}
         artistId={artistId}
         isOwner={isOwner}
         pitchTemplates={pitchTemplates}
@@ -89,7 +93,9 @@ export default async function BookingCampaignsPage({ searchParams }: {
         accessState={accessState}
         campaignsLoaded={campaignsLoaded}
         loadError={loadError}
-        lockDraftOnly={fromWeeklyLoop}
+        lockDraftOnly={fromWeeklyLoop || firstRunPitch}
+        firstRunPitch={firstRunPitch}
+        firstRunTemplate={firstRunTemplate}
       />
     </div>
   );
