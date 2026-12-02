@@ -1,4 +1,5 @@
 import { isBookingOptedOut, type BookingAgentSettings } from "@storyboard/shared";
+import { maskEmail } from "../audit/mask-email";
 import type { BookingAgentAction, Prisma } from "../generated/prisma/client";
 import { localDay } from "./first-pitch-history";
 import { dueFollowUp, followUpHistory } from "./follow-ups";
@@ -6,7 +7,6 @@ import { dueFollowUp, followUpHistory } from "./follow-ups";
 const latestFirst = [{ createdAt: "desc" }, { id: "desc" }] satisfies Prisma.AuditEventOrderByWithRelationInput[];
 const taskSource = "booking_agent_reply:";
 const defined = (values: (string | null | undefined)[]) => values.filter((value): value is string => Boolean(value));
-const maskEmail = (text: string) => text.replace(/[^\s<>"(),;:@]+@([a-z0-9.-]+)/gi, "•••@$1");
 const redact = (text: string, owner: boolean) => owner ? text : maskEmail(text);
 const object = (value: Prisma.JsonValue) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
