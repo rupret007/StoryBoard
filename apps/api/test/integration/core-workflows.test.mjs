@@ -93,6 +93,11 @@ test("database integration: finalized settlement, cash entries and ledger export
   await ops.finalizeSettlement(artist.id, settlement.id, operator.email, operator.id);
   await ledger.create({ bandMemberId: member.id, kind: "payment", amountMinor: 2500, occurredOn: "2000-01-01" }, operator, req);
   await ledger.create({ bandMemberId: member.id, kind: "reimbursement", amountMinor: 1000, occurredOn: "2000-01-02", note: "Example fuel" }, operator, req);
+  const cad = await ledger.create({ bandMemberId: member.id, kind: "payment", amountMinor: 3000,
+    currency: "cad", occurredOn: "2000-01-03" }, operator, req);
+  assert.equal(cad.currency, "CAD");
+  assert.deepEqual(await ledger.currencies(operator, req), ["CAD", "USD"]);
+  assert.equal((await ledger.summary({ currency: "CAD" }, operator, req))[0].balanceMinor, -3000);
   const [row] = await ledger.summary({}, operator, req);
   assert.deepEqual(row, { bandMemberId: member.id, name: member.name, active: true, earnedMinor: 10000,
     reimbursedMinor: 1000, paidMinor: 2500, advancedMinor: 0, adjustmentMinor: 0, balanceMinor: 8500 });
@@ -101,6 +106,7 @@ test("database integration: finalized settlement, cash entries and ledger export
   assert.match(csv, /2000-01-01,"Test Member",payment,"",-25.00,-25.00,""/);
   assert.match(csv, /2000-01-02,"Test Member",reimbursement,"",10.00,-15.00,"Example fuel"/);
   assert.match(csv, /"Test Member",earned,"Example Hall",100.00,85.00,""/);
+  assert.doesNotMatch(csv, /2000-01-03/);
 });
 
 test("database integration: the calendar serves a gig and rehearsal to a band viewer", async () => {

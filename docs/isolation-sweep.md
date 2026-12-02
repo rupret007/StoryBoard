@@ -46,6 +46,7 @@
 | InvoicesController `/invoices` | Header | Member | List. Payment and update internals untested here. |
 | ExpensesController `/expenses` | Header | Member | List. Expense writes untested at the service layer here. |
 | SettlementsController `/settlements` | Header | Member | List, plus `POST /settlements/:id/merch`, which adds show merch to a draft gross once (server-recorded, idempotent). Settlement edits and finalization are otherwise untested at the service layer here. |
+| LedgerController `/ledger` | Header. CSV also accepts a band in the URL through MembershipService. | Member | `GET /ledger/currencies` lists codes from the resolved band's entries and finalized settlements, including for viewers. Summary, member history, writes, and CSV cover foreign-band records. |
 | MerchController `/merch` | Header | Member | Inventory, low-stock alerts, sales and summaries. Viewers can read their band's low-stock list. Foreign item, sale and event IDs cannot be used. |
 
 ## Routes with other authentication or write boundaries
