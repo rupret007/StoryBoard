@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { FastifyAdapter } from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 const testDatabaseUrl = requireTestDatabaseUrl();
@@ -96,6 +98,61 @@ test("database integration: finalized settlement, cash entries and ledger export
   assert.match(csv, /2000-01-01,"Test Member",payment,"",-25.00,-25.00,""/);
   assert.match(csv, /2000-01-02,"Test Member",reimbursement,"",10.00,-15.00,"Example fuel"/);
   assert.match(csv, /"Test Member",earned,"Example Hall",100.00,85.00,""/);
+});
+
+test("database integration: the calendar serves a gig and rehearsal to a band viewer", async () => {
+  const { EventsController } = await load("operations/operations.controller.js");
+  const { AuthService } = await load("auth/auth.service.js");
+  const { OperationsService } = operationsMod;
+  const { MembershipService } = membershipMod;
+  const { RolePolicyService } = rolesMod;
+  const artist = await client.artist.create({ data: { name: "Test Calendar Band", slug: "test-calendar-band" } });
+  const [owner, viewer] = await Promise.all([
+    client.operator.create({ data: { email: "calendar-owner@example.com" } }),
+    client.operator.create({ data: { email: "calendar-viewer@example.com" } })
+  ]);
+  await client.artistMembership.createMany({ data: [
+    { artistId: artist.id, operatorId: owner.id, role: "owner" },
+    { artistId: artist.id, operatorId: viewer.id, role: "viewer" }
+  ] });
+  const venue = await client.venue.create({ data: { artistId: artist.id, name: "Example Hall", city: "Test City" } });
+  const operations = new OperationsService(prisma, audit);
+  const gig = await operations.createEvent(artist.id, {
+    type: "gig", status: "confirmed", title: "Test Gig", currency: "USD",
+    startsAt: "2042-06-06T00:30:00Z", timezone: "America/Chicago", venueId: venue.id
+  }, owner.email, owner.id);
+  const rehearsal = await operations.createEvent(artist.id, {
+    type: "rehearsal", status: "confirmed", title: "Test Rehearsal", currency: "USD",
+    startsAt: "2042-06-05T17:00:00Z", locationName: "Example Studio"
+  }, owner.email, owner.id);
+
+  const module = await Test.createTestingModule({
+    controllers: [EventsController],
+    providers: [
+      { provide: OperationsService, useValue: operations },
+      { provide: MembershipService, useValue: new MembershipService(prisma) },
+      { provide: RolePolicyService, useValue: new RolePolicyService(prisma) },
+      { provide: AuthService, useValue: {
+        parseSessionFromRequest: () => ({ operatorId: viewer.id, currentArtistId: artist.id }),
+        loadOperatorOrThrow: async () => viewer
+      } }
+    ]
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter());
+  try {
+    await app.init();
+    const response = await app.inject({ method: "GET", url: "/events/calendar?from=2042-06-05&to=2042-06-05" });
+    assert.equal(response.statusCode, 200, response.body);
+    const events = response.json();
+    assert.deepEqual(events.map(({ id, type, localDate }) => [id, type, localDate]), [
+      [rehearsal.id, "rehearsal", "2042-06-05"], [gig.id, "gig", "2042-06-05"]
+    ]);
+    assert.deepEqual(events.map(({ venue }) => venue), [
+      { name: "Example Studio", city: null }, { name: "Example Hall", city: "Test City" }
+    ]);
+  } finally {
+    await app.close();
+  }
 });
 
 test("merch sales and undo update real stock and concurrent sales cannot oversell", async () => {
