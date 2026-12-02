@@ -1,12 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+
 test.use({ timezoneId: "UTC" });
 
 test("a show appears in both calendar views and the month grid fits a phone", async ({ page }) => {
   const title = `Test Show ${"Example".repeat(18)}`;
-  await page.goto("/");
-  await page.getByRole("link", { name: "Dev login (local only)" }).click();
-  await expect(page.getByTestId("dashboard-loaded")).toBeVisible();
+  await page.goto(`${api}/auth/dev/login`);
+  // Use a separate band so this show never appears in other specs' shared dev band.
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band Calendar ${Date.now().toString(36)}` }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
   await page.goto("/operations?tab=events");
   const add = page.locator("#ops-add-event");
   await add.getByLabel("Title").fill(title);
