@@ -2089,7 +2089,7 @@ test("a market search with zero signals says so instead of looking unchanged", a
   await page.getByRole("button", { name: "Search listings" }).click();
   const results = page.getByTestId("market-search-results");
   await expect(results).toBeVisible();
-  await expect(results).toContainText(/no signals found/i);
+  await expect(results).toContainText(/no listings found/i);
   await page.unroute(`${browserTestApiUrl}/booking-prospects/discover?**`);
 });
 
