@@ -5,18 +5,8 @@ import { PrismaService } from "../prisma/prisma.service";
 export class ArtistsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getDefaultArtist() {
-    const existingDefault = await this.prisma.client.artist.findUnique({
-      where: { slug: "default" }
-    });
-    if (existingDefault) {
-      return existingDefault;
-    }
-    return this.prisma.client.artist.create({
-      data: {
-        name: "My Artist",
-        slug: "default"
-      }
-    });
+  /** Read-only lookup. Reading must never create a band: only seeding and onboarding do. */
+  findDefaultArtist() {
+    return this.prisma.client.artist.findUnique({ where: { slug: "default" } });
   }
 }

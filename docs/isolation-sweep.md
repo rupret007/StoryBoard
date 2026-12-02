@@ -13,7 +13,7 @@
 | AuditEventsController `/audit-events` | Header | Read-only | Two-band event feed, including booking-agent audit rows. |
 | AuthController `/auth` | `me` enumerates the signed-in operator's memberships. Session switch checks the body band. | Logout and session switch affect the current session. | `me` filters memberships and discards a stale band. Viewer session switch succeeds for an owned membership and fails for a foreign band. |
 | BookingAdvisorController `/booking-advisor` | Header | Member for generation, feedback and outcomes. Owner for settings. | Latest-run read. Feedback/outcome record IDs untested here. |
-| BookingAgentController `/booking-agent` | Header | Owner for tick, reply ingestion, settings, opt-out removal and kill-switch release. Member for engagement and adding opt-outs. | Action/reply lists and statuses, tracked threads, settings, opt-outs and foreign opt-out deletion. Audit via AuditEventsController. |
+| BookingAgentController `/booking-agent` | Header | Owner for tick, reply ingestion, settings, opt-out removal and kill-switch release. Member for engagement and adding opt-outs. | Action/reply lists and statuses, tracked threads, settings, opt-outs and foreign opt-out deletion. Console status, audit and holds. |
 | BookingCampaignsController `/booking-campaigns` | Header | Member. Owner required to select immediate delivery. | List/detail. Recipient and delivery paths untested here. |
 | BookingLoopController `/booking-loop` | Header | Read-only | Existing `booking-loop.test.mjs` covers header, viewer and tenant queries. |
 | BookingMarketSprintsController `/market-sprints` | Header | Member | List and foreign detail. Related funnel queries untested here. |
@@ -64,8 +64,8 @@ The exact viewer-write exceptions are `POST /auth/session/artist`, `PATCH /workf
 ## Findings and limits
 
 - Fixed an existence leak in Google authorization. With OAuth configured, the old lookup gave an authenticated non-member 400 for a missing band and 403 for an existing foreign band. Membership and owner checks now run before the lookup.
-- `GET /artists/default` can create a global default record when the slug is missing, before the handler checks membership. The foreign-default read is covered. Review the legacy bootstrap contract before removing the write-on-read behavior.
-- BookingAgentController has no dedicated holds, audit or status route. The sweep checks pipeline holds and calendar-hold approvals in their owning services, booking-agent audit rows in the audit feed, and agent statuses/settings on their existing reads.
+- `GET /artists/default` is read-only. A missing default band answers 403 "Not a member of this artist", the same as a foreign one, and nothing is created on read. Covered by the sweep.
+- BookingAgentController's console reads (`/status`, `/audit`, `/holds`, `/actions`, `/replies`) are covered with two-band data: only the requested band's rows come back, non-members get 403, and non-owner members see masked email addresses.
 - The fake database exercises selected predicates and top-level rows. Nested Prisma relations, database constraints, transactions under concurrency, provider execution and background jobs require separate verification. The suite reads guard declarations, including module-level `APP_GUARD`, and calls handlers directly. CI provides full-suite and browser coverage.
 
 Run from the repository root after building shared and generating the Prisma client.
