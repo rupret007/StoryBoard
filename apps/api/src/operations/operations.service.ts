@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
+import { MONEY_MINOR_MAX, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
 import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus } from "../generated/prisma/enums";
@@ -16,6 +16,7 @@ import { deterministicEventDayOf } from "./event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "./project-plan";
 import { SHOW_ADVANCE_VERSION, showAdvanceSourceKey, showAdvanceTaskSpecs } from "./show-advance";
 import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, planEventLogisticsApprovals } from "./event-logistics";
+import { summarizeMerchSales } from "./merch.service";
 
 type EventCreate = z.infer<typeof eventCreateSchema>;
 type EventPatch = z.infer<typeof eventPatchSchema>;
@@ -993,7 +994,31 @@ export class OperationsService {
     return row;
   }
 
-  settlements(artistId: string) { return this.prisma.client.settlement.findMany({ where: { artistId }, include: { event: true, expenses: true, splits: { include: { bandMember: true } } }, orderBy: { updatedAt: "desc" } }); }
+  async settlements(artistId: string) {
+    const settlements = await this.prisma.client.settlement.findMany({
+      where: { artistId },
+      include: {
+        event: { include: { merchSales: {
+          where: { artistId, item: { artistId } },
+          select: { itemId: true, quantity: true, unitPriceMinor: true, item: { select: { name: true, variant: true, currency: true } } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+        } } },
+        expenses: true,
+        splits: { include: { bandMember: true } }
+      },
+      orderBy: { updatedAt: "desc" }
+    });
+    return settlements.map(({ event: { merchSales, ...event }, ...settlement }) => ({
+      ...settlement,
+      event,
+      merch: merchSales.some(({ item }) => item.currency.toUpperCase() !== settlement.currency.toUpperCase())
+        ? { mismatchedCurrency: true as const }
+        : (() => {
+          const totals = summarizeMerchSales(merchSales);
+          return { ...totals, appliedMinor: settlement.merchAppliedMinor, pendingMinor: Math.max(0, totals.grossMinor - settlement.merchAppliedMinor) };
+        })()
+    }));
+  }
   private async validateSplits(artistId: string, splits: { bandMemberId: string; basisPoints: number }[]) {
     if (new Set(splits.map((split) => split.bandMemberId)).size !== splits.length) throw new BadRequestException("A member may appear only once in a settlement");
     if (!splits.length) return;
@@ -1030,7 +1055,7 @@ export class OperationsService {
     return row;
   }
 
-  async patchSettlement(artistId: string, id: string, input: SettlementPatch, actorLabel: string, actorOperatorId: string) {
+  async patchSettlement(artistId: string, id: string, input: SettlementPatch, actorLabel: string, actorOperatorId: string, options: { applyMerch?: boolean } = {}) {
     if (input.splits) await this.validateSplits(artistId, input.splits);
     let row: Awaited<ReturnType<Prisma.TransactionClient["settlement"]["findUniqueOrThrow"]>> | null = null;
     for (let attempt = 0; attempt < 3 && !row; attempt += 1) {
@@ -1042,7 +1067,24 @@ export class OperationsService {
           const expenseWhere: Prisma.ExpenseWhereInput = { artistId, eventId: existing.eventId, currency: { equals: existing.currency, mode: "insensitive" } };
           const expenses = await tx.expense.aggregate({ where: expenseWhere, _sum: { amountMinor: true } });
           const expenseMinor = expenses._sum.amountMinor ?? 0;
-          const grossMinor = input.grossMinor ?? existing.grossMinor;
+          let grossMinor = input.grossMinor ?? existing.grossMinor;
+          let merchAppliedMinor = existing.merchAppliedMinor;
+          if (options.applyMerch) {
+            // Idempotent: only merch not yet included (sold since the last apply) is added, decided inside this serializable transaction.
+            const sales = await tx.merchSale.findMany({
+              where: { artistId, eventId: existing.eventId, item: { artistId } },
+              select: { itemId: true, quantity: true, unitPriceMinor: true, item: { select: { name: true, variant: true, currency: true } } }
+            });
+            if (sales.some(({ item }) => item.currency.toUpperCase() !== existing.currency.toUpperCase())) {
+              throw new ConflictException("Merch sales use a different currency than this settlement");
+            }
+            const merchGross = summarizeMerchSales(sales).grossMinor;
+            const pending = merchGross - existing.merchAppliedMinor;
+            if (pending <= 0) throw new ConflictException("All merch sales for this show are already included in the gross");
+            grossMinor = existing.grossMinor + pending;
+            if (!Number.isSafeInteger(grossMinor) || grossMinor > MONEY_MINOR_MAX) throw new BadRequestException("Settlement gross exceeds the supported total");
+            merchAppliedMinor = merchGross;
+          }
           const netMinor = grossMinor - expenseMinor;
           if (netMinor < 0) throw new BadRequestException("Settlement expenses exceed gross revenue");
           const specs = input.splits ?? existing.splits.map((split) => ({ bandMemberId: split.bandMemberId, basisPoints: split.basisPoints }));
@@ -1052,7 +1094,7 @@ export class OperationsService {
           else for (const split of allocated) await tx.memberSplit.update({ where: { settlementId_bandMemberId: { settlementId: id, bandMemberId: split.bandMemberId } }, data: { amountMinor: split.amountMinor } });
           const updated = await tx.settlement.updateMany({
             where: { id, artistId, status: { not: SettlementStatus.finalized } },
-            data: { grossMinor, expenseMinor, netMinor, ...(input.notes !== undefined ? { notes: input.notes } : {}) }
+            data: { grossMinor, expenseMinor, netMinor, ...(options.applyMerch ? { merchAppliedMinor } : {}), ...(input.notes !== undefined ? { notes: input.notes } : {}) }
           });
           if (updated.count !== 1) throw new BadRequestException("Finalized settlements are immutable");
           return tx.settlement.findUniqueOrThrow({ where: { id }, include: { splits: true } });
@@ -1065,7 +1107,7 @@ export class OperationsService {
       }
     }
     if (!row) throw new ConflictException("Settlement changed while it was being updated; try again");
-    await this.auditWrite(artistId, "Settlement", id, "settlement.updated", actorLabel, actorOperatorId, { grossMinor: row.grossMinor, expenseMinor: row.expenseMinor, netMinor: row.netMinor });
+    await this.auditWrite(artistId, "Settlement", id, options.applyMerch ? "settlement.merch_applied" : "settlement.updated", actorLabel, actorOperatorId, { grossMinor: row.grossMinor, expenseMinor: row.expenseMinor, netMinor: row.netMinor, ...(options.applyMerch ? { merchAppliedMinor: row.merchAppliedMinor } : {}) });
     return row;
   }
 

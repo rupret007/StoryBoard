@@ -7,7 +7,10 @@ import { useState, useTransition, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
 
 type ItemLabel = { name: string; variant: string | null };
-export type MerchItem = ItemLabel & { id: string; priceMinor: number; currency: string; onHand: number; active: boolean };
+export type MerchItem = ItemLabel & {
+  id: string; priceMinor: number; currency: string; onHand: number; active: boolean;
+  lowStockAt: number | null; lowStock: boolean;
+};
 export type MerchSale = { id: string; item: ItemLabel; quantity: number; unitPriceMinor: number };
 export type MerchSummary = { units: number; grossMinor: number; currency: string };
 export type ShowMerch = { items: MerchItem[]; sales: MerchSale[]; summary: MerchSummary };
@@ -15,9 +18,15 @@ export type ShowMerch = { items: MerchItem[]; sales: MerchSale[]; summary: Merch
 const input = "sb-input min-h-11";
 const button = "sb-btn-secondary min-h-11";
 const countInput = { type: "number", step: 1, max: MONEY_MINOR_MAX, required: true };
+const thresholdInput = { type: "number", step: 1, min: 0, max: 100000, name: "lowStockAt" };
+const thresholdLabel = "Alert when stock is at or below";
 const itemLabel = ({ name, variant }: ItemLabel) => variant ? `${name} · ${variant}` : name;
 export const merchMoney = (minor: number, currency: string) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(minor / 100);
+  /^[a-z]{3}$/i.test(currency)
+    ? new Intl.NumberFormat("en-US", {
+      style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2
+    }).format(minor / 100)
+    : `${currency} ${(minor / 100).toFixed(2)}`;
 
 function useMerchMutation(artistId: string) {
   const router = useRouter();
@@ -42,6 +51,7 @@ function useMerchMutation(artistId: string) {
 
 export function MerchInventory({ artistId, canManage, items }: { artistId: string; canManage: boolean; items: MerchItem[] | null }) {
   const { busy, error, setError, save } = useMerchMutation(artistId);
+  const lowItems = items?.filter((item) => item.lowStock).sort((a, b) => a.onHand - b.onHand || a.name.localeCompare(b.name)) ?? [];
   function addItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -49,12 +59,18 @@ export function MerchInventory({ artistId, canManage, items }: { artistId: strin
     const count = parseCount(String(fields.get("onHand")));
     if (!price.ok) return setError(price.message);
     if (!count.ok) return setError(count.message);
+    const threshold = fields.get("lowStockAt");
     void save("/merch/items", "POST", {
-      name: fields.get("name"), variant: fields.get("variant"), priceMinor: price.amountMinor, onHand: count.value ?? 0
+      name: fields.get("name"), variant: fields.get("variant"), priceMinor: price.amountMinor, onHand: count.value ?? 0,
+      lowStockAt: threshold === "" ? undefined : Number(threshold)
     }, event.currentTarget);
   }
   return <SurfaceCard id="merch" className="min-w-0 space-y-3">
     <h2 className="font-semibold">Merch</h2>
+    {lowItems.length > 0 ? <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-sm text-amber-100 [overflow-wrap:anywhere]">
+      {lowItems.length} {lowItems.length === 1 ? "item" : "items"} running low: {lowItems.map(({ name, variant, onHand }) =>
+        `${name}${variant ? ` (${variant})` : ""} – ${onHand} left`).join(", ")}
+    </p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {items === null ? <p role="alert">Merch inventory could not be loaded. Refresh to try again.</p> : <>
       {canManage ? <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" onSubmit={addItem}>
@@ -62,6 +78,10 @@ export function MerchInventory({ artistId, canManage, items }: { artistId: strin
         <label className="min-w-0">Size or variant (optional)<input className={input} name="variant" maxLength={80} /></label>
         <label className="min-w-0">Price (USD)<input className={input} name="price" inputMode="decimal" required /></label>
         <label className="min-w-0">Starting count<input className={input} name="onHand" {...countInput} min={0} defaultValue={0} /></label>
+        <div className="min-w-0">
+          <label htmlFor="merch-create-low-stock">{thresholdLabel}</label>
+          <input id="merch-create-low-stock" className={input} {...thresholdInput} />
+        </div>
         <button className={button} disabled={busy}>Add item</button>
       </form> : null}
       {items.length === 0 ? <p>No merch yet — add your first item to start counting sales.</p> : <table className="w-full table-fixed text-left text-sm">
@@ -70,9 +90,9 @@ export function MerchInventory({ artistId, canManage, items }: { artistId: strin
           <tr>
             <th scope="row" className="py-2 pr-2 font-medium [overflow-wrap:anywhere]">{itemLabel(item)}{!item.active ? <span className="block text-xs">Inactive</span> : null}</th>
             <td className="pr-2 [overflow-wrap:anywhere]">{merchMoney(item.priceMinor, item.currency)}</td>
-            <td className="[overflow-wrap:anywhere]">{item.onHand}{item.onHand <= 3 ? <div><Badge variant="warning">Low stock</Badge></div> : null}</td>
+            <td className="[overflow-wrap:anywhere]">{item.onHand}{item.lowStock ? <div><Badge variant="warning">Low stock</Badge></div> : null}</td>
           </tr>
-          {canManage ? <tr><td colSpan={3} className="pb-2">
+          {canManage ? <tr><td colSpan={3} className="space-y-2 pb-2">
             <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
               event.preventDefault();
               const count = Number(new FormData(event.currentTarget).get("onHand"));
@@ -80,6 +100,18 @@ export function MerchInventory({ artistId, canManage, items }: { artistId: strin
             }}>
               <label className="w-28">New count<input className={input} aria-label={`New count for ${itemLabel(item)}`} name="onHand" {...countInput} min={0} /></label>
               <button className={button} disabled={busy}>Restock</button>
+            </form>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              const threshold = new FormData(event.currentTarget).get("lowStockAt");
+              void save(`/merch/items/${encodeURIComponent(item.id)}`, "PATCH", { lowStockAt: threshold === "" ? null : Number(threshold) });
+            }}>
+              <div className="min-w-0">
+                <label htmlFor={`merch-low-stock-${item.id}`}>{thresholdLabel}</label>
+                <input key={item.lowStockAt} id={`merch-low-stock-${item.id}`} className={input}
+                  {...thresholdInput} defaultValue={item.lowStockAt ?? ""} />
+              </div>
+              <button className={button} disabled={busy}>Save alert threshold</button>
             </form>
           </td></tr> : null}
         </tbody>)}

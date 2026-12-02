@@ -7,24 +7,59 @@ import type { MerchItem, Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 
 const whole = z.number().int().min(0).max(MONEY_MINOR_MAX);
+const lowStockAt = z.number().int().min(0).max(100000);
 export const merchItemCreate = z.object({
   name: z.string().trim().min(1).max(120),
   variant: z.string().trim().max(80).nullable().optional(),
   priceMinor: whole,
   onHand: whole.optional(),
+  lowStockAt: lowStockAt.optional(),
   active: z.boolean().optional()
 });
-export const merchItemPatch = merchItemCreate.partial();
+export const merchItemPatch = merchItemCreate.partial().extend({ lowStockAt: lowStockAt.nullable().optional() });
 export const merchSaleCreate = z.object({
   itemId: z.string().min(1), eventId: z.string().min(1).optional(), quantity: whole.min(1)
 });
+
+export function isLowStock(item: Pick<MerchItem, "active" | "lowStockAt" | "onHand">) {
+  return item.active && item.lowStockAt !== null && item.onHand <= item.lowStockAt;
+}
+
+type SummarySale = { itemId: string; item: Pick<MerchItem, "name" | "variant">; quantity: number; unitPriceMinor: number };
+
+export function summarizeMerchSales(sales: SummarySale[]) {
+  const byItem = new Map<string, SummarySale["item"] & { itemId: string; units: number; grossMinor: number }>();
+  let units = 0;
+  let grossMinor = 0;
+  for (const { itemId, item: { name, variant }, quantity, unitPriceMinor } of sales) {
+    const total = byItem.get(itemId) ?? { itemId, name, variant, units: 0, grossMinor: 0 };
+    const saleGross = quantity * unitPriceMinor;
+    total.units += quantity;
+    total.grossMinor += saleGross;
+    byItem.set(itemId, total);
+    units += quantity;
+    grossMinor += saleGross;
+  }
+  if (!Number.isSafeInteger(grossMinor)) throw new ConflictException("Merch gross exceeds the supported total");
+  return { units, grossMinor, byItem: [...byItem.values()] };
+}
 
 @Injectable()
 export class MerchService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
-  items(artistId: string) {
-    return this.prisma.client.merchItem.findMany({ where: { artistId }, orderBy: [{ name: "asc" }, { variant: "asc" }] });
+  async items(artistId: string) {
+    const items = await this.prisma.client.merchItem.findMany({ where: { artistId }, orderBy: [{ name: "asc" }, { variant: "asc" }] });
+    return items.map((item) => ({ ...item, lowStock: isLowStock(item) }));
+  }
+
+  async lowStockItems(artistId: string) {
+    const items = await this.prisma.client.merchItem.findMany({
+      where: { artistId, active: true, lowStockAt: { not: null } },
+      select: { id: true, name: true, variant: true, onHand: true, lowStockAt: true, active: true },
+      orderBy: [{ onHand: "asc" }, { name: "asc" }]
+    });
+    return items.filter(isLowStock).map(({ id, name, variant, onHand, lowStockAt }) => ({ id, name, variant, onHand, lowStockAt }));
   }
 
   createItem(artistId: string, input: z.infer<typeof merchItemCreate>, actor: RequestOperator) {
@@ -32,10 +67,11 @@ export class MerchService {
       const variant = input.variant || null;
       await this.assertItemAvailable(tx, artistId, input.name, variant);
       const item = await tx.merchItem.create({ data: {
-        artistId, name: input.name, variant, priceMinor: input.priceMinor, onHand: input.onHand ?? 0, active: input.active ?? true
+        artistId, name: input.name, variant, priceMinor: input.priceMinor, onHand: input.onHand ?? 0,
+        lowStockAt: input.lowStockAt ?? null, active: input.active ?? true
       } });
       await this.logItem(tx, item, actor, "merch.item_created");
-      return item;
+      return { ...item, lowStock: isLowStock(item) };
     });
   }
 
@@ -49,10 +85,11 @@ export class MerchService {
       await this.assertItemAvailable(tx, artistId, name, variant, id);
       const item = await tx.merchItem.update({ where, data: {
         name, variant, priceMinor: input.priceMinor ?? existing.priceMinor,
-        onHand: input.onHand ?? existing.onHand, active: input.active ?? existing.active
+        onHand: input.onHand ?? existing.onHand, active: input.active ?? existing.active,
+        lowStockAt: input.lowStockAt === undefined ? existing.lowStockAt : input.lowStockAt
       } });
       await this.logItem(tx, item, actor, input.onHand === undefined ? "merch.item_updated" : "merch.restocked");
-      return item;
+      return { ...item, lowStock: isLowStock(item) };
     });
   }
 
@@ -92,20 +129,7 @@ export class MerchService {
   }
 
   async summary(artistId: string, eventId?: string) {
-    const sales = await this.sales(artistId, eventId);
-    const byItem = new Map<string, Pick<MerchItem, "name" | "variant"> & { itemId: string; units: number; grossMinor: number }>();
-    let units = 0;
-    let grossMinor = 0;
-    for (const { itemId, item, quantity, unitPriceMinor } of sales) {
-      const total = byItem.get(itemId) ?? { itemId, ...item, units: 0, grossMinor: 0 };
-      total.units += quantity;
-      total.grossMinor += quantity * unitPriceMinor;
-      byItem.set(itemId, total);
-      units += quantity;
-      grossMinor += quantity * unitPriceMinor;
-    }
-    if (!Number.isSafeInteger(grossMinor)) throw new ConflictException("Merch gross exceeds the supported total");
-    return { units, grossMinor, currency: "USD", byItem: [...byItem.values()] };
+    return { ...summarizeMerchSales(await this.sales(artistId, eventId)), currency: "USD" };
   }
 
   recordSale(artistId: string, input: z.infer<typeof merchSaleCreate>, actor: RequestOperator) {
@@ -129,8 +153,8 @@ export class MerchService {
   }
 
   private logItem(tx: Prisma.TransactionClient, item: MerchItem, actor: RequestOperator, action: string) {
-    const { artistId, id, onHand, priceMinor, active } = item;
-    return this.log(tx, artistId, actor, "MerchItem", id, action, { onHand, priceMinor, active });
+    const { artistId, id, onHand, priceMinor, active, lowStockAt } = item;
+    return this.log(tx, artistId, actor, "MerchItem", id, action, { onHand, priceMinor, active, lowStockAt });
   }
 
   undoSale(artistId: string, id: string, actor: RequestOperator) {
