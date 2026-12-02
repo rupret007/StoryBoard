@@ -2,7 +2,6 @@
 
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Save } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -23,12 +22,10 @@ type ProfileField = (typeof fields)[number]["key"] | "bookingPitch";
 
 export function BookingProfileForm({
   initialProfile,
-  artistId,
-  linkToBand = false
+  artistId
 }: {
   initialProfile: BookingProfileResponse | null;
   artistId: string | null;
-  linkToBand?: boolean;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Partial<Record<ProfileField, string>>>({});
@@ -100,11 +97,6 @@ export function BookingProfileForm({
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             Add your home city, genres, venue size, and a short pitch before starting a pitch draft.
           </p>
-          {linkToBand ? (
-            <Link className="mt-2 inline-block text-sm text-[var(--accent)] underline" href="/band">
-              Open Band profile
-            </Link>
-          ) : null}
         </div>
         <div role="status">
           <Badge variant={readiness?.ready ? "success" : "warning"}>

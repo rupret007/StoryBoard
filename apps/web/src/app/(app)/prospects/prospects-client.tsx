@@ -5,7 +5,7 @@ import { Compass, ExternalLink, Plus, Search, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
-import { BookingProfileForm } from "@/components/booking-profile-form";
+import { BookingProfileSummary } from "@/components/booking-profile-summary";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import type { BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact } from "@/lib/types";
 
@@ -180,12 +180,7 @@ export function ProspectsClient({
         </p>
       ) : null}
 
-      <BookingProfileForm
-        key={artistId ?? "unavailable"}
-        artistId={canManage ? artistId : null}
-        initialProfile={profileAvailable ? initialProfile : null}
-        linkToBand
-      />
+      <BookingProfileSummary initialProfile={profileAvailable ? initialProfile : null} />
       <fieldset disabled={!canManage} className="min-w-0 space-y-6">
       <SurfaceCard>
         <div className="flex items-center gap-2"><Compass className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Search one market</h2></div>

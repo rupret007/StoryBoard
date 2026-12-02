@@ -261,7 +261,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   // workspace so first-use flows remain deterministic across iterations.
   await signInForBrowserTest(page);
 
-  await page.goto("/prospects");
+  await page.goto("/band");
   await page.getByLabel("Home city").fill("Austin");
   await page.getByLabel("Genres (comma separated)").fill("indie rock");
   await page.getByLabel("Capacity minimum").fill("100");
@@ -269,6 +269,14 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByLabel("Short booking pitch").fill("A sharp, audience-ready live set.");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByText("Ready to book")).toBeVisible();
+  await expect(page.getByText("Profile saved.")).toBeVisible();
+
+  await page.goto("/prospects");
+  const profileSummary = page.locator("#booking-profile");
+  await expect(profileSummary.getByText("Ready to book")).toBeVisible();
+  const editProfile = profileSummary.getByRole("link", { name: "Edit on Band profile" });
+  await expect(editProfile).toBeVisible();
+  await expect(editProfile).toHaveAttribute("href", "/band#booking-profile");
 
   const manualLead = page.getByRole("heading", { name: "Add a lead", exact: true }).locator("..");
   await manualLead.getByLabel("Name").fill(prospectName);
