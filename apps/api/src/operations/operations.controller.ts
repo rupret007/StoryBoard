@@ -200,6 +200,7 @@ export class SettlementsController extends ArtistController {
   @Get() async list(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.settlements(await this.artistId(op.id, req, h)); }
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createSettlement(artistId, this.parse(settlementCreateSchema, body), op.email, op.id); }
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSettlement(artistId, id, this.parse(settlementPatchSchema, body), op.email, op.id); }
+  @Post(":id/merch") @HttpCode(200) async applyMerch(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSettlement(artistId, id, {}, op.email, op.id, { applyMerch: true }); }
   @Post(":id/finalize") async finalize(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.finalizeSettlement(artistId, id, op.email, op.id); }
 }
 
@@ -251,6 +252,9 @@ export class MerchController extends ArtistController<MerchService> {
 
   @Get("items") async items(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.items(await this.artistId(op.id, req, h));
+  }
+  @Get("low-stock") async lowStock(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.lowStockItems(await this.artistId(op.id, req, h));
   }
   @Post("items") async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.createItem(await this.mutable(op, req, h), this.parse(merchItemCreate, body), op);

@@ -1940,6 +1940,7 @@ model MerchItem {
   priceMinor Int
   currency   String      @default("USD")
   onHand     Int         @default(0)
+  lowStockAt Int?
   active     Boolean     @default(true)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
@@ -1975,6 +1976,7 @@ model Settlement {
   netMinor     Int                @default(0)
   finalizedAt  DateTime?
   notes        String?
+  merchAppliedMinor Int           @default(0)
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
   artist       Artist             @relation(fields: [artistId], references: [id], onDelete: Cascade)

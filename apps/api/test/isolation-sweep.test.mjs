@@ -758,7 +758,7 @@ test("operations reads are filtered for every operations controller", async (t) 
     ["events", "bandEvent", { type: "rehearsal" }], ["songs", "song"],
     ["setlists", "setlist", { items: [] }], ["project", "artistProject"],
     ["deals", "dealOffer"], ["templates", "documentTemplate", { kind: "agreement" }],
-    ["invoices", "invoice"], ["expenses", "expense"], ["settlements", "settlement"]
+    ["invoices", "invoice"], ["expenses", "expense"], ["settlements", "settlement", { event: { merchSales: [] } }]
   ]) {
     await t.test(method, async () => {
       const [own, foreign] = bandRows(model, fields);
@@ -891,7 +891,8 @@ test("calendar bounds the artist query and buckets starts in event timezones", a
 
 test("merch routes enforce the resolved band for inventory, sales and show filters", async () => {
   const { MerchService } = await load("operations/merch.service.js");
-  const items = bandRows("merch-item", { name: "Example Tee", variant: null, active: true, onHand: 10, priceMinor: 1500 });
+  const items = bandRows("merch-item", { name: "Example Tee", variant: null, active: true, onHand: 10, priceMinor: 1500, lowStockAt: 3 });
+  items[0].onHand = 3;
   const events = bandRows("event");
   const sales = bandRows("merch-sale", { quantity: 2, unitPriceMinor: 1500 }).map((sale, i) => ({
     ...sale, itemId: items[i].id, eventId: events[i].id, item: { name: items[i].name, variant: null }
@@ -899,11 +900,15 @@ test("merch routes enforce the resolved band for inventory, sales and show filte
   const prisma = database({
     merchItem: { ...readRows(items), updateManyAndReturn: async ({ where }) => items.filter((item) => matches(item, where)) },
     merchSale: readRows(sales), bandEvent: readRows(events)
-  });
+  }, "viewer");
   const call = (key, input) => invoke(key, {
     operator: other, target: BAND_B, prisma, dependencies: { MerchService: new MerchService(prisma, forbiddenSideEffect) }, ...input
   });
-  assert.deepEqual(await call("GET /merch/items"), [items[1]]);
+  assert.deepEqual(await call("GET /merch/items"), [{ ...items[1], lowStock: false }]);
+  assert.deepEqual(await call("GET /merch/low-stock"), []);
+  assert.deepEqual(await call("GET /merch/low-stock", { operator: actor, target: BAND_A }), [
+    { id: items[0].id, name: "Example Tee", variant: null, onHand: 3, lowStockAt: 3 }
+  ]);
   assert.deepEqual(await call("GET /merch/sales"), [sales[1]]);
   assert.equal((await call("GET /merch/summary")).grossMinor, 3000);
   for (const path of ["sales", "summary"]) {
