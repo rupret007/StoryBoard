@@ -63,9 +63,10 @@ test("desktop navigation and phone More reveal Advanced on an active nested rout
   assert.match(renderNav("/help/glossary"), /<footer[^>]*>[^]*?href="\/help\/glossary" aria-current="page"/);
 });
 
-test("Calendar is listed next to Band admin on desktop and in phone More", () => {
+test("Calendar and Rehearsals sit next to Band admin on desktop and in phone More", () => {
   for (const options of [{}, { screen: "more" }]) {
     assert.match(renderNav("/calendar", options), /href="\/operations"[^]*?Band admin[^]*?href="\/calendar" aria-current="page"[^]*?Calendar/);
+    assert.match(renderNav("/rehearsals", options), /href="\/calendar"[^]*?Calendar[^]*?href="\/rehearsals" aria-current="page"[^]*?Rehearsals/);
   }
 });
 
