@@ -389,8 +389,8 @@ test("booking-agent reply ingestion ignores another band's tracked threads", asy
   const checked = [];
   const gmail = { mode: "mock", getTrackedThread: async (id) => { checked.push(id); return []; } };
   const service = new BookingAgentService(prisma, forbiddenSideEffect, forbiddenSideEffect, forbiddenSideEffect, gmail);
-  assert.deepEqual(await service.ingestReplies(BAND_A, {}), {
-    checkedThreads: 1, failedThreads: 0, created: 0, replies: []
+  assert.deepEqual(await service.ingestReplies(BAND_A, { negotiate: false }), {
+    checkedThreads: 1, failedThreads: 0, failedReplies: 0, created: 0, replies: []
   });
   assert.deepEqual(checked, [actions[0].providerThreadId]);
 });
