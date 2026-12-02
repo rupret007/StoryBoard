@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from "@nestjs/common";
+import { Controller, ForbiddenException, Get, UseGuards } from "@nestjs/common";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -15,7 +15,9 @@ export class ArtistsController {
 
   @Get("default")
   async defaultArtist(@CurrentOperator() operator: RequestOperator) {
-    const artist = await this.artists.getDefaultArtist();
+    const artist = await this.artists.findDefaultArtist();
+    // A missing default band answers like a band the operator does not belong to.
+    if (!artist) throw new ForbiddenException("Not a member of this artist");
     await this.membership.assertMembership(operator.id, artist.id);
     return artist;
   }

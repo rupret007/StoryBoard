@@ -163,12 +163,17 @@ function unexpected(name) {
 function matches(row, where = {}) {
   return Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
-    if (value === null || typeof value !== "object") return row[key] === value;
-    const operators = Object.keys(value);
-    if (operators.length === 1 && "in" in value) return value.in.includes(row[key]);
-    if (operators.length === 1 && "notIn" in value) return !value.notIn.includes(row[key]);
-    if (operators.length === 1 && "not" in value) return row[key] !== value.not;
-    assert.fail(`Unsupported test predicate for ${key}: ${operators.join(", ")}`);
+    if (key === "OR") return value.some((branch) => matches(row, branch));
+    if (value === null || typeof value !== "object" || value instanceof Date) return row[key] === value;
+    const checks = {
+      in: (list) => list.includes(row[key]), notIn: (list) => !list.includes(row[key]),
+      not: (other) => row[key] !== other, gte: (min) => row[key] >= min, lt: (max) => row[key] < max,
+      startsWith: (prefix) => String(row[key]).startsWith(prefix)
+    };
+    return Object.entries(value).every(([operator, operand]) => {
+      if (!(operator in checks)) assert.fail(`Unsupported test predicate for ${key}: ${operator}`);
+      return checks[operator](operand);
+    });
   });
 }
 
@@ -275,7 +280,8 @@ function accessFixture(route, role, target) {
     query: ({
       "GET /booking-prospects/discover": { city: "Test City" },
       "GET /booking-agent/actions": {},
-      "GET /booking-agent/replies": {}
+      "GET /booking-agent/replies": {},
+      "GET /booking-agent/audit": {}
     })[route] ?? { artistId: target, operatorId: other.id },
     body: route === "POST /booking-agent/kill-switch" ? { engaged: true } :
       { artistId: target, sourceArtistId: target, operatorId: other.id,
@@ -351,11 +357,12 @@ test("a viewer can switch their own session to a band they belong to", async () 
 });
 
 test("booking agent lists only its own actions, reply statuses and suppressions", async () => {
-  const actions = bandRows("agent-action", { status: "approval_requested" });
-  const replies = bandRows("agent-reply", { status: "escalated" });
+  const actions = bandRows("agent-action", { status: "approval_requested", subject: "Test subject",
+    body: "Test body", targetEmail: "venue@example.com", reasons: [], venueKey: "none", prospectId: null });
+  const replies = bandRows("agent-reply", { status: "escalated", subject: "Re: Test", action: null });
   const optOuts = bandRows("opt-out", { source: "manual", value: "example.com" });
   const prisma = database({
-    bookingAgentAction: readRows(actions), bookingAgentReply: readRows(replies),
+    ...consoleLookups(), bookingAgentAction: readRows(actions), bookingAgentReply: readRows(replies),
     bookingOptOut: readRows(optOuts)
   });
   prisma.client.$queryRaw = async (_query, artistId) => assert.equal(artistId, BAND_A);
@@ -364,14 +371,87 @@ test("booking agent lists only its own actions, reply statuses and suppressions"
   const read = (resource) => invoke(`GET /booking-agent/${resource}`, {
     prisma, dependencies: { BookingAgentService: service }, query: { page: "1", limit: "1" }
   });
-  assert.deepEqual(await read("actions"), {
-    page: 1, limit: 1, hasMore: false, actions: [actions[0]]
-  });
-  assert.deepEqual(await read("replies"), {
-    page: 1, limit: 1, hasMore: false, replies: [replies[0]]
-  });
+  // Console rows are projections: compare the band and ids, and check that a member sees masked addresses.
+  const listedActions = await read("actions");
+  assert.deepEqual([listedActions.page, listedActions.limit, listedActions.hasMore], [1, 1, false]);
+  assert.deepEqual(listedActions.actions.map(({ id, artistId }) => [id, artistId]), [[actions[0].id, BAND_A]]);
+  assert.equal(listedActions.actions[0].targetEmail, "•••@example.com");
+  const listedReplies = await read("replies");
+  assert.deepEqual([listedReplies.page, listedReplies.limit, listedReplies.hasMore], [1, 1, false]);
+  assert.deepEqual(listedReplies.replies.map(({ id }) => id), [replies[0].id]);
   assert.deepEqual(await service.optOuts(BAND_A), [optOuts[0]]);
   await assert.rejects(() => service.removeOptOut(BAND_A, actor, optOuts[1].id), status(404));
+});
+
+// Console reads join names, tasks and holds. Empty tables keep those lookups honest.
+function consoleLookups(extra = {}) {
+  const empty = () => readRows([]);
+  return {
+    bookingProspect: empty(), venue: empty(), task: empty(), bookingCampaignRecipient: empty(),
+    bandEvent: empty(), auditEvent: empty(), bookingOptOut: empty(), ...extra
+  };
+}
+
+test("booking agent console status counts only the requested band", async () => {
+  const day = new Date();
+  const actions = bandRows("agent-action", { kind: "first_pitch", status: "sent", createdAt: day, updatedAt: day,
+    targetEmail: "venue@example.com", venueKey: "venue-key" });
+  const tasks = bandRows("task", { sourceKey: "booking_agent_reply:x", status: "todo" })
+    .map((row) => ({ ...row, sourceKey: `booking_agent_reply:${row.id}` }));
+  const prisma = database({
+    bookingAgentAction: readRows(actions), bookingAgentSettings: readRows([]),
+    ...consoleLookups({ task: { ...readRows(tasks), count: async ({ where }) =>
+      tasks.filter((row) => row.artistId === where.artistId && row.status !== "done").length } })
+  });
+  const config = { get: () => false };
+  const read = (overrides) => invoke("GET /booking-agent/status", {
+    prisma, ...overrides, dependencies: { BookingAgentService: new BookingAgentService(prisma), ConfigService: config }
+  });
+  const a = await read();
+  assert.equal(a.today.pitched, 1);
+  assert.equal(a.today.sent, 1);
+  assert.equal(a.openEscalations, 1);
+  assert.equal(a.realSendingEnabled, false);
+  await assert.rejects(() => read({ target: BAND_B }), status(403));
+});
+
+test("booking agent console audit and holds never return the other band's rows", async () => {
+  const events = bandRows("event", {
+    aggregateType: "booking_agent", action: "reply_ingested", actorLabel: "someone@example.com",
+    createdAt: new Date(), metadata: { from: "venue@example.com" }
+  });
+  const holds = bandRows("hold", {
+    title: "Example Hall", venueId: null, opportunityId: null, startsAt: new Date("2031-06-21Z"),
+    timezone: "America/Chicago", status: "hold", bookingAgentHoldReplyId: "reply-1"
+  });
+  const prisma = database({}, "member");
+  prisma.client = { ...prisma.client, ...consoleLookups({ auditEvent: readRows(events), bandEvent: readRows(holds) }) };
+  const service = new BookingAgentService(prisma);
+  const read = (route, overrides) => invoke(`GET /booking-agent/${route}`, {
+    prisma, dependencies: { BookingAgentService: service }, query: { page: "1", limit: "5" }, ...overrides
+  });
+  const audit = await read("audit");
+  assert.deepEqual(audit.events.map(({ id }) => id), [events[0].id]);
+  // A member is not an owner: addresses in actor labels and metadata are masked.
+  assert.equal(audit.events[0].actorLabel, "•••@example.com");
+  assert.equal(audit.events[0].metadata.from, "•••@example.com");
+  assert.deepEqual((await read("holds")).map(({ id }) => id), [holds[0].id]);
+  await assert.rejects(() => read("audit", { target: BAND_B }), status(403));
+  await assert.rejects(() => read("holds", { target: BAND_B }), status(403));
+});
+
+test("GET /artists/default never creates a band and answers a missing band like a foreign one", async () => {
+  const created = [];
+  const foreign = { id: BAND_B, slug: "default", name: "Test Band B" };
+  const artist = (rows) => ({ ...readRows(rows), create: async (args) => { created.push(args); return args.data; } });
+  const call = (rows) => {
+    const prisma = database({ artist: artist(rows) });
+    return invoke("GET /artists/default", { prisma, dependencies: { ArtistsService: new ArtistsService(prisma) } });
+  };
+  await assert.rejects(() => call([]), status(403, "Not a member of this artist"));
+  await assert.rejects(() => call([foreign]), status(403, "Not a member of this artist"));
+  assert.deepEqual(await call([{ ...foreign, id: BAND_A }]), { ...foreign, id: BAND_A });
+  assert.deepEqual(created, []);
 });
 
 test("booking agent settings, including enabled and kill-switch status, resolve per band", async () => {
