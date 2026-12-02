@@ -25,7 +25,7 @@ test("a failed command-center fetch does not claim a quiet or empty workspace", 
   assert.match(dashboard, /a missing list is not a clear desk/);
   // The new-band prompt comes only from a successful setup-status read, never from missing counts.
   assert.match(dashboard, /if \(setupResult\.status === "fulfilled"\) setupStatus = setupResult\.value;/);
-  assert.match(dashboard, /const setupCard = setupStatus\?\.nextStepId \?/);
+  assert.match(dashboard, /const setupCard = setupStatus\?\.role === "owner" \? <GetStartedCard/);
   assert.doesNotMatch(dashboard, /stats\?\.venues === 0/);
   const briefingError = dashboard.indexOf("a missing briefing is not a quiet week");
   const quietWeek = dashboard.indexOf("data looks quiet");
@@ -34,4 +34,13 @@ test("a failed command-center fetch does not claim a quiet or empty workspace", 
   assert.match(dashboard, /summaryLoadError \?/);
   assert.match(dashboard, /tasksLoadError \?/);
   assert.match(dashboard, /statsLoadError \?/);
+});
+
+test("the loaded dashboard and the API-unavailable page carry distinct test ids", () => {
+  // Both states render the "Command center" heading; browser tests must tell them apart.
+  const unavailable = dashboard.indexOf('data-testid="dashboard-api-unavailable"');
+  const loaded = dashboard.indexOf('data-testid="dashboard-loaded"');
+  const unavailableBranch = dashboard.indexOf("if (commandCenterUnavailable) {");
+  assert.ok(unavailableBranch !== -1 && unavailable > unavailableBranch && loaded > unavailable);
+  assert.equal(dashboard.split('data-testid="dashboard-loaded"').length - 1, 1);
 });

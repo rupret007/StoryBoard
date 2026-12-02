@@ -5,7 +5,10 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingProfileResponse } from "@/lib/types";
 import { BandMembers, type RosterMember } from "./band-members";
 
-export default async function BandPage() {
+export default async function BandPage({ searchParams }: {
+  searchParams?: Promise<{ from?: string | string[] }>;
+} = {}) {
+  const firstRun = (await searchParams)?.from === "first-run";
   const access = await serverBandAccess().catch(() => null);
   const [profile, members] = access
     ? await Promise.all([
@@ -34,6 +37,7 @@ export default async function BandPage() {
             </p>
           ) : null}
           <BookingProfileForm key={access.artistId} artistId={editorArtistId} initialProfile={profile} />
+          {firstRun && access.isOwner ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
           <BandMembers
             key={`members-${access.artistId}`}
             artistId={editorArtistId}

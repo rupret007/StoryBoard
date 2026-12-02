@@ -31,7 +31,10 @@ async function signInForBrowserTest(page: Page) {
   await expect(devLogin).toBeVisible();
   await expect(devLogin).toHaveAttribute("href", `${browserTestApiUrl}/auth/dev/login`);
   await devLogin.click();
-  await expect(page.getByText("Your operational home base")).toBeVisible();
+  // The "Command center" heading also renders on the API-unavailable page, so prove the loaded dashboard itself rendered.
+  await expect(page.getByTestId("dashboard-loaded")).toBeVisible();
+  await expect(page.getByTestId("dashboard-api-unavailable")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Command center" })).toBeVisible();
   await expect.poll(async () => (await page.context().cookies()).some((cookie) => cookie.name === "sb_session"), { message: "Dev login must establish the browser session cookie" }).toBe(true);
 }
 
@@ -261,7 +264,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByText("Ready to book")).toBeVisible();
 
-  const manualLead = page.getByText("Add a manual lead").locator("..");
+  const manualLead = page.getByRole("heading", { name: "Add a lead", exact: true }).locator("..");
   await manualLead.getByLabel("Name").fill(prospectName);
   await manualLead.getByLabel("City", { exact: true }).fill("Austin");
   await manualLead.getByRole("button", { name: "Save lead" }).click();
@@ -2083,13 +2086,13 @@ test("a market search with zero signals says so instead of looking unchanged", a
       body: JSON.stringify({ mode: "ticketmaster", signals: [] })
     })
   );
-  // "Search one market" renders before "Add a manual lead" in the DOM, and
+  // "Search one market" renders before "Add a lead" in the DOM, and
   // both forms have a City field, so scope to the first (search) occurrence.
   await page.getByLabel("City", { exact: true }).first().fill("A City With No Shows");
-  await page.getByRole("button", { name: "Find signals" }).click();
+  await page.getByRole("button", { name: "Search listings" }).click();
   const results = page.getByTestId("market-search-results");
   await expect(results).toBeVisible();
-  await expect(results).toContainText(/no signals found/i);
+  await expect(results).toContainText(/no listings found/i);
   await page.unroute(`${browserTestApiUrl}/booking-prospects/discover?**`);
 });
 

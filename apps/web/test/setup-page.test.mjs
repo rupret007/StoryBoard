@@ -1,95 +1,106 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import { buildFirstRunChecklist } from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
-const require = createRequire(import.meta.url);
-const source = readFileSync(new URL("../src/app/(app)/setup/page.tsx", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
-}).outputText;
+const input = {
+  artistId: "test-band", bandName: "Test Band", bookingProfile: {
+    homeCity: "Example City", homeRegion: "Example Region", genres: ["Rock"], bookingPitch: "Example pitch",
+    targetCapacityMin: 50, targetCapacityMax: 150
+  }, bookingPreferences: { minFeeMinor: 0, blackoutDates: [] },
+  hasVenueOrLead: true, hasPitchTemplate: true, hasDraftCampaign: false
+};
+const status = { ...buildFirstRunChecklist(input), operatorId: "test-operator", role: "owner" };
+const ui = { PageHeader: ({ actions }) => actions, SurfaceCard: "section" };
+const links = { default: "a" };
 
-async function renderSetup(status) {
-  const exports = {};
-  runInNewContext(compiled, {
-    exports,
-    require(name) {
-      if (name === "@/lib/setup-status") return { getSetupStatus: async () => status };
-      if (name === "@storyboard/ui") return { Badge: "span", PageHeader: ({ actions }) => actions, SurfaceCard: "section" };
-      if (name === "next/link") return { default: "a" };
-      return require(name);
-    }
+function fixture() {
+  const flags = new Map();
+  let mounted;
+  const components = loadWebModule("../src/components/first-run-checklist.tsx", {
+    imports: {
+      "@storyboard/ui": ui,
+      "next/link": links,
+      react: { useState: (value) => mounted.useState(value), useSyncExternalStore: (_subscribe, snapshot) => snapshot() }
+    },
+    globals: { Event, window: { localStorage: { getItem: (key) => flags.get(key), setItem: (key, value) => flags.set(key, value) }, dispatchEvent() {} } }
   });
-  return renderToStaticMarkup(await exports.default());
+  return {
+    components,
+    mount(Component) {
+      const instance = mountComponent(Component);
+      return (props) => { mounted = instance; return instance.render(props); };
+    }
+  };
 }
 
-const incomplete = {
-  completed: 0,
-  total: 6,
-  nextStepId: "profile",
-  steps: [
-    ["profile", "Booking profile", "Save your profile.", "/band"],
-    ["members", "Active band member", "Add a name in Manager.", "/band"],
-    ["press_kit", "Press kit or live video", "Save a press kit URL.", "/band"],
-    ["venues", "Three venues", "Use Add venue.", "/venues#add-venue"],
-    ["templates", "First-pitch template", "Save a reusable email body.", "/booking-campaigns#first-pitch-template"],
-    ["first_campaign", "First pitch campaign", "Choose Create campaign.", "/booking-campaigns#new-campaign"],
-    ["team", "Teammate invite", "Use Team to invite someone.", "/team"]
-  ].map(([id, title, detail, href]) => ({ id, title, detail, href, done: false }))
-};
+test("the card shows one next action, then the saved-template path and draft safety copy", () => {
+  const { components, mount } = fixture();
+  const card = mount(components.GetStartedCard);
+  const review = mount(components.PressKitReview);
+  const before = renderToStaticMarkup(card({ status }));
+  assert.match(before, /4 of 6 steps complete/);
+  assert.match(before, /href="\/band\/epk\?from=first-run"[^>]*>Review your press kit/);
+  assert.equal(elements(card({ status })).filter(({ type }) => type === "a").length, 1);
 
-test("all required steps can be complete while the separate optional invite is still to do", async () => {
-  const steps = incomplete.steps.map((step) => ({
-    ...step,
-    done: step.id !== "team",
-    detail: step.id !== "team" ? "Ready." : step.detail,
-    href: step.id === "press_kit" ? "/band/epk" : step.href
+  elements(review({ scope: status })).find(({ type }) => type === "button").props.onClick();
+  const after = renderToStaticMarkup(card({ status }));
+  assert.match(after, /5 of 6 steps complete/);
+  assert.match(after, /from=first-run#new-campaign[^>]*>Create your first pitch draft/);
+  assert.match(after, /This creates a draft\. Nothing is sent\./);
+  assert.equal(card({ status: { ...status, ...buildFirstRunChecklist({ ...input, hasDraftCampaign: true }) } }), null);
+});
+
+test("read-only roles see no card and a dismissal is scoped to the operator and band", () => {
+  const { components, mount } = fixture();
+  const card = mount(components.GetStartedCard);
+  for (const role of ["member", "viewer"]) assert.equal(card({ status: { ...status, role } }), null);
+
+  elements(card({ status })).find(({ type }) => type === "button").props.onClick();
+  assert.equal(mount(components.GetStartedCard)({ status }), null);
+  assert.ok(card({ status: { ...status, operatorId: "example-operator" } }));
+  assert.ok(card({ status: { ...status, artistId: "example-band" } }));
+});
+
+test("Get started still links to the glossary and demo guide if the checklist cannot load", async () => {
+  const { default: SetupPage } = loadWebModule("../src/app/(app)/setup/page.tsx", {
+    imports: {
+      "@/components/first-run-checklist": { SetupChecklist: "setup-checklist" },
+      "@/lib/setup-status": { getSetupStatus: async () => { throw new Error("Example load error"); } },
+      "@storyboard/ui": ui, "next/link": links
+    }
+  });
+  const html = renderToStaticMarkup(await SetupPage());
+  assert.match(html, /href="\/help\/glossary"[^>]*>Glossary/);
+  assert.match(html, /demo-workspace\.md/);
+  assert.match(html, /Setup progress could not be loaded/);
+});
+
+test("booking preferences save only the fee and blocked dates for the selected band", async () => {
+  let mounted;
+  const requests = [];
+  const { BookingAgentClient } = loadWebModule("../src/app/(app)/booking-agent/booking-agent-client.tsx", {
+    imports: {
+      "@storyboard/ui": ui,
+      "next/navigation": { useRouter: () => ({ refresh() {} }) },
+      react: { useState: (value) => mounted.useState(value) },
+      "@/lib/api": { scopedApiFetch: (artistId) => async (path, request) => {
+        requests.push([artistId, path, JSON.parse(JSON.stringify(request))]);
+        return {};
+      } }
+    },
+    globals: { FormData: class { get(key) { return { minFeeMinor: "0", blackoutDates: "2030-06-15, 2030-06-22" }[key]; } } }
+  });
+  mounted = mountComponent(BookingAgentClient);
+  const fields = elements(mounted.render({
+    artistId: status.artistId, isOwner: true, canManage: true,
+    settings: { minFeeMinor: null, blackoutDates: [] }, optOuts: null, firstRun: true
   }));
-  const html = await renderSetup({ ...incomplete, completed: 6, nextStepId: null, steps, canManage: true, isOwner: true });
-  assert.match(html, /6 of 6 required steps complete/);
-  assert.match(html, /<progress[^>]*value="6"[^>]*max="6"/);
-  assert.match(html, /<h2[^>]*>Setup complete<\/h2>/);
-  assert.match(html, /qualify a prospect in Find venues &amp; shows, add them to the campaign, and link a contact with an email before preparing pitches/);
-  assert.match(html, /href="\/booking-campaigns"[^>]*>Open pitch campaigns/);
-  assert.match(html, /href="\/band\/epk"[^>]*>Preview press kit/);
-  assert.match(html, /<\/ol><section aria-labelledby="setup-optional"[^>]*>.*Teammate invite.*To do/);
-});
-
-test("Get started links to the glossary even when setup status is unavailable", async () => {
-  const html = await renderSetup(null);
-  assert.match(html, /href="\/help\/glossary"[^>]*>Glossary<\/a>/);
-});
-
-test("viewers see who can complete each step and get read-only links", async () => {
-  const html = await renderSetup({ ...incomplete, canManage: false, isOwner: false });
-  assert.equal([...html.matchAll(/An owner or member can complete this step\./g)].length, 5);
-  assert.equal([...html.matchAll(/Only an owner can complete this step\./g)].length, 2);
-  assert.match(html, /href="\/band"[^>]*>View booking profile/);
-  assert.match(html, /href="\/band"[^>]*>View Manager/);
-  assert.match(html, /href="\/venues"[^>]*>View venues/);
-  assert.match(html, /href="\/booking-campaigns"[^>]*>View pitch campaigns/);
-  assert.doesNotMatch(html, /Save your profile|Add a name in Manager|Save a press kit URL|Use Add venue|Save a reusable email body|Choose Create campaign|Use Team to invite/);
-  assert.doesNotMatch(html, /#add-venue|#new-campaign|#first-pitch-template|href="\/team"/);
-});
-
-test("members get links to the forms they can use and owner guidance for templates and invites", async () => {
-  const html = await renderSetup({ ...incomplete, canManage: true, isOwner: false });
-  assert.match(html, /href="\/band"[^>]*>Edit booking profile/);
-  assert.match(html, /href="\/band"[^>]*>Open lineup setup/);
-  assert.match(html, /href="\/venues#add-venue"/);
-  assert.match(html, /href="\/booking-campaigns#new-campaign"/);
-  assert.match(html, /First-pitch template<\/h2>.*?Only an owner can complete this step\.<\/p>/);
-  assert.match(html, /Teammate invite<\/h3>.*?Only an owner can complete this step\.<\/p>/);
-  assert.doesNotMatch(html, /#first-pitch-template|href="\/team"|Save a reusable email body|Use Team to invite/);
-});
-
-test("owners get direct links and instructions for the template and invite forms", async () => {
-  const html = await renderSetup({ ...incomplete, canManage: true, isOwner: true });
-  assert.match(html, /Save a reusable email body/);
-  assert.match(html, /href="\/booking-campaigns#first-pitch-template"[^>]*>Edit pitch template/);
-  assert.match(html, /Use Team to invite someone/);
-  assert.match(html, /href="\/team"[^>]*>Manage invites/);
+  assert.deepEqual(fields.filter(({ type }) => type === "input").map(({ props }) => props.name), ["minFeeMinor", "blackoutDates"]);
+  fields.find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [[status.artistId, "/booking-agent/settings", {
+    method: "PUT", json: { minFeeMinor: 0, blackoutDates: ["2030-06-15", "2030-06-22"] }
+  }]]);
 });

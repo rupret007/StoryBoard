@@ -189,13 +189,13 @@ export function ProspectsClient({
       <fieldset disabled={!canManage} className="min-w-0 space-y-6">
       <SurfaceCard>
         <div className="flex items-center gap-2"><Compass className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Search one market</h2></div>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">Ticketmaster is optional. If it is unavailable, this stays an honest manual prospecting workspace.</p>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">You can add venues and events yourself, or look for listings if Ticketmaster is connected.</p>
         <form className="mt-4 grid gap-3 md:grid-cols-4" onSubmit={(event) => void searchMarket(event)}>
           <FormInput required label="City" value={market.city} onChange={(city) => setMarket({ ...market, city })} />
           <FormInput label="Region" value={market.region} onChange={(region) => setMarket({ ...market, region })} />
           <FormInput label="Country" value={market.country} onChange={(country) => setMarket({ ...market, country })} />
           <FormInput label="Keyword" value={market.keyword} onChange={(keyword) => setMarket({ ...market, keyword })} />
-          <div className="md:col-span-4"><button className="sb-btn-primary" disabled={busy === "search"} type="submit"><Search className="h-4 w-4" />Find signals</button></div>
+          <div className="md:col-span-4"><button className="sb-btn-primary" disabled={busy === "search"} type="submit"><Search className="h-4 w-4" />Search listings</button></div>
         </form>
         <p role="status" className="sr-only">
           {signals?.mode === "manual" ? signals.reason : signals ? `${signals.signals.length} search results.` : ""}
@@ -204,7 +204,7 @@ export function ProspectsClient({
           <div className="mt-5 space-y-3" data-testid="market-search-results">
             {signals.mode === "manual" ? <p className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">{signals.reason}</p> : null}
             {signals.mode === "ticketmaster" && signals.signals.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No signals found for this search. Try a different city, region, or keyword.</p>
+              <p className="text-sm text-[var(--text-muted)]">No listings found. Try a different city, region, or keyword.</p>
             ) : null}
             {signals.signals.map((signal) => (
               <div key={signal.sourceRef} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3">
@@ -218,14 +218,14 @@ export function ProspectsClient({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <SurfaceCard>
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Prospects</h2>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">Qualify a lead before conversion. Venue conversion creates a physical venue; festivals, private events, and corporate buyers stay venue-less.</p>
-          {!loadError && !prospectsAvailable ? <p role="alert" className="mt-5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">Prospects could not be loaded. An unavailable list does not mean this band has no leads.</p> : !loadError && initialProspects.length === 0 ? <div className="mt-5"><EmptyState title="No prospects yet" description="Search a market or add a manual lead — private and corporate buyers are manual-first." icon={<Sparkles className="h-6 w-6" />} /></div> : <div className="mt-4 space-y-3">{initialProspects.map((prospect) => <ProspectRow key={prospect.id} artistId={canManage ? artistId : null} prospect={prospect} contacts={contacts} busy={busy} onStatus={updateStatus} onConvert={convert} onLinked={() => router.refresh()} />)}</div>}
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Booking leads</h2>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">Mark a lead as a good fit before adding it to a pitch.</p>
+          {!loadError && !prospectsAvailable ? <p role="alert" className="mt-5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">Prospects could not be loaded. An unavailable list does not mean this band has no leads.</p> : !loadError && initialProspects.length === 0 ? <div className="mt-5"><EmptyState title="No booking leads yet" description={canManage ? "Add a venue or event you’d like to play." : "An owner or member can add venues and events."} icon={<Sparkles className="h-6 w-6" />} action={canManage ? <a href="#add-lead" className="sb-btn-secondary">Add a lead</a> : null} /></div> : <div className="mt-4 space-y-3">{initialProspects.map((prospect) => <ProspectRow key={prospect.id} artistId={canManage ? artistId : null} prospect={prospect} contacts={contacts} busy={busy} onStatus={updateStatus} onConvert={convert} onLinked={() => router.refresh()} />)}</div>}
         </SurfaceCard>
 
         <div className="space-y-6">
-          <SurfaceCard>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Add a manual lead</h2>
+          <SurfaceCard id="add-lead" className="scroll-mt-20">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Add a lead</h2>
             <form className="mt-4 space-y-3" onSubmit={(event) => void createManual(event)}>
               <label className="block"><span className="sb-label">Lead type</span><select className="sb-select mt-1.5" value={manual.kind} onChange={(event) => setManual({ ...manual, kind: event.target.value as typeof manual.kind })}>{kinds.map((kind) => <option key={kind} value={kind}>{kind.replace("_", " ")}</option>)}</select></label>
               <FormInput required label="Name" value={manual.name} onChange={(name) => setManual({ ...manual, name })} />

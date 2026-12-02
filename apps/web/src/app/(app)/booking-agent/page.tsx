@@ -76,6 +76,14 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
   if (tab === "audit" && query.runs === "true") filters.set("runs", "true");
   const read = <T,>(path: string) => serverApiFetch<T>(`/booking-agent/${path}`, { artistId: access.artistId, cache: "no-store" }).catch(() => null);
   const list = <T,>(path: string) => read<Page & T>(`${path}?${pageQuery(filters, page)}`);
+  if (tab === "settings" && query.from === "first-run" && access.isOwner) {
+    const settings = await read<BookingAgentSettings>("settings");
+    return <div className="max-w-2xl space-y-4">
+      <PageHeader title="Booking preferences"
+        actions={<Link href="/setup" className="sb-btn-secondary">Back to Get started</Link>} />
+      <BookingAgentClient key={access.artistId} {...access} settings={settings} optOuts={null} firstRun />
+    </div>;
+  }
   const [status, actions, replies, holds, audit, settings, optOuts] = await Promise.all([
     read<AgentStatus>("status"), tab === "activity" ? list<{ actions: ActionRow[] }>("actions") : null,
     tab === "replies" ? list<{ replies: Reply[] }>("replies") : null,

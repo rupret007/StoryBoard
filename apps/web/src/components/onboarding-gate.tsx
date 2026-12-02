@@ -24,7 +24,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
       window.location.replace("/setup");
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not create artist"
+        err instanceof Error ? err.message : "Could not create your band workspace"
       );
     } finally {
       setBusy(null);
@@ -56,7 +56,7 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
             Welcome to StoryBoard
           </h1>
           <p className="mt-2 text-sm text-[var(--text-secondary)]">
-            Create an artist workspace or accept an invitation from a teammate.
+            Set up your band workspace or accept an invitation from a bandmate.
           </p>
         </div>
 
@@ -65,10 +65,10 @@ export function OnboardingGate({ showDevHint }: { showDevHint: boolean }) {
           className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6"
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            New artist
+            New band
           </p>
           <label className="mt-3 block text-sm text-[var(--text-secondary)]">
-            Artist name
+            Band name
             <input
               required
               value={name}

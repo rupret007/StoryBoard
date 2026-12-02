@@ -25,7 +25,7 @@ const numberFields = [
 
 export function BookingAgentClient(props: {
   artistId: string; isOwner: boolean; canManage: boolean;
-  settings: BookingAgentSettings | null; optOuts: OptOutRow[] | null;
+  settings: BookingAgentSettings | null; optOuts: OptOutRow[] | null; firstRun?: boolean;
 }) {
   const [settings, setSettings] = useState(props.settings);
   const [optOuts, setOptOuts] = useState(props.optOuts);
@@ -49,11 +49,14 @@ export function BookingAgentClient(props: {
 
   function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!props.isOwner || pending) return;
     const data = new FormData(event.currentTarget);
     const list = (key: string) => String(data.get(key) ?? "").split(",").map((value) => value.trim()).filter(Boolean);
     void mutate(async () => {
       const saved = await fetchBand<BookingAgentSettings>("/booking-agent/settings", {
-        method: "PUT", json: {
+        method: "PUT", json: props.firstRun ? {
+          minFeeMinor: Number(data.get("minFeeMinor")), blackoutDates: list("blackoutDates")
+        } : {
           enabled: data.has("enabled"), autonomyLevel: data.get("autonomyLevel"),
           ...Object.fromEntries(numberFields.map(([key]) => [key, data.get(key) === "" ? null : Number(data.get(key))])),
           timeZone: data.get("timeZone"), blackoutDates: list("blackoutDates"), followUpDays: list("followUpDays").map(Number)
@@ -75,6 +78,25 @@ export function BookingAgentClient(props: {
       }
     }, id ? "Opt-out removed." : "Opt-out added.");
   }
+
+  if (props.firstRun) return settings ? (
+    <SurfaceCard id="booking-preferences" className="scroll-mt-20">
+      <form className="space-y-3" onSubmit={saveSettings}>
+        <fieldset disabled={!props.isOwner || pending} className="space-y-3">
+          <label className="block">Minimum fee
+            <input className="sb-input" type="number" name="minFeeMinor" min={0} required defaultValue={settings.minFeeMinor ?? 0} />
+            <span className="text-sm">Enter 0 for no minimum. For a currency that uses cents, enter 15000 for 150.00.</span>
+          </label>
+          <label className="block">Dates your band can’t play
+            <input className="sb-input" name="blackoutDates" defaultValue={settings.blackoutDates.join(", ")} />
+            <span className="text-sm">Use YYYY-MM-DD and separate dates with commas. Leave blank if you have no dates to block.</span>
+          </label>
+          <button className="sb-btn-primary" type="submit">Save booking preferences</button>
+        </fieldset>
+      </form>
+      <p role="status" className="mt-2 text-sm">{feedback}</p>
+    </SurfaceCard>
+  ) : <p role="alert">Your booking preferences could not be loaded. Refresh to try again.</p>;
 
   return <>
     <p role="status">{feedback}</p>

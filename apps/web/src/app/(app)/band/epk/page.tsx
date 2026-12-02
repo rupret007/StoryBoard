@@ -1,3 +1,4 @@
+import { PressKitReview } from "@/components/first-run-checklist";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { Epk } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
@@ -5,7 +6,10 @@ import Link from "next/link";
 import { EpkActions } from "./epk-actions";
 import "./epk-print.css";
 
-export default async function PressKitPage() {
+export default async function PressKitPage({ searchParams }: {
+  searchParams?: Promise<{ from?: string | string[] }>;
+} = {}) {
+  const firstRun = (await searchParams)?.from === "first-run";
   const access = await serverBandAccess().catch(() => null);
   const epk = access
     ? await serverApiFetch<Epk>("/epk", { cache: "no-store", artistId: access.artistId }).catch(() => null)
@@ -18,7 +22,7 @@ export default async function PressKitPage() {
         title="Press kit"
         actions={<Link href="/band" className="sb-btn-secondary">Band profile</Link>}
       />
-      {epk ? <PressKit key={access?.artistId} epk={epk} /> : (
+      {epk ? <PressKit key={access?.artistId} epk={epk} reviewScope={firstRun && access?.isOwner ? { artistId: access.artistId, operatorId: access.operatorId } : undefined} /> : (
         <p role="alert" className="text-sm text-[var(--text-secondary)]">
           Your press kit could not be loaded. Reload this page to try again.
         </p>
@@ -27,7 +31,7 @@ export default async function PressKitPage() {
   );
 }
 
-function PressKit({ epk }: { epk: Epk }) {
+function PressKit({ epk, reviewScope }: { epk: Epk; reviewScope: { operatorId: string; artistId: string } | undefined }) {
   const { bandName, bookingPitch, genres, homeMarket, capacityRange, members, links, completeness } = epk;
   const media = [
     { label: "Press kit", url: links.pressKitUrl },
@@ -42,7 +46,9 @@ function PressKit({ epk }: { epk: Epk }) {
 
   return (
     <>
-      {hasDetails ? <EpkActions epk={epk} /> : null}
+      {hasDetails ? <EpkActions epk={epk} /> : (
+        <p className="text-sm">Start by writing a short introduction on your <Link href="/band#booking-intro" className="underline">band profile</Link>.</p>
+      )}
       <article className="epk-sheet space-y-6 rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6 [overflow-wrap:anywhere] sm:p-9" aria-labelledby="epk-band">
         <div className="space-y-3">
           <h2 id="epk-band" className="text-3xl font-semibold tracking-tight sm:text-5xl">{bandName}</h2>
@@ -84,6 +90,7 @@ function PressKit({ epk }: { epk: Epk }) {
           </section>
         ) : null}
       </article>
+      {reviewScope && bookingPitch ? <PressKitReview scope={reviewScope} /> : null}
       {completeness.length ? (
         <section className="space-y-2" aria-labelledby="epk-completeness">
           <h2 id="epk-completeness" className="text-lg font-semibold">

@@ -73,7 +73,7 @@ export default async function ProspectsPage() {
     <div className="space-y-8">
       <PageHeader
         title={APP_NAV_LABELS["/prospects"]}
-        description="Research one market at a time, qualify the right rooms or buyers, then turn each lead into a deliberate booking opportunity."
+        description="Find venues and events you’d like to play, then save the ones you want to contact."
       />
       <ProspectsClient
         key={artistId ?? "unavailable"}

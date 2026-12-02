@@ -1,5 +1,6 @@
 import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
+import { GetStartedCard } from "@/components/first-run-checklist";
 import { getSetupStatus } from "@/lib/setup-status";
 import type {
   DashboardInsights,
@@ -7,7 +8,7 @@ import type {
   Task,
   WeeklySummary
 } from "@/lib/types";
-import { describeTaskDueDate, type SetupStatus } from "@storyboard/shared";
+import { describeTaskDueDate } from "@storyboard/shared";
 import {
   ArrowRight,
   CircleAlert,
@@ -22,7 +23,7 @@ export default async function DashboardPage() {
   let tasks: Task[] = [];
   let summary: WeeklySummary | null = null;
   let insights: DashboardInsights | null = null;
-  let setupStatus: SetupStatus | null = null;
+  let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
   let summaryLoadError = false;
@@ -55,14 +56,7 @@ export default async function DashboardPage() {
   const commandCenterUnavailable =
     Boolean(error) ||
     (statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError);
-  const setupCard = setupStatus?.nextStepId ? (
-    <SurfaceCard padding="none" className="border-[var(--accent)]/40 bg-[var(--accent-muted)]">
-      <Link href="/setup" className="flex min-h-11 items-center justify-between gap-3 rounded-[var(--radius-xl)] px-4 py-3 text-sm font-semibold text-[var(--accent)] hover:text-[var(--accent-hover)]">
-        Finish setup ({setupStatus.completed}/{setupStatus.total})
-        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
-      </Link>
-    </SurfaceCard>
-  ) : null;
+  const setupCard = setupStatus?.role === "owner" ? <GetStartedCard status={setupStatus} /> : null;
 
   const now = new Date();
   const overdueList = tasksLoadError
@@ -75,7 +69,7 @@ export default async function DashboardPage() {
 
   if (commandCenterUnavailable) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6" data-testid="dashboard-api-unavailable">
         <PageHeader
           title="Command center"
           description="Connect the API to see live operational data."
@@ -112,7 +106,7 @@ export default async function DashboardPage() {
     ? [
         { label: "Venues", value: stats.venues, href: "/venues" },
         { label: "Contacts", value: stats.contacts, href: "/contacts" },
-        { label: "Opportunities", value: stats.bookingOpportunities, href: "/booking" },
+        { label: "Potential bookings", value: stats.bookingOpportunities, href: "/booking" },
         { label: "Active pipeline", value: stats.activeOpportunities, href: "/booking" },
         { label: "Tasks", value: stats.tasks, href: "/tasks" },
         { label: "Overdue", value: stats.overdueTasks, href: "/tasks" },
@@ -123,10 +117,10 @@ export default async function DashboardPage() {
       ]
     : [];
   return (
-    <div className="space-y-10">
+    <div className="space-y-10" data-testid="dashboard-loaded">
       <PageHeader
         title="Command center"
-        description="Your operational home base: CRM, pipeline health, follow-ups, and anything that needs a human decision before it ships."
+        description="See your bookings, follow-ups, and work that needs your attention."
         actions={
           <Link
             href="/summary"

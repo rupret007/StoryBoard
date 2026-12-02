@@ -33,7 +33,7 @@ test("the loop renders setup for a new band and highlights the first actionable 
   assert.doesNotMatch(active, /href="\/setup"/);
 });
 
-test("the weekly-loop campaign entry locks delivery to draft_only", async () => {
+test("the weekly-loop and first-run campaign entries lock delivery to draft_only", async () => {
   const artistId = "test-band";
   const requests = [];
   const template = { id: "tpl-1", kind: "pitch_first", name: "First pitch", version: 1, active: true,
@@ -58,6 +58,8 @@ test("the weekly-loop campaign entry locks delivery to draft_only", async () => 
   assert.equal((await props({})).lockDraftOnly, false);
   const weekly = await props({ from: "weekly-loop" });
   assert.equal(weekly.lockDraftOnly, true);
+  const firstRun = await props({ from: "first-run" });
+  assert.equal(firstRun.lockDraftOnly, true);
 
   const { BookingCampaignsClient } = loadWebModule("../src/app/(app)/booking-campaigns/booking-campaigns-client.tsx", {
     imports: {
@@ -69,7 +71,7 @@ test("the weekly-loop campaign entry locks delivery to draft_only", async () => 
       react: { useState: (initial) => component.useState(initial), useEffect: () => {} }
     }
   });
-  const component = mountComponent(BookingCampaignsClient);
+  let component = mountComponent(BookingCampaignsClient);
   const form = () => elements(component.render(weekly)).find(({ type }) => type === "form");
   const fields = elements(form());
   assert.ok(!fields.some(({ type, props }) => type === "option" && props.value === "send_on_execution"),
@@ -82,4 +84,21 @@ test("the weekly-loop campaign entry locks delivery to draft_only", async () => 
   assert.ok(created, "campaign create request sent");
   assert.equal(created.scope, artistId);
   assert.equal(created.init.json.deliveryMode, "draft_only");
+
+  component = mountComponent(BookingCampaignsClient);
+  const firstRunForm = elements(component.render(firstRun)).find(({ type }) => type === "form");
+  const firstRunFields = elements(firstRunForm);
+  assert.ok(firstRunFields.some(({ props }) => props.children === "This creates a draft. Nothing is sent."));
+  assert.ok(!firstRunFields.some(({ props }) => props.value === "send_on_execution"));
+  assert.equal(firstRunFields.find(({ type }) => type === "textarea").props.value, "Hi {{contactName}}, Test Band would love to play.");
+  requests.length = 0;
+  firstRunForm.props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].scope, artistId);
+  assert.equal(requests[0].path, "/booking-campaigns");
+  assert.equal(requests[0].init.json.deliveryMode, "draft_only");
+  assert.equal(requests[0].init.json.subjectTemplate, "Test Band at {{prospectName}}");
+  assert.ok(elements(component.render(firstRun)).some(({ props }) =>
+    props.children === "Your pitch draft is saved. Nothing has been sent."));
 });

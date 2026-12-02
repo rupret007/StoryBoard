@@ -3,7 +3,10 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { Venue } from "@/lib/types";
 import { VenuesClient } from "./venues-client";
 
-export default async function VenuesPage() {
+export default async function VenuesPage({ searchParams }: {
+  searchParams?: Promise<{ from?: string | string[] }>;
+} = {}) {
+  const firstRun = (await searchParams)?.from === "first-run";
   let venues: Venue[] = [];
   let artistId: string | null = null;
   let canManage = false;
@@ -20,10 +23,10 @@ export default async function VenuesPage() {
     <div className="space-y-8">
       <PageHeader
         title="Venues"
-        description="Find a venue, review its pack, and start an opportunity or prospect. Your team handles outreach. StoryBoard never sends a pitch on its own."
+        description="Save places you’d like to play, along with their booking contacts."
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
-        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} />
+        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} firstRun={firstRun} />
       )}
     </div>
   );
