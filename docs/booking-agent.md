@@ -1,6 +1,6 @@
 # Autonomous booking agent
 
-A1 ships the policy and band settings. New bands start disabled, with the kill switch engaged and autonomy set to `draft_only`. Real sending ships off. The settings page does not start an agent run.
+New bands start disabled, with the kill switch engaged and autonomy set to `draft_only`. Real sending ships off. Automatic scheduling requires deployment opt-in.
 
 ## Booking loop
 
@@ -59,6 +59,34 @@ Drafts and approval reviews leave the calendar free. A mock send reserves the
 date on the opportunity and its band event. A later explicit venue affirmation
 confirms the hold and records the reply evidence. A clear decline releases it.
 
+## Scheduled runs and discovery
+
+Set `BOOKING_AGENT_SCHEDULER_ENABLED=true` to register a BullMQ job every
+15 minutes for each enabled band with its kill switch disengaged. The flag
+defaults to false. Settings changes reconcile the band's job, and the worker
+checks current settings at the start of each run. Owners can use
+`POST /booking-agent/run` with the scheduler flag off. Both entry points ingest
+replies, negotiate, prepare follow-ups, and tick first pitches in that order.
+An incomplete inbox check skips negotiation, follow-ups, and first pitches
+for that run. Each completed run
+records a summary audit event with step counts and failures.
+
+Follow-ups use the latest `pitch_followup` template or the built-in copy.
+By default, the first is due 7 days after the pitch and the second 14 days
+after the first follow-up. A pending approval pauses the sequence. Replies,
+suppression, and the follow-up cap stop it. Drafts and automatic sends use
+mock Gmail. Approval requests use the existing draft-only workflow.
+
+Owners can use `POST /booking-agent/discover` to refresh venue prospects for
+active market sprints or the booking profile's home market. The default
+window is 90 days. Discovery uses the band's CRM, including CSV imports,
+Ticketmaster when already configured, and fictional results in development
+when Ticketmaster is unconfigured. Bandsintown's artist-specific event lookup
+does not support market search. Each lead keeps source provenance.
+Likely dates use weekdays seen in the last 90 days of event listings, with
+listed dates and band blackouts excluded. Treat candidate dates as leads to
+verify with the venue. A person reviews and qualifies each new prospect.
+
 ## Delivery plan
 
 | PR | Scope |
@@ -67,5 +95,5 @@ confirms the hold and records the reply evidence. A clear decline releases it.
 | A2 | Simulated venue inbox and agent tick for targeting, composition, dedupe, and gated delivery. |
 | A3 | Reply ingestion, classification, EPK answers, and escalation. |
 | A4 | Date negotiation, calendar holds, and explicit confirmation. |
-| A5 | Follow-up scheduler and mock public-source discovery adapters. |
+| A5 | Follow-up scheduler and public-source venue discovery. |
 | A6 | Agent console, audit view, and run history. |

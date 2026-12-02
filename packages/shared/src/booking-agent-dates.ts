@@ -8,6 +8,30 @@ const isoDate = z.iso.date();
 const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * dayMs).toISOString().slice(0, 10);
 type DateRange = { start: string; end?: string | undefined };
 
+export function inferLikelyOpenDates(input: {
+  recentShows: readonly string[];
+  dateWindow: { start: string; end: string };
+  blackoutDates: readonly string[];
+  today: string;
+}) {
+  const { recentShows, dateWindow, blackoutDates, today } = input;
+  if (![dateWindow.start, dateWindow.end, today].every((date) => isoDate.safeParse(date).success)) return [];
+  const weekday = (date: string) => new Date(date).getUTCDay();
+  const listed = new Set(recentShows.filter((date) => isoDate.safeParse(date).success));
+  const recentStart = addDays(today, -90);
+  const weekdays = new Set([...listed].filter((date) => date >= recentStart && date <= today).map(weekday));
+  if (!weekdays.size) return [];
+  const candidates = [];
+  for (let date = dateWindow.start > today ? dateWindow.start : addDays(today, 1); date <= dateWindow.end; date = addDays(date, 1)) {
+    if (weekdays.has(weekday(date)) && !listed.has(date) && !blackoutDates.some((range) => {
+      const [start = "", end = start] = range.split("..");
+      return start <= date && date <= end;
+    })) candidates.push(date);
+    if (date === dateWindow.end) break;
+  }
+  return candidates;
+}
+
 export function evaluateBookingAgentDates(input: {
   settings: Pick<BookingAgentSettings, "timeZone" | "blackoutDates" | "minFeeMinor" | "maxDistanceKm">;
   now: Date;

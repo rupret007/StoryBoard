@@ -59,7 +59,7 @@ function fixture() {
     $transaction: async (run) => run(tx)
   } };
   return { settings, audit, controller: new BookingAgentController(
-    new BookingAgentService(prisma, new AuditService(prisma)), new MembershipService(prisma), new RolePolicyService(prisma)
+    new BookingAgentService(prisma, new AuditService(prisma)), new MembershipService(prisma), new RolePolicyService(prisma), { sync: async () => {} }
   ) };
 }
 
