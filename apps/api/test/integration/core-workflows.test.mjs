@@ -3176,6 +3176,7 @@ test("database integration: band files round-trip and delete from disk", async (
 test("private calendar feed uses a bearer URL without a session and stops after revocation", async () => {
   const { CalendarFeedService } = await load("calendar-feed/calendar-feed.service.js");
   const { CalendarFeedPublicController } = await load("calendar-feed/calendar-feed.controller.js");
+  const { CalendarFeedRateLimiter } = await load("calendar-feed/feed-rate-limit.js");
   const { ConfigService } = await import("@nestjs/config");
   const artist = await client.artist.create({ data: { name: "Test Feed Band", slug: "test-feed-band" } });
   const operator = await client.operator.create({ data: { email: "feed-viewer@example.com" } });
@@ -3188,7 +3189,7 @@ test("private calendar feed uses a bearer URL without a session and stops after 
   const path = new URL(url).pathname;
   const module = await Test.createTestingModule({
     controllers: [CalendarFeedPublicController],
-    providers: [{ provide: CalendarFeedService, useValue: feed }]
+    providers: [{ provide: CalendarFeedService, useValue: feed }, CalendarFeedRateLimiter]
   }).compile();
   const app = module.createNestApplication(new FastifyAdapter());
   try {
