@@ -111,6 +111,7 @@ const envSchema = z
       .optional()
       .transform((value) => (value === "real" ? "real" : "mock")),
     SOCIAL_MEDIA_DIR: z.string().optional(),
+    BAND_ASSETS_DIR: z.string().optional(),
     SOCIAL_CAPTION_DAILY_CALL_LIMIT: socialCaptionDailyCallLimitSchema,
     META_APP_ID: z.string().optional(),
     META_APP_SECRET: z.string().optional(),

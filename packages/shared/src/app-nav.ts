@@ -36,6 +36,7 @@ const navLinks = [
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
   { href: "/fans", label: "Fans" },
+  { href: "/assets", label: "Files" },
   { href: "/booking", label: APP_NAV_LABELS["/booking"] },
   { href: "/booking-loop", label: APP_NAV_LABELS["/booking-loop"] },
   { href: "/prospects", label: APP_NAV_LABELS["/prospects"] },

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
+import { assetDownloadUrl, assetKindLabels, type BandFile } from "../../../assets/asset-links";
 import type { FanCounts } from "../../../fans/fans-client";
 import type { EventDayOfResponse } from "@/lib/types";
 import type { MerchItem, MerchSale, MerchSummary } from "../../merch-cards";
@@ -20,18 +21,30 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
   const accessState = role === "owner" || role === "member" ? "manage" : role === "viewer" ? "read_only" : "unavailable";
   const options = { cache: "no-store" as const, artistId };
   const eventQuery = `?eventId=${encodeURIComponent(id)}`;
-  const [data, merch, fans] = await Promise.all([
+  const [data, merch, fans, showFiles] = await Promise.all([
     serverApiFetch<EventDayOfResponse>(`/events/${encodeURIComponent(id)}/day-of`, options),
     Promise.all([
       serverApiFetch<MerchItem[]>("/merch/items", options),
       serverApiFetch<MerchSale[]>(`/merch/sales${eventQuery}`, options),
       serverApiFetch<MerchSummary>(`/merch/summary${eventQuery}`, options)
     ]).then(([items, sales, summary]) => ({ items, sales, summary })).catch(() => null),
-    serverApiFetch<FanCounts>(`/fans/summary${eventQuery}`, options).catch(() => null)
+    serverApiFetch<FanCounts>(`/fans/summary${eventQuery}`, options).catch(() => null),
+    Promise.all((["stage_plot", "input_list"] as const).map(async (kind) => {
+      const files = await serverApiFetch<BandFile[]>(`/assets?kind=${kind}`, options).catch(() => []);
+      return files[0];
+    }))
   ]);
   return <div className="space-y-6">
     <PageHeader title={data.event.title} description="Run the assigned set from a recorded cursor, keep the show-day checkpoints honest, and record after-show facts without inventing a result." />
     <Link className="text-sm underline" href={`/fans${eventQuery}`}>Fans from this show{fans ? `: ${fans.subscribed + fans.unsubscribed}` : ""}</Link>
+    {showFiles.some(Boolean) && <section className="space-y-2">
+      <h2 className="font-semibold">Stage plot &amp; input list</h2>
+      <ul className="space-y-1">
+        {showFiles.map((file) => file && <li key={file.id} className="[overflow-wrap:anywhere]">
+          <a className="underline" href={assetDownloadUrl(artistId, file.id)}>{assetKindLabels[file.kind]} · {file.title}</a>
+        </li>)}
+      </ul>
+    </section>}
     <DayOfClient key={`${artistId}:${id}`} artistId={artistId} initialData={data} accessState={accessState} merch={merch} />
   </div>;
 }

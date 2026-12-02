@@ -1,7 +1,8 @@
 import "reflect-metadata";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -3146,6 +3147,30 @@ test("database integration: member time off persists and drives local-date confl
   const entries = await client.auditEvent.findMany({ where: { artistId: artist.id, aggregateId: block.id } });
   assert.deepEqual(entries.map(({ action }) => action).sort(), ["member.unavailability_added", "member.unavailability_removed"]);
   assert.ok(entries.every(({ metadata }) => !JSON.stringify(metadata).includes("Example vacation")));
+});
+
+test("database integration: band files round-trip and delete from disk", async (t) => {
+  const { BandAssetsService } = await load("assets/band-assets.service.js");
+  const root = await mkdtemp(join(tmpdir(), "storyboard-band-files-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const band = await client.artist.create({ data: { name: "Test Band Files", slug: "test-band-files" } });
+  const actor = await client.operator.create({ data: { email: "files-owner@example.com" } });
+  const service = new BandAssetsService(prisma, { get: () => root }, audit);
+  // Fictional 1×1 PNG.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC", "base64");
+  const file = await service.upload(band.id, { kind: "logo", title: "Example logo", filename: "logo.png" }, png, "image/png", actor);
+  assert.deepEqual(await service.list(band.id, "logo"), [file]);
+  assert.equal("storageKey" in file, false);
+  const patched = await service.patch(band.id, file.id, { title: "Example updated logo" }, actor);
+  assert.equal(patched.title, "Example updated logo");
+  assert.equal("storageKey" in patched, false);
+  const download = await service.download(band.id, file.id, false);
+  const chunks = [];
+  for await (const chunk of download.stream) chunks.push(chunk);
+  assert.deepEqual(Buffer.concat(chunks), png);
+  await service.remove(band.id, file.id, actor);
+  assert.deepEqual(await service.list(band.id), []);
+  await assert.rejects(readFile(join(root, band.id, file.id)), { code: "ENOENT" });
 });
 
 test("private calendar feed uses a bearer URL without a session and stops after revocation", async () => {

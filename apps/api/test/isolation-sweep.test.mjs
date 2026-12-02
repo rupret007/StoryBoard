@@ -1082,6 +1082,25 @@ test("viewers can read time off and linked members can manage their own and the 
   assert.ok(audits.every(({ metadata }) => !JSON.stringify(metadata).includes("Example note")));
 });
 
+test("asset route inventory and foreign asset IDs are scoped to the resolved band", async () => {
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /assets")).sort(),
+    ["DELETE /assets/:id", "GET /assets", "GET /assets/:id/download", "PATCH /assets/:id", "POST /assets"]);
+  const { BandAssetsService } = await load("assets/band-assets.service.js");
+  const rows = bandRows("asset", { kind: "logo" }).map((row) => ({ ...row, storageKey: `${row.artistId}/${row.id}` }));
+  const table = readRows(rows);
+  const prisma = database({ bandAsset: {
+    ...table, updateManyAndReturn: table.findMany,
+    deleteMany: async ({ where }) => ({ count: await table.count({ where }) })
+  } });
+  const dependencies = { BandAssetsService: new BandAssetsService(prisma, unexpected("config"), unexpected("audit")) };
+  const args = { prisma, dependencies, params: { id: rows[1].id } };
+  const files = await invoke("GET /assets", { ...args, prisma: database({}, "viewer"), query: { kind: "logo" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(files)), [{ id: rows[0].id, kind: "logo" }]);
+  for (const key of ["GET /assets/:id/download", "PATCH /assets/:id", "DELETE /assets/:id"]) {
+    await assert.rejects(() => invoke(key, { ...args, body: { title: "Example file" } }), status(404));
+  }
+});
+
 test("rehearsal reads and preview use the resolved band, and creation only invites its active members", async () => {
   const body = { startsAt: "2042-06-06T00:30:00Z", timezone: "America/Chicago" };
   const startsAt = new Date(body.startsAt);

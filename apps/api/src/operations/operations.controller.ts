@@ -3,6 +3,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
 import { isPitchTemplateKind } from "@storyboard/shared";
+import { BAND_ASSET_KINDS } from "@storyboard/shared";
+import { BandAssetsService } from "../assets/band-assets.service";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
@@ -308,5 +310,35 @@ export class FansController extends ArtistController<FansService> {
   @Get("summary") @Header("Cache-Control", "no-store")
   async summary(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.summary(await this.artistId(op.id, req, h), this.parse(fanSummaryQuery, query).eventId);
+  }
+}
+
+const assetKind = z.enum(BAND_ASSET_KINDS);
+const assetTitle = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}\p{Cs}]+$/u, "Use a valid file title.");
+const assetUpload = z.object({ kind: assetKind, title: assetTitle, filename: z.string().min(1).max(500) }).strict();
+const assetPatch = z.object({ kind: assetKind.optional(), title: assetTitle.optional() }).strict()
+  .refine((input) => input.kind !== undefined || input.title !== undefined, "Provide a title or kind.");
+
+@Controller("assets") @UseGuards(SessionAuthGuard)
+export class BandAssetsController extends ArtistController<BandAssetsService> {
+  constructor(assets: BandAssetsService, membership: MembershipService, roles: RolePolicyService) { super(assets, membership, roles); }
+
+  @Post() async upload(@Query() query: unknown, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.operations.upload(artistId, this.parse(assetUpload, query), body, req.headers["content-type"], op);
+  }
+  @Get() @Header("Cache-Control", "private, no-store")
+  async list(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.list(await this.artistId(op.id, req, h), this.parse(z.object({ kind: assetKind.optional() }), query).kind);
+  }
+  @Get(":id/download") async download(@Param("id") id: string, @Query("inline") inline: string | undefined, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Res() reply: FastifyReply, @Headers("x-artist-id") h?: string) {
+    const file = await this.operations.download(await this.artistId(op.id, req, h), id, inline === "1");
+    reply.headers(file.headers).send(file.stream);
+  }
+  @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.patch(await this.mutable(op, req, h), id, this.parse(assetPatch, body), op);
+  }
+  @Delete(":id") async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.remove(await this.mutable(op, req, h), id, op);
   }
 }
