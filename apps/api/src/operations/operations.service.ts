@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { MONEY_MINOR_MAX, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
+import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
 import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus } from "../generated/prisma/enums";
@@ -8,6 +8,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
+import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
 import { renderTextPdf } from "./simple-pdf";
 import { defaultEventDurationMs, effectiveEnd, eventOverlapConflicts, type RehearsalCreate, type RehearsalQuery, type RehearsalSlot } from "./rehearsal-schedule";
 import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
@@ -221,17 +222,73 @@ export class OperationsService {
     });
   }
 
+  async timeOffRules(artistId: string, bandMemberId?: string) {
+    if (bandMemberId) await this.assertArtistRecord("member", artistId, bandMemberId);
+    const rows = await this.prisma.client.memberUnavailabilityRule.findMany({
+      where: { artistId, ...(bandMemberId ? { bandMemberId } : {}) },
+      include: timeOffInclude,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+    });
+    return rows.map(({ bandMember, ...row }) => ({ ...ruleDates(row), memberName: bandMember.name, summary: timeOffSummary(row) }));
+  }
+
+  async addTimeOffRule(artistId: string, input: TimeOffRuleCreate, actorLabel: string, actorOperatorId: string) {
+    const { bandMemberId, startsOn, untilOn, note, ...pattern } = input;
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const member = await tx.bandMember.findFirst({ where: { id: bandMemberId, artistId }, select: { name: true } });
+        if (!member) throw new NotFoundException("Band member not found");
+        const count = await tx.memberUnavailabilityRule.count({ where: { artistId, bandMemberId } });
+        if (count >= 20) throw new ConflictException("A band member can have up to 20 recurring time-off rules");
+        const row = await tx.memberUnavailabilityRule.create({
+          data: { artistId, bandMemberId, ...pattern, startsOn: new Date(startsOn), untilOn: untilOn ? new Date(untilOn) : null, note: note || null }
+        });
+        await this.audit.log({
+          artistId, actorLabel, actorOperatorId, aggregateType: "MemberUnavailabilityRule", aggregateId: row.id,
+          action: "member.unavailability_rule_added", metadata: { bandMemberId, ...pattern, startsOn, untilOn: untilOn ?? null }
+        }, tx);
+        return { ...ruleDates(row), memberName: member.name, summary: timeOffSummary(row) };
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (prismaErrorCode(error) === "P2034") throw new ConflictException("Time-off rules changed concurrently. Try again.");
+      throw error;
+    }
+  }
+
+  async removeTimeOffRule(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
+    return this.prisma.client.$transaction(async (tx) => {
+      const { count } = await tx.memberUnavailabilityRule.deleteMany({ where: { id, artistId } });
+      if (!count) throw new NotFoundException("Time-off rule not found");
+      await this.audit.log({
+        artistId, actorLabel, actorOperatorId, aggregateType: "MemberUnavailabilityRule", aggregateId: id,
+        action: "member.unavailability_rule_removed", metadata: {}
+      }, tx);
+      return { id };
+    });
+  }
+
   private async conflictsForEvents(artistId: string, events: EventConflictInput[]) {
     const dated = events.map((event) => ({ day: eventLocalDate(event), throughDay: event.throughDay, participants: event.participants }));
     const days = dated.flatMap(({ day, throughDay }) => day ? [day, throughDay ?? day] : []).sort();
     const from = days[0];
     const to = days.at(-1);
-    const blocks = from && to ? await this.prisma.client.memberUnavailability.findMany({
-      where: { artistId, startsOn: { lte: new Date(to) }, endsOn: { gte: new Date(from) } },
-      include: timeOffInclude,
-      orderBy: [{ startsOn: "asc" }, { endsOn: "asc" }, { id: "asc" }]
-    }) : [];
-    return dated.map(({ day, participants, throughDay }) => schedulingConflicts(artistId, day, blocks, participants, throughDay));
+    const [blocks, ruleRows] = from && to ? await Promise.all([
+      this.prisma.client.memberUnavailability.findMany({
+        where: { artistId, startsOn: { lte: new Date(to) }, endsOn: { gte: new Date(from) } },
+        include: timeOffInclude,
+        orderBy: [{ startsOn: "asc" }, { endsOn: "asc" }, { id: "asc" }]
+      }),
+      this.prisma.client.memberUnavailabilityRule.findMany({
+        where: { artistId, startsOn: { lte: new Date(to) }, OR: [{ untilOn: null }, { untilOn: { gte: new Date(from) } }] },
+        include: timeOffInclude,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+      })
+    ]) : [[], []];
+    const rules = ruleRows.map(ruleDates);
+    return dated.map(({ day, participants, throughDay }) => {
+      const occurrences = day ? expandRules(rules, day, throughDay ?? day) : [];
+      return schedulingConflicts(artistId, day, [...blocks, ...occurrences], participants, throughDay);
+    });
   }
 
   async eventConflicts(artistId: string, id: string) {

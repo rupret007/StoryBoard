@@ -3147,6 +3147,21 @@ test("database integration: member time off persists and drives local-date confl
   const entries = await client.auditEvent.findMany({ where: { artistId: artist.id, aggregateId: block.id } });
   assert.deepEqual(entries.map(({ action }) => action).sort(), ["member.unavailability_added", "member.unavailability_removed"]);
   assert.ok(entries.every(({ metadata }) => !JSON.stringify(metadata).includes("Example vacation")));
+
+  const rule = await operations.addTimeOffRule(artist.id, {
+    bandMemberId: member.id, frequency: "weekly", weekday: 6, startsOn: "2032-01-01"
+  }, actor.email, actor.id);
+  const recurring = [{ bandMemberId: member.id, memberName: member.name, startsOn: "2032-06-05", endsOn: "2032-06-05",
+    source: "time_off", recurring: true, summary: "Every Saturday" }];
+  const otherDay = await client.bandEvent.create({ data: {
+    artistId: artist.id, title: "Example Sunday Show", type: "gig", timezone: "America/Chicago", startsAt: new Date("2032-06-06T23:00:00Z")
+  } });
+  assert.deepEqual(await operations.eventConflicts(artist.id, event.id), recurring);
+  assert.deepEqual(await operations.eventConflicts(artist.id, otherDay.id), []);
+  assert.deepEqual((await operations.events(artist.id))[0].conflicts, recurring);
+  assert.deepEqual((await operations.eventDayOf(artist.id, event.id)).conflicts, recurring);
+  await operations.removeTimeOffRule(artist.id, rule.id, actor.email, actor.id);
+  assert.deepEqual(await operations.eventConflicts(artist.id, event.id), []);
 });
 
 test("database integration: band files round-trip and delete from disk", async (t) => {
@@ -3221,8 +3236,12 @@ test("database integration: rehearsal warnings, invitations and member RSVP", as
   const slot = { startsAt: "2042-06-06T04:30:00Z", endsAt: "2042-06-06T06:30:00Z", timezone: "America/Chicago" };
   await events.create({ type: "gig", title: "Example Gig", startsAt: "2042-06-06T05:30:00Z" }, op, req);
   await operations.addTimeOff(artist.id, { bandMemberId: member.id, startsOn: query.to, endsOn: query.to }, op.email, op.id);
+  const bassist = await client.bandMember.findFirstOrThrow({ where: { artistId: artist.id, name: "Example Bassist" } });
+  await operations.addTimeOffRule(artist.id, {
+    bandMemberId: bassist.id, frequency: "monthly", dayOfMonth: 6, startsOn: query.to, untilOn: query.to
+  }, op.email, op.id);
   const preview = await rehearsals.preview(slot, op, req);
-  assert.deepEqual(preview.map(({ source }) => source), ["blocked_date", "event_overlap"]);
+  assert.deepEqual(preview.map(({ source }) => source), ["blocked_date", "time_off", "event_overlap"]);
   assert.deepEqual(await rehearsals.list(query, op, req), []);
   const { event, conflicts } = await rehearsals.create({ ...slot, notes: "Example notes" }, op, req);
   assert.deepEqual(conflicts, preview);

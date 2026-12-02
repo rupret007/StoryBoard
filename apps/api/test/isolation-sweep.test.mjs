@@ -1035,7 +1035,11 @@ test("time off and event conflicts are scoped to the current band", async () => 
   const prisma = database({
     bandMember: readRows([member, foreignMember]),
     bandEvent: readRows([event, foreignEvent]),
-    memberUnavailability: unavailability
+    memberUnavailability: unavailability,
+    memberUnavailabilityRule: readRows([{
+      id: "foreign-rule", artistId: BAND_B, bandMemberId: foreignMember.id, bandMember: foreignMember,
+      startsOn, untilOn: null, frequency: "monthly", dayOfMonth: 5
+    }])
   });
   const dependencies = { OperationsService: new OperationsService(prisma, unexpected("audit")) };
   const call = (key, options) => invoke(key, { prisma, dependencies, ...options });
@@ -1082,6 +1086,66 @@ test("viewers can read time off and linked members can manage their own and the 
   assert.ok(audits.every(({ metadata }) => !JSON.stringify(metadata).includes("Example note")));
 });
 
+test("recurring time-off routes enforce band scope, role gates, and the per-member limit", async () => {
+  const [member, foreignMember] = bandRows("player", { name: "Example Player" });
+  const pattern = { frequency: "weekly", weekday: 2 };
+  const rows = [member, foreignMember].map((bandMember) => ({
+    id: `rule-${bandMember.id}`, artistId: bandMember.artistId, bandMember, bandMemberId: bandMember.id,
+    startsOn: new Date("2032-01-01"), untilOn: null, ...pattern
+  }));
+  const rules = readRows(rows);
+  const audits = [];
+  const models = {
+    bandMember: readRows([member, foreignMember]),
+    memberUnavailabilityRule: {
+      ...rules,
+      create: async ({ data }) => {
+        const row = { ...data, id: `rule-added-${rows.length}`, bandMember: member };
+        rows.push(row);
+        return row;
+      },
+      deleteMany: async ({ where }) => {
+        const index = rows.findIndex((row) => matches(row, where));
+        return { count: index < 0 ? 0 : rows.splice(index, 1).length };
+      }
+    }
+  };
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /time-off/rules")).sort(),
+    ["DELETE /time-off/rules/:id", "GET /time-off/rules", "POST /time-off/rules"]);
+  for (const role of ["viewer", "member", "owner"]) {
+    const prisma = database(models, role);
+    const dependencies = { OperationsService: new OperationsService(prisma, { log: async (entry, tx) => {
+      assert.equal(tx, prisma.client);
+      audits.push(entry);
+    } }) };
+    const call = (key, options) => invoke(key, { prisma, dependencies, ...options });
+    const body = { ...pattern, bandMemberId: member.id, startsOn: "2032-01-01", note: "Example note" };
+    const list = (bandMemberId) => call("GET /time-off/rules", { query: bandMemberId ? { bandMemberId } : {} });
+    const add = (fields = body) => call("POST /time-off/rules", { body: fields });
+    const remove = (id) => call("DELETE /time-off/rules/:id", { params: { id } });
+    assert.ok((await list()).every(({ artistId, summary }) => artistId === BAND_A && summary === "Every Tuesday"));
+    assert.deepEqual(await list(member.id), await list());
+    await assert.rejects(() => list(foreignMember.id), status(404));
+    if (role === "viewer") {
+      await assert.rejects(add, status(403));
+      await assert.rejects(() => remove(rows[0].id), status(403));
+    } else {
+      await assert.rejects(() => add({ ...body, bandMemberId: foreignMember.id }), status(404));
+      await assert.rejects(() => remove(rows[1].id), status(404));
+      const added = await add();
+      assert.equal(added.memberName, member.name);
+      assert.deepEqual(await remove(added.id), { id: added.id });
+      if (role === "owner") {
+        while (await rules.count({ where: { artistId: BAND_A, bandMemberId: member.id } }) < 20) await add();
+        await assert.rejects(add, status(409));
+      }
+    }
+  }
+  assert.ok(audits.some(({ action }) => action === "member.unavailability_rule_added"));
+  assert.ok(audits.some(({ action }) => action === "member.unavailability_rule_removed"));
+  assert.ok(audits.every(({ artistId, metadata }) => artistId === BAND_A && !JSON.stringify(metadata).includes("Example note")));
+});
+
 test("asset route inventory and foreign asset IDs are scoped to the resolved band", async () => {
   assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /assets")).sort(),
     ["DELETE /assets/:id", "GET /assets", "GET /assets/:id/download", "PATCH /assets/:id", "POST /assets"]);
@@ -1102,12 +1166,12 @@ test("asset route inventory and foreign asset IDs are scoped to the resolved ban
 });
 
 test("rehearsal reads and preview use the resolved band, and creation only invites its active members", async () => {
-  const body = { startsAt: "2042-06-06T00:30:00Z", timezone: "America/Chicago" };
+  const body = { startsAt: "2042-06-06T04:30:00Z", endsAt: "2042-06-06T06:30:00Z", timezone: "America/Chicago" };
   const startsAt = new Date(body.startsAt);
   const [member, foreign] = bandRows("player", { active: true, name: "Example Player", linkedOperatorId: actor.id });
   const inactive = { ...member, id: "inactive-player", active: false };
   const [rehearsal, foreignRehearsal] = bandRows("rehearsal", {
-    ...body, startsAt, endsAt: null, type: "rehearsal", status: "confirmed", title: "Example Rehearsal", participants: []
+    ...body, startsAt, endsAt: new Date(body.endsAt), type: "rehearsal", status: "confirmed", title: "Example Rehearsal", participants: []
   });
   const gig = { ...rehearsal, id: "gig-a", type: "gig", title: "Example Gig" };
   const foreignGig = { ...gig, id: "gig-b", artistId: BAND_B };
@@ -1126,7 +1190,11 @@ test("rehearsal reads and preview use the resolved band, and creation only invit
       return row;
     } },
     bandMember: readRows([member, foreign, inactive]),
-    memberUnavailability: readRows([block, { ...foreignBlock, bandMemberId: foreign.id, bandMember: foreign }])
+    memberUnavailability: readRows([block, { ...foreignBlock, bandMemberId: foreign.id, bandMember: foreign }]),
+    memberUnavailabilityRule: readRows([{
+      id: "midnight-rule", artistId: BAND_A, bandMemberId: member.id, bandMember: member,
+      startsOn: new Date("2042-06-06"), untilOn: null, frequency: "monthly", dayOfMonth: 6
+    }])
   });
   const dependencies = { OperationsService: new OperationsService(prisma, { log: async (entry, tx) => {
     assert.equal(tx, prisma.client);
@@ -1140,9 +1208,13 @@ test("rehearsal reads and preview use the resolved band, and creation only invit
   ));
   const listed = await call("GET /rehearsals", { query, prisma: database({}, "viewer") });
   assert.deepEqual(listed.map(({ id }) => id), [rehearsal.id]);
-  assert.deepEqual(listed[0].conflicts.map((row) => row.eventId ?? row.bandMemberId), [member.id, gig.id]);
+  assert.deepEqual(listed[0].conflicts.map((row) => row.eventId ?? row.bandMemberId), [member.id, member.id, gig.id]);
+  assert.deepEqual(listed[0].conflicts[1], {
+    bandMemberId: member.id, memberName: member.name, startsOn: "2042-06-06", endsOn: "2042-06-06",
+    source: "time_off", recurring: true, summary: "Monthly on the 6th"
+  });
   const conflicts = await call("POST /rehearsals/preview", { body });
-  assert.deepEqual(conflicts.map((row) => row.eventId ?? row.bandMemberId), [member.id, rehearsal.id, gig.id]);
+  assert.deepEqual(conflicts.map((row) => row.eventId ?? row.bandMemberId), [member.id, member.id, rehearsal.id, gig.id]);
   assert.equal(events.length, 5);
   assert.equal(audit.length, 0);
   const result = await call("POST /rehearsals", { body: { ...body, notes: "Example notes" } });
