@@ -56,9 +56,9 @@ test("settlement merch totals use sale prices and omit all totals if any currenc
   const item = { name: "Example Tee", variant: "M", currency: "USD" };
   const sale = { itemId: "example-tee", quantity: 2, unitPriceMinor: 1500, item };
   const rows = [
-    { id: "matching", currency: "USD", event: { id: "example-show", merchSales: [sale, { ...sale, quantity: 1, unitPriceMinor: 2000 }] } },
-    { id: "mixed", currency: "USD", event: { id: "second-show", merchSales: [sale, { ...sale, item: { ...item, currency: "CAD" } }] } },
-    { id: "empty", currency: "CAD", status: "finalized", event: { id: "third-show", merchSales: [] } }
+    { id: "matching", currency: "USD", merchAppliedMinor: 2000, event: { id: "example-show", merchSales: [sale, { ...sale, quantity: 1, unitPriceMinor: 2000 }] } },
+    { id: "mixed", currency: "USD", merchAppliedMinor: 0, event: { id: "second-show", merchSales: [sale, { ...sale, item: { ...item, currency: "CAD" } }] } },
+    { id: "empty", currency: "CAD", status: "finalized", merchAppliedMinor: 0, event: { id: "third-show", merchSales: [] } }
   ];
   const operations = new OperationsService({ client: { settlement: { findMany: async ({ where, include }) => {
     assert.deepEqual(where, { artistId });
@@ -68,11 +68,11 @@ test("settlement merch totals use sale prices and omit all totals if any currenc
   const [matching, mixed, empty] = await operations.settlements(artistId);
   assert.deepEqual(matching.event, { id: "example-show" });
   assert.deepEqual(matching.merch, {
-    grossMinor: 5000, units: 3,
+    grossMinor: 5000, units: 3, appliedMinor: 2000, pendingMinor: 3000,
     byItem: [{ itemId: "example-tee", name: "Example Tee", variant: "M", grossMinor: 5000, units: 3 }]
   });
   assert.deepEqual(mixed.merch, { mismatchedCurrency: true });
-  assert.deepEqual(empty.merch, { grossMinor: 0, units: 0, byItem: [] });
+  assert.deepEqual(empty.merch, { grossMinor: 0, units: 0, appliedMinor: 0, pendingMinor: 0, byItem: [] });
 });
 
 test("a sale captures the price, decrements stock and can be undone once", async () => {
