@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 
@@ -11,7 +12,8 @@ const { AuditService } = require("../dist/audit/audit.service.js");
 const { MembershipService } = require("../dist/auth/membership.service.js");
 const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
 const { validateEnv } = require("../dist/config/env.validation.js");
-const { defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
+const { BookingAgentReplyClassification } = require("../dist/generated/prisma/enums.js");
+const { bookingAgentReasonLabels, defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
 const actor = { id: "example-operator", email: "operator@example.com", name: null };
 const req = { storyboardSession: { currentArtistId: "example-owner-band" } };
 
@@ -147,4 +149,60 @@ test("send gate selects mock with the flag off regardless of connection or auton
   assert.equal(agentGate("true").gmail(registry, {
     ...input, sentToday: 10, settings: { ...input.settings, autonomyLevel: "auto_within_limits" }
   }).mode, "mock");
+});
+
+test("status and audit resolve viewer scope and exclude another band and unrelated audit events", async () => {
+  const now = new Date("2030-06-02T03:00:00Z");
+  const artistId = "example-viewer-band", other = "example-owner-band";
+  const actions = [
+    { artistId, kind: "first_pitch", status: "sent", createdAt: now, updatedAt: now },
+    { artistId, kind: "first_pitch", status: "blocked", createdAt: new Date("2030-06-02T06:00:00Z"), updatedAt: new Date("2030-06-02T06:00:00Z") },
+    { artistId: other, kind: "first_pitch", status: "sent", createdAt: now, updatedAt: now }
+  ];
+  const events = [
+    { id: "run", artistId, aggregateType: "booking_agent", action: "run_completed", createdAt: now, metadata: {} },
+    { id: "opt-out", artistId, aggregateType: "booking_agent", action: "opt_out_added", createdAt: now, metadata: { value: "booking@example.com" } },
+    { id: "unrelated", artistId, aggregateType: "booking", action: "changed" },
+    { id: "foreign", artistId: other, aggregateType: "booking_agent", action: "run_completed" }
+  ];
+  const db = { client: {
+    artistMembership: { findUnique: async ({ where }) => where.operatorId_artistId.artistId === artistId ? { role: "viewer" } : null },
+    bookingAgentSettings: { findUnique: async ({ where }) => {
+      assert.equal(where.artistId, artistId);
+      return { ...defaults, maxFollowUps: 0 };
+    } },
+    bookingAgentAction: { findMany: async ({ where }) => actions.filter((row) => row.artistId === where.artistId) },
+    task: { count: async ({ where }) => {
+      assert.deepEqual(where, { artistId, status: { not: "done" }, sourceKey: { startsWith: "booking_agent_reply:" } });
+      return 1;
+    } },
+    auditEvent: { findMany: async ({ where, skip, take }) => events.filter((row) => row.artistId === where.artistId &&
+      row.aggregateType === where.aggregateType && (!where.action || row.action === where.action)).slice(skip, skip + take) }
+  } };
+  const agent = new BookingAgentService(db);
+  const controller = new BookingAgentController({ status: (id) => agent.status(id, now), auditEvents: agent.auditEvents.bind(agent) },
+    new MembershipService(db), new RolePolicyService(db), undefined, { get: (key) => key === "BOOKING_AGENT_SCHEDULER_ENABLED" });
+  const status = await controller.status(actor, req, artistId);
+  assert.deepEqual(status.today, { pitched: 1, drafted: 0, approval_requested: 0, sent: 1, blocked: 0 });
+  assert.deepEqual([status.openEscalations, status.dueFollowUps, status.realSendingEnabled, status.schedulerEnabled], [1, 0, false, true]);
+  assert.equal((await controller.audit(actor, req, artistId, { limit: "1" })).hasMore, true);
+  const page = await controller.audit(actor, req, artistId, { limit: "1", page: "2" });
+  assert.equal(page.hasMore, false);
+  assert.deepEqual(page.events.map(({ id, metadata }) => [id, metadata.value]), [["opt-out", "•••@example.com"]]);
+  assert.deepEqual((await controller.audit(actor, req, artistId, { runs: "true" })).events.map(({ id }) => id), ["run"]);
+  await assert.rejects(controller.status(actor, req, other), { status: 403 });
+  await assert.rejects(controller.audit(actor, req, other, {}), { status: 403 });
+});
+
+test("shared labels cover booking policy and service reason codes", () => {
+  const sources = [
+    "../../../packages/shared/src/booking-agent-policy.ts", "../../../packages/shared/src/booking-agent-dates.ts",
+    "../src/booking-agent/booking-agent.service.ts", "../src/booking-agent/negotiation.ts"
+  ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8")).join("\n");
+  const expressions = /(?:\b(?:return|reason:|skipped:|escalationReason =|reasons\.push\()\s*("[a-z_]+")|(?:\breasons:\s*|\bblock\()\[([^\]\n]*)\]|\b(?:stop|skip|escalate)\(([^)\n]*)\))/g;
+  const reasons = [...sources.matchAll(expressions)]
+    .flatMap(([, literal, array, argument]) => [...(literal ?? array ?? argument).matchAll(/"([a-z_]+)"/g)].map(([, code]) => code));
+  const codes = new Set([...reasons, ...Object.values(BookingAgentReplyClassification)]);
+  assert.ok(codes.size >= 40);
+  for (const code of codes) assert.match(bookingAgentReasonLabels[code] ?? "", /\.$/, code);
 });

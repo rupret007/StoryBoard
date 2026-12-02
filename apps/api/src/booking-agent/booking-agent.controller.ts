@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { bookingAgentSettingsPatch, bookingOptOutSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -7,6 +8,7 @@ import { MembershipService } from "../auth/membership.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { RolePolicyService } from "../auth/role-policy.service";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { BookingAgentActionKind, BookingAgentActionStatus } from "../generated/prisma/enums";
 import { BookingAgentScheduler } from "./booking-agent.scheduler";
 import { BookingAgentService } from "./booking-agent.service";
 
@@ -16,6 +18,10 @@ const pageQuery = z.strictObject({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25)
 });
+const actionQuery = pageQuery.extend({
+  kind: z.enum(BookingAgentActionKind).optional(), status: z.enum(BookingAgentActionStatus).optional()
+});
+const auditQuery = pageQuery.extend({ runs: z.literal("true").optional() });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
@@ -32,7 +38,8 @@ export class BookingAgentController {
     private readonly agent: BookingAgentService,
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService,
-    private readonly scheduler: BookingAgentScheduler
+    private readonly scheduler: BookingAgentScheduler,
+    private readonly config: ConfigService
   ) {}
 
   private artistId(operator: RequestOperator, req: FastifyRequest, header?: string) {
@@ -62,8 +69,24 @@ export class BookingAgentController {
 
   @Get("actions")
   async actions(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
-    const { page, limit } = parse(pageQuery, query);
-    return this.agent.actions(await this.artistId(actor, req, header), page, limit);
+    const { page, limit, kind, status } = parse(actionQuery, query);
+    const artistId = await this.artistId(actor, req, header);
+    return this.agent.actions(artistId, page, limit, await this.roles.getRole(actor.id, artistId) === "owner",
+      { ...(kind && { kind }), ...(status && { status }) });
+  }
+
+  @Get("status")
+  async status(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    return { ...await this.agent.status(await this.artistId(actor, req, header)),
+      realSendingEnabled: this.config.get<boolean>("BOOKING_AGENT_REAL_SEND_ENABLED") === true,
+      schedulerEnabled: this.config.get<boolean>("BOOKING_AGENT_SCHEDULER_ENABLED") === true };
+  }
+
+  @Get("audit")
+  async audit(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
+    const { page, limit, runs } = parse(auditQuery, query);
+    const artistId = await this.artistId(actor, req, header);
+    return this.agent.auditEvents(artistId, page, limit, await this.roles.getRole(actor.id, artistId) === "owner", runs === "true");
   }
 
   @Post("replies/ingest")
@@ -76,7 +99,8 @@ export class BookingAgentController {
   @Get("replies")
   async replies(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header: string | undefined, @Query() query: unknown) {
     const { page, limit } = parse(pageQuery, query);
-    return this.agent.replies(await this.artistId(actor, req, header), page, limit);
+    const artistId = await this.artistId(actor, req, header);
+    return this.agent.replies(artistId, page, limit, await this.roles.getRole(actor.id, artistId) === "owner");
   }
 
   @Post("negotiate")
@@ -88,7 +112,8 @@ export class BookingAgentController {
 
   @Get("holds")
   async holds(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
-    return this.agent.holds(await this.artistId(actor, req, header));
+    const artistId = await this.artistId(actor, req, header);
+    return this.agent.holds(artistId, await this.roles.getRole(actor.id, artistId) === "owner");
   }
 
   @Get("settings")

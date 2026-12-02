@@ -399,7 +399,7 @@ function TaskRow({
   }
 
   return (
-    <tr className="border-t border-[var(--border)]">
+    <tr id={`task-${t.id}`} className="border-t border-[var(--border)]">
       <td className="py-3 pr-4 text-[var(--text-primary)]">{t.title}</td>
       <td className="py-3 pr-4">
         <select
