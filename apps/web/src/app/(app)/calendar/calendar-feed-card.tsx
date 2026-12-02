@@ -5,7 +5,8 @@ import { apiFetch } from "@/lib/api";
 
 export type FeedStatus = { active: boolean; createdAt: string | null; lastUsedAt: string | null };
 const inactive: FeedStatus = { active: false, createdAt: null, lastUsedAt: null };
-const formatTime = (value: string) => new Date(value).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+// Shown in the viewer's own time zone; the server render may differ, so <time> opts out of hydration warnings.
+const formatTime = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string; initialStatus: FeedStatus | null }) {
   const [status, setStatus] = useState(initialStatus);
@@ -56,15 +57,18 @@ export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string
         : status.active ? (
           <>
             <p className="break-words text-sm text-[var(--text-secondary)]">
-              {status.createdAt ? <>Created <time dateTime={status.createdAt}>{formatTime(status.createdAt)}</time>. </> : null}
-              {status.lastUsedAt ? <>Last used <time dateTime={status.lastUsedAt}>{formatTime(status.lastUsedAt)}</time>.</> : "Last used: Never."}
+              {status.createdAt ? <>Created <time dateTime={status.createdAt} suppressHydrationWarning>{formatTime(status.createdAt)}</time>. </> : null}
+              {status.lastUsedAt ? <>Last used <time dateTime={status.lastUsedAt} suppressHydrationWarning>{formatTime(status.lastUsedAt)}</time>.</> : "Last used: Never."}
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("POST")}>Replace link</button>
               <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("DELETE")}>Turn off</button>
             </div>
           </>
-        ) : <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("POST")}>Create private link</button>}
+        ) : <>
+          <p className="text-sm text-[var(--text-secondary)]">Add this band&apos;s shows and rehearsals to your phone&apos;s calendar. The link is private to you, read-only, and you can turn it off anytime.</p>
+          <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("POST")}>Create private link</button>
+        </>}
       {url ? (
         <div className="min-w-0 space-y-2 text-sm">
           <label htmlFor="private-calendar-link" className="block font-medium">Private calendar link</label>
