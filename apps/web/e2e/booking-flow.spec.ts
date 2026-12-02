@@ -31,6 +31,9 @@ async function signInForBrowserTest(page: Page) {
   await expect(devLogin).toBeVisible();
   await expect(devLogin).toHaveAttribute("href", `${browserTestApiUrl}/auth/dev/login`);
   await devLogin.click();
+  // The "Command center" heading also renders on the API-unavailable page, so prove the loaded dashboard itself rendered.
+  await expect(page.getByTestId("dashboard-loaded")).toBeVisible();
+  await expect(page.getByTestId("dashboard-api-unavailable")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Command center" })).toBeVisible();
   await expect.poll(async () => (await page.context().cookies()).some((cookie) => cookie.name === "sb_session"), { message: "Dev login must establish the browser session cookie" }).toBe(true);
 }

@@ -69,7 +69,7 @@ export default async function DashboardPage() {
 
   if (commandCenterUnavailable) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6" data-testid="dashboard-api-unavailable">
         <PageHeader
           title="Command center"
           description="Connect the API to see live operational data."
@@ -117,7 +117,7 @@ export default async function DashboardPage() {
       ]
     : [];
   return (
-    <div className="space-y-10">
+    <div className="space-y-10" data-testid="dashboard-loaded">
       <PageHeader
         title="Command center"
         description="See your bookings, follow-ups, and work that needs your attention."

@@ -35,3 +35,12 @@ test("a failed command-center fetch does not claim a quiet or empty workspace", 
   assert.match(dashboard, /tasksLoadError \?/);
   assert.match(dashboard, /statsLoadError \?/);
 });
+
+test("the loaded dashboard and the API-unavailable page carry distinct test ids", () => {
+  // Both states render the "Command center" heading; browser tests must tell them apart.
+  const unavailable = dashboard.indexOf('data-testid="dashboard-api-unavailable"');
+  const loaded = dashboard.indexOf('data-testid="dashboard-loaded"');
+  const unavailableBranch = dashboard.indexOf("if (commandCenterUnavailable) {");
+  assert.ok(unavailableBranch !== -1 && unavailable > unavailableBranch && loaded > unavailable);
+  assert.equal(dashboard.split('data-testid="dashboard-loaded"').length - 1, 1);
+});
