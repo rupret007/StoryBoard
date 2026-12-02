@@ -32,7 +32,8 @@ const [
   mockAdaptersMod,
   managerMod,
   managerEvaluationMod,
-  operationsMod
+  operationsMod,
+  merchMod
 ] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
@@ -50,7 +51,8 @@ const [
   load("integrations/adapters/mock/mock-adapters.js"),
   load("manager/manager.service.js"),
   load("manager/manager-evaluation.js"),
-  load("operations/operations.service.js")
+  load("operations/operations.service.js"),
+  load("operations/merch.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
@@ -122,6 +124,29 @@ test("database integration: the calendar serves a gig and rehearsal to a band vi
   } finally {
     await app.close();
   }
+});
+
+test("merch sales and undo update real stock and concurrent sales cannot oversell", async () => {
+  const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-merch-band" } });
+  const event = await client.bandEvent.create({ data: { artistId: artist.id, type: "gig", title: "Example Hall Show" } });
+  const actor = await client.operator.create({ data: { email: "merch-owner@example.com" } });
+  const merch = new merchMod.MerchService(prisma, audit);
+  const item = await merch.createItem(artist.id, { name: "Example Tee", onHand: 10, priceMinor: 1500 }, actor);
+  const record = (quantity) => merch.recordSale(artist.id, { itemId: item.id, eventId: event.id, quantity }, actor);
+  const stock = async () => (await client.merchItem.findUniqueOrThrow({ where: { id: item.id, artistId: artist.id } })).onHand;
+
+  const sale = await record(2);
+  assert.equal(await stock(), 8);
+  assert.equal((await merch.summary(artist.id, event.id)).grossMinor, 3000);
+  await merch.undoSale(artist.id, sale.id, actor);
+  assert.equal(await stock(), 10);
+  assert.equal((await merch.summary(artist.id, event.id)).units, 0);
+
+  const attempts = await Promise.allSettled([record(6), record(6)]);
+  assert.equal(attempts.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(attempts.find((result) => result.status === "rejected")?.reason?.getStatus(), 409);
+  assert.equal(await stock(), 4);
+  assert.equal((await merch.summary(artist.id, event.id)).units, 6);
 });
 
 test("database integration: tenant links, roles, registration binding, and audits", async () => {

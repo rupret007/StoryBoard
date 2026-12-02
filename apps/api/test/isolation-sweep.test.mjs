@@ -826,6 +826,32 @@ test("calendar bounds the artist query and buckets starts in event timezones", a
   ]);
 });
 
+test("merch routes enforce the resolved band for inventory, sales and show filters", async () => {
+  const { MerchService } = await load("operations/merch.service.js");
+  const items = bandRows("merch-item", { name: "Example Tee", variant: null, active: true, onHand: 10, priceMinor: 1500 });
+  const events = bandRows("event");
+  const sales = bandRows("merch-sale", { quantity: 2, unitPriceMinor: 1500 }).map((sale, i) => ({
+    ...sale, itemId: items[i].id, eventId: events[i].id, item: { name: items[i].name, variant: null }
+  }));
+  const prisma = database({
+    merchItem: { ...readRows(items), updateManyAndReturn: async ({ where }) => items.filter((item) => matches(item, where)) },
+    merchSale: readRows(sales), bandEvent: readRows(events)
+  });
+  const call = (key, input) => invoke(key, {
+    operator: other, target: BAND_B, prisma, dependencies: { MerchService: new MerchService(prisma, forbiddenSideEffect) }, ...input
+  });
+  assert.deepEqual(await call("GET /merch/items"), [items[1]]);
+  assert.deepEqual(await call("GET /merch/sales"), [sales[1]]);
+  assert.equal((await call("GET /merch/summary")).grossMinor, 3000);
+  for (const path of ["sales", "summary"]) {
+    await assert.rejects(() => call(`GET /merch/${path}`, { query: { eventId: events[0].id } }), status(404));
+  }
+  await assert.rejects(() => call("PATCH /merch/items/:id", { params: { id: items[0].id }, body: { onHand: 5 } }), status(404));
+  await assert.rejects(() => call("DELETE /merch/sales/:id", { params: { id: sales[0].id } }), status(404));
+  await assert.rejects(() => call("POST /merch/sales", { body: { itemId: items[0].id, quantity: 1 } }), status(404));
+  await assert.rejects(() => call("POST /merch/sales", { body: { itemId: items[1].id, eventId: events[0].id, quantity: 1 } }), status(404));
+});
+
 test("band-keyed booking profiles, advisor runs and Manager profiles select the requested band", async () => {
   const fixtures = [
     ["artistBookingProfile", async (prisma) => (await new BookingProfilesService(prisma).get(BAND_B)).profile],
