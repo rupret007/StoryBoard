@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildBookingLoop } from "@storyboard/shared";
+import { renderToStaticMarkup } from "react-dom/server";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+test("the loop renders setup for a new band and highlights the first actionable step", async () => {
+  const artistId = "test-band";
+  let replyCount = 0;
+  const { default: BookingLoopPage } = loadWebModule("../src/app/(app)/booking-loop/page.tsx", {
+    imports: {
+      "@storyboard/ui": { PageHeader: () => null, SurfaceCard: "section", Badge: "span" },
+      "next/link": { default: "a" },
+      "@/lib/api-server": {
+        serverBandAccess: async () => ({ artistId, canManage: false }),
+        serverApiFetch: async (path, init) => {
+          assert.equal(path, "/booking-loop");
+          assert.equal(init.artistId, artistId);
+          return buildBookingLoop({
+            artistId, replyCount, campaignFollowUpCount: 0, pipelineFollowUpCount: 0,
+            targets: [], hasPitchTemplate: false, hasReadyProspect: false, pendingPitchCount: 0
+          });
+        }
+      }
+    }
+  });
+  const firstRun = renderToStaticMarkup(await BookingLoopPage());
+  assert.match(firstRun, /href="\/setup"/);
+  assert.doesNotMatch(firstRun, /aria-current="step"/);
+  replyCount = 2;
+  const active = renderToStaticMarkup(await BookingLoopPage());
+  assert.match(active, /aria-current="step"[^]*?Replies to handle<\/h2><span[^>]*>2<\/span>/);
+  assert.doesNotMatch(active, /href="\/setup"/);
+});
+
+test("the weekly-loop campaign entry locks delivery to draft_only", async () => {
+  const artistId = "test-band";
+  const requests = [];
+  const template = { id: "tpl-1", kind: "pitch_first", name: "First pitch", version: 1, active: true,
+    bodyTemplate: "Subject: Test Band at {{prospectName}}\nHi {{contactName}}, Test Band would love to play." };
+  const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/page.tsx", {
+    imports: {
+      "@storyboard/ui": { PageHeader: "header" },
+      "./booking-campaigns-client": { BookingCampaignsClient: "campaign-client" },
+      "@/lib/api-server": {
+        serverBandAccess: async () => ({ artistId, artistName: "Test Band", isOwner: true, canManage: true, accessState: "manage" }),
+        serverApiFetch: async (path, init) => {
+          assert.equal(init.artistId, artistId);
+          if (path === "/document-templates?kind=pitch_first") return [template];
+          if (path === "/booking-profile") return { profile: null };
+          return [];
+        }
+      }
+    }
+  });
+  const props = async (searchParams) =>
+    elements(await CampaignPage({ searchParams: Promise.resolve(searchParams) })).find(({ type }) => type === "campaign-client").props;
+  assert.equal((await props({})).lockDraftOnly, false);
+  const weekly = await props({ from: "weekly-loop" });
+  assert.equal(weekly.lockDraftOnly, true);
+
+  const { BookingCampaignsClient } = loadWebModule("../src/app/(app)/booking-campaigns/booking-campaigns-client.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span", EmptyState: "div" },
+      "@/components/buyer-contact-linker": { BuyerContactLinker: "contact-linker" },
+      "./pitch-templates": { PitchTemplates: "pitch-templates" },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return {}; } },
+      "next/navigation": { useRouter: () => ({ refresh() {} }) },
+      react: { useState: (initial) => component.useState(initial), useEffect: () => {} }
+    }
+  });
+  const component = mountComponent(BookingCampaignsClient);
+  const form = () => elements(component.render(weekly)).find(({ type }) => type === "form");
+  const fields = elements(form());
+  assert.ok(!fields.some(({ type, props }) => type === "option" && props.value === "send_on_execution"),
+    "weekly loop must not offer send-on-execution");
+  assert.ok(fields.some(({ props }) => props?.["data-testid"] === "weekly-loop-draft-only"), "locked draft-only notice is shown");
+  fields.find(({ type, props }) => type === "input" && props.placeholder === "First booking outreach")
+    .props.onChange({ target: { value: "Test weekly batch" } });
+  await form().props.onSubmit({ preventDefault() {} });
+  const created = requests.find(({ path }) => path === "/booking-campaigns");
+  assert.ok(created, "campaign create request sent");
+  assert.equal(created.scope, artistId);
+  assert.equal(created.init.json.deliveryMode, "draft_only");
+});

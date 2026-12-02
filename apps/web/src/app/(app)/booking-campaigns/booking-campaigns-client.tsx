@@ -48,7 +48,8 @@ export function BookingCampaignsClient({
   sprints,
   accessState,
   campaignsLoaded,
-  loadError
+  loadError,
+  lockDraftOnly = false
 }: {
   artistId: string | null;
   isOwner: boolean;
@@ -61,6 +62,8 @@ export function BookingCampaignsClient({
   accessState: "manage" | "read_only" | "unavailable";
   campaignsLoaded: boolean;
   loadError: string | null;
+  /** Weekly-loop entry: delivery is locked to draft_only and cannot be changed. */
+  lockDraftOnly?: boolean;
 }) {
   const canManage = Boolean(artistId) && accessState === "manage" && campaignsLoaded && !loadError;
   const apiFetch = scopedApiFetch(canManage ? artistId : null);
@@ -111,7 +114,7 @@ export function BookingCampaignsClient({
           subjectTemplate: pitch.subjectTemplate,
           bodyTemplate: pitch.bodyTemplate,
           defaultFollowUpDays: Number(form.defaultFollowUpDays),
-          deliveryMode: form.deliveryMode,
+          deliveryMode: lockDraftOnly ? "draft_only" : form.deliveryMode,
           marketSprintId: form.marketSprintId || null
         }
       });
@@ -201,7 +204,11 @@ export function BookingCampaignsClient({
             </select>
           </label>
           <div className="grid gap-3 md:grid-cols-[1fr_160px]"><label className="block"><span className="sb-label">Subject template</span><input required maxLength={240} className="sb-input mt-1.5" value={pitch.subjectTemplate} onChange={(event) => setPitchDraft({ ...pitch, subjectTemplate: event.target.value })} /></label><label className="block"><span className="sb-label">Follow-up days</span><input required min="1" max="90" type="number" className="sb-input mt-1.5" value={form.defaultFollowUpDays} onChange={(event) => setForm({ ...form, defaultFollowUpDays: event.target.value })} /></label></div>
-          <label className="block"><span className="sb-label">Delivery after approval</span><select className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</span></label>
+          {lockDraftOnly ? (
+            <p className="text-sm text-[var(--text-secondary)]" data-testid="weekly-loop-draft-only">Weekly batch: delivery is locked to Gmail drafts only. An approved batch creates drafts after a separate Execute action; nothing is sent.</p>
+          ) : (
+            <label className="block"><span className="sb-label">Delivery after approval</span><select className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</span></label>
+          )}
           <label className="block"><span className="sb-label">Market sprint</span><select className="sb-select mt-1.5" value={form.marketSprintId} onChange={(event) => setForm({ ...form, marketSprintId: event.target.value })}><option value="">Unassigned</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>
           <label className="block"><span className="sb-label">Email template</span><textarea required maxLength={12_000} className="sb-input mt-1.5 min-h-48 font-mono text-sm" value={pitch.bodyTemplate} onChange={(event) => setPitchDraft({ ...pitch, bodyTemplate: event.target.value })} /></label>
           <div><button className="sb-btn-primary" disabled={busy === "create"} type="submit"><Plus className="h-4 w-4" />Create campaign</button></div>

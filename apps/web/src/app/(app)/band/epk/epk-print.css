@@ -1,0 +1,39 @@
+@media print {
+  body:has(.epk-sheet) {
+    background: #fff;
+    color: #161616;
+    color-scheme: light;
+  }
+
+  /* Keep the sheet in normal flow so a long kit can span pages. */
+  body:has(.epk-sheet) :has(.epk-sheet) {
+    display: block;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  body:has(.epk-sheet) > :not(.epk-sheet, :has(.epk-sheet)),
+  body :has(.epk-sheet) > :not(.epk-sheet, :has(.epk-sheet)) {
+    display: none !important;
+  }
+
+  .epk-sheet {
+    --border: #ccc;
+    --accent: #161616;
+    --text-secondary: #404040;
+    background: transparent;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .epk-sheet :is(h2, h3) {
+    break-after: avoid;
+  }
+
+  .epk-sheet :is(li, dl > div) {
+    break-inside: avoid;
+  }
+}

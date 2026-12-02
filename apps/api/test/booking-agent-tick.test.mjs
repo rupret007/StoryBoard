@@ -672,6 +672,25 @@ test("mock pitch, date offer, tentative hold and explicit venue confirmation", a
   f.assertMockOnly();
 });
 
+test("a failed hold-acceptance send leaves no hold, no opportunity change, and no calendar call", async () => {
+  const f = await negotiationFixture();
+  const stageBefore = f.opportunity.stage;
+  const send = f.mailbox.sendMessage;
+  f.mailbox.sendMessage = async () => { throw new Error("simulated send failure"); };
+  try {
+    await f.ingest("offered_date", datedOffer);
+  } catch {
+    // A failed send may surface as an error; either way no hold may exist.
+  }
+  f.mailbox.sendMessage = send;
+  assert.equal(f.mailbox.messagesFor(f.pitch.targetEmail).length, 1);
+  assert.deepEqual(f.calendarHolds, []);
+  assert.equal(f.events.filter(({ status }) => status === "hold").length, 0);
+  assert.equal(f.opportunity.stage, stageBefore);
+  assert.ok(!f.audit.some(({ action }) => action === "hold_placed"));
+  f.assertMockOnly();
+});
+
 test("ambiguous or sensitive confirmations preserve the hold and open review tasks", async () => {
   const cases = [
     [`Yes, confirmed for ${offeredDay}.`, false, later, "yes"],
