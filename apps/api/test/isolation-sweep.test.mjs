@@ -859,3 +859,37 @@ test("viewer notification preferences write only to the caller's membership", as
     data: { workflowNotifyPrefs: defaultWorkflowNotifyPrefs }
   }]);
 });
+
+test("fan routes enforce band scope for rows, cursors, show relations, counts and exports", async () => {
+  const { FansService } = await load("operations/fans.service.js");
+  const events = bandRows("fan-event", { title: "Example Hall Show" });
+  const fans = bandRows("fan", { unsubscribedAt: null, consentAt: new Date("2030-01-01"), source: "show" })
+    .map((fan, i) => ({ ...fan, email: `fan-${i}@example.com`, eventId: events[i].id, event: events[i] }));
+  const prisma = database({
+    bandEvent: readRows(events),
+    fan: {
+      ...readRows(fans),
+      groupBy: async ({ where }) => fans.filter((fan) => matches(fan, where)).map(({ eventId }) => ({ eventId, _count: { eventId: 1 } })),
+      updateManyAndReturn: async ({ where }) => fans.filter((fan) => matches(fan, where)),
+      deleteMany: async ({ where }) => ({ count: fans.filter((fan) => matches(fan, where)).length })
+    }
+  }, "viewer");
+  const dependencies = { FansService: new FansService(prisma, { log: async ({ artistId }) => assert.equal(artistId, BAND_A) }) };
+  const read = (key, input) => invoke(key, { prisma, dependencies, ...input });
+  const write = (key, input) => read(key, { operator: other, target: BAND_B, ...input });
+  assert.deepEqual((await read("GET /fans")).fans, [fans[0]]);
+  await assert.rejects(() => read("GET /fans", { query: { cursor: fans[1].id } }), status(404));
+  const summary = await read("GET /fans/summary");
+  assert.deepEqual(summary, { subscribed: 1, unsubscribed: 0, byShow: [{ eventId: events[0].id, title: events[0].title, count: 1 }] });
+  const reply = { type: () => {}, headers: () => {} };
+  const csv = await read("GET /fans/export.csv", { reply });
+  assert.ok(csv.includes(fans[0].email) && !csv.includes(fans[1].email));
+  for (const key of ["GET /fans", "GET /fans/summary", "GET /fans/export.csv"]) {
+    await assert.rejects(() => read(key, { reply, query: { eventId: events[1].id } }), status(404));
+  }
+  const body = { email: "new@example.com", eventId: events[0].id, consent: true };
+  await assert.rejects(() => write("POST /fans", { body }), status(404));
+  await assert.rejects(() => write("POST /fans/import", { body: { ...body, source: "show", rows: [{ email: body.email }] } }), status(404));
+  await assert.rejects(() => write("PATCH /fans/:id", { params: { id: fans[0].id }, body: { unsubscribed: true } }), status(404));
+  await assert.rejects(() => write("DELETE /fans/:id", { params: { id: fans[0].id } }), status(404));
+});

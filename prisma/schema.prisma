@@ -568,6 +568,7 @@ model Artist {
   invoices                    Invoice[]
   payments                    PaymentRecord[]
   expenses                    Expense[]
+  fans                        Fan[]
   merchItems                  MerchItem[]
   merchSales                  MerchSale[]
   settlements                 Settlement[]
@@ -1590,6 +1591,7 @@ model BandEvent {
   invoices               Invoice[]
   expenses               Expense[]
   merchSales             MerchSale[]
+  fans                   Fan[]
   settlement             Settlement?
   managerRecommendations ManagerRecommendation[]
   approvals              ApprovalRequest[]
@@ -2327,4 +2329,33 @@ model BookingAgentReply {
   @@unique([id, artistId])
   @@index([artistId, createdAt, id])
   @@index([actionId, artistId])
+}
+
+enum FanSource {
+  show
+  website
+  social
+  import
+  other
+}
+
+model Fan {
+  id             String     @id @default(cuid())
+  artistId       String
+  email          String
+  name           String?    @db.VarChar(120)
+  city           String?    @db.VarChar(80)
+  source         FanSource  @default(other)
+  eventId        String?
+  consent        Boolean
+  consentAt      DateTime
+  unsubscribedAt DateTime?
+  notes          String?    @db.VarChar(300)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  artist         Artist     @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  event          BandEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@unique([artistId, email])
+  @@index([artistId, createdAt])
 }
