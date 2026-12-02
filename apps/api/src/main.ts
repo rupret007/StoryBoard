@@ -6,13 +6,14 @@ import { NestFactory } from "@nestjs/core";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
 import "./auth/request-operator";
+import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
 import { attachStripeWebhookRawBody } from "./integrations/stripe-webhook-raw-body";
 import { SocialMediaUploadAdapter } from "./social/social-media-upload-adapter";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new SocialMediaUploadAdapter()
+    new SocialMediaUploadAdapter(calendarFeedHttpOptions)
   );
 
   const config = app.get(ConfigService);

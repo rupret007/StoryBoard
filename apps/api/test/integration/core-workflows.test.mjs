@@ -3129,6 +3129,36 @@ test("database integration: band files round-trip and delete from disk", async (
   await assert.rejects(readFile(join(root, band.id, file.id)), { code: "ENOENT" });
 });
 
+test("private calendar feed uses a bearer URL without a session and stops after revocation", async () => {
+  const { CalendarFeedService } = await load("calendar-feed/calendar-feed.service.js");
+  const { CalendarFeedPublicController } = await load("calendar-feed/calendar-feed.controller.js");
+  const { ConfigService } = await import("@nestjs/config");
+  const artist = await client.artist.create({ data: { name: "Test Feed Band", slug: "test-feed-band" } });
+  const operator = await client.operator.create({ data: { email: "feed-viewer@example.com" } });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "viewer" } });
+  await client.bandEvent.create({ data: {
+    artistId: artist.id, type: "rehearsal", title: "Test Feed Rehearsal", startsAt: new Date(), locationName: "Example Studio"
+  } });
+  const feed = new CalendarFeedService(prisma, audit, new ConfigService({ API_URL: "https://example.com" }));
+  const { url } = await feed.rotate(operator, artist.id);
+  const path = new URL(url).pathname;
+  const module = await Test.createTestingModule({
+    controllers: [CalendarFeedPublicController],
+    providers: [{ provide: CalendarFeedService, useValue: feed }]
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter());
+  try {
+    await app.init();
+    const response = await app.inject({ method: "GET", url: path });
+    assert.equal(response.statusCode, 200);
+    assert.match(response.body, /BEGIN:VCALENDAR.*SUMMARY:Test Feed Rehearsal/s);
+    await feed.revoke(operator, artist.id);
+    assert.equal((await app.inject({ method: "GET", url: path })).statusCode, 404);
+  } finally {
+    await app.close();
+  }
+});
+
 test("database integration: rehearsal warnings, invitations and member RSVP", async () => {
   const { RehearsalsController, EventsController } = await load("operations/operations.controller.js");
   const artist = await client.artist.create({ data: { name: "Test Rehearsal Band", slug: "test-rehearsal-band" } });

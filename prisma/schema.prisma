@@ -475,6 +475,7 @@ model Operator {
   workflowEmailEnabled              Boolean                      @default(true)
   createdAt                         DateTime                     @default(now())
   updatedAt                         DateTime                     @updatedAt
+  calendarFeedTokens                CalendarFeedToken[]
   memberships                       ArtistMembership[]
   auditEvents                       AuditEvent[]
   invitesCreated                    ArtistMembershipInvite[]     @relation("InviteCreator")
@@ -510,6 +511,20 @@ model ArtistMembership {
   @@index([artistId])
 }
 
+model CalendarFeedToken {
+  id         String    @id @default(cuid())
+  operatorId String
+  artistId   String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  operator   Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  artist     Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([operatorId, artistId])
+}
+
 model Artist {
   id                          String                       @id @default(cuid())
   name                        String
@@ -531,6 +546,7 @@ model Artist {
   approvalReconciliations     ApprovalReconciliation[]
   commandRuns                 CommandRun[]
   integrations                IntegrationConnection[]
+  calendarFeedTokens          CalendarFeedToken[]
   memberships                 ArtistMembership[]
   bookingProfile              ArtistBookingProfile?
   bookingProspects            BookingProspect[]
