@@ -1,0 +1,614 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import test, { mock } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { RequestMethod } from "@nestjs/common";
+import {
+  CONTROLLER_WATERMARK, CUSTOM_ROUTE_ARGS_METADATA, GUARDS_METADATA, METHOD_METADATA,
+  MODULE_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA
+} from "@nestjs/common/constants.js";
+import { RouteParamtypes } from "@nestjs/common/enums/route-paramtypes.enum.js";
+import { ConfigModule, ConfigService } from "@nestjs/config";
+import { APP_GUARD, MetadataScanner } from "@nestjs/core";
+import { defaultBookingAgentSettings, defaultWorkflowNotifyPrefs } from "@storyboard/shared";
+import guardModule from "../dist/auth/session-auth.guard.js";
+import membershipModule from "../dist/auth/membership.service.js";
+import roleModule from "../dist/auth/role-policy.service.js";
+
+const { SessionAuthGuard } = guardModule;
+const { MembershipService } = membershipModule;
+const { RolePolicyService } = roleModule;
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const load = async (path) => (await import(pathToFileURL(join(dist, path)).href)).default;
+
+const publicRoutes = new Map(Object.entries({
+  "GET /health": "Liveness probe",
+  "GET /ready": "Readiness probe",
+  "GET /meta": "Public product metadata",
+  "GET /auth/operator/google/start": "Starts operator sign-in before a session exists",
+  "GET /auth/operator/google/callback": "Checks the OAuth state cookie and establishes the session",
+  "GET /auth/dev/login": "Dev bypass is gated by server configuration",
+  "GET /auth/google/callback": "Checks signed state, matching session, membership and owner role",
+  "GET /auth/meta/callback": "Checks signed state, matching session, membership and owner role",
+  "GET /auth/youtube-publish/callback": "Checks signed state, matching session, membership and owner role",
+  "GET /auth/tiktok/callback": "Checks signed state, matching session, membership and owner role",
+  "GET /social/media/:id/public/:token": "Token grants access to the associated media file",
+  "POST /integrations/stripe/webhook": "Checks the Stripe signature on the raw body",
+  "POST /integrations/telegram/webhook": "Redeems a /start registration token and checks the webhook secret when configured"
+}));
+
+const outsideArtistPolicy = new Map(Object.entries({
+  "GET /auth/me": "Operator-scoped membership enumeration",
+  "POST /auth/logout": "Clears the operator's session cookie",
+  "POST /memberships/invites/accept": "Pending invite token and signed-in email grant membership",
+  "POST /onboarding/artist": "Creates the first workspace only for an operator with no memberships"
+}));
+
+const personalWrites = new Map(Object.entries({
+  "POST /auth/session/artist": "Changes the operator's current band to one they belong to",
+  "PATCH /workflow/preferences": "Updates the caller's preferences for their own membership",
+  "PATCH /workflow/notifications/:id/read": "Marks a notification for the current band and recipient"
+}));
+
+// GET handlers that initiate a connection also require a write-capable role.
+const ownerGets = new Set(["GET /integrations/google/authorize", "GET /social/connect/:provider/start"]);
+
+function moduleGraph(root) {
+  const modules = new Set();
+  function visit(ref) {
+    const Type = ref.module ?? ref;
+    if (modules.has(ref)) return;
+    modules.add(ref);
+    for (const imported of [
+      ...(Reflect.getMetadata(MODULE_METADATA.IMPORTS, Type) ?? []), ...(ref.imports ?? [])
+    ]) visit(imported);
+  }
+  visit(root);
+  return [...modules];
+}
+
+const controllerFiles = readdirSync(dist, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith(".controller.js"));
+const controllers = new Set();
+for (const { parentPath, name } of controllerFiles) {
+  const exports = await load(join(parentPath.slice(dist.length), name));
+  for (const Type of Object.values(exports)) {
+    if (typeof Type === "function" && Reflect.getMetadata(CONTROLLER_WATERMARK, Type)) controllers.add(Type);
+  }
+}
+
+function routesFor(Type) {
+  const routes = [];
+  for (const name of new MetadataScanner().getAllMethodNames(Type.prototype)) {
+    const handler = Type.prototype[name];
+    if (Reflect.getMetadata(METHOD_METADATA, handler) === undefined) continue;
+    const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler)];
+    for (const prefix of [Reflect.getMetadata(PATH_METADATA, Type)].flat()) {
+      for (const path of [Reflect.getMetadata(PATH_METADATA, handler)].flat()) {
+        const key = `${method} /${[prefix, path].join("/").split("/").filter(Boolean).join("/")}`;
+        routes.push({ Type, name, handler, method, key });
+      }
+    }
+  }
+  return routes;
+}
+
+async function configuredModules() {
+  // Read the module graph without loading .env, constructing providers or starting Nest.
+  const config = mock.method(ConfigModule, "forRoot", () => ({ module: ConfigModule }));
+  try {
+    const { AppModule } = await load("app.module.js");
+    return moduleGraph(AppModule);
+  } finally {
+    config.mock.restore();
+  }
+}
+
+const modules = await configuredModules();
+for (const ref of modules) {
+  for (const Type of Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, ref.module ?? ref) ?? []) controllers.add(Type);
+}
+const routes = [...controllers].flatMap(routesFor);
+const routeByKey = new Map(routes.map((route) => [route.key, route]));
+
+test("session guard metadata and exact public route exceptions", () => {
+  assert.ok(routes.length > 0, "Expected compiled controller routes");
+  assert.equal(routeByKey.size, routes.length, "Expected unique method/path pairs");
+  const providers = modules.flatMap((ref) => [
+    ...(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, ref.module ?? ref) ?? []),
+    ...(ref.providers ?? [])
+  ]);
+  const globalGuard = providers.some((provider) => provider.provide === APP_GUARD &&
+    (provider.useClass === SessionAuthGuard || provider.useExisting === SessionAuthGuard));
+  const seenPublic = new Set();
+  const missingGuards = [];
+  for (const { Type, handler, key } of routes) {
+    const guards = [Type, handler].flatMap((target) => Reflect.getMetadata(GUARDS_METADATA, target) ?? []);
+    if (globalGuard || guards.includes(SessionAuthGuard)) continue;
+    if (publicRoutes.has(key)) seenPublic.add(key);
+    else missingGuards.push(`${key} (${Type.name})`);
+  }
+  assert.deepEqual(missingGuards, [], "Routes without SessionAuthGuard or a public exception");
+  assert.deepEqual([...seenPublic].sort(), [...publicRoutes.keys()].sort(), "Review stale public exceptions");
+  for (const key of [...outsideArtistPolicy.keys(), ...personalWrites.keys(), ...ownerGets]) {
+    assert.ok(routeByKey.has(key), `Review stale policy entry: ${key}`);
+  }
+});
+
+const BAND_A = "test-band-a";
+const BAND_B = "test-band-b";
+const actor = { id: "operator-a", email: "operator-a@example.com", name: null };
+const other = { id: "operator-b", email: "operator-b@example.com", name: null };
+
+function status(code, message) {
+  return (error) => {
+    assert.equal(error?.getStatus?.(), code, error?.stack);
+    if (message) assert.equal(error.message, message);
+    return true;
+  };
+}
+
+function unexpected(name) {
+  return new Proxy({}, {
+    get(_target, property) {
+      return () => assert.fail(`Unexpected ${name}.${String(property)}`);
+    }
+  });
+}
+
+// Apply the query's actual predicates to rows from both bands. A missing
+// artist predicate therefore lets Band B through. Unsupported filters fail loud.
+function matches(row, where = {}) {
+  return Object.entries(where).every(([key, value]) => {
+    if (value === undefined) return true;
+    if (value === null || typeof value !== "object") return row[key] === value;
+    const operators = Object.keys(value);
+    if (operators.length === 1 && "in" in value) return value.in.includes(row[key]);
+    if (operators.length === 1 && "notIn" in value) return !value.notIn.includes(row[key]);
+    if (operators.length === 1 && "not" in value) return row[key] !== value.not;
+    assert.fail(`Unsupported test predicate for ${key}: ${operators.join(", ")}`);
+  });
+}
+
+function readRows(rows) {
+  const findMany = async ({ where, skip = 0, take = rows.length }) =>
+    rows.filter((row) => matches(row, where)).slice(skip, skip + take);
+  const findFirst = async (query) => (await findMany(query))[0] ?? null;
+  return {
+    findMany, findFirst, findUnique: findFirst,
+    count: async ({ where }) => rows.filter((row) => matches(row, where)).length
+  };
+}
+
+function bandRows(model, fields = {}) {
+  return [BAND_A, BAND_B].map((artistId, index) => ({
+    id: `${model}-${index + 1}`, artistId, ...fields
+  }));
+}
+
+function database(models = {}, role = "member") {
+  const memberships = [
+    { operatorId: actor.id, artistId: BAND_A, role },
+    { operatorId: other.id, artistId: BAND_B, role: "owner" }
+  ];
+  const client = {
+    ...models,
+    artistMembership: {
+      ...readRows(memberships),
+      findUnique: ({ where }) => readRows(memberships).findFirst({ where: where.operatorId_artistId })
+    },
+    $transaction: async (fn) => fn(client)
+  };
+  return { client };
+}
+
+function invoke(routeKey, overrides = {}) {
+  const { Type, name, handler } = routeByKey.get(routeKey);
+  const {
+    prisma = database(), dependencies = {}, operator = actor, target = BAND_A,
+    currentArtistId = BAND_A, params = {}, query = {}, body = {}
+  } = overrides;
+  const membership = new MembershipService(prisma);
+  const roles = new RolePolicyService(prisma);
+  const context = {
+    ...dependencies, MembershipService: membership, RolePolicyService: roles, PrismaService: prisma
+  };
+  const controller = new Type(...Reflect.getMetadata("design:paramtypes", Type).map(
+    (Dep) => context[Dep.name] ?? unexpected(Dep.name)
+  ));
+  const headers = { "x-artist-id": target };
+  if (target === null) delete headers["x-artist-id"];
+  const req = { storyboardSession: { currentArtistId }, storyboardOperator: operator, headers };
+  const sources = {
+    [RouteParamtypes.REQUEST]: req, [RouteParamtypes.RESPONSE]: unexpected("reply"),
+    [RouteParamtypes.BODY]: body, [RouteParamtypes.QUERY]: query,
+    [RouteParamtypes.PARAM]: params, [RouteParamtypes.HEADERS]: headers
+  };
+  const args = [];
+  for (const [key, { index, data, factory }] of Object.entries(Reflect.getMetadata(ROUTE_ARGS_METADATA, Type, name) ?? {})) {
+    const [type] = key.split(":");
+    if (type.endsWith(CUSTOM_ROUTE_ARGS_METADATA)) {
+      args[index] = factory(data, { switchToHttp: () => ({ getRequest: () => req }) });
+    } else {
+      assert.ok(Object.hasOwn(sources, type), `Unsupported argument in ${routeKey}: ${key}`);
+      args[index] = typeof data === "string" ? sources[type][data] : sources[type];
+    }
+  }
+  return handler.apply(controller, args);
+}
+
+const { ArtistsService } = await load("artists/artists.service.js");
+const { InvitesService } = await load("memberships/invites.service.js");
+const { MembershipsAdminService } = await load("memberships/memberships-admin.service.js");
+const { OnboardingService } = await load("memberships/onboarding.service.js");
+
+function accessFixture(route, role, target) {
+  const artist = readRows([
+    { id: BAND_A, name: "Test Band A", slug: "test-band-a" },
+    { id: BAND_B, name: "Test Band B", slug: "default" }
+  ]);
+  const prisma = database({ artist }, role);
+  const roles = new RolePolicyService(prisma);
+  const audit = unexpected("audit");
+  const dependencies = {
+    ArtistsService: new ArtistsService(prisma),
+    InvitesService: new InvitesService(prisma, audit, roles),
+    MembershipsAdminService: new MembershipsAdminService(prisma, audit, roles),
+    OnboardingService: new OnboardingService(prisma, audit)
+  };
+  if (route === "GET /integrations/google/authorize") {
+    dependencies.ConfigService = new ConfigService({
+      GOOGLE_CLIENT_ID: "example-client", GOOGLE_CLIENT_SECRET: "example-placeholder",
+      GOOGLE_REDIRECT_URI: "https://example.com/callback"
+    });
+    dependencies.SecretBox = { configured: () => true };
+  }
+
+  return {
+    prisma, dependencies, target,
+    params: {
+      ...Object.fromEntries([...route.matchAll(/:(\w+)/g)].map(([, name]) => [name, `test-${name}`])),
+      provider: "meta"
+    },
+    query: ({
+      "GET /booking-prospects/discover": { city: "Test City" },
+      "GET /booking-agent/actions": {},
+      "GET /booking-agent/replies": {}
+    })[route] ?? { artistId: target, operatorId: other.id },
+    body: route === "POST /booking-agent/kill-switch" ? { engaged: true } :
+      { artistId: target, sourceArtistId: target, operatorId: other.id,
+        name: "Test Band", role: "viewer", email: other.email }
+  };
+}
+
+test("every artist-scoped handler rejects a band outside the operator's memberships", async (t) => {
+  const scoped = routes.filter(({ key }) => !publicRoutes.has(key) && !outsideArtistPolicy.has(key));
+  for (const { key } of scoped) {
+    await t.test(key, () => assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_B)), status(403)));
+  }
+});
+
+test("every artist-scoped mutation with a band write policy rejects a viewer", async (t) => {
+  const candidates = routes.filter(({ key, method }) => !publicRoutes.has(key) && !outsideArtistPolicy.has(key) &&
+    !personalWrites.has(key) && (!["GET", "HEAD", "OPTIONS"].includes(method) || ownerGets.has(key)));
+  for (const { key } of candidates) {
+    await t.test(key, () => assert.rejects(async () => invoke(key, accessFixture(key, "viewer", BAND_A)), status(403)));
+  }
+  const killSwitch = accessFixture("POST /booking-agent/kill-switch", "viewer", BAND_A);
+  killSwitch.body.engaged = false;
+  await assert.rejects(async () => invoke("POST /booking-agent/kill-switch", killSwitch), status(403));
+});
+
+test("members cannot change owner-only escalation, Telegram or booking-agent controls", async () => {
+  for (const key of [
+    "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
+    "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings"
+  ]) {
+    await assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_A)), status(403, "Owner only"));
+  }
+  const release = accessFixture("POST /booking-agent/kill-switch", "member", BAND_A);
+  release.body.engaged = false;
+  await assert.rejects(() => invoke("POST /booking-agent/kill-switch", release), status(403));
+});
+
+test("Google authorization gives the same forbidden response for foreign and missing bands", async () => {
+  const key = "GET /integrations/google/authorize";
+  for (const target of [BAND_B, "test-band-missing"]) {
+    await assert.rejects(() => invoke(key, accessFixture(key, "member", target)),
+      status(403, "Not a member of this artist"));
+  }
+});
+
+const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+const { EpkService } = await load("epk/epk.service.js");
+const { AuthService } = await load("auth/auth.service.js");
+const { WeeklySummaryService } = await load("summary/weekly-summary.service.js");
+const forbiddenSideEffect = unexpected("audit, queue, or adapter");
+
+test("operator session only advertises memberships belonging to that operator", async () => {
+  const prisma = database({ operator: readRows([actor, other]) });
+  prisma.client.artistMembership = readRows([
+    { artistId: BAND_A, operatorId: actor.id, role: "member", artist: { name: "Test Band A", slug: BAND_A } },
+    { artistId: BAND_B, operatorId: other.id, role: "owner", artist: { name: "Test Band B", slug: BAND_B } }
+  ]);
+  const dependencies = { AuthService: new AuthService(undefined, prisma) };
+  const result = await invoke("GET /auth/me", { prisma, dependencies, currentArtistId: BAND_B });
+  assert.deepEqual(result.memberships.map(({ artistId }) => artistId), [BAND_A]);
+  assert.equal(result.currentArtistId, null);
+});
+
+test("a viewer can switch their own session to a band they belong to", async () => {
+  const prisma = database({}, "viewer");
+  const dependencies = { AuthService: { setCurrentArtist: async (operatorId, artistId) => {
+    assert.equal(operatorId, actor.id);
+    assert.equal(artistId, BAND_A);
+  } } };
+  assert.deepEqual(await invoke("POST /auth/session/artist", {
+    prisma, dependencies, body: { artistId: BAND_A }
+  }), { ok: true, currentArtistId: BAND_A });
+});
+
+test("booking agent lists only its own actions, reply statuses and suppressions", async () => {
+  const actions = bandRows("agent-action", { status: "approval_requested" });
+  const replies = bandRows("agent-reply", { status: "escalated" });
+  const optOuts = bandRows("opt-out", { source: "manual", value: "example.com" });
+  const prisma = database({
+    bookingAgentAction: readRows(actions), bookingAgentReply: readRows(replies),
+    bookingOptOut: readRows(optOuts)
+  });
+  prisma.client.$queryRaw = async (_query, artistId) => assert.equal(artistId, BAND_A);
+  const service = new BookingAgentService(prisma, forbiddenSideEffect, forbiddenSideEffect,
+    forbiddenSideEffect, forbiddenSideEffect);
+  const read = (resource) => invoke(`GET /booking-agent/${resource}`, {
+    prisma, dependencies: { BookingAgentService: service }, query: { page: "1", limit: "1" }
+  });
+  assert.deepEqual(await read("actions"), {
+    page: 1, limit: 1, hasMore: false, actions: [actions[0]]
+  });
+  assert.deepEqual(await read("replies"), {
+    page: 1, limit: 1, hasMore: false, replies: [replies[0]]
+  });
+  assert.deepEqual(await service.optOuts(BAND_A), [optOuts[0]]);
+  await assert.rejects(() => service.removeOptOut(BAND_A, actor, optOuts[1].id), status(404));
+});
+
+test("booking agent settings, including enabled and kill-switch status, resolve per band", async () => {
+  const active = { ...defaultBookingAgentSettings, enabled: true, killSwitchEngaged: false };
+  const prisma = database({ bookingAgentSettings: readRows([{ artistId: BAND_B, ...active }]) });
+  const service = new BookingAgentService(prisma);
+  assert.deepEqual(await service.settings(BAND_A), defaultBookingAgentSettings);
+  assert.deepEqual(await service.settings(BAND_B), active);
+});
+
+test("booking-agent reply ingestion ignores another band's tracked threads", async () => {
+  const actions = bandRows("agent-action", { kind: "first_pitch", status: "drafted" })
+    .map((row) => ({ ...row, providerThreadId: `thread-${row.id}` }));
+  const prisma = database({ bookingAgentAction: readRows(actions), bookingAgentSettings: readRows([]) });
+  const checked = [];
+  const gmail = { mode: "mock", getTrackedThread: async (id) => { checked.push(id); return []; } };
+  const service = new BookingAgentService(prisma, forbiddenSideEffect, forbiddenSideEffect, forbiddenSideEffect, gmail);
+  assert.deepEqual(await service.ingestReplies(BAND_A, {}), {
+    checkedThreads: 1, failedThreads: 0, created: 0, replies: []
+  });
+  assert.deepEqual(checked, [actions[0].providerThreadId]);
+});
+
+test("EPK resolves one band's profile and rejects a foreign header or stale session", async () => {
+  const artist = readRows([
+    { id: BAND_A, name: "Test Band A", bookingProfile: null, bandMembers: [] },
+    { id: BAND_B, name: "Test Band B", bookingProfile: null, bandMembers: [] }
+  ]);
+  const prisma = database({ artist });
+  const epk = new EpkService(prisma);
+  const dependencies = { EpkService: epk };
+  const read = (overrides) => invoke("GET /epk", { prisma, dependencies, ...overrides });
+  assert.equal((await read()).bandName, "Test Band A");
+  assert.equal((await read({ operator: other, target: BAND_B })).bandName, "Test Band B");
+  await assert.rejects(() => read({ target: BAND_B }), status(403));
+  await assert.rejects(() => read({ target: null, currentArtistId: BAND_B }), status(403));
+});
+
+test("audit events, including booking-agent events, are filtered by band", async () => {
+  const events = bandRows("event", { aggregateType: "booking_agent", action: "reply_ingested", metadata: {} });
+  const prisma = database({ auditEvent: readRows(events) });
+  assert.deepEqual(await invoke("GET /audit-events", { prisma }), [events[0]]);
+  assert.deepEqual(await invoke("GET /audit-events", { prisma, operator: other, target: BAND_B }), [events[1]]);
+});
+
+test("dashboard counts and weekly summary keep the other band's activity out", async () => {
+  const opportunities = bandRows("opportunity", { stage: "hold" });
+  const tasks = bandRows("task", { status: "todo", dueAt: new Date("2000-01-01Z"), updatedAt: new Date("2000-01-01Z") });
+  const approvals = bandRows("approval", { status: "pending", actionType: "calendar_hold_batch" });
+  const events = bandRows("audit");
+  const commands = bandRows("command");
+  const prisma = database({
+    bookingOpportunity: readRows(opportunities), task: readRows(tasks), approvalRequest: readRows(approvals),
+    auditEvent: readRows(events), commandRun: readRows(commands),
+    venue: readRows(bandRows("venue")), contact: readRows(bandRows("contact"))
+  });
+  const stats = await invoke("GET /dashboard/stats", { prisma, dependencies: {
+    OperationalIntelligenceService: { getApprovalAttention: async (artistId) => {
+      assert.equal(artistId, BAND_A);
+      return { pendingDecision: 1 };
+    } }
+  } });
+  for (const key of ["venues", "contacts", "bookingOpportunities", "activeOpportunities", "tasks", "overdueTasks"]) {
+    assert.equal(stats[key], 1, key);
+  }
+  const summary = await new WeeklySummaryService(prisma).build(BAND_A, new Date("2030-01-01Z"));
+  assert.equal(summary.bookingPipelineByStage.hold, 1);
+  assert.deepEqual(summary.overdueTasks, [tasks[0]]);
+  assert.deepEqual(summary.staleFollowUpsOlderThan7d, [tasks[0]]);
+  assert.deepEqual(summary.pendingApprovals, [approvals[0]]);
+  assert.deepEqual(summary.recentAudit, [events[0]]);
+  assert.deepEqual(summary.recentCommands, [commands[0]]);
+});
+
+const recordServices = [
+  ["booking/booking-opportunities", "BookingOpportunitiesService", "bookingOpportunity", { stage: "hold" }],
+  ["booking/booking-prospects", "BookingProspectsService", "bookingProspect", { status: "qualified" }],
+  ["tasks/tasks", "TasksService", "task", { status: "todo" }],
+  ["approvals/approvals", "ApprovalsService", "approvalRequest", { status: "approved", actionType: "calendar_hold_batch" }],
+  ["contacts/contacts", "ContactsService", "contact", { fullName: "Test Contact" }],
+  ["venues/venues", "VenuesService", "venue", { name: "Example Hall" }],
+  ["booking/booking-replies", "BookingRepliesService", "bookingReply"],
+  ["booking/booking-campaigns", "BookingCampaignsService", "bookingCampaign", { approvalRequest: null }]
+];
+
+test("record services return owned rows and reject foreign record IDs and writes", async (t) => {
+  for (const [path, name, model, fields] of recordServices) {
+    await t.test(name, async () => {
+      const Type = (await load(`${path}.service.js`))[name];
+      const [own, foreign] = bandRows(model, fields);
+      const models = { [model]: readRows([own, foreign]) };
+      if (model === "task") {
+        models.taskDependency = readRows([{
+          id: "dependency-b", artistId: BAND_B, taskId: foreign.id, prerequisiteTaskId: "task-b-prerequisite"
+        }]);
+      }
+      const prisma = database(models);
+      const profile = { assertReady: async (artistId) => assert.equal(artistId, BAND_A) };
+      const service = new Type(prisma, forbiddenSideEffect,
+        model === "bookingProspect" ? profile : forbiddenSideEffect, forbiddenSideEffect);
+      assert.deepEqual((await service.list(BAND_A)).map(({ id }) => id), [own.id]);
+      assert.equal((await service.get(BAND_A, own.id)).id, own.id);
+      assert.equal((await service.get(BAND_B, foreign.id)).id, foreign.id);
+      await assert.rejects(() => service.get(BAND_A, foreign.id), status(404));
+
+      const id = foreign.id;
+      const label = actor.email;
+      const writes = {
+        bookingOpportunity: [
+          () => service.patch(BAND_A, id, { title: "Test show" }),
+          () => service.updateStage(BAND_A, id, { stage: "confirmed", expectedUpdatedAt: "2030-01-01T00:00:00Z" })
+        ],
+        bookingProspect: [
+          () => service.patch(BAND_A, id, { status: "disqualified" }),
+          () => service.attachContact(BAND_A, id, { contactId: "test-contact" }),
+          () => service.convert(BAND_A, id, {})
+        ],
+        task: [
+          () => service.patch(BAND_A, id, { title: "Test task" }),
+          () => service.addPrerequisite(BAND_A, own.id, id),
+          () => service.removePrerequisite(BAND_A, id, "task-b-prerequisite")
+        ],
+        approvalRequest: [
+          () => service.approve(BAND_A, id, label, actor.id),
+          () => service.reject(BAND_A, id, label, undefined, actor.id),
+          () => service.executeApproved(BAND_A, id, label, { dryRun: true, actorOperatorId: actor.id }),
+          () => service.reconciliations(BAND_A, id, true),
+          () => service.recordReconciliation(BAND_A, id, { outcome: "still_unknown" }, label, actor.id)
+        ],
+        contact: [() => service.update(BAND_A, id, { fullName: "Test Contact" })],
+        venue: [() => service.update(BAND_A, id, { name: "Example Hall" })]
+      };
+      for (const call of writes[model] ?? []) await assert.rejects(call, status(404));
+    });
+  }
+});
+
+const { OperationsService } = await load("operations/operations.service.js");
+const { ManagerService } = await load("manager/manager.service.js");
+const { BookingProfilesService } = await load("booking/booking-profiles.service.js");
+const { BookingAdvisorService } = await load("advisor/booking-advisor.service.js");
+const { BookingMarketSprintsService } = await load("booking/booking-market-sprints.service.js");
+const { SocialExecutionService } = await load("social/social-execution.service.js");
+const { SocialService } = await load("social/social.service.js");
+
+test("market sprint list and detail reject the other band's sprint", async () => {
+  const [own, foreign] = bandRows("sprint");
+  const service = new BookingMarketSprintsService(database({ bookingMarketSprint: readRows([own, foreign]) }));
+  assert.deepEqual(await service.list(BAND_A), [own]);
+  await assert.rejects(() => service.get(BAND_A, foreign.id), status(404));
+});
+
+test("operations reads are filtered for every operations controller", async (t) => {
+  for (const [method, model, fields] of [
+    ["events", "bandEvent", { type: "rehearsal" }], ["songs", "song"],
+    ["setlists", "setlist", { items: [] }], ["project", "artistProject"],
+    ["deals", "dealOffer"], ["templates", "documentTemplate", { kind: "agreement" }],
+    ["invoices", "invoice"], ["expenses", "expense"], ["settlements", "settlement"]
+  ]) {
+    await t.test(method, async () => {
+      const [own, foreign] = bandRows(model, fields);
+      const service = new OperationsService(database({ [model]: readRows([own, foreign]) }));
+      if (method === "project") {
+        assert.equal((await service.project(BAND_A, own.id)).id, own.id);
+        await assert.rejects(() => service.project(BAND_A, foreign.id), status(404));
+      } else {
+        assert.deepEqual((await service[method](BAND_A)).map(({ id }) => id), [own.id]);
+        if (method === "events") await assert.rejects(() => service.event(BAND_A, foreign.id), status(404));
+      }
+    });
+  }
+});
+
+test("band-keyed booking profiles, advisor runs and Manager profiles select the requested band", async () => {
+  const fixtures = [
+    ["artistBookingProfile", async (prisma) => (await new BookingProfilesService(prisma).get(BAND_B)).profile],
+    ["bookingAdvisorRun", (prisma) => new BookingAdvisorService(prisma).latest(BAND_B)],
+    ["artistOperatingProfile", (prisma) => new ManagerService(prisma).profile(BAND_B)]
+  ];
+  for (const [model, read] of fixtures) {
+    const rows = bandRows(model);
+    assert.deepEqual(await read(database({ [model]: readRows(rows) })), rows[1]);
+  }
+});
+
+test("social post detail rejects another band's ID before presenting the post", async () => {
+  const [own, foreign] = bandRows("social-post", { targets: [], sendLogs: [] });
+  const prisma = database({ socialPost: readRows([own, foreign]) });
+  const execution = new SocialExecutionService(prisma);
+  const social = new SocialService(prisma, forbiddenSideEffect, forbiddenSideEffect, execution);
+  assert.deepEqual(await execution.requirePost(BAND_A, own.id), own);
+  await assert.rejects(() => social.getPost(BAND_A, foreign.id), status(404));
+});
+
+const { WorkflowNotificationService } = await load("workflow-automation/workflow-notification.service.js");
+
+test("notification reads and mark-read are limited to the viewer's band and recipient", async () => {
+  const [own, foreign] = bandRows("notification", { recipientOperatorId: actor.id, readAt: null });
+  const teammate = { ...own, id: "notification-teammate", recipientOperatorId: other.id };
+  const notifications = readRows([own, foreign, teammate]);
+  const writes = [];
+  notifications.update = async ({ where, data }) => {
+    writes.push(where.id);
+    return { ...await notifications.findUnique({ where }), ...data };
+  };
+  const prisma = database({ workflowNotification: notifications }, "viewer");
+  const dependencies = { WorkflowNotificationService: new WorkflowNotificationService(prisma) };
+  const list = await invoke("GET /workflow/notifications", { prisma, dependencies });
+  assert.deepEqual(list, { items: [own], unreadCount: 1 });
+  const markRead = (id) => invoke("PATCH /workflow/notifications/:id/read", { prisma, dependencies, params: { id } });
+  for (const row of [foreign, teammate]) {
+    await assert.rejects(() => markRead(row.id), status(400, "Notification not found"));
+  }
+  assert.deepEqual(writes, []);
+  assert.equal((await markRead(own.id)).id, own.id);
+  assert.deepEqual(writes, [own.id]);
+});
+
+test("viewer notification preferences write only to the caller's membership", async () => {
+  const prisma = database({}, "viewer");
+  const writes = [];
+  prisma.client.artistMembership.update = async (args) => writes.push(args);
+  const dependencies = {
+    AuditService: { log: async (event) => assert.equal(event.artistId, BAND_A) },
+    WorkflowNotifyPreferenceService: {
+      getPrefs: async (operatorId, artistId) => {
+        assert.equal(operatorId, actor.id);
+        assert.equal(artistId, BAND_A);
+        return defaultWorkflowNotifyPrefs;
+      }
+    }
+  };
+  await invoke("PATCH /workflow/preferences", {
+    prisma, dependencies, body: { ...defaultWorkflowNotifyPrefs, operatorId: other.id, artistId: BAND_B }
+  });
+  assert.deepEqual(writes, [{
+    where: { operatorId_artistId: { operatorId: actor.id, artistId: BAND_A } },
+    data: { workflowNotifyPrefs: defaultWorkflowNotifyPrefs }
+  }]);
+});
