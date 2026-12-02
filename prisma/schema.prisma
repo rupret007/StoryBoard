@@ -454,6 +454,13 @@ enum SettlementStatus {
   voided
 }
 
+enum MemberLedgerKind {
+  payment
+  reimbursement
+  advance
+  adjustment
+}
+
 enum SetlistStatus {
   draft
   active
@@ -569,6 +576,7 @@ model Artist {
   payments                    PaymentRecord[]
   expenses                    Expense[]
   settlements                 Settlement[]
+  memberLedgerEntries         MemberLedgerEntry[]
   socialVoiceProfile          SocialVoiceProfile?
   socialAccounts              SocialAccount[]
   socialMediaAssets           SocialMediaAsset[]
@@ -643,10 +651,12 @@ model BandMember {
   linkedOperator          Operator?           @relation(fields: [linkedOperatorId], references: [id], onDelete: SetNull)
   eventResponses          EventParticipant[]
   memberSplits            MemberSplit[]
+  ledgerEntries           MemberLedgerEntry[]
   assignedTasks           Task[]
   checkIns                BandMemberCheckIn[]
 
   @@unique([artistId, linkedOperatorId])
+  @@unique([id, artistId])
   @@index([artistId, active])
 }
 
@@ -1918,6 +1928,23 @@ model MemberSplit {
   bandMember   BandMember @relation(fields: [bandMemberId], references: [id], onDelete: Restrict)
 
   @@unique([settlementId, bandMemberId])
+}
+
+model MemberLedgerEntry {
+  id                  String           @id @default(cuid())
+  artistId            String
+  bandMemberId        String
+  kind                MemberLedgerKind
+  amountMinor         Int
+  currency            String           @default("USD")
+  occurredOn          DateTime         @db.Date
+  note                String?          @db.VarChar(200)
+  createdAt           DateTime         @default(now())
+  createdByOperatorId String?
+  artist              Artist           @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  bandMember          BandMember       @relation(fields: [bandMemberId, artistId], references: [id, artistId], onDelete: Restrict)
+
+  @@index([artistId, bandMemberId, occurredOn])
 }
 
 model WorkflowNotification {
