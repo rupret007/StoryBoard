@@ -77,7 +77,7 @@ function PressKit({ epk }: { epk: Epk }) {
               {media.map(({ label, url }) => (
                 <li key={label}>
                   <span className="mr-2 font-medium">{label}</span>
-                  <a href={url ?? undefined} className="text-[var(--accent)] underline underline-offset-4">{url}</a>
+                  <a href={url ?? undefined} aria-label={`${label}: ${url}`} className="text-[var(--accent)] underline underline-offset-4">{url}</a>
                 </li>
               ))}
             </ul>

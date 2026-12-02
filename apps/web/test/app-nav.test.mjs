@@ -77,6 +77,16 @@ test("phone drawer keeps core Booking links together and Band profile under More
   assert.match(more, /<nav[^>]+aria-label="More"[^>]*>[^]*?<a href="\/band" aria-current="page"[^]*?Band profile[^]*?<\/nav>/);
 });
 
+test("the phone header owns a named modal navigation drawer", () => {
+  const mobile = renderNav("/band", { screen: "root" });
+  assert.match(mobile, /<header[^>]*>[^]*?<button[^>]+aria-label="Open navigation"[^>]+aria-haspopup="dialog"[^>]+aria-controls="example-nav-1"/);
+  assert.match(mobile, /<dialog id="example-nav-1" aria-modal="true" aria-labelledby="example-nav-2"/);
+  assert.match(mobile, /id="example-nav-2"[^>]*>Navigation<\/p>/);
+  assert.match(mobile, /<button[^>]+aria-label="Close navigation"/);
+  assert.match(sidebar, /dialogRef\.current\?\.showModal\(\)/);
+  assert.match(sidebar, /onClose=\{\(\) => \{ setOpen\(false\); setNavScreen\("root"\)/);
+});
+
 test("Get started appears once in desktop navigation and once under More on mobile", () => {
   const isSetup = (item) => item.href === "/setup";
   const setupLink = { href: "/setup", label: "Get started", tier: "core" };

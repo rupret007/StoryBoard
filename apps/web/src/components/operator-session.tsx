@@ -58,7 +58,7 @@ export function OperatorSession({
         <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
           Band
           <select
-            className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+            className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
             value={currentArtistId ?? memberships[0]?.artistId ?? ""}
             disabled={busy}
             onChange={(e) => void switchArtist(e.target.value)}
