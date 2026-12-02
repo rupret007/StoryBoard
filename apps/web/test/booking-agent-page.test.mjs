@@ -16,11 +16,18 @@ const live = { ...shared.defaultBookingAgentSettings, enabled: true, killSwitchE
 const action = { id: "action-1", createdAt: "2030-06-02T03:00:00Z", kind: "first_pitch", status: "blocked",
   decision: "block", reasons: ["opt_out"], targetEmail: "•••@example.com", targetName: "Example Hall", subject: "Example pitch", body: "Example message" };
 
-async function render(role, settings = shared.defaultBookingAgentSettings, query = {}, flags = {}) {
+const step = (id, done) => ({ id, title: `Step ${id}`, done, detail: `Detail ${id}.`, href: `/example/${id}` });
+const readySetup = { artistId: "test-band", completed: 6, total: 6, nextStepId: null,
+  steps: ["booking_profile", "venues", "press_kit", "templates"].map((id) => step(id, true)) };
+const newBandSetup = { ...readySetup, completed: 0, nextStepId: "booking_profile",
+  steps: ["booking_profile", "venues", "press_kit", "templates"].map((id) => step(id, false)) };
+
+async function render(role, settings = shared.defaultBookingAgentSettings, query = {}, flags = {}, setup = readySetup) {
   const reads = [];
   const { default: Page } = loadWebModule(base + "page.tsx", { globals: { URLSearchParams }, imports: {
     ...deps, "./booking-agent-client": loadWebModule(base + "booking-agent-client.tsx", { imports: deps }),
     "./console-client": loadWebModule(base + "console-client.tsx", { imports: deps }),
+    "./agent-setup-guide": loadWebModule(base + "agent-setup-guide.tsx", { imports: deps }),
     "@/lib/api-server": {
       serverBandAccess: async () => {
         if (role === "unavailable") throw new Error("Unavailable");
@@ -29,6 +36,7 @@ async function render(role, settings = shared.defaultBookingAgentSettings, query
       serverApiFetch: async (path, options) => {
         assert.equal(options.artistId, "test-band");
         reads.push(path);
+        if (path === "/setup-status") { if (!setup) throw new Error("Unavailable"); return setup; }
         if (path.endsWith("/status")) return settings && { settings, realSendingEnabled: false, schedulerEnabled: false, ...flags,
           today: { pitched: 2, drafted: 1, approval_requested: 0, sent: 0, blocked: 1 }, openEscalations: 0, dueFollowUps: 0 };
         if (path.endsWith("/settings")) return settings;
@@ -42,7 +50,7 @@ async function render(role, settings = shared.defaultBookingAgentSettings, query
 
 test("overview shows default OFF, killed and enabled states and the server flags", async () => {
   const { html, reads } = await render("owner");
-  assert.deepEqual(reads, ["/booking-agent/status"]);
+  assert.deepEqual(reads, ["/setup-status", "/booking-agent/status"]);
   assert.match(html, /Agent OFF.*Kill switch engaged.*Real sending: OFF \(mock adapter\).*Scheduler: OFF/);
   assert.match(html, /First pitches evaluated.*Sent \(mock\) \/ daily cap.*0 \/ 10.*Open escalations.*Follow-ups due now/);
   assert.match(html, /Disengage kill switch.*disabled="">Run once now/);
@@ -133,4 +141,23 @@ test("console arrows wrap and move focus, while Space activates the focused link
     currentTarget: { contains: () => false }, relatedTarget: null
   });
   assert.equal(tabElements()[0].props.tabIndex, 0);
+});
+
+test("a new band sees what to set up first; a ready band, other tabs and failed reads do not", async () => {
+  const fresh = (await render("owner", shared.defaultBookingAgentSettings, {}, {}, newBandSetup)).html;
+  assert.match(fresh, /data-testid="agent-setup-guide".*Set up these first.*Nothing is sent/);
+  assert.match(fresh, /href="\/example\/booking_profile"[^>]*>Step booking_profile<\/a> — Detail booking_profile\./);
+  assert.match(fresh, /href="\/example\/venues".*href="\/example\/templates"/);
+  assert.doesNotMatch(fresh, /Step press_kit/); // not something the agent needs
+  assert.match(fresh, /href="\/setup"[^>]*>See all Get started steps/);
+  assert.match(fresh, /Disengage kill switch/); // controls are still there
+  const partial = { ...newBandSetup, steps: newBandSetup.steps.map((item) => item.id === "venues" ? item : { ...item, done: true }) };
+  const some = (await render("owner", shared.defaultBookingAgentSettings, {}, {}, partial)).html;
+  assert.match(some, /Step venues/);
+  assert.doesNotMatch(some, /Step booking_profile|Step templates/);
+  assert.doesNotMatch((await render("owner")).html, /agent-setup-guide/);
+  assert.doesNotMatch((await render("owner", shared.defaultBookingAgentSettings, {}, {}, null)).html, /agent-setup-guide/);
+  const other = await render("owner", shared.defaultBookingAgentSettings, { tab: "activity" }, {}, newBandSetup);
+  assert.doesNotMatch(other.html, /agent-setup-guide/);
+  assert.ok(!other.reads.includes("/setup-status"));
 });

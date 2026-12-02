@@ -1,7 +1,8 @@
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import { bookingAgentReasonLabel, defaultBookingAgentSettings, isValidIanaTimeZone, type BookingAgentSettings } from "@storyboard/shared";
+import { bookingAgentReasonLabel, defaultBookingAgentSettings, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
+import { AgentSetupGuide } from "./agent-setup-guide";
 import { BookingAgentClient, type OptOutRow } from "./booking-agent-client";
 import { ActivityTable, AgentControls, BookingAgentTabs, type ActionRow, type AgentStatus } from "./console-client";
 
@@ -84,7 +85,8 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
       <BookingAgentClient key={access.artistId} {...access} settings={settings} optOuts={null} firstRun />
     </div>;
   }
-  const [status, actions, replies, holds, audit, settings, optOuts] = await Promise.all([
+  const [setup, status, actions, replies, holds, audit, settings, optOuts] = await Promise.all([
+    tab === "overview" ? serverApiFetch<SetupStatus>("/setup-status", { artistId: access.artistId, cache: "no-store" }).catch(() => null) : null,
     read<AgentStatus>("status"), tab === "activity" ? list<{ actions: ActionRow[] }>("actions") : null,
     tab === "replies" ? list<{ replies: Reply[] }>("replies") : null,
     tab === "holds" ? read<Hold[]>("holds") : null, tab === "audit" ? list<{ events: Audit[] }>("audit") : null,
@@ -96,6 +98,7 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
   const paging = (data: Page) => <Pagination tab={tab} page={page} hasMore={data.hasMore} filters={filters} />;
   const unavailable = <p role="alert">{words(tab)} could not be loaded. Reload to try again.</p>;
   const panel = <>
+    {tab === "overview" && <AgentSetupGuide status={setup} />}
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
     {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline">Run history</Link></p>}
     {tab === "activity" && <SurfaceCard className="space-y-4">
