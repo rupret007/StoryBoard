@@ -45,6 +45,7 @@ test("phone invitation survives sign-in and joins the separately created band", 
   await recipient.getByRole("link", { name: "Dev login (local only)" }).click();
   await expect(recipient).toHaveURL(new RegExp(`/onboarding\\?invite=${token}`));
   await expect(recipient.getByText(`Signed in as ${me.operator.email}.`, { exact: false })).toBeVisible();
+  await expect(recipient.getByRole("alert")).toHaveText("This invitation link is not valid for this account.");
   const wrong = recipient.waitForResponse((r) => r.url().endsWith("/memberships/invites/accept") && r.request().method() === "POST");
   await recipient.getByRole("button", { name: "Join band", exact: true }).click();
   expect((await wrong).status()).toBe(400);
@@ -60,7 +61,9 @@ test("phone invitation survives sign-in and joins the separately created band", 
   await signedOut.addCookies([{ name: "sb_session", value: signed, url: web, httpOnly: true, sameSite: "Lax" }]);
   await recipient.reload();
   await expect(recipient.getByText(`Signed in as ${memberEmail}.`, { exact: false })).toBeVisible();
-  await recipient.getByRole("button", { name: "Join band", exact: true }).click();
+  await expect(recipient.getByRole("heading", { name: `Join ${band}`, exact: true })).toBeVisible();
+  await expect(recipient.getByText("You'll join as Member", { exact: false })).toBeVisible();
+  await recipient.getByRole("button", { name: `Join ${band}`, exact: true }).click();
   await expect(recipient).toHaveURL(/\/dashboard$/);
   const recipientMe = await (await recipient.request.get(`${api}/auth/me`)).json();
   expect(recipientMe.memberships).toHaveLength(1);

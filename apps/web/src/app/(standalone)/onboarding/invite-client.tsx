@@ -1,19 +1,58 @@
 "use client";
 
-import { parseInviteInput } from "@storyboard/shared";
+import { parseInviteInput, TEAM_ROLE_HINTS, type TeamInviteRole } from "@storyboard/shared";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+
+type InvitePreview = {
+  artistName: string;
+  role: TeamInviteRole;
+  expiresAt: string;
+};
+
+const INVALID_INVITE_MESSAGE = "This invitation link is not valid for this account.";
 
 export function InviteClient({ email }: { email: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialToken = parseInviteInput(searchParams.get("invite") ?? "");
+  const linkToken = parseInviteInput(searchParams.get("invite") ?? "");
   const hasInviteInUrl = searchParams.has("invite");
-  const [token, setToken] = useState(initialToken);
+  const [enteredToken, setEnteredToken] = useState("");
+  const token = hasInviteInUrl ? linkToken : enteredToken;
+  const [previewResult, setPreviewResult] = useState<{
+    token: string;
+    email: string;
+    details: InvitePreview | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!linkToken) return;
+    let active = true;
+    apiFetch<InvitePreview>("/memberships/invites/preview", {
+      method: "POST",
+      json: { token: linkToken }
+    }).then(
+      (details) => {
+        if (active) setPreviewResult({ token: linkToken, email, details });
+      },
+      () => {
+        if (active) setPreviewResult({ token: linkToken, email, details: null });
+      }
+    );
+    return () => { active = false; };
+  }, [linkToken, email]);
+
+  const preview = previewResult?.token === linkToken && previewResult.email === email
+    ? previewResult
+    : null;
+  const details = preview?.details;
+  const role = details ? TEAM_ROLE_HINTS[details.role] : null;
+  const joinLabel = details ? `Join ${details.artistName}` : "Join band";
+  const visibleError = error ?? (preview && !details ? INVALID_INVITE_MESSAGE : null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,10 +88,13 @@ export function InviteClient({ email }: { email: string }) {
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
       <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-        Accept invitation
+        {details ? joinLabel : "Accept invitation"}
       </h1>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
-        Signed in as {email}. Choose Join band to accept the invitation for this email.
+        Signed in as {email}.{" "}
+        {details && role
+          ? `You'll join as ${role.label} — ${role.hint} This link expires ${new Date(details.expiresAt).toLocaleDateString(undefined, { dateStyle: "long" })}.`
+          : "Choose Join band to accept the invitation for this email."}
       </p>
       <button type="button" disabled={busy} className="mt-3 min-h-11 text-sm underline" onClick={() => void changeAccount()}>Use another account</button>
       <form
@@ -67,7 +109,7 @@ export function InviteClient({ email }: { email: string }) {
             <input
               required
               value={token}
-              onChange={(e) => setToken(e.target.value)}
+              onChange={(e) => setEnteredToken(e.target.value)}
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
@@ -80,10 +122,10 @@ export function InviteClient({ email }: { email: string }) {
           disabled={busy}
           className="min-h-11 w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#05080d] disabled:opacity-50"
         >
-          {busy ? "Joining…" : "Join band"}
+          {busy ? "Joining…" : joinLabel}
         </button>
-        {error ? (
-          <p role="alert" className="text-sm text-amber-200/90">{error}</p>
+        {visibleError ? (
+          <p role="alert" className="text-sm text-amber-200/90">{visibleError}</p>
         ) : null}
       </form>
       <p className="mt-8 text-center text-sm text-[var(--text-muted)]">

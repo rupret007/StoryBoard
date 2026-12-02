@@ -42,6 +42,7 @@ const publicRoutes = new Map(Object.entries({
 const outsideArtistPolicy = new Map(Object.entries({
   "GET /auth/me": "Operator-scoped membership enumeration",
   "POST /auth/logout": "Clears the operator's session cookie",
+  "POST /memberships/invites/preview": "Pending invite token and signed-in email scope read-only band and role details",
   "POST /memberships/invites/accept": "Pending invite token and signed-in email grant membership",
   "POST /onboarding/artist": "Creates the first workspace only for an operator with no memberships"
 }));

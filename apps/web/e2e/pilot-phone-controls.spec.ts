@@ -30,6 +30,7 @@ test.describe("phone member controls at 375px", () => {
     await page.goto(`${api}/auth/dev/login?invite=${unissuedToken}`);
     await expect(page).toHaveURL(new RegExp(`/onboarding\\?invite=${unissuedToken}`));
     await expect(page.getByLabel("Token", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveText("This invitation link is not valid for this account.");
     const join = page.getByRole("button", { name: "Join band", exact: true });
     await expectTapTarget(join);
     const rejected = page.waitForResponse((r) => r.url().endsWith("/memberships/invites/accept") && r.request().method() === "POST");
