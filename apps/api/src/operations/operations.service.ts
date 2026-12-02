@@ -9,7 +9,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { renderTextPdf } from "./simple-pdf";
-import { calendarCandidateStarts, eventLocalDate, type EventCalendarQuery } from "./event-calendar";
+import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
 import { deterministicShowReadiness } from "./event-readiness";
 import { deterministicEventDayOf } from "./event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "./project-plan";
@@ -261,8 +261,8 @@ export class OperationsService {
     });
     return rows.flatMap(({ startsAt, venue, locationName, ...event }) => {
       if (!startsAt) return [];
-      const localDate = eventLocalDate(startsAt, event.timezone);
-      if (localDate < window.from || localDate > window.to) return [];
+      const localDate = eventLocalDate({ startsAt, timezone: event.timezone });
+      if (!localDate || localDate < window.from || localDate > window.to) return [];
       const location = venue ?? (locationName ? { name: locationName, city: null } : null);
       return [{ ...event, startsAt, localDate, venue: location }];
     });
