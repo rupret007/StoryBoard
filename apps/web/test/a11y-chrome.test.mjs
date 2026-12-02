@@ -83,7 +83,9 @@ test("app layout skips the desktop and mobile navigation and supplies a focusabl
   const mainIndex = shell.indexOf('<main id="main"');
   assert.ok(skipIndex !== -1 && sidebarIndex !== -1 && skipIndex < sidebarIndex);
   assert.ok(mobileIndex > skipIndex && mainIndex > mobileIndex);
-  assert.match(sidebar, /<header role="banner"/);
+  // One page banner only (the mobile header); the desktop sidebar must not add a second, nested one.
+  assert.equal((sidebar.match(/<header\b/g) ?? []).length, 1);
+  assert.doesNotMatch(sidebar, /role="banner"/);
   assert.match(sidebar, /<nav[^>]*aria-label="Main"/);
   assert.match(readSource("components/sign-in-gate.tsx"), /<main\b[^]*?<h1[^>]*>\s*Sign in to StoryBoard/);
 });

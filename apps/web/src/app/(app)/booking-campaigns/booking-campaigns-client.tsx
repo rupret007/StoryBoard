@@ -157,7 +157,7 @@ export function BookingCampaignsClient({
         { method: "POST", json: {} }
       );
       setPreviews(result.previews);
-      setAnnouncement(result.previews.length ? "Campaign approval requested. The personalized email preview is available below." : "Campaign approval requested.");
+      setAnnouncement(result.previews.length ? "Campaign approval requested. The message previews are available below." : "Campaign approval requested.");
       setPreviewDeliveryMode(result.approval.actionType === "outbound_email_send_batch" ? "send_on_execution" : "draft_only");
       router.refresh();
     } catch (caught) {

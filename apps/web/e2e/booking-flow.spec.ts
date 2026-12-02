@@ -1646,7 +1646,7 @@ test("approved immediate-send campaigns remain executable and create follow-up w
   await expect(campaignCard).toContainText("sent");
   await expect(campaignCard.getByRole("button", { name: `Mark ${prospectName} as replied`, exact: true })).toBeVisible();
   await page.goto("/tasks");
-  await expect(page.getByRole("cell", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();
 });
 
 test("day-of live run advances the assigned set without inventing a song", async ({ page }) => {

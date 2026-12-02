@@ -277,10 +277,10 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-1)] lg:flex">
-      <header role="banner" className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-6">
+      <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-6">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]"><Sparkles className="h-5 w-5" aria-hidden /></div>
         <div className="min-w-0"><p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
-      </header>
+      </div>
       <div className="flex-1 overflow-y-auto p-3"><NavigationLinks approvalAttention={approvalAttention} {...(showTeamLink ? { showTeamLink: true } : {})} /></div>
       {operatorEmail ? <OperatorSession email={operatorEmail} memberships={memberships} currentArtistId={currentArtistId} /> : null}
       <footer className="space-y-2 border-t border-[var(--border)] p-4">
