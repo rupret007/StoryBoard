@@ -48,16 +48,9 @@ export default async function AppLayout({
     return <OnboardingGate showDevHint={showDev} />;
   }
 
-  const activeArtistId =
-    me.currentArtistId &&
-    me.memberships.some((m) => m.artistId === me.currentArtistId)
-      ? me.currentArtistId
-      : me.memberships[0]!.artistId;
-
-  const currentRole = me.memberships.find(
-    (m) => m.artistId === activeArtistId
-  )?.role;
-  const showTeamLink = currentRole === "owner";
+  const activeMembership = me.memberships.find((m) => m.artistId === me.currentArtistId) ?? me.memberships[0]!;
+  const activeArtistId = activeMembership.artistId;
+  const showTeamLink = activeMembership.role === "owner";
 
   let approvalAttention: ApprovalLifecycleCounts | null = null;
   try {
@@ -75,12 +68,6 @@ export default async function AppLayout({
     artistName: m.artistName
   }));
 
-  const shellCurrentArtistId =
-    me.currentArtistId &&
-    me.memberships.some((m) => m.artistId === me.currentArtistId)
-      ? me.currentArtistId
-      : activeArtistId;
-
   return (
     <AppShell
       key={activeArtistId}
@@ -88,9 +75,15 @@ export default async function AppLayout({
       artistId={activeArtistId}
       {...(me.operator.email ? { operatorEmail: me.operator.email } : {})}
       memberships={memberships}
-      currentArtistId={shellCurrentArtistId}
+      currentArtistId={activeArtistId}
       showTeamLink={showTeamLink}
     >
+      {activeMembership.artistSlug === "demo-band" && (
+        <aside aria-label="Demo workspace" className="mb-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-primary)]">
+          <strong>Demo workspace</strong>{" "}
+          <span>Fictional sample data — nothing here is real and nothing is sent</span>
+        </aside>
+      )}
       {children}
     </AppShell>
   );
