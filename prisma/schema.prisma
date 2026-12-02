@@ -568,6 +568,8 @@ model Artist {
   invoices                    Invoice[]
   payments                    PaymentRecord[]
   expenses                    Expense[]
+  merchItems                  MerchItem[]
+  merchSales                  MerchSale[]
   settlements                 Settlement[]
   socialVoiceProfile          SocialVoiceProfile?
   socialAccounts              SocialAccount[]
@@ -1587,6 +1589,7 @@ model BandEvent {
   deals                  DealOffer[]
   invoices               Invoice[]
   expenses               Expense[]
+  merchSales             MerchSale[]
   settlement             Settlement?
   managerRecommendations ManagerRecommendation[]
   approvals              ApprovalRequest[]
@@ -1883,6 +1886,38 @@ model Expense {
   settlement   Settlement?    @relation(fields: [settlementId], references: [id], onDelete: SetNull)
 
   @@index([artistId, incurredAt])
+}
+
+model MerchItem {
+  id         String      @id @default(cuid())
+  artistId   String
+  name       String
+  variant    String?
+  priceMinor Int
+  currency   String      @default("USD")
+  onHand     Int         @default(0)
+  active     Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  artist     Artist      @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  sales      MerchSale[]
+
+  @@index([artistId, active])
+}
+
+model MerchSale {
+  id             String     @id @default(cuid())
+  artistId       String
+  itemId         String
+  eventId        String?
+  quantity       Int
+  unitPriceMinor Int
+  createdAt      DateTime   @default(now())
+  artist         Artist     @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  item           MerchItem  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  event          BandEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([artistId, eventId])
 }
 
 model Settlement {
