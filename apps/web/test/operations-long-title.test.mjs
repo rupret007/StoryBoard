@@ -6,8 +6,15 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const client = readFileSync(join(root, "src/app/(app)/operations/operations-client.tsx"), "utf8");
+const showControl = readFileSync(join(root, "src/app/(app)/operations/operations-show-control.tsx"), "utf8");
 
 test("event cards and settlement rows let unbroken titles wrap inside the phone viewport", () => {
   assert.match(client, /<div className="min-w-0"><p className="font-medium \[overflow-wrap:anywhere\]">\{event\.title\}<\/p>/);
   assert.match(client, /<div className="min-w-0 flex-1"><p className="font-medium \[overflow-wrap:anywhere\]">\{settlement\.event\.title\}<\/p>/);
+});
+
+test("the show-control posture cards can shrink and wrap long show titles", () => {
+  assert.match(showControl, /ops-show-control-posture" className="mt-3 grid gap-3 lg:grid-cols-3 \[&>\*\]:min-w-0"/);
+  assert.equal(showControl.match(/<h3 className="mt-3 text-lg font-semibold \[overflow-wrap:anywhere\]">\{control\.show\.title\}/g)?.length, 3);
+  assert.match(showControl, /\[overflow-wrap:anywhere\]">\s*\{control\.show\.title\} has no recorded set\./);
 });
