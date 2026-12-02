@@ -8,6 +8,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { eventCalendarQuerySchema } from "./event-calendar";
 import { fanCreate, fanExport, fanImport, fanList, fanPatch, fanSummaryQuery, FansService } from "./fans.service";
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
 import { timeOffCreate, timeOffQuery } from "./member-unavailability";
@@ -42,6 +43,11 @@ export class MemberUnavailabilityController extends ArtistController {
 export class EventsController extends ArtistController {
   constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
   @Get() async list(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.events(await this.artistId(op.id, req, h)); }
+  @Get("calendar")
+  async calendar(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    return this.operations.eventCalendar(artistId, this.parse(eventCalendarQuerySchema, query));
+  }
   @Get("readiness") async readiness(@Query("days") value: string | undefined, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const parsed = z.coerce.number().int().min(1).max(365).default(90).safeParse(value); if (!parsed.success) throw new BadRequestException("Invalid readiness horizon"); return this.operations.eventReadinessList(await this.artistId(op.id, req, h), parsed.data); }
   @Get(":id/readiness") async eventReadiness(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.eventReadiness(await this.artistId(op.id, req, h), id); }
   @Get(":id/conflicts") async conflicts(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {

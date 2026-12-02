@@ -37,7 +37,7 @@
 | WeeklySummaryController `/weekly-summary` | Header | Read-only | Two-band pipeline, tasks, pending approvals, audit and commands. |
 | WorkflowNotificationsController `/workflow/notifications` | Header and recipient operator | Viewer may mark their own notification as read. | List/count/mark-read reject foreign band and other-recipient records. |
 | WorkflowSettingsController `/workflow` | Header | Owner for escalation, Telegram settings and registration tokens. Viewer may edit their own preferences. | Personal write checks artist/operator key. Owner controls also deny members. |
-| EventsController `/events` | Header | Member | List and foreign detail. Scheduling and logistics records untested here. |
+| EventsController `/events` | Header | Member | List, foreign detail, and `GET /events/calendar` with viewer access and same-window band isolation. Scheduling and logistics records untested here. |
 | SongsController `/songs` | Header | Member | List. Import and catalog status internals untested here. |
 | SetlistsController `/setlists` | Header | Member | List. Linked songs and change internals untested here. |
 | ProjectsController `/projects` | Header | Member | Project detail. Readiness and plan generation untested here. |
