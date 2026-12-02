@@ -2,15 +2,17 @@
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction } from "@storyboard/shared";
+import { ConflictWarning } from "./conflict-warning";
+import { TimeOff } from "./time-off";
 import { MyAvailability } from "./my-availability";
 import { CatalogImportForm } from "./catalog-import-form";
 import { OperationsShowControl } from "./operations-show-control";
 import { SetlistBuilder } from "./setlist-builder";
 import { BriefcaseBusiness, CalendarDays, ListMusic, Pencil, Plus, Rocket, Save, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
-import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact, DealOffer, DocumentTemplate, Expense, Invoice, Setlist, Settlement, ShowReadiness, Song, Venue } from "@/lib/types";
+import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact, DealOffer, DocumentTemplate, Expense, Invoice, MemberUnavailability, Setlist, Settlement, ShowReadiness, Song, Venue } from "@/lib/types";
 
 type Tab = OpsWorkspaceTab;
 type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal) => Promise<unknown>;
@@ -38,7 +40,7 @@ function replaceOpsWorkspaceUrl(tab: Tab, eventId?: string, focus?: OpsWorkspace
   window.history.replaceState(null, "", `${url.pathname}${url.search}`);
 }
 
-export function OperationsClient({ artistId, currentOperatorId, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
+export function OperationsClient({ artistId, currentOperatorId, initialTab = "events", focusEventId = null, focusField = null, eventsAvailable, readinessAvailable, setlistsAvailable, songsAvailable, bookingsAvailable, projectsAvailable, dealsAvailable, invoicesAvailable, initialEvents, timeOffRows, initialReadiness, initialSongs, initialSetlists, initialBookings, initialProjects, initialDeals, initialInvoices, initialExpenses, initialSettlements, initialTemplates, members, contacts, venues, accessState, isOwner, loadError }: { artistId: string | null; currentOperatorId: string | null; initialTab?: Tab; focusEventId?: string | null; focusField?: OpsWorkspaceFocus | null; eventsAvailable: boolean; readinessAvailable: boolean; setlistsAvailable: boolean; songsAvailable: boolean; bookingsAvailable: boolean; projectsAvailable: boolean; dealsAvailable: boolean; invoicesAvailable: boolean; initialEvents: BandEvent[]; timeOffRows: MemberUnavailability[] | null; initialReadiness: ShowReadiness[]; initialSongs: Song[]; initialSetlists: Setlist[]; initialBookings: BookingOpportunity[]; initialProjects: ArtistProject[]; initialDeals: DealOffer[]; initialInvoices: Invoice[]; initialExpenses: Expense[]; initialSettlements: Settlement[]; initialTemplates: DocumentTemplate[]; members: BandMember[]; contacts: Contact[]; venues: Venue[]; accessState: OperationsAccessState; isOwner: boolean; loadError: string | null }) {
   const [tab, setTab] = useState<Tab>(initialTab); const [focusEvent, setFocusEvent] = useState<string | null>(focusEventId); const [focus, setFocus] = useState<OpsWorkspaceFocus | null>(focusField); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const router = useRouter();
   const [musicVisited, setMusicVisited] = useState(initialTab === "music");
   const [refreshingWorkspace, startWorkspaceRefresh] = useTransition();
@@ -46,6 +48,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
   if (artistId && artistId !== lastConfirmedArtistId) setLastConfirmedArtistId(artistId);
   const musicArtistId = artistId ?? lastConfirmedArtistId;
   const canManage = accessState === "manage" && Boolean(artistId);
+  const ownMember = members.find((member) => currentOperatorId && member.linkedOperatorId === currentOperatorId);
   function openWorkspace(nextTab: Tab, eventId?: string, nextFocus?: OpsWorkspaceFocus) {
     setTab(nextTab);
     if (nextTab === "music") setMusicVisited(true);
@@ -94,9 +97,10 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
       onOpenWorkspace={openWorkspace}
     />
     <div className="flex gap-2 overflow-x-auto border-b border-[var(--border)] pb-3" role="tablist">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "sb-btn-primary shrink-0" : "sb-btn-secondary shrink-0"} onClick={() => openWorkspace(id)}><Icon className="h-4 w-4" />{label}</button>)}</div>
+    {tab === "events" && artistId ? <TimeOff key={`${artistId}:${ownMember?.id ?? ""}`} rows={timeOffRows} members={members} ownMemberId={ownMember?.id} canManage={canManage} busy={busy} save={create} /> : null}
     <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
       {tab === "events" && members.some((member) => member.active && currentOperatorId && member.linkedOperatorId === currentOperatorId) ? <div className="mb-5"><MyAvailability key={`${artistId}:${currentOperatorId}`} member={members.find((member) => member.active && member.linkedOperatorId === currentOperatorId)!} events={initialEvents} busy={busy} save={create} /></div> : null}
-      {tab === "events" ? <Events eventsAvailable={eventsAvailable} events={initialEvents} readiness={initialReadiness} members={members} contacts={contacts} venues={venues} setlists={initialSetlists} focusEventId={focusEvent} focusField={focus} busy={busy} create={create} openWorkspace={openWorkspace} /> : tab === "projects" ? <Projects projectsAvailable={projectsAvailable} projects={initialProjects} busy={busy} create={create} /> : tab === "deals" ? <Deals dealsAvailable={dealsAvailable} invoicesAvailable={invoicesAvailable} deals={initialDeals} invoices={initialInvoices} expenses={initialExpenses} settlements={initialSettlements} templates={initialTemplates} events={initialEvents} readiness={initialReadiness} projects={initialProjects} members={members} isOwner={isOwner} busy={busy} create={create} focusEventId={focusEvent} focusField={focus} /> : null}
+      {tab === "events" ? <Events key={artistId} eventsAvailable={eventsAvailable} events={initialEvents} readiness={initialReadiness} members={members} contacts={contacts} venues={venues} setlists={initialSetlists} focusEventId={focusEvent} focusField={focus} busy={busy} create={create} openWorkspace={openWorkspace} /> : tab === "projects" ? <Projects projectsAvailable={projectsAvailable} projects={initialProjects} busy={busy} create={create} /> : tab === "deals" ? <Deals dealsAvailable={dealsAvailable} invoicesAvailable={invoicesAvailable} deals={initialDeals} invoices={initialInvoices} expenses={initialExpenses} settlements={initialSettlements} templates={initialTemplates} events={initialEvents} readiness={initialReadiness} projects={initialProjects} members={members} isOwner={isOwner} busy={busy} create={create} focusEventId={focusEvent} focusField={focus} /> : null}
       {musicVisited ? <div hidden={tab !== "music"}>
         <MusicWorkspace key={musicArtistId ?? "unverified-band"} artistId={musicArtistId}
           available={Boolean(artistId) && eventsAvailable && readinessAvailable && songsAvailable && setlistsAvailable}
@@ -111,6 +115,8 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
   const [title, setTitle] = useState("");
   const [type, setType] = useState("gig");
   const [startsAt, setStartsAt] = useState("");
+  const [createdEventId, setCreatedEventId] = useState<string | null>(null);
+  const createdEvent = events.find((event) => event.id === createdEventId);
   const byEvent = new Map(readiness.map((item) => [item.eventId, item]));
   const activeMembers = members.filter((member) => member.active);
   useEffect(() => {
@@ -118,8 +124,31 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
     const node = document.getElementById(focusField === "setlist" ? `event-setlist-${focusEventId}` : `event-${focusEventId}`);
     node?.scrollIntoView({ block: "center" });
   }, [focusEventId, focusField]);
+  async function addEvent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCreatedEventId(null);
+    try {
+      const saved = await create("/events", {
+        type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD"
+      });
+      setTitle((current) => current === title ? "" : current);
+      if (saved && typeof saved === "object" && "id" in saved && typeof saved.id === "string") setCreatedEventId(saved.id);
+    } catch {
+      // Operations displays the request error.
+    }
+  }
   return <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-    <SurfaceCard id="ops-add-event"><h2 className="font-semibold">Add an event</h2><p className="mt-1 text-sm text-[var(--text-muted)]">Use events as the hub for people, timing, advance work, and settlement.</p><form className="mt-5 space-y-4" onSubmit={(event) => { event.preventDefault(); void create("/events", { type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD" }).then(() => setTitle((current) => current === title ? "" : current)).catch(() => undefined); }}><label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label><label><span className="sb-label">Title</span><input required className="sb-input mt-1.5" value={title} onChange={(event) => setTitle(event.target.value)} /></label><label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label><button disabled={busy} className="sb-btn-primary"><Plus className="h-4 w-4" /> Add event</button></form></SurfaceCard>
+    <SurfaceCard id="ops-add-event">
+      <h2 className="font-semibold">Add an event</h2>
+      <p className="mt-1 text-sm text-[var(--text-muted)]">Use events as the hub for people, timing, advance work, and settlement.</p>
+      <form className="mt-5 space-y-4" onSubmit={addEvent}>
+        <label><span className="sb-label">Event type</span><select className="sb-select mt-1.5" value={type} onChange={(event) => setType(event.target.value)}>{["gig","rehearsal","studio","release","promotion","travel","meeting"].map((value) => <option key={value}>{value}</option>)}</select></label>
+        <label><span className="sb-label">Title</span><input required className="sb-input mt-1.5" value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <label><span className="sb-label">Starts</span><input type="datetime-local" className="sb-input mt-1.5 min-w-0" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
+        <button disabled={busy} className="sb-btn-primary"><Plus className="h-4 w-4" /> Add event</button>
+      </form>
+      <ConflictWarning conflicts={createdEvent?.conflicts} />
+    </SurfaceCard>
     <SurfaceCard><h2 className="font-semibold">Upcoming and active</h2><div className="mt-4 space-y-4">{events.map((event) => <EventCard key={event.id} event={event} readiness={byEvent.get(event.id) ?? null} members={activeMembers} contacts={contacts} venues={venues} setlists={setlists} focusOpen={focusEventId === event.id && (focusField === "setlist" || focusField === "details")} busy={busy} create={create} openWorkspace={openWorkspace} />)}{!events.length ? eventsAvailable ? <EmptyState title="No events yet" description="Add a rehearsal or show, or confirm a booking opportunity." icon={<CalendarDays className="h-6 w-6" />} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Events could not be loaded. An unavailable list does not mean this band has no events.</p> : null}</div></SurfaceCard>
   </div>;
 }
@@ -131,6 +160,7 @@ function EventCard({ event, readiness, members, contacts, venues, setlists, focu
   const next = readiness ? eventReadinessNextAction(event.id, readiness.gaps) : null;
   return <article id={`event-${event.id}`} className="rounded-xl border border-[var(--border)] p-4">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{event.title}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)] [overflow-wrap:anywhere]">{event.type} · {formatRecordedShowTime(event.startsAt, event.timezone)}{event.venue?.name ? ` · ${event.venue.name}` : event.locationName ? ` · ${event.locationName}` : ""}</p></div><Badge className="shrink-0" variant={event.status === "confirmed" ? "success" : "neutral"}>{event.status}</Badge></div>
+    <ConflictWarning conflicts={event.conflicts} />
     <p className="mt-3 text-xs text-[var(--text-muted)]">Availability: {available}/{members.length} active members available</p>
     {readiness ? <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] p-3"><div className="flex flex-wrap items-center gap-2"><Badge variant={readiness.status === "ready" ? "success" : readiness.status === "attention" ? "warning" : "danger"}>{readiness.status.replaceAll("_", " ")}</Badge><span className="text-sm font-semibold">{readiness.score}/100</span><span className="text-xs text-[var(--text-muted)]">{readiness.confidenceLabel} confidence</span></div><p className="mt-2 text-sm">{readiness.headline}</p>{next ? <p className="mt-2 text-sm font-medium text-[var(--text-primary)]" data-testid={`event-next-action-${event.id}`}>Next: {next.nextAction}</p> : null}<div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{readiness.categories.map((category) => <div key={category.category} className="rounded-md border border-[var(--border)] px-2 py-1.5"><p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">{category.category}</p><p className="text-xs font-medium">{category.score}/{category.maxScore}</p></div>)}</div>{readiness.gaps.length ? <ul className="mt-3 space-y-1.5 text-xs text-[var(--text-muted)]">{readiness.gaps.slice(0, 4).map((gap) => <li key={gap.code}><span className={gap.severity === "high" ? "text-red-300" : "text-[var(--text-secondary)]"}>{gap.title}:</span> {gap.nextAction}</li>)}</ul> : null}<div className="mt-3 flex flex-wrap gap-2">{readiness.gaps.some((gap) => gap.code === "advance_missing") && event.startsAt ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void create(`/events/${event.id}/generate-advance`, {})}>Generate advance checklist</button> : null}{next?.code === "setlist_missing" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("events", event.id, "setlist")}>Attach a setlist</button> : null}{next?.code === "setlist_duration_incomplete" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("music")}>Fix song durations</button> : null}{next?.code === "deposit_unpaid" ? <button type="button" className="sb-btn-secondary" onClick={() => openWorkspace("deals", event.id, "money")}>Open invoices</button> : null}</div></div> : null}
     {event.type === "gig" ? <a className="sb-btn-secondary mt-4 w-fit" href={`/operations/events/${event.id}`}>Open day-of view</a> : null}

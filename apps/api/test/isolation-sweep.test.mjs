@@ -859,3 +859,63 @@ test("viewer notification preferences write only to the caller's membership", as
     data: { workflowNotifyPrefs: defaultWorkflowNotifyPrefs }
   }]);
 });
+
+test("time off and event conflicts are scoped to the current band", async () => {
+  const startsOn = new Date("2032-06-05");
+  const endsOn = new Date("2032-06-07");
+  const [member, foreignMember] = bandRows("member", { name: "Example Player" });
+  const [row, foreignRow] = bandRows("time-off", {
+    bandMemberId: member.id, bandMember: member, startsOn, endsOn
+  });
+  const [event, foreignEvent] = bandRows("event", { startsAt: startsOn });
+  const unavailability = readRows([row, { ...foreignRow, bandMemberId: foreignMember.id, bandMember: foreignMember }]);
+  unavailability.deleteMany = async ({ where }) => ({ count: await unavailability.count({ where }) });
+  const prisma = database({
+    bandMember: readRows([member, foreignMember]),
+    bandEvent: readRows([event, foreignEvent]),
+    memberUnavailability: unavailability
+  });
+  const dependencies = { OperationsService: new OperationsService(prisma, unexpected("audit")) };
+  const call = (key, options) => invoke(key, { prisma, dependencies, ...options });
+  const query = { from: "2032-06-07", to: "2032-06-08" };
+  assert.deepEqual((await call("GET /members/unavailability", { query })).map(({ id }) => id), [row.id]);
+  assert.equal((await call("GET /events/:id/conflicts", { params: { id: event.id } })).length, 1);
+  await assert.rejects(() => call("GET /events/:id/conflicts", { params: { id: foreignEvent.id } }), status(404));
+  await assert.rejects(() => call("DELETE /members/unavailability/:id", { params: { id: foreignRow.id } }), status(404));
+  await assert.rejects(() => call("POST /members/unavailability", {
+    body: { bandMemberId: foreignMember.id, startsOn: query.from, endsOn: query.to }
+  }), status(404));
+});
+
+test("viewers can read time off and linked members can manage their own and the band's rows", async () => {
+  const own = { id: "own-player", artistId: BAND_A, linkedOperatorId: actor.id, name: "Example Player A" };
+  const teammate = { ...own, id: "other-player", linkedOperatorId: other.id, name: "Example Player B" };
+  const models = {
+    bandMember: readRows([own, teammate]),
+    memberUnavailability: {
+      ...readRows([]),
+      create: async ({ data }) => ({ id: data.bandMemberId, ...data }),
+      deleteMany: async ({ where }) => ({ count: where.artistId === BAND_A ? 1 : 0 })
+    }
+  };
+  const audits = [];
+  for (const [role, member] of [["viewer", own], ["member", own], ["member", teammate], ["owner", teammate]]) {
+    const prisma = database(models, role);
+    const dependencies = { OperationsService: new OperationsService(prisma, { log: async (entry) => audits.push(entry) }) };
+    const options = { prisma, dependencies };
+    const add = () => invoke("POST /members/unavailability", { ...options, body: {
+      bandMemberId: member.id, startsOn: "2032-06-05", endsOn: "2032-06-05", note: "Example note"
+    } });
+    const remove = () => invoke("DELETE /members/unavailability/:id", { ...options, params: { id: member.id } });
+    if (role === "viewer") {
+      assert.deepEqual(await invoke("GET /members/unavailability", options), []);
+      await assert.rejects(add, status(403));
+      await assert.rejects(remove, status(403));
+    } else {
+      assert.equal((await add()).bandMemberId, member.id);
+      assert.equal((await remove()).id, member.id);
+    }
+  }
+  assert.equal(audits.length, 6);
+  assert.ok(audits.every(({ metadata }) => !JSON.stringify(metadata).includes("Example note")));
+});
