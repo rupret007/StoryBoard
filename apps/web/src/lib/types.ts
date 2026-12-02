@@ -517,6 +517,8 @@ export type Settlement = {
   id: string; status: string; currency: string; grossMinor: number; expenseMinor: number; netMinor: number; event: BandEvent;
   merch: { mismatchedCurrency: true } | {
     grossMinor: number;
+    appliedMinor: number;
+    pendingMinor: number;
     units: number;
     byItem: { itemId: string; name: string; variant: string | null; grossMinor: number; units: number }[];
   };

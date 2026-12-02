@@ -190,6 +190,38 @@ test("merch sales and undo update real stock and concurrent sales cannot oversel
   assert.equal(settlement.grossMinor, 10000);
   assert.equal(settlement.merch.grossMinor, 9000);
   assert.equal(settlement.merch.units, 6);
+  assert.equal(settlement.merch.pendingMinor, 9000);
+
+  // Applying merch to the gross is enforced on the server: it is idempotent and never double counts.
+  const apply = () => operations.patchSettlement(artist.id, settlement.id, {}, actor.email, actor.id, { applyMerch: true });
+  const settled = await Promise.allSettled([apply(), apply()]);
+  assert.equal(settled.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(settled.find((result) => result.status === "rejected")?.reason?.getStatus(), 409);
+  let [after] = await operations.settlements(artist.id);
+  assert.equal(after.grossMinor, 19000);
+  assert.equal(after.merchAppliedMinor, 9000);
+  assert.equal(after.merch.pendingMinor, 0);
+  await assert.rejects(apply, (error) => error?.getStatus?.() === 409);
+  assert.equal((await operations.settlements(artist.id))[0].grossMinor, 19000);
+
+  // Merch sold afterwards adds only the new amount.
+  await record(1);
+  [after] = await operations.settlements(artist.id);
+  assert.equal(after.merch.grossMinor, 10500);
+  assert.equal(after.merch.pendingMinor, 1500);
+  await apply();
+  [after] = await operations.settlements(artist.id);
+  assert.equal(after.grossMinor, 20500);
+  assert.equal(after.merchAppliedMinor, 10500);
+  await assert.rejects(apply, (error) => error?.getStatus?.() === 409);
+
+  // Other bands cannot apply this band's settlement, and finalized settlements stay immutable.
+  const otherBand = await client.artist.create({ data: { name: "Test Other Band", slug: "test-merch-other-band" } });
+  await assert.rejects(() => operations.patchSettlement(otherBand.id, settlement.id, {}, actor.email, actor.id, { applyMerch: true }),
+    (error) => error?.getStatus?.() === 404);
+  await client.settlement.update({ where: { id: settlement.id }, data: { status: "finalized" } });
+  await assert.rejects(apply, (error) => error?.getStatus?.() === 400);
+  assert.equal((await operations.settlements(artist.id))[0].grossMinor, 20500);
 });
 
 test("database integration: tenant links, roles, registration binding, and audits", async () => {

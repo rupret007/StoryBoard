@@ -65,6 +65,13 @@ test("phone shows low stock and adds show merch to settlement gross after confir
   await add.click();
   await expect(settlementCard.getByText("Gross $130.00", { exact: true })).toBeVisible();
   await expectPhoneFit();
+  // The server records the merch as included: no second add is offered, and a direct repeat is refused.
+  await expect(add).toHaveCount(0);
+  await expect(settlementCard.getByText("All of this merch is already included in the gross.", { exact: true })).toBeVisible();
+  const repeat = await page.request.post(`${api}/settlements/${settlement.id}/merch`, { headers: { origin: web, "x-artist-id": artistId }, data: {} });
+  expect(repeat.status()).toBe(409);
+  await page.reload();
+  await expect(settlementCard.getByText("Gross $130.00", { exact: true })).toBeVisible();
 
   await post(`/settlements/${settlement.id}/finalize`, {});
   await page.reload();

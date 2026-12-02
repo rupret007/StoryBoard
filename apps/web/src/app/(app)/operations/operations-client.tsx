@@ -417,9 +417,10 @@ function SettlementRow({ settlement, canManage, busy, save }: { settlement: Sett
   const merchTotals = "mismatchedCurrency" in merch ? null : merch;
   function addMerch() {
     if (!merchTotals) return;
-    const nextGross = grossMinor + merchTotals.grossMinor;
+    // The server records how much merch is already in the gross and only adds the rest, so a repeat click cannot double count.
+    const nextGross = grossMinor + merchTotals.pendingMinor;
     if (window.confirm(`Change settlement gross from ${merchMoney(grossMinor, currency)} to ${merchMoney(nextGross, currency)}?`)) {
-      void save(`/settlements/${id}`, { grossMinor: nextGross }, "PATCH").catch(() => { /* Workspace displays the error. */ });
+      void save(`/settlements/${id}/merch`, {}).catch(() => { /* Workspace displays the error. */ });
     }
   }
   return <div className="flex flex-col gap-3 rounded-lg border border-[var(--border)] p-3 sm:flex-row sm:items-center">
@@ -429,9 +430,10 @@ function SettlementRow({ settlement, canManage, busy, save }: { settlement: Sett
       <p className="text-xs text-[var(--text-muted)]">{merchTotals
         ? `Merch sold at this show: ${merchMoney(merchTotals.grossMinor, currency)} (${merchTotals.units} ${merchTotals.units === 1 ? "item" : "items"})`
         : "Merch sales include a currency different from the settlement."}</p>
+      {merchTotals && merchTotals.appliedMinor > 0 ? <p className="text-xs text-[var(--text-muted)]">{merchTotals.pendingMinor > 0 ? `${merchMoney(merchTotals.appliedMinor, currency)} of merch is already in the gross; ${merchMoney(merchTotals.pendingMinor, currency)} sold since is not.` : "All of this merch is already included in the gross."}</p> : null}
     </div>
     {draft ? <div className="flex flex-wrap gap-2">
-      {canManage && merchTotals && merchTotals.grossMinor > 0
+      {canManage && merchTotals && merchTotals.pendingMinor > 0
         ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={addMerch}>Add merch to gross</button>
         : null}
       <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save(`/settlements/${id}/finalize`, {})}>Finalize PDF</button>
