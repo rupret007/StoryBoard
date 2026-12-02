@@ -8,12 +8,13 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
 
 import { ledgerDate, ledgerEntry, ledgerQuery, LedgerService } from "./ledger.service";
 
-abstract class ArtistController {
-  constructor(protected readonly operations: OperationsService, protected readonly membership: MembershipService, protected readonly roles: RolePolicyService) {}
+abstract class ArtistController<Service = OperationsService> {
+  constructor(protected readonly operations: Service, protected readonly membership: MembershipService, protected readonly roles: RolePolicyService) {}
   protected artistId(operatorId: string, req: FastifyRequest, header?: string) { return this.membership.resolveArtistId(operatorId, req.storyboardSession ?? null, header); }
   protected parse<T>(schema: z.ZodType<T>, body: unknown): T { const parsed = schema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return parsed.data; }
   protected async mutable(op: RequestOperator, req: FastifyRequest, header?: string) { const artistId = await this.artistId(op.id, req, header); await this.roles.assertCanMutateWorkflow(op.id, artistId); return artistId; }
@@ -191,5 +192,32 @@ export class LedgerController extends ArtistController {
     });
     reply.type("text/csv; charset=utf-8");
     return csv;
+  }
+}
+
+@Controller("merch") @UseGuards(SessionAuthGuard)
+export class MerchController extends ArtistController<MerchService> {
+  constructor(merch: MerchService, membership: MembershipService, roles: RolePolicyService) { super(merch, membership, roles); }
+
+  @Get("items") async items(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.items(await this.artistId(op.id, req, h));
+  }
+  @Post("items") async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.createItem(await this.mutable(op, req, h), this.parse(merchItemCreate, body), op);
+  }
+  @Patch("items/:id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.patchItem(await this.mutable(op, req, h), id, this.parse(merchItemPatch, body), op);
+  }
+  @Get("sales") async sales(@Query("eventId") eventId: string | undefined, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.sales(await this.artistId(op.id, req, h), eventId === undefined ? undefined : this.parse(z.string().min(1), eventId));
+  }
+  @Post("sales") async record(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.recordSale(await this.mutable(op, req, h), this.parse(merchSaleCreate, body), op);
+  }
+  @Delete("sales/:id") async undo(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.undoSale(await this.mutable(op, req, h), id, op);
+  }
+  @Get("summary") async summary(@Query("eventId") eventId: string | undefined, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.summary(await this.artistId(op.id, req, h), eventId === undefined ? undefined : this.parse(z.string().min(1), eventId));
   }
 }
