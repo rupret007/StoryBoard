@@ -19,6 +19,7 @@ import type {
   Venue
 } from "@/lib/types";
 import { OperationsClient } from "./operations-client";
+import { MerchInventory, type MerchItem } from "./merch-cards";
 
 type OperationsAccessState = "manage" | "read_only" | "unavailable";
 
@@ -91,7 +92,8 @@ export default async function OperationsPage({
     contactRows,
     venueRows,
     bookingRows,
-    timeOffRows
+    timeOffRows,
+    merchRows
   ] = await Promise.allSettled([
     serverApiFetch<BandEvent[]>("/events", readOptions),
     serverApiFetch<ShowReadiness[]>("/events/readiness?days=120", readOptions),
@@ -107,7 +109,8 @@ export default async function OperationsPage({
     serverApiFetch<Contact[]>("/contacts", readOptions),
     serverApiFetch<Venue[]>("/venues", readOptions),
     serverApiFetch<BookingOpportunity[]>("/booking-opportunities", readOptions),
-    artistId ? serverApiFetch<MemberUnavailability[]>(`/members/unavailability?from=${new Date().toISOString().slice(0, 10)}`, readOptions) : null
+    artistId ? serverApiFetch<MemberUnavailability[]>(`/members/unavailability?from=${new Date().toISOString().slice(0, 10)}`, readOptions) : null,
+    artistId ? serverApiFetch<MerchItem[]>("/merch/items", readOptions) : Promise.resolve(null)
   ]);
 
   if (eventRows.status === "fulfilled") {
@@ -178,6 +181,7 @@ export default async function OperationsPage({
         title={APP_NAV_LABELS["/operations"]}
         description={NO_AUTO_PITCH_COPY}
       />
+      {artistId ? <a href="#merch" className="sb-btn-secondary min-h-11 w-fit">Merch inventory</a> : null}
       <OperationsClient
         artistId={artistId}
         currentOperatorId={currentOperatorId}
@@ -211,6 +215,8 @@ export default async function OperationsPage({
         isOwner={isOwner}
         loadError={loadError}
       />
+      {artistId ? <MerchInventory key={artistId} artistId={artistId} canManage={accessState === "manage"}
+        items={merchRows.status === "fulfilled" ? merchRows.value : null} /> : null}
     </div>
   );
 }
