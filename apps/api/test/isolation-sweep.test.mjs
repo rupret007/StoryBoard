@@ -774,6 +774,36 @@ test("operations reads are filtered for every operations controller", async (t) 
   }
 });
 
+test("ledger currencies include USD and only codes from the requested band's entries and finalized settlements", async () => {
+  const { LedgerService } = await load("operations/ledger.service.js");
+  const entries = [
+    { artistId: BAND_A, currency: "eur" },
+    { artistId: BAND_A, currency: "cad" },
+    { artistId: BAND_B, currency: "GBP" }
+  ];
+  const finalized = { artistId: BAND_A, status: "finalized", finalizedAt: new Date("2026-02-02"), event: { artistId: BAND_A } };
+  const settlements = [
+    { ...finalized, currency: "EUR" },
+    { ...finalized, currency: "AUD" },
+    { ...finalized, currency: "CHF", status: "draft" },
+    { ...finalized, currency: "NZD", finalizedAt: null },
+    { ...finalized, currency: "SEK", artistId: BAND_B, event: { artistId: BAND_B } },
+    { ...finalized, currency: "JPY", event: { artistId: BAND_B } }
+  ];
+  const grouped = (rows) => ({
+    groupBy: async ({ by, where }) => {
+      assert.deepEqual(by, ["currency"]);
+      return [...new Set(rows.filter((row) => matches(row, where)).map(({ currency }) => currency))]
+        .map((currency) => ({ currency }));
+    }
+  });
+  const prisma = database({ memberLedgerEntry: grouped(entries), settlement: grouped(settlements) }, "viewer");
+  const dependencies = { LedgerService: new LedgerService(prisma, new AuditService(prisma)) };
+  const route = "GET /ledger/currencies";
+  assert.deepEqual(await invoke(route, { prisma, dependencies }), ["AUD", "CAD", "EUR", "USD"]);
+  assert.deepEqual(await invoke(route, { prisma, dependencies, operator: other, target: BAND_B }), ["GBP", "SEK", "USD"]);
+});
+
 test("ledger scopes member history, writes and CSV to the resolved band", async () => {
   const { LedgerService } = await load("operations/ledger.service.js");
   const [own, foreign] = bandRows("ledger-member", { active: true });
@@ -795,7 +825,7 @@ test("ledger scopes member history, writes and CSV to the resolved band", async 
     memberSplit: readRows([split(own, BAND_A), split(foreign, BAND_B), split(own, BAND_B), split(foreign, BAND_A)]),
     memberLedgerEntry: {
       ...readRows(entries),
-      async create({ data }) { const row = { ...data, id: "new-entry", currency: "USD" }; entries.push(row); return row; },
+      async create({ data }) { const row = { ...data, id: "new-entry" }; entries.push(row); return row; },
       async deleteMany({ where }) {
         const index = entries.findIndex((row) => matches(row, where));
         if (index === -1) return { count: 0 };
@@ -824,9 +854,11 @@ test("ledger scopes member history, writes and CSV to the resolved band", async 
   assert.match(csv, /Private Test Member A/);
   assert.doesNotMatch(csv, /Test Member B|test-band-b/);
   await assert.rejects(() => call("GET /ledger/export.csv", { target: null, query: { artistId: BAND_B }, reply }), status(403));
-  const saved = await call(create, { body: { ...body, bandMemberId: own.id } });
+  const saved = await call(create, { body: { ...body, bandMemberId: own.id, currency: "cad" } });
+  assert.equal(saved.currency, "CAD");
   await call(remove, { params: { id: saved.id } });
   assert.deepEqual(audits.map(({ action }) => action), ["ledger.entry_created", "ledger.entry_deleted"]);
+  assert.equal(audits[0].metadata.currency, "CAD");
   assert.ok(audits.every((row) => row.artistId === BAND_A && !JSON.stringify(row).includes(body.note)));
 });
 

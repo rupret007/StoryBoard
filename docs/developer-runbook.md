@@ -1006,15 +1006,19 @@ Operations routes:
   `POST /settlements/:id/finalize`
 - `GET /ledger/members`, `GET /ledger/members/:bandMemberId`, and
   `GET /ledger/export.csv` accept a single `currency` (default USD).
-  Owners and members can also use `POST /ledger/entries` and `DELETE /ledger/entries/:id`.
+  `GET /ledger/currencies` lists the band's currencies from manual entries
+  and finalized settlements, with USD always included. Owners and members
+  can use `POST /ledger/entries` with a three-letter `currency` (default USD)
+  and `DELETE /ledger/entries/:id`.
 
 In the Operations Deals ledger, a positive balance means the band owes the
 member. Finalized settlement splits add earnings on the UTC finalization date.
 A split marked paid subtracts its amount on the UTC paid date. Manual
 reimbursements add to the balance, payments and advances subtract from it, and
-adjustments retain their sign. Manual entries are in USD and use the entered
-calendar date. The CSV lists activity chronologically with signed amounts and a
-separate running balance for each member. Manual entry changes are audited
+adjustments retain their sign. Manual entries use the selected currency and
+the entered calendar date. The CSV lists activity for the selected currency
+chronologically with signed amounts and a separate running balance for each
+member. Manual entry changes are audited
 without their note text.
 
 All relationships are re-checked in the service layer. Cross-artist IDs return

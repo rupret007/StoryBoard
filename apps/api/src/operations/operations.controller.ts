@@ -229,6 +229,11 @@ export class SettlementsController extends ArtistController {
 export class LedgerController extends ArtistController {
   constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService, private readonly ledger: LedgerService) { super(operations, membership, roles); }
 
+  @Get("currencies")
+  async currencies(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.ledger.currencies(await this.artistId(op.id, req, h));
+  }
+
   @Get("members")
   async summary(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     const artistId = await this.artistId(op.id, req, h);

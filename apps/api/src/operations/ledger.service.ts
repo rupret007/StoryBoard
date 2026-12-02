@@ -5,11 +5,14 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { MemberLedgerKind } from "../generated/prisma/enums";
 
-export const ledgerQuery = z.object({ currency: z.string().regex(/^[a-zA-Z]{3}$/).toUpperCase().default("USD") });
+const currencyCode = z.string().regex(/^[a-zA-Z]{3}$/).toUpperCase();
+const ledgerCurrency = currencyCode.default("USD");
+export const ledgerQuery = z.object({ currency: ledgerCurrency });
 export const ledgerEntry = z.object({
   bandMemberId: z.string().trim().min(1),
   kind: z.enum(MemberLedgerKind),
   amountMinor: z.number().int().min(-MONEY_MINOR_MAX - 1).max(MONEY_MINOR_MAX),
+  currency: ledgerCurrency,
   occurredOn: z.iso.date().refine((date) => !date.startsWith("0000-"), "Year must be positive"),
   note: z.string().max(200).optional()
 }).strict().refine(({ kind, amountMinor }) => kind === "adjustment" ? amountMinor !== 0 : amountMinor > 0, {
@@ -29,6 +32,10 @@ type LedgerLine = {
 };
 
 export const ledgerDate = (date: Date) => date.toISOString().slice(0, 10);
+
+const finalizedSettlements = (artistId: string) => ({
+  artistId, event: { artistId }, status: "finalized", finalizedAt: { not: null }
+} as const);
 
 const totals = () => ({
   earnedMinor: 0, reimbursedMinor: 0, paidMinor: 0, advancedMinor: 0, adjustmentMinor: 0, balanceMinor: 0
@@ -68,6 +75,19 @@ export class LedgerService {
     if (!member) throw new NotFoundException("Band member not found");
   }
 
+  async currencies(artistId: string) {
+    const [entries, settlements] = await Promise.all([
+      this.prisma.client.memberLedgerEntry.groupBy({ by: ["currency"], where: { artistId } }),
+      this.prisma.client.settlement.groupBy({ by: ["currency"], where: finalizedSettlements(artistId) })
+    ]);
+    const codes = new Set(["USD"]);
+    for (const { currency } of [...entries, ...settlements]) {
+      const code = currencyCode.safeParse(currency);
+      if (code.success) codes.add(code.data);
+    }
+    return [...codes].sort();
+  }
+
   private async lines(artistId: string, currency: string, bandMemberId?: string): Promise<LedgerLine[]> {
     const currencyFilter = { equals: currency, mode: "insensitive" } as const;
     const memberFilter = bandMemberId ? { bandMemberId } : {};
@@ -76,7 +96,7 @@ export class LedgerService {
       this.prisma.client.memberSplit.findMany({
         where: {
           ...memberFilter, bandMember: { artistId },
-          settlement: { artistId, event: { artistId }, currency: currencyFilter, status: "finalized", finalizedAt: { not: null } }
+          settlement: { ...finalizedSettlements(artistId), currency: currencyFilter }
         },
         select: {
           id: true, bandMemberId: true, amountMinor: true, paidAt: true,

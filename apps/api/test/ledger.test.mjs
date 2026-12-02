@@ -57,12 +57,14 @@ test("ledger CSV escapes free text and neutralizes formulas while keeping signed
 });
 
 test("ledger validates kind, amount, real calendar date, note and currency", () => {
-  assert.deepEqual(ledgerEntry.parse(entry), entry);
+  assert.deepEqual(ledgerEntry.parse(entry), { ...entry, currency: "USD" });
+  assert.deepEqual(ledgerEntry.parse({ ...entry, currency: "cad" }), { ...entry, currency: "CAD" });
   assert.equal(ledgerEntry.parse({ ...entry, kind: "adjustment", amountMinor: -2147483648 }).amountMinor, -2147483648);
   for (const overrides of [
     { bandMemberId: " " }, { kind: "earned" }, { amountMinor: 0 }, { amountMinor: -1 }, { amountMinor: 1.5 },
     { amountMinor: 2147483648 }, { kind: "adjustment", amountMinor: 0 }, { occurredOn: "2026-02-30" },
-    { occurredOn: "2026-02-01T00:00:00Z" }, { occurredOn: "0000-01-01" }, { note: "x".repeat(201) }
+    { occurredOn: "2026-02-01T00:00:00Z" }, { occurredOn: "0000-01-01" }, { note: "x".repeat(201) },
+    { currency: "USDX" }, { currency: "12X" }
   ]) assert.equal(ledgerEntry.safeParse({ ...entry, ...overrides }).success, false, JSON.stringify(overrides));
   assert.deepEqual(ledgerQuery.parse({}), { currency: "USD" });
   assert.deepEqual(ledgerQuery.parse({ currency: "cad" }), { currency: "CAD" });
