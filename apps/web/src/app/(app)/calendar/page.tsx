@@ -5,6 +5,7 @@ import { isValidIanaTimeZone } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { calendarMonthRange, calendarMonthWeeks, groupCalendarEvents, isCalendarMonth, shiftCalendarMonth } from "@/lib/calendar";
 import type { BandEvent, Venue } from "@/lib/types";
+import { CalendarFeedCard, type FeedStatus } from "./calendar-feed-card";
 
 type View = "month" | "agenda";
 type CalendarEvent = Pick<BandEvent, "id" | "title" | "type" | "status"> & {
@@ -125,14 +126,17 @@ export default async function CalendarPage({ searchParams }: {
   const label = monthLabel.format(new Date(from));
   const previous = shiftCalendarMonth(month, -1);
   const next = shiftCalendarMonth(month, 1);
-  const events = await serverBandAccess()
-    .then(({ artistId }) => serverApiFetch<CalendarEvent[]>(`/events/calendar?from=${from}&to=${to}`, { artistId, cache: "no-store" }))
-    .catch(() => null);
+  const band = await serverBandAccess().catch(() => null);
+  const [events, feed] = band ? await Promise.all([
+    serverApiFetch<CalendarEvent[]>(`/events/calendar?from=${from}&to=${to}`, { artistId: band.artistId, cache: "no-store" }).catch(() => null),
+    serverApiFetch<FeedStatus>("/calendar-feed", { artistId: band.artistId, cache: "no-store" }).catch(() => null)
+  ]) : [null, null];
   const groups = groupCalendarEvents(events ?? []);
 
   return (
     <div className="space-y-4">
       <PageHeader title="Calendar" />
+      {band ? <CalendarFeedCard key={`${band.operatorId}:${band.artistId}`} artistId={band.artistId} initialStatus={feed} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
           {isCalendarMonth(previous) ? <Link href={calendarHref(view, previous)} aria-label="Previous month" className="sb-btn-ghost min-h-11 min-w-11 justify-center px-2"><ChevronLeft className="size-4" aria-hidden /></Link> : null}

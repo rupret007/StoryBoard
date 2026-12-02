@@ -9,6 +9,7 @@ import { AuditModule } from "./audit/audit.module";
 import { BookingAgentModule } from "./booking-agent/booking-agent.module";
 import { BookingModule } from "./booking/booking.module";
 import { CommandsModule } from "./commands/commands.module";
+import { CalendarFeedModule } from "./calendar-feed/calendar-feed.module";
 import { ContactsModule } from "./contacts/contacts.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { GoogleOAuthCallbackModule } from "./integrations/google-oauth-callback.module";
@@ -44,6 +45,7 @@ import { EpkModule } from "./epk/epk.module";
     ArtistsModule,
     VenuesModule,
     ContactsModule,
+    CalendarFeedModule,
     BookingAgentModule,
     BookingModule,
     TasksModule,

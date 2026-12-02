@@ -24,6 +24,7 @@ const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const load = async (path) => (await import(pathToFileURL(join(dist, path)).href)).default;
 
 const publicRoutes = new Map(Object.entries({
+  "GET /calendar-feed/:token.ics": "Private token and current membership authorize only the linked band calendar",
   "GET /health": "Liveness probe",
   "GET /ready": "Readiness probe",
   "GET /meta": "Public product metadata",
@@ -49,6 +50,8 @@ const outsideArtistPolicy = new Map(Object.entries({
 }));
 
 const personalWrites = new Map(Object.entries({
+  "POST /calendar-feed": "Rotates the caller’s own band-scoped read credential",
+  "DELETE /calendar-feed": "Revokes the caller’s own band-scoped read credential",
   "POST /auth/session/artist": "Changes the operator's current band to one they belong to",
   "PATCH /workflow/preferences": "Updates the caller's preferences for their own membership",
   "PATCH /workflow/notifications/:id/read": "Marks a notification for the current band and recipient"

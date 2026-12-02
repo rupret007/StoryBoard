@@ -5,9 +5,10 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import type { FastifyReply } from "fastify";
 import { AuditService } from "../audit/audit.service";
+import { hashOpaqueToken } from "../auth/opaque-token";
 import { AuthService } from "../auth/auth.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import {
@@ -19,10 +20,6 @@ import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 
 export function normalizeInviteEmail(email: string): string {
   return email.trim().toLowerCase();
-}
-
-function hashInviteToken(raw: string): string {
-  return createHash("sha256").update(raw, "utf8").digest("hex");
 }
 
 @Injectable()
@@ -70,7 +67,7 @@ export class InvitesService {
     }
 
     const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = hashInviteToken(rawToken);
+    const tokenHash = hashOpaqueToken(rawToken);
     const expiresAt = new Date(Date.now() + this.expiryMs());
 
     const invite = await this.prisma.client.artistMembershipInvite.create({
@@ -147,7 +144,7 @@ export class InvitesService {
     const t = typeof token === "string" ? token.trim() : "";
     const invite = t ? await this.prisma.client.artistMembershipInvite.findUnique({
       where: {
-        tokenHash: hashInviteToken(t),
+        tokenHash: hashOpaqueToken(t),
         email: normalizeInviteEmail(operatorEmail),
         status: MembershipInviteStatus.pending,
         revokedAt: null,
@@ -225,7 +222,7 @@ export class InvitesService {
     if (!t) {
       throw new BadRequestException("token required");
     }
-    const tokenHash = hashInviteToken(t);
+    const tokenHash = hashOpaqueToken(t);
     const invite = await this.prisma.client.artistMembershipInvite.findUnique({
       where: { tokenHash }
     });
