@@ -53,7 +53,9 @@ test("manages band files on a phone in its own workspace", async ({ page }) => {
   await expect(logo.locator("img")).toHaveAttribute("src", /inline=1/);
   await file.setInputFiles({ name: "Example.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
   await page.getByRole("button", { name: "Upload file" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Files must be PDF, PNG, JPEG, or WebP and under 10 MB.");
+  // Next adds its own empty route-announcer alert; target the upload alert by its text.
+  await expect(page.getByRole("alert").filter({ hasText: "Files must be PDF, PNG, JPEG, or WebP" }))
+    .toHaveText("Files must be PDF, PNG, JPEG, or WebP and under 10 MB.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
   page.once("dialog", (dialog) => void dialog.accept());
