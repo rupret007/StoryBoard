@@ -109,5 +109,5 @@ test("S07 Sign out is a min-h-11 target and approval labels stay at 11px", () =>
   assert.match(onboarding, /min-h-11[\s\S]{0,280}Create workspace/);
 
   const invite = readFileSync(join(root, "src/app/(standalone)/onboarding/invite-client.tsx"), "utf8");
-  assert.match(invite, /min-h-11 w-full[\s\S]{0,240}Join band/);
+  assert.match(invite, /min-h-11 w-full[\s\S]{0,240}\{busy \? "Joining…" : joinLabel\}/);
 });
