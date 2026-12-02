@@ -25,6 +25,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "node prisma/seed.mjs",
+    "demo:seed": "node scripts/seed-demo.mjs",
+    "demo:reset": "node scripts/seed-demo.mjs --reset",
     "catalog:import": "node scripts/import-catalog.mjs",
     "db:studio": "prisma studio",
     "db:audit-relationships": "node scripts/audit-artist-references.mjs",
