@@ -52,8 +52,9 @@ const personalWrites = new Map(Object.entries({
   "PATCH /workflow/notifications/:id/read": "Marks a notification for the current band and recipient"
 }));
 
-// GET handlers that initiate a connection also require a write-capable role.
-const ownerGets = new Set(["GET /integrations/google/authorize", "GET /social/connect/:provider/start"]);
+const ownerGets = new Set([
+  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export"
+]);
 
 function moduleGraph(root) {
   const modules = new Set();
@@ -168,6 +169,7 @@ function matches(row, where = {}) {
     const checks = {
       in: (list) => list.includes(row[key]), notIn: (list) => !list.includes(row[key]),
       not: (other) => row[key] !== other, gte: (min) => row[key] >= min, lt: (max) => row[key] < max,
+      lte: (max) => row[key] <= max,
       startsWith: (prefix) => String(row[key]).startsWith(prefix)
     };
     return Object.entries(value).every(([operator, operand]) => {
@@ -213,7 +215,7 @@ function invoke(routeKey, overrides = {}) {
   const { Type, name, handler } = routeByKey.get(routeKey);
   const {
     prisma = database(), dependencies = {}, operator = actor, target = BAND_A,
-    currentArtistId = BAND_A, params = {}, query = {}, body = {}
+    currentArtistId = BAND_A, params = {}, query = {}, body = {}, reply = unexpected("reply")
   } = overrides;
   const membership = new MembershipService(prisma);
   const roles = new RolePolicyService(prisma);
@@ -227,7 +229,7 @@ function invoke(routeKey, overrides = {}) {
   if (target === null) delete headers["x-artist-id"];
   const req = { storyboardSession: { currentArtistId }, storyboardOperator: operator, headers };
   const sources = {
-    [RouteParamtypes.REQUEST]: req, [RouteParamtypes.RESPONSE]: unexpected("reply"),
+    [RouteParamtypes.REQUEST]: req, [RouteParamtypes.RESPONSE]: reply,
     [RouteParamtypes.BODY]: body, [RouteParamtypes.QUERY]: query,
     [RouteParamtypes.PARAM]: params, [RouteParamtypes.HEADERS]: headers
   };
@@ -245,6 +247,7 @@ function invoke(routeKey, overrides = {}) {
 }
 
 const { ArtistsService } = await load("artists/artists.service.js");
+const { AuditService } = await load("audit/audit.service.js");
 const { InvitesService } = await load("memberships/invites.service.js");
 const { MembershipsAdminService } = await load("memberships/memberships-admin.service.js");
 const { OnboardingService } = await load("memberships/onboarding.service.js");
@@ -495,6 +498,142 @@ test("audit events, including booking-agent events, are filtered by band", async
   const prisma = database({ auditEvent: readRows(events) });
   assert.deepEqual(await invoke("GET /audit-events", { prisma }), [events[0]]);
   assert.deepEqual(await invoke("GET /audit-events", { prisma, operator: other, target: BAND_B }), [events[1]]);
+});
+
+const exportRoute = "GET /audit-events/export";
+
+function auditRow(id, overrides = {}) {
+  return {
+    id, artistId: BAND_A, action: "updated", aggregateType: "Venue", aggregateId: "example-hall",
+    actorLabel: null, actorOperatorId: actor.id, severity: "info", metadata: {},
+    createdAt: new Date("2030-06-02T12:00:00Z"), ...overrides
+  };
+}
+
+function exportFixture(rows, role = "owner") {
+  const writes = [], headers = {}, queries = [];
+  const sorted = [...rows].sort((a, b) => +b.createdAt - +a.createdAt || b.id.localeCompare(a.id));
+  const prisma = database({ auditEvent: {
+    findMany: (query) => {
+      queries.push(query);
+      assert.deepEqual(query.orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
+      assert.equal(query.take, 10_001);
+      return readRows(sorted).findMany(query);
+    },
+    create: async ({ data }) => { writes.push(data); return data; }
+  } }, role);
+  const read = (query = {}, overrides = {}) => invoke(exportRoute, {
+    prisma, query, dependencies: { AuditService: new AuditService(prisma) },
+    reply: { headers: (fields) => Object.assign(headers, fields), type: (type) => { headers["content-type"] = type; } },
+    ...overrides
+  });
+  return { read, writes, headers, queries };
+}
+
+test("audit export is newest first, scoped to one band, and logs only the export summary", async () => {
+  const rows = [auditRow("a-older", { createdAt: new Date("2030-06-01Z") }),
+    auditRow("b-event", { artistId: BAND_B, metadata: { foreign: "Example Hall" } }),
+    auditRow("a-newer"), auditRow("no-band", { artistId: null })];
+  const { read, writes, headers } = exportFixture(rows);
+  assert.deepEqual(await read({ format: "json", artistId: BAND_B }), { events: [rows[2], rows[0]], truncated: false });
+  assert.equal(headers["cache-control"], "no-store");
+  assert.equal(headers["content-type"], "application/json; charset=utf-8");
+  assert.equal(headers["content-disposition"], 'attachment; filename="audit-log.json"');
+  assert.deepEqual(writes, [{
+    artistId: BAND_A, actorOperatorId: actor.id, actorLabel: null, severity: "info",
+    aggregateType: "AuditEvent", aggregateId: BAND_A, action: "audit_exported",
+    metadata: { format: "json", count: 2, truncated: false, from: null, to: null }
+  }]);
+  assert.deepEqual((await read({ format: "json" }, { operator: other, target: BAND_B })).events, [rows[1]]);
+  assert.equal(writes[1].artistId, BAND_B);
+});
+
+test("audit export denies foreign bands, members and viewers before any audit access", async () => {
+  const owner = exportFixture([]);
+  await assert.rejects(() => owner.read({}, { target: BAND_B }), status(403, "Not a member of this artist"));
+  for (const fixture of [owner, exportFixture([], "member"), exportFixture([], "viewer")]) {
+    if (fixture !== owner) await assert.rejects(() => fixture.read(), status(403, "Owner only"));
+    assert.deepEqual(fixture.queries, []);
+    assert.deepEqual(fixture.writes, []);
+  }
+});
+
+test("audit export masks actor labels and nested contact keys and values, and redacts secret fields", async () => {
+  const secrets = Object.fromEntries([
+    "refreshToken", "client-secret", "PASSWORD", "Authorization", "apiKey", "access_key", "set-cookie"
+  ].map((key) => [key, { value: "example-placeholder" }]));
+  const row = auditRow("contact", {
+    actorLabel: "Test Operator <actor@example.com> (+1 (202) 555-0100)",
+    metadata: { signedAt: "2030-06-02T12:00:00Z", nested: ["Call 202.555.0101", 2025550102, {
+      "one@example.com": ["two@example.com", "Tel +44 20 7946 0958 ext. 12", "test@例え.example.com"],
+      "three@example.com": "\"Example Operator\"@example.com", "+1-202-555-0103": true, ...secrets
+    }] }
+  });
+  const { read } = exportFixture([row, auditRow("memory", {
+    aggregateType: "ManagerMemoryFact", metadata: { nested: { memoryKey: "example-memory" } }
+  })]);
+  const { events } = await read({ format: "json" });
+  assert.deepEqual(events[0].metadata, { nested: {}, memoryKeyRedacted: true });
+  assert.equal(events[1].actorLabel, "Test Operator <•••@example.com> (•••)");
+  assert.deepEqual(events[1].metadata, { signedAt: "2030-06-02T12:00:00Z", nested: ["Call •••", "•••", {
+    "•••@example.com": ["•••@example.com", "Tel •••", "•••@例え.example.com"],
+    "•••@example.com (2)": "•••@example.com", "•••": true,
+    ...Object.fromEntries(Object.keys(secrets).map((key) => [key, "[redacted]"]))
+  }] });
+  assert.match(row.actorLabel, /actor@example\.com/);
+});
+
+test("audit export defaults to CSV with quoted cells and neutralized formulas", async () => {
+  const { read, headers } = exportFixture([auditRow("=1+1", {
+    aggregateType: "+Test", aggregateId: "-Example", action: "@SUM(1,2)", actorLabel: '\tTest "Operator", Example\nHall',
+    actorOperatorId: "\rTest", metadata: { contact: "test@example.com", apiKey: "example-placeholder" }
+  })]);
+  assert.equal(await read(),
+    "id,artistId,createdAt,severity,aggregateType,aggregateId,action,actorLabel,actorOperatorId,metadata\r\n" +
+    `"'=1+1","${BAND_A}","2030-06-02T12:00:00.000Z","info","'+Test","'-Example","'@SUM(1,2)",` +
+    `"'\tTest ""Operator"", Example\nHall","'\rTest","{""contact"":""•••@example.com"",""apiKey"":""[redacted]""}"\r\n`);
+  assert.equal(headers["content-type"], "text/csv; charset=utf-8");
+  assert.equal(headers["content-disposition"], 'attachment; filename="audit-log.csv"');
+  assert.equal(headers["x-audit-truncated"], "false");
+});
+
+test("audit export accepts inclusive UTC days and ISO timestamps and rejects invalid filters", async () => {
+  const rowAt = (id, instant) => auditRow(id, { createdAt: new Date(instant) });
+  const rows = [rowAt("older", "2030-06-01T23:59:59.999Z"), rowAt("start", "2030-06-02T00:00:00.000Z"),
+    rowAt("end", "2030-06-02T23:59:59.999Z"), rowAt("newer", "2030-06-03T00:00:00.000Z")];
+  const { read, writes, queries } = exportFixture(rows);
+  const day = { format: "json", from: "2030-06-02", to: "2030-06-02" };
+  assert.deepEqual((await read(day)).events, [rows[2], rows[1]]);
+  assert.deepEqual(writes[0].metadata, {
+    format: "json", count: 2, truncated: false, from: "2030-06-02T00:00:00.000Z", to: "2030-06-02T23:59:59.999Z"
+  });
+  assert.deepEqual((await read({ format: "json", from: "2030-06-03T01:00:00+01:00" })).events, [rows[3]]);
+  assert.deepEqual((await read({ format: "json", to: "2030-06-02T00:00Z" })).events, [rows[1], rows[0]]);
+  for (const query of [{ format: "tsv" }, { from: "2030-02-30" }, { to: "2030-06-02T00:00" },
+    { from: "2030-06-03", to: day.to }, { from: [day.from, day.from] }]) {
+    await assert.rejects(() => read(query), status(400));
+  }
+  assert.equal(writes.length, 3);
+  assert.equal(queries.length, 3);
+});
+
+test("audit export caps only the requested band's rows and reports truncation in both formats", async () => {
+  const rows = Array.from({ length: 10_001 }, (_, i) => auditRow(`a-${String(i).padStart(5, "0")}`));
+  rows.push(auditRow("b-foreign", { artistId: BAND_B }));
+  const full = exportFixture(rows);
+  const result = await full.read({ format: "json" });
+  assert.equal(result.truncated, true);
+  assert.equal(result.events.length, 10_000);
+  assert.ok(result.events.every(({ artistId }) => artistId === BAND_A));
+  assert.equal(result.events[0].id, "a-10000");
+  assert.equal(result.events.at(-1).id, "a-00001");
+  const csv = await full.read();
+  assert.equal(csv.trimEnd().split("\r\n").length, 10_001);
+  assert.equal(full.headers["x-audit-truncated"], "true");
+  assert.equal(full.headers["access-control-expose-headers"], "x-audit-truncated");
+  assert.equal(full.writes[1].metadata.count, 10_000);
+  assert.equal(full.writes[1].metadata.truncated, true);
+  assert.equal((await exportFixture(rows.slice(1)).read({ format: "json" })).truncated, false);
 });
 
 test("dashboard counts and weekly summary keep the other band's activity out", async () => {

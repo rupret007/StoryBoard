@@ -1,13 +1,18 @@
 import { EmptyState, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { Activity as ActivityIcon } from "lucide-react";
-import { serverApiFetch } from "@/lib/api-server";
+import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { AuditEvent } from "@/lib/types";
+import { AuditExport } from "./audit-export";
 
 export default async function ActivityPage() {
   let events: AuditEvent[] = [];
+  let exportArtistId: string | null = null;
   let loadError = "";
   try {
+    const { artistId, isOwner } = await serverBandAccess();
+    if (isOwner) exportArtistId = artistId;
     events = await serverApiFetch<AuditEvent[]>("/audit-events?take=80", {
+      artistId,
       cache: "no-store"
     });
   } catch {
@@ -20,6 +25,8 @@ export default async function ActivityPage() {
         title="Activity"
         description="Immutable-style audit log — approvals, CRM edits, and commands land here."
       />
+
+      {exportArtistId && <AuditExport key={exportArtistId} artistId={exportArtistId} />}
 
       {loadError ? (
         <p role="alert" className="text-sm text-amber-200">
