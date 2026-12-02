@@ -1531,6 +1531,7 @@ model BandEvent {
   id                     String                  @id @default(cuid())
   artistId               String
   opportunityId          String?                 @unique
+  bookingAgentHoldReplyId String?
   venueId                String?
   contactId              String?
   projectId              String?
@@ -1574,6 +1575,7 @@ model BandEvent {
   updatedAt              DateTime                @updatedAt
   artist                 Artist                  @relation(fields: [artistId], references: [id], onDelete: Cascade)
   opportunity            BookingOpportunity?     @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  bookingAgentHoldReply   BookingAgentReply?      @relation(fields: [bookingAgentHoldReplyId, artistId], references: [id, artistId], onDelete: NoAction, onUpdate: NoAction)
   venue                  Venue?                  @relation(fields: [venueId], references: [id], onDelete: SetNull)
   contact                Contact?                @relation(fields: [contactId], references: [id], onDelete: SetNull)
   project                ArtistProject?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
@@ -1592,6 +1594,7 @@ model BandEvent {
 
   @@index([artistId, status, startsAt])
   @@index([liveSetlistItemId])
+  @@unique([bookingAgentHoldReplyId, artistId])
 }
 
 model EventParticipant {
@@ -2251,6 +2254,9 @@ enum BookingAgentReplyClassification {
 
 enum BookingAgentReplyStatus {
   new
+  pending_negotiation
+  confirmed
+  hold_released
   auto_answered
   answer_drafted
   approval_requested
@@ -2268,6 +2274,9 @@ model BookingAgentReply {
   fromEmail          String
   subject            String
   snippet            String
+  receivedAt         DateTime?
+  affirmativeLine    String?
+  rfcMessageId       String?
   classification     BookingAgentReplyClassification
   confidence         Float
   extractedDates     Json
@@ -2277,8 +2286,10 @@ model BookingAgentReply {
   createdAt          DateTime                        @default(now())
   artist             Artist                          @relation(fields: [artistId], references: [id], onDelete: Cascade)
   action             BookingAgentAction?             @relation(fields: [actionId, artistId], references: [id, artistId], onDelete: Cascade, map: "BookingAgentReply_action_fkey")
+  holdEvent          BandEvent?
 
   @@unique([artistId, providerMessageId])
+  @@unique([id, artistId])
   @@index([artistId, createdAt, id])
   @@index([actionId, artistId])
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   answerBookingAgentReply, bookingAgentSettingsSchema, bookingOptOutSchema, classifyBookingAgentReply, defaultBookingAgentSettings,
-  evaluateOutboundDecision,
+  evaluateBookingAgentDates, evaluateOutboundDecision, isBookingOptedOut,
   type BookingAgentSettings, type BookingAgentSettingsPatch, type BookingOptOut
 } from "@storyboard/shared";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -10,14 +10,16 @@ import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
 import type { BookingAgentAction, BookingAgentReply, Prisma } from "../generated/prisma/client";
 import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integrations/adapters/adapter.types";
+import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentSendGate } from "./agent-send-gate";
 import { composeFirstPitch, pitchProspectInclude, qualifiedPitchProspect, selectFirstPitchTargets } from "./first-pitch";
 import { requestFirstPitchApproval } from "./first-pitch-approval";
 import { countReservedSends, firstPitchHistory, localDay } from "./first-pitch-history";
+import { bookingContext, occupiedDates, pendingTerms, prepareDateReply, replyDates } from "./negotiation";
 
 export const BOOKING_AGENT_MOCK_GMAIL = Symbol("BOOKING_AGENT_MOCK_GMAIL");
-type TickOptions = { now?: Date; dryRun?: boolean | undefined };
+type TickOptions = { now?: Date | undefined; dryRun?: boolean | undefined };
 
 @Injectable()
 export class BookingAgentService {
@@ -210,7 +212,9 @@ export class BookingAgentService {
       const { reply, claim } = result;
       replies.push(claim ? await this.dispatchReply(reply, claim, candidate.message, now, actor) : reply);
     }
-    return { checkedThreads: threads.size, failedThreads, created: replies.length, replies };
+    const negotiated = new Map((await this.negotiate(artistId, { now }, actor)).replies.map((reply) => [reply.id, reply]));
+    return { checkedThreads: threads.size, failedThreads, created: replies.length,
+      replies: replies.map((reply) => negotiated.get(reply.id) ?? reply) };
   }
 
   private async recordReply(tx: Prisma.TransactionClient, candidate: {
@@ -219,14 +223,17 @@ export class BookingAgentService {
   }, now: Date, actor?: RequestOperator) {
     const { action, message, subject, authoredSubject, classification } = candidate;
     const { artistId } = action;
-    const { kind, confidence, extractedDates, mentionsMoneyOrContract } = classification;
+    const { kind, confidence, extractedDates, mentionsMoneyOrContract, affirmativeLine } = classification;
     const fromEmail = message.fromEmail.trim().toLowerCase();
+    const receivedAt = new Date(message.receivedAt);
     const [reply] = await tx.bookingAgentReply.createManyAndReturn({
       skipDuplicates: true,
       data: {
         artistId, actionId: action.id, providerMessageId: message.messageId, threadId: message.threadId,
         fromEmail, subject: subject.slice(0, 500), snippet: (message.bodyText ?? message.snippet ?? "").slice(0, 1000),
-        classification: kind, confidence, extractedDates, createdAt: now
+        classification: kind, confidence, extractedDates, createdAt: now,
+        receivedAt: Number.isFinite(receivedAt.getTime()) ? receivedAt : null,
+        affirmativeLine: affirmativeLine?.slice(0, 1000) ?? null, rfcMessageId: message.rfcMessageId ?? null
       }
     });
     if (!reply) return null;
@@ -249,18 +256,10 @@ export class BookingAgentService {
       });
       status = "opted_out";
     } else if (settings.enabled && !settings.killSwitchEngaged) {
-      if (kind === "no" && !mentionsMoneyOrContract) {
-        if (action.recipientId) await tx.bookingCampaignRecipient.updateMany({
-          where: {
-            id: action.recipientId, campaign: { artistId }, prospect: { artistId },
-            status: { in: ["drafted", "sent", "replied"] }
-          }, data: { status: "declined" }
-        });
-        else if (action.prospectId) await tx.bookingProspect.updateMany({
-          where: { artistId, id: action.prospectId, status: "qualified" }, data: { status: "disqualified" }
-        });
-      }
       if (mentionsMoneyOrContract) escalationReason = "money_or_contract";
+      else if (kind === "yes" || kind === "no" || ((kind === "offered_date" || kind === "counter_offer") && extractedDates.length)) {
+        status = "pending_negotiation";
+      }
       else if (kind === "needs_info") {
         const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { bookingProfile: true } });
         const body = answerBookingAgentReply(authoredSubject, message.bodyText ?? "", artist.bookingProfile);
@@ -280,21 +279,143 @@ export class BookingAgentService {
           }
         }
       } else if (kind !== "out_of_office") escalationReason = kind;
-      if (escalationReason) {
-        status = "escalated";
-        // TODO: Link agent replies to the booking inbox and opportunity workflow when their evidence models converge.
-        await tx.task.create({ data: {
-          artistId, title: `Review booking reply from ${fromEmail} (${escalationReason.replaceAll("_", " ")})`,
-          sourceKey: `booking_agent_reply:${reply.id}`, dueAt: now
-        } });
-      }
     }
 
-    const handled = await tx.bookingAgentReply.update({
-      where: { artistId, id: reply.id }, data: { status, escalated: Boolean(escalationReason), escalationReason }
-    });
-    await this.log(tx, artistId, actor, reply.id, "reply_ingested", { classification: kind, status, escalationReason });
+    const handled = escalationReason ? await this.escalateReply(tx, reply, escalationReason, now) :
+      await tx.bookingAgentReply.update({ where: { artistId, id: reply.id }, data: { status } });
+    await this.log(tx, artistId, actor, reply.id, "reply_ingested", { classification: kind, status: handled.status, escalationReason });
     return { reply: handled, claim };
+  }
+
+  private async escalateReply(tx: Prisma.TransactionClient, reply: BookingAgentReply, reason: string, now: Date) {
+    const { artistId, id, fromEmail } = reply;
+    await tx.task.create({ data: {
+      artistId, title: `Review booking reply from ${fromEmail} (${reason.replaceAll("_", " ")})`,
+      sourceKey: `booking_agent_reply:${id}`, dueAt: now
+    } });
+    return tx.bookingAgentReply.update({ where: { artistId, id }, data: {
+      status: "escalated", escalated: true, escalationReason: reason
+    } });
+  }
+
+  holds(artistId: string) {
+    return this.prisma.client.bandEvent.findMany({
+      where: { artistId, bookingAgentHoldReplyId: { not: null } },
+      select: { id: true, opportunityId: true, venueId: true, title: true, startsAt: true, timezone: true,
+        status: true, bookingAgentHoldReplyId: true },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+    });
+  }
+
+  async negotiate(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator) {
+    const pending = await this.prisma.client.bookingAgentReply.findMany({
+      where: { artistId, status: "pending_negotiation" },
+      orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { id: true }
+    });
+    const replies = [];
+    for (const { id } of pending) {
+      const result = await this.prisma.client.$transaction(async (tx) => {
+        await this.lockArtist(tx, artistId);
+        const settings = await this.settings(artistId, tx);
+        if (!settings.enabled || settings.killSwitchEngaged) return;
+        const reply = await tx.bookingAgentReply.findFirst({ where: { artistId, id, status: "pending_negotiation" }, include: { action: true } });
+        if (!reply?.action) return;
+        const action = reply.action;
+        const at = now ?? new Date();
+        const idempotencyKey = `negotiate:${id}`;
+        if (await tx.bookingAgentAction.findUnique({ where: { artistId_idempotencyKey: { artistId, idempotencyKey } } })) return;
+        const escalate = async (reason: string) => {
+          await this.log(tx, artistId, actor, id, "negotiation_escalated", { reason });
+          return { reply: await this.escalateReply(tx, reply, reason, at) };
+        };
+        if (reply.fromEmail !== action.targetEmail) return escalate("sender_changed");
+        if (isBookingOptedOut(reply.fromEmail, await this.optOuts(artistId, tx))) {
+          return { reply: await tx.bookingAgentReply.update({ where: { artistId, id }, data: { status: "ignored" } }) };
+        }
+        if (reply.classification === "yes" || reply.classification === "no") {
+          const settled = await this.settleHold(tx, reply, action, settings, at, actor);
+          return typeof settled === "string" ? escalate(settled) : { reply: settled };
+        }
+        const plan = await prepareDateReply(tx, reply, action, settings, at);
+        if ("reason" in plan) return escalate(plan.reason);
+        const subject = `Re: ${action.subject}`;
+        const decision = evaluateOutboundDecision({ ...await this.replyInput(tx, action, subject, plan.body, settings, at), proposal: plan.proposal });
+        if (decision.reasons.includes("human_escalation_required")) return escalate("money_or_contract");
+        if (decision.action === "block") return escalate(decision.reasons[0] ?? "outbound_blocked");
+        const claim = await tx.bookingAgentAction.create({ data: {
+          artistId, kind: "reply", prospectId: action.prospectId, venueKey: action.venueKey,
+          targetEmail: action.targetEmail, subject, body: plan.body, status: "planned", decision: decision.action,
+          reasons: decision.reasons, idempotencyKey, createdAt: at, updatedAt: at
+        } });
+        return { reply, claim, action };
+      });
+      if (!result) continue;
+      replies.push("claim" in result ? await this.dispatchReply(result.reply, result.claim, {
+        rfcMessageId: result.reply.rfcMessageId ?? undefined
+      }, now, actor, result.action) : result.reply);
+    }
+    return { replies };
+  }
+
+  private async settleHold(tx: Prisma.TransactionClient, reply: BookingAgentReply, action: BookingAgentAction,
+    settings: BookingAgentSettings, now: Date, actor?: RequestOperator) {
+    const { artistId } = reply;
+    const yes = reply.classification === "yes";
+    const days = replyDates(reply);
+    const holds = await tx.bandEvent.findMany({
+      where: { artistId, status: "hold", bookingAgentHoldReply: {
+        artistId, action: { artistId, venueKey: action.venueKey }
+      } },
+      include: { bookingAgentHoldReply: { select: { fromEmail: true } } }
+    });
+    const matching = holds.filter((hold) => hold.startsAt && days.includes(localDay(hold.startsAt, hold.timezone ?? settings.timeZone)));
+    const candidates = days.length === 1 ? matching : holds;
+    const hold = days.length <= 1 && candidates.length === 1 ? candidates[0] : undefined;
+    if (holds.length && (!hold?.startsAt || hold.bookingAgentHoldReply?.fromEmail !== reply.fromEmail ||
+      !reply.receivedAt || reply.receivedAt <= hold.createdAt)) return "ambiguous_hold_reply";
+
+    if (yes && (!hold || !reply.affirmativeLine)) return "yes";
+    if (hold?.startsAt) {
+      const context = await bookingContext(tx, action);
+      const opportunity = context?.opportunity;
+      const date = localDay(hold.startsAt, hold.timezone ?? settings.timeZone);
+      if (!opportunity || opportunity.id !== hold.opportunityId || opportunity.stage !== "hold" ||
+        opportunity.targetDate?.toISOString().slice(0, 10) !== date) return "hold_changed";
+      if (yes) {
+        if (await pendingTerms(tx, action, opportunity)) return "money_or_contract";
+        if (opportunity.proposedFeeMinor === null) return "fee_unknown";
+        if (opportunity.proposedFeeMinor < (settings.minFeeMinor ?? 0)) return "minimum_fee";
+        const occupied = await occupiedDates(tx, artistId, settings.timeZone, opportunity.id);
+        const { rejected } = evaluateBookingAgentDates({ settings, now, occupied, offeredDates: [date], window: context.window });
+        if (date < localDay(now, settings.timeZone) || rejected.some(({ reasons }) => reasons.some((reason) => reason !== "minimum_notice"))) {
+          return "date_unavailable";
+        }
+      }
+      await tx.bookingOpportunity.update({
+        where: { artistId, id: opportunity.id, stage: "hold", updatedAt: opportunity.updatedAt },
+        data: { stage: yes ? "confirmed" : "closed" }
+      });
+      await tx.bandEvent.update({
+        where: { artistId, id: hold.id, status: "hold", updatedAt: hold.updatedAt },
+        data: { status: yes ? "confirmed" : "cancelled" }
+      });
+      await this.log(tx, artistId, actor, opportunity.id, yes ? "show_confirmed" : "hold_released", {
+        replyId: reply.id, quotedLine: reply.affirmativeLine ?? reply.snippet, eventId: hold.id, date
+      });
+    }
+    if (!yes) {
+      if (action.recipientId) await tx.bookingCampaignRecipient.updateMany({
+        where: { id: action.recipientId, campaign: { artistId }, prospect: { artistId }, status: { in: ["drafted", "sent", "replied"] } },
+        data: { status: "declined" }
+      });
+      else if (action.prospectId) await tx.bookingProspect.updateMany({
+        where: { artistId, id: action.prospectId, status: "qualified" }, data: { status: "disqualified" }
+      });
+    }
+    if (!hold) return "no";
+    return tx.bookingAgentReply.update({
+      where: { artistId, id: reply.id }, data: { status: yes ? "confirmed" : "hold_released" }
+    });
   }
 
   private async replyInput(tx: Prisma.TransactionClient, action: BookingAgentAction, subject: string, body: string,
@@ -309,8 +430,8 @@ export class BookingAgentService {
     };
   }
 
-  private dispatchReply(reply: BookingAgentReply, claim: BookingAgentAction, inbound: GmailThreadMessage,
-    now?: Date, actor?: RequestOperator) {
+  private dispatchReply(reply: BookingAgentReply, claim: BookingAgentAction, inbound: Pick<GmailThreadMessage, "rfcMessageId">,
+    now?: Date, actor?: RequestOperator, negotiation?: BookingAgentAction) {
     // Commit the unique claim before touching the mock mailbox. An uncertain receipt is never retried.
     return this.prisma.client.$transaction(async (tx) => {
       const { artistId, id, subject, body } = claim;
@@ -318,7 +439,10 @@ export class BookingAgentService {
       const current = await tx.bookingAgentAction.findUniqueOrThrow({ where: { artistId, id } });
       const settings = await this.settings(artistId, tx);
       const startedAt = now ?? new Date();
-      const input = await this.replyInput(tx, claim, subject, body, settings, startedAt, id);
+      const plan = negotiation && current.status === "planned" && settings.enabled && !settings.killSwitchEngaged
+        ? await prepareDateReply(tx, reply, negotiation, settings, startedAt) : undefined;
+      const input = { ...await this.replyInput(tx, claim, subject, body, settings, startedAt, id),
+        ...(plan && "proposal" in plan ? { proposal: plan.proposal } : {}) };
       const at = now ?? new Date();
       input.now = at;
       const decision = evaluateOutboundDecision(input);
@@ -331,7 +455,12 @@ export class BookingAgentService {
         return tx.bookingAgentReply.update({ where: { artistId, id: reply.id }, data: { status } });
       };
       if (current.status !== "planned" || decision.action === "block" || decision.action !== claim.decision ||
-        day !== localDay(startedAt, settings.timeZone) || day !== localDay(claim.createdAt, settings.timeZone)) {
+        day !== localDay(startedAt, settings.timeZone) || day !== localDay(claim.createdAt, settings.timeZone) ||
+        (negotiation && (!plan || "reason" in plan || plan.body !== body))) {
+        if (plan && "reason" in plan && decision.action !== "block") {
+          await this.escalateReply(tx, reply, plan.reason, at);
+          return save("escalated", { status: "blocked", decision: "block", reasons: [plan.reason] });
+        }
         return save("ignored", { status: "blocked", decision: "block", reasons: ["reply_context_changed", ...decision.reasons] });
       }
       const message: GmailDraft = { to: claim.targetEmail, subject, body, threadId: reply.threadId, inReplyTo: inbound.rfcMessageId };
@@ -351,7 +480,24 @@ export class BookingAgentService {
         const draft = await gmail.draftMessage(message);
         return save("answer_drafted", { status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null });
       }
+      // Send first: the hold and the mock calendar call happen only after a successful send.
       const sent = await gmail.sendMessage(message);
+      if (plan && "hold" in plan && plan.hold) {
+        const { opportunity, date, startsAt } = plan.hold;
+        await tx.bookingOpportunity.update({
+          where: { id: opportunity.id, artistId, stage: opportunity.stage, updatedAt: opportunity.updatedAt },
+          data: { stage: "hold", targetDate: new Date(date) }
+        });
+        const event = await tx.bandEvent.create({ data: {
+          artistId, opportunityId: opportunity.id, venueId: opportunity.venueId, title: opportunity.title, type: "gig",
+          status: "hold", startsAt: new Date(startsAt), timezone: settings.timeZone, bookingAgentHoldReplyId: reply.id, createdAt: at
+        } });
+        const calendar = this.sendGate.calendar(mockAdapters);
+        if (calendar.mode !== "mock") throw new Error("Booking agent hold requires mock Calendar");
+        const mock = await calendar.proposeHold({ kind: "hold", title: event.title, start: date,
+          end: new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10), timeZone: settings.timeZone });
+        await this.log(tx, artistId, actor, opportunity.id, "hold_placed", { replyId: reply.id, eventId: event.id, date, mockCalendarId: mock.eventId });
+      }
       return save("auto_answered", { status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null });
     });
   }
