@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
+import { csvCell } from "../common/csv";
 import { maskEmail } from "../audit/mask-email";
 import type { Prisma } from "../generated/prisma/client";
 import { projectAuditEventForRead, type AuditEventForRead } from "./audit-event-projection";
@@ -71,12 +72,6 @@ export function projectAuditEventForExport(event: AuditEventForRead): AuditEvent
 const csvColumns = [
   "id", "artistId", "createdAt", "severity", "aggregateType", "aggregateId", "action", "actorLabel", "actorOperatorId", "metadata"
 ] as const;
-
-function csvCell(value: string | null): string {
-  const text = value ?? "";
-  const safe = /^[\t\r]|^\s*[-=+@]/.test(text) ? `'${text}` : text;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
 
 export function auditExportCsv(events: AuditEventForRead[]): string {
   const rows = events.map((event) => {

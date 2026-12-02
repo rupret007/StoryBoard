@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
@@ -9,6 +9,7 @@ import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { eventCalendarQuerySchema } from "./event-calendar";
+import { fanCreate, fanExport, fanImport, fanList, fanPatch, fanSummaryQuery, FansService } from "./fans.service";
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
 import { timeOffCreate, timeOffQuery } from "./member-unavailability";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
@@ -247,5 +248,40 @@ export class MerchController extends ArtistController<MerchService> {
   }
   @Get("summary") async summary(@Query("eventId") eventId: string | undefined, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     return this.operations.summary(await this.artistId(op.id, req, h), eventId === undefined ? undefined : this.parse(z.string().min(1), eventId));
+  }
+}
+
+@Controller("fans") @UseGuards(SessionAuthGuard)
+export class FansController extends ArtistController<FansService> {
+  constructor(fans: FansService, membership: MembershipService, roles: RolePolicyService) { super(fans, membership, roles); }
+
+  @Get() @Header("Cache-Control", "no-store")
+  async list(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.list(await this.artistId(op.id, req, h), this.parse(fanList, query));
+  }
+  @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.create(await this.mutable(op, req, h), this.parse(fanCreate, body), op);
+  }
+  @Post("import") async import(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.import(await this.mutable(op, req, h), this.parse(fanImport, body), op);
+  }
+  @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.patch(await this.mutable(op, req, h), id, this.parse(fanPatch, body), op);
+  }
+  @Delete(":id") async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.remove(await this.mutable(op, req, h), id, op);
+  }
+  @Get("export.csv") async exportCsv(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply, @Headers("x-artist-id") h?: string) {
+    const csv = await this.operations.exportCsv(await this.artistId(op.id, req, h), this.parse(fanExport, query), op);
+    reply.headers({
+      "cache-control": "no-store",
+      "content-disposition": `attachment; filename="fans-${new Date().toISOString().slice(0, 10)}.csv"`
+    });
+    reply.type("text/csv; charset=utf-8");
+    return csv;
+  }
+  @Get("summary") @Header("Cache-Control", "no-store")
+  async summary(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.summary(await this.artistId(op.id, req, h), this.parse(fanSummaryQuery, query).eventId);
   }
 }

@@ -33,7 +33,8 @@ const [
   managerMod,
   managerEvaluationMod,
   operationsMod,
-  merchMod
+  merchMod,
+  fansMod
 ] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
@@ -52,7 +53,8 @@ const [
   load("manager/manager.service.js"),
   load("manager/manager-evaluation.js"),
   load("operations/operations.service.js"),
-  load("operations/merch.service.js")
+  load("operations/merch.service.js"),
+  load("operations/fans.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
@@ -3043,6 +3045,36 @@ test("database integration: racing media chunks cannot alter completed review me
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("fan capture, import, unsubscribe and CSV use the band's real database rows", async () => {
+  const band = await client.artist.create({ data: { name: "Test Band Fans", slug: "test-fans-band" } });
+  const show = await client.bandEvent.create({ data: { artistId: band.id, type: "gig", title: "Example Hall Show" } });
+  const actor = await client.operator.create({ data: { email: "fans-owner@example.com" } });
+  const { FansService, fanCreate, fanImport, fanList, fanPatch, fanExport } = fansMod;
+  const service = new FansService(prisma, audit);
+  const context = { eventId: show.id, source: "show", consent: true };
+  const fan = await service.create(band.id, fanCreate.parse({ ...context, email: " FAN@EXAMPLE.COM ", name: "Example Fan" }), actor);
+  const rows = [{ email: "fan@example.com" }, { email: "second-fan@example.com" }];
+  assert.deepEqual(await service.import(band.id, fanImport.parse({ ...context, rows }), actor), {
+    created: 1, skippedDuplicates: 1, invalid: []
+  });
+  const firstPage = await service.list(band.id, fanList.parse({ q: "EXAMPLE", limit: 1 }));
+  assert.ok(firstPage.nextCursor);
+  const secondPage = await service.list(band.id, fanList.parse({ q: "EXAMPLE", cursor: firstPage.nextCursor, limit: 1 }));
+  assert.deepEqual(new Set([...firstPage.fans, ...secondPage.fans].map((row) => row.email)), new Set(rows.map((row) => row.email)));
+  await service.patch(band.id, fan.id, fanPatch.parse({ unsubscribed: true }), actor);
+  assert.deepEqual((await service.list(band.id, fanList.parse({}))).fans.map((row) => row.email), ["second-fan@example.com"]);
+  assert.deepEqual(await service.summary(band.id), {
+    subscribed: 1, unsubscribed: 1, byShow: [{ eventId: show.id, title: show.title, count: 2 }]
+  });
+  const csv = await service.exportCsv(band.id, fanExport.parse({ status: "unsubscribed" }), actor);
+  assert.match(csv, /"fan@example\.com","Example Fan","","show","Example Hall Show",.*"unsubscribed"/);
+  assert.doesNotMatch(csv, /second-fan@example\.com/);
+  await service.remove(band.id, fan.id, actor);
+  const logs = await client.auditEvent.findMany({ where: { artistId: band.id, aggregateType: "Fan" } });
+  assert.ok(logs.some((log) => log.action === "fan.deleted"));
+  assert.doesNotMatch(JSON.stringify(logs), /@example\.com|Example Fan/);
 });
 
 test("database integration: member time off persists and drives local-date conflict warnings", async () => {
