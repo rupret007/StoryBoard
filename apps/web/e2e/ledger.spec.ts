@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
+
+test("records a band member payment and downloads the ledger on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band Ledger ${Date.now()}` }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  async function post(path: string, data: object = {}) {
+    const result = await page.request.post(`${api}${path}`, { headers, data });
+    expect(result.ok(), await result.text()).toBe(true);
+    return result.json();
+  }
+  const member = await post("/manager/members", { name: "Test Member" });
+  const event = await post("/events", { type: "gig", title: "Example Hall" });
+  const settlement = await post("/settlements", {
+    eventId: event.id, grossMinor: 10000, splits: [{ bandMemberId: member.id, basisPoints: 10000 }]
+  });
+  await post(`/settlements/${settlement.id}/finalize`);
+
+  await page.goto("/operations?tab=deals");
+  const ledger = page.getByRole("region", { name: "Ledger" });
+  const row = ledger.getByRole("row").filter({ hasText: "Test Member" });
+  await expect(row.getByRole("cell").last()).toContainText("$100.00");
+  const form = ledger.getByRole("form", { name: "Record payment" });
+  await form.getByLabel("Member").selectOption(member.id);
+  await form.getByLabel("Amount (USD)").fill("25.25");
+  await form.getByLabel("Date").fill(new Date().toISOString().slice(0, 10));
+  await form.getByRole("button", { name: "Record payment" }).click();
+  await expect(row.getByRole("cell").last()).toContainText("$74.75");
+  await row.getByRole("button", { name: "Test Member" }).click();
+  await expect(ledger.getByText(/Running balance \$74\.75/)).toBeVisible();
+  const csv = ledger.getByRole("link", { name: "Download CSV" });
+  await expect(csv).toBeVisible();
+  const downloaded = page.waitForEvent("download");
+  await csv.click();
+  expect((await downloaded).suggestedFilename()).toMatch(/^ledger-\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});

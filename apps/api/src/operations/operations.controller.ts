@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
-import type { FastifyRequest } from "fastify";
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
 import { isPitchTemplateKind } from "@storyboard/shared";
@@ -12,6 +12,8 @@ import { eventCalendarQuerySchema } from "./event-calendar";
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
 import { timeOffCreate, timeOffQuery } from "./member-unavailability";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
+
+import { ledgerDate, ledgerEntry, ledgerQuery, LedgerService } from "./ledger.service";
 
 abstract class ArtistController<Service = OperationsService> {
   constructor(protected readonly operations: Service, protected readonly membership: MembershipService, protected readonly roles: RolePolicyService) {}
@@ -177,6 +179,48 @@ export class SettlementsController extends ArtistController {
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createSettlement(artistId, this.parse(settlementCreateSchema, body), op.email, op.id); }
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSettlement(artistId, id, this.parse(settlementPatchSchema, body), op.email, op.id); }
   @Post(":id/finalize") async finalize(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.finalizeSettlement(artistId, id, op.email, op.id); }
+}
+
+@Controller("ledger") @UseGuards(SessionAuthGuard)
+export class LedgerController extends ArtistController {
+  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService, private readonly ledger: LedgerService) { super(operations, membership, roles); }
+
+  @Get("members")
+  async summary(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    return this.ledger.summary(artistId, this.parse(ledgerQuery, query).currency);
+  }
+
+  @Get("members/:bandMemberId")
+  async detail(@Param("bandMemberId") id: string, @Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    return this.ledger.detail(artistId, id, this.parse(ledgerQuery, query).currency);
+  }
+
+  @Post("entries")
+  async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.ledger.create(artistId, this.parse(ledgerEntry, body), op);
+  }
+
+  @Delete("entries/:id")
+  async remove(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.ledger.remove(await this.mutable(op, req, h), id, op);
+  }
+
+  @Get("export.csv")
+  async export(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply, @Headers("x-artist-id") h?: string) {
+    const { currency, artistId: linkedArtistId } = this.parse(ledgerQuery.extend({ artistId: z.string().trim().min(1).optional() }), query);
+    const artistId = await this.membership.resolveArtistId(op.id, req.storyboardSession ?? null, h, linkedArtistId);
+    const csv = await this.ledger.csv(artistId, currency);
+    reply.headers({
+      "cache-control": "no-store",
+      "access-control-expose-headers": "content-disposition",
+      "content-disposition": `attachment; filename="ledger-${ledgerDate(new Date())}.csv"`
+    });
+    reply.type("text/csv; charset=utf-8");
+    return csv;
+  }
 }
 
 @Controller("merch") @UseGuards(SessionAuthGuard)

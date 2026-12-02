@@ -71,6 +71,35 @@ after(async () => {
   await client.$disconnect();
 });
 
+test("database integration: finalized settlement, cash entries and ledger export", async () => {
+  const { LedgerService } = await load("operations/ledger.service.js");
+  const { LedgerController } = await load("operations/operations.controller.js");
+  const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-ledger-band" } });
+  const operator = await client.operator.create({ data: { email: "ledger-owner@example.com" } });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
+  const member = await client.bandMember.create({ data: { artistId: artist.id, name: "Test Member" } });
+  const event = await client.bandEvent.create({ data: { artistId: artist.id, type: "gig", title: "Example Hall" } });
+  const ops = new operationsMod.OperationsService(prisma, audit);
+  const ledger = new LedgerController(ops, new membershipMod.MembershipService(prisma),
+    new rolesMod.RolePolicyService(prisma), new LedgerService(prisma, audit));
+  const req = { storyboardSession: { currentArtistId: artist.id } };
+  const settlement = await ops.createSettlement(artist.id, {
+    eventId: event.id, grossMinor: 10000, currency: "USD", splits: [{ bandMemberId: member.id, basisPoints: 10000 }]
+  }, operator.email, operator.id);
+  assert.equal((await ledger.summary({}, operator, req))[0].balanceMinor, 0);
+  await ops.finalizeSettlement(artist.id, settlement.id, operator.email, operator.id);
+  await ledger.create({ bandMemberId: member.id, kind: "payment", amountMinor: 2500, occurredOn: "2000-01-01" }, operator, req);
+  await ledger.create({ bandMemberId: member.id, kind: "reimbursement", amountMinor: 1000, occurredOn: "2000-01-02", note: "Example fuel" }, operator, req);
+  const [row] = await ledger.summary({}, operator, req);
+  assert.deepEqual(row, { bandMemberId: member.id, name: member.name, active: true, earnedMinor: 10000,
+    reimbursedMinor: 1000, paidMinor: 2500, advancedMinor: 0, adjustmentMinor: 0, balanceMinor: 8500 });
+  const reply = { headers() {}, type() {} };
+  const csv = await ledger.export({}, operator, req, reply);
+  assert.match(csv, /2000-01-01,"Test Member",payment,"",-25.00,-25.00,""/);
+  assert.match(csv, /2000-01-02,"Test Member",reimbursement,"",10.00,-15.00,"Example fuel"/);
+  assert.match(csv, /"Test Member",earned,"Example Hall",100.00,85.00,""/);
+});
+
 test("database integration: the calendar serves a gig and rehearsal to a band viewer", async () => {
   const { EventsController } = await load("operations/operations.controller.js");
   const { AuthService } = await load("auth/auth.service.js");

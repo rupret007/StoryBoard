@@ -4,6 +4,7 @@ import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
+import { LedgerCard } from "./ledger-card";
 import { MyAvailability } from "./my-availability";
 import { CatalogImportForm } from "./catalog-import-form";
 import { OperationsShowControl } from "./operations-show-control";
@@ -108,6 +109,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
+    {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
   </div>;
 }
 
