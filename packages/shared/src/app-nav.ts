@@ -62,7 +62,7 @@ export type AppNavLink = {
 };
 
 const coreHrefs = new Set<AppNavHref>([
-  "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/fans", "/assets",
+  "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/fans",
   "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"
 ]);
 
