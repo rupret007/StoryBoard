@@ -1,0 +1,233 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bookingCopyLintViolations } from "@storyboard/shared";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, auditMod, approvalsMod, opportunitiesMod, dealFlowMod, mailboxMod, mockMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("audit/audit.service.js"),
+  load("approvals/approvals.service.js"),
+  load("booking/booking-opportunities.service.js"),
+  load("booking/deal-flow.service.js"),
+  load("booking-agent/simulated-mailbox.js"),
+  load("integrations/adapters/mock/mock-adapters.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const audit = new auditMod.AuditService(prisma);
+const created = { artists: [], operators: [] };
+after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+
+async function band(label) {
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-deal-${label}-${suffix}` } });
+  created.artists.push(artist.id);
+  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.com` } });
+  created.operators.push(operator.id);
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
+  // The simulated mailbox stands in for Gmail: it records drafts and rejects any real provider call.
+  const mailbox = new mailboxMod.SimulatedMailbox();
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const opportunities = new opportunitiesMod.BookingOpportunitiesService(prisma, audit);
+  const deals = new dealFlowMod.DealFlowService(prisma, approvals, opportunities);
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId: artist.id, name: "Example spring run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi" }
+  });
+  const actor = { actorLabel: operator.email, actorOperatorId: operator.id };
+  return { artist, operator, mailbox, approvals, deals, campaign, actor };
+}
+
+/** A pitched venue with a booking, and its offer reply stored the way reply sync and analysis store it. */
+async function offerReply(ctx, name, { feeMinor = 40000, date = "2027-03-13", linked = true, stage = "outreach", conditions = "Two sets, house backline" } = {}) {
+  const artistId = ctx.artist.id;
+  const venue = await client.venue.create({ data: { artistId, name, city: "Example City" } });
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: `${name} show`, stage } });
+  const slug = name.toLowerCase().replace(/\W+/g, "-");
+  const contact = await client.contact.create({ data: { artistId, fullName: `${name} Booker`, email: `${slug}@example.com` } });
+  const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id, venueId: venue.id } });
+  const recipient = await client.bookingCampaignRecipient.create({ data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, status: "replied", opportunityId: opportunity.id } });
+  const reply = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: recipient.id, providerMessageId: `example-${randomUUID()}`, providerThreadId: `example-thread-${recipient.id}`,
+      fromEmail: contact.email, subject: "Re: Booking — Stalemate", snippet: `${name} made an offer`, receivedAt: new Date(),
+      intent: "offer", processingStatus: "unread", analyzedAt: new Date(),
+      proposedFeeMinor: feeMinor, proposedCurrency: "usd", proposedDate: date ? new Date(`${date}T12:00:00.000Z`) : null, materialConditions: conditions,
+      opportunityId: linked ? opportunity.id : null
+    }
+  });
+  return { venue, opportunity, contact, reply };
+}
+
+const dealTasks = (artistId, dealId) => client.task.findMany({ where: { artistId, sourceKey: { startsWith: `deal-flow:${dealId}:` } }, orderBy: { sourceKey: "asc" } });
+
+test("an offer reply becomes one deal with review tasks and moves the booking to offer", async () => {
+  const ctx = await band("a");
+  const other = await band("b");
+  const { opportunity, reply } = await offerReply(ctx, "Example Hall");
+  const artistId = ctx.artist.id;
+
+  const started = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+  assert.equal(started.reused, false);
+  const deal = await client.dealOffer.findUniqueOrThrow({ where: { id: started.deal.id } });
+  assert.equal(deal.status, "proposed");
+  assert.equal(deal.opportunityId, opportunity.id);
+  assert.equal(deal.offerAmountMinor, 40000);
+  assert.equal(deal.currency, "USD");
+  assert.equal(deal.performanceDate.toISOString(), "2027-03-13T12:00:00.000Z");
+  assert.equal(deal.terms, "Two sets, house backline");
+  assert.equal(deal.buyerEmail, "example-hall@example.com");
+  assert.equal(deal.title, "Example Hall offer");
+  assert.equal(await client.dealMemo.count({ where: { dealOfferId: deal.id } }), 1);
+  assert.deepEqual((await dealTasks(artistId, deal.id)).map((task) => [task.sourceKey.split(":").pop(), task.status, task.opportunityId]), [
+    ["decide", "todo", opportunity.id], ["review", "todo", opportunity.id]
+  ]);
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } })).stage, "offer", "a recorded offer moves the booking forward");
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: deal.id, action: "deal.started" } }), 1);
+
+  const again = await ctx.deals.start(artistId, { opportunityId: opportunity.id }, ctx.actor);
+  assert.equal(again.reused, true);
+  assert.equal(again.deal.id, deal.id);
+  assert.equal(await client.dealOffer.count({ where: { artistId } }), 1, "one open deal per booking");
+  assert.equal((await dealTasks(artistId, deal.id)).length, 2, "no duplicate tasks");
+
+  await assert.rejects(other.deals.start(other.artist.id, { replyId: reply.id }, other.actor), (error) => error.status === 404);
+  await assert.rejects(other.deals.start(other.artist.id, { opportunityId: opportunity.id }, other.actor), (error) => error.status === 404);
+  assert.deepEqual(await other.deals.list(other.artist.id), []);
+  const listed = await ctx.deals.list(artistId);
+  assert.deepEqual(listed.map((row) => [row.id, row.status, row.hasBuyerEmail, row.replyId]), [[deal.id, "proposed", true, reply.id]]);
+  assert.deepEqual(listed[0].offer, { feeMinor: 40000, currency: "USD", date: "2027-03-13" });
+
+  const unlinked = await offerReply(ctx, "Example Room", { linked: false });
+  await assert.rejects(ctx.deals.start(artistId, { replyId: unlinked.reply.id }, ctx.actor), /Link this reply to a booking first/);
+  const closed = await offerReply(ctx, "Example Annex", { stage: "closed" });
+  await assert.rejects(ctx.deals.start(artistId, { replyId: closed.reply.id }, ctx.actor), /closed/);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("a counter is one pending Gmail-draft approval in the thread; accepting it books the show", async () => {
+  const ctx = await band("c");
+  const other = await band("d");
+  const { opportunity, reply } = await offerReply(ctx, "Example Club");
+  const artistId = ctx.artist.id;
+  const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+
+  await assert.rejects(other.deals.prepareCounter(other.artist.id, deal.id, { feeMinor: 50000 }, other.actor), (error) => error.status === 404);
+  const countered = await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000, date: "2027-03-20" }, ctx.actor);
+  const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: countered.approval.id } });
+  assert.equal(approval.status, "pending", "a person still approves it");
+  assert.equal(approval.actionType, "outbound_email_batch", "counters are Gmail drafts, never direct sends");
+  assert.equal(approval.executionAttemptedAt, null);
+  assert.equal(approval.opportunityId, opportunity.id);
+  assert.equal(approval.payload.bookingReplyId, reply.id, "the reply queue shows it as waiting");
+  const message = approval.payload.drafts[0].message;
+  assert.equal(message.to, "example-club@example.com");
+  assert.equal(message.threadId, reply.providerThreadId);
+  assert.equal(message.subject, "Re: Booking — Stalemate");
+  assert.match(message.body, /Could we settle on \$500\.00 rather than \$400\.00\?/);
+  assert.deepEqual(bookingCopyLintViolations(message.body), []);
+  assert.deepEqual(ctx.mailbox.messagesFor("example-club@example.com"), [], "preparing never touches the mailbox");
+  assert.equal((await client.dealOffer.findUniqueOrThrow({ where: { id: deal.id } })).status, "negotiating");
+  assert.equal((await ctx.deals.list(artistId))[0].counterWaiting, true);
+
+  await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 45000 }, ctx.actor), /already waiting in Approvals/);
+  await assert.rejects(ctx.deals.accept(artistId, deal.id, { basis: "our_counter" }, ctx.actor), /has not gone out yet/);
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } })).stage, "offer", "nothing booked yet");
+
+  // A person approved and ran the counter; the venue said yes.
+  await client.approvalRequest.update({ where: { id: approval.id }, data: { status: "executed", executionAttemptedAt: new Date() } });
+  assert.equal((await ctx.deals.list(artistId))[0].counterWaiting, false);
+  await assert.rejects(other.deals.accept(other.artist.id, deal.id, { basis: "our_counter" }, other.actor), (error) => error.status === 404);
+  const accepted = await ctx.deals.accept(artistId, deal.id, { basis: "our_counter" }, ctx.actor);
+
+  const booked = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } });
+  assert.equal(booked.stage, "confirmed");
+  assert.equal(booked.proposedFeeMinor, 50000);
+  const event = await client.bandEvent.findUniqueOrThrow({ where: { opportunityId: opportunity.id } });
+  assert.equal(event.status, "confirmed");
+  assert.equal(event.startsAt.toISOString(), "2027-03-20T12:00:00.000Z", "the counter's date");
+  assert.equal(event.guaranteeMinor, 50000, "the counter's fee");
+  const row = await client.dealOffer.findUniqueOrThrow({ where: { id: deal.id } });
+  assert.equal(row.status, "accepted");
+  assert.ok(row.acceptedAt);
+  assert.equal(row.eventId, event.id);
+  assert.equal(row.offerAmountMinor, 50000);
+  const tasks = await dealTasks(artistId, deal.id);
+  assert.deepEqual(tasks.map((task) => [task.sourceKey.split(":").pop(), task.status]), [["agreement", "todo"], ["decide", "done"], ["review", "done"]]);
+  assert.ok(await client.task.count({ where: { artistId, sourceKey: { startsWith: `booked-checklist:${opportunity.id}:` } } }) >= 5, "the show checklist from Booked it");
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: opportunity.id, action: "booking.booked" } }), 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: deal.id, action: "deal.accepted" } }), 1);
+
+  const acceptance = await client.approvalRequest.findUniqueOrThrow({ where: { id: accepted.approval.id } });
+  assert.equal(acceptance.status, "pending");
+  assert.equal(acceptance.actionType, "outbound_email_batch");
+  assert.match(acceptance.payload.drafts[0].message.body, /glad to confirm the show for Saturday, March 20, 2027 at \$500\.00/);
+  assert.deepEqual(bookingCopyLintViolations(acceptance.payload.drafts[0].message.body), []);
+  assert.deepEqual(ctx.mailbox.messagesFor("example-club@example.com"), []);
+
+  await assert.rejects(ctx.deals.accept(artistId, deal.id, { basis: "their_offer" }, ctx.actor), /already accepted/);
+  await assert.rejects(ctx.deals.pass(artistId, deal.id, ctx.actor), /already accepted/);
+  await assert.rejects(ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 1 }, ctx.actor), /already accepted/);
+  await assert.rejects(ctx.deals.start(artistId, { opportunityId: opportunity.id }, ctx.actor), /already has an accepted deal/);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 2, "one counter and one acceptance, nothing else");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("accepting is refused cleanly without a date or on a day already booked, and changes nothing", async () => {
+  const ctx = await band("e");
+  const artistId = ctx.artist.id;
+  const undated = await offerReply(ctx, "Example Bar", { date: null });
+  const { deal: undatedDeal } = await ctx.deals.start(artistId, { replyId: undated.reply.id }, ctx.actor);
+  await assert.rejects(ctx.deals.accept(artistId, undatedDeal.id, { basis: "their_offer" }, ctx.actor), /Add the show date/);
+  await assert.rejects(ctx.deals.accept(artistId, undatedDeal.id, { basis: "our_counter" }, ctx.actor), /no counter/);
+
+  await client.bandEvent.create({ data: { artistId, type: "gig", status: "confirmed", title: "Another show", startsAt: new Date("2027-04-10T20:00:00.000Z") } });
+  const clash = await offerReply(ctx, "Example Lounge", { date: "2027-04-10" });
+  const { deal } = await ctx.deals.start(artistId, { replyId: clash.reply.id }, ctx.actor);
+  await assert.rejects(ctx.deals.accept(artistId, deal.id, { basis: "their_offer" }, ctx.actor), /Another show is already booked that day/);
+  assert.equal((await client.dealOffer.findUniqueOrThrow({ where: { id: deal.id } })).status, "proposed");
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: clash.opportunity.id } })).stage, "offer");
+  assert.equal(await client.bandEvent.count({ where: { opportunityId: clash.opportunity.id } }), 0);
+  assert.deepEqual((await dealTasks(artistId, deal.id)).map((task) => task.status), ["todo", "todo"]);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "a refused accept prepares nothing");
+});
+
+test("passing closes the deal without sending, and a booking-only deal never drafts to nobody", async () => {
+  const ctx = await band("f");
+  const artistId = ctx.artist.id;
+  const { opportunity, reply } = await offerReply(ctx, "Example Theater");
+  const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+  await ctx.deals.pass(artistId, deal.id, ctx.actor);
+  assert.equal((await client.dealOffer.findUniqueOrThrow({ where: { id: deal.id } })).status, "declined");
+  assert.deepEqual((await dealTasks(artistId, deal.id)).map((task) => task.status), ["done", "done"]);
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } })).stage, "offer", "closing the booking stays a person's call");
+  await assert.rejects(ctx.deals.pass(artistId, deal.id, ctx.actor), /already declined/);
+  assert.deepEqual(await ctx.deals.list(artistId), []);
+
+  const venue = await client.venue.create({ data: { artistId, name: "Example Patio", city: "Example City" } });
+  const handOffer = await client.bookingOpportunity.create({
+    data: { artistId, venueId: venue.id, title: "Example Patio show", stage: "conversation", proposedFeeMinor: 30000, proposedCurrency: "USD", targetDate: new Date("2027-05-01T12:00:00.000Z") }
+  });
+  const { deal: handDeal } = await ctx.deals.start(artistId, { opportunityId: handOffer.id }, ctx.actor);
+  assert.equal(handDeal.buyerEmail, null);
+  await assert.rejects(ctx.deals.prepareCounter(artistId, handDeal.id, { feeMinor: 35000 }, ctx.actor), /Add the venue's email/);
+  const accepted = await ctx.deals.accept(artistId, handDeal.id, { basis: "their_offer" }, ctx.actor);
+  assert.equal(accepted.approval, null, "no email on file: nothing to draft");
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: handOffer.id } })).stage, "confirmed");
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { opportunityId: handOffer.id } })).guaranteeMinor, 30000);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+});
