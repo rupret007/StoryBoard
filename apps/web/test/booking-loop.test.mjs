@@ -40,6 +40,8 @@ test("booking previews the first three actions and links to the full weekly loop
       "@storyboard/ui": { PageHeader: () => null, SurfaceCard: "div", Badge: "span" },
       "next/link": { default: "a" },
       "./booking-client": { BookingClient: () => null },
+      // The holds panel has its own tests (holds-panel.test.mjs).
+      "./holds-panel": { HoldsPanel: () => null },
       "@/lib/api-server": { serverApiFetch: async (path, init) => {
         if (path === "/auth/me") return { currentArtistId: artistId, memberships: [{ artistId, role: "viewer" }] };
         assert.equal(init.artistId, artistId);

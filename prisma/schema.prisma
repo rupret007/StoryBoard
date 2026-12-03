@@ -1222,6 +1222,8 @@ model BookingOpportunity {
   depositDueAt          DateTime?
   paymentTerms          String?
   negotiationConditions String?
+  /// Last day a tentative hold stands (band calendar date). Only meaningful at stage hold.
+  holdExpiresOn         DateTime?                  @db.Date
   createdAt             DateTime                   @default(now())
   updatedAt             DateTime                   @updatedAt
   artist                Artist                     @relation(fields: [artistId], references: [id], onDelete: Cascade)
