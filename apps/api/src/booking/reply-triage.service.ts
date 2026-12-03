@@ -12,6 +12,7 @@ import { ApprovalStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
 const OPEN_APPROVAL = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
 /** Rows read per source. Older replies are long settled; the queue stays bounded. */
@@ -164,6 +165,11 @@ export class ReplyTriageService {
       }
       const to = reply.recipient.contact?.email;
       if (!to) throw new BadRequestException("The venue has no contact email. Add one first.");
+      await assertRecipientsContactable(tx, artistId, [reply.recipientId]);
+      if (reply.opportunityId) {
+        const opportunity = await tx.bookingOpportunity.findFirst({ where: { id: reply.opportunityId, artistId }, select: { venueId: true } });
+        await assertVenuesContactable(tx, artistId, [opportunity?.venueId]);
+      }
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
       const draft = input.subject && input.body
         ? { subject: input.subject, body: input.body }

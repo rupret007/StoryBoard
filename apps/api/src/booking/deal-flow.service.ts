@@ -11,6 +11,7 @@ import {
   dealNextStep,
   dealTaskKey,
   isOpenDealStatus,
+  venueDoNotContactRefusal,
   type DealAcceptInput,
   type DealCounter,
   type DealCounterInput,
@@ -23,6 +24,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
 import { applyStageSignal } from "./stage-automation";
+import { assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
 
 type Actor = { actorLabel: string; actorOperatorId: string };
 type Tx = Prisma.TransactionClient;
@@ -235,6 +237,7 @@ export class DealFlowService {
       }
       const to = deal.buyerEmail ?? deal.contact?.email;
       if (!to) throw new BadRequestException("Add the venue's email to the deal first.");
+      await assertVenuesContactable(tx, artistId, [deal.opportunity?.venueId, deal.contact?.venueId]);
       const thread = await this.replyThread(tx, artistId, replyId);
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
       const draft = input.subject && input.body
@@ -321,8 +324,11 @@ export class DealFlowService {
 
       let approval = null;
       let preview = null;
+      // The booking is recorded either way; nothing is drafted to a venue marked do not contact.
+      const blocked = await doNotContactVenues(tx, artistId, [deal.opportunity?.venueId, deal.contact?.venueId]);
+      const draftSkipped = blocked.size ? venueDoNotContactRefusal([...blocked.values()], "Nothing was prepared.") : null;
       const to = deal.buyerEmail ?? deal.contact?.email;
-      if (to) {
+      if (to && !draftSkipped) {
         const thread = await this.replyThread(tx, artistId, replyId);
         const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
         preview = input.subject && input.body
@@ -342,14 +348,15 @@ export class DealFlowService {
         }], { tx, collectCreatedIds: createdIds });
       }
       await this.audit(tx, artistId, deal.id, "deal.accepted", actor, {
-        basis: input.basis, opportunityId: deal.opportunityId, eventId: booked.event.id, approvalId: approval?.id ?? null
+        basis: input.basis, opportunityId: deal.opportunityId, eventId: booked.event.id, approvalId: approval?.id ?? null,
+        draftSkipped: draftSkipped ? "do_not_contact" : null
       });
       const tasks = await tx.task.findMany({
         where: { artistId, OR: [{ sourceKey: { startsWith: dealTaskKey(deal.id, "") } }, { id: { in: booked.tasks.map((task) => task.id) } }] },
         select: { id: true, title: true, dueAt: true, status: true, sourceKey: true },
         orderBy: [{ dueAt: "asc" }, { sourceKey: "asc" }]
       });
-      return { deal: accepted, opportunity: booked.opportunity, event: booked.event, tasks, approval, preview };
+      return { deal: accepted, opportunity: booked.opportunity, event: booked.event, tasks, approval, preview, draftSkipped };
     });
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
     return result;

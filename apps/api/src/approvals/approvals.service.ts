@@ -38,6 +38,7 @@ import {
 } from "../operations/event-logistics";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
+import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
 import { applyStageSignal } from "../booking/stage-automation";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
@@ -1982,6 +1983,11 @@ export class ApprovalsService {
       // back, so the approval stays unclaimed and nothing is sent or drafted.
       if (followUpContext?.followUp) {
         await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message));
+      }
+      // Every outbound booking email: a venue marked do not contact, or an
+      // address that opted out, since this approval was prepared stops it here.
+      if (followUpContext) {
+        await assertOutboundStillContactable(tx, artistId, approvalRow, followUpContext);
       }
       const changed = await tx.approvalRequest.updateMany({
         where: {

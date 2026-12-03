@@ -1184,6 +1184,9 @@ model Venue {
   seasonNotes          String?
   nextContactAt        DateTime?
   nextContactNote      String?
+  doNotContact         Boolean              @default(false)
+  doNotContactReason   String?              @db.VarChar(300)
+  doNotContactAt       DateTime?
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
   artist               Artist               @relation(fields: [artistId], references: [id], onDelete: Cascade)
