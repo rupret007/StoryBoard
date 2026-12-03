@@ -31,6 +31,7 @@ export * from "./settlement-splits";
 export * from "./money";
 export * from "./settlement-sheet";
 export * from "./member-payouts";
+export * from "./venue-relationship";
 export * from "./count";
 export * from "./recorded-show-time";
 export * from "./dfw-venue-packs";

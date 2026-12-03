@@ -11,6 +11,7 @@ import type { Contact, Venue } from "@/lib/types";
 import { VenueDoNotContact } from "./venue-do-not-contact";
 import { VenueSchedule, VenueSeasonChip } from "./venue-schedule";
 import { VenueImportCard } from "./venue-import-card";
+import { VenueRelationshipCard } from "./venue-relationship-card";
 import { AskGrokBot } from "@/components/ask-grok-bot";
 
 type VenuePackDetail = {
@@ -714,6 +715,9 @@ function VenuePackPanel({
 
       <VenueSchedule key={venue.id} venue={venue} artistId={canManage ? artistId : null}
         suggestion={detail.suggestedNextContactAt ?? null} onSaved={onScheduleSaved} />
+
+      <VenueRelationshipCard key={`rel-${venue.id}`} venueId={venue.id} artistId={artistId} canManage={canManage}
+        today={new Date().toLocaleDateString("en-CA")} />
 
       <VenueDoNotContact key={`dnc-${venue.id}`} venue={venue} artistId={artistId} canManage={canManage} onSaved={onScheduleSaved} />
 

@@ -554,6 +554,7 @@ model Artist {
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
   venues                      Venue[]
+  venueTouches                VenueTouch[]
   contacts                    Contact[]
   opportunities               BookingOpportunity[]
   tasks                       Task[]
@@ -1174,6 +1175,41 @@ model ArtistMembershipInvite {
   @@index([artistId, email])
 }
 
+enum VenueRelationshipTier {
+  new
+  warm
+  regular
+  cold
+}
+
+enum VenueTouchKind {
+  note
+  call
+  in_person
+  show_outcome
+}
+
+/// One entry in a band's history with a venue: a note, a call, a visit, or how a show there went.
+model VenueTouch {
+  id                  String         @id @default(cuid())
+  artistId            String
+  venueId             String
+  kind                VenueTouchKind
+  occurredOn          DateTime       @db.Date
+  summary             String         @db.VarChar(500)
+  eventId             String?
+  paidAsAgreed        Boolean?
+  wouldRebook         String?        @db.VarChar(10)
+  createdByOperatorId String?
+  createdAt           DateTime       @default(now())
+  artist              Artist         @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  venue               Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  event               BandEvent?     @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, kind])
+  @@index([artistId, venueId, occurredOn])
+}
+
 model Venue {
   id                   String               @id @default(cuid())
   artistId             String
@@ -1195,10 +1231,15 @@ model Venue {
   doNotContact         Boolean              @default(false)
   doNotContactReason   String?              @db.VarChar(300)
   doNotContactAt       DateTime?
+  /// Per-band relationship: how warm this room is, and who our person there is.
+  relationshipTier     VenueRelationshipTier?
+  primaryContactId     String?
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
   artist               Artist               @relation(fields: [artistId], references: [id], onDelete: Cascade)
   contacts             Contact[]
+  primaryContact       Contact?             @relation("VenuePrimaryContact", fields: [primaryContactId], references: [id], onDelete: SetNull)
+  touches              VenueTouch[]
   opportunities        BookingOpportunity[]
   bookingProspects     BookingProspect[]
   events               BandEvent[]
@@ -1223,6 +1264,7 @@ model Contact {
   campaignRecipients BookingCampaignRecipient[]
   events             BandEvent[]
   deals              DealOffer[]
+  primaryForVenues   Venue[]                    @relation("VenuePrimaryContact")
 }
 
 model BookingOpportunity {
@@ -1686,6 +1728,7 @@ model BandEvent {
   schedule               EventScheduleItem[]
   tasks                  Task[]
   deals                  DealOffer[]
+  venueTouches           VenueTouch[]
   invoices               Invoice[]
   expenses               Expense[]
   merchSales             MerchSale[]
