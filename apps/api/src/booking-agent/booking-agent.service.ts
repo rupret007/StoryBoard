@@ -12,7 +12,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { profileOpenDates } from "../booking/open-dates";
 import { pitchFacts } from "../booking/pitch-facts";
 import type { BookingAgentAction, BookingAgentReply, Prisma } from "../generated/prisma/client";
-import type { GmailAdapter, GmailThreadMessage } from "../integrations/adapters/adapter.types";
+import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integrations/adapters/adapter.types";
 import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentSendGate } from "./agent-send-gate";
