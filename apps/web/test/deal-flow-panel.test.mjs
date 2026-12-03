@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { bookingCopyLintViolations } from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const deal = (patch) => ({
+  id: "d1", title: "Example Hall offer", status: "proposed", offer: { feeMinor: 40000, currency: "USD", date: "2027-03-13" },
+  counter: null, counterWaiting: false, terms: "Two sets", buyerName: "Example Booker", hasBuyerEmail: true,
+  opportunity: { id: "o1", title: "Example Hall show", stage: "offer" }, eventId: null, nextStep: "Accept, counter or pass.", ...patch
+});
+
+function load(requests, refreshes, respond = async () => ({})) {
+  let component;
+  const { DealFlowPanel } = loadWebModule("../src/app/(app)/booking-inbox/deal-flow-panel.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
+      "lucide-react": { Handshake: "svg" },
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      react: { useState: (initial) => component.useState(initial) }
+    }
+  });
+  component = mountComponent(DealFlowPanel);
+  return component;
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const button = (tree, label) => elements(tree).find(({ type, props }) => type === "button" && text({ type, props }) === label);
+const sent = (requests) => JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json])));
+
+test("an open offer shows its terms; accepting asks first, then books and says nothing was sent", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes);
+  const props = { artistId: "test-band", canManage: true, deals: [deal()], loadError: false };
+  let tree = component.render(props);
+  const all = text(tree);
+  assert.match(all, /Offer in/);
+  assert.match(all, /\$400\.00 · Saturday, March 13, 2027/);
+  assert.match(all, /Accept, counter or pass\./);
+  assert.equal(button(tree, "They said yes to our counter"), undefined, "no counter yet");
+  button(tree, "Accept their offer").props.onClick();
+  assert.deepEqual(requests, [], "the first click only asks");
+  tree = component.render(props);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "deal-accept-confirm")), /Nothing is sent until you approve it/);
+  button(tree, "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/accept", "POST", { basis: "their_offer" }]]);
+  assert.equal(refreshes.length, 1);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /waiting in Approvals\.\s+Nothing was sent\./);
+});
+
+test("a counter goes to Approvals with the fee in cents; one waiting counter hides the button", async () => {
+  const requests = [];
+  const component = load(requests, []);
+  const props = { artistId: "test-band", canManage: true, deals: [deal()], loadError: false };
+  button(component.render(props), "Counter").props.onClick();
+  let tree = component.render(props);
+  const inputs = elements(tree).filter(({ type }) => type === "input" || type === "textarea");
+  inputs[0].props.onChange({ target: { value: "500" } });
+  inputs[1].props.onChange({ target: { value: "2027-03-20" } });
+  inputs[2].props.onChange({ target: { value: "  We can bring backline.  " } });
+  tree = component.render(props);
+  elements(tree).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/prepare-counter", "POST", { feeMinor: 50000, date: "2027-03-20", note: "We can bring backline." }]]);
+
+  const waiting = component.render({ ...props, deals: [deal({ status: "negotiating", counter: { feeMinor: 50000, date: null, note: null }, counterWaiting: true, nextStep: "Your counter is waiting in Approvals." })] });
+  assert.equal(button(waiting, "Counter"), undefined);
+  assert.equal(button(waiting, "They said yes to our counter"), undefined, "cannot accept a counter that has not gone out");
+  assert.match(text(waiting), /Your counter:\s+\$500\.00 · Saturday, March 13, 2027/);
+  const answered = component.render({ ...props, deals: [deal({ status: "negotiating", counter: { feeMinor: 50000, date: null, note: null }, counterWaiting: false })] });
+  button(answered, "They said yes to our counter").props.onClick();
+  button(component.render(props), "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests).at(-1), ["test-band", "/deal-flow/d1/accept", "POST", { basis: "our_counter" }]);
+});
+
+test("bad fees, missing email, viewers, failures and empty lists are honest", async () => {
+  const requests = [];
+  const component = load(requests, [], async () => { throw new Error("Another show is already booked that day"); });
+  const props = { artistId: "test-band", canManage: true, deals: [deal({ hasBuyerEmail: false })], loadError: false };
+  button(component.render(props), "Counter").props.onClick();
+  let tree = component.render(props);
+  elements(tree).find(({ type }) => type === "input").props.onChange({ target: { value: "five hundred" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(requests, []);
+  tree = component.render(props);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "alert")), /Enter the fee as a number/);
+  assert.equal(elements(tree).find(({ type, props: p }) => type === "button" && p.type === "submit").props.disabled, true);
+  assert.match(text(tree), /Add the venue's email to the deal first/);
+
+  button(component.render(props), "Accept their offer").props.onClick();
+  button(component.render(props), "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "alert")), /Another show is already booked that day/);
+
+  assert.equal(elements(component.render({ ...props, canManage: false })).find(({ type }) => type === "button"), undefined, "viewers only read");
+  assert.equal(elements(component.render({ ...props, deals: [deal({ status: "accepted", nextStep: "Booked." })] })).find(({ type }) => type === "button"), undefined);
+  assert.match(text(elements(component.render({ ...props, deals: null, loadError: true })).find(({ props: p }) => p?.role === "alert")), /does not mean there are no offers/);
+  assert.match(text(component.render({ ...props, deals: [] })), /No open offers/);
+});
+
+test("the inbox page loads deals separately and copy stays neutral", () => {
+  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /serverApiFetch<DealFlowItem\[\]>\("\/deal-flow", \{ cache: "no-store", artistId \}\)/);
+  assert.match(page, /catch \{\n\s*dealsLoadError = true;/);
+  assert.match(page, /<DealFlowPanel artistId=\{artistId\} canManage=\{canManage\} deals=\{deals\} loadError=\{dealsLoadError\} \/>/);
+  const all = text(load([], []).render({ artistId: "test-band", canManage: true, deals: [deal(), deal({ id: "d2", status: "negotiating", counter: { feeMinor: 50000, date: "2027-03-20", note: null } })], loadError: false }));
+  assert.deepEqual(bookingCopyLintViolations(all), []);
+});
