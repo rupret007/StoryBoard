@@ -1,0 +1,123 @@
+import { BadRequestException } from "@nestjs/common";
+import { followUpStopReason, isBookingOptedOut, type FollowUpStopReason } from "@storyboard/shared";
+import { BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
+import type { Prisma } from "../generated/prisma/client";
+
+export function isFollowUpPayload(payload: unknown) {
+  return Boolean(payload && typeof payload === "object" && !Array.isArray(payload) && "followUp" in payload);
+}
+
+/** Delivery states where the provider may or may not have acted. */
+export const UNCONFIRMED_DELIVERY_STATUSES = [BookingCampaignDeliveryStatus.unknown, BookingCampaignDeliveryStatus.sending];
+
+/**
+ * A follow-up delivery whose outcome is not confirmed: the provider result was
+ * unknown, a send was interrupted mid-way, or its approval was claimed for
+ * execution but never finished (so a draft or send may have happened).
+ */
+export function isUnconfirmedFollowUpDelivery(delivery: {
+  status: string;
+  approval: { payload: unknown; executionAttemptedAt: Date | null; status: string };
+}) {
+  if (!isFollowUpPayload(delivery.approval.payload)) return false;
+  if ((UNCONFIRMED_DELIVERY_STATUSES as string[]).includes(delivery.status)) return true;
+  return delivery.status === BookingCampaignDeliveryStatus.pending &&
+    delivery.approval.executionAttemptedAt !== null && delivery.approval.status !== "executed";
+}
+
+/**
+ * The stage of the opportunity a recipient's follow-ups move, read now.
+ * Mirrors where stage signals are applied: the recipient's opportunity, else the prospect's.
+ */
+export async function currentStages(
+  db: Pick<Prisma.TransactionClient, "bookingOpportunity">,
+  artistId: string,
+  rows: { id: string; opportunityId: string | null; prospect: { opportunityId: string | null } }[]
+) {
+  const ids = [...new Set(rows.flatMap((row) => row.opportunityId ?? row.prospect.opportunityId ?? []))];
+  const stages = new Map(
+    (ids.length ? await db.bookingOpportunity.findMany({ where: { artistId, id: { in: ids } }, select: { id: true, stage: true } }) : [])
+      .map((opportunity) => [opportunity.id, opportunity.stage as string])
+  );
+  return new Map(rows.map((row) => [row.id, stages.get(row.opportunityId ?? row.prospect.opportunityId ?? "") ?? null]));
+}
+
+const REASON_TEXT: Record<FollowUpStopReason | "stale" | "missing", string> = {
+  replied: "a venue replied",
+  closed_out: "a venue declined or was booked",
+  not_pitched: "the pitch is no longer sent",
+  pipeline_moved_on: "the booking moved past outreach",
+  sequence_complete: "all follow-ups were already sent",
+  no_email: "a venue has no contact email",
+  opted_out: "a venue opted out",
+  delivery_unconfirmed: "an earlier follow-up may or may not have gone out",
+  not_due: "it is not due",
+  approval_pending: "another follow-up is pending",
+  stale: "another follow-up came first",
+  missing: "a venue is no longer in the campaign"
+};
+
+/**
+ * Execute-time recheck of the whole stop list, read inside the caller's
+ * transaction with the recipient rows locked so a reply or opt-out recorded at
+ * the same moment cannot slip between this check and the claim. Throws before
+ * any provider call, so the approval stays unclaimed and nothing is sent.
+ */
+export async function assertFollowUpStillAllowed(
+  tx: Prisma.TransactionClient,
+  artistId: string,
+  approvalId: string,
+  followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] },
+  messages: { to: string }[]
+) {
+  const ids = followUp.recipients.map((row) => row.recipientId);
+  if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
+  if (messages.length !== ids.length) throw new BadRequestException("Follow-up approval does not match its recipients");
+  await tx.$queryRaw`SELECT id FROM "BookingCampaignRecipient" WHERE id = ANY(${ids}::text[]) FOR UPDATE`;
+  const [rows, optOuts, ownDeliveries, unconfirmed] = await Promise.all([
+    tx.bookingCampaignRecipient.findMany({
+      where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId }, prospect: { artistId } },
+      include: { contact: { select: { email: true } }, prospect: { select: { opportunityId: true } } }
+    }),
+    tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
+    tx.bookingCampaignDelivery.findMany({ where: { artistId, approvalId, recipientId: { in: ids } }, select: { recipientId: true, status: true } }),
+    tx.bookingCampaignDelivery.findMany({
+      where: {
+        artistId, recipientId: { in: ids }, approvalId: { not: approvalId },
+        OR: [{ status: { in: UNCONFIRMED_DELIVERY_STATUSES } }, { status: BookingCampaignDeliveryStatus.pending, approval: { executionAttemptedAt: { not: null } } }]
+      },
+      select: { recipientId: true, status: true, approval: { select: { payload: true, executionAttemptedAt: true, status: true } } }
+    })
+  ]);
+  const stages = await currentStages(tx, artistId, rows);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const unconfirmedIds = new Set(unconfirmed.filter(isUnconfirmedFollowUpDelivery).map((row) => row.recipientId));
+  const pending = new Set(ownDeliveries.filter((row) => row.status === BookingCampaignDeliveryStatus.pending).map((row) => row.recipientId));
+  const blocked: string[] = [];
+  ids.forEach((recipientId, index) => {
+    const row = byId.get(recipientId);
+    const to = messages[index]!.to;
+    let reason: FollowUpStopReason | "stale" | "missing" | null = null;
+    if (!row) reason = "missing";
+    else if (row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
+    else {
+      // Both the address on file now and the address this approval would use.
+      reason = followUpStopReason({
+        status: row.status,
+        followUpCount: row.followUpCount,
+        followUpDueAt: row.followUpDueAt,
+        contactEmail: row.contact?.email ?? null,
+        optedOut: [row.contact?.email, to].some((email) => Boolean(email && isBookingOptedOut(email, optOuts))),
+        pendingFollowUpApproval: false,
+        unconfirmedFollowUp: unconfirmedIds.has(recipientId),
+        opportunityStage: stages.get(recipientId) ?? null
+      });
+    }
+    if (reason) blocked.push(REASON_TEXT[reason]);
+  });
+  if (blocked.length) {
+    throw new BadRequestException(
+      `These follow-ups are no longer allowed (${[...new Set(blocked)].join("; ")}). Nothing was sent.`
+    );
+  }
+}
