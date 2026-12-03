@@ -123,9 +123,11 @@ export function BookingInboxClient({
           </button>
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
-          <label className="flex items-center gap-2 text-sm">
+          <label htmlFor="inbox-reply-checks" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
             <input
+              id="inbox-reply-checks"
               type="checkbox"
+              className="shrink-0"
               checked={settings.syncEnabled}
               disabled={!isOwner || !settings.deploymentEnabled || !settings.scopeReady || busy !== null}
               onChange={(event) =>
@@ -134,9 +136,11 @@ export function BookingInboxClient({
             />
             Periodic reply checks
           </label>
-          <label className="flex items-center gap-2 text-sm">
+          <label htmlFor="inbox-ai-analysis" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
             <input
+              id="inbox-ai-analysis"
               type="checkbox"
+              className="shrink-0"
               checked={settings.aiAnalysisEnabled}
               disabled={!isOwner || busy !== null}
               onChange={(event) =>

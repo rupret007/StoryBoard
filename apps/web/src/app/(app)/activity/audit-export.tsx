@@ -4,7 +4,7 @@ import { SurfaceCard } from "@storyboard/ui";
 import { useState, type FormEvent } from "react";
 import { publicApiBaseUrl } from "@/lib/api";
 
-const fieldClass = "rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-sm";
+const fieldClass = "rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-sm min-h-11";
 
 export function AuditExport({ artistId }: { artistId: string }) {
   const [busy, setBusy] = useState(false);
