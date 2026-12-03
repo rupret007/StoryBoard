@@ -9,7 +9,7 @@ const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 const now = new Date("2030-03-10T15:00:00Z");
 const base = {
   status: "sent", followUpCount: 0, followUpDueAt: new Date("2030-03-10T12:00:00Z"),
-  contactEmail: "booker@example.com", optedOut: false, pendingFollowUpApproval: false, opportunityStage: "outreach"
+  contactEmail: "booker@example.com", optedOut: false, pendingFollowUpApproval: false, unconfirmedFollowUp: false, opportunityStage: "outreach"
 };
 
 test("a pitched venue is due for follow-up 1, then 2, then never again", () => {
@@ -31,9 +31,24 @@ test("every stop reason blocks the follow-up", () => {
   }
   assert.equal(reason({ contactEmail: " " }), "no_email");
   assert.equal(reason({ optedOut: true }), "opted_out");
+  assert.equal(reason({ unconfirmedFollowUp: true }), "delivery_unconfirmed");
   assert.equal(reason({ pendingFollowUpApproval: true }), "approval_pending");
   assert.equal(reason({ followUpDueAt: null }), "not_due");
   assert.equal(reason({ followUpDueAt: new Date("2030-03-10T15:00:01Z") }), "not_due");
+});
+
+test("the execute-time stop list is the same list minus pending and due-date checks", () => {
+  const stop = (patch) => shared.followUpStopReason({ ...base, ...patch });
+  assert.equal(stop({}), null);
+  assert.equal(stop({ pendingFollowUpApproval: true }), null, "the approval being executed is the pending one");
+  assert.equal(stop({ followUpDueAt: null }), null);
+  const cases = [
+    [{ status: "replied" }, "replied"], [{ status: "declined" }, "closed_out"], [{ status: "booked" }, "closed_out"],
+    [{ status: "ready" }, "not_pitched"], [{ opportunityStage: "hold" }, "pipeline_moved_on"],
+    [{ followUpCount: 2 }, "sequence_complete"], [{ contactEmail: "" }, "no_email"], [{ optedOut: true }, "opted_out"],
+    [{ unconfirmedFollowUp: true }, "delivery_unconfirmed"]
+  ];
+  for (const [patch, reason] of cases) assert.equal(stop(patch), reason, JSON.stringify(patch));
 });
 
 test("cadence is 7 days to the first follow-up and 14 more to the last", () => {

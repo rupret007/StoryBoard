@@ -20,6 +20,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { profileOpenDates } from "./open-dates";
+import { currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { pitchFacts } from "./pitch-facts";
 
 /** Approval statuses that still block preparing another follow-up for a recipient. */
@@ -31,17 +32,13 @@ const recipientInclude = {
   contact: { select: { id: true, fullName: true, email: true } },
   opportunity: { select: { id: true, stage: true, title: true } },
   deliveries: {
-    where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending] } },
-    select: { id: true, status: true, providerThreadId: true, createdAt: true, approval: { select: { status: true, payload: true } } },
+    where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending, ...UNCONFIRMED_DELIVERY_STATUSES] } },
+    select: { id: true, status: true, providerThreadId: true, createdAt: true, approval: { select: { status: true, payload: true, executionAttemptedAt: true } } },
     orderBy: { createdAt: "desc" }
   }
 } satisfies Prisma.BookingCampaignRecipientInclude;
 
 type RecipientRow = Prisma.BookingCampaignRecipientGetPayload<{ include: typeof recipientInclude }>;
-
-function isFollowUpPayload(payload: unknown) {
-  return Boolean(payload && typeof payload === "object" && !Array.isArray(payload) && "followUp" in payload);
-}
 
 export type FollowUpRow = {
   recipientId: string;
@@ -64,7 +61,7 @@ export class BookingFollowUpsService {
   ) {}
 
   private async rows(db: Prisma.TransactionClient, artistId: string, where: Prisma.BookingCampaignRecipientWhereInput = {}): Promise<RecipientRow[]> {
-    return db.bookingCampaignRecipient.findMany({
+    const rows = await db.bookingCampaignRecipient.findMany({
       where: {
         ...where,
         campaign: { artistId },
@@ -74,6 +71,13 @@ export class BookingFollowUpsService {
       include: recipientInclude,
       orderBy: [{ followUpDueAt: "asc" }, { id: "asc" }]
     });
+    // Stage signals land on the recipient's opportunity, else the prospect's: read the same one.
+    const stages = await currentStages(db, artistId, rows);
+    return rows.map((row) => {
+      const stage = stages.get(row.id);
+      const opportunityId = row.opportunityId ?? row.prospect.opportunityId;
+      return stage && opportunityId ? { ...row, opportunity: { id: opportunityId, stage: stage as NonNullable<RecipientRow["opportunity"]>["stage"], title: row.opportunity?.title ?? "" } } : row;
+    });
   }
 
   private decide(row: RecipientRow, optOuts: Parameters<typeof isBookingOptedOut>[1], now: Date) {
@@ -82,6 +86,7 @@ export class BookingFollowUpsService {
       delivery.status === BookingCampaignDeliveryStatus.pending &&
       OPEN_APPROVAL_STATUSES.includes(delivery.approval.status as (typeof OPEN_APPROVAL_STATUSES)[number]) &&
       isFollowUpPayload(delivery.approval.payload));
+    const unconfirmedFollowUp = row.deliveries.some(isUnconfirmedFollowUpDelivery);
     return followUpDecision({
       status: row.status,
       followUpCount: row.followUpCount,
@@ -89,6 +94,7 @@ export class BookingFollowUpsService {
       contactEmail: email,
       optedOut: Boolean(email && isBookingOptedOut(email, optOuts)),
       pendingFollowUpApproval,
+      unconfirmedFollowUp,
       opportunityStage: row.opportunity?.stage ?? null
     }, now);
   }

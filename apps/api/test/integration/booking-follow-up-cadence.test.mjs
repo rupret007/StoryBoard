@@ -38,12 +38,15 @@ const DAY = 86_400_000;
 function recordingGmail() {
   const sent = [];
   const drafted = [];
+  const failure = { send: null };
   return {
-    sent, drafted,
+    sent, drafted, failure,
     adapter: {
       id: "gmail", mode: "mock",
       async draftMessage(input) { drafted.push(input); return { draftId: `example-draft-${drafted.length}`, threadId: input.threadId ?? `example-thread-d${drafted.length}`, preview: input.subject }; },
-      async sendMessage(input) { sent.push(input); return { messageId: `example-message-${sent.length}`, threadId: input.threadId ?? `example-thread-s${sent.length}`, preview: input.subject }; },
+      async sendMessage(input) {
+        if (failure.send) throw new Error(failure.send);
+        sent.push(input); return { messageId: `example-message-${sent.length}`, threadId: input.threadId ?? `example-thread-s${sent.length}`, preview: input.subject }; },
       async getTrackedThread() { return []; }
     }
   };
@@ -172,7 +175,7 @@ test("a reply that arrives after preparing stops the follow-up before anything i
   await ctx.campaigns.patchRecipient(ctx.artist.id, ctx.campaign.id, venue.recipient.id, { status: "replied" }, ctx.operator.email, ctx.operator.id);
   await assert.rejects(
     () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
-    /no longer due/
+    /no longer allowed \(a venue replied\)\. Nothing was sent\./
   );
   assert.equal(ctx.gmail.sent.length, 0);
   const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
@@ -240,4 +243,145 @@ test("stages move forward from recorded signals only and never past offer", asyn
     ["outreach", "conversation", true, "reply_received"],
     ["conversation", "offer", true, "offer_received"]
   ]);
+});
+
+
+/** Prepare one venue's follow-up and approve it, as a person would before clicking run. */
+async function preparedAndApproved(ctx, venue) {
+  const prepared = await ctx.followUps.prepare(ctx.artist.id, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  const approvalId = prepared.approvals[0].approval.id;
+  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  return approvalId;
+}
+
+/** The approval was refused before any provider call and is still waiting, unclaimed. */
+async function assertRefusedUnclaimed(ctx, approvalId, venues, pattern) {
+  await assert.rejects(
+    () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    (error) => error?.getStatus?.() === 400 && pattern.test(error.message)
+  );
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0], "no provider call was made");
+  const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+  assert.equal(approval.executionAttemptedAt, null, "the refused execute never claimed the approval");
+  assert.equal(approval.status, "approved");
+  for (const venue of venues) {
+    const delivery = await client.bookingCampaignDelivery.findUniqueOrThrow({ where: { approvalId_recipientId: { approvalId, recipientId: venue.recipient.id } } });
+    assert.equal(delivery.status, "pending");
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } })).followUpCount, 0);
+  }
+}
+
+test("an opt-out recorded after preparing blocks the send even though the venue is still marked sent", async () => {
+  for (const [kind, value] of [["email", "example-hall@example.com"], ["domain", "example.com"]]) {
+    const ctx = await setup();
+    const venue = await pitchedVenue(ctx, "Example Hall");
+    const approvalId = await preparedAndApproved(ctx, venue);
+    await client.bookingOptOut.create({ data: { artistId: ctx.artist.id, kind, value, source: "manual" } });
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } })).status, "sent");
+    await assertRefusedUnclaimed(ctx, approvalId, [venue], /a venue opted out/);
+  }
+});
+
+test("an opt-out on the address the approval would use blocks it even if the contact changed", async () => {
+  const ctx = await setup();
+  const venue = await pitchedVenue(ctx, "Example Hall");
+  const approvalId = await preparedAndApproved(ctx, venue);
+  await client.contact.update({ where: { id: venue.contact.id }, data: { email: "new-booker@example.net" } });
+  await client.bookingOptOut.create({ data: { artistId: ctx.artist.id, kind: "email", value: "example-hall@example.com", source: "manual" } });
+  await assertRefusedUnclaimed(ctx, approvalId, [venue], /a venue opted out/);
+});
+
+test("a stage move after preparing blocks the send even though the venue is still marked sent", async () => {
+  for (const stage of ["conversation", "offer", "hold", "confirmed", "closed"]) {
+    const ctx = await setup();
+    const venue = await pitchedVenue(ctx, "Example Hall");
+    const approvalId = await preparedAndApproved(ctx, venue);
+    await client.bookingOpportunity.update({ where: { id: venue.opportunity.id }, data: { stage } });
+    assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } })).status, "sent");
+    await assertRefusedUnclaimed(ctx, approvalId, [venue], /the booking moved past outreach/);
+  }
+});
+
+test("declined, booked and an earlier follow-up that came first also stop execution", async () => {
+  for (const [status, pattern] of [["declined", /declined or was booked/], ["booked", /declined or was booked/]]) {
+    const ctx = await setup();
+    const venue = await pitchedVenue(ctx, "Example Hall");
+    const approvalId = await preparedAndApproved(ctx, venue);
+    await client.bookingCampaignRecipient.update({ where: { id: venue.recipient.id }, data: { status } });
+    await assertRefusedUnclaimed(ctx, approvalId, [venue], pattern);
+  }
+  const ctx = await setup();
+  const venue = await pitchedVenue(ctx, "Example Hall");
+  const approvalId = await preparedAndApproved(ctx, venue);
+  await client.bookingCampaignRecipient.update({ where: { id: venue.recipient.id }, data: { followUpCount: 1 } });
+  await assert.rejects(
+    () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    /another follow-up came first/
+  );
+  assert.equal(ctx.gmail.sent.length, 0);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } })).executionAttemptedAt, null);
+});
+
+test("one stopped venue holds back the whole batch, so nobody in it is contacted", async () => {
+  const ctx = await setup();
+  const first = await pitchedVenue(ctx, "Example Hall");
+  const second = await pitchedVenue(ctx, "Example Room");
+  const prepared = await ctx.followUps.prepare(ctx.artist.id, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(prepared.approvals.length, 1);
+  const approvalId = prepared.approvals[0].approval.id;
+  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  await client.bookingOpportunity.update({ where: { id: second.opportunity.id }, data: { stage: "offer" } });
+  await assertRefusedUnclaimed(ctx, approvalId, [first, second], /the booking moved past outreach/);
+});
+
+test("an unknown provider result is not due again: it is held for a person and nothing is sent twice", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Hall");
+  const approvalId = await preparedAndApproved(ctx, venue);
+  ctx.gmail.failure.send = "Gmail did not answer";
+  const result = await ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  assert.equal(result.status, "failed");
+  const delivery = await client.bookingCampaignDelivery.findUniqueOrThrow({ where: { approvalId_recipientId: { approvalId, recipientId: venue.recipient.id } } });
+  assert.equal(delivery.status, "unknown");
+  let recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } });
+  assert.equal(recipient.followUpCount, 0, "an unconfirmed follow-up is not counted as sent");
+  assert.equal(await client.task.count({ where: { artistId, title: "Check whether the follow-up to Example Hall went out" } }), 1, "a person is asked to check");
+
+  ctx.gmail.failure.send = null;
+  const later = new Date(Date.now() + 30 * DAY);
+  for (const when of [undefined, later]) {
+    const row = (await ctx.followUps.list(artistId, when)).find((entry) => entry.recipientId === venue.recipient.id);
+    assert.deepEqual([row.due, row.reason], [false, "delivery_unconfirmed"]);
+    assert.equal((await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id, when)).prepared, 0, "never prepared again");
+  }
+  await assert.rejects(
+    () => ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id, later),
+    /follow-up is due/
+  );
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: { in: ["pending", "approved"] } } }), 0);
+  assert.equal(ctx.gmail.sent.length, 0, "the unknown send is never repeated");
+  recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } });
+  assert.equal(recipient.followUpCount, 0);
+});
+
+test("an interrupted send or an unfinished claimed approval also holds the follow-up", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const interrupted = await pitchedVenue(ctx, "Example Hall");
+  const claimed = await pitchedVenue(ctx, "Example Room");
+  const clean = await pitchedVenue(ctx, "Example Club");
+  const firstId = await preparedAndApproved(ctx, interrupted);
+  const secondId = await preparedAndApproved(ctx, claimed);
+  // The process stopped mid-send: the delivery was marked sending and the approval was claimed.
+  await client.bookingCampaignDelivery.update({ where: { approvalId_recipientId: { approvalId: firstId, recipientId: interrupted.recipient.id } }, data: { status: "sending", attemptedAt: new Date() } });
+  await client.approvalRequest.update({ where: { id: firstId }, data: { status: "failed", executionAttemptedAt: new Date() } });
+  // Claimed but never finalized, delivery still pending.
+  await client.approvalRequest.update({ where: { id: secondId }, data: { status: "failed", executionAttemptedAt: new Date() } });
+  const rows = new Map((await ctx.followUps.list(artistId)).map((row) => [row.recipientId, row]));
+  assert.equal(rows.get(interrupted.recipient.id).reason, "delivery_unconfirmed");
+  assert.equal(rows.get(claimed.recipient.id).reason, "delivery_unconfirmed");
+  assert.equal(rows.get(clean.recipient.id).due, true, "other venues are unaffected");
+  const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(prepared.prepared, 1);
 });
