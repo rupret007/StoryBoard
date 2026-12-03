@@ -58,7 +58,7 @@ const personalWrites = new Map(Object.entries({
 }));
 
 const ownerGets = new Set([
-  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export"
+  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export", "GET /booking-agent/sending-health"
 ]);
 
 function moduleGraph(root) {
@@ -351,13 +351,25 @@ test("every artist-scoped mutation with a band write policy rejects a viewer", a
 test("members cannot change owner-only escalation, Telegram or booking-agent controls", async () => {
   for (const key of [
     "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
-    "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings"
+    "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings",
+    "GET /booking-agent/sending-health"
   ]) {
     await assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_A)), status(403, "Owner only"));
   }
   const release = accessFixture("POST /booking-agent/kill-switch", "member", BAND_A);
   release.body.engaged = false;
   await assert.rejects(() => invoke("POST /booking-agent/kill-switch", release), status(403));
+});
+
+test("an owner can refresh sending health only for the resolved band", async () => {
+  const key = "GET /booking-agent/sending-health";
+  const input = accessFixture(key, "owner", BAND_A);
+  const expected = { ready: false, checks: [], checkedAt: "2031-06-02T12:00:00Z" };
+  input.dependencies.SendingHealthService = { refresh: async (id) => {
+    assert.equal(id, BAND_A);
+    return expected;
+  } };
+  assert.deepEqual(await invoke(key, input), expected);
 });
 
 test("Google authorization gives the same forbidden response for foreign and missing bands", async () => {

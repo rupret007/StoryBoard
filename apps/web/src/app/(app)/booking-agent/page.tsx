@@ -4,7 +4,7 @@ import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { AgentSetupGuide } from "./agent-setup-guide";
 import { BookingAgentClient, type OptOutRow } from "./booking-agent-client";
-import { ActivityTable, AgentControls, BookingAgentTabs, type ActionRow, type AgentStatus } from "./console-client";
+import { ActivityTable, AgentControls, BookingAgentTabs, SendingHealthCard, type ActionRow, type AgentStatus } from "./console-client";
 
 const sections = ["Overview", "Activity", "Replies", "Holds", "Audit", "Settings"];
 const kinds = ["first_pitch", "follow_up", "reply"];
@@ -102,6 +102,7 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
   const panel = <>
     {tab === "overview" && <AgentSetupGuide status={setup} />}
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
+    {tab === "overview" && access.isOwner && <SendingHealthCard key={access.artistId} artistId={access.artistId} />}
     {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3">
       <h2 className="text-lg font-semibold">Open dates the agent will offer</h2>
       {!Array.isArray(openDates?.dates) ? <p>Open dates could not be loaded. Reload to try again.</p> :

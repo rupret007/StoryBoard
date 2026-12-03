@@ -11,6 +11,9 @@ function rfc822(draft: GmailDraft): string {
     `To: ${draft.to.trim()}`,
     `Subject: ${subject}`,
     ...(draft.inReplyTo ? [`In-Reply-To: ${draft.inReplyTo}`, `References: ${draft.inReplyTo}`] : []),
+    ...Object.entries(draft.headers ?? {})
+      .filter(([name, value]) => /^List-Unsubscribe(?:-Post)?$/i.test(name) && value.length > 0 && !/[^ -~]/.test(value))
+      .map(([name, value]) => `${name}: ${value}`),
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=utf-8",
     "",

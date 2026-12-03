@@ -129,7 +129,7 @@ test("suppression is normalized and scoped, with protected reply opt-outs and au
   ]);
 });
 
-test("send gate selects mock with the flag off regardless of connection or autonomy", () => {
+test("send gate requires a fresh ready health check, complete compliance and a send decision", () => {
   const registry = { gmail: { id: "gmail", mode: "real" } };
   const input = {
     kind: "first_pitch", pitchHistory: [], optOuts: [], sentToday: 0,
@@ -137,18 +137,22 @@ test("send gate selects mock with the flag off regardless of connection or auton
     target: { email: "booking@example.com", venueId: "example-hall" },
     settings: { ...defaults, enabled: true, killSwitchEngaged: false }
   };
-  const agentGate = (value) => new AgentSendGate({ get: () => validateEnv({
+  const sending = { artistId: "test-band", complianceComplete: true };
+  const agentGate = (value, ready) => new AgentSendGate({ get: () => validateEnv({
     DATABASE_URL: "example", REDIS_URL: "example", SESSION_SECRET: "example-fixture",
     BOOKING_AGENT_REAL_SEND_ENABLED: value
-  }).BOOKING_AGENT_REAL_SEND_ENABLED });
+  }).BOOKING_AGENT_REAL_SEND_ENABLED }, { isReady: (id) => id === sending.artistId && ready });
   for (const autonomyLevel of ["draft_only", "approve_each", "auto_within_limits"]) {
     const outbound = { ...input, settings: { ...input.settings, autonomyLevel } };
-    for (const flag of [undefined, "false", "TRUE"]) assert.equal(agentGate(flag).gmail(registry, outbound).mode, "mock");
-    assert.equal(agentGate("true").gmail(registry, outbound).mode, autonomyLevel === "auto_within_limits" ? "real" : "mock");
+    for (const flag of [undefined, "false", "TRUE"]) assert.equal(agentGate(flag, true).gmail(registry, outbound, undefined, sending).mode, "mock");
+    assert.equal(agentGate("true", true).gmail(registry, outbound, undefined, sending).mode,
+      autonomyLevel === "auto_within_limits" ? "real" : "mock");
   }
-  assert.equal(agentGate("true").gmail(registry, {
-    ...input, sentToday: 10, settings: { ...input.settings, autonomyLevel: "auto_within_limits" }
-  }).mode, "mock");
+  const outbound = { ...input, settings: { ...input.settings, autonomyLevel: "auto_within_limits" } };
+  assert.equal(agentGate("true", false).gmail(registry, outbound, undefined, sending).mode, "mock");
+  assert.equal(agentGate("true", true).gmail(registry, outbound, undefined, { ...sending, complianceComplete: false }).mode, "mock");
+  assert.equal(agentGate("true", true).gmail(registry, outbound).mode, "mock");
+  assert.equal(agentGate("true", true).gmail(registry, { ...outbound, sentToday: 10 }, undefined, sending).mode, "mock");
 });
 
 test("status and audit resolve viewer scope and exclude another band and unrelated audit events", async () => {

@@ -41,7 +41,7 @@ const prospect = (id, overrides = {}) => ({
   ...overrides
 });
 
-function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = []) {
+function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = [], compliance = {}) {
   const settings = { ...defaults, enabled: true, killSwitchEngaged: false, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
@@ -274,9 +274,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
   const gate = new AgentSendGate({ get: (key) => env[key] });
   const agent = new BookingAgentService(prisma, new AuditService(prisma), {
     // Simulate a connected venue inbox to exercise the real-provider fence without a provider.
-    gmail: (registry, input, mock) => {
+    gmail: (registry, input, mock, sending) => {
       assert.equal(registry.gmail, mailbox);
-      return gate.gmail({ gmail: mailbox.providerProbe }, input, mock);
+      return gate.gmail({ gmail: mailbox.providerProbe }, input, mock, sending);
     },
     calendar: () => {
       const calendar = gate.calendar({ calendar: { mode: "real", proposeHold: async () => { liveCalendarCalls++; } } });
@@ -295,7 +295,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         return approval;
       });
     }
-  }, mailbox, sources);
+  }, mailbox, sources, { complianceConfig: () => compliance });
   const controller = new BookingAgentController(agent, new MembershipService(prisma), new RolePolicyService(prisma));
   return { agent, controller, db, prisma, prospects, venues, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies,
     tasks, opportunities, events, calendarHolds, get liveCalendarCalls() { return liveCalendarCalls; },
@@ -350,6 +350,24 @@ test("autonomy matrix prepares mock drafts, individual draft-only approvals, or 
     assert.equal(f.audit[0].action, "tick_planned");
     assert.equal(f.audit[0].metadata.claimed, 2);
   }
+});
+
+test("outreach includes compliance in mock delivery and in the approval message", async () => {
+  const config = { mailto: "unsubscribe@example.com", postalAddress: "1 Example Lane", url: "https://example.com/opt-out" };
+  for (const autonomyLevel of ["auto_within_limits", "approve_each"]) {
+    const f = fixture({ autonomyLevel }, [prospect("first")], [], config);
+    await f.agent.tick(artistId, { now });
+    const message = f.approvals[0]?.payload.drafts[0].message ?? f.mailbox.messagesFor("first@example.com")[0];
+    assert.match(message.body, /Reply 'unsubscribe'.*\nPostal address: 1 Example Lane$/);
+    assert.equal(message.headers["List-Unsubscribe"], "<mailto:unsubscribe@example.com>, <https://example.com/opt-out>");
+    assert.equal(f.mailbox.realProviderCalls, 0);
+    assert.doesNotMatch(f.rows[0].body, /1 Example Lane/);
+  }
+  const f = fixture({ autonomyLevel: "auto_within_limits" }, [prospect("first")], [],
+    { ...config, postalAddress: "1 Contract Lane" });
+  const { actions } = await f.agent.tick(artistId, { now });
+  assert.ok(actions[0].reasons.includes("human_escalation_required"));
+  assert.deepEqual(f.mailbox.messagesFor("first@example.com"), []);
 });
 
 test("remaining cap and dedupe span overlapping ticks and UTC midnight in the same local day", async () => {

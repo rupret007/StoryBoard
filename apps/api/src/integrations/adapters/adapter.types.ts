@@ -11,6 +11,7 @@ export interface GmailDraft {
   to: string;
   subject: string;
   body: string;
+  headers?: Record<string, string> | undefined;
   threadId?: string | undefined;
   inReplyTo?: string | undefined;
 }

@@ -74,6 +74,11 @@ export class ApprovalsController {
     );
   }
 
+  private async present(operatorId: string, artistId: string, response: unknown) {
+    const owner = await this.roles.getRole(operatorId, artistId) === ArtistMembershipRole.owner;
+    return presentApprovalResponse(response, owner);
+  }
+
   @Get()
   async list(
     @CurrentOperator() operator: RequestOperator,
@@ -85,7 +90,7 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     const pagination = parseApprovalListPagination(limitRaw, offsetRaw);
-    return presentApprovalResponse(await this.approvals.list(artistId, parseApprovalStatus(status), pagination));
+    return this.present(operator.id, artistId, await this.approvals.list(artistId, parseApprovalStatus(status), pagination));
   }
 
   @Get("pending")
@@ -98,7 +103,7 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     const pagination = parseApprovalListPagination(limitRaw, offsetRaw);
-    return presentApprovalResponse(await this.approvals.pending(artistId, pagination));
+    return this.present(operator.id, artistId, await this.approvals.pending(artistId, pagination));
   }
 
   @Get("ready-to-execute")
@@ -111,7 +116,7 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     const pagination = parseApprovalListPagination(limitRaw, offsetRaw);
-    return presentApprovalResponse(await this.approvals.readyToExecute(artistId, pagination));
+    return this.present(operator.id, artistId, await this.approvals.readyToExecute(artistId, pagination));
   }
 
   @Get("work-queue")
@@ -130,7 +135,7 @@ export class ApprovalsController {
       role !== ArtistMembershipRole.viewer,
       pagination,
       role === ArtistMembershipRole.owner
-    ));
+    ), role === ArtistMembershipRole.owner);
   }
 
   @Get(":id")
@@ -141,7 +146,7 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    return presentApprovalResponse(await this.approvals.get(artistId, id));
+    return this.present(operator.id, artistId, await this.approvals.get(artistId, id));
   }
 
   @Get(":id/reconciliations")
@@ -158,7 +163,7 @@ export class ApprovalsController {
       id,
       role !== ArtistMembershipRole.viewer,
       role === ArtistMembershipRole.owner
-    ));
+    ), role === ArtistMembershipRole.owner);
   }
 
   @Post(":id/reconciliations")
@@ -175,7 +180,7 @@ export class ApprovalsController {
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.flatten());
     }
-    return presentApprovalResponse(await this.approvals.recordReconciliation(
+    return this.present(operator.id, artistId, await this.approvals.recordReconciliation(
       artistId,
       id,
       parsed.data,
@@ -193,7 +198,7 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return presentApprovalResponse(await this.approvals.approve(artistId, id, operator.email, operator.id));
+    return this.present(operator.id, artistId, await this.approvals.approve(artistId, id, operator.email, operator.id));
   }
 
   @Post(":id/reject")
@@ -206,7 +211,7 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return presentApprovalResponse(await this.approvals.reject(
+    return this.present(operator.id, artistId, await this.approvals.reject(
       artistId,
       id,
       operator.email,
@@ -225,7 +230,7 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return presentApprovalResponse(await this.approvals.executeApproved(artistId, id, operator.email, {
+    return this.present(operator.id, artistId, await this.approvals.executeApproved(artistId, id, operator.email, {
       dryRun: body?.dryRun === true,
       actorOperatorId: operator.id
     }));
