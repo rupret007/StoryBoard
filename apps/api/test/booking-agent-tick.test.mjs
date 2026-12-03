@@ -422,6 +422,14 @@ test("campaign email snapshots and venue, opt-outs, and fit filter targets befor
   assert.match(draft.body, /https:\/\/example\.com\/press/);
 });
 
+test("first pitches skip a venue the band marked do not contact", () => {
+  const prospects = [
+    prospect("blocked", { venueId: "dnc-venue", venue: { capacity: 100, doNotContact: true } }),
+    prospect("open", { venueId: "open-venue", venue: { capacity: 100, doNotContact: false } })
+  ];
+  assert.deepEqual(selectFirstPitchTargets(prospects, profile, [], [], 5).map(({ prospect: row }) => row.id), ["open"]);
+});
+
 test("quiet hours and escalation never auto-send", async () => {
   const f = fixture({ autonomyLevel: "auto_within_limits" });
   const { actions } = await f.agent.tick(artistId, { now: dayAfterUtcMidnight });

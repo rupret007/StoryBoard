@@ -54,4 +54,5 @@ export * from "./manager-today";
 export * from "./reply-triage";
 export * from "./band-rules";
 export * from "./booking-holds";
+export * from "./venue-do-not-contact";
 export * from "./deal-flow";
