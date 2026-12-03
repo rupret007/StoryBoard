@@ -1,3 +1,22 @@
+type DashboardEvent = {
+  id: string;
+  title: string;
+  startsAt: string;
+  timezone: string | null;
+  locationName: string | null;
+  status: string;
+};
+
+export type DashboardBandWeek = {
+  nextShow: DashboardEvent | null;
+  nextRehearsal: DashboardEvent | null;
+  away: { bandMemberId: string; name: string; date: string; recurring: boolean }[];
+  conflicts: number;
+  lowStock: { id: string; name: string; variant: string | null; onHand: number; lowStockAt: number }[];
+  unsettledShows: number;
+  myOpenTasks: number;
+};
+
 export type DashboardStats = {
   artistId: string;
   venues: number;

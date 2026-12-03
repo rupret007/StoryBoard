@@ -164,6 +164,50 @@ test("database integration: the calendar serves a gig and rehearsal to a band vi
   }
 });
 
+test("database integration: band week shows upcoming band work to a viewer", async () => {
+  const { DashboardController } = await load("dashboard/dashboard.controller.js");
+  const { id: artistId } = await client.artist.create({ data: { name: "Test Band Week", slug: "test-band-week" } });
+  const viewer = await client.operator.create({ data: { email: "band-week-viewer@example.com" } });
+  await client.artistMembership.create({ data: { artistId, operatorId: viewer.id, role: "viewer" } });
+  const member = await client.bandMember.create({ data: { artistId, name: "Test Member", linkedOperatorId: viewer.id } });
+  const at = (days) => new Date(Date.now() + days * 86_400_000);
+  const showTime = at(3);
+  const showDay = showTime.toISOString().slice(0, 10);
+  const createEvent = (type, title, startsAt, status = "confirmed") => client.bandEvent.create({
+    data: { artistId, type, title, startsAt, status, timezone: "UTC", locationName: "Example Hall", productionNotes: "Example private note" }
+  });
+  const [show, rehearsal, , withSettlement, item] = await Promise.all([
+    createEvent("gig", "Example Gig", showTime),
+    createEvent("rehearsal", "Example Rehearsal", at(4)),
+    createEvent("gig", "Example Unsettled Gig", at(-5)),
+    createEvent("gig", "Example Settled Gig", at(-6)),
+    client.merchItem.create({ data: { artistId, name: "Example Tee", priceMinor: 1000, onHand: 2, lowStockAt: 2 } }),
+    createEvent("gig", "Example Cancelled Gig", at(1), "cancelled"),
+    createEvent("gig", "Example Old Gig", at(-61)),
+    client.merchItem.create({ data: { artistId, name: "Example Hat", priceMinor: 1000, onHand: 2 } }),
+    client.memberUnavailabilityRule.create({
+      data: { artistId, bandMemberId: member.id, frequency: "weekly", weekday: showTime.getUTCDay(),
+        startsOn: new Date(showDay), untilOn: new Date(showDay), note: "Example private note" }
+    }),
+    client.task.createMany({ data: [
+      { artistId, bandMemberId: member.id, title: "Example open task" },
+      { artistId, bandMemberId: member.id, title: "Example completed task", status: "done" },
+      { artistId, title: "Example unassigned task" }
+    ] })
+  ]);
+  await client.settlement.create({ data: { artistId, eventId: withSettlement.id, status: "finalized" } });
+  const controller = new DashboardController(prisma, new membershipMod.MembershipService(prisma), {});
+  assert.deepEqual(await controller.bandWeek(viewer, { storyboardSession: { currentArtistId: artistId } }), {
+    nextShow: { id: show.id, title: show.title, startsAt: showTime, status: "confirmed", timezone: "UTC", locationName: "Example Hall" },
+    nextRehearsal: { id: rehearsal.id, title: rehearsal.title, startsAt: rehearsal.startsAt, status: "confirmed", timezone: "UTC", locationName: "Example Hall" },
+    away: [{ bandMemberId: member.id, name: member.name, date: showDay, recurring: true }],
+    conflicts: 1,
+    lowStock: [{ id: item.id, name: item.name, variant: null, onHand: 2, lowStockAt: 2 }],
+    unsettledShows: 1,
+    myOpenTasks: 1
+  });
+});
+
 test("merch sales and undo update real stock and concurrent sales cannot oversell", async () => {
   const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-merch-band" } });
   const event = await client.bandEvent.create({ data: { artistId: artist.id, type: "gig", title: "Example Hall Show" } });
