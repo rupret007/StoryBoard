@@ -675,6 +675,43 @@ test("dashboard counts and weekly summary keep the other band's activity out", a
   assert.deepEqual(summary.recentCommands, [commands[0]]);
 });
 
+test("dashboard band week is viewer-readable and keeps foreign events, time off, and merch out", async () => {
+  const startsAt = new Date(Date.now() + 3 * 86_400_000);
+  const day = startsAt.toISOString().slice(0, 10);
+  const members = bandRows("player", { name: "Test Player" });
+  members[1].name = "Test Foreign Player";
+  const timeOff = bandRows("block", { startsOn: new Date(day), endsOn: new Date(day) });
+  const rule = bandRows("rule", { startsOn: new Date(day), untilOn: null, frequency: "weekly", weekday: startsAt.getUTCDay() })[1];
+  const gigs = bandRows("gig", { type: "gig", startsAt, status: "confirmed", timezone: "UTC", title: "Example Gig" });
+  const rehearsal = { ...gigs[1], id: "foreign-rehearsal", type: "rehearsal" };
+  const items = bandRows("tee", { name: "Example Tee", variant: null, active: true, onHand: 2, lowStockAt: 2 });
+  const thresholdField = Symbol("lowStockAt");
+  const prisma = database({
+    managerSettings: readRows([]),
+    bandEvent: readRows([gigs[1], rehearsal, gigs[0]]),
+    memberUnavailability: readRows(timeOff.map((block, i) => ({ ...block, bandMemberId: members[i].id, bandMember: members[i] }))),
+    memberUnavailabilityRule: readRows([{ ...rule, bandMemberId: members[1].id, bandMember: members[1] }]),
+    merchItem: {
+      fields: { lowStockAt: thresholdField },
+      findMany: async ({ where: { onHand, ...where }, select, take }) => {
+        assert.equal(onHand.lte, thresholdField);
+        return items.filter((item) => matches(item, where) && item.onHand <= item.lowStockAt).slice(0, take)
+          .map((item) => Object.fromEntries(Object.keys(select).map((field) => [field, item[field]])));
+      }
+    },
+    task: readRows([{ artistId: BAND_B, status: "todo", bandMember: { artistId: BAND_B, linkedOperatorId: actor.id } }])
+  }, "viewer");
+
+  const result = await invoke("GET /dashboard/band-week", { prisma });
+  assert.equal(result.nextShow.id, gigs[0].id);
+  assert.equal(result.nextRehearsal, null);
+  assert.deepEqual(result.away, [{ bandMemberId: members[0].id, name: members[0].name, date: day, recurring: false }]);
+  assert.equal(result.conflicts, 1);
+  assert.deepEqual(result.lowStock, [{ id: items[0].id, name: items[0].name, variant: null, onHand: 2, lowStockAt: 2 }]);
+  assert.equal(result.myOpenTasks, 0);
+  await assert.rejects(() => invoke("GET /dashboard/band-week", { prisma, target: BAND_B }), status(403));
+});
+
 const recordServices = [
   ["booking/booking-opportunities", "BookingOpportunitiesService", "bookingOpportunity", { stage: "hold" }],
   ["booking/booking-prospects", "BookingProspectsService", "bookingProspect", { status: "qualified" }],

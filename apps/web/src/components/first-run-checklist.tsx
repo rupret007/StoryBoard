@@ -53,7 +53,7 @@ export function GetStartedCard({ status }: { status: FirstRunStatus }) {
     <SurfaceCard className="border-[var(--accent)]/50 bg-[var(--accent-muted)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="text-lg font-semibold">Get started</h2>
-        <button className="text-sm underline" type="button" onClick={() => setStorageError(!dismiss())}>Dismiss</button>
+        <button className="inline-flex min-h-11 items-center text-sm underline" type="button" onClick={() => setStorageError(!dismiss())}>Dismiss</button>
       </div>
       <p className="mt-1 text-sm">{checklist.completed} of {checklist.total} steps complete</p>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">{next.detail}</p>
