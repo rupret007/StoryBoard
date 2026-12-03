@@ -649,6 +649,30 @@ export class OperationsService {
   async createSong(artistId: string, input: SongCreate, actorLabel: string, actorOperatorId: string) { const manualInput = withoutCatalogSourceKey(input); const row = await this.prisma.client.song.create({ data: { artistId, ...manualInput, sourceKey: null } as Prisma.SongUncheckedCreateInput }); await this.auditWrite(artistId, "Song", row.id, "song.created", actorLabel, actorOperatorId, { title: row.title }); return row; }
   async patchSong(artistId: string, id: string, input: SongPatch, actorLabel: string, actorOperatorId: string) { const row = await this.prisma.client.song.findFirst({ where: { id, artistId } }); if (!row) throw new NotFoundException("Song not found"); const manualInput = withoutCatalogSourceKey(input); const updated = await this.prisma.client.song.update({ where: { id }, data: cleanDates(manualInput) }); await this.auditWrite(artistId, "Song", id, "song.updated", actorLabel, actorOperatorId, { fields: Object.keys(manualInput) }); return updated; }
   async setlists(artistId: string) { const rows = await this.prisma.client.setlist.findMany({ where: { artistId }, include: { items: { include: { song: true }, orderBy: { sortOrder: "asc" } } }, orderBy: { updatedAt: "desc" } }); return rows.map((row) => ({ ...row, summary: summarizeSetlist(row.items) })); }
+  async setlistStage(artistId: string, id: string) {
+    const setlist = await this.prisma.client.setlist.findFirst({
+      where: { artistId, id },
+      select: {
+        id: true,
+        name: true,
+        items: {
+          orderBy: { sortOrder: "asc" },
+          select: {
+            id: true, itemType: true, label: true, transitionNotes: true,
+            song: {
+              where: { artistId },
+              select: {
+                id: true, title: true, musicalKey: true, bpm: true,
+                durationSeconds: true, leadVocalist: true, notes: true, lyrics: true
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!setlist) throw new NotFoundException("Setlist not found");
+    return setlist;
+  }
   private async validateSongs(artistId: string, items: SetlistCreate["items"]) { const ids = items.flatMap((item) => item.songId ? [item.songId] : []); if (!ids.length) return; const count = await this.prisma.client.song.count({ where: { artistId, id: { in: [...new Set(ids)] } } }); if (count !== new Set(ids).size) throw new NotFoundException("Song not found"); }
   async createSetlist(artistId: string, input: SetlistCreate, actorLabel: string, actorOperatorId: string) {
     const manualInput = withoutCatalogSourceKey(input as Record<string, unknown>) as SetlistCreate;

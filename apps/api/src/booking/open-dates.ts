@@ -1,0 +1,58 @@
+import { defaultPreferredShowDays, isValidIanaTimeZone } from "@storyboard/shared";
+import type { Prisma } from "../generated/prisma/client";
+import { dateOnly, eventLocalDate, timeOffInclude } from "../operations/member-unavailability";
+import { expandRules, ruleDates } from "../operations/time-off-rules";
+
+const horizonDays = 60;
+const dayMs = 86_400_000;
+type AvailabilityDb = Pick<Prisma.TransactionClient, "bandEvent" | "bookingOpportunity" |
+  "memberUnavailability" | "memberUnavailabilityRule">;
+
+export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
+  now, timezone, weekdays, days = horizonDays, limit = 6
+}: { now: Date; timezone?: string | null; weekdays: readonly number[]; days?: number; limit?: number }) {
+  if (!weekdays.length || days <= 0 || limit <= 0) return [];
+  const zone = timezone && isValidIanaTimeZone(timezone) ? timezone : "UTC";
+  const today = Date.parse(eventLocalDate({ startsAt: now, timezone: zone })!);
+  const first = new Date(today + dayMs);
+  const last = new Date(today + days * dayMs);
+  const activeMember = { artistId, active: true };
+  const [gigs, opportunities, blocks, rules] = await Promise.all([
+    // UTC padding covers local dates even when an offset changes within the window.
+    db.bandEvent.findMany({ where: { artistId, type: "gig", status: { not: "cancelled" },
+      startsAt: { gte: new Date(today), lt: new Date(last.getTime() + 2 * dayMs) } }, select: { startsAt: true } }),
+    // Booking targets are stored as UTC calendar dates.
+    db.bookingOpportunity.findMany({ where: { artistId, stage: { in: ["hold", "offer", "confirmed"] },
+      targetDate: { gte: first, lt: new Date(last.getTime() + dayMs) } }, select: { targetDate: true } }),
+    db.memberUnavailability.findMany({ where: { artistId, bandMember: activeMember,
+      startsOn: { lte: last }, endsOn: { gte: first } }, select: { startsOn: true, endsOn: true } }),
+    db.memberUnavailabilityRule.findMany({ where: { artistId, bandMember: activeMember,
+      startsOn: { lte: last }, OR: [{ untilOn: null }, { untilOn: { gte: first } }] }, include: timeOffInclude })
+  ]);
+  const occupied = new Set([
+    ...gigs.map(({ startsAt }) => eventLocalDate({ startsAt, timezone: zone })),
+    ...opportunities.map(({ targetDate }) => targetDate && dateOnly(targetDate))
+  ]);
+  const recurring = rules.map(ruleDates);
+  // expandRules processes at most 400 days per call.
+  for (let start = first.getTime(); recurring.length && start <= last.getTime(); start += 400 * dayMs) {
+    const end = Math.min(start + 399 * dayMs, last.getTime());
+    for (const block of expandRules(recurring, dateOnly(new Date(start)), dateOnly(new Date(end)))) {
+      occupied.add(block.startsOn);
+    }
+  }
+  const dates: string[] = [];
+  for (const day = new Date(first); day <= last && dates.length < limit; day.setUTCDate(day.getUTCDate() + 1)) {
+    if (!weekdays.includes(day.getUTCDay())) continue;
+    const date = dateOnly(day);
+    if (!occupied.has(date) && !blocks.some(({ startsOn, endsOn }) => startsOn <= day && endsOn >= day)) dates.push(date);
+  }
+  return dates;
+}
+
+export async function profileOpenDates(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">, artistId: string,
+  weekdays: readonly number[] = defaultPreferredShowDays, now: Date) {
+  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  const dates = await bandOpenDates(db, artistId, { now, timezone: settings?.timezone ?? null, weekdays });
+  return { dates, weekdays, horizonDays };
+}

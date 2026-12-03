@@ -1,3 +1,22 @@
+type DashboardEvent = {
+  id: string;
+  title: string;
+  startsAt: string;
+  timezone: string | null;
+  locationName: string | null;
+  status: string;
+};
+
+export type DashboardBandWeek = {
+  nextShow: DashboardEvent | null;
+  nextRehearsal: DashboardEvent | null;
+  away: { bandMemberId: string; name: string; date: string; recurring: boolean }[];
+  conflicts: number;
+  lowStock: { id: string; name: string; variant: string | null; onHand: number; lowStockAt: number }[];
+  unsettledShows: number;
+  myOpenTasks: number;
+};
+
 export type DashboardStats = {
   artistId: string;
   venues: number;
@@ -109,6 +128,8 @@ export type ArtistBookingProfile = {
   bookingPitch?: string | null;
   pressKitUrl?: string | null;
   liveVideoUrl?: string | null;
+  preferredShowDays?: number[];
+  typicalDraw?: number | null;
 };
 
 export type BookingProfileResponse = {
@@ -481,7 +502,7 @@ export type SchedulingConflict = { bandMemberId: string; memberName: string; sta
   ({ source: "blocked_date" | "event_response" } | { source: "time_off"; recurring: true; summary: string });
 export type BandEvent = { id: string; conflicts?: SchedulingConflict[]; type: string; status: string; title: string; startsAt?: string | null; endsAt?: string | null; timezone?: string | null; venueId?: string | null; venue?: Venue | null; contactId?: string | null; contact?: Contact | null; setlistId?: string | null; liveSetlistItemId?: string | null; setlist?: Setlist | null; locationName?: string | null; address?: string | null; loadInAt?: string | null; soundcheckAt?: string | null; doorsAt?: string | null; setAt?: string | null; curfewAt?: string | null; travelNotes?: string | null; hospitalityNotes?: string | null; productionNotes?: string | null; parkingNotes?: string | null; guestListNotes?: string | null; stagePlotUrl?: string | null; inputListUrl?: string | null; techRiderUrl?: string | null; hospitalityRiderUrl?: string | null; driveFolderUrl?: string | null; calendarEventId?: string | null; logisticsAssessment?: EventLogisticsAssessment; guaranteeMinor?: number | null; depositMinor?: number | null; attendance?: number | null; grossRevenueMinor?: number | null; postShowNotes?: string | null; relationshipOutcome?: string | null; currency: string; updatedAt?: string; participants: { id: string; response: string; assignment?: string | null; notes?: string | null; bandMember: BandMember }[]; schedule?: { id: string; title: string; startsAt: string; endsAt?: string | null; location?: string | null; notes?: string | null; sortOrder: number }[]; tasks?: Task[]; deals?: DealOffer[]; invoices?: Invoice[]; settlement?: Settlement | null };
 export type EventDayOfResponse = { conflicts?: SchedulingConflict[]; event: BandEvent; activeMembers: BandMember[]; readiness: ShowReadiness; dayOf: EventDayOfView; liveRun: OpsLiveRun };
-export type Song = { id: string; title: string; durationSeconds?: number | null; musicalKey?: string | null; bpm?: number | null; leadVocalist?: string | null; genre?: string | null; notes?: string | null; lyricsUrl?: string | null; chartUrl?: string | null; sourceKey?: string | null; active: boolean; updatedAt?: string };
+export type Song = { id: string; title: string; durationSeconds?: number | null; musicalKey?: string | null; bpm?: number | null; leadVocalist?: string | null; genre?: string | null; notes?: string | null; lyrics?: string | null; lyricsUrl?: string | null; chartUrl?: string | null; sourceKey?: string | null; active: boolean; updatedAt?: string };
 export type SetlistSummary = { policyVersion: "setlist_summary_v1"; itemCount: number; songCount: number; breakCount: number; noteCount: number; knownDurationSongCount: number; unknownDurationSongCount: number; totalSongDurationSeconds: number; timingStatus: "empty" | "incomplete" | "timed"; durationLabel: string };
 export type Setlist = { id: string; name: string; status: string; notes?: string | null; sourceKey?: string | null; updatedAt?: string; summary?: SetlistSummary; items: { id: string; songId?: string | null; itemType: "song" | "break" | "note"; label?: string | null; transitionNotes?: string | null; song?: Song | null }[] };
 export type CatalogImportResult = {

@@ -8,6 +8,8 @@ import {
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
+import { profileOpenDates } from "../booking/open-dates";
+import { pitchFacts } from "../booking/pitch-facts";
 import type { BookingAgentAction, BookingAgentReply, Prisma } from "../generated/prisma/client";
 import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../integrations/adapters/adapter.types";
 import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
@@ -24,6 +26,7 @@ import { VENUE_DISCOVERY_SOURCES, type VenueDiscoverySource } from "./venue-disc
 
 export const BOOKING_AGENT_MOCK_GMAIL = Symbol("BOOKING_AGENT_MOCK_GMAIL");
 type TickOptions = { now?: Date | undefined; dryRun?: boolean | undefined };
+type ReadOpenDates = (tx: Prisma.TransactionClient, weekdays: number[] | undefined, now: Date) => Promise<string[]>;
 
 export async function lockBookingAgentArtist(tx: Prisma.TransactionClient, artistId: string) {
   // Serialize reservations, dispatch, settings and suppression before reading current state.
@@ -90,8 +93,11 @@ export class BookingAgentService {
       const inboxComplete = !failedSteps.length && !counts.failedThreads && !counts.failedReplies;
       if (inboxComplete) {
         await step("negotiate", async () => { counts.negotiated = (await this.negotiate(artistId, { now }, actor)).replies.length; });
-        await step("follow_ups", async () => { counts.followUps = (await this.followUps(artistId, { now }, actor)).actions.length; });
-        await step("tick", async () => { counts.pitches = (await this.tick(artistId, { now }, actor)).actions?.length ?? 0; });
+        let dates: string[] | undefined;
+        const readDates: ReadOpenDates = async (db, weekdays, at) =>
+          dates ??= (await profileOpenDates(db, artistId, weekdays, at)).dates;
+        await step("follow_ups", async () => { counts.followUps = (await this.followUps(artistId, { now }, actor, readDates)).actions.length; });
+        await step("tick", async () => { counts.pitches = (await this.tick(artistId, { now }, actor, readDates)).actions?.length ?? 0; });
       }
       const result = { counts, failedSteps, inboxComplete };
       await this.log(tx, artistId, actor, randomUUID(), "run_completed", result);
@@ -99,7 +105,7 @@ export class BookingAgentService {
     }, { timeout: 5 * 60_000 });
   }
 
-  async tick(artistId: string, { now, dryRun = false }: TickOptions, actor?: RequestOperator) {
+  async tick(artistId: string, { now, dryRun = false }: TickOptions, actor?: RequestOperator, readDates?: ReadOpenDates) {
     const runId = randomUUID();
     const plan = await this.prisma.client.$transaction(async (tx) => {
       await lockBookingAgentArtist(tx, artistId);
@@ -125,11 +131,15 @@ export class BookingAgentService {
         tx.documentTemplate.findFirst({ where: { artistId, kind: "pitch_first" }, orderBy: { version: "desc" } })
       ]);
       const candidates = selectFirstPitchTargets(prospects, profile, history, optOuts, settings.dailySendCap - sentToday);
+      const dates = candidates.length ? await (readDates
+        ? readDates(tx, profile.preferredShowDays, at)
+        : profileOpenDates(tx, artistId, profile.preferredShowDays, at).then(({ dates }) => dates)) : [];
+      const facts = pitchFacts(profile, dates);
       const actions = candidates.map(({ prospect, target }) => {
         const kind = "first_pitch" as const;
         let message = { subject: "", body: "" };
         try {
-          message = composeFirstPitch(artist.name, profile, prospect, template?.bodyTemplate);
+          message = composeFirstPitch(artist.name, profile, prospect, template?.bodyTemplate, facts);
         } catch {
           // Record the invalid template decision and skip delivery.
         }
@@ -160,7 +170,7 @@ export class BookingAgentService {
     return { actions };
   }
 
-  async followUps(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator) {
+  async followUps(artistId: string, { now }: Pick<TickOptions, "now">, actor?: RequestOperator, readDates?: ReadOpenDates) {
     const claims = await this.prisma.client.$transaction(async (tx) => {
       await lockBookingAgentArtist(tx, artistId);
       const settings = await this.settings(artistId, tx);
@@ -180,13 +190,17 @@ export class BookingAgentService {
       }
       let sentToday = reserved;
       const data: Prisma.BookingAgentActionCreateManyInput[] = [];
+      let facts: ReturnType<typeof pitchFacts> | undefined;
       for (const [venueKey, actions] of byVenue) {
         const first = actions.find((action) => action.kind === "first_pitch" &&
           (action.status === "drafted" || action.status === "sent"));
         if (!first || isBookingOptedOut(first.targetEmail, optOuts)) continue;
         const due = await dueFollowUp(tx, first, actions, settings, at);
         if (!due) continue;
-        const message = composePitch(artist.name, artist.bookingProfile, due.prospect, template?.bodyTemplate, "pitch_followup");
+        const weekdays = artist.bookingProfile?.preferredShowDays;
+        facts ??= pitchFacts(artist.bookingProfile, readDates ? await readDates(tx, weekdays, at)
+          : (await profileOpenDates(tx, artistId, weekdays, at)).dates);
+        const message = composePitch(artist.name, artist.bookingProfile, due.prospect, template?.bodyTemplate, "pitch_followup", facts);
         const kind = "follow_up";
         const decision = evaluateOutboundDecision({
           kind, target: { venueId: venueKey, email: first.targetEmail }, settings, optOuts,

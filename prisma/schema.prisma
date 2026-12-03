@@ -1292,6 +1292,8 @@ model ArtistBookingProfile {
   bookingPitch      String?
   pressKitUrl       String?
   liveVideoUrl      String?
+  preferredShowDays Int[]    @default([4, 5, 6])
+  typicalDraw       Int?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   artist            Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
@@ -1707,6 +1709,7 @@ model Song {
   leadVocalist    String?
   genre           String?
   notes           String?
+  lyrics          String?
   lyricsUrl       String?
   chartUrl        String?
   sourceKey       String?
