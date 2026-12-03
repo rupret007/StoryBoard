@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rehearsalEndsAt, rsvpSummary } from "../src/lib/rehearsals.ts";
+import { formatRehearsalSuggestion, rehearsalEndsAt, rsvpSummary, suggestionWeekdays } from "../src/lib/rehearsals.ts";
 
 test("duration is elapsed time across midnight and offset changes", () => {
   assert.equal(rehearsalEndsAt("2042-06-05T23:30:00Z", 1.5), "2042-06-06T01:00:00.000Z");
@@ -10,4 +10,17 @@ test("duration is elapsed time across midnight and offset changes", () => {
 test("RSVP summary counts every invited response", () => {
   assert.equal(rsvpSummary({ available: 3, unavailable: 0, tentative: 1, unknown: 1 }), "3 of 5 in");
   assert.equal(rsvpSummary({ available: 0, unavailable: 0, tentative: 0, unknown: 0 }), "0 of 0 in");
+});
+
+test("labels display the weekday and times in the rehearsal timezone", () => {
+  assert.equal(formatRehearsalSuggestion({
+    date: "2026-12-08", startsAt: "2026-12-09T01:00:00Z", endsAt: "2026-12-09T03:00:00Z", timezone: "America/Chicago"
+  }), "Tue, Dec 8 · 7:00 PM–9:00 PM");
+});
+
+test("weekday form values keep Monday through Sunday numbering with Sunday as zero", () => {
+  const data = new FormData();
+  assert.equal(suggestionWeekdays(data), "");
+  for (const day of ["1", "3", "0"]) data.append("weekdays", day);
+  assert.equal(suggestionWeekdays(data), "1,3,0");
 });

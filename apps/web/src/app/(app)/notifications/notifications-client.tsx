@@ -290,27 +290,33 @@ export function NotificationsClient({
                   className="border-b border-[var(--border)] last:border-0"
                 >
                   <th scope="row" className="py-3 text-left font-normal text-[var(--text-primary)]">{label}</th>
-                  <td className="py-3">
-                    <input
-                      type="checkbox"
-                      aria-label={`In-app notifications for ${label}`}
-                      className="h-4 w-4 rounded border-[var(--border)]"
-                      checked={prefs[key].inApp}
-                      onChange={(ev) =>
-                        toggleChannel(key, "inApp", ev.target.checked)
-                      }
-                    />
+                  <td>
+                    <label htmlFor={`notify-inApp-${key}`} className="flex min-h-11 cursor-pointer items-center">
+                      <input
+                        id={`notify-inApp-${key}`}
+                        type="checkbox"
+                        aria-label={`In-app notifications for ${label}`}
+                        className="h-4 w-4 shrink-0 rounded border-[var(--border)]"
+                        checked={prefs[key].inApp}
+                        onChange={(ev) =>
+                          toggleChannel(key, "inApp", ev.target.checked)
+                        }
+                      />
+                    </label>
                   </td>
-                  <td className="py-3">
-                    <input
-                      type="checkbox"
-                      aria-label={`Email draft notifications for ${label}`}
-                      className="h-4 w-4 rounded border-[var(--border)]"
-                      checked={prefs[key].email}
-                      onChange={(ev) =>
-                        toggleChannel(key, "email", ev.target.checked)
-                      }
-                    />
+                  <td>
+                    <label htmlFor={`notify-email-${key}`} className="flex min-h-11 cursor-pointer items-center">
+                      <input
+                        id={`notify-email-${key}`}
+                        type="checkbox"
+                        aria-label={`Email draft notifications for ${label}`}
+                        className="h-4 w-4 shrink-0 rounded border-[var(--border)]"
+                        checked={prefs[key].email}
+                        onChange={(ev) =>
+                          toggleChannel(key, "email", ev.target.checked)
+                        }
+                      />
+                    </label>
                   </td>
                 </tr>
               ))}
@@ -322,10 +328,11 @@ export function NotificationsClient({
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
             Digests
           </h3>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
+          <label htmlFor="notify-daily" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
             <input
+              id="notify-daily"
               type="checkbox"
-              className="h-4 w-4 rounded border-[var(--border)]"
+              className="h-4 w-4 shrink-0 rounded border-[var(--border)]"
               checked={prefs.digest.daily}
               onChange={(ev) =>
                 setPrefs({
@@ -336,10 +343,11 @@ export function NotificationsClient({
             />
             Daily summary (overdue, stale, pending approvals, recent activity)
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
+          <label htmlFor="notify-weekly" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
             <input
+              id="notify-weekly"
               type="checkbox"
-              className="h-4 w-4 rounded border-[var(--border)]"
+              className="h-4 w-4 shrink-0 rounded border-[var(--border)]"
               checked={prefs.digest.weekly}
               onChange={(ev) =>
                 setPrefs({
@@ -507,10 +515,11 @@ export function NotificationsClient({
                 </>
               ) : null}
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
+            <label htmlFor="notify-telegram-urgent" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]">
               <input
+                id="notify-telegram-urgent"
                 type="checkbox"
-                className="h-4 w-4 rounded border-[var(--border)]"
+                className="h-4 w-4 shrink-0 rounded border-[var(--border)]"
                 checked={telegramDraft.telegramUrgentEnabled}
                 disabled={!isOwner}
                 onChange={(ev) =>
@@ -551,11 +560,13 @@ export function NotificationsClient({
             ).map(([key, label]) => (
               <label
                 key={key}
-                className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]"
+                htmlFor={`notify-telegram-${key}`}
+                className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-secondary)]"
               >
                 <input
+                  id={`notify-telegram-${key}`}
                   type="checkbox"
-                  className="h-4 w-4 rounded border-[var(--border)]"
+                  className="h-4 w-4 shrink-0 rounded border-[var(--border)]"
                   disabled={!isOwner}
                   checked={telegramDraft.telegramNotifyCategories[key]}
                   onChange={(ev) =>

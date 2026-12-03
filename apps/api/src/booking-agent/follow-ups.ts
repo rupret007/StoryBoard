@@ -31,11 +31,18 @@ export async function dueFollowUp(tx: Prisma.TransactionClient, first: BookingAg
   const idempotencyKey = `follow_up:${venueKey}:${followUpsSent + 1}`;
   if (followUps.some((action) => action.idempotencyKey === idempotencyKey)) return;
   const threads = history.flatMap((action) => action.providerThreadId ? [action.providerThreadId] : []);
+  const autoReplies = ["auto_reply", "out_of_office"] as const;
+  const cutoff = new Date(now.getTime() - 3 * 86_400_000);
   const [reply, prospect, optOutHistory] = await Promise.all([
     tx.bookingAgentReply.findFirst({ where: { artistId, OR: [
       { action: { artistId, OR: [{ venueKey }, { targetEmail }] } },
       { threadId: { in: threads } }
-    ] }, select: { id: true } }),
+    ], AND: [{ OR: [
+      { classification: { notIn: [...autoReplies, "bounce_soft", "unknown_empty"] } },
+      { classification: { in: [...autoReplies] }, OR: [
+        { receivedAt: { gt: cutoff } }, { receivedAt: null, createdAt: { gt: cutoff } }
+      ] }
+    ] }] }, select: { id: true } }),
     tx.bookingProspect.findFirst({
       where: { artistId, id: first.prospectId ?? "", status: { in: ["qualified", "converted"] },
         contact: { artistId }, AND: [
