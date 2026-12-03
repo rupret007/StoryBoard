@@ -1,0 +1,74 @@
+export const GROKBOT_KINDS = ["call", "negotiate", "research", "other"] as const;
+export type GrokBotKind = (typeof GROKBOT_KINDS)[number];
+
+/** Below this analysis confidence the app suggests asking Grok Bot. */
+export const GROKBOT_LOW_CONFIDENCE = 0.6;
+
+export type GrokBotEscalationPayloadV1 = {
+  version: 1;
+  event: "storyboard.grokbot.escalation";
+  escalationId: string;
+  createdAt: string;
+  workspace: { id: string; slug: string };
+  band: { id: string; name: string };
+  type: GrokBotKind;
+  venue: { id: string; name: string; city: string | null; publicPhone?: string } | null;
+  bookingId: string | null;
+  replyId: string | null;
+  summary: string;
+  deepLink: string;
+  requestedBy: { id: string; name: string };
+  suggestedByApp: boolean;
+  callback: { url: string; escalationId: string };
+};
+
+export function buildGrokBotPayload(input: {
+  escalationId: string;
+  createdAt: Date;
+  artist: { id: string; slug: string; name: string };
+  kind: GrokBotKind;
+  venue: { id: string; name: string; city: string | null } | null;
+  /** Public venue phone; only included for call requests. */
+  venuePublicPhone: string | null;
+  opportunityId: string | null;
+  replyId: string | null;
+  summary: string;
+  deepLink: string;
+  requestedBy: { id: string; name: string | null };
+  suggestedByApp: boolean;
+  callbackUrl: string;
+}): GrokBotEscalationPayloadV1 {
+  const venue = input.venue
+    ? {
+        id: input.venue.id,
+        name: input.venue.name,
+        city: input.venue.city,
+        ...(input.kind === "call" && input.venuePublicPhone ? { publicPhone: input.venuePublicPhone } : {})
+      }
+    : null;
+  return {
+    version: 1,
+    event: "storyboard.grokbot.escalation",
+    escalationId: input.escalationId,
+    createdAt: input.createdAt.toISOString(),
+    workspace: { id: input.artist.id, slug: input.artist.slug },
+    band: { id: input.artist.id, name: input.artist.name },
+    type: input.kind,
+    venue,
+    bookingId: input.opportunityId,
+    replyId: input.replyId,
+    summary: input.summary,
+    deepLink: input.deepLink,
+    requestedBy: { id: input.requestedBy.id, name: input.requestedBy.name?.trim() || "Band owner" },
+    suggestedByApp: input.suggestedByApp,
+    callback: { url: input.callbackUrl, escalationId: input.escalationId }
+  };
+}
+
+export function grokBotDeepLink(webUrl: string, target: { opportunityId: string | null; replyId: string | null; venueId: string | null }): string {
+  const base = webUrl.replace(/\/+$/, "");
+  if (target.replyId) return `${base}/booking-inbox#reply-${encodeURIComponent(target.replyId)}`;
+  if (target.opportunityId) return `${base}/booking?opportunity=${encodeURIComponent(target.opportunityId)}`;
+  if (target.venueId) return `${base}/venues?venue=${encodeURIComponent(target.venueId)}`;
+  return `${base}/`;
+}

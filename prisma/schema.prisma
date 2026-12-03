@@ -167,6 +167,7 @@ enum WorkflowNotificationKind {
   digest_daily
   digest_weekly
   booking_reply_detected
+  grokbot_answer_received
   manager_brief_ready
   event_readiness_risk
   invoice_overdue
@@ -607,6 +608,7 @@ model Artist {
   socialInboxItems            SocialInboxItem[]
   socialWeeklyPlans           SocialWeeklyPlan[]
   socialAnalyticsSnapshots    SocialAnalyticsSnapshot[]
+  grokBotEscalations          GrokBotEscalation[]
 }
 
 model ArtistOperatingProfile {
@@ -2483,4 +2485,46 @@ model BandAsset {
   updatedAt            DateTime      @updatedAt
 
   @@index([artistId, kind, createdAt])
+}
+
+enum GrokBotEscalationKind {
+  call
+  negotiate
+  research
+  other
+}
+
+enum GrokBotEscalationStatus {
+  not_configured
+  sent
+  failed
+  in_progress
+  answered
+  declined
+}
+
+/// A request from the band to Grok Bot (call a venue, negotiate, research). Outbound is an
+/// HMAC-signed webhook; Grok Bot's answer comes back as a note or a pending approval only.
+model GrokBotEscalation {
+  id                    String                  @id @default(cuid())
+  artistId              String
+  kind                  GrokBotEscalationKind
+  status                GrokBotEscalationStatus
+  venueId               String?
+  opportunityId         String?
+  replyId               String?
+  summary               String
+  deepLink              String
+  requestedByOperatorId String
+  suggestedByApp        Boolean                 @default(false)
+  payload               Json
+  lastError             String?
+  responseNote          String?
+  responseApprovalId    String?
+  respondedAt           DateTime?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  artist                Artist                  @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, createdAt])
 }
