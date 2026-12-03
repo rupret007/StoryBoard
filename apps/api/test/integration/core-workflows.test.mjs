@@ -1997,11 +1997,20 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   await assert.rejects(() => operations.projectReadiness(foreignArtist.id, releaseProject.id), (error) => error?.getStatus?.() === 404);
   await assert.rejects(() => operations.createEvent(artist.id, { type: "gig", status: "draft", title: "Unsafe", venueId: foreignVenue.id, currency: "USD" }, operator.email, operator.id), (error) => error?.getStatus?.() === 404);
   const dayOfContact = await client.contact.create({ data: { artistId: artist.id, venueId: venue.id, fullName: "Sam Stage", contactKind: "promoter", email: "sam-stage@test.invalid" } });
-  const song = await operations.createSong(artist.id, { title: "Ready Song", durationSeconds: 240, active: true }, operator.email, operator.id);
+  const lyrics = "Example opening line\nExample second line";
+  const song = await operations.createSong(artist.id, { title: "Ready Song", durationSeconds: 240, lyrics, active: true }, operator.email, operator.id);
   const untimedSong = await operations.createSong(artist.id, { title: "Untimed Closer", durationSeconds: null, active: true }, operator.email, operator.id);
   const initialSetlist = await operations.createSetlist(artist.id, { name: "Friday set", status: "draft", items: [{ songId: song.id, itemType: "song" }] }, operator.email, operator.id);
   assert.equal(initialSetlist.summary.timingStatus, "timed");
   const setlist = await operations.patchSetlist(artist.id, initialSetlist.id, { expectedUpdatedAt: initialSetlist.updatedAt.toISOString(), status: "active", notes: "Keep the changeover tight", items: [{ songId: song.id, itemType: "song", transitionNotes: "Count the next song in" }, { itemType: "break", label: "Set break" }, { songId: untimedSong.id, itemType: "song" }] }, operator.email, operator.id);
+  const stage = await operations.setlistStage(artist.id, setlist.id);
+  assert.deepEqual(stage.items.map((item) => [item.itemType, item.song?.title ?? item.label]), [
+    ["song", "Ready Song"], ["break", "Set break"], ["song", "Untimed Closer"]
+  ]);
+  assert.equal(stage.items[0].song.lyrics, lyrics);
+  assert.equal(stage.items[0].transitionNotes, "Count the next song in");
+  assert.equal(stage.items[1].song, null);
+  assert.equal(stage.items[2].song.lyrics, null);
   assert.equal(setlist.summary.timingStatus, "incomplete");
   assert.equal(setlist.summary.totalSongDurationSeconds, 240);
   assert.equal(setlist.summary.unknownDurationSongCount, 1);
