@@ -50,4 +50,4 @@ export * from "./venue-next-contact";
 export * from "./reply-signals";
 export * from "./send-outcome";
 export * from "./booking-cadence";
-export * from "./manager-today";>>>>>>> origin/main
+export * from "./manager-today";

@@ -148,4 +148,4 @@ Two items have a one-click **Prepare**: due follow-ups and a draft campaign with
 up to 25 ready venues (`POST /manager/today/prepare`, members only). Both only
 create pending approvals through the same services the campaign page uses;
 nothing is drafted or sent until a person approves and runs it. Everything else
-links to the page where the work happens.>>>>>>> origin/main
+links to the page where the work happens.
