@@ -171,6 +171,7 @@ function matches(row, where = {}) {
   return Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
     if (key === "OR") return value.some((branch) => matches(row, branch));
+    if (key === "AND") return value.every((branch) => matches(row, branch));
     if (value === null || typeof value !== "object" || value instanceof Date) return row[key] === value;
     if ("none" in value) return !row[key].some((related) => matches(related, value.none));
     if ("is" in value) return row[key] === null && value.is === null;
@@ -1234,6 +1235,56 @@ test("viewers can read time off and linked members can manage their own and the 
   }
   assert.equal(audits.length, 6);
   assert.ok(audits.every(({ metadata }) => !JSON.stringify(metadata).includes("Example note")));
+});
+
+test("booking conflict routes scope all candidates to the resolved band", async () => {
+  const prefix = "/booking/opportunities";
+  const preview = `GET ${prefix}/conflicts-preview`;
+  const detail = `GET ${prefix}/:id/conflicts`;
+  const batch = `GET ${prefix}/conflicts`;
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.startsWith(`GET ${prefix}/`)).sort(),
+    [batch, detail, preview].sort());
+
+  const date = "2032-06-05";
+  const day = new Date(date);
+  const [own, foreign] = bandRows("booking", { targetDate: day, stage: "hold", title: "Example Hold" });
+  const undated = { id: "undated", artistId: BAND_A, targetDate: null };
+  const events = bandRows("booking-show", { type: "gig", status: "confirmed", timezone: "UTC", startsAt: day, title: "Example Hall show" });
+  events.push(
+    { ...events[0], id: "cancelled-show", status: "cancelled" },
+    { ...events[0], id: "same-day-rehearsal", type: "rehearsal" }
+  );
+  const members = bandRows("booking-player", { active: true, name: "Example Player" });
+  members[1].name = "Example Foreign Player";
+  const blocks = members.map((bandMember) => ({
+    id: bandMember.id, artistId: bandMember.artistId, bandMemberId: bandMember.id, bandMember,
+    startsOn: day, endsOn: day, note: "Example private note"
+  }));
+  const rules = blocks.map((block) => ({ ...block, frequency: "weekly", weekday: 6, untilOn: null }));
+  const prisma = database({
+    bookingOpportunity: readRows([own, foreign, undated]), bandEvent: readRows(events),
+    memberUnavailability: readRows(blocks), memberUnavailabilityRule: readRows(rules), managerSettings: readRows([])
+  }, "viewer");
+  const { BookingOpportunitiesService } = await load("booking/booking-opportunities.service.js");
+  const call = (key, options) => invoke(key, {
+    prisma, dependencies: { BookingOpportunitiesService: new BookingOpportunitiesService(prisma, unexpected("audit")) }, ...options
+  });
+  const expected = { date, conflicts: [
+    { kind: "show", label: "Example Hall show", href: "/operations/events/booking-show-1" },
+    { kind: "time_off", label: "Example Player away", href: "/calendar" }
+  ] };
+  const noDate = { date: null, conflicts: [] };
+  assert.deepEqual(await call(preview, { query: { date, excludeOpportunityId: own.id } }), expected);
+  assert.deepEqual(await call(detail, { params: { id: own.id } }), expected);
+  assert.deepEqual(await call(detail, { params: { id: undated.id } }), noDate);
+  assert.deepEqual(await call(batch, { query: { ids: [own.id, foreign.id, undated.id].join(",") } }), {
+    [own.id]: expected, [undated.id]: noDate
+  });
+  for (const id of [foreign.id, "missing"]) {
+    await assert.rejects(() => call(detail, { params: { id } }), status(404, "Booking opportunity not found"));
+  }
+  await assert.rejects(() => call(preview, { query: { date: "2032-02-30" } }), status(400));
+  await assert.rejects(() => call(batch, { query: { ids: Array(51).fill(own.id).join(",") } }), status(400));
 });
 
 test("recurring time-off routes enforce band scope, role gates, and the per-member limit", async () => {

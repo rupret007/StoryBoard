@@ -3,6 +3,8 @@ import { BOOKING_STAGE_STALE_MESSAGE, nextBookingStages } from "@storyboard/shar
 import { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
+import { dateOnly } from "../operations/member-unavailability";
+import { opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
 import { bookedDetails, finishBooking } from "./booked-checklist";
@@ -37,6 +39,31 @@ export class BookingOpportunitiesService {
       throw new NotFoundException("Booking opportunity not found");
     }
     return row;
+  }
+
+  async previewConflicts(artistId: string, input: { date: string; excludeOpportunityId?: string }) {
+    return { date: input.date, conflicts: await opportunityDateConflicts(this.prisma.client, artistId, input) };
+  }
+
+  async conflicts(artistId: string, id: string) {
+    const row = await this.get(artistId, id);
+    return row.targetDate
+      ? this.previewConflicts(artistId, { date: dateOnly(row.targetDate), excludeOpportunityId: id })
+      : { date: null, conflicts: [] };
+  }
+
+  async batchConflicts(artistId: string, ids: string[]) {
+    const rows = await this.prisma.client.bookingOpportunity.findMany({
+      where: { artistId, id: { in: ids } },
+      select: { id: true, targetDate: true }
+    });
+    const dated = rows.flatMap(({ id, targetDate }) => targetDate ? [{ date: dateOnly(targetDate), excludeOpportunityId: id }] : []);
+    const conflicts = await opportunityDatesConflicts(this.prisma.client, artistId, dated);
+    const byId = new Map(dated.map(({ excludeOpportunityId }, index) => [excludeOpportunityId, conflicts[index]]));
+    return Object.fromEntries(rows.map(({ id, targetDate }) => [id, {
+      date: targetDate ? dateOnly(targetDate) : null,
+      conflicts: byId.get(id) ?? []
+    }]));
   }
 
   private async assertVenueBelongsToArtist(

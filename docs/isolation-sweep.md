@@ -17,7 +17,7 @@
 | BookingCampaignsController `/booking-campaigns` | Header | Member. Owner required to select immediate delivery. | List/detail. Recipient and delivery paths untested here. |
 | BookingLoopController `/booking-loop` | Header | Read-only | Existing `booking-loop.test.mjs` covers header, viewer and tenant queries, including venue reminders and recorded pitch history. |
 | BookingMarketSprintsController `/market-sprints` | Header | Member | List and foreign detail. Related funnel queries untested here. |
-| BookingOpportunitiesController `/booking-opportunities` | Header | Member | List/detail, patch and stage transition on foreign IDs, including opportunities in `hold`. |
+| BookingOpportunitiesController `/booking-opportunities`, `/booking/opportunities` | Header | Member | List/detail, patch and stage transition on foreign IDs, including opportunities in `hold`. Conflict detail, preview and batch reads exclude foreign opportunities, gigs and time off. |
 | BookingOpportunitiesController `/booking/opportunities/:id/booked` | Header | Member | Viewer 403 and foreign opportunity 404. |
 | BookingProfilesController `/booking-profile` | Header | Member | Band-keyed profile read. |
 | BookingProspectsController `/booking-prospects` | Header | Member | List/detail, patch, contact attachment and conversion reject foreign IDs. Discovery provider data untested here. |
