@@ -213,6 +213,7 @@ test("booking loop offers, holds, stalled conversations and shows only include t
   const now = new Date("2030-12-02T12:00:00Z");
   const day = (date) => new Date(`2030-${date}T12:00:00Z`);
   const models = {
+    venue: readRows([]),
     dealOffer: readRows(bandRows("offer", { status: "proposed", title: "Example Offer", expiresAt: day("12-11") })),
     bookingOpportunity: readRows([
       ...bandRows("hold", { stage: "hold", title: "Example Hold", targetDate: null }),
@@ -815,6 +816,27 @@ test("record services return owned rows and reject foreign record IDs and writes
       };
       for (const call of writes[model] ?? []) await assert.rejects(call, status(404));
     });
+  }
+});
+
+test("venue schedule PATCH and Booked it resolve the selected band and reject viewer and foreign writes", async () => {
+  const routes = [
+    ["PATCH /venues/:id", "venues/venues", "VenuesService", "venue", {
+      programmingMonths: [2], nextContactAt: "2030-02-01T00:00:00Z"
+    }],
+    ["POST /booking/opportunities/:id/booked", "booking/booking-opportunities", "BookingOpportunitiesService",
+      "bookingOpportunity", { date: "2030-02-01" }]
+  ];
+  for (const [route, path, name, model, body] of routes) {
+    const Type = (await load(`${path}.service.js`))[name];
+    const rows = bandRows(model);
+    for (const [role, expected] of [["viewer", 403], ["member", 404]]) {
+      const prisma = database({ [model]: readRows(rows) }, role);
+      await assert.rejects(() => invoke(route, {
+        prisma, body, params: { id: rows[1].id }, currentArtistId: BAND_B,
+        dependencies: { [name]: new Type(prisma, forbiddenSideEffect) }
+      }), status(expected));
+    }
   }
 });
 

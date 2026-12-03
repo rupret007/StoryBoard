@@ -3535,3 +3535,64 @@ test("database integration: new agent pitch approvals offer real open nights and
   assert.equal(reused.reused, true);
   assert.deepEqual(reused.approval.payload, prepared.approval.payload);
 });
+
+test("database integration: Booked it confirms once, creates advance tasks, and stops venue follow-ups", async () => {
+  const { BookingOpportunitiesController } = await load("booking/booking-opportunities.controller.js");
+  const artist = (slug) => client.artist.create({ data: { name: "Test Band", slug } });
+  const [own, other] = await Promise.all([artist("test-booked"), artist("example-booked")]);
+  const createOperator = (email) => client.operator.create({ data: { email } });
+  const [member, viewer] = await Promise.all([createOperator("manager@example.com"), createOperator("viewer@example.com")]);
+  const artistId = own.id;
+  await client.artistMembership.createMany({ data: [
+    { artistId, operatorId: member.id, role: "member" },
+    { artistId, operatorId: viewer.id, role: "viewer" }
+  ] });
+  const venue = await client.venue.create({
+    data: { artistId, name: "Example Hall", city: "Example City", programmingMonths: [2], nextContactAt: new Date("2030-01-15") }
+  });
+  const opportunity = (bandId, venueId) => client.bookingOpportunity.create({
+    data: { artistId: bandId, venueId, title: "Example Hall pitch", stage: "outreach" }
+  });
+  const [pitch, competing, foreign] = await Promise.all([
+    opportunity(artistId, venue.id), opportunity(artistId, venue.id), opportunity(other.id, null)
+  ]);
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, venueId: venue.id, opportunityId: pitch.id, kind: "venue", name: venue.name, city: venue.city }
+  });
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId, name: "Example pitches", subjectTemplate: "Example subject", bodyTemplate: "Example body" }
+  });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId: campaign.id, prospectId: prospect.id, status: "sent", followUpDueAt: venue.nextContactAt }
+  });
+  const controller = new BookingOpportunitiesController(new bookingMod.BookingOpportunitiesService(prisma, audit),
+    new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  const confirm = (id, operator = member, date = "2030-02-15") => controller.booked(id, {
+    date, feeMinor: 25000, currency: "USD", loadInTime: "16:30", setLengthMinutes: 45, notes: "Example advance notes"
+  }, operator, { storyboardSession: { currentArtistId: other.id } }, artistId);
+  const status = (code) => (error) => error.getStatus() === code;
+
+  await assert.rejects(() => confirm(pitch.id, viewer), status(403));
+  await assert.rejects(() => confirm(foreign.id), status(404));
+  const result = await confirm(pitch.id);
+  assert.equal(result.opportunity.stage, "confirmed");
+  assert.equal(result.event.status, "confirmed");
+  assert.equal(result.event.guaranteeMinor, 25000);
+  assert.equal(result.event.loadInAt.toISOString(), "2030-02-15T16:30:00.000Z");
+  assert.match(result.event.productionNotes, /Set length: 45 minutes/);
+  assert.equal(result.tasks.length, 6);
+  assert.deepEqual(result.tasks.map(({ dueAt }) => dueAt.toISOString().slice(0, 10)),
+    ["2030-02-01", "2030-02-01", "2030-02-08", "2030-02-10", "2030-02-14", "2030-02-16"]);
+  assert.equal(await client.task.count({ where: { artistId, opportunityId: pitch.id, eventId: result.event.id } }), 6);
+  assert.equal((await client.venue.findUniqueOrThrow({ where: { id: venue.id } })).nextContactAt, null);
+  assert.ok((await client.bookingProspect.findUniqueOrThrow({ where: { id: prospect.id } })).convertedAt);
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipient.id } })).status, "booked");
+
+  await assert.rejects(() => confirm(competing.id), status(409));
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: competing.id } })).stage, "outreach");
+  const repeat = await confirm(pitch.id, member, "2030-03-01");
+  assert.deepEqual(repeat, result);
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 1);
+  assert.equal(await client.task.count({ where: { artistId } }), 6);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking.stage_changed" } }), 1);
+});

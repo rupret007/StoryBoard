@@ -6,7 +6,10 @@ import { AuditService } from "../audit/audit.service";
 import { dateOnly } from "../operations/member-unavailability";
 import { opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
+import { anotherShowThatDay } from "./booking-pipeline-actions";
+import { bookedDetails, finishBooking } from "./booked-checklist";
 import type {
+  BookedOpportunityInput,
   BookingOpportunityCreateInput,
   BookingOpportunityPatchInput,
   BookingOpportunityStageInput
@@ -22,7 +25,7 @@ export class BookingOpportunitiesService {
   list(artistId: string) {
     return this.prisma.client.bookingOpportunity.findMany({
       where: { artistId },
-      include: { venue: true },
+      include: { venue: true, ...bookedDetails(artistId) },
       orderBy: { updatedAt: "desc" }
     });
   }
@@ -30,7 +33,7 @@ export class BookingOpportunitiesService {
   async get(artistId: string, id: string) {
     const row = await this.prisma.client.bookingOpportunity.findFirst({
       where: { id, artistId },
-      include: { venue: true }
+      include: { venue: true, ...bookedDetails(artistId) }
     });
     if (!row) {
       throw new NotFoundException("Booking opportunity not found");
@@ -119,61 +122,127 @@ export class BookingOpportunitiesService {
     if (!Number.isFinite(expectedVersion.getTime())) {
       throw new BadRequestException("A valid opportunity version is required");
     }
-    const { stage } = input;
+    return this.stageTransaction(async (tx) => {
+      const existing = await this.loadForStage(tx, artistId, id);
+      if (existing.updatedAt.getTime() !== expectedVersion.getTime()) {
+        throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
+      }
+      if (existing.stage === input.stage) return existing;
+      await this.applyStage(tx, existing, input.stage, { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null });
+      return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
+    });
+  }
+
+  async booked(artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string) {
+    const actor = { actorLabel, actorOperatorId };
+    return this.stageTransaction(async (tx) => {
+      const existing = await this.loadForStage(tx, artistId, id);
+      const prior = await tx.auditEvent.findFirst({
+        where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
+        select: { id: true }
+      });
+      if (!prior) {
+        const linked = await this.linkedEvent(tx, artistId, id);
+        if (linked && (linked.status === "completed" || linked.status === "cancelled")) {
+          throw new ConflictException("The linked show is already completed or cancelled");
+        }
+        const startsAt = new Date(input.date.length === 10 ? `${input.date}T12:00:00.000Z` : input.date);
+        const day = startsAt.toISOString().slice(0, 10);
+        if (await anotherShowThatDay(tx, artistId, existing, day)) {
+          throw new ConflictException("Another show is already booked that day");
+        }
+        const terms = {
+          ...(input.feeMinor !== undefined && { proposedFeeMinor: input.feeMinor }),
+          ...(input.currency && { proposedCurrency: input.currency })
+        };
+        const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
+        const productionNotes = [linked?.productionNotes, input.notes,
+          input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+        const eventInput = {
+          startsAt,
+          guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
+          ...(currency && { currency }),
+          ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
+          ...(productionNotes && { productionNotes })
+        };
+        const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
+          { opportunity: { targetDate: startsAt, ...terms }, event: eventInput }, linked);
+        const event = linked ? await tx.bandEvent.update({
+          where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
+        }) : newEvent;
+        if (!event) throw new NotFoundException("Linked event not found");
+        await finishBooking(tx, this.audit, existing, { id: event.id, startsAt }, actor);
+      }
+      const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
+        where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }
+      });
+      const event = await this.linkedEvent(tx, artistId, id);
+      if (!event) throw new NotFoundException("Linked event not found");
+      return { opportunity, event, tasks: opportunity.tasks };
+    }, 1);
+  }
+
+  private async stageTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>, retries = 0): Promise<T> {
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
-        const existing = await tx.bookingOpportunity.findFirst({
-          where: { id, artistId }, include: { venue: true }
-        });
-        if (!existing) throw new NotFoundException("Booking opportunity not found");
-        if (existing.updatedAt.getTime() !== expectedVersion.getTime()) {
-          throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
-        }
-        if (existing.stage === stage) return existing;
-        if (!nextBookingStages(existing.stage).includes(stage)) {
-          throw new BadRequestException("Invalid booking stage transition");
-        }
-        const updated = await tx.bookingOpportunity.updateMany({
-          where: { id, artistId, updatedAt: expectedVersion, stage: existing.stage },
-          data: { stage, updatedAt: new Date(Math.max(Date.now(), expectedVersion.getTime() + 1)) }
-        });
-        if (updated.count !== 1) throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
-        // A gig may already have been advanced independently. Confirmation must
-        // never replace that show's edited time, status, or venue with pipeline data.
-        if (stage === BookingStage.confirmed) {
-          const linkedEvent = await tx.bandEvent.findUnique({ where: { opportunityId: id } });
-          if (linkedEvent && linkedEvent.artistId !== artistId) {
-            throw new NotFoundException("Linked event not found");
-          }
-          if (!linkedEvent) {
-            const event = await tx.bandEvent.create({
-              data: {
-                artistId, opportunityId: id, venueId: existing.venueId,
-                type: "gig", status: "confirmed", title: existing.title,
-                startsAt: existing.targetDate, locationName: existing.venue?.name ?? null
-              }
-            });
-            await this.audit.log({
-              artistId, aggregateType: "BandEvent", aggregateId: event.id,
-              action: "event.confirmed_from_opportunity", actorLabel,
-              actorOperatorId: actorOperatorId ?? null, metadata: { opportunityId: id }
-            }, tx);
-          }
-        }
-        await this.audit.log({
-          artistId, aggregateType: "BookingOpportunity", aggregateId: id,
-          action: "booking.stage_changed", actorLabel,
-          actorOperatorId: actorOperatorId ?? null,
-          metadata: { from: existing.stage, to: stage, expectedUpdatedAt: input.expectedUpdatedAt }
-        }, tx);
-        return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
-      }, { isolationLevel: "Serializable" });
+      return await this.prisma.client.$transaction(run, { isolationLevel: "Serializable" });
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && (error.code === "P2034" || error.code === "P2002")) {
+        if (retries) return this.stageTransaction(run, retries - 1);
         throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
       }
       throw error;
     }
+  }
+
+  private async loadForStage(tx: Prisma.TransactionClient, artistId: string, id: string) {
+    const existing = await tx.bookingOpportunity.findFirst({ where: { id, artistId }, include: { venue: true } });
+    if (!existing) throw new NotFoundException("Booking opportunity not found");
+    return existing;
+  }
+
+  private async linkedEvent(tx: Prisma.TransactionClient, artistId: string, id: string) {
+    const event = await tx.bandEvent.findUnique({ where: { opportunityId: id, artistId } });
+    if (event && event.artistId !== artistId) throw new NotFoundException("Linked event not found");
+    return event;
+  }
+
+  private async applyStage(
+    tx: Prisma.TransactionClient, existing: Awaited<ReturnType<BookingOpportunitiesService["loadForStage"]>>,
+    stage: BookingStage, actor: { actorLabel: string | null; actorOperatorId: string | null },
+    booked?: { opportunity: Prisma.BookingOpportunityUpdateManyMutationInput; event: Partial<Prisma.BandEventCreateManyInput> },
+    linked?: Awaited<ReturnType<BookingOpportunitiesService["linkedEvent"]>>
+  ) {
+    const { id, artistId, updatedAt } = existing;
+    const changed = existing.stage !== stage;
+    if (!changed && !booked) return;
+    if (changed && !nextBookingStages(existing.stage).includes(stage)) {
+      throw new BadRequestException("Invalid booking stage transition");
+    }
+    const updated = await tx.bookingOpportunity.updateMany({
+      where: { id, artistId, updatedAt, stage: existing.stage },
+      data: { ...booked?.opportunity, stage, updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)) }
+    });
+    if (updated.count !== 1) throw new ConflictException(BOOKING_STAGE_STALE_MESSAGE);
+
+    let event;
+    if (stage === BookingStage.confirmed && !(linked === undefined ? await this.linkedEvent(tx, artistId, id) : linked)) {
+      event = await tx.bandEvent.create({ data: {
+        startsAt: existing.targetDate, ...booked?.event,
+        artistId, opportunityId: id, venueId: existing.venueId, type: "gig", status: "confirmed",
+        title: existing.title, locationName: existing.venue?.name ?? null
+      } });
+      await this.audit.log({
+        artistId, aggregateType: "BandEvent", aggregateId: event.id,
+        action: "event.confirmed_from_opportunity", ...actor, actorOperatorId: actor.actorOperatorId ?? null,
+        metadata: { opportunityId: id }
+      }, tx);
+    }
+    if (changed) await this.audit.log({
+      artistId, aggregateType: "BookingOpportunity", aggregateId: id,
+      action: "booking.stage_changed", ...actor, actorOperatorId: actor.actorOperatorId ?? null,
+      metadata: { from: existing.stage, to: stage, expectedUpdatedAt: updatedAt.toISOString() }
+    }, tx);
+    return event;
   }
 
   async patch(

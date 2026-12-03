@@ -45,5 +45,7 @@ export * from "./booking-agent-dates";
 export * from "./epk";
 export * from "./time-off-summary";
 export * from "./venue-fit";
+export * from "./venue-season";
+export * from "./venue-next-contact";
 export * from "./reply-signals";
 export * from "./send-outcome";

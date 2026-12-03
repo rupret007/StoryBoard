@@ -1,0 +1,63 @@
+// Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
+import { venueDayMs } from "@storyboard/shared";
+import type { AuditService } from "../audit/audit.service";
+import type { Prisma } from "../generated/prisma/client";
+
+const checklistPrefix = "booked-checklist:";
+const checklist = [
+  ["advance", "Send confirmation + advance sheet", -14],
+  ["soundcheck", "Confirm load-in and soundcheck", -7],
+  ["setlist", "Share setlist and stage plot", -5],
+  ["promotion", "Promote the show", -14],
+  ["day-of", "Day-of contact and settlement terms", -1],
+  ["settlement", "Collect settlement + record payout", 1]
+] as const;
+
+export const bookedDetails = (artistId: string) => ({
+  event: { where: { artistId }, select: { id: true } },
+  tasks: {
+    where: { artistId, sourceKey: { startsWith: checklistPrefix } },
+    select: { id: true, title: true, dueAt: true, sourceKey: true },
+    orderBy: [{ dueAt: "asc" }, { sourceKey: "asc" }]
+  }
+} satisfies Prisma.BookingOpportunityInclude);
+
+export async function finishBooking(
+  tx: Prisma.TransactionClient, audit: AuditService,
+  { artistId, id, venueId }: { artistId: string; id: string; venueId: string | null },
+  event: { id: string; startsAt: Date }, actor: { actorLabel: string; actorOperatorId: string }
+) {
+  const showDay = Date.parse(event.startsAt.toISOString().slice(0, 10));
+  await tx.task.createMany({
+    data: checklist.map(([key, title, offset]) => ({
+      artistId, opportunityId: id, eventId: event.id, title,
+      sourceKey: `${checklistPrefix}${id}:${key}`, dueAt: new Date(showDay + offset * venueDayMs)
+    })),
+    skipDuplicates: true
+  });
+  if (venueId) await tx.venue.updateMany({ where: { artistId, id: venueId }, data: { nextContactAt: null } });
+
+  // Use the existing terminal recipient outcome that stops campaign and agent follow-ups.
+  await tx.bookingCampaignRecipient.updateMany({
+    where: {
+      campaign: { artistId }, status: { in: ["sent", "replied", "drafted"] },
+      prospect: { artistId },
+      OR: [{ opportunityId: id }, { prospect: { artistId, opportunityId: id } },
+        ...(venueId ? [{ prospect: { artistId, venueId } }, { opportunity: { artistId, venueId } }] : [])]
+    },
+    data: { status: "booked", followUpDueAt: null }
+  });
+
+  const prospects = await tx.bookingProspect.updateManyAndReturn({
+    where: { artistId, opportunityId: id, status: { not: "converted" } },
+    data: { status: "converted", convertedAt: new Date() }, select: { id: true }
+  });
+  for (const prospect of prospects) await audit.log({
+    artistId, ...actor, aggregateType: "BookingProspect", aggregateId: prospect.id,
+    action: "booking_prospect.converted", metadata: { opportunityId: id, venueId }
+  }, tx);
+  await audit.log({
+    artistId, ...actor, aggregateType: "BookingOpportunity", aggregateId: id,
+    action: "booking.booked", metadata: { eventId: event.id }
+  }, tx);
+}

@@ -1,13 +1,14 @@
 import { venueResearch } from "./venue-research";
 import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
+import { isBookingOptedOut, programmingWindow, suggestNextContact, venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { AuditSeverity } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { PrismaService } from "../prisma/prisma.service";
-import type { VenuePatchInput } from "./venue-patch.schema";
+import { venueContactHistory, venueTimeZone } from "./venue-contact-history";
+import type { VenueCreateInput, VenuePatchInput } from "./venue-patch.schema";
 
 type ImportRowResult = VenueImportResult["rows"][number];
 type PlannedRow = Exclude<ImportRowResult, { status: "create" }> | (
@@ -23,6 +24,15 @@ function venueKey({ name, city }: { name: string; city: string }) {
   ));
 }
 
+// DTO fields are strict and Prisma treats absent and undefined fields identically.
+function venueFields(data: VenuePatchInput) {
+  const { nextContactAt, ...fields } = data;
+  return {
+    ...fields,
+    ...(nextContactAt !== undefined && { nextContactAt: nextContactAt ? new Date(nextContactAt) : null })
+  } as Omit<Prisma.VenueUncheckedCreateInput, "artistId" | "name" | "city"> & { name?: string; city?: string };
+}
+
 @Injectable()
 export class VenuesService {
   constructor(
@@ -30,10 +40,39 @@ export class VenuesService {
     private readonly audit: AuditService
   ) {}
 
-  list(artistId: string) {
-    return this.prisma.client.venue.findMany({
-      where: { artistId },
-      orderBy: { updatedAt: "desc" }
+  async list(artistId: string) {
+    const db = this.prisma.client;
+    const venues = await db.venue.findMany({ where: { artistId }, orderBy: { updatedAt: "desc" } });
+    const zone = venues.some((venue) => venue.programmingMonths?.length) ? await venueTimeZone(db, artistId) : "UTC";
+    const now = new Date();
+    return venues.map((venue) => ({
+      ...venue, window: programmingWindow(venue.programmingMonths ?? [], now, zone),
+      contactDue: venue.nextContactAt != null && venue.nextContactAt <= now
+    }));
+  }
+
+  async suggestContact(artistId: string, venue: { id: string; programmingMonths: number[] }, bookingEmail: string | null) {
+    const db = this.prisma.client;
+    const [zone, history, opportunity, recipient, optOuts] = await Promise.all([
+      venueTimeZone(db, artistId),
+      venueContactHistory(db, artistId, [venue.id]),
+      db.bookingOpportunity.findFirst({
+        where: { artistId, venueId: venue.id }, orderBy: { updatedAt: "desc" }, select: { stage: true, updatedAt: true }
+      }),
+      db.bookingCampaignRecipient.findFirst({
+        where: { campaign: { artistId }, prospect: { artistId, venueId: venue.id },
+          status: { in: ["sent", "replied", "declined", "booked"] } },
+        orderBy: { updatedAt: "desc" }, select: { status: true, updatedAt: true }
+      }),
+      bookingEmail ? db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }) : []
+    ]);
+    if (bookingEmail && isBookingOptedOut(bookingEmail, optOuts)) return null;
+    const outcome = recipient && (!opportunity || recipient.updatedAt >= opportunity.updatedAt) ? recipient.status : null;
+    const stage = outcome === "declined" ? "declined" : outcome === "booked" ? "confirmed" : opportunity?.stage;
+    const now = new Date();
+    return suggestNextContact({
+      lastContactedAt: history.get(venue.id) ?? null, stage: stage ?? null,
+      window: programmingWindow(venue.programmingMonths, now, zone), now
     });
   }
 
@@ -142,24 +181,12 @@ export class VenuesService {
 
   async create(
     artistId: string,
-    data: {
-      name: string;
-      city: string;
-      region?: string | null;
-      country?: string | null;
-      addressLine?: string | null;
-      capacity?: number | null;
-      notes?: string | null;
-      lat?: number | null;
-      lng?: number | null;
-      driveMinutesFromBase?: number | null;
-      fitScore?: number | null;
-    },
+    data: VenueCreateInput,
     actorLabel?: string | null,
     actorOperatorId?: string | null
   ) {
     const venue = await this.prisma.client.venue.create({
-      data: { artistId, ...data }
+      data: { artistId, name: data.name, city: data.city, ...venueFields(data) }
     });
     await this.audit.log({
       artistId,
@@ -181,43 +208,9 @@ export class VenuesService {
     actorOperatorId?: string | null
   ) {
     await this.get(artistId, id);
-    const patchData: Prisma.VenueUncheckedUpdateInput = {};
-    if (data.name !== undefined) {
-      patchData.name = data.name;
-    }
-    if (data.city !== undefined) {
-      patchData.city = data.city;
-    }
-    if (data.region !== undefined) {
-      patchData.region = data.region;
-    }
-    if (data.country !== undefined) {
-      patchData.country = data.country;
-    }
-    if (data.addressLine !== undefined) {
-      patchData.addressLine = data.addressLine;
-    }
-    if (data.capacity !== undefined) {
-      patchData.capacity = data.capacity;
-    }
-    if (data.notes !== undefined) {
-      patchData.notes = data.notes;
-    }
-    if (data.lat !== undefined) {
-      patchData.lat = data.lat;
-    }
-    if (data.lng !== undefined) {
-      patchData.lng = data.lng;
-    }
-    if (data.driveMinutesFromBase !== undefined) {
-      patchData.driveMinutesFromBase = data.driveMinutesFromBase;
-    }
-    if (data.fitScore !== undefined) {
-      patchData.fitScore = data.fitScore;
-    }
     const venue = await this.prisma.client.venue.update({
-      where: { id },
-      data: patchData
+      where: { id, artistId },
+      data: venueFields(data)
     });
     await this.audit.log({
       artistId,

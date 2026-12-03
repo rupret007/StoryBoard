@@ -265,3 +265,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Venue CRM
+
+- [MioPalco](https://github.com/teopost/miopalco), MIT License, Copyright (c) 2026 Stefano Teodorani. The README informed the recurring programming season and recontact features.
+- [Roadie](https://github.com/zilkey/roadie), The Unlicense (public domain). The gig checklist was a design reference.
+
+StoryBoard independently implemented these features.

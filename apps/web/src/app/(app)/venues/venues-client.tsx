@@ -8,11 +8,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { APP_NAV_LABELS, isSafeHttpUrl, type VenueResearch } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
+import { VenueSchedule, VenueSeasonChip } from "./venue-schedule";
 import { VenueImportCard } from "./venue-import-card";
 import { AskGrokBot } from "@/components/ask-grok-bot";
 
 type VenuePackDetail = {
   venue: Venue;
+  suggestedNextContactAt?: string | null;
   contacts: Contact[];
   pack: {
     slug: string | null;
@@ -44,6 +46,7 @@ export function VenuesClient({
   artistId,
   canManage,
   initialVenues,
+  focusedVenueId,
   research,
   hasProfile,
   firstRun = false
@@ -51,6 +54,7 @@ export function VenuesClient({
   artistId: string | null;
   canManage: boolean;
   initialVenues: Venue[];
+  focusedVenueId?: string | null;
   research: VenueResearch[] | null;
   hasProfile: boolean | null;
   firstRun?: boolean;
@@ -67,7 +71,8 @@ export function VenuesClient({
   const [venueOpportunityId, setVenueOpportunityId] = useState<string | null>(null);
   const [sort, setSort] = useState<"fit" | "original">(hasProfile && research ? "fit" : "original");
   const [filter, setFilter] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dueOnly, setDueOnly] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(focusedVenueId ?? null);
   const [packDetail, setPackDetail] = useState<VenuePackDetail | null>(null);
   const [packLoading, setPackLoading] = useState(false);
   const [packError, setPackError] = useState("");
@@ -77,12 +82,12 @@ export function VenuesClient({
 
   const filteredVenues = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return initialVenues;
-    return initialVenues.filter((v) => {
+    const matches = initialVenues.filter((v) => {
       const hay = `${v.name} ${v.city} ${v.region ?? ""} ${v.notes ?? ""}`.toLowerCase();
-      return hay.includes(q);
+      return hay.includes(q) && (!dueOnly || v.contactDue);
     });
-  }, [filter, initialVenues]);
+    return dueOnly ? matches.sort((a, b) => (a.nextContactAt ?? "").localeCompare(b.nextContactAt ?? "")) : matches;
+  }, [filter, dueOnly, initialVenues]);
 
   const researchById = useMemo(() => new Map(research?.map((row) => [row.id, row])), [research]);
   const ranked = sort === "fit" && research !== null;
@@ -313,6 +318,8 @@ export function VenuesClient({
           allCount={initialVenues.length}
           filter={filter}
           onFilterChange={setFilter}
+          dueOnly={dueOnly}
+          onToggleDue={() => setDueOnly((value) => !value)}
           selectedId={selectedId}
           onSelect={(id) => setSelectedId((prev) => (prev === id ? null : id))}
           onSaved={() => router.refresh()}
@@ -323,6 +330,7 @@ export function VenuesClient({
           artistId={artistId}
           selectedId={selectedId}
           detail={packDetail}
+          onScheduleSaved={() => router.refresh()}
           loading={packLoading}
           error={packError}
           actionBusy={actionBusy}
@@ -348,6 +356,8 @@ function VenueTable({
   allCount,
   filter,
   onFilterChange,
+  dueOnly,
+  onToggleDue,
   selectedId,
   onSelect,
   onSaved,
@@ -361,6 +371,8 @@ function VenueTable({
   sortControl: React.ReactNode;
   allCount: number;
   filter: string;
+  dueOnly: boolean;
+  onToggleDue: () => void;
   onFilterChange: (value: string) => void;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -390,9 +402,11 @@ function VenueTable({
             placeholder="Name, city, or notes"
           />
         </label>
-        {filter.trim() && venues.length === 0 ? (
+        <button type="button" aria-pressed={dueOnly} onClick={onToggleDue}
+          className={`mt-2 min-h-11 ${dueOnly ? "sb-btn-primary" : "sb-btn-secondary"}`}>Due to contact</button>
+        {(filter.trim() || dueOnly) && venues.length === 0 ? (
           <p className="mt-2 text-xs text-[var(--text-muted)]" role="status">
-            No venues match this filter. {ranked ? "Clear the box to see ranked venues." : `Clear the box to see all ${allCount} venues.`}
+            No venues match these filters. {ranked ? "Clear the filters to see ranked venues." : `Clear the filters to see all ${allCount} venues.`}
           </p>
         ) : null}
       </div>
@@ -502,7 +516,9 @@ function VenueRow({
       <td role="cell" className={research ? "px-2 py-2" : "px-2 py-3"}>
         <button
           type="button"
-          className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]"
+          className={research
+            ? "inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]"
+            : "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)]"}
           aria-label={selected ? `Collapse ${venue.name} pack` : `View ${venue.name} pack`}
           aria-expanded={selected}
           onClick={onSelect}
@@ -522,6 +538,8 @@ function VenueRow({
           onChange={(e) => setName(e.target.value)}
           onClick={(e) => e.stopPropagation()}
         />
+        <VenueSeasonChip window={venue.window} />
+        {venue.contactDue ? <p className="text-xs text-amber-200">Contact due · {venue.nextContactAt?.slice(0, 10)}</p> : null}
       </td>
       <td role="cell" className="min-w-0 px-4 py-3">
         <input
@@ -614,6 +632,7 @@ function VenuePackPanel({
   artistId,
   selectedId,
   detail,
+  onScheduleSaved,
   loading,
   error,
   actionBusy,
@@ -627,6 +646,7 @@ function VenuePackPanel({
   artistId: string | null;
   selectedId: string | null;
   detail: VenuePackDetail | null;
+  onScheduleSaved: () => void;
   loading: boolean;
   error: string;
   actionBusy: "opportunity" | "prospect" | null;
@@ -672,7 +692,7 @@ function VenuePackPanel({
     );
   }
 
-  if (!detail) {
+  if (!detail || detail.venue.id !== selectedId) {
     return null;
   }
 
@@ -690,6 +710,9 @@ function VenuePackPanel({
           {[venue.city, pack.region ?? venue.region].filter(Boolean).join(", ")}
         </p>
       </div>
+
+      <VenueSchedule key={venue.id} venue={venue} artistId={canManage ? artistId : null}
+        suggestion={detail.suggestedNextContactAt ?? null} onSaved={onScheduleSaved} />
 
       <dl className="space-y-2 text-sm">
         <div>

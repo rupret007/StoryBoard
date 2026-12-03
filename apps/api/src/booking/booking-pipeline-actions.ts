@@ -1,7 +1,9 @@
-import { BOOKING_LOOP_ITEM_LIMIT, type BookingLoopItem, type BookingLoopPipeline } from "@storyboard/shared";
+import { BOOKING_LOOP_ITEM_LIMIT, programmingLeadDays, programmingMonthNames, programmingWindow, venueCalendarDay, type BookingLoopItem, type BookingLoopPipeline } from "@storyboard/shared";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
+
+import { venueContactHistory, venueTimeZone } from "../venues/venue-contact-history";
 
 const dayMs = 86_400_000;
 const dealsHref = "/operations?tab=deals";
@@ -32,7 +34,7 @@ export function stalledOpportunityWhere(
 
 type Hold = { id: string; targetDate: Date | null };
 
-async function anotherShowThatDay(db: PrismaClient, artistId: string, hold: Hold, day: string) {
+export async function anotherShowThatDay(db: Prisma.TransactionClient, artistId: string, hold: Hold, day: string) {
   // A show's recorded zone can put it on either side of UTC midnight.
   const midnight = new Date(day);
   let cursor: { id: string } | undefined;
@@ -95,6 +97,44 @@ async function step(href: string, total: Promise<number>, sample: Promise<Bookin
   return { href, count, items };
 }
 
+export async function venuePipelineActions(db: PrismaClient, artistId: string, now: Date) {
+  const select = { id: true, name: true, programmingMonths: true, nextContactAt: true } as const;
+  const [due, seasonal] = await Promise.all([
+    db.venue.findMany({
+      where: { artistId, nextContactAt: { lte: now },
+        opportunities: { none: { artistId, stage: { in: ["conversation", "offer", "hold", "confirmed"] } } } },
+      select, orderBy: [{ nextContactAt: "asc" }, { id: "asc" }]
+    }),
+    db.venue.findMany({
+      where: { artistId, programmingMonths: { isEmpty: false } }, select, orderBy: [{ name: "asc" }, { id: "asc" }]
+    })
+  ]);
+  const zone = seasonal.length ? await venueTimeZone(db, artistId) : "UTC";
+  const today = venueCalendarDay(now, zone);
+  const openings = seasonal.flatMap((venue) => {
+    const window = programmingWindow(venue.programmingMonths, now, zone);
+    return window.state === "opens_soon" && window.monthsUntil != null && window.nextOpenMonth != null
+      ? [{ venue, ahead: window.monthsUntil, month: window.nextOpenMonth }]
+      : [];
+  });
+  const history = openings.length ? await venueContactHistory(db, artistId, openings.map(({ venue }) => venue.id)) : null;
+  const href = "/venues";
+  const item = (venue: { id: string; name: string }, detail: string) =>
+    ({ id: venue.id, label: venue.name, detail, href: `/venues?venue=${venue.id}#venue-schedule` });
+  const action = (items: BookingLoopItem[]) => items.length ? { href, count: items.length, items: items.slice(0, limit) } : undefined;
+  const recontact = action(due.map((venue) => item(venue, `Due ${monthDay.format(venue.nextContactAt!)}`)));
+  const season = action(openings.sort((a, b) => a.ahead - b.ahead).flatMap(({ venue, ahead, month }) => {
+    const opening = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + ahead, 1));
+    const contacted = history?.get(venue.id);
+    return contacted && venueCalendarDay(contacted, zone) >= daysFrom(opening, -programmingLeadDays) ? []
+      : [item(venue, `Books from ${programmingMonthNames[month - 1]}`)];
+  }));
+  return {
+    ...(recontact && { venue_recontact_due: recontact }),
+    ...(season && { venue_season_opening: season })
+  };
+}
+
 export async function bookingPipelineActions(
   db: PrismaClient, artistId: string, now: Date, pipelineFollowUps: Promise<string[]>,
   dueProspect: Prisma.BookingProspectWhereInput, dueRecipient: Prisma.BookingCampaignRecipientWhereInput
@@ -116,7 +156,7 @@ export async function bookingPipelineActions(
   const bookingItem = (row: { id: string; title: string }, detail: string) =>
     ({ id: row.id, label: row.title, detail, href: `/booking?opportunity=${row.id}#opportunity-${row.id}` });
 
-  const [offerStep, holdStep, advanceStep, settleStep, stalledStep] = await Promise.all([
+  const [offerStep, holdStep, advanceStep, settleStep, stalledStep, venueActions] = await Promise.all([
     step(dealsHref, db.dealOffer.count({ where: offers }),
       db.dealOffer.findMany({
         where: offers, select: { ...titleSelect, expiresAt: true },
@@ -149,9 +189,11 @@ export async function bookingPipelineActions(
         db.bookingOpportunity.findMany({
           where, select: { ...titleSelect, updatedAt: true }, orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: limit
         }).then((rows) => rows.map((row) => bookingItem(row, `Last updated ${monthDay.format(row.updatedAt)}`))));
-    })
+    }),
+    venuePipelineActions(db, artistId, now)
   ]);
   return {
+    ...venueActions,
     offers: offerStep, holds: holdStep, stalled: stalledStep, settle: settleStep,
     advance: { ...advanceStep, href: advanceStep.items[0]?.href ?? advanceStep.href }
   };

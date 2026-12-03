@@ -17,7 +17,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
-import { venuePatchSchema } from "./venue-patch.schema";
+import { venueCreateSchema, venuePatchSchema } from "./venue-patch.schema";
 import {
   venueCreateOpportunitySchema,
   venueCreateProspectSchema
@@ -74,7 +74,9 @@ export class VenuesController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    return this.venueBooking.getPackDetail(artistId, id);
+    const detail = await this.venueBooking.getPackDetail(artistId, id);
+    const suggestedNextContactAt = await this.venues.suggestContact(artistId, detail.venue, detail.pack.bookingEmail);
+    return { ...detail, suggestedNextContactAt };
   }
 
   @Post(":id/opportunities")
@@ -136,27 +138,16 @@ export class VenuesController {
 
   @Post()
   async create(
-    @Body()
-    body: {
-      name: string;
-      city: string;
-      region?: string;
-      country?: string;
-      addressLine?: string;
-      capacity?: number;
-      notes?: string;
-      lat?: number;
-      lng?: number;
-      driveMinutesFromBase?: number;
-      fitScore?: number;
-    },
+    @Body() body: unknown,
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.venues.create(artistId, body, operator.email, operator.id);
+    const parsed = venueCreateSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.venues.create(artistId, parsed.data, operator.email, operator.id);
   }
 
   @Post("import")
