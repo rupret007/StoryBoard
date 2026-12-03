@@ -128,6 +128,10 @@ export class SongsController extends ArtistController {
 export class SetlistsController extends ArtistController {
   constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
   @Get() async list(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.setlists(await this.artistId(op.id, req, h)); }
+  @Get(":id/stage")
+  async stage(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    return this.operations.setlistStage(await this.artistId(op.id, req, h), id);
+  }
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createSetlist(artistId, this.parse(setlistCreateSchema, body), op.email, op.id); }
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSetlist(artistId, id, this.parse(setlistPatchSchema, body), op.email, op.id); }
 }

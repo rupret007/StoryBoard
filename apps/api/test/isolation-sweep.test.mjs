@@ -774,6 +774,23 @@ test("operations reads are filtered for every operations controller", async (t) 
   }
 });
 
+test("setlist route inventory includes the member-scoped stage view", async () => {
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /setlists")).sort(),
+    ["GET /setlists", "GET /setlists/:id/stage", "PATCH /setlists/:id", "POST /setlists"]);
+  const [own, foreign] = bandRows("setlist", { name: "Test Set", items: [] });
+  const prisma = database({ setlist: readRows([own, foreign]) }, "viewer");
+  const dependencies = { OperationsService: new OperationsService(prisma) };
+  const stage = (id) => invoke("GET /setlists/:id/stage", { prisma, dependencies, params: { id } });
+  assert.equal((await stage(own.id)).id, own.id);
+  const notFound = { statusCode: 404, message: "Setlist not found", error: "Not Found" };
+  for (const id of [foreign.id, "missing-setlist"]) {
+    await assert.rejects(() => stage(id), (error) => {
+      assert.deepEqual(error.getResponse(), notFound);
+      return true;
+    });
+  }
+});
+
 test("ledger currencies include USD and only codes from the requested band's entries and finalized settlements", async () => {
   const { LedgerService } = await load("operations/ledger.service.js");
   const entries = [

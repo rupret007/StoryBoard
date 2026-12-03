@@ -1707,6 +1707,7 @@ model Song {
   leadVocalist    String?
   genre           String?
   notes           String?
+  lyrics          String?
   lyricsUrl       String?
   chartUrl        String?
   sourceKey       String?
