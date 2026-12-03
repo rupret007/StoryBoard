@@ -555,6 +555,7 @@ model Artist {
   bookingMarketSprints        BookingMarketSprint[]
   bookingCampaignDeliveries   BookingCampaignDelivery[]
   bookingAgentSettings        BookingAgentSettings?
+  bandBookingRules            BandBookingRules?
   bookingAgentActions         BookingAgentAction[]
   bookingAgentReplies         BookingAgentReply[]
   bookingOptOuts              BookingOptOut[]
@@ -2312,6 +2313,28 @@ model BookingAgentSettings {
   updatedAt           DateTime                  @updatedAt
   artist              Artist                    @relation(fields: [artistId], references: [id], onDelete: Cascade)
   updatedBy           Operator?                 @relation(fields: [updatedByOperatorId], references: [id], onDelete: SetNull)
+}
+
+/// The band's own booking rules and approved answers. Empty until the band sets them; nothing is invented.
+model BandBookingRules {
+  id                   String    @id @default(cuid())
+  artistId             String    @unique
+  currency             String    @default("USD")
+  feeFloorMinor        Int?
+  maxDriveMinutes      Int?
+  preferredNights      Int[]     @default([])
+  setLengthMinutes     Int?
+  backlineNotes        String?
+  merchCutPercent      Int?
+  showsPerMonthGoal    Int?
+  regions              String[]  @default([])
+  playbook             Json      @default("[]")
+  approvedAt           DateTime?
+  approvedByOperatorId String?
+  updatedByOperatorId  String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  artist               Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
 }
 
 model BookingOptOut {
