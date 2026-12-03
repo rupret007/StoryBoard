@@ -322,7 +322,8 @@ function accessFixture(route, role, target) {
       "GET /booking-agent/replies": {},
       "GET /booking-agent/audit": {},
       "GET /events/calendar": { from: "2042-06-01", to: "2042-06-30" },
-      "GET /rehearsals": { from: "2042-06-01", to: "2042-06-30" }
+      "GET /rehearsals": { from: "2042-06-01", to: "2042-06-30" },
+      "GET /rehearsals/suggestions": { from: "2042-06-01", to: "2042-06-30", startTime: "19:00", timezone: "UTC" }
     })[route] ?? { artistId: target, operatorId: other.id },
     body: route === "POST /booking-agent/kill-switch" ? { engaged: true } :
       { artistId: target, sourceArtistId: target, operatorId: other.id,
@@ -1364,6 +1365,34 @@ test("rehearsal routes reject invalid ranges, slots and foreign identifiers", as
       await assert.rejects(() => invoke(key, { body }), status(400));
     }
   }
+});
+
+test("the rehearsal suggestions read excludes only the resolved band's active time off and booked slots", async () => {
+  const [member, foreign] = bandRows("suggestion-player", { active: true, name: "Example Player" });
+  const inactive = { ...member, id: "example-former-player", active: false };
+  const block = (bandMember, day) => ({
+    artistId: bandMember.artistId, bandMemberId: bandMember.id, bandMember,
+    startsOn: new Date(day), endsOn: new Date(day), note: "Example note"
+  });
+  const event = (artistId, day) => ({
+    id: `example-gig-${day}`, artistId, status: "confirmed", type: "gig", title: "Example Gig",
+    startsAt: new Date(`${day}T18:00:00Z`), endsAt: null
+  });
+  const prisma = database({
+    bandEvent: readRows([event(BAND_B, "2042-06-01"), event(BAND_A, "2042-06-03")]),
+    memberUnavailability: readRows([block(foreign, "2042-06-01"), block(inactive, "2042-06-01"), block(member, "2042-06-02")]),
+    memberUnavailabilityRule: readRows([{
+      ...block(foreign, "2042-06-01"), id: "foreign-time-off", untilOn: null, frequency: "monthly", dayOfMonth: 1
+    }])
+  }, "viewer");
+  const result = await invoke("GET /rehearsals/suggestions", {
+    prisma, dependencies: { OperationsService: new OperationsService(prisma, unexpected("audit")) },
+    query: { from: "2042-06-01", to: "2042-06-03", startTime: "19:00", timezone: "UTC" }
+  });
+  assert.deepEqual(result, {
+    suggestions: [{ date: "2042-06-01", startsAt: "2042-06-01T19:00:00.000Z", endsAt: "2042-06-01T21:00:00.000Z", timezone: "UTC" }],
+    skipped: { away: 1, busy: 1 }
+  });
 });
 
 const { bandOpenDates } = await load("booking/open-dates.js");

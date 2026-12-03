@@ -11,8 +11,25 @@ export type Rehearsal = {
   availableMembers: string[]; conflicts: RehearsalConflict[];
 };
 
+export type RehearsalSuggestion = { date: string; startsAt: string; endsAt: string; timezone: string };
+export type RehearsalSuggestions = {
+  suggestions: RehearsalSuggestion[];
+  skipped: { away: number; busy: number };
+};
+
+export function suggestionWeekdays(data: FormData) {
+  return data.getAll("weekdays").join(",");
+}
+
+export function formatRehearsalSuggestion({ startsAt, endsAt, timezone }: RehearsalSuggestion) {
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", month: "short", day: "numeric" });
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" });
+  const start = new Date(startsAt);
+  return `${date.format(start)} · ${time.format(start)}–${time.format(new Date(endsAt))}`;
+}
+
 export function rehearsalEndsAt(startsAt: string, hours: number) {
-  return new Date(Date.parse(startsAt) + hours * 3_600_000).toISOString();
+  return new Date(Date.parse(startsAt) + Math.round(hours * 3_600_000)).toISOString();
 }
 
 export function rsvpSummary({ available, unavailable, tentative, unknown }: RsvpCounts) {

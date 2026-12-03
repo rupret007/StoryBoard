@@ -367,6 +367,8 @@ export function SocialClient({
               type="file"
               accept="image/*,video/*,video/mp4,video/quicktime,video/webm"
               className="sr-only"
+              aria-hidden="true"
+              tabIndex={-1}
               data-testid="social-file-input"
               disabled={!canManage || busy !== null}
               onChange={(event) => {

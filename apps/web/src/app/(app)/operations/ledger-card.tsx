@@ -177,7 +177,7 @@ export function LedgerCard({ artistId, canManage, settlements }: { artistId: str
       {!!summary?.rows.length && <table aria-label={`Member balances (${currency})`} className="w-full table-fixed text-left text-xs sm:text-sm [&_td]:py-2 [&_td]:pr-1 [&_td]:[overflow-wrap:anywhere]">
         <thead><tr><th scope="col">Member</th><th scope="col">Earned</th><th scope="col">Paid</th><th scope="col">Balance</th></tr></thead>
         <tbody>{summary.rows.map((row) => <tr key={row.bandMemberId} className="border-t border-[var(--border)]">
-          <td><button type="button" className="text-left underline" aria-expanded={selected === row.bandMemberId} onClick={() => {
+          <td><button type="button" className="text-left underline min-h-11" aria-expanded={selected === row.bandMemberId} onClick={() => {
             setDetail(null);
             setSelected(selected === row.bandMemberId ? "" : row.bandMemberId);
           }}>{row.name}</button>{!row.active && <span className="block text-[var(--text-muted)]">Inactive</span>}</td>

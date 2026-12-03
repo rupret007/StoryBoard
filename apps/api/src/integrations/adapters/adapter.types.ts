@@ -20,6 +20,9 @@ export interface GmailThreadMessage {
   messageId: string;
   threadId: string;
   rfcMessageId?: string | undefined;
+  inReplyTo?: string | undefined;
+  references?: string | readonly string[] | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
   fromEmail: string;
   fromName?: string | undefined;
   subject?: string | undefined;
@@ -32,8 +35,8 @@ export interface GmailThreadMessage {
 export interface GmailAdapter {
   readonly id: AdapterId;
   readonly mode: "mock" | "real";
-  draftMessage(input: GmailDraft): Promise<{ draftId: string; messageId?: string | undefined; threadId?: string | undefined; preview: string }>;
-  sendMessage(input: GmailDraft): Promise<{ messageId: string; threadId?: string | undefined; preview: string }>;
+  draftMessage(input: GmailDraft): Promise<{ draftId: string; messageId?: string | undefined; threadId?: string | undefined; rfcMessageId?: string | undefined; preview: string }>;
+  sendMessage(input: GmailDraft): Promise<{ messageId: string; threadId?: string | undefined; rfcMessageId?: string | undefined; preview: string }>;
   getTrackedThread(threadId: string): Promise<GmailThreadMessage[]>;
 }
 

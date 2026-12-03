@@ -23,7 +23,7 @@ export default async function SetupPage() {
       )}
       <p className="text-sm text-[var(--text-secondary)]">
         You can explore fictional venues in the separate{" "}
-        <a className="underline" href="https://github.com/rupret007/StoryBoard/blob/main/docs/demo-workspace.md">demo workspace</a>.
+        <a className="underline inline-flex min-h-11 items-center" href="https://github.com/rupret007/StoryBoard/blob/main/docs/demo-workspace.md">demo workspace</a>.
       </p>
     </div>
   );

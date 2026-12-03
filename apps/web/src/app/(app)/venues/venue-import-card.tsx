@@ -144,7 +144,7 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
       <h2 className="text-sm font-semibold text-[var(--text-primary)]">Import CSV</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">
         Import up to {VENUE_IMPORT_MAX_ROWS} venues with their booking contacts. Include a header row.
-        {" "}<a className="text-[var(--accent)] underline" href="/sample-venues.csv" download>Download sample CSV</a>
+        {" "}<a className="text-[var(--accent)] underline inline-flex min-h-11 items-center" href="/sample-venues.csv" download>Download sample CSV</a>
       </p>
       <fieldset disabled={busy != null} className="mt-4 min-w-0 space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">

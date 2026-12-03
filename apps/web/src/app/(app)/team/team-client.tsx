@@ -209,7 +209,7 @@ export function TeamClient({
         <div role="status" className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4 text-sm">
           <p>No email has been sent. Share this link with {inviteResult.email}.</p>
           <input aria-label="Invitation link" readOnly value={inviteResult.url} onFocus={(e) => e.target.select()}
-            className="w-full rounded bg-[var(--surface-0)] p-2 text-xs" />
+            className="w-full rounded bg-[var(--surface-0)] p-2 text-xs min-h-11" />
           <button type="button" className="min-h-11 underline" onClick={() => {
             void navigator.clipboard.writeText(inviteResult.url).then(() => setCopied(true)).catch(() => setError("Select the invitation link and copy it manually."));
           }}>{copied ? "Link copied" : "Copy invitation link"}</button>
