@@ -5,7 +5,7 @@ import { AuditService } from "../audit/audit.service";
 import { BookingRepliesService } from "../booking/booking-replies.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { buildGrokBotPayload, grokBotDeepLink, type GrokBotKind } from "./grokbot-payload";
-import { GROKBOT_CALLBACK_PATH, signGrokBotBody } from "./grokbot-signature";
+import { GROKBOT_CALLBACK_PATH, GROKBOT_HUB_SIGNATURE_HEADER, signGrokBotBody, signGrokBotHubBody } from "./grokbot-signature";
 
 const DISPATCH_TIMEOUT_MS = 10_000;
 const ESCALATION_SELECT = { id: true, kind: true, status: true, venueId: true, opportunityId: true, replyId: true, summary: true, deepLink: true, suggestedByApp: true, lastError: true, responseNote: true, responseApprovalId: true, respondedAt: true, createdAt: true } as const;
@@ -122,7 +122,7 @@ export class GrokBotEscalationsService {
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-storyboard-event": "grokbot.escalation", "x-storyboard-timestamp": String(ts), "x-storyboard-signature": signGrokBotBody(secret, ts, body) },
+        headers: { "content-type": "application/json", "x-storyboard-event": "grokbot.escalation", "x-storyboard-timestamp": String(ts), "x-storyboard-signature": signGrokBotBody(secret, ts, body), [GROKBOT_HUB_SIGNATURE_HEADER]: signGrokBotHubBody(secret, body) },
         body,
         redirect: "error",
         signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS)

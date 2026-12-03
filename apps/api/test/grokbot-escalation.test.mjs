@@ -2,6 +2,7 @@ import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -32,6 +33,19 @@ const base = {
   summary: "Ask about a Friday", deepLink: "https://web.example/booking?opportunity=o1", requestedBy: { id: "op1", name: "Owner" },
   suggestedByApp: false, callbackUrl: "https://api.example/integrations/grokbot/callback"
 };
+
+
+test("outbound webhook also carries a GitHub-style X-Hub-Signature-256 over the raw body", () => {
+  const body = JSON.stringify({ type: "research", venue: { name: "TEST - ignore" } });
+  const header = sig.signGrokBotHubBody(SECRET, body);
+  assert.match(header, /^sha256=[0-9a-f]{64}$/);
+  assert.equal(header, sig.signGrokBotHubBody(SECRET, body));
+  assert.notEqual(header, sig.signGrokBotHubBody(SECRET, body + " "));
+  assert.notEqual(header, sig.signGrokBotBody(SECRET, 1, body), "hub signature must not include the timestamp prefix");
+  const src = readFileSync(join(dir, "..", "src", "grokbot", "grokbot-escalations.service.ts"), "utf8");
+  assert.match(src, /\[GROKBOT_HUB_SIGNATURE_HEADER\]: signGrokBotHubBody\(secret, body\)/);
+  assert.match(src, /"x-storyboard-signature": signGrokBotBody\(secret, ts, body\)/);
+});
 
 test("payload carries the documented fields and only a call includes the public phone", () => {
   const call = payloadMod.buildGrokBotPayload({ ...base, kind: "call" });
