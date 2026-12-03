@@ -168,7 +168,7 @@ off. Omit optional numbers entirely to use their defaults.
 | `REDIS_URL` | No API default. App bundle `redis://redis:6379`. | Required by the API. Supplied by the bundle. |
 | `SESSION_SECRET` | No API default. The [app bundle](../docker-compose.app.yml) supplies a local demo default. | No in production. API requires at least 8 characters locally and at least 32 in production, where it rejects documented placeholders. |
 | `COOKIE_DOMAIN` | Host-only cookie | Yes if the web and API share a cookie host. Required by the production override for the two-host deployment. |
-| `GOOGLE_OPERATOR_REDIRECT_URI` | `http://localhost:4000/auth/operator/google/callback` | Local only. Required by the production override. Register the exact deployed callback with Google. |
+| `GOOGLE_OPERATOR_REDIRECT_URI` | `http://localhost:4000/auth/operator/google/callback` | Local only. Required by the production override. The localhost default does not work on a deployed host: set it to your public API callback (for example `https://api.example.com/auth/operator/google/callback`), register the same exact URI with Google, and keep it separate from `GOOGLE_REDIRECT_URI`. A wrong value shows up as `redirect_uri_mismatch` at operator sign-in. |
 | `AUTH_DEV_BYPASS` | `false` in API validation. App demo explicitly sets `true`. | Yes. Keep off on public instances. |
 | `SEED_OPERATOR_EMAIL`, `SEED_OPERATOR_NAME` | Built-in local demo identity (`dev@localhost`, `Local Dev`) | Yes. The seed uses both. Dev login looks up the email and uses `Local Dev` if it creates an operator. |
 | `SEED_DEMO_OPS`, `SEED_DFW_VENUE_PACKS` | Both off | Yes. Optional fixtures for the local seed. |
