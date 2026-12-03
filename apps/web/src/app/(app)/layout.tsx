@@ -1,5 +1,6 @@
 import { ApiUnreachableCard } from "@/components/api-unreachable-card";
 import { AppShell } from "@/components/app-shell";
+import { ConnectGmailBanner } from "@/components/connect-gmail-banner";
 import { OnboardingGate } from "@/components/onboarding-gate";
 import { SignInGate } from "@/components/sign-in-gate";
 import { serverApiFetch } from "@/lib/api-server";
@@ -93,6 +94,7 @@ export default async function AppLayout({
           <span>Fictional sample data — nothing here is real and nothing is sent</span>
         </aside>
       )}
+      {showTeamLink ? <ConnectGmailBanner artistId={activeArtistId} artistName={activeMembership.artistName} /> : null}
       {children}
     </AppShell>
   );
