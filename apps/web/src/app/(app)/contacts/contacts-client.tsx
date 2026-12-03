@@ -128,9 +128,10 @@ export function ContactsClient({
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
-          <label className="sm:col-span-2">
-            <span className="sb-label">Venue</span>
+          <div className="sm:col-span-2">
+            <label htmlFor="contact-venue" className="sb-label">Venue</label>
             <select
+              id="contact-venue"
               className="sb-select mt-1.5"
               value={venueId}
               onChange={(e) => setVenueId(e.target.value)}
@@ -142,7 +143,7 @@ export function ContactsClient({
                 </option>
               ))}
             </select>
-          </label>
+          </div>
           <div className="flex items-end sm:col-span-2">
             <button type="submit" disabled={busy} className="sb-btn-primary">
               Create contact
