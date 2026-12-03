@@ -14,7 +14,8 @@ const { StoryboardQueueService } = load("queue/storyboard-queue.service");
 const { MockVenueDiscoverySource, TicketmasterVenueDiscoverySource } = load("booking-agent/venue-discovery-sources");
 const { AgentSendGate } = load("booking-agent/agent-send-gate");
 const { SimulatedMailbox } = load("booking-agent/simulated-mailbox");
-const { composeFirstPitch, selectFirstPitchTargets } = load("booking-agent/first-pitch");
+const { composeFirstPitch, composePitch, selectFirstPitchTargets } = load("booking-agent/first-pitch");
+const { pitchFacts } = load("booking/pitch-facts");
 const { validateEnv } = load("config/env.validation");
 const { MembershipService } = load("auth/membership.service");
 const { RolePolicyService } = load("auth/role-policy.service");
@@ -62,6 +63,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
   };
   const forArtist = (id) => assert.equal(id, artistId);
   const db = {
+    managerSettings: { findUnique: async ({ where }) => { forArtist(where.artistId); return null; } },
+    memberUnavailability: { findMany: async ({ where }) => { forArtist(where.artistId); return []; } },
+    memberUnavailabilityRule: { findMany: async ({ where }) => { forArtist(where.artistId); return []; } },
     $queryRaw: async (sql, id) => { forArtist(id); assert.match(sql.join(""), /FOR NO KEY UPDATE/); },
     bookingAgentSettings: {
       findUnique: async ({ where }) => { forArtist(where.artistId); return settings; },
@@ -130,7 +134,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       findMany: async ({ where, include }) => {
         forArtist(where.artistId);
         return events.filter((row) => row.artistId === where.artistId &&
-          (where.status === "hold" ? row.status === "hold" : !where.status || where.status.in.includes(row.status)) &&
+          (!where.type || row.type === where.type) &&
+          (where.status === "hold" ? row.status === "hold" :
+            !where.status || (where.status.in ? where.status.in.includes(row.status) : row.status !== where.status.not)) &&
           (!where.OR || row.opportunityId !== where.OR[1].opportunityId.not) &&
           (!where.startsAt || row.startsAt) && (!where.bookingAgentHoldReplyId || row.bookingAgentHoldReplyId) &&
           (!where.bookingAgentHoldReply || replies.some((reply) => reply.artistId === where.artistId &&
@@ -307,6 +313,20 @@ test("kill switch and disabled ticks only audit the skip", async () => {
     assert.equal(f.audit[0].action, "tick_skipped");
     assert.equal(f.audit[0].actorOperatorId, actor.id);
   }
+});
+
+test("composePitch renders known facts and removes gaps for missing facts", () => {
+  const withDraw = { ...profile, typicalDraw: 150 };
+  const lead = prospect("first");
+  const dates = ["2026-12-11", "2026-12-12"];
+  const message = composePitch("Test Band", withDraw, lead, undefined, "pitch_first", pitchFacts(withDraw, dates));
+  assert.match(message.body, /Open dates we can offer: Fri, Dec 11; Sat, Dec 12\./);
+  assert.match(message.body, /We play Example Rock, are based in Example City, Example Region, and typically draw around 150 people\./);
+  assert.match(message.body, /https:\/\/example\.com\/press\nhttps:\/\/example\.com\/live/);
+  const empty = composePitch("Test Band", null, lead);
+  assert.equal(empty.body, "Hi Example Booker,\n\nWould you be open to talking about a show at Example Hall first in Example City, Example Region, Example Country?\n\nThanks,\nTest Band");
+  assert.equal(pitchFacts({ ...profile, homeCity: null, homeRegion: null, genres: [], typicalDraw: 0 }).bandFacts,
+    "We typically draw around 0 people.");
 });
 
 test("autonomy matrix prepares mock drafts, individual draft-only approvals, or mock sends", async () => {
@@ -823,7 +843,26 @@ test("follow-ups wait seven and fourteen elapsed days respectively, stay on thre
   assert.deepEqual(f.rows.slice(1).map(({ idempotencyKey, providerThreadId, status }) => [idempotencyKey, providerThreadId, status]),
     [1, 2].map((n) => [`follow_up:first:${n}`, pitch.providerThreadId, "sent"]));
   assert.match(f.rows[1].body, /following up on our booking inquiry/);
+  assert.match(f.rows[1].body, /Open dates we can offer/);
   assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+test("a run reads availability once for both follow-ups and first pitches", async () => {
+  const leads = [prospect("first")];
+  const f = fixture({}, leads);
+  await f.agent.tick(artistId, { now });
+  leads.push(prospect("second"));
+  let reads = 0;
+  const readSettings = f.db.managerSettings.findUnique;
+  f.db.managerSettings.findUnique = (query) => {
+    reads++;
+    return readSettings(query);
+  };
+  const { counts, failedSteps } = await f.agent.run(artistId, { now: afterDays(7) });
+  assert.deepEqual(failedSteps, []);
+  assert.equal(counts.followUps, 1);
+  assert.equal(counts.pitches, 1);
+  assert.equal(reads, 1);
 });
 
 test("due follow-ups respect draft mode, quiet hours, daily cap, the kill switch and permanent suppression", async () => {

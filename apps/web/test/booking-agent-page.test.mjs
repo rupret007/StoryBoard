@@ -39,6 +39,7 @@ async function render(role, settings = shared.defaultBookingAgentSettings, query
         if (path === "/setup-status") { if (!setup) throw new Error("Unavailable"); return setup; }
         if (path.endsWith("/status")) return settings && { settings, realSendingEnabled: false, schedulerEnabled: false, ...flags,
           today: { pitched: 2, drafted: 1, approval_requested: 0, sent: 0, blocked: 1 }, openEscalations: 0, dueFollowUps: 0 };
+        if (path === "/booking-profile/open-dates") return { dates: ["2030-06-07", "2030-06-08"], weekdays: [5, 6], horizonDays: 60 };
         if (path.endsWith("/settings")) return settings;
         if (path.includes("/actions?")) return { actions: query.kind ? [action] : [], hasMore: Boolean(query.kind) };
         return [{ id: "example-opt-out", value: "booking@example.com", kind: "email", source: "manual" }];
@@ -50,7 +51,8 @@ async function render(role, settings = shared.defaultBookingAgentSettings, query
 
 test("overview shows default OFF, killed and enabled states and the server flags", async () => {
   const { html, reads } = await render("owner");
-  assert.deepEqual(reads, ["/setup-status", "/booking-agent/status"]);
+  assert.deepEqual(reads, ["/setup-status", "/booking-agent/status", "/booking-profile/open-dates"]);
+  assert.match(html, /<time dateTime="2030-06-07">.*<time dateTime="2030-06-08">/);
   assert.match(html, /Agent OFF.*Kill switch engaged.*Real sending: OFF \(mock adapter\).*Scheduler: OFF/);
   assert.match(html, /First pitches evaluated.*Sent \(mock\) \/ daily cap.*0 \/ 10.*Open escalations.*Follow-ups due now/);
   assert.match(html, /Disengage kill switch.*disabled="">Run once now/);

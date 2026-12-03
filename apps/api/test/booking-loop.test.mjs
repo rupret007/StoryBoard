@@ -15,6 +15,7 @@ const { SessionAuthGuard } = require("../dist/auth/session-auth.guard.js");
 const { signSessionPayload } = require("../dist/auth/session-cookie.js");
 const { BookingLoopController } = require("../dist/booking/booking-loop.controller.js");
 const { BookingLoopService } = require("../dist/booking/booking-loop.service.js");
+const { holdDetail, holdTiming, stalledOpportunityWhere } = require("../dist/booking/booking-pipeline-actions.js");
 const { PrismaService } = require("../dist/prisma/prisma.service.js");
 
 const active = "test-band";
@@ -40,6 +41,8 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
     };
   }
   const client = {
+    dealOffer: { count: scoped("offers", () => 0), findMany: scoped("offer preview", () => []) },
+    bandEvent: { count: scoped("shows", () => 0), findMany: scoped("show preview", () => []) },
     operator: { findUnique: async () => ({ id: operatorId, email: "operator@example.com" }) },
     artistMembership: {
       findUnique: async ({ where: { operatorId_artistId: key } }) => {
@@ -52,7 +55,8 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
       assert.deepEqual(where.OR, [{ intent: null }, { intent: { notIn: ["decline", "out_of_office"] } }]);
       return populated ? 3 : 0;
     }) },
-    bookingOpportunity: { findMany: scoped("pipeline", ({ where }, populated) => {
+    bookingOpportunity: { count: scoped("pipeline actions", () => 0), findMany: scoped("pipeline", ({ where }, populated) => {
+      if (where.stage !== "outreach") return [];
       assert.equal(where.stage, "outreach");
       assert.deepEqual(where.bookingReplies.none, { artistId: where.artistId });
       assert.deepEqual(where.campaignRecipients.none.OR[1], {
@@ -137,8 +141,9 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   assert.equal(viewer.statusCode, 200);
   const plan = viewer.json();
   assert.equal(plan.artistId, active);
-  assert.deepEqual(plan.steps.map(({ count }) => count), [3, 3, 3, 1, 4]);
-  assert.equal(plan.steps[3].href, "/booking-campaigns?from=weekly-loop#new-campaign");
+  const legacy = plan.steps.filter((step) => !("items" in step));
+  assert.deepEqual(legacy.map(({ count }) => count), [3, 3, 3, 1, 4]);
+  assert.equal(legacy[3].href, "/booking-campaigns?from=weekly-loop#new-campaign");
   assert.equal(plan.nextStepId, "replies");
   assert.deepEqual(plan.targets.map(({ name }) => name), ["Test Room", "Test Hall", "Test Festival"]);
   assert.equal(plan.firstRun, null);
@@ -149,9 +154,46 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
   assert.equal(firstRun.statusCode, 200);
   const emptyPlan = firstRun.json();
   assert.equal(emptyPlan.artistId, empty);
-  assert.deepEqual(emptyPlan.steps.map(({ count }) => count), [0, 0, 0, 0, 0]);
-  assert.equal(emptyPlan.steps[3].href, "/booking-campaigns#first-pitch-template");
+  assert.deepEqual(emptyPlan.steps.map(({ count }) => count), Array(10).fill(0));
+  assert.equal(emptyPlan.steps.find(({ id }) => id === "draft").href, "/booking-campaigns#first-pitch-template");
   assert.equal(emptyPlan.nextStepId, null);
   assert.equal(emptyPlan.firstRun.href, "/setup");
   assert.ok(reads.length > 0 && reads.every((artistId) => artistId === empty));
+});
+
+test("hold details use calendar-day offsets and check recurring time off and the show's recorded local date", async () => {
+  const targetDate = new Date("2030-06-24T12:00:00Z");
+  assert.equal(holdTiming("2030-06-15", now), "Today");
+  assert.equal(holdTiming("2030-06-14", now), "1 day ago");
+  assert.equal(holdTiming(null, now), "No target date");
+  const client = {
+    memberUnavailability: { findFirst: async ({ where }) => {
+      assert.equal(where.artistId, active);
+      return null;
+    } },
+    memberUnavailabilityRule: { findFirst: async ({ where }) => {
+      assert.equal(where.artistId, active);
+      assert.deepEqual(where.AND[1].OR[0], { frequency: "weekly", weekday: 1 });
+      return { id: "test-rule", bandMemberId: "test-member", startsOn: now, untilOn: null,
+        frequency: "weekly", weekday: 1, bandMember: { name: "Test Member" } };
+    } },
+    bandEvent: { findMany: async ({ where }) => {
+      assert.equal(where.artistId, active);
+      assert.deepEqual(where.OR, [{ opportunityId: null }, { opportunityId: { not: "test-hold" } }]);
+      return [{ id: "test-gig", startsAt: new Date("2030-06-25T01:00:00Z"), timezone: "America/Chicago" }];
+    } }
+  };
+  assert.equal(await holdDetail(client, active, { id: "test-hold", targetDate }, now),
+    "in 9 days · Conflict: a member is away · Conflict: another show that day");
+});
+
+test("stale opportunities use a strict cutoff and exclude both kinds of due follow-up", () => {
+  const prospect = { artistId: active };
+  const recipient = { campaign: { artistId: active } };
+  assert.deepEqual(stalledOpportunityWhere(active, now, ["test-outreach"], prospect, recipient), {
+    artistId: active, stage: { in: ["outreach", "conversation", "offer"] },
+    updatedAt: { lt: new Date("2030-06-05T12:00:00Z") }, id: { notIn: ["test-outreach"] },
+    bookingProspects: { none: prospect },
+    campaignRecipients: { none: { AND: [recipient, { prospect }] } }
+  });
 });

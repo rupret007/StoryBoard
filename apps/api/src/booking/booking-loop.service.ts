@@ -7,6 +7,7 @@ import {
 } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { bookingPipelineActions } from "./booking-pipeline-actions";
 
 @Injectable()
 export class BookingLoopService {
@@ -33,7 +34,30 @@ export class BookingLoopService {
     const awaitingReply: Prisma.BookingOpportunityWhereInput = {
       artistId, stage: { in: ["target", "outreach"] }
     };
-    const [replyCount, campaignFollowUpCount, pipelineFollowUpCount, venues, prospects, template, readyProspect, pendingPitchCount] =
+    const dueRecipient: Prisma.BookingCampaignRecipientWhereInput = {
+      campaign: { artistId }, status: "sent",
+      OR: [{ opportunityId: null }, { opportunity: awaitingReply }],
+      deliveries: { some: { ...sentDelivery, sentAt: { lt: cutoff } } }
+    };
+    const dueProspect: Prisma.BookingProspectWhereInput = {
+      artistId, status: { not: "disqualified" },
+      OR: [{ opportunityId: null }, { opportunity: awaitingReply }],
+      campaignRecipients: {
+        some: dueRecipient,
+        none: {
+          campaign: { artistId },
+          OR: [
+            answered,
+            { deliveries: { some: { ...sentDelivery, sentAt: { gte: cutoff } } } }
+          ]
+        }
+      }
+    };
+    const pipelineFollowUps = this.pipelineFollowUps(artistId, cutoff, {
+      campaign: { artistId }, prospect: { artistId },
+      OR: [answered, { deliveries: { some: sentDelivery } }]
+    });
+    const [replyCount, campaignFollowUpCount, pipelineFollowUpIds, venues, prospects, template, readyProspect, pendingPitchCount, pipeline] =
       await Promise.all([
         db.bookingReply.count({
           where: {
@@ -41,30 +65,8 @@ export class BookingLoopService {
             OR: [{ intent: null }, { intent: { notIn: ["decline", "out_of_office"] } }]
           }
         }),
-        db.bookingProspect.count({
-          where: {
-            artistId, status: { not: "disqualified" },
-            OR: [{ opportunityId: null }, { opportunity: awaitingReply }],
-            campaignRecipients: {
-              some: {
-                campaign: { artistId }, status: "sent",
-                OR: [{ opportunityId: null }, { opportunity: awaitingReply }],
-                deliveries: { some: { ...sentDelivery, sentAt: { lt: cutoff } } }
-              },
-              none: {
-                campaign: { artistId },
-                OR: [
-                  answered,
-                  { deliveries: { some: { ...sentDelivery, sentAt: { gte: cutoff } } } }
-                ]
-              }
-            }
-          }
-        }),
-        this.pipelineFollowUps(artistId, cutoff, {
-          campaign: { artistId }, prospect: { artistId },
-          OR: [answered, { deliveries: { some: sentDelivery } }]
-        }),
+        db.bookingProspect.count({ where: dueProspect }),
+        pipelineFollowUps,
         db.venue.findMany({
           where: {
             artistId,
@@ -110,11 +112,12 @@ export class BookingLoopService {
             artistId, status: { in: ["proposed", "pending"] }, actionType: "outbound_email_batch",
             OR: [{ bookingCampaign: { artistId } }, { campaignDeliveries: { some: { artistId } } }]
           }
-        })
+        }),
+        bookingPipelineActions(db, artistId, now, pipelineFollowUps, dueProspect, dueRecipient)
       ]);
 
     return buildBookingLoop({
-      artistId, replyCount, campaignFollowUpCount, pipelineFollowUpCount, pendingPitchCount,
+      artistId, replyCount, campaignFollowUpCount, pipelineFollowUpCount: pipelineFollowUpIds.length, pendingPitchCount, pipeline,
       hasPitchTemplate: Boolean(template),
       hasReadyProspect: Boolean(readyProspect),
       targets: [
@@ -139,7 +142,7 @@ export class BookingLoopService {
       },
       select: { id: true }
     });
-    if (opportunities.length === 0) return 0;
+    if (opportunities.length === 0) return [];
 
     // Use the recorded stage transition, so unrelated edits never reset the clock.
     const outreach = await db.auditEvent.findMany({
@@ -155,6 +158,6 @@ export class BookingLoopService {
       orderBy: { createdAt: "desc" },
       distinct: ["aggregateId"]
     });
-    return outreach.filter((event) => event.createdAt < cutoff).length;
+    return outreach.filter((event) => event.createdAt < cutoff).map(({ aggregateId }) => aggregateId);
   }
 }

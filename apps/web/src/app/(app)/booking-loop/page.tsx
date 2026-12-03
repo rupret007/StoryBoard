@@ -18,7 +18,7 @@ export default async function BookingLoopPage() {
     <div className="max-w-3xl space-y-6">
       <PageHeader
         title="Weekly booking loop"
-        description="Work through replies, follow-ups, and your next round of pitch drafts."
+        description="Work through replies, offers, holds, show logistics, and your next round of pitch drafts."
       />
       {!data ? (
         <SurfaceCard>
@@ -41,13 +41,25 @@ export default async function BookingLoopPage() {
               const next = step.id === data.loop.nextStepId;
               return (
                 <li key={step.id} aria-current={next ? "step" : undefined}>
-                  <SurfaceCard className={next ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}>
+                  <SurfaceCard className={`min-w-0 [overflow-wrap:anywhere] ${next ? "border-[var(--accent)]/50 bg-[var(--accent-muted)]" : ""}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-sm font-semibold">{step.title}</h2>
                       <Badge variant="neutral">{step.count}</Badge>
                       {next ? <Badge variant="accent">Next step</Badge> : null}
                     </div>
-                    <p className="mt-2 text-sm text-[var(--text-secondary)]">{step.detail}</p>
+                    {"items" in step ? step.items.length > 0 ? (
+                      <ul className="mt-2 divide-y divide-[var(--border)] text-sm">
+                        {step.items.map((item) => (
+                          <li key={item.id}>
+                            <Link href={item.href} className="flex min-h-11 flex-col justify-center py-2 hover:underline">
+                              <span className="font-medium text-[var(--accent)]">{item.label}</span>
+                              <span className="text-[var(--text-secondary)]">{item.detail}</span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="mt-2 text-sm text-[var(--text-secondary)]">Nothing needs attention.</p>
+                      : <p className="mt-2 text-sm text-[var(--text-secondary)]">{step.detail}</p>}
                     {step.id === "targets" && data.loop.targets.length > 0 ? (
                       <ul className="mt-3 list-disc space-y-1 break-words pl-5 text-sm">
                         {data.loop.targets.map((target) => (
@@ -62,6 +74,8 @@ export default async function BookingLoopPage() {
                         {step.id === "replies" ? "Open Booking inbox"
                           : step.id === "targets" ? "Find shows"
                           : step.id === "approvals" ? "Open Approvals"
+                          : step.id === "offers" || step.id === "settle" ? "Open Deals"
+                          : step.id === "advance" ? "Open show operations"
                           : step.href === "/booking" ? "Open Booking pipeline"
                           : step.id === "draft" && step.count > 0 && data.canManage ? "Start a draft campaign"
                           : "Open Pitch campaigns"}
