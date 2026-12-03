@@ -36,7 +36,7 @@ export class GoogleOAuthCallbackController {
   ) {
     const webUrl = this.config.getOrThrow<string>("WEB_URL");
     const failRedirect = (reason: string) =>
-      reply.redirect(
+      reply.code(302).redirect(
         `${webUrl}/?googleError=${encodeURIComponent(reason)}`
       );
 
@@ -131,6 +131,6 @@ export class GoogleOAuthCallbackController {
     } catch {
       /* enqueue is best-effort */
     }
-    return reply.redirect(`${webUrl}/?googleConnected=1`);
+    return reply.code(302).redirect(`${webUrl}/?googleConnected=1`);
   }
 }
