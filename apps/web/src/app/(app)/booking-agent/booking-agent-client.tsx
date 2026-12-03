@@ -6,7 +6,7 @@ import { SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-export type OptOutRow = BookingOptOut & { id: string; reason: string | null; source: "manual" | "reply" };
+export type OptOutRow = BookingOptOut & { id: string; reason: string | null; source: "manual" | "reply" | "bounce" };
 
 const autonomyCopy = {
   draft_only: "Draft only — prepares drafts for a human to send from Approvals or Gmail.",

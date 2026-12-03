@@ -127,7 +127,10 @@ export function FansClient({ artistId, canManage, shows, initialEventId }: {
           <div><label htmlFor="fan-source">Source</label><select key={eventId} id="fan-source" name="source" className="sb-input" defaultValue={eventId ? "show" : "other"}>
             {sources.map((source) => <option key={source} value={source}>{source.charAt(0).toUpperCase() + source.slice(1)}</option>)}
           </select></div>
-          <label className="block"><input type="checkbox" name="consent" required /> This fan asked to hear from the band</label>
+          <label htmlFor="fan-add-consent" className="flex min-h-11 cursor-pointer items-center gap-2">
+            <input id="fan-add-consent" type="checkbox" name="consent" className="shrink-0" required />
+            This fan asked to hear from the band
+          </label>
           <button className="sb-btn-primary" disabled={busy}>Add fan</button>
         </form>
       </SurfaceCard>
@@ -135,7 +138,10 @@ export function FansClient({ artistId, canManage, shows, initialEventId }: {
         <h2 className="font-semibold">Paste list</h2>
         <form onSubmit={importFans} className="mt-2 space-y-2">
           <label className="block">One fan per line (email, name, city)<textarea name="rows" className="sb-input" rows={5} required /></label>
-          <label className="block"><input type="checkbox" name="consent" required /> Everyone on this list asked to hear from the band</label>
+          <label htmlFor="fan-import-consent" className="flex min-h-11 cursor-pointer items-center gap-2">
+            <input id="fan-import-consent" type="checkbox" name="consent" className="shrink-0" required />
+            Everyone on this list asked to hear from the band
+          </label>
           <button className="sb-btn-primary" disabled={busy}>Import fans</button>
         </form>
         {result ? <div role="status" className="mt-2 text-sm">

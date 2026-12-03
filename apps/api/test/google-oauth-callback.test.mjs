@@ -32,9 +32,14 @@ function config(values) {
 function replyCapture() {
   return {
     redirects: [],
+    statusCode: null,
+    code(statusCode) {
+      this.statusCode = statusCode;
+      return this;
+    },
     redirect(url) {
       this.redirects.push(url);
-      return url;
+      return this;
     }
   };
 }
@@ -92,6 +97,7 @@ test("Google integration callback re-checks current owner membership before stor
   );
   const reply = replyCapture();
   await controller.callback("auth-code", state, undefined, {}, reply);
+  assert.equal(reply.statusCode, 302);
   assert.match(reply.redirects[0] ?? "", /googleError=not_authorized/);
   assert.deepEqual(upserts, []);
 });
@@ -115,6 +121,7 @@ test("Google integration callback refuses a demoted member before token exchange
   );
   const reply = replyCapture();
   await controller.callback("auth-code", state, undefined, {}, reply);
+  assert.equal(reply.statusCode, 302);
   assert.match(reply.redirects[0] ?? "", /googleError=not_authorized/);
   assert.deepEqual(upserts, []);
 });

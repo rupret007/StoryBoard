@@ -10,7 +10,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
 import { renderTextPdf } from "./simple-pdf";
-import { defaultEventDurationMs, effectiveEnd, eventOverlapConflicts, type RehearsalCreate, type RehearsalQuery, type RehearsalSlot } from "./rehearsal-schedule";
+import { defaultEventDurationMs, effectiveEnd, eventOverlapConflicts, openRehearsalSlots, rehearsalCandidates, type RehearsalCreate, type RehearsalQuery, type RehearsalSlot, type RehearsalSuggestionQuery } from "./rehearsal-schedule";
 import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
 import { deterministicShowReadiness } from "./event-readiness";
 import { deterministicEventDayOf } from "./event-day-of";
@@ -267,19 +267,20 @@ export class OperationsService {
     });
   }
 
-  private async conflictsForEvents(artistId: string, events: EventConflictInput[]) {
+  private async conflictsForEvents(artistId: string, events: EventConflictInput[], { activeOnly = false } = {}) {
     const dated = events.map((event) => ({ day: eventLocalDate(event), throughDay: event.throughDay, participants: event.participants }));
     const days = dated.flatMap(({ day, throughDay }) => day ? [day, throughDay ?? day] : []).sort();
     const from = days[0];
     const to = days.at(-1);
+    const memberScope = activeOnly ? { bandMember: { artistId, active: true } } : {};
     const [blocks, ruleRows] = from && to ? await Promise.all([
       this.prisma.client.memberUnavailability.findMany({
-        where: { artistId, startsOn: { lte: new Date(to) }, endsOn: { gte: new Date(from) } },
+        where: { artistId, ...memberScope, startsOn: { lte: new Date(to) }, endsOn: { gte: new Date(from) } },
         include: timeOffInclude,
         orderBy: [{ startsOn: "asc" }, { endsOn: "asc" }, { id: "asc" }]
       }),
       this.prisma.client.memberUnavailabilityRule.findMany({
-        where: { artistId, startsOn: { lte: new Date(to) }, OR: [{ untilOn: null }, { untilOn: { gte: new Date(from) } }] },
+        where: { artistId, ...memberScope, startsOn: { lte: new Date(to) }, OR: [{ untilOn: null }, { untilOn: { gte: new Date(from) } }] },
         include: timeOffInclude,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }]
       })
@@ -370,14 +371,14 @@ export class OperationsService {
     ]);
     return events.map((event) => deterministicShowReadiness(event, members, now));
   }
-  private async rehearsalConflicts(artistId: string, slots: { id?: string; startsAt: Date; endsAt: Date | null; timezone: string | null }[]) {
+  private async rehearsalConflicts(artistId: string, slots: { id?: string; startsAt: Date; endsAt: Date | null; timezone: string | null }[], options?: { activeOnly: boolean }) {
     if (!slots.length) return [];
     const from = Math.min(...slots.map(({ startsAt }) => startsAt.getTime()));
     const to = Math.max(...slots.map(({ startsAt, endsAt }) => effectiveEnd(startsAt, endsAt)));
     const [timeOff, events] = await Promise.all([
       this.conflictsForEvents(artistId, slots.map((slot) => ({
         ...slot, throughDay: eventLocalDate({ ...slot, startsAt: new Date(effectiveEnd(slot.startsAt, slot.endsAt) - 1) })
-      }))),
+      })), options),
       this.prisma.client.bandEvent.findMany({
         where: { artistId, status: { not: "cancelled" }, startsAt: { not: null, lt: new Date(to) },
           OR: [{ endsAt: { gt: new Date(from) } }, { endsAt: null, startsAt: { gt: new Date(from - defaultEventDurationMs) } }] },
@@ -418,6 +419,11 @@ export class OperationsService {
       startsAt: new Date(startsAt), endsAt: endsAt ? new Date(endsAt) : null, timezone
     }]);
     return conflicts ?? [];
+  }
+
+  async rehearsalSuggestions(artistId: string, query: RehearsalSuggestionQuery) {
+    const candidates = rehearsalCandidates(query);
+    return openRehearsalSlots(candidates, await this.rehearsalConflicts(artistId, candidates, { activeOnly: true }));
   }
 
   async createRehearsal(artistId: string, { notes, ...input }: RehearsalCreate, actorLabel: string, actorOperatorId: string) {

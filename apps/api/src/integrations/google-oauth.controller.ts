@@ -80,6 +80,6 @@ export class IntegrationsGoogleLinkController {
       state
     });
     const url = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-    return reply.redirect(url);
+    reply.code(302).redirect(url);
   }
 }

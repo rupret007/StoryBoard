@@ -11,7 +11,8 @@ const replyBodies = {
   unknown: "Message received."
 };
 
-type ScriptedReply = { kind: keyof typeof replyBodies; body?: string; subject?: string; fromEmail?: string; isFromUser?: boolean };
+type ScriptedReply = { kind: keyof typeof replyBodies; body?: string; subject?: string; fromEmail?: string; isFromUser?: boolean } &
+  Partial<Pick<GmailThreadMessage, "threadId" | "headers" | "inReplyTo" | "references">>;
 type Outbound = GmailDraft & { kind: "draft" | "send"; id: string; threadId: string };
 
 export class SimulatedMailbox implements GmailAdapter {
@@ -58,7 +59,7 @@ export class SimulatedMailbox implements GmailAdapter {
     const to = input.to.trim().toLowerCase();
     this.threads.set(threadId, to);
     this.outbound.set(to, [...(this.outbound.get(to) ?? []), { ...input, to, kind, id, threadId }]);
-    return { id, threadId, preview: `To: ${to}\nSubject: ${input.subject}\n\n${input.body}` };
+    return { id, threadId, rfcMessageId: `<${id}@example.com>`, preview: `To: ${to}\nSubject: ${input.subject}\n\n${input.body}` };
   }
 
   async draftMessage(input: GmailDraft) {
@@ -77,7 +78,8 @@ export class SimulatedMailbox implements GmailAdapter {
     const history = this.received.get(threadId) ?? [];
     const reply = this.replies.get(threadId)?.shift() ?? this.replies.get(fromEmail)?.shift();
     if (reply) history.push({
-      messageId: `simulated-reply-${++this.sequence}`, threadId, fromEmail: reply.fromEmail ?? fromEmail,
+      messageId: `simulated-reply-${++this.sequence}`, threadId: reply.threadId ?? threadId,
+      headers: reply.headers, inReplyTo: reply.inReplyTo, references: reply.references, fromEmail: reply.fromEmail ?? fromEmail,
       receivedAt: new Date().toISOString(), isFromUser: reply.isFromUser ?? false,
       subject: reply.subject, bodyText: reply.body ?? replyBodies[reply.kind]
     });
