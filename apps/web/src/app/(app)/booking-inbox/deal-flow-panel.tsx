@@ -1,0 +1,176 @@
+"use client";
+
+import { formatDealDate, formatDealFee } from "@storyboard/shared";
+import { Badge, SurfaceCard } from "@storyboard/ui";
+import { Handshake } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { scopedApiFetch } from "@/lib/api";
+
+type Terms = { feeMinor: number | null; currency: string; date: string | null };
+
+export type DealFlowItem = {
+  id: string;
+  title: string;
+  status: string;
+  offer: Terms;
+  counter: { feeMinor: number | null; date: string | null; note: string | null } | null;
+  counterWaiting: boolean;
+  terms: string | null;
+  buyerName: string | null;
+  hasBuyerEmail: boolean;
+  opportunity: { id: string; title: string; stage: string } | null;
+  eventId: string | null;
+  nextStep: string;
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  draft: "Draft", proposed: "Offer in", negotiating: "Countered", accepted: "Booked", declined: "Passed", cancelled: "Cancelled", completed: "Done"
+};
+const OPEN = new Set(["draft", "proposed", "negotiating"]);
+
+function termsLine(terms: { feeMinor: number | null; date: string | null }, currency: string) {
+  const parts = [
+    terms.feeMinor !== null ? formatDealFee(terms.feeMinor, currency) : "No fee yet",
+    terms.date ? formatDealDate(terms.date) : "No date yet"
+  ];
+  return parts.join(" · ");
+}
+
+function errorText(cause: unknown, fallback: string) {
+  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : fallback;
+}
+
+/** Offers the band is deciding on. Counters and acceptances only ever land in Approvals. */
+export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
+  artistId: string | null; canManage: boolean; deals: DealFlowItem[] | null; loadError: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [counterFor, setCounterFor] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; basis: "their_offer" | "our_counter" } | null>(null);
+  const [fee, setFee] = useState("");
+  const [date, setDate] = useState("");
+  const [note, setNote] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(key: string, path: string, json: unknown, done: string) {
+    setBusy(key);
+    setError(null);
+    setMessage(null);
+    try {
+      await scopedApiFetch(artistId)(path, { method: "POST", json });
+      setMessage(done);
+      setCounterFor(null);
+      setConfirming(null);
+      router.refresh();
+    } catch (cause) {
+      setError(errorText(cause, "That did not work. Nothing was sent. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function submitCounter(deal: DealFlowItem) {
+    const dollars = fee.trim() ? Number(fee) : null;
+    if (dollars !== null && (!Number.isFinite(dollars) || dollars < 0)) {
+      setError("Enter the fee as a number, like 500.");
+      return;
+    }
+    const json = {
+      ...(dollars !== null ? { feeMinor: Math.round(dollars * 100) } : {}),
+      ...(date ? { date } : {}),
+      ...(note.trim() ? { note: note.trim() } : {})
+    };
+    void run(`counter-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/prepare-counter`, json,
+      `Your counter to ${deal.title} is waiting in Approvals as a Gmail draft. Nothing was sent.`);
+  }
+
+  return (
+    <SurfaceCard>
+      <section aria-labelledby="deals-heading" data-testid="deal-flow">
+        <div className="flex items-center gap-2">
+          <Handshake className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+          <h2 id="deals-heading" className="text-lg font-semibold">Offers and deals</h2>
+        </div>
+        {loadError || !deals ? (
+          <p role="alert" className="mt-3 text-sm text-amber-100">Deals could not be loaded. Refresh to try again; a missing list does not mean there are no offers.</p>
+        ) : deals.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">No open offers. Start a deal from an offer in Needs you.</p>
+        ) : (
+          <ol className="mt-4 space-y-3">
+            {deals.map((deal) => {
+              const open = OPEN.has(deal.status);
+              return (
+                <li key={deal.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <Badge variant={open ? "warning" : "neutral"}>{STATUS_LABELS[deal.status] ?? deal.status}</Badge>
+                    <span className="font-semibold wrap-anywhere">{deal.title}</span>
+                    {deal.buyerName ? <span className="text-[var(--text-secondary)] wrap-anywhere">{deal.buyerName}</span> : null}
+                  </div>
+                  <p className="mt-1 text-sm">Their offer: {termsLine(deal.offer, deal.offer.currency)}</p>
+                  {deal.counter ? (
+                    <p className="mt-1 text-sm">Your counter: {termsLine({ feeMinor: deal.counter.feeMinor ?? deal.offer.feeMinor, date: deal.counter.date ?? deal.offer.date }, deal.offer.currency)}</p>
+                  ) : null}
+                  {deal.terms ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">Terms: {deal.terms}</p> : null}
+                  <p className="mt-2 text-sm font-medium">{deal.nextStep}</p>
+                  {open && canManage ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {!deal.counterWaiting ? (
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => { setCounterFor(counterFor === deal.id ? null : deal.id); setConfirming(null); }}>
+                          Counter
+                        </button>
+                      ) : null}
+                      <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer" }); setCounterFor(null); }}>
+                        Accept their offer
+                      </button>
+                      {deal.counter && !deal.counterWaiting ? (
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter" }); setCounterFor(null); }}>
+                          They said yes to our counter
+                        </button>
+                      ) : null}
+                      <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
+                        onClick={() => void run(`pass-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/pass`, {}, `Passed on ${deal.title}. Nothing was sent.`)}>
+                        Pass
+                      </button>
+                    </div>
+                  ) : null}
+                  {open && canManage && confirming?.id === deal.id ? (
+                    <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
+                      <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
+                          onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, { basis: confirming.basis },
+                            deal.hasBuyerEmail ? `Booked ${deal.title}. The reply is waiting in Approvals. Nothing was sent.` : `Booked ${deal.title}. Add the venue's email to prepare a reply.`)}>
+                          {busy === `accept-${deal.id}` ? "Booking…" : "Yes, book it"}
+                        </button>
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => setConfirming(null)}>Not yet</button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {open && canManage && counterFor === deal.id ? (
+                    <form className="mt-3 grid gap-2 text-sm sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); submitCounter(deal); }}>
+                      <label className="grid gap-1">Fee ({deal.offer.currency})<input className="sb-input" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} placeholder="500" /></label>
+                      <label className="grid gap-1">Date<input className="sb-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+                      <label className="grid gap-1 sm:col-span-3">Note<textarea className="sb-input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
+                      <div className="sm:col-span-3">
+                        <button type="submit" className="sb-btn-primary min-h-11" disabled={busy !== null || !deal.hasBuyerEmail}>
+                          {busy === `counter-${deal.id}` ? "Preparing…" : "Prepare counter for approval"}
+                        </button>
+                        {!deal.hasBuyerEmail ? <p className="mt-1 text-[var(--text-secondary)]">Add the venue&apos;s email to the deal first.</p> : null}
+                      </div>
+                    </form>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {message ? <p role="status" className="mt-3 text-sm font-semibold">{message} <Link href="/approvals" className="underline">Open Approvals</Link></p> : null}
+        {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
+      </section>
+    </SurfaceCard>
+  );
+}

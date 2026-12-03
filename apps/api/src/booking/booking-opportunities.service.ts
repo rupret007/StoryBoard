@@ -134,52 +134,60 @@ export class BookingOpportunitiesService {
   }
 
   async booked(artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string) {
-    const actor = { actorLabel, actorOperatorId };
-    return this.stageTransaction(async (tx) => {
-      const existing = await this.loadForStage(tx, artistId, id);
-      const prior = await tx.auditEvent.findFirst({
-        where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
-        select: { id: true }
-      });
-      if (!prior) {
-        const linked = await this.linkedEvent(tx, artistId, id);
-        if (linked && (linked.status === "completed" || linked.status === "cancelled")) {
-          throw new ConflictException("The linked show is already completed or cancelled");
-        }
-        const startsAt = new Date(input.date.length === 10 ? `${input.date}T12:00:00.000Z` : input.date);
-        const day = startsAt.toISOString().slice(0, 10);
-        if (await anotherShowThatDay(tx, artistId, existing, day)) {
-          throw new ConflictException("Another show is already booked that day");
-        }
-        const terms = {
-          ...(input.feeMinor !== undefined && { proposedFeeMinor: input.feeMinor }),
-          ...(input.currency && { proposedCurrency: input.currency })
-        };
-        const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
-        const productionNotes = [linked?.productionNotes, input.notes,
-          input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
-        const eventInput = {
-          startsAt,
-          guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
-          ...(currency && { currency }),
-          ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
-          ...(productionNotes && { productionNotes })
-        };
-        const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
-          { opportunity: { targetDate: startsAt, ...terms }, event: eventInput }, linked);
-        const event = linked ? await tx.bandEvent.update({
-          where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
-        }) : newEvent;
-        if (!event) throw new NotFoundException("Linked event not found");
-        await finishBooking(tx, this.audit, existing, { id: event.id, startsAt }, actor);
+    return this.stageTransaction((tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }), 1);
+  }
+
+  /**
+   * "Booked it" inside the caller's serializable transaction (used when a deal
+   * is accepted). Idempotent: a second call returns the existing booking.
+   */
+  async bookedWithin(
+    tx: Prisma.TransactionClient, artistId: string, id: string, input: BookedOpportunityInput,
+    actor: { actorLabel: string; actorOperatorId: string }
+  ) {
+    const existing = await this.loadForStage(tx, artistId, id);
+    const prior = await tx.auditEvent.findFirst({
+      where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
+      select: { id: true }
+    });
+    if (!prior) {
+      const linked = await this.linkedEvent(tx, artistId, id);
+      if (linked && (linked.status === "completed" || linked.status === "cancelled")) {
+        throw new ConflictException("The linked show is already completed or cancelled");
       }
-      const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
-        where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }
-      });
-      const event = await this.linkedEvent(tx, artistId, id);
+      const startsAt = new Date(input.date.length === 10 ? `${input.date}T12:00:00.000Z` : input.date);
+      const day = startsAt.toISOString().slice(0, 10);
+      if (await anotherShowThatDay(tx, artistId, existing, day)) {
+        throw new ConflictException("Another show is already booked that day");
+      }
+      const terms = {
+        ...(input.feeMinor !== undefined && { proposedFeeMinor: input.feeMinor }),
+        ...(input.currency && { proposedCurrency: input.currency })
+      };
+      const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
+      const productionNotes = [linked?.productionNotes, input.notes,
+        input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+      const eventInput = {
+        startsAt,
+        guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
+        ...(currency && { currency }),
+        ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
+        ...(productionNotes && { productionNotes })
+      };
+      const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
+        { opportunity: { targetDate: startsAt, ...terms }, event: eventInput }, linked);
+      const event = linked ? await tx.bandEvent.update({
+        where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
+      }) : newEvent;
       if (!event) throw new NotFoundException("Linked event not found");
-      return { opportunity, event, tasks: opportunity.tasks };
-    }, 1);
+      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt }, actor);
+    }
+    const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
+      where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }
+    });
+    const event = await this.linkedEvent(tx, artistId, id);
+    if (!event) throw new NotFoundException("Linked event not found");
+    return { opportunity, event, tasks: opportunity.tasks };
   }
 
   private async stageTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>, retries = 0): Promise<T> {

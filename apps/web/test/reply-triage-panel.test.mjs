@@ -49,7 +49,8 @@ test("needs-you replies from both sources show with counts, labels and the mailb
   assert.match(all, /3 days waiting/);
   assert.deepEqual(elements(tree).filter(({ type }) => type === "a").map(({ props: p }) => p.href), ["/booking-inbox#reply-r1", "/booking-agent?tab=replies"]);
   const buttons = elements(tree).filter(({ type }) => type === "button");
-  assert.equal(buttons.length, 1, "only campaign replies get a prepare button");
+  assert.deepEqual(buttons.map((button) => text(button)), ["Prepare an answer for approval", "Start a deal"],
+    "only campaign replies get buttons; only offers can start a deal");
   buttons[0].props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json]))),
@@ -57,6 +58,21 @@ test("needs-you replies from both sources show with counts, labels and the mailb
   assert.equal(refreshes.length, 1);
   const status = elements(component.render(props)).find(({ props: p }) => p?.role === "status");
   assert.match(text(status), /Gmail draft\. Nothing was sent\./);
+});
+
+test("an offer can start a deal; it only records the deal and says nothing was sent", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes, async () => ({ deal: { id: "d1" }, reused: false }));
+  const props = { artistId: "test-band", canManage: true, triage: triage({ needsYou: [item(), item({ id: "r2", category: "needs_info" })] }), loadError: false };
+  const starts = elements(component.render(props)).filter(({ type, props: p }) => type === "button" && text({ type, props: p }) === "Start a deal");
+  assert.equal(starts.length, 1, "questions do not get a deal button");
+  starts[0].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json]))),
+    [["test-band", "/deal-flow/start", "POST", { replyId: "r1" }]]);
+  assert.equal(refreshes.length, 1);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /now a deal under Offers and deals\.\s+Nothing was sent\./);
 });
 
 test("viewers cannot prepare; Gmail states are described honestly", () => {
