@@ -17,6 +17,8 @@ import { BookingProspectsService } from "./booking-prospects.service";
 import { BookingRepliesController } from "./booking-replies.controller";
 import { BookingRepliesService } from "./booking-replies.service";
 import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
+import { BandRulesController } from "./band-rules.controller";
+import { BandRulesService } from "./band-rules.service";
 import { DealFlowController } from "./deal-flow.controller";
 import { DealFlowService } from "./deal-flow.service";
 import { ReplyTriageController } from "./reply-triage.controller";
@@ -33,6 +35,7 @@ import { ReplyTriageService } from "./reply-triage.service";
     BookingMarketSprintsController,
     BookingRepliesController,
     ReplyTriageController,
+    BandRulesController,
     DealFlowController
   ],
   providers: [
@@ -45,9 +48,10 @@ import { ReplyTriageService } from "./reply-triage.service";
     BookingMarketSprintsService,
     BookingRepliesService,
     ReplyTriageService,
+    BandRulesService,
     DealFlowService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
-  exports: [BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
+  exports: [BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
 })
 export class BookingModule {}

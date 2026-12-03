@@ -22,6 +22,7 @@ const member = {
   updatedAt: "2030-01-01T00:00:00.000Z"
 };
 
+const emptyRules = { rules: {}, configured: false, approved: false, approvedAt: null, updatedAt: null, facts: [] };
 const profileResponse = (profile, missing = []) => ({ profile, ready: missing.length === 0, missing });
 const control = (nodes, label) => elements(nodes.find((node) => node.type === "label" && node.props.children[0].props.children === label))
   .find((node) => node.type === "input" || node.type === "textarea").props;
@@ -37,6 +38,8 @@ function fixture(fetch) {
   });
   let mounted;
   let refreshes = 0;
+  // The rules card has its own tests (band-rules-card.test.mjs); here only its wiring is checked.
+  function BandRulesCard() { return null; }
   const imports = {
     "@/lib/api": api,
     "@storyboard/ui": { Badge: "span", SurfaceCard: "section", PageHeader: "header" },
@@ -51,7 +54,8 @@ function fixture(fetch) {
       ...imports,
       "@/components/booking-profile-form": { BookingProfileForm },
       "@/lib/api-server": serverApi,
-      "./band-members": { BandMembers }
+      "./band-members": { BandMembers },
+      "./band-rules-card": { BandRulesCard }
     }
   });
   function mount(Component) {
@@ -68,7 +72,8 @@ function fixture(fetch) {
       return {
         editor: editor.props,
         editorKey: editor.key,
-        roster: nodes.find((node) => node.type === BandMembers).props
+        roster: nodes.find((node) => node.type === BandMembers).props,
+        rules: nodes.find((node) => node.type === BandRulesCard).props
       };
     },
     mountProfile: () => mount(BookingProfileForm),
@@ -91,6 +96,7 @@ test("Band profile keeps the booking draft through a failed profile refresh and 
     }
     assert.equal(headers.get("x-artist-id"), currentArtistId);
     if (path === "/manager/members") return Response.json([]);
+    if (path === "/band-rules") return Response.json(emptyRules);
     assert.equal(path, "/booking-profile");
     if (!profileAvailable) return new Response(null, { status: 503 });
     return Response.json(profileResponse({
@@ -148,6 +154,7 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   const booking = mountProfile();
   const roster = mountRoster();
   let page = await loadBand();
+  assert.equal(page.rules.initial, null, "a failed rules load reaches the card as missing, not empty");
   assert.ok(hasText(booking(page.editor), "Profile unavailable"));
   assert.ok(!booking(page.editor).some((node) => node.type === "form"));
   assert.ok(hasText(roster(page.roster), "Band members could not be loaded. Reload this page to try again."));
@@ -156,8 +163,10 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   page = await loadBand();
   assert.deepEqual(requests.splice(0), Array.from({ length: 2 }, () => [
     { method: "GET", path: "/booking-profile", artistId, cache: "no-store" },
-    { method: "GET", path: "/manager/members", artistId, cache: "no-store" }
+    { method: "GET", path: "/manager/members", artistId, cache: "no-store" },
+    { method: "GET", path: "/band-rules", artistId, cache: "no-store" }
   ]).flat());
+  assert.deepEqual([page.rules.artistId, page.rules.canManage, page.rules.isOwner], [artistId, true, false]);
   const recovered = booking(page.editor);
   assert.equal(control(recovered, "Home city").value, profileFields.homeCity);
   assert.equal(control(recovered, "Short booking pitch").value, profileFields.bookingPitch);
@@ -203,6 +212,7 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
 
   role = "viewer";
   page = await loadBand();
+  assert.equal(page.rules.canManage, false);
   assert.equal(page.editor.artistId, null);
   assert.equal(page.roster.artistId, null);
   const readOnly = booking(page.editor);
@@ -221,6 +231,7 @@ test("the Band profile editor preserves booking payload serialization", async ()
     }
     assert.equal(headers.get("x-artist-id"), artistId);
     if (path === "/manager/members") return Response.json([]);
+    if (path === "/band-rules") return Response.json(emptyRules);
     assert.equal(path, "/booking-profile");
     if (method === "GET") return Response.json(profileResponse(profileFields));
     assert.equal(method, "PUT");
