@@ -9,6 +9,7 @@ import { APP_NAV_LABELS, isSafeHttpUrl } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueImportCard } from "./venue-import-card";
+import { AskGrokBot } from "@/components/ask-grok-bot";
 
 type VenuePackDetail = {
   venue: Venue;
@@ -282,6 +283,7 @@ export function VenuesClient({
           canManage={canManage && !loadError}
         />
         <VenuePackPanel
+          artistId={artistId}
           selectedId={selectedId}
           detail={packDetail}
           loading={packLoading}
@@ -523,6 +525,7 @@ function VenueRow({
 }
 
 function VenuePackPanel({
+  artistId,
   selectedId,
   detail,
   loading,
@@ -535,6 +538,7 @@ function VenuePackPanel({
   onCreateProspect,
   onRetry
 }: {
+  artistId: string | null;
   selectedId: string | null;
   detail: VenuePackDetail | null;
   loading: boolean;
@@ -725,6 +729,14 @@ function VenuePackPanel({
             Add a booking email or safe apply URL on this venue before creating a prospect.
           </p>
         ) : null}
+        <AskGrokBot
+          key={venue.id}
+          artistId={artistId}
+          defaultKind="call"
+          venueId={venue.id}
+          defaultSummary={`${venue.name}: `}
+          disabled={!canManage}
+        />
       </div>
     </SurfaceCard>
   );

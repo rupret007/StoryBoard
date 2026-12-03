@@ -8,6 +8,7 @@ import { AppModule } from "./app.module";
 import "./auth/request-operator";
 import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
 import { attachStripeWebhookRawBody } from "./integrations/stripe-webhook-raw-body";
+import { attachGrokBotRawBody } from "./grokbot/grokbot-raw-body";
 import { SocialMediaUploadAdapter } from "./social/social-media-upload-adapter";
 
 async function bootstrap() {
@@ -35,6 +36,7 @@ async function bootstrap() {
 
   const fastify = app.getHttpAdapter().getInstance();
   attachStripeWebhookRawBody(fastify);
+  attachGrokBotRawBody(fastify);
 
   const port = config.getOrThrow<number>("API_PORT");
   const listenHost = config.get<string>("API_LISTEN_HOST") ?? "0.0.0.0";
