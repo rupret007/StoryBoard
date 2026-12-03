@@ -330,7 +330,6 @@ export function VenuesClient({
           artistId={artistId}
           selectedId={selectedId}
           detail={packDetail}
-          artistId={artistId}
           onScheduleSaved={() => router.refresh()}
           loading={packLoading}
           error={packError}
@@ -633,7 +632,6 @@ function VenuePackPanel({
   artistId,
   selectedId,
   detail,
-  artistId,
   onScheduleSaved,
   loading,
   error,
@@ -648,7 +646,6 @@ function VenuePackPanel({
   artistId: string | null;
   selectedId: string | null;
   detail: VenuePackDetail | null;
-  artistId: string | null;
   onScheduleSaved: () => void;
   loading: boolean;
   error: string;
