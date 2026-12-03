@@ -1,4 +1,4 @@
-import { assertGmailProviderReady, gmailRealRequired } from "./gmail-provider-guard";
+import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
@@ -1875,8 +1875,14 @@ export class ApprovalsService {
 
     if (gmailRealRequired() && (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch")) {
       // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
+      // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
       const gmailAdapters = await this.registryResolver.resolveForArtist(artistId);
-      assertGmailProviderReady(approvalRow.actionType, gmailAdapters.gmail.mode, true);
+      const artistConnection = await this.registryResolver.artistHasGoogleConnection(artistId);
+      assertGmailProviderReady(
+        approvalRow.actionType,
+        { mode: gmailAdapters.gmail.mode, source: classifyGmailSource(artistConnection, gmailAdapters.gmail.mode) },
+        true
+      );
     }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
