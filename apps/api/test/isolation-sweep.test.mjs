@@ -1445,7 +1445,7 @@ test("venue route inventory and research resolve the viewer's band before readin
   assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /venues")).sort(), [
     "GET /venues", "GET /venues/:id", "GET /venues/:id/pack", "GET /venues/research",
     "PATCH /venues/:id", "POST /venues", "POST /venues/:id/opportunities", "POST /venues/:id/prospects",
-    "POST /venues/import"
+    "POST /venues/import", "PUT /venues/:id/do-not-contact"
   ]);
   const { VenuesService } = await load("venues/venues.service.js");
   const own = { artistId: BAND_A, city: "Example City", region: "Example State", country: null, notes: null,

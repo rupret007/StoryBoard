@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { APP_NAV_LABELS, isSafeHttpUrl, type VenueResearch } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
+import { VenueDoNotContact } from "./venue-do-not-contact";
 import { VenueSchedule, VenueSeasonChip } from "./venue-schedule";
 import { VenueImportCard } from "./venue-import-card";
 import { AskGrokBot } from "@/components/ask-grok-bot";
@@ -713,6 +714,8 @@ function VenuePackPanel({
 
       <VenueSchedule key={venue.id} venue={venue} artistId={canManage ? artistId : null}
         suggestion={detail.suggestedNextContactAt ?? null} onSaved={onScheduleSaved} />
+
+      <VenueDoNotContact key={`dnc-${venue.id}`} venue={venue} artistId={artistId} canManage={canManage} onSaved={onScheduleSaved} />
 
       <dl className="space-y-2 text-sm">
         <div>

@@ -95,6 +95,9 @@ export type Venue = {
   seasonNotes?: string | null;
   nextContactAt?: string | null;
   nextContactNote?: string | null;
+  doNotContact?: boolean;
+  doNotContactReason?: string | null;
+  doNotContactAt?: string | null;
   window?: ProgrammingWindow;
   contactDue?: boolean;
 };

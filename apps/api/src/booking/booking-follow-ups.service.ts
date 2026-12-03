@@ -22,6 +22,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { profileOpenDates } from "./open-dates";
 import { currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { pitchFacts } from "./pitch-facts";
+import { doNotContactRecipients } from "./venue-do-not-contact";
 
 /** Approval statuses that still block preparing another follow-up for a recipient. */
 const OPEN_APPROVAL_STATUSES = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
@@ -80,7 +81,7 @@ export class BookingFollowUpsService {
     });
   }
 
-  private decide(row: RecipientRow, optOuts: Parameters<typeof isBookingOptedOut>[1], now: Date) {
+  private decide(row: RecipientRow, optOuts: Parameters<typeof isBookingOptedOut>[1], doNotContact: ReadonlyMap<string, string>, now: Date) {
     const email = row.contact?.email ?? null;
     const pendingFollowUpApproval = row.deliveries.some((delivery) =>
       delivery.status === BookingCampaignDeliveryStatus.pending &&
@@ -93,6 +94,7 @@ export class BookingFollowUpsService {
       followUpDueAt: row.followUpDueAt,
       contactEmail: email,
       optedOut: Boolean(email && isBookingOptedOut(email, optOuts)),
+      doNotContact: doNotContact.has(row.id),
       pendingFollowUpApproval,
       unconfirmedFollowUp,
       opportunityStage: row.opportunity?.stage ?? null
@@ -101,12 +103,14 @@ export class BookingFollowUpsService {
 
   /** Every pitched recipient with its follow-up state; nothing is written. */
   async list(artistId: string, now = new Date()): Promise<FollowUpRow[]> {
+    const db = this.prisma.client as unknown as Prisma.TransactionClient;
     const [rows, optOuts] = await Promise.all([
-      this.rows(this.prisma.client as unknown as Prisma.TransactionClient, artistId),
+      this.rows(db, artistId),
       this.prisma.client.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } })
     ]);
+    const doNotContact = await doNotContactRecipients(db, artistId, rows.map((row) => row.id));
     return rows.map((row) => {
-      const decision = this.decide(row, optOuts, now);
+      const decision = this.decide(row, optOuts, doNotContact, now);
       return {
         recipientId: row.id,
         campaignId: row.campaignId,
@@ -147,8 +151,9 @@ export class BookingFollowUpsService {
         tx.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } })
       ]);
       if (!artist) throw new BadRequestException("Band not found");
+      const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
       const due = rows.flatMap((row) => {
-        const decision = this.decide(row, optOuts, now);
+        const decision = this.decide(row, optOuts, doNotContact, now);
         return decision.due ? [{ row, step: decision.step }] : [];
       });
       if (input.recipientIds && due.length !== new Set(input.recipientIds).size) {

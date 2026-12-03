@@ -53,7 +53,7 @@ export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string
           <div>
             <h2 id="follow-ups-heading" className="text-lg font-semibold">Follow-ups</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              One follow-up 7 days after a pitch, one last note 14 days later, then StoryBoard stops. A reply, a decline or an opt-out stops it sooner. Each batch waits in Approvals for you.
+              One follow-up 7 days after a pitch, one last note 14 days later, then StoryBoard stops. A reply, a decline, an opt-out or a do-not-contact venue stops it sooner. Each batch waits in Approvals for you.
             </p>
           </div>
           {canManage && due.length ? (

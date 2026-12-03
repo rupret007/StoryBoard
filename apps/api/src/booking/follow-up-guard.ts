@@ -2,6 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import { followUpStopReason, isBookingOptedOut, type FollowUpStopReason } from "@storyboard/shared";
 import { BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
+import { doNotContactRecipients } from "./venue-do-not-contact";
 
 export function isFollowUpPayload(payload: unknown) {
   return Boolean(payload && typeof payload === "object" && !Array.isArray(payload) && "followUp" in payload);
@@ -50,6 +51,7 @@ const REASON_TEXT: Record<FollowUpStopReason | "stale" | "missing", string> = {
   sequence_complete: "all follow-ups were already sent",
   no_email: "a venue has no contact email",
   opted_out: "a venue opted out",
+  do_not_contact: "a venue is marked do not contact",
   delivery_unconfirmed: "an earlier follow-up may or may not have gone out",
   not_due: "it is not due",
   approval_pending: "another follow-up is pending",
@@ -90,6 +92,7 @@ export async function assertFollowUpStillAllowed(
     })
   ]);
   const stages = await currentStages(tx, artistId, rows);
+  const doNotContact = await doNotContactRecipients(tx, artistId, ids);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const unconfirmedIds = new Set(unconfirmed.filter(isUnconfirmedFollowUpDelivery).map((row) => row.recipientId));
   const pending = new Set(ownDeliveries.filter((row) => row.status === BookingCampaignDeliveryStatus.pending).map((row) => row.recipientId));
@@ -108,6 +111,7 @@ export async function assertFollowUpStillAllowed(
         followUpDueAt: row.followUpDueAt,
         contactEmail: row.contact?.email ?? null,
         optedOut: [row.contact?.email, to].some((email) => Boolean(email && isBookingOptedOut(email, optOuts))),
+        doNotContact: doNotContact.has(recipientId),
         pendingFollowUpApproval: false,
         unconfirmedFollowUp: unconfirmedIds.has(recipientId),
         opportunityStage: stages.get(recipientId) ?? null
