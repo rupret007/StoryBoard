@@ -8,7 +8,7 @@ import { ActivityTable, AgentControls, BookingAgentTabs, type ActionRow, type Ag
 
 const sections = ["Overview", "Activity", "Replies", "Holds", "Audit", "Settings"];
 const kinds = ["first_pitch", "follow_up", "reply"];
-const statuses = ["planned", "drafted", "approval_requested", "sent", "blocked"];
+const statuses = ["planned", "drafted", "approval_requested", "sent", "blocked", "bounced", "send_uncertain", "send_failed"];
 const actionFilters = [["kind", kinds], ["status", statuses]] as const;
 const docs = "https://github.com/rupret007/StoryBoard/blob/main/docs/booking-agent.md";
 type Query = Record<string, string | string[] | undefined>;
