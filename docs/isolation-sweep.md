@@ -39,7 +39,7 @@
 | SetupController `/setup-status` | Header | Read-only | Route boundary. Existing `setup-status.test.mjs` covers viewer selection and non-members. |
 | SocialController `/social` | Header. OAuth start also accepts a query band. | Member for media and drops. Owner for approve-and-post and OAuth start. | Foreign post detail rejected. Upload/file and publishing internals untested here. |
 | TasksController `/tasks` | Header | Member | List/detail, patch and prerequisite add/remove. Existing `artist-ownership.test.mjs` checks related records. |
-| VenuesController `/venues` | Header | Member | List/detail/update, including the schedule PATCH. Existing `venue-booking.test.mjs` checks pack and prospect paths. |
+| VenuesController `/venues` | Header | Member | List/detail/update, including the schedule PATCH. `PUT /venues/:id/do-not-contact`: member may mark with a reason, owner-only clear; a foreign band's venue is 404. Existing `venue-booking.test.mjs` checks pack and prospect paths; `venue-do-not-contact.test.mjs` checks the flag and every outbound refusal. |
 | VenueRelationshipController `/venue-relationships` | Header | Member | Per-band tier, our person (this venue's contacts only) and a history of notes, calls, visits and show outcomes. Viewers read; members write. A foreign band's venue is 404 and its shows cannot take an outcome. `venue-relationship.test.mjs`. |
 | WeeklySummaryController `/weekly-summary` | Header | Read-only | Two-band pipeline, tasks, pending approvals, audit and commands. |
 | WorkflowNotificationsController `/workflow/notifications` | Header and recipient operator | Viewer may mark their own notification as read. | List/count/mark-read reject foreign band and other-recipient records. |

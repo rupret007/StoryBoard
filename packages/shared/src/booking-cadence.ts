@@ -22,6 +22,7 @@ export type FollowUpStopReason =
   | "not_due"
   | "no_email"
   | "opted_out"
+  | "do_not_contact"
   | "approval_pending"
   | "pipeline_moved_on"
   | "delivery_unconfirmed";
@@ -33,6 +34,8 @@ export type FollowUpCandidate = {
   followUpDueAt: Date | null;
   contactEmail: string | null;
   optedOut: boolean;
+  /** The recipient's venue is marked do not contact for this band. */
+  doNotContact?: boolean;
   pendingFollowUpApproval: boolean;
   /**
    * A follow-up send for this recipient ended with an unknown or unconfirmed
@@ -66,6 +69,7 @@ export function followUpStopReason(candidate: FollowUpCandidate): FollowUpStopRe
   if (candidate.opportunityStage && MOVED_ON.has(candidate.opportunityStage)) return "pipeline_moved_on";
   if (candidate.followUpCount >= BOOKING_MAX_FOLLOW_UPS) return "sequence_complete";
   if (!candidate.contactEmail?.trim()) return "no_email";
+  if (candidate.doNotContact) return "do_not_contact";
   if (candidate.optedOut) return "opted_out";
   if (candidate.unconfirmedFollowUp) return "delivery_unconfirmed";
   return null;

@@ -1,7 +1,7 @@
 import { venueResearch } from "./venue-research";
 import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { isBookingOptedOut, programmingWindow, suggestNextContact, venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
+import { isBookingOptedOut, programmingWindow, type VenueDoNotContactInput, suggestNextContact, venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { AuditSeverity } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
@@ -47,11 +47,12 @@ export class VenuesService {
     const now = new Date();
     return venues.map((venue) => ({
       ...venue, window: programmingWindow(venue.programmingMonths ?? [], now, zone),
-      contactDue: venue.nextContactAt != null && venue.nextContactAt <= now
+      contactDue: !venue.doNotContact && venue.nextContactAt != null && venue.nextContactAt <= now
     }));
   }
 
-  async suggestContact(artistId: string, venue: { id: string; programmingMonths: number[] }, bookingEmail: string | null) {
+  async suggestContact(artistId: string, venue: { id: string; programmingMonths: number[]; doNotContact?: boolean }, bookingEmail: string | null) {
+    if (venue.doNotContact) return null;
     const db = this.prisma.client;
     const [zone, history, opportunity, recipient, optOuts] = await Promise.all([
       venueTimeZone(db, artistId),
@@ -198,6 +199,44 @@ export class VenuesService {
       metadata: { name: venue.name, city: venue.city }
     });
     return venue;
+  }
+
+  /**
+   * Mark or clear do not contact for one of this band's venues. Marking needs a
+   * reason; the controller lets only an owner clear it. Every outbound path
+   * refuses this venue while the flag is set.
+   */
+  async setDoNotContact(
+    artistId: string,
+    id: string,
+    input: VenueDoNotContactInput,
+    actorLabel: string,
+    actorOperatorId: string
+  ) {
+    return this.prisma.client.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Venue" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException("Venue not found");
+      const before = await tx.venue.findFirstOrThrow({ where: { id, artistId }, select: { doNotContact: true } });
+      const venue = await tx.venue.update({
+        where: { id, artistId },
+        data: input.doNotContact
+          ? { doNotContact: true, doNotContactReason: input.reason ?? null, doNotContactAt: new Date() }
+          : { doNotContact: false, doNotContactReason: null, doNotContactAt: null }
+      });
+      if (before.doNotContact !== venue.doNotContact || input.doNotContact) {
+        await this.audit.log({
+          artistId,
+          severity: AuditSeverity.warning,
+          aggregateType: "Venue",
+          aggregateId: venue.id,
+          action: input.doNotContact ? "venue.do_not_contact_set" : "venue.do_not_contact_cleared",
+          actorLabel,
+          actorOperatorId,
+          metadata: { reason: venue.doNotContactReason }
+        }, tx);
+      }
+      return venue;
+    });
   }
 
   async update(
