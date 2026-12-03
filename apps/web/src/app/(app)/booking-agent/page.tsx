@@ -104,7 +104,7 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
     {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3">
       <h2 className="text-lg font-semibold">Open dates the agent will offer</h2>
-      {!openDates ? <p role="alert">Open dates could not be loaded. Reload to try again.</p> :
+      {!Array.isArray(openDates?.dates) ? <p>Open dates could not be loaded. Reload to try again.</p> :
         openDates.dates.length ? <ul className="flex flex-wrap gap-x-4 gap-y-2">
           {openDates.dates.map((date) => <li key={date}><time dateTime={date}>{formatBookingOpenDate(date)}</time></li>)}
         </ul> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}

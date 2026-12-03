@@ -4,7 +4,7 @@ import { defaultPreferredShowDays } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { BookingProfileResponse } from "@/lib/types";
 
@@ -31,7 +31,8 @@ export function BookingProfileForm({
   artistId: string | null;
 }) {
   const router = useRouter();
-  const nightsId = useId();
+  // One booking profile form renders per page (/band), so a fixed id prefix is unique.
+  const nightsId = "booking-profile-night";
   const [draft, setDraft] = useState<Partial<Record<ProfileField, string>>>({});
   const [draftNights, setDraftNights] = useState<number[] | null>(null);
   const [saved, setSaved] = useState<{
