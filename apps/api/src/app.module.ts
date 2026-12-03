@@ -26,6 +26,7 @@ import { CsrfOriginGuard } from "./auth/csrf-origin.guard";
 import { MembershipsModule } from "./memberships/memberships.module";
 import { BookingAdvisorModule } from "./advisor/booking-advisor.module";
 import { ManagerModule } from "./manager/manager.module";
+import { MemberPayoutsModule } from "./member-payouts/member-payouts.module";
 import { OperationsModule } from "./operations/operations.module";
 import { SocialModule } from "./social/social.module";
 import { SetupModule } from "./setup/setup.module";
@@ -62,6 +63,7 @@ import { GrokBotModule } from "./grokbot/grokbot.module";
     BookingAdvisorModule,
     ManagerModule,
     OperationsModule,
+    MemberPayoutsModule,
     SocialModule,
     SetupModule,
     EpkModule,
