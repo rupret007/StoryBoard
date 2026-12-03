@@ -3261,3 +3261,62 @@ test("database integration: rehearsal warnings, invitations and member RSVP", as
   assert.equal(row.notes, "Example notes");
   assert.deepEqual(row.conflicts, preview);
 });
+
+test("database integration: new agent pitch approvals offer real open nights and EPK facts", async () => {
+  const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
+  const { SimulatedMailbox } = await load("booking-agent/simulated-mailbox.js");
+  const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-pitch-open-nights" } });
+  const artistId = artist.id;
+  const profiles = new profilesMod.BookingProfilesService(prisma, audit);
+  const { profile } = await profiles.put(artistId, {
+    homeCity: "Example City", genres: ["indie rock"], preferredShowDays: [4, 5, 6], typicalDraw: 150,
+    bookingPitch: "We'd love to play your room.", targetCapacityMin: 100, targetCapacityMax: 250,
+    liveVideoUrl: "https://example.com/live"
+  });
+  assert.deepEqual(profile.preferredShowDays, [4, 5, 6]);
+  assert.equal(profile.typicalDraw, 150);
+  await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
+  await client.bookingAgentSettings.create({
+    data: { artistId, enabled: true, killSwitchEngaged: false, autonomyLevel: "approve_each" }
+  });
+  const player = await client.bandMember.create({ data: { artistId, name: "Example Player" } });
+  await client.memberUnavailabilityRule.create({ data: {
+    artistId, bandMemberId: player.id, frequency: "weekly", weekday: 6, startsOn: new Date("2026-12-01")
+  } });
+  await client.bandEvent.create({ data: {
+    artistId, type: "gig", title: "Example Show", startsAt: new Date("2026-12-12T02:00:00Z")
+  } });
+  const contact = await client.contact.create({ data: { artistId, fullName: "Example Booker", email: "booker@example.com" } });
+  const prospect = await client.bookingProspect.create({ data: {
+    artistId, kind: "venue", status: "qualified", name: "Example Hall", city: "Example City", contactId: contact.id
+  } });
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit,
+    { resolveForArtist: async () => mockAdaptersMod.mockAdapters }, { enqueueApprovalNotify: async () => undefined });
+  const mailbox = new SimulatedMailbox();
+  const agent = new BookingAgentService(prisma, audit, {}, approvals, mailbox);
+  const { actions } = await agent.tick(artistId, { now: new Date("2026-12-09T18:00:00Z") });
+  assert.deepEqual(actions.map(({ status }) => status), ["approval_requested"]);
+  const approval = await client.approvalRequest.findFirstOrThrow({ where: { artistId, status: "pending" } });
+  assert.equal(approval.actionType, "outbound_email_batch");
+  const { body } = approval.payload.drafts[0].message;
+  assert.match(body, /Open dates we can offer: Thu, Dec 10; Thu, Dec 17; Fri, Dec 18/);
+  assert.doesNotMatch(body, /Fri, Dec 11|Sat, Dec 12|Sat, Dec 19/);
+  assert.match(body, /We play indie rock, are based in Example City, and typically draw around 150 people\./);
+  assert.match(body, /https:\/\/example\.com\/live/);
+  assert.deepEqual(mailbox.messagesFor("booker@example.com"), []);
+
+  const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals);
+  const campaign = await campaigns.create(artistId, {
+    name: "Example Pitch", subjectTemplate: "Booking — {{artistName}}",
+    bodyTemplate: "{{bandFacts}}\n\n{{openDates}}\n\n{{liveVideoUrl}}"
+  });
+  await campaigns.addRecipient(artistId, campaign.id, { prospectId: prospect.id });
+  const prepared = await campaigns.prepareApproval(artistId, campaign.id, {}, "Example Operator");
+  assert.equal(prepared.approval.actionType, "outbound_email_batch");
+  assert.match(prepared.previews[0].body, /typically draw around 150 people/);
+  assert.match(prepared.previews[0].body, /Open dates we can offer/);
+  await profiles.put(artistId, { preferredShowDays: [], typicalDraw: 200 });
+  const reused = await campaigns.prepareApproval(artistId, campaign.id, {}, "Example Operator");
+  assert.equal(reused.reused, true);
+  assert.deepEqual(reused.approval.payload, prepared.approval.payload);
+});

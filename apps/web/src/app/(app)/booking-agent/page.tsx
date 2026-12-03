@@ -1,5 +1,5 @@
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import { bookingAgentReasonLabel, defaultBookingAgentSettings, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
+import { bookingAgentReasonLabel, defaultBookingAgentSettings, formatBookingOpenDate, isValidIanaTimeZone, type BookingAgentSettings, type SetupStatus } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { AgentSetupGuide } from "./agent-setup-guide";
@@ -85,12 +85,14 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
       <BookingAgentClient key={access.artistId} {...access} settings={settings} optOuts={null} firstRun />
     </div>;
   }
-  const [setup, status, actions, replies, holds, audit, settings, optOuts] = await Promise.all([
+  const [setup, status, actions, replies, holds, audit, settings, optOuts, openDates] = await Promise.all([
     tab === "overview" ? serverApiFetch<SetupStatus>("/setup-status", { artistId: access.artistId, cache: "no-store" }).catch(() => null) : null,
     read<AgentStatus>("status"), tab === "activity" ? list<{ actions: ActionRow[] }>("actions") : null,
     tab === "replies" ? list<{ replies: Reply[] }>("replies") : null,
     tab === "holds" ? read<Hold[]>("holds") : null, tab === "audit" ? list<{ events: Audit[] }>("audit") : null,
-    tab === "settings" ? read<BookingAgentSettings>("settings") : null, tab === "settings" ? read<OptOutRow[]>("opt-outs") : null
+    tab === "settings" ? read<BookingAgentSettings>("settings") : null, tab === "settings" ? read<OptOutRow[]>("opt-outs") : null,
+    tab === "overview" ? serverApiFetch<{ dates: string[]; horizonDays: number }>("/booking-profile/open-dates",
+      { artistId: access.artistId, cache: "no-store" }).catch(() => null) : null
   ]);
   const timeZone = status?.settings.timeZone ?? "UTC";
   const time = new Intl.DateTimeFormat("en", { timeZone, dateStyle: "medium", timeStyle: "short" });
@@ -100,6 +102,14 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
   const panel = <>
     {tab === "overview" && <AgentSetupGuide status={setup} />}
     <AgentControls key={access.artistId} {...access} status={status} overview={tab === "overview"} />
+    {tab === "overview" && <SurfaceCard id="booking-open-dates" className="space-y-3">
+      <h2 className="text-lg font-semibold">Open dates the agent will offer</h2>
+      {!openDates ? <p role="alert">Open dates could not be loaded. Reload to try again.</p> :
+        openDates.dates.length ? <ul className="flex flex-wrap gap-x-4 gap-y-2">
+          {openDates.dates.map((date) => <li key={date}><time dateTime={date}>{formatBookingOpenDate(date)}</time></li>)}
+        </ul> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
+      <Link href="/calendar" className="underline">View calendar</Link>
+    </SurfaceCard>}
     {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline">Run history</Link></p>}
     {tab === "activity" && <SurfaceCard className="space-y-4">
       <h2 className="text-lg font-semibold">Activity <span className="text-sm font-normal">· {timeZone}</span></h2>

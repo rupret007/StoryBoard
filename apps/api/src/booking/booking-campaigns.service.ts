@@ -6,7 +6,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import {
-  renderBookingTemplate,
+  renderBookingPitchText,
   type BookingCampaignCreateInput,
   type BookingCampaignPatchInput,
   type BookingCampaignPrepareApprovalInput,
@@ -26,6 +26,8 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { BookingProfilesService } from "./booking-profiles.service";
+import { profileOpenDates } from "./open-dates";
+import { pitchFacts } from "./pitch-facts";
 
 const campaignInclude = {
   marketSprint: true,
@@ -541,6 +543,8 @@ export class BookingCampaignsService {
             });
             if (!artist) throw new NotFoundException("Artist not found");
             const now = new Date();
+            const { dates } = await profileOpenDates(tx, artistId, profile.preferredShowDays, now);
+            const facts = pitchFacts(profile, dates);
             const drafts = recipients.map((recipient) => {
               if (!recipient.contact?.email) {
                 throw new BadRequestException(
@@ -560,17 +564,18 @@ export class BookingCampaignsService {
                 prospectName: recipient.prospect.name,
                 market,
                 bookingPitch: profile.bookingPitch ?? "",
-                pressKitUrl: profile.pressKitUrl ?? ""
+                pressKitUrl: profile.pressKitUrl ?? "",
+                ...facts
               };
               return {
                 recipientId: recipient.id,
                 message: {
                   to: recipient.contact.email,
-                  subject: renderBookingTemplate(
+                  subject: renderBookingPitchText(
                     campaign.subjectTemplate,
                     values
                   ),
-                  body: renderBookingTemplate(campaign.bodyTemplate, values)
+                  body: renderBookingPitchText(campaign.bodyTemplate, values)
                 },
                 followUpDueAt:
                   recipient.followUpDueAt ??
