@@ -1,0 +1,229 @@
+"use client";
+
+import {
+  SETTLEMENT_DEAL_TYPES,
+  SETTLEMENT_DEAL_TYPE_LABELS,
+  parseCurrencyToMinor,
+  settlementDealGross,
+  type SettlementDeal,
+  type SettlementDealType
+} from "@storyboard/shared";
+import { SurfaceCard } from "@storyboard/ui";
+import { useState, type FormEvent } from "react";
+import { scopedApiFetch } from "@/lib/api";
+
+type Show = { id: string; title: string; type: string };
+
+export type SettlementSheet = {
+  event: { id: string; title: string };
+  settlement: { id: string; status: string } | null;
+  currency: string;
+  terms: SettlementDeal | null;
+  termsSource: "saved" | "deal" | "show" | null;
+  agreedDepositMinor: number | null;
+  merchAppliedMinor: number;
+  expenses: { id: string; description: string; amountMinor: number }[];
+  otherCurrencyExpenses: number;
+  expenseMinor: number;
+  grossMinor: number | null;
+  netMinor: number | null;
+  grossEditedByHand: boolean;
+  splits: { bandMemberId: string; name: string; basisPoints: number; amountMinor: number | null }[];
+  splitsReason: string | null;
+};
+
+type Fields = { type: SettlementDealType; guarantee: string; doorGross: string; doorCosts: string; share: string; deposit: string };
+
+const toDollars = (minor: number | null | undefined) => (minor == null ? "" : (minor / 100).toFixed(2));
+const usesGuarantee = (type: SettlementDealType) => type !== "door_split";
+const usesDoor = (type: SettlementDealType) => type !== "guarantee";
+
+export function settlementMoney(currency: string) {
+  const formatter = new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (minor: number) => formatter.format(minor / 100);
+}
+
+function fieldsFrom(terms: SettlementDeal | null): Fields {
+  return {
+    type: terms?.type ?? "guarantee",
+    guarantee: toDollars(terms?.guaranteeMinor),
+    doorGross: toDollars(terms?.doorGrossMinor),
+    doorCosts: toDollars(terms?.doorCostsMinor),
+    share: terms?.doorSplitBasisPoints == null ? "" : String(terms.doorSplitBasisPoints / 100),
+    deposit: toDollars(terms?.depositReceivedMinor)
+  };
+}
+
+/** Percent with up to two decimals to basis points, or an error. */
+export function percentToBasisPoints(value: string): { ok: true; basisPoints: number | null } | { ok: false; message: string } {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, basisPoints: null };
+  if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(trimmed) || Number(trimmed) > 100) return { ok: false, message: "Enter the band's share as a percent from 0 to 100." };
+  return { ok: true, basisPoints: Math.round(Number(trimmed) * 100) };
+}
+
+/** Turn the form into deal terms, or say what is wrong. Never invents a figure. */
+export function dealFromFields(fields: Fields): { ok: true; deal: SettlementDeal } | { ok: false; message: string } {
+  const money = (value: string) => parseCurrencyToMinor(value);
+  const guarantee = money(fields.guarantee);
+  const doorGross = money(fields.doorGross);
+  const doorCosts = money(fields.doorCosts);
+  const deposit = money(fields.deposit);
+  for (const parsed of [guarantee, doorGross, doorCosts, deposit]) if (!parsed.ok) return { ok: false, message: parsed.message };
+  const share = percentToBasisPoints(fields.share);
+  if (!share.ok) return share;
+  const value = (parsed: typeof guarantee) => (parsed.ok ? parsed.amountMinor : null);
+  if (usesGuarantee(fields.type) && value(guarantee) == null) return { ok: false, message: "Enter the guarantee from the deal." };
+  if (usesDoor(fields.type) && value(doorGross) == null) return { ok: false, message: "Enter what the door took." };
+  if (usesDoor(fields.type) && share.basisPoints == null) return { ok: false, message: "Enter the band's share of the door." };
+  return {
+    ok: true,
+    deal: {
+      type: fields.type,
+      guaranteeMinor: usesGuarantee(fields.type) ? value(guarantee) : null,
+      doorGrossMinor: usesDoor(fields.type) ? value(doorGross) : null,
+      doorCostsMinor: usesDoor(fields.type) ? value(doorCosts) : null,
+      doorSplitBasisPoints: usesDoor(fields.type) ? share.basisPoints : null,
+      depositReceivedMinor: value(deposit)
+    }
+  };
+}
+
+/** Show-night settlement sheet: deal terms in, band gross, net and member shares out. Records only. */
+export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: string | null; canManage: boolean; shows: Show[] }) {
+  const [eventId, setEventId] = useState("");
+  const [sheet, setSheet] = useState<SettlementSheet | null>(null);
+  const [fields, setFields] = useState<Fields>(fieldsFrom(null));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const gigs = shows.filter((show) => show.type === "gig");
+
+  async function load(id: string) {
+    setEventId(id);
+    setSheet(null);
+    setMessage("");
+    setError("");
+    if (!id || !artistId) return;
+    setBusy(true);
+    try {
+      const loaded = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(id)}`);
+      setSheet(loaded);
+      setFields(fieldsFrom(loaded.terms));
+    } catch (cause) {
+      setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "The sheet could not be loaded. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!artistId || !sheet || busy) return;
+    const parsed = dealFromFields(fields);
+    if (!parsed.ok) {
+      setError(parsed.message);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const saved = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(sheet.event.id)}`, {
+        method: "PUT", json: { currency: sheet.currency, deal: parsed.deal }
+      });
+      setSheet(saved);
+      setFields(fieldsFrom(saved.terms));
+      setMessage("Settlement sheet saved as a draft. Nothing was paid or sent.");
+    } catch (cause) {
+      setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "The sheet did not save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const money = settlementMoney(sheet?.currency ?? "USD");
+  const draft = sheet ? dealFromFields(fields) : null;
+  const preview = draft?.ok ? settlementDealGross(draft.deal) : null;
+  const locked = sheet?.settlement && sheet.settlement.status !== "draft" && sheet.settlement.status !== "ready";
+  const editable = canManage && Boolean(artistId) && !locked;
+  const set = (key: keyof Fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
+
+  return (
+    <SurfaceCard>
+      <section aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet">
+        <h2 id="settlement-sheet-heading" className="font-semibold">Show-night settlement sheet</h2>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">Work the band&apos;s pay out from the deal terms, take off this show&apos;s expenses, and split the rest. This records the numbers only. Nothing is paid or sent.</p>
+        <label className="mt-3 block text-sm">
+          <span className="sb-label">Show</span>
+          <select className="sb-select mt-1.5" value={eventId} disabled={busy} onChange={(event) => void load(event.target.value)}>
+            <option value="">Choose a show</option>
+            {gigs.map((show) => <option key={show.id} value={show.id}>{show.title}</option>)}
+          </select>
+        </label>
+        {!gigs.length ? <p className="mt-2 text-xs text-[var(--text-muted)]">No shows to settle yet.</p> : null}
+        {sheet ? (
+          <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
+            {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
+            {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show&apos;s guarantee. Check it against the night.</p> : null}
+            {sheet.termsSource === null ? <p className="text-xs text-[var(--text-muted)]">No deal terms on file. Enter them from the deal.</p> : null}
+            {locked ? <p role="status" className="text-xs">This settlement is {sheet.settlement?.status}. Its sheet can no longer change.</p> : null}
+            <fieldset disabled={!editable || busy} className="grid gap-3 sm:grid-cols-2">
+              <label className="block sm:col-span-2">
+                <span className="sb-label">Deal</span>
+                <select className="sb-select mt-1.5" value={fields.type} onChange={(event) => setFields((current) => ({ ...current, type: event.target.value as SettlementDealType }))}>
+                  {SETTLEMENT_DEAL_TYPES.map((type) => <option key={type} value={type}>{SETTLEMENT_DEAL_TYPE_LABELS[type]}</option>)}
+                </select>
+              </label>
+              {usesGuarantee(fields.type) ? (
+                <label className="block"><span className="sb-label">Guarantee ({sheet.currency})</span>
+                  <input className="sb-input mt-1.5" inputMode="decimal" value={fields.guarantee} onChange={set("guarantee")} /></label>
+              ) : null}
+              {usesDoor(fields.type) ? (
+                <>
+                  <label className="block"><span className="sb-label">Door take ({sheet.currency})</span>
+                    <input className="sb-input mt-1.5" inputMode="decimal" value={fields.doorGross} onChange={set("doorGross")} /></label>
+                  <label className="block"><span className="sb-label">House costs off the door ({sheet.currency})</span>
+                    <input className="sb-input mt-1.5" inputMode="decimal" value={fields.doorCosts} onChange={set("doorCosts")} /></label>
+                  <label className="block"><span className="sb-label">Band share of the door (%)</span>
+                    <input className="sb-input mt-1.5" inputMode="decimal" value={fields.share} onChange={set("share")} /></label>
+                </>
+              ) : null}
+              <label className="block"><span className="sb-label">Deposit already received ({sheet.currency})</span>
+                <input className="sb-input mt-1.5" inputMode="decimal" value={fields.deposit} onChange={set("deposit")} /></label>
+            </fieldset>
+            {sheet.agreedDepositMinor != null ? <p className="text-xs text-[var(--text-muted)]">The deal asked for a {money(sheet.agreedDepositMinor)} deposit. Enter it above only once it has arrived.</p> : null}
+            {preview?.ok ? (
+              <dl className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-subtle)] p-3" data-testid="settlement-sheet-preview">
+                {usesDoor(fields.type) ? <><dt>Door after costs</dt><dd>{money(preview.doorNetMinor)}</dd><dt>Band share of door</dt><dd>{money(preview.doorShareMinor)}</dd></> : null}
+                <dt>Deal pays</dt><dd>{money(preview.dealGrossMinor)}{preview.versusPaid ? ` (the ${preview.versusPaid} was more)` : ""}</dd>
+                <dt>Still to collect tonight</dt><dd>{money(preview.dueAtShowMinor)}</dd>
+                {preview.depositOverMinor ? <><dt>Deposit over the deal</dt><dd>{money(preview.depositOverMinor)}</dd></> : null}
+              </dl>
+            ) : null}
+            <dl className="grid grid-cols-2 gap-1">
+              <dt>Merch included</dt><dd>{money(sheet.merchAppliedMinor)}</dd>
+              <dt>Show expenses</dt><dd>{money(sheet.expenseMinor)}</dd>
+              {sheet.netMinor != null ? <><dt>Saved net to split</dt><dd>{money(sheet.netMinor)}</dd></> : null}
+            </dl>
+            {sheet.otherCurrencyExpenses ? <p className="text-xs text-amber-100">{sheet.otherCurrencyExpenses} expense(s) in another currency are not counted here.</p> : null}
+            {sheet.grossEditedByHand ? <p className="text-xs text-amber-100">The settlement gross was changed by hand after this sheet was saved. Saving the sheet again replaces it.</p> : null}
+            {sheet.splits.length ? (
+              <ul className="space-y-1" aria-label="Member shares">
+                {sheet.splits.map((split) => (
+                  <li key={split.bandMemberId} className="flex justify-between gap-2">
+                    <span>{split.name} · {split.basisPoints / 100}%</span>
+                    <span>{split.amountMinor == null ? "—" : money(split.amountMinor)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-xs text-[var(--text-muted)]">{sheet.splitsReason ?? "No member splits yet."}</p>}
+            {editable ? <button type="submit" className="sb-btn-primary min-h-11" disabled={busy}>{busy ? "Saving…" : "Save settlement sheet"}</button> : null}
+          </form>
+        ) : null}
+        {message ? <p role="status" className="mt-3 text-sm">{message}</p> : null}
+        {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error}</p> : null}
+      </section>
+    </SurfaceCard>
+  );
+}

@@ -51,6 +51,7 @@
 | DocumentTemplatesController `/document-templates` | Header | Owner for create/activate, member for starter pitches and pitch template reads | Agreement template list. Template mutation internals untested here. |
 | InvoicesController `/invoices` | Header | Member | List. Payment and update internals untested here. |
 | ExpensesController `/expenses` | Header | Member | List. Expense writes untested at the service layer here. |
+| SettlementSheetController `/settlement-sheets` | Header | Member to save, read for any member | `GET/PUT /settlement-sheets/:eventId`: a foreign band's show is 404; finalized or voided settlements refuse. `settlement-sheet.test.mjs` covers terms, rounding, splits and isolation. Records only; no payment calls. |
 | SettlementsController `/settlements` | Header | Member | List, plus `POST /settlements/:id/merch`, which adds show merch to a draft gross once (server-recorded, idempotent). Settlement edits and finalization are otherwise untested at the service layer here. |
 | LedgerController `/ledger` | Header. CSV also accepts a band in the URL through MembershipService. | Member | `GET /ledger/currencies` lists codes from the resolved band's entries and finalized settlements, including for viewers. Summary, member history, writes, and CSV cover foreign-band records. |
 | MerchController `/merch` | Header | Member | Inventory, low-stock alerts, sales and summaries. Viewers can read their band's low-stock list. Foreign item, sale and event IDs cannot be used. |

@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as shared from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const sheet = (patch = {}) => ({
+  event: { id: "e1", title: "Example Hall show" }, settlement: null, currency: "USD",
+  terms: { type: "guarantee", guaranteeMinor: 40000, depositReceivedMinor: null }, termsSource: "deal", agreedDepositMinor: 10000,
+  merchAppliedMinor: 0, expenses: [{ id: "x1", description: "Example gas", amountMinor: 2500 }], otherCurrencyExpenses: 0, expenseMinor: 2500,
+  grossMinor: 40000, netMinor: 37500, grossEditedByHand: false,
+  splits: [{ bandMemberId: "m1", name: "Example One", basisPoints: 5000, amountMinor: 18750 }, { bandMemberId: "m2", name: "Example Two", basisPoints: 5000, amountMinor: 18750 }],
+  splitsReason: null, ...patch
+});
+const shows = [{ id: "e1", title: "Example Hall show", type: "gig" }, { id: "r1", title: "Example rehearsal", type: "rehearsal" }];
+
+function load(requests, respond) {
+  let component;
+  const module = loadWebModule("../src/app/(app)/operations/settlement-sheet-card.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@storyboard/ui": { SurfaceCard: "section" },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
+      react: { useState: (initial) => component.useState(initial) }
+    },
+    globals: { Intl }
+  });
+  component = mountComponent(module.SettlementSheetCard);
+  return { component, module };
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const sent = (requests) => JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init?.method ?? "GET", init?.json ?? null])));
+const input = (tree, label) => elements(elements(tree).find(({ type, props }) => type === "label" && text({ type, props }).startsWith(label)))
+  .find(({ type }) => type === "input" || type === "select");
+
+test("choosing a show loads its sheet, previews the deal, and saves the terms as a draft", async () => {
+  const requests = [];
+  const { component } = load(requests, async (_path, init) => init?.method === "PUT"
+    ? sheet({ termsSource: "saved", terms: init.json.deal, settlement: { id: "s1", status: "draft" } })
+    : sheet());
+  const props = { artistId: "test-band", canManage: true, shows };
+  let tree = component.render(props);
+  const options = elements(tree).filter(({ type }) => type === "option").map(({ props: p }) => p.value);
+  assert.deepEqual(options, ["", "e1"], "only gigs are offered");
+  assert.match(text(tree), /Nothing is paid or sent\./);
+  input(tree, "Show").props.onChange({ target: { value: "e1" } });
+  await new Promise(setImmediate);
+  tree = component.render(props);
+  assert.match(text(tree), /Filled in from the accepted deal/);
+  assert.equal(input(tree, "Guarantee").props.value, "400.00");
+  assert.match(text(tree), /asked for a\s+\$100\.00\s+deposit/);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "settlement-sheet-preview")), /Deal pays\s+\$400\.00/);
+
+  input(tree, "Deal").props.onChange({ target: { value: "guarantee_vs_door" } });
+  tree = component.render(props);
+  input(tree, "Door take").props.onChange({ target: { value: "1000" } });
+  input(component.render(props), "House costs").props.onChange({ target: { value: "100" } });
+  input(component.render(props), "Band share").props.onChange({ target: { value: "62.5" } });
+  input(component.render(props), "Deposit already").props.onChange({ target: { value: "100" } });
+  tree = component.render(props);
+  const preview = text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "settlement-sheet-preview"));
+  assert.match(preview, /Door after costs\s+\$900\.00/);
+  assert.match(preview, /Band share of door\s+\$562\.50/);
+  assert.match(preview, /Deal pays\s+\$562\.50\s+\(the door was more\)/);
+  assert.match(preview, /Still to collect tonight\s+\$462\.50/);
+
+  elements(tree).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [
+    ["test-band", "/settlement-sheets/e1", "GET", null],
+    ["test-band", "/settlement-sheets/e1", "PUT", { currency: "USD", deal: {
+      type: "guarantee_vs_door", guaranteeMinor: 40000, doorGrossMinor: 100000, doorCostsMinor: 10000, doorSplitBasisPoints: 6250, depositReceivedMinor: 10000
+    } }]
+  ]);
+  tree = component.render(props);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /saved as a draft\.\s+Nothing was paid or sent\./);
+  assert.match(text(tree), /Example One\s+·\s+50\s+%\s+\$187\.50/);
+});
+
+test("bad figures are refused before any save, and a finalized or read-only sheet has no save button", async () => {
+  const requests = [];
+  const { component, module } = load(requests, async () => sheet({ terms: null, termsSource: null, splits: [], splitsReason: "No active member has a default split yet. Choose the splits on this sheet." }));
+  const props = { artistId: "test-band", canManage: true, shows };
+  input(component.render(props), "Show").props.onChange({ target: { value: "e1" } });
+  await new Promise(setImmediate);
+  let tree = component.render(props);
+  assert.match(text(tree), /No deal terms on file/);
+  assert.match(text(tree), /No active member has a default split yet/);
+  elements(tree).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 1, "no PUT without a guarantee");
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "alert")), /Enter the guarantee from the deal\./);
+
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  assert.deepEqual(plain(module.percentToBasisPoints("101")), { ok: false, message: "Enter the band's share as a percent from 0 to 100." });
+  assert.deepEqual(plain(module.percentToBasisPoints("33.33")), { ok: true, basisPoints: 3333 });
+  assert.equal(module.percentToBasisPoints("1.234").ok, false);
+  assert.equal(module.dealFromFields({ type: "guarantee", guarantee: "12.345", doorGross: "", doorCosts: "", share: "", deposit: "" }).ok, false);
+
+  const locked = load([], async () => sheet({ settlement: { id: "s1", status: "finalized" } })).component;
+  input(locked.render(props), "Show").props.onChange({ target: { value: "e1" } });
+  await new Promise(setImmediate);
+  tree = locked.render(props);
+  assert.match(text(tree), /This settlement is\s+finalized\s+\./);
+  assert.equal(elements(tree).some(({ type, props: p }) => type === "button" && p.type === "submit"), false);
+
+  const viewer = load([], async () => sheet()).component;
+  const viewerProps = { ...props, canManage: false };
+  input(viewer.render(viewerProps), "Show").props.onChange({ target: { value: "e1" } });
+  await new Promise(setImmediate);
+  assert.equal(elements(viewer.render(viewerProps)).some(({ type, props: p }) => type === "button" && p.type === "submit"), false);
+});
