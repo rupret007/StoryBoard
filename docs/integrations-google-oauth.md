@@ -16,6 +16,7 @@ This document describes the **integration** Google OAuth flow (Calendar / Gmail 
 |----------|---------|
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth client; required for **real** Google adapters and for exchanging the authorization code. |
 | `GOOGLE_REDIRECT_URI` | Must match the callback URL registered in Google Cloud. |
+| `GOOGLE_OPERATOR_REDIRECT_URI` | Operator sign-in callback (for example `https://api.example.com/auth/operator/google/callback`). Defaults to a localhost URL in the API, so set it on any deployed host and register the same exact URI in Google Cloud. Separate from `GOOGLE_REDIRECT_URI`. |
 | `INTEGRATION_SECRETS_ENCRYPTION_KEY` | Encrypts refresh (and optional access) token material stored in `IntegrationConnection.encryptedSecrets`. Without this, `/integrations/google/authorize` returns 503. |
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | **Optional env fallback** when no DB connection exists; assumes scopes equivalent to the connect flow. |
 | `GOOGLE_CALENDAR_DEFAULT_ID` | Calendar id for real adapter (default `primary`). |
