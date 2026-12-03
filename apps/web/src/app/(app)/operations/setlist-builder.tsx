@@ -15,6 +15,7 @@ import {
   type SetlistDraftValues,
 } from "@storyboard/shared";
 import { ArrowDown, ArrowUp, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ApiHttpError, apiFetch } from "@/lib/api";
 import type { BandEvent, Setlist, Song } from "@/lib/types";
@@ -289,6 +290,7 @@ export function SetlistBuilder({
       </summary>
 
       <div className="mt-5 border-t border-[var(--border)] pt-4">
+        <Link className="sb-btn-secondary mb-4 min-h-11" href={`/setlists/${encodeURIComponent(setlist.id)}/stage`}>Stage mode</Link>
         <div
           className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-3"
           data-testid="setlist-draft-status"

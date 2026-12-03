@@ -11,6 +11,8 @@ const profileFields = {
   genres: ["Rock"],
   targetCapacityMin: 100,
   targetCapacityMax: 200,
+  typicalDraw: null,
+  preferredShowDays: [4, 5, 6],
   bookingPitch: "Example pitch",
   pressKitUrl: "https://example.com/press",
   liveVideoUrl: "https://example.com/live"

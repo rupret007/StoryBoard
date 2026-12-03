@@ -106,7 +106,17 @@ test("booking-profile GET and PUT enforce the requested artist and that artist's
   await expectProfile(second, member, "Example City");
   assert.deepEqual(audits, []);
 
+  for (const payload of [{ preferredShowDays: [2, 2] }, { preferredShowDays: [7] }, { typicalDraw: 100_001 }]) {
+    assert.equal((await request("PUT", first, member, payload)).statusCode, 400);
+  }
+  const nights = await request("PUT", first, member, { preferredShowDays: [2], typicalDraw: 0 });
+  assert.equal(nights.statusCode, 200);
+  assert.deepEqual(nights.json().profile.preferredShowDays, [2]);
+  assert.equal(nights.json().profile.typicalDraw, 0);
   await expectSavedProfile(first, member, "Updated Test City");
+  const saved = (await request("GET", first, member)).json().profile;
+  assert.deepEqual(saved.preferredShowDays, [2]);
+  assert.equal(saved.typicalDraw, 0);
   await expectProfile(first, member, "Updated Test City");
   await expectProfile(second, member, "Example City");
 
@@ -114,6 +124,7 @@ test("booking-profile GET and PUT enforce the requested artist and that artist's
   await expectProfile(first, member, "Updated Test City");
   await expectProfile(second, member, "Updated Example City");
   assert.deepEqual(audits.map(({ artistId, actorOperatorId, action }) => [artistId, actorOperatorId, action]), [
+    [first, member, "booking_profile.saved"],
     [first, member, "booking_profile.saved"],
     [second, otherMember, "booking_profile.saved"]
   ]);

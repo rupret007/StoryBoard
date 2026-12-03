@@ -33,6 +33,34 @@ test("the loop renders setup for a new band and highlights the first actionable 
   assert.doesNotMatch(active, /href="\/setup"/);
 });
 
+test("booking previews the first three actions and links to the full weekly loop", async () => {
+  const artistId = "test-band";
+  const { default: BookingPage } = loadWebModule("../src/app/(app)/booking/page.tsx", {
+    imports: {
+      "@storyboard/ui": { PageHeader: () => null, SurfaceCard: "div", Badge: "span" },
+      "next/link": { default: "a" },
+      "./booking-client": { BookingClient: () => null },
+      "@/lib/api-server": { serverApiFetch: async (path, init) => {
+        if (path === "/auth/me") return { currentArtistId: artistId, memberships: [{ artistId, role: "viewer" }] };
+        assert.equal(init.artistId, artistId);
+        if (path === "/booking-loop") return {
+          targets: [],
+          steps: ["replies", "offers", "holds", "advance", "settle"].map((id, i) => ({
+            id, title: id, count: i, href: "/booking-loop",
+            items: [{ id, label: `Example ${id}`, detail: "Example detail", href: `/example/${id}` }]
+          }))
+        };
+        return path === "/dashboard/insights" ? { opportunityRisks: [] } : [];
+      } }
+    }
+  });
+  const markup = renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve({}) }));
+  assert.match(markup, /<section aria-labelledby="next-booking-actions"/);
+  assert.match(markup, /href="\/booking-loop"[^>]*>See all/);
+  assert.match(markup, /\/example\/offers[^]*?Example offers[^]*?\/example\/holds[^]*?\/example\/advance/);
+  assert.doesNotMatch(markup, /Example (replies|settle)/);
+});
+
 test("the weekly-loop and first-run campaign entries lock delivery to draft_only", async () => {
   const artistId = "test-band";
   const requests = [];

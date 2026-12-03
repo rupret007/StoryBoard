@@ -27,39 +27,44 @@ export function AppShell({
     <div className="flex min-h-screen">
       <a
         href="#main"
+        data-app-chrome
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-lg focus:bg-[var(--accent)] focus:px-4 focus:text-sm focus:font-semibold focus:text-[var(--on-accent)]"
       >
         Skip to content
       </a>
-      <AppSidebar
-        approvalAttention={approvalAttention}
-        {...(operatorEmail ? { operatorEmail } : {})}
-        memberships={memberships ?? []}
-        currentArtistId={currentArtistId ?? null}
-        {...(showTeamLink ? { showTeamLink: true } : {})}
-      />
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <MobileAppNav
+      <div className="contents" data-app-chrome>
+        <AppSidebar
           approvalAttention={approvalAttention}
           {...(operatorEmail ? { operatorEmail } : {})}
           memberships={memberships ?? []}
           currentArtistId={currentArtistId ?? null}
           {...(showTeamLink ? { showTeamLink: true } : {})}
         />
+      </div>
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <div className="contents" data-app-chrome>
+          <MobileAppNav
+            approvalAttention={approvalAttention}
+            {...(operatorEmail ? { operatorEmail } : {})}
+            memberships={memberships ?? []}
+            currentArtistId={currentArtistId ?? null}
+            {...(showTeamLink ? { showTeamLink: true } : {})}
+          />
+        </div>
         <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-10 sm:px-6 sm:py-8 sm:pb-12 md:px-10 lg:px-12">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
         {/* Status strips scroll with the page so the pinned desktop dock stays
             a single compact command row and never covers page forms. */}
         {artistId ? (
-          <div data-testid="workspace-status-strips" className="border-t border-[var(--border)] px-6 py-4 md:px-10 lg:px-12">
+          <div data-app-chrome data-testid="workspace-status-strips" className="border-t border-[var(--border)] px-6 py-4 md:px-10 lg:px-12">
             <div className="mx-auto flex max-w-6xl flex-col gap-3">
               <WorkflowNotificationsStrip artistId={artistId} />
               <IntegrationStatusStrip artistId={artistId} />
             </div>
           </div>
         ) : null}
-        <div data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 py-3 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12">
+        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 py-3 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12">
           <div className="mx-auto max-w-6xl">
             <CommandBar {...(artistId ? { artistId } : {})} />
           </div>

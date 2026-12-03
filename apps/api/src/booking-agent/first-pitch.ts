@@ -1,8 +1,9 @@
 import {
-  bookingCapacityMismatch, bookingMarketMatches, isBookingOptedOut, isDuplicateFirstPitch, renderBookingTemplate, splitPitchTemplate,
+  bookingCapacityMismatch, bookingMarketMatches, isBookingOptedOut, isDuplicateFirstPitch, renderBookingPitchText, splitPitchTemplate,
   starterPitchTemplates, type BookingOptOut
 } from "@storyboard/shared";
 import type { ArtistBookingProfile, Prisma } from "../generated/prisma/client";
+import { pitchFacts } from "../booking/pitch-facts";
 
 export const pitchProspectInclude = {
   contact: { select: { id: true, email: true, fullName: true } },
@@ -49,24 +50,24 @@ export function selectFirstPitchTargets(prospects: Prospect[], profile: ArtistBo
   return selected;
 }
 
-export function composeFirstPitch(artistName: string, profile: ArtistBookingProfile, prospect: Prospect, saved?: string) {
-  return composePitch(artistName, profile, prospect, saved);
+export function composeFirstPitch(artistName: string, profile: ArtistBookingProfile, prospect: Prospect,
+  saved?: string, facts?: ReturnType<typeof pitchFacts>) {
+  return composePitch(artistName, profile, prospect, saved, "pitch_first", facts);
 }
 
 export function composePitch(artistName: string, profile: ArtistBookingProfile | null, prospect: Prospect,
-  saved?: string, kind: "pitch_first" | "pitch_followup" = "pitch_first") {
+  saved?: string, kind: "pitch_first" | "pitch_followup" = "pitch_first", facts = pitchFacts(profile)) {
   const fallback = kind === "pitch_first" ? starterPitchTemplates[0] : starterPitchTemplates[1];
-  // TODO: Wire in verified EPK facts when the builder lands. See docs/booking-agent.md.
   const values = {
     artistName, contactName: prospect.contact?.fullName ?? "",
     prospectName: prospect.name, market: [prospect.city, prospect.region, prospect.country].filter(Boolean).join(", "),
-    bookingPitch: profile?.bookingPitch ?? "", pressKitUrl: profile?.pressKitUrl ?? ""
+    bookingPitch: profile?.bookingPitch ?? "", pressKitUrl: profile?.pressKitUrl ?? "", ...facts
   };
   const render = (text: string) => {
     const template = splitPitchTemplate(kind, text);
     return {
-      subject: renderBookingTemplate(template.subjectTemplate, values).trim(),
-      body: renderBookingTemplate(template.bodyTemplate, values).trim()
+      subject: renderBookingPitchText(template.subjectTemplate, values),
+      body: renderBookingPitchText(template.bodyTemplate, values)
     };
   };
   if (saved !== undefined) {

@@ -3,6 +3,22 @@
 @source "../../**/*.{ts,tsx}";
 @source "../../../packages/ui/src/**/*.{ts,tsx}";
 
+body:has([data-stage-view]) {
+  overflow: hidden;
+}
+
+body:has([data-stage-view]) [data-app-chrome] {
+  display: none;
+}
+
+body:has([data-stage-view]) #main {
+  padding: 0;
+}
+
+body:has([data-stage-view]) #main > div {
+  max-width: none;
+}
+
 :root {
   color-scheme: dark;
   --canvas: #090b10;
