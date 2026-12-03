@@ -29,6 +29,7 @@ export * from "./booking-follow-up";
 export * from "./task-due-date";
 export * from "./settlement-splits";
 export * from "./money";
+export * from "./settlement-sheet";
 export * from "./count";
 export * from "./recorded-show-time";
 export * from "./dfw-venue-packs";

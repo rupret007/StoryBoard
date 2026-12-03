@@ -448,6 +448,13 @@ enum InvoiceStatus {
   voided
 }
 
+enum SettlementDealType {
+  guarantee
+  door_split
+  guarantee_vs_door
+  guarantee_plus_door
+}
+
 enum SettlementStatus {
   draft
   ready
@@ -2019,6 +2026,13 @@ model Settlement {
   finalizedAt  DateTime?
   notes        String?
   merchAppliedMinor Int           @default(0)
+  /// Show-night deal terms the gross is worked out from. Null until a sheet is saved.
+  dealType             SettlementDealType?
+  guaranteeMinor       Int?
+  doorGrossMinor       Int?
+  doorCostsMinor       Int?
+  doorSplitBasisPoints Int?
+  depositReceivedMinor Int?
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
   artist       Artist             @relation(fields: [artistId], references: [id], onDelete: Cascade)

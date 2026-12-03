@@ -7,6 +7,8 @@ import { FansService } from "./fans.service";
 import { LedgerService } from "./ledger.service";
 import { MerchService } from "./merch.service";
 import { OperationsService } from "./operations.service";
+import { SettlementSheetController } from "./settlement-sheet.controller";
+import { SettlementSheetService } from "./settlement-sheet.service";
 
-@Module({ imports: [AuthModule, ApprovalsModule], controllers: [BandAssetsController, EventsController, MemberUnavailabilityController, TimeOffRulesController, RehearsalsController, SongsController, SetlistsController, ProjectsController, DealsController, DocumentTemplatesController, InvoicesController, ExpensesController, SettlementsController, FansController, LedgerController, MerchController], providers: [BandAssetsService, OperationsService, FansService, LedgerService, MerchService], exports: [OperationsService] })
+@Module({ imports: [AuthModule, ApprovalsModule], controllers: [BandAssetsController, EventsController, MemberUnavailabilityController, TimeOffRulesController, RehearsalsController, SongsController, SetlistsController, ProjectsController, DealsController, DocumentTemplatesController, InvoicesController, ExpensesController, SettlementsController, FansController, LedgerController, MerchController, SettlementSheetController], providers: [BandAssetsService, OperationsService, FansService, LedgerService, MerchService, SettlementSheetService], exports: [OperationsService] })
 export class OperationsModule {}
