@@ -60,6 +60,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/booking-holds.ts", "apps/web/src/app/(app)/booking/holds-panel.tsx",
     "packages/shared/src/deal-flow.ts", "apps/web/src/app/(app)/booking-inbox/deal-flow-panel.tsx",
     "packages/shared/src/venue-do-not-contact.ts", "apps/web/src/app/(app)/venues/venue-do-not-contact.tsx", "apps/api/src/booking/venue-do-not-contact.ts",
+    "packages/shared/src/settlement-sheet.ts", "apps/web/src/app/(app)/operations/settlement-sheet-card.tsx", "apps/api/src/operations/settlement-sheet.service.ts",
     "packages/shared/src/member-payouts.ts", "apps/web/src/app/(app)/operations/payouts-card.tsx", "apps/api/src/member-payouts",
     "scripts/seed-demo.mjs"
   ];

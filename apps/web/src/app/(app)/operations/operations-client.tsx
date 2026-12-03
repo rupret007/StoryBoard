@@ -5,6 +5,7 @@ import { afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NO
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";
+import { SettlementSheetCard } from "./settlement-sheet-card";
 import { PayoutsCard } from "./payouts-card";
 import { merchMoney } from "./merch-cards";
 import { MyAvailability } from "./my-availability";
@@ -111,6 +112,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
+    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}`} artistId={artistId} canManage={canManage} shows={initialEvents} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} today={new Date().toLocaleDateString("en-CA")} />}
   </div>;

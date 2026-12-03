@@ -1,0 +1,140 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, auditMod, sheetMod, controllerMod, membershipMod, rolesMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("audit/audit.service.js"),
+  load("operations/settlement-sheet.service.js"),
+  load("operations/settlement-sheet.controller.js"),
+  load("auth/membership.service.js"),
+  load("auth/role-policy.service.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const audit = new auditMod.AuditService(prisma);
+const sheets = new sheetMod.SettlementSheetService(prisma, audit);
+const controller = new controllerMod.SettlementSheetController(sheets, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+const created = { artists: [], operators: [] };
+after(async () => {
+  // Member splits restrict member deletes, so settlements go first.
+  await client.settlement.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+
+async function operator(artistId, role) {
+  const row = await client.operator.create({ data: { email: `${role}-${randomUUID().slice(0, 8)}@example.com` } });
+  created.operators.push(row.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: row.id, role } });
+  return { id: row.id, email: row.email, name: null };
+}
+
+async function band(label, defaults = [5000, 3000, 2000]) {
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `example-sheet-${label}-${randomUUID().slice(0, 8)}` } });
+  created.artists.push(artist.id);
+  const owner = await operator(artist.id, "owner");
+  const members = [];
+  for (const [index, bp] of defaults.entries()) {
+    members.push(await client.bandMember.create({ data: { artistId: artist.id, name: `Example Member ${index + 1}`, defaultSplitBasisPoints: bp } }));
+  }
+  const event = await client.bandEvent.create({ data: { artistId: artist.id, type: "gig", status: "confirmed", title: "Example Hall show", startsAt: new Date("2027-03-13T02:00:00.000Z") } });
+  const actor = { actorLabel: owner.email, actorOperatorId: owner.id };
+  return { artist, owner, members, event, actor };
+}
+
+test("the sheet fills in from the accepted deal, then saves a draft settlement from the terms with default splits", async () => {
+  const ctx = await band("prefill");
+  const artistId = ctx.artist.id;
+  await client.dealOffer.create({ data: { artistId, eventId: ctx.event.id, title: "Example Hall offer", status: "accepted", offerAmountMinor: 40000, currency: "USD", depositMinor: 10000, acceptedAt: new Date() } });
+  await client.dealOffer.create({ data: { artistId, eventId: ctx.event.id, title: "Example older offer", status: "declined", offerAmountMinor: 99999, currency: "USD" } });
+  await client.expense.createMany({ data: [
+    { artistId, eventId: ctx.event.id, category: "travel", description: "Example gas", amountMinor: 2501, currency: "USD", incurredAt: new Date() },
+    { artistId, eventId: ctx.event.id, category: "travel", description: "Example toll", amountMinor: 500, currency: "CAD", incurredAt: new Date() }
+  ] });
+
+  const before = await sheets.sheet(artistId, ctx.event.id);
+  assert.equal(before.termsSource, "deal");
+  assert.deepEqual(before.terms, { type: "guarantee", guaranteeMinor: 40000, depositReceivedMinor: null });
+  assert.equal(before.agreedDepositMinor, 10000, "the agreed deposit is a hint, not counted as received");
+  assert.deepEqual([before.expenseMinor, before.otherCurrencyExpenses, before.grossMinor, before.netMinor], [2501, 1, 40000, 37499]);
+  assert.equal(before.splitsSource, "defaults");
+  assert.equal(before.settlement, null);
+  assert.equal(await client.settlement.count({ where: { artistId } }), 0, "reading the sheet writes nothing");
+
+  // Guarantee $400 vs 65% of ($1,234.56 door - $100 house costs) = $737.464 -> $737.46. Door wins.
+  const deal = { type: "guarantee_vs_door", guaranteeMinor: 40000, doorGrossMinor: 123456, doorCostsMinor: 10000, doorSplitBasisPoints: 6500, depositReceivedMinor: 10000 };
+  const saved = await sheets.save(artistId, ctx.event.id, { deal }, ctx.actor);
+  assert.equal(saved.termsSource, "saved");
+  assert.deepEqual([saved.result.doorShareMinor, saved.result.versusPaid, saved.result.dueAtShowMinor], [73746, "door", 63746]);
+  const row = await client.settlement.findFirstOrThrow({ where: { artistId, eventId: ctx.event.id }, include: { splits: { orderBy: { basisPoints: "desc" } } } });
+  assert.deepEqual([row.status, row.currency, row.dealType, row.grossMinor, row.expenseMinor, row.netMinor], ["draft", "USD", "guarantee_vs_door", 73746, 2501, 71245]);
+  assert.deepEqual([row.guaranteeMinor, row.doorGrossMinor, row.doorCostsMinor, row.doorSplitBasisPoints, row.depositReceivedMinor], [40000, 123456, 10000, 6500, 10000]);
+  // 71,245 split 50/30/20: 35622.5 -> 35622, 21373.5 -> 21373, 14249; the 1-cent remainder goes to the largest share.
+  assert.deepEqual(row.splits.map((split) => [split.basisPoints, split.amountMinor]), [[5000, 35623], [3000, 21373], [2000, 14249]]);
+  assert.equal(row.splits.reduce((sum, split) => sum + split.amountMinor, 0), row.netMinor, "every cent of the net is assigned");
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: row.id, action: "settlement.sheet_created" } }), 1);
+
+  // Saving again with a flat guarantee updates the same draft; door figures are cleared, saved splits are kept.
+  await client.settlement.update({ where: { id: row.id }, data: { merchAppliedMinor: 5000 } });
+  const flat = await sheets.save(artistId, ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 40000, doorGrossMinor: 1, doorSplitBasisPoints: 10000 } }, ctx.actor);
+  assert.equal(flat.splitsSource, "saved");
+  const again = await client.settlement.findUniqueOrThrow({ where: { id: row.id } });
+  assert.deepEqual([again.dealType, again.doorGrossMinor, again.doorSplitBasisPoints, again.depositReceivedMinor], ["guarantee", null, null, null]);
+  assert.deepEqual([again.grossMinor, again.netMinor], [45000, 42499], "merch already applied stays in the gross");
+  assert.equal(await client.settlement.count({ where: { artistId } }), 1);
+
+  // A hand edit to the gross is flagged on the sheet.
+  await client.settlement.update({ where: { id: row.id }, data: { grossMinor: 1 } });
+  assert.equal((await sheets.sheet(artistId, ctx.event.id)).grossEditedByHand, true);
+});
+
+test("refusals: expenses over the deal, wrong currency, bad splits, finalized, viewers and another band", async () => {
+  const ctx = await band("refuse", [6000, 3000]);
+  const artistId = ctx.artist.id;
+  const status = (error) => error?.getStatus?.();
+  const sheet = await sheets.sheet(artistId, ctx.event.id);
+  assert.equal(sheet.termsSource, null);
+  assert.equal(sheet.splitsSource, null);
+  assert.equal(sheet.splitsReason, "Active members' default splits add up to 90%, not 100%. Choose the splits on this sheet.");
+
+  await client.expense.create({ data: { artistId, eventId: ctx.event.id, category: "gear", description: "Example strings", amountMinor: 30000, incurredAt: new Date() } });
+  await assert.rejects(sheets.save(artistId, ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 20000 } }, ctx.actor),
+    (error) => status(error) === 400 && /recorded expenses are more than the deal paid/.test(error.message));
+  assert.equal(await client.settlement.count({ where: { artistId } }), 0);
+
+  const [one, two] = ctx.members;
+  await client.bandMember.update({ where: { id: two.id }, data: { active: false } });
+  await assert.rejects(sheets.save(artistId, ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 50000 }, splits: [{ bandMemberId: one.id, basisPoints: 5000 }, { bandMemberId: two.id, basisPoints: 5000 }] }, ctx.actor),
+    (error) => status(error) === 400 && /Inactive members/.test(error.message));
+  const other = await band("other");
+  await assert.rejects(sheets.save(artistId, ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 50000 }, splits: [{ bandMemberId: other.members[0].id, basisPoints: 10000 }] }, ctx.actor),
+    (error) => status(error) === 404, "another band's member cannot take a split");
+
+  const saved = await sheets.save(artistId, ctx.event.id, { currency: "usd", deal: { type: "guarantee", guaranteeMinor: 50000 } }, ctx.actor);
+  assert.deepEqual([saved.settlement.status, saved.netMinor, saved.splits.length], ["draft", 20000, 0], "no default splits are invented");
+  await assert.rejects(sheets.save(artistId, ctx.event.id, { currency: "EUR", deal: { type: "guarantee", guaranteeMinor: 50000 } }, ctx.actor),
+    (error) => status(error) === 400 && /in USD/.test(error.message));
+
+  await client.settlement.update({ where: { id: saved.settlement.id }, data: { status: "finalized", finalizedAt: new Date() } });
+  await assert.rejects(sheets.save(artistId, ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 60000 } }, ctx.actor),
+    (error) => status(error) === 400 && /finalized/.test(error.message));
+  assert.equal((await client.settlement.findUniqueOrThrow({ where: { id: saved.settlement.id } })).grossMinor, 50000, "a finalized settlement is untouched");
+
+  const viewer = await operator(artistId, "viewer");
+  await assert.rejects(controller.save(ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 1 } }, viewer, {}, artistId), (error) => status(error) === 403);
+  assert.equal((await controller.get(ctx.event.id, viewer, {}, artistId)).event.id, ctx.event.id, "viewers can read the sheet");
+  await assert.rejects(controller.get(ctx.event.id, other.owner, {}, other.artist.id), (error) => status(error) === 404);
+  await assert.rejects(controller.save(ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 1 } }, other.owner, {}, other.artist.id), (error) => status(error) === 404);
+  await assert.rejects(controller.save(ctx.event.id, { deal: { type: "guarantee" } }, ctx.owner, {}, artistId), (error) => status(error) === 400, "terms are validated at the edge");
+});
