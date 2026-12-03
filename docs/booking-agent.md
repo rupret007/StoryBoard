@@ -123,3 +123,19 @@ person. Each move writes a `booking.stage_changed` audit event with
 New booking copy must pass `bookingCopyLintViolations`: no "covers" or
 "originals" wording. `packages/shared/test/booking-copy-lint.test.mjs` checks
 the built-in templates, Stalemate's voice, and the booking source.
+
+## Today list
+
+The dashboard shows **Today**: at most seven things to do, most important first,
+built from records the band already has (`GET /manager/today`). Order: sends that
+did not finish, unread venue replies (offers first), booking agent replies that
+need a person, approvals waiting for a decision, offers waiting for an answer,
+approved work not yet run, due follow-ups, holds in the next 30 days, campaigns
+ready to pitch, overdue tasks, then bookings with no movement for 14+ days.
+Anything past the seventh item is counted, not dropped.
+
+Two items have a one-click **Prepare**: due follow-ups and a draft campaign with
+up to 25 ready venues (`POST /manager/today/prepare`, members only). Both only
+create pending approvals through the same services the campaign page uses;
+nothing is drafted or sent until a person approves and runs it. Everything else
+links to the page where the work happens.

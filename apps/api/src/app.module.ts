@@ -12,6 +12,7 @@ import { CommandsModule } from "./commands/commands.module";
 import { CalendarFeedModule } from "./calendar-feed/calendar-feed.module";
 import { ContactsModule } from "./contacts/contacts.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
+import { ManagerTodayModule } from "./manager-today/manager-today.module";
 import { GoogleOAuthCallbackModule } from "./integrations/google-oauth-callback.module";
 import { IntegrationsModule } from "./integrations/integrations.module";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -55,6 +56,7 @@ import { GrokBotModule } from "./grokbot/grokbot.module";
     CommandsModule,
     WeeklySummaryModule,
     DashboardModule,
+    ManagerTodayModule,
     QueueModule,
     GoogleOAuthCallbackModule,
     BookingAdvisorModule,

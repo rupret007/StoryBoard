@@ -25,6 +25,7 @@
 | CommandsController `/commands` | Header | Member | Route boundary. Individual command handlers and queued work untested here. |
 | ContactsController `/contacts` | Header | Member | List/detail/update. Existing `artist-ownership.test.mjs` checks venue links. |
 | DashboardController `/dashboard` | Header | Read-only | Stats count only Band A. Approval attention is stubbed and insights internals are untested here. |
+| ManagerTodayController `/manager/today` | Header | Any band role reads; member to `POST /prepare` | Prepare creates pending approvals only through the campaign and follow-up services. Integration test checks that another band's records never appear and that another band cannot prepare this band's campaign. |
 | EpkController `/epk` | Header | Read-only | Two-band profile selection, foreign header and stale session. Existing `epk-http.test.mjs` checks projection and viewer access. |
 | IntegrationsGoogleLinkController `/integrations/google/authorize` | Query band, explicit membership | Owner, including this GET | Foreign and missing bands both return 403 before the artist lookup. |
 | IntegrationsStatusController `/integrations/status` | Query band, session or first membership via MembershipService | Read-only | Route boundary. Connection and adapter reads untested here. |

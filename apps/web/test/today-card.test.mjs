@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { bookingCopyLintViolations } from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const item = (patch) => ({
+  kind: "venue_replies", key: "venue_replies", rank: 1, title: "Read 2 venue replies",
+  detail: "Venues wrote back to a pitch.", href: "/booking-inbox", count: 2, ...patch
+});
+
+const today = (patch) => ({
+  artistId: "test-band", canPrepare: true, limit: 7, hiddenCount: 0, generatedAt: "2030-03-10T12:00:00.000Z",
+  items: [
+    item(),
+    item({ kind: "follow_ups_due", key: "follow_ups_due", rank: 2, title: "Follow up with 3 venues", href: "/booking-campaigns",
+      action: { type: "prepare_follow_ups", label: "Prepare 3 follow-ups" } }),
+    item({ kind: "campaign_ready", key: "campaign_ready:c1", rank: 3, title: "Pitch 4 venues: Example run", href: "/booking-campaigns",
+      action: { type: "prepare_campaign", campaignId: "c1", label: "Prepare 4 pitches" } })
+  ],
+  ...patch
+});
+
+function load(requests, refreshes, respond = async () => ({ message: "3 follow-ups waiting in Approvals. Nothing was sent." })) {
+  let component;
+  const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
+      "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      react: { useState: (initial) => component.useState(initial) }
+    }
+  });
+  component = mountComponent(TodayCard);
+  return component;
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+
+test("today lists ranked items with a link each and prepares only approvals", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes);
+  const props = { today: today(), loadError: false };
+  const tree = component.render(props);
+  assert.equal(elements(tree).filter(({ type }) => type === "li").length, 3);
+  assert.deepEqual(elements(tree).filter(({ type }) => type === "a").map(({ props: p }) => p.href), ["/booking-inbox", "/booking-campaigns", "/booking-campaigns"]);
+  const buttons = elements(tree).filter(({ type }) => type === "button");
+  assert.equal(buttons.length, 2, "only items with a prepare action get a button");
+  buttons[0].props.onClick();
+  await new Promise(setImmediate);
+  buttons[1].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json]))), [
+    ["test-band", "/manager/today/prepare", "POST", { type: "prepare_follow_ups" }],
+    ["test-band", "/manager/today/prepare", "POST", { type: "prepare_campaign", campaignId: "c1" }]
+  ]);
+  assert.equal(refreshes.length, 2);
+  const status = elements(component.render(props)).find(({ props: p }) => p?.role === "status");
+  assert.match(text(status), /Nothing was sent\./);
+});
+
+test("viewers see the list without prepare buttons; overflow is counted, not hidden", () => {
+  const component = load([], []);
+  const tree = component.render({ today: today({ canPrepare: false, hiddenCount: 4 }), loadError: false });
+  assert.equal(elements(tree).find(({ type }) => type === "button"), undefined);
+  assert.match(text(tree), /4\s+more\s+things are\s+waiting/);
+});
+
+test("a failed load never looks like an empty day", () => {
+  const component = load([], []);
+  const failed = component.render({ today: null, loadError: true });
+  const alert = elements(failed).find(({ props: p }) => p?.role === "alert");
+  assert.match(text(alert), /a missing list is not a day off/);
+  const empty = component.render({ today: today({ items: [] }), loadError: false });
+  assert.match(text(empty), /Nothing needs you right now/);
+  assert.equal(elements(empty).find(({ props: p }) => p?.role === "alert"), undefined);
+});
+
+test("a failed prepare says nothing was sent", async () => {
+  const component = load([], [], async () => { throw new Error("That campaign is no longer waiting to be prepared. Refresh Today."); });
+  const props = { today: today(), loadError: false };
+  elements(component.render(props)).find(({ type }) => type === "button").props.onClick();
+  await new Promise(setImmediate);
+  const alert = elements(component.render(props)).find(({ props: p }) => p?.role === "alert");
+  assert.match(text(alert), /no longer waiting/);
+});
+
+test("today copy stays neutral", () => {
+  const source = text(load([], []).render({ today: today(), loadError: false }));
+  assert.deepEqual(bookingCopyLintViolations(source), []);
+});
+
+test("the dashboard loads Today on its own and shows a load error instead of an empty list", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /serverApiFetch<ManagerToday>\("\/manager\/today", \{ cache: "no-store" \}\)/);
+  assert.match(page, /if \(todayResult\.status === "fulfilled"\) today = todayResult\.value;\n\s*else todayLoadError = true;/);
+  assert.match(page, /<ComingUpCard week=\{bandWeek\} \/>\s*<TodayCard today=\{today\} loadError=\{todayLoadError\} \/>/);
+});
