@@ -11,7 +11,7 @@ export async function requestFirstPitchApproval(tx: Prisma.TransactionClient, ap
   const campaign = await tx.bookingCampaign.create({
     data: {
       artistId, name, status: "active", deliveryMode: "draft_only",
-      subjectTemplate: message.subject, bodyTemplate: message.body,
+      subjectTemplate: message.subject, bodyTemplate: action.body,
       recipients: { create: { prospectId, contactId, status: "approval_requested" } }
     },
     include: { recipients: { select: { id: true } } }
@@ -21,7 +21,9 @@ export async function requestFirstPitchApproval(tx: Prisma.TransactionClient, ap
   const [approval] = await approvals.createMany(artistId, [{
     title: `Draft pitch — ${name}`, actionType: "outbound_email_batch",
     proposedBy: actor?.email ?? "Booking agent", actorOperatorId: actor?.id ?? null,
-    payload: { drafts: [{ message }], campaign: {
+    payload: { drafts: [{ message }],
+      ...((message.body !== action.body || message.headers) && { bookingAgentCompliance: true }),
+      campaign: {
       campaignId: campaign.id, deliveryMode: "draft_only",
       recipients: [{
         recipientId,

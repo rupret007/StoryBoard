@@ -3,7 +3,10 @@ import { ContactsClient } from "./contacts-client";
 import { serverApiFetch } from "@/lib/api-server";
 import type { Contact, Venue } from "@/lib/types";
 
-export default async function ContactsPage() {
+export default async function ContactsPage({ searchParams }: {
+  searchParams?: Promise<{ venue?: string | string[] }>;
+} = {}) {
+  const requestedVenue = (await searchParams)?.venue;
   let contacts: Contact[] = [];
   let venues: Venue[] = [];
   let loadError = "";
@@ -30,13 +33,15 @@ export default async function ContactsPage() {
     else contextError = "Venues could not be loaded. Recorded contacts are still shown; venue links may be incomplete.";
   }
 
+  const initialVenueId = venues.find(({ id }) => id === requestedVenue)?.id ?? "";
+
   return (
     <div className="space-y-8">
       <PageHeader
         title="Contacts"
         description="Promoters, venue staff, and partners — optionally linked to venues."
       />
-      <ContactsClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts} venues={venues} loadError={loadError} contextError={contextError} />
+      <ContactsClient key={JSON.stringify([artistId, initialVenueId])} initialVenueId={initialVenueId} artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts} venues={venues} loadError={loadError} contextError={contextError} />
     </div>
   );
 }

@@ -12,6 +12,8 @@ async function renderLayout(currentArtistId, memberships, activeArtistId) {
       "@/components/api-unreachable-card": {},
       "@/components/onboarding-gate": {},
       "@/components/sign-in-gate": {},
+
+      "@/components/connect-gmail-banner": { ConnectGmailBanner: () => null },
       "@/components/app-shell": {
         AppShell: ({ artistId, children }) => {
           assert.equal(artistId, activeArtistId);

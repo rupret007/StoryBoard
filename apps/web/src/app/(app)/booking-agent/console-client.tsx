@@ -179,3 +179,51 @@ export function ActivityTable({ actions, timeZone }: { actions: ActionRow[]; tim
     </dialog>
   </>;
 }
+
+const healthLabels = {
+  domain_configured: "Sending domain", spf: "SPF", dkim: "DKIM", dmarc: "DMARC",
+  unsubscribe: "Unsubscribe", postal_address: "Postal address"
+};
+type SendingHealth = {
+  ready: boolean;
+  checkedAt: string;
+  checks: { id: keyof typeof healthLabels; status: "pass" | "warn" | "fail" | "skipped"; message: string; fix: string | null }[];
+};
+
+export function SendingHealthCard({ artistId }: { artistId: string }) {
+  const [health, setHealth] = useState<SendingHealth | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState(false);
+
+  async function check() {
+    setChecking(true);
+    setError(false);
+    setHealth(null);
+    try {
+      setHealth(await scopedApiFetch(artistId)<SendingHealth>("/booking-agent/sending-health", { cache: "no-store" }));
+    } catch {
+      setError(true);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return <SurfaceCard>
+    <details>
+      <summary className="min-h-11 cursor-pointer"><h2 className="inline text-lg font-semibold">Sending health</h2></summary>
+      <button type="button" className="sb-btn-secondary min-h-11" disabled={checking} onClick={check}>Check now</button>
+      <div className="mt-3 space-y-2" aria-live="polite">
+        {checking && <p>Checking sending health…</p>}
+        {error && <p>Sending health could not be checked. Try again.</p>}
+        {health && <>
+          <p>{health.ready ? "Ready" : "Needs attention"} · <time dateTime={health.checkedAt}>{new Date(health.checkedAt).toLocaleString()}</time></p>
+          <ul className="space-y-2">{health.checks.map(({ id, status, message, fix }) => <li key={id}>
+            <p><strong>{healthLabels[id]}</strong> · <span className="capitalize">{status}</span></p>
+            <p>{message}</p>
+            {fix && <p>{fix}</p>}
+          </li>)}</ul>
+        </>}
+      </div>
+    </details>
+  </SurfaceCard>;
+}

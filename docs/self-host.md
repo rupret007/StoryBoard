@@ -102,6 +102,30 @@ See [invitations](invitations.md) and [operator authentication](auth-operators.m
   disconnected. Leave optional provider credentials unset and `OPENAI_ENABLED=false`
   for the initial deployment.
 
+### Booking agent sending health
+
+Owners can open **Booking agent → Sending health → Check now** to inspect
+DNS records and message compliance configuration. The check uses public DNS
+and caches its result for the active band in the API process handling the
+request. A restart clears the cache. For future real sending, the gate requires
+a ready result from the past 24 hours, a complete compliance footer and opt-out
+link, and the existing send decision and deployment flag.
+
+All six settings are optional. These values are examples only.
+
+| Environment variable | Example | Purpose |
+| --- | --- | --- |
+| `BOOKING_SENDING_DOMAIN` | `example.com` | Domain used for booking email. |
+| `BOOKING_SENDING_DKIM_SELECTOR` | `example` | Selector supplied by the mail provider. |
+| `BOOKING_SENDING_IP` | `192.0.2.10` | Mail server's egress IP. Without it, the SPF check reports a warning. |
+| `BOOKING_UNSUBSCRIBE_MAILTO` | `unsubscribe@example.com` | Mailbox for opt-out requests. |
+| `BOOKING_POSTAL_ADDRESS` | `1 Example Lane, Example City` | Sender's physical mailing address for the footer. |
+| `BOOKING_UNSUBSCRIBE_URL` | `https://example.com/unsubscribe` | Optional HTTPS endpoint that accepts one-click unsubscribe POSTs. |
+
+The health check verifies DNS record presence and policy, and evaluates SPF
+for the configured IP. Actual sender alignment, DKIM signing and one-click
+processing need verification with the intended mail provider before activation.
+
 ### Before enabling a real integration
 
 - [ ] Confirm the owner, target band, provider account, scopes and intended
@@ -168,7 +192,7 @@ off. Omit optional numbers entirely to use their defaults.
 | `REDIS_URL` | No API default. App bundle `redis://redis:6379`. | Required by the API. Supplied by the bundle. |
 | `SESSION_SECRET` | No API default. The [app bundle](../docker-compose.app.yml) supplies a local demo default. | No in production. API requires at least 8 characters locally and at least 32 in production, where it rejects documented placeholders. |
 | `COOKIE_DOMAIN` | Host-only cookie | Yes if the web and API share a cookie host. Required by the production override for the two-host deployment. |
-| `GOOGLE_OPERATOR_REDIRECT_URI` | `http://localhost:4000/auth/operator/google/callback` | Local only. Required by the production override. Register the exact deployed callback with Google. |
+| `GOOGLE_OPERATOR_REDIRECT_URI` | `http://localhost:4000/auth/operator/google/callback` | Local only. Required by the production override. The localhost default does not work on a deployed host: set it to your public API callback (for example `https://api.example.com/auth/operator/google/callback`), register the same exact URI with Google, and keep it separate from `GOOGLE_REDIRECT_URI`. A wrong value shows up as `redirect_uri_mismatch` at operator sign-in. |
 | `AUTH_DEV_BYPASS` | `false` in API validation. App demo explicitly sets `true`. | Yes. Keep off on public instances. |
 | `SEED_OPERATOR_EMAIL`, `SEED_OPERATOR_NAME` | Built-in local demo identity (`dev@localhost`, `Local Dev`) | Yes. The seed uses both. Dev login looks up the email and uses `Local Dev` if it creates an operator. |
 | `SEED_DEMO_OPS`, `SEED_DFW_VENUE_PACKS` | Both off | Yes. Optional fixtures for the local seed. |

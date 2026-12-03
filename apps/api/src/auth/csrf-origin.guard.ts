@@ -24,7 +24,8 @@ export class CsrfOriginGuard implements CanActivate {
       path.startsWith("/auth/google/callback") ||
       path.startsWith("/auth/dev/login") ||
       path.startsWith("/integrations/telegram/webhook") ||
-      path.startsWith("/integrations/stripe/webhook")
+      path.startsWith("/integrations/stripe/webhook") ||
+      path.startsWith("/integrations/grokbot/callback")
     ) {
       return true;
     }

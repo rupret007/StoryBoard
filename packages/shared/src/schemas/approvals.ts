@@ -4,6 +4,7 @@ export const gmailDraftSchema = z.object({
   to: z.string().min(1),
   subject: z.string().min(1),
   body: z.string().min(1),
+  headers: z.record(z.string(), z.string()).optional(),
   threadId: z.string().min(1).optional(),
   inReplyTo: z.string().min(1).optional()
 });

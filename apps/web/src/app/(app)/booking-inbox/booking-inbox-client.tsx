@@ -5,6 +5,7 @@ import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { AskGrokBot, GROKBOT_LOW_CONFIDENCE } from "@/components/ask-grok-bot";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
 
 export function BookingInboxClient({
@@ -179,6 +180,7 @@ export function BookingInboxClient({
           {replies.map((reply) => (
             <ReplyCard
               key={reply.id}
+              artistId={artistId}
               reply={reply}
               canManage={canManage}
               busy={busy}
@@ -193,12 +195,14 @@ export function BookingInboxClient({
 }
 
 function ReplyCard({
+  artistId,
   reply,
   canManage,
   busy,
   aiEnabled,
   onAction
 }: {
+  artistId: string | null;
   reply: BookingReply;
   canManage: boolean;
   busy: string | null;
@@ -216,7 +220,7 @@ function ReplyCard({
   const next = bookingReplyNextAction(reply);
 
   return (
-    <SurfaceCard>
+    <SurfaceCard id={`reply-${reply.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -265,6 +269,14 @@ function ReplyCard({
       <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
         Next: {next.nextAction}
       </p>
+      <AskGrokBot
+        artistId={artistId}
+        defaultKind="negotiate"
+        replyId={reply.id}
+        defaultSummary={`Reply from ${reply.recipient.prospect.name}: ${reply.summary ?? reply.snippet ?? ""}`.slice(0, 2000)}
+        suggested={reply.intent === "unknown" || (reply.analyzedAt != null && (reply.confidence ?? 0) < GROKBOT_LOW_CONFIDENCE)}
+        disabled={!canManage}
+      />
       {hasOpportunity && reply.analyzedAt && !reply.termsAppliedAt ? (
         <button
           type="button"
