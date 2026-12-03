@@ -59,6 +59,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/band-rules.ts", "apps/web/src/app/(app)/band/band-rules-card.tsx",
     "packages/shared/src/booking-holds.ts", "apps/web/src/app/(app)/booking/holds-panel.tsx",
     "packages/shared/src/deal-flow.ts", "apps/web/src/app/(app)/booking-inbox/deal-flow-panel.tsx",
+    "packages/shared/src/member-payouts.ts", "apps/web/src/app/(app)/operations/payouts-card.tsx", "apps/api/src/member-payouts",
     "scripts/seed-demo.mjs"
   ];
   const hits = [];

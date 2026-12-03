@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import { MONEY_MINOR_MAX } from "@storyboard/shared";
+import { MEMBER_PAYOUT_METHOD_LABELS, MONEY_MINOR_MAX } from "@storyboard/shared";
 import { z } from "zod";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -99,7 +99,7 @@ export class LedgerService {
           settlement: { ...finalizedSettlements(artistId), currency: currencyFilter }
         },
         select: {
-          id: true, bandMemberId: true, amountMinor: true, paidAt: true,
+          id: true, bandMemberId: true, amountMinor: true, paidAt: true, paidMethod: true, paidNote: true,
           settlement: { select: { finalizedAt: true, event: { select: { title: true } } } }
         }
       })
@@ -112,11 +112,13 @@ export class LedgerService {
       id, bandMemberId, date: ledgerDate(occurredOn), kind, note, show: null, manual: true,
       amountMinor: kind === "payment" || kind === "advance" ? -amountMinor : amountMinor
     }));
-    for (const { id, bandMemberId, amountMinor, paidAt, settlement } of splits) {
+    for (const { id, bandMemberId, amountMinor, paidAt, paidMethod, paidNote, settlement } of splits) {
       if (!settlement.finalizedAt) continue;
       const common = { bandMemberId, show: settlement.event.title, note: null, manual: false };
       lines.push({ ...common, id: `${id}:earned`, date: ledgerDate(settlement.finalizedAt), kind: "earned", amountMinor });
-      if (paidAt) lines.push({ ...common, id: `${id}:paid`, date: ledgerDate(paidAt), kind: "payment", amountMinor: -amountMinor });
+      // A recorded payout carries how it was paid; older paid shares have no note.
+      const paidNoteText = [paidMethod ? MEMBER_PAYOUT_METHOD_LABELS[paidMethod] : null, paidNote].filter(Boolean).join(" · ") || null;
+      if (paidAt) lines.push({ ...common, id: `${id}:paid`, date: ledgerDate(paidAt), kind: "payment", amountMinor: -amountMinor, note: paidNoteText });
     }
     return lines.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   }
