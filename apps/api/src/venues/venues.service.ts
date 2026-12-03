@@ -1,3 +1,4 @@
+import { venueResearch } from "./venue-research";
 import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
@@ -34,6 +35,10 @@ export class VenuesService {
       where: { artistId },
       orderBy: { updatedAt: "desc" }
     });
+  }
+
+  research(artistId: string) {
+    return venueResearch(this.prisma.client, artistId);
   }
 
   async get(artistId: string, id: string) {

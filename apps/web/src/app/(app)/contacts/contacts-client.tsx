@@ -11,6 +11,7 @@ const KINDS = ["general", "promoter", "venue_staff"] as const;
 
 export function ContactsClient({
   initialContacts,
+  initialVenueId,
   venues,
   loadError,
   contextError,
@@ -18,6 +19,7 @@ export function ContactsClient({
   canManage
 }: {
   initialContacts: Contact[];
+  initialVenueId: string;
   venues: Venue[];
   loadError?: string;
   contextError?: string;
@@ -29,7 +31,7 @@ export function ContactsClient({
   const [contactKind, setContactKind] =
     useState<(typeof KINDS)[number]>("general");
   const [email, setEmail] = useState("");
-  const [venueId, setVenueId] = useState("");
+  const [venueId, setVenueId] = useState(initialVenueId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,7 +82,7 @@ export function ContactsClient({
 
       {!loadError && !canManage ? <p role="status" className="text-sm text-[var(--text-muted)]">Read-only access. An owner or member can add contacts.</p> : null}
       <fieldset className="m-0 min-w-0 border-0 p-0" disabled={!canManage || Boolean(loadError)} aria-disabled={!canManage || Boolean(loadError)}>
-      <SurfaceCard>
+      <SurfaceCard id="add-contact" className="scroll-mt-20">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Add contact
         </h2>

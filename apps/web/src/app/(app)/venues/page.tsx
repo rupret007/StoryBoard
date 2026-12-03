@@ -1,6 +1,7 @@
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import type { Venue } from "@/lib/types";
+import type { VenueResearch } from "@storyboard/shared";
+import type { BookingProfileResponse, Venue } from "@/lib/types";
 import { VenuesClient } from "./venues-client";
 
 export default async function VenuesPage({ searchParams }: {
@@ -8,6 +9,8 @@ export default async function VenuesPage({ searchParams }: {
 } = {}) {
   const firstRun = (await searchParams)?.from === "first-run";
   let venues: Venue[] = [];
+  let research: VenueResearch[] | null = null;
+  let hasProfile: boolean | null = null;
   let artistId: string | null = null;
   let canManage = false;
   let loadError = "";
@@ -15,7 +18,15 @@ export default async function VenuesPage({ searchParams }: {
     const access = await serverBandAccess();
     artistId = access.artistId;
     canManage = access.canManage;
-    venues = await serverApiFetch<Venue[]>("/venues", { cache: "no-store", artistId });
+    const options = { cache: "no-store", artistId } as const;
+    const [venueRows, researchRows, bookingProfile] = await Promise.all([
+      serverApiFetch<Venue[]>("/venues", options),
+      serverApiFetch<VenueResearch[]>("/venues/research", options).catch(() => null),
+      serverApiFetch<BookingProfileResponse>("/booking-profile", options).catch(() => null)
+    ]);
+    venues = venueRows;
+    research = researchRows;
+    hasProfile = bookingProfile ? !!bookingProfile.profile : null;
   } catch {
     loadError = "Venues could not be loaded. Reload to verify your band and try again.";
   }
@@ -26,7 +37,7 @@ export default async function VenuesPage({ searchParams }: {
         description="Save places you’d like to play, along with their booking contacts."
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
-        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} firstRun={firstRun} />
+        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} />
       )}
     </div>
   );
