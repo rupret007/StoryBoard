@@ -10,6 +10,7 @@ import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueSchedule, VenueSeasonChip } from "./venue-schedule";
 import { VenueImportCard } from "./venue-import-card";
+import { VenueRelationshipCard } from "./venue-relationship-card";
 import { AskGrokBot } from "@/components/ask-grok-bot";
 
 type VenuePackDetail = {
@@ -713,6 +714,9 @@ function VenuePackPanel({
 
       <VenueSchedule key={venue.id} venue={venue} artistId={canManage ? artistId : null}
         suggestion={detail.suggestedNextContactAt ?? null} onSaved={onScheduleSaved} />
+
+      <VenueRelationshipCard key={`rel-${venue.id}`} venueId={venue.id} artistId={artistId} canManage={canManage}
+        today={new Date().toLocaleDateString("en-CA")} />
 
       <dl className="space-y-2 text-sm">
         <div>
