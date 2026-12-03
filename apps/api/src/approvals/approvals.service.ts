@@ -1,5 +1,6 @@
 import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
+import { nextFollowUpDueAt } from "@storyboard/shared";
 import {
   BadRequestException,
   ConflictException,
@@ -36,6 +37,7 @@ import {
   parseEventLogisticsApprovalSourceKey
 } from "../operations/event-logistics";
 import { PrismaService } from "../prisma/prisma.service";
+import { applyStageSignal } from "../booking/stage-automation";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
 import type { SocialPublisherPort } from "../social/social-publisher";
@@ -197,7 +199,7 @@ function parseOutboundPayload(payload: unknown) {
     }
     return row;
   });
-  return { drafts, campaign: p.data.campaign };
+  return { drafts, campaign: p.data.campaign, followUp: p.data.followUp };
 }
 
 function parseCalendarHolds(payload: unknown): CalendarHoldRequest[] {
@@ -937,10 +939,105 @@ export class ApprovalsService {
         const task = await tx.task.create({ data: { artistId, opportunityId: recipient.opportunityId, title: `Follow up with ${recipient.prospect.name}`, ownerLabel: "Booking campaign", dueAt } });
         await tx.bookingCampaignRecipient.update({ where: { id: recipient.id }, data: { status: BookingCampaignRecipientStatus.sent, followUpDueAt: dueAt, followUpTaskId: task.id } });
         await tx.auditEvent.create({ data: { artistId, aggregateType: "Task", aggregateId: task.id, action: "task.created", actorLabel, actorOperatorId, metadata: { title: task.title, campaignId: campaign.campaignId, campaignRecipientId: recipient.id } } });
+        await applyStageSignal(tx, artistId, recipient.opportunityId ?? recipient.prospect.opportunityId, "pitch_sent",
+          { actorLabel, actorOperatorId }, { approvalId, campaignRecipientId: recipient.id });
       }
       const failed = results.some((result) => result.status !== "sent");
       await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingCampaign", aggregateId: campaign.campaignId, action: failed ? "booking_campaign.send_partially_failed" : "booking_campaign.sent", actorLabel, actorOperatorId, metadata: { approvalId, sentCount: results.filter((result) => result.status === "sent").length, failedCount: results.filter((result) => result.status !== "sent").length } } });
       const approval = await tx.approvalRequest.update({ where: { id: approvalId }, data: { status: failed ? ApprovalStatus.failed : ApprovalStatus.executed, payload: nextPayload } });
+      await this.reconcileApprovalRecommendation(tx, artistId, approvalId, actorLabel, actorOperatorId);
+      return approval;
+    });
+  }
+
+  /** Checked before any provider call so a stale follow-up never sends or drafts. */
+  private async assertFollowUpReady(
+    artistId: string,
+    approvalId: string,
+    followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] }
+  ) {
+    const ids = followUp.recipients.map((row) => row.recipientId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
+    const [recipients, deliveries] = await Promise.all([
+      this.prisma.client.bookingCampaignRecipient.count({
+        where: {
+          id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId },
+          followUpCount: followUp.step - 1,
+          status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] }
+        }
+      }),
+      this.prisma.client.bookingCampaignDelivery.count({
+        where: { artistId, approvalId, recipientId: { in: ids }, status: BookingCampaignDeliveryStatus.pending }
+      })
+    ]);
+    if (recipients !== ids.length || deliveries !== ids.length) {
+      throw new BadRequestException("These follow-ups are no longer due (a reply, a decline or another follow-up came first). Nothing was sent.");
+    }
+  }
+
+  private async finalizeFollowUps(
+    artistId: string,
+    approvalId: string,
+    nextPayload: object,
+    actorLabel: string,
+    actorOperatorId: string | null,
+    followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] },
+    results: { recipientId: string; status: "sent" | "drafted" | "failed" | "unknown"; messageId?: string; threadId?: string; draftId?: string; error?: string }[]
+  ) {
+    return this.prisma.client.$transaction(async (tx) => {
+      const completedAt = new Date();
+      const recipients = await tx.bookingCampaignRecipient.findMany({
+        where: { id: { in: followUp.recipients.map((row) => row.recipientId) }, campaignId: followUp.campaignId, campaign: { artistId } },
+        include: { prospect: { select: { name: true, opportunityId: true } } }
+      });
+      const byId = new Map(recipients.map((recipient) => [recipient.id, recipient]));
+      const nextDue = nextFollowUpDueAt(followUp.step, completedAt);
+      for (const result of results) {
+        const ok = result.status === "sent" || result.status === "drafted";
+        await tx.bookingCampaignDelivery.update({
+          where: { approvalId_recipientId: { approvalId, recipientId: result.recipientId } },
+          data: {
+            status: result.status === "sent" ? BookingCampaignDeliveryStatus.sent
+              : result.status === "drafted" ? BookingCampaignDeliveryStatus.drafted
+              : result.status === "unknown" ? BookingCampaignDeliveryStatus.unknown : BookingCampaignDeliveryStatus.failed,
+            providerMessageId: result.messageId ?? null,
+            providerThreadId: result.threadId ?? null,
+            providerDraftId: result.draftId ?? null,
+            error: result.error ?? null,
+            sentAt: result.status === "sent" ? completedAt : null
+          }
+        });
+        const recipient = byId.get(result.recipientId);
+        if (!ok || !recipient) continue;
+        if (recipient.followUpTaskId) {
+          await tx.task.updateMany({ where: { id: recipient.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" } });
+        }
+        const task = nextDue ? await tx.task.create({ data: {
+          artistId, opportunityId: recipient.opportunityId, title: `Last follow-up with ${recipient.prospect.name}`,
+          ownerLabel: "Booking campaign", dueAt: nextDue
+        } }) : null;
+        const changed = await tx.bookingCampaignRecipient.updateMany({
+          where: { id: recipient.id, followUpCount: followUp.step - 1 },
+          data: { followUpCount: followUp.step, lastFollowUpAt: completedAt, followUpDueAt: nextDue, followUpTaskId: task?.id ?? null }
+        });
+        if (changed.count !== 1) throw new ConflictException("Follow-up changed while it was being recorded");
+        if (result.status === "sent") {
+          await applyStageSignal(tx, artistId, recipient.opportunityId ?? recipient.prospect.opportunityId, "pitch_sent",
+            { actorLabel, actorOperatorId }, { approvalId, campaignRecipientId: recipient.id });
+        }
+      }
+      const okCount = results.filter((result) => result.status === "sent" || result.status === "drafted").length;
+      const failed = okCount !== results.length;
+      await tx.auditEvent.create({ data: {
+        artistId, aggregateType: "BookingCampaign", aggregateId: followUp.campaignId,
+        action: failed ? "booking_campaign.follow_up_partially_failed" : "booking_campaign.follow_up_completed",
+        actorLabel, actorOperatorId,
+        metadata: { approvalId, step: followUp.step, completedCount: okCount, failedCount: results.length - okCount }
+      } });
+      const approval = await tx.approvalRequest.update({
+        where: { id: approvalId },
+        data: { status: failed ? ApprovalStatus.failed : ApprovalStatus.executed, payload: nextPayload }
+      });
       await this.reconcileApprovalRecommendation(tx, artistId, approvalId, actorLabel, actorOperatorId);
       return approval;
     });
@@ -1885,6 +1982,11 @@ export class ApprovalsService {
       );
     }
 
+    if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
+      const followUp = parseOutboundPayload(approvalRow.payload).followUp;
+      if (followUp) await this.assertFollowUpReady(artistId, id, followUp);
+    }
+
     const claimed = await this.prisma.client.$transaction(async (tx) => {
       const changed = await tx.approvalRequest.updateMany({
         where: {
@@ -1964,6 +2066,27 @@ export class ApprovalsService {
       if (approvalRow.actionType === "outbound_email_send_batch") {
         const outbound = parseOutboundPayload(approvalRow.payload);
         if (outbound.drafts.length > 25) throw new BadRequestException("A send batch may contain at most 25 recipients");
+        if (outbound.followUp) {
+          const results: { recipientId: string; status: "sent" | "unknown"; messageId?: string; threadId?: string; error?: string }[] = [];
+          providerExecutionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
+          for (let index = 0; index < outbound.drafts.length; index += 1) {
+            const recipientId = outbound.followUp.recipients[index]!.recipientId;
+            await this.prisma.client.bookingCampaignDelivery.update({ where: { approvalId_recipientId: { approvalId: id, recipientId } }, data: { status: BookingCampaignDeliveryStatus.sending, attemptedAt: new Date() } });
+            try {
+              const sent = await adapters.gmail.sendMessage(outbound.drafts[index]!.message);
+              results.push({ recipientId, status: "sent", messageId: sent.messageId, ...(sent.threadId ? { threadId: sent.threadId } : {}) });
+            } catch (error) {
+              results.push({ recipientId, status: "unknown", error: error instanceof Error ? error.message : String(error) });
+            }
+          }
+          const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
+          providerExecutionResult = executionResult;
+          const updated = await this.finalizeFollowUps(artistId, id, { ...basePayload, executionResult } as object, actorLabel, actorOperatorId, outbound.followUp, results);
+          const failedCount = results.filter((result) => result.status !== "sent").length;
+          await this.audit.log({ artistId, severity: failedCount ? AuditSeverity.warning : AuditSeverity.info, aggregateType: "ApprovalRequest", aggregateId: id, action: failedCount ? "approval.execution.failed" : "approval.execution.succeeded", actorLabel, actorOperatorId, metadata: { actionType: approvalRow.actionType, followUpStep: outbound.followUp.step, sentCount: results.length - failedCount, failedCount, gmailMode: adapters.gmail.mode } });
+          this.notifyApproval(artistId, id, updated.status === ApprovalStatus.executed ? "executed" : "failed");
+          return updated;
+        }
         if (!outbound.campaign) throw new BadRequestException("Campaign send approval context not found");
         const deliveryRows = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { approvalId: id }, select: { recipientId: true, status: true } });
         if (deliveryRows.length !== outbound.campaign.recipients.length) throw new BadRequestException("Campaign delivery context not found");
@@ -2038,7 +2161,14 @@ export class ApprovalsService {
           ...basePayload,
           executionResult
         };
-        const updated = await this.finalizeCampaignDrafts(
+        const updated = outbound.followUp
+          ? await this.finalizeFollowUps(artistId, id, nextPayload as object, actorLabel, actorOperatorId, outbound.followUp,
+            outbound.followUp.recipients.map((row, index) => ({
+              recipientId: row.recipientId, status: "drafted" as const, draftId: created[index]!.draftId,
+              ...(created[index]!.messageId ? { messageId: created[index]!.messageId } : {}),
+              ...(created[index]!.threadId ? { threadId: created[index]!.threadId } : {})
+            })))
+          : await this.finalizeCampaignDrafts(
           artistId,
           id,
           nextPayload as object,

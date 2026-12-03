@@ -1400,6 +1400,8 @@ model BookingCampaignRecipient {
   outcomeKind    String?
   followUpDueAt  DateTime?
   followUpTaskId String?                        @unique
+  followUpCount  Int                            @default(0)
+  lastFollowUpAt DateTime?
   createdAt      DateTime                       @default(now())
   updatedAt      DateTime                       @updatedAt
   campaign       BookingCampaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)

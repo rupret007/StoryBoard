@@ -4,6 +4,7 @@ import { pitchTemplateKinds, type BookingTemplateValues } from "@storyboard/shar
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
+import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
 
 export default async function BookingCampaignsPage({ searchParams }: {
   searchParams?: Promise<{ from?: string | string[] }>;
@@ -14,6 +15,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
   const firstRunTemplate = source === "first-run-template";
   const showCampaignTools = !firstRunPitch && !firstRunTemplate;
   let campaigns: BookingCampaign[] = [];
+  let followUps: FollowUpRow[] | null = null;
+  let canManage = false;
   let prospects: BookingProspect[] = [];
   let contacts: Contact[] = [];
   let sprints: BookingMarketSprint[] = [];
@@ -29,8 +32,9 @@ export default async function BookingCampaignsPage({ searchParams }: {
     artistId = access.artistId;
     isOwner = access.isOwner;
     accessState = access.accessState;
+    canManage = access.canManage;
     const readOptions = { cache: "no-store", artistId } as const;
-    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult] =
+    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult, followUpRows] =
     await Promise.allSettled([
       firstRunTemplate ? [] : serverApiFetch<BookingCampaign[]>("/booking-campaigns", readOptions),
       showCampaignTools ? serverApiFetch<BookingProspect[]>("/booking-prospects", readOptions) : [],
@@ -39,8 +43,10 @@ export default async function BookingCampaignsPage({ searchParams }: {
       access.canManage ? serverApiFetch<BookingProfileResponse>("/booking-profile", readOptions) : null,
       access.canManage ? Promise.all(pitchTemplateKinds.map((kind) =>
         serverApiFetch<DocumentTemplate[]>(`/document-templates?kind=${kind}`, readOptions)
-      )) : []
+      )) : [],
+      showCampaignTools ? serverApiFetch<FollowUpRow[]>("/booking-campaigns/follow-ups", readOptions) : null
     ]);
+    if (followUpRows.status === "fulfilled") followUps = followUpRows.value;
     campaignsLoaded = campaignRows.status === "fulfilled";
     if (campaignRows.status === "fulfilled") campaigns = campaignRows.value;
     if (prospectRows.status === "fulfilled") prospects = prospectRows.value;
@@ -83,6 +89,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
           : "Write booking pitches, choose who to contact, and review each message."}
         actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
       />
+      {followUps ? <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} /> : null}
       <BookingCampaignsClient
         key={`${artistId ?? "unavailable"}:${typeof source === "string" ? source : "campaigns"}`}
         artistId={artistId}

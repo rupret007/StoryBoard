@@ -606,7 +606,7 @@ export function vaultSetlistIdentity(usedPublishedDefault: boolean, workspaceLab
       }
     : {
         name: workspaceLabels ? "Imported setlist — setlist ready" : VAULT_SETLIST_READY_SETLIST_NAME,
-        notes: "Uses the originals marked setlist ready in this catalog. Your team sets the running order. Importing sends no pitches."
+        notes: "Uses the songs marked setlist ready in this catalog. Your team sets the running order. Importing sends no pitches."
       };
 }
 

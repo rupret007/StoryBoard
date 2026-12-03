@@ -97,3 +97,29 @@ verify with the venue. A person reviews and qualifies each new prospect.
 | A4 | Date negotiation, calendar holds, and explicit confirmation. |
 | A5 | Follow-up scheduler and public-source venue discovery. |
 | A6 | Agent console, audit view, and run history. |
+
+## Campaign follow-ups and automatic stages
+
+Campaign pitches get at most two follow-ups: one 7 days after the pitch and
+one last note 14 days after that. `GET /booking-campaigns/follow-ups` shows
+every pitched venue with its follow-up state. `POST
+/booking-campaigns/follow-ups/prepare` turns the due ones into approvals, one
+per campaign and step, at most 25 venues each. Nothing is drafted or sent until
+a person approves and executes the approval. Send-on-execution campaigns get
+send approvals; draft-only campaigns get Gmail drafts in the pitch thread.
+
+A reply, a decline, a booking, an opt-out, a missing email, a pending follow-up
+approval, or an opportunity that already reached conversation or later stops
+the sequence. Execution re-checks this before any provider call, so a reply that
+arrives after a batch was prepared stops it and nothing is sent.
+
+Opportunities move forward automatically on recorded evidence only: an executed
+send moves `target` to `outreach`, a detected or recorded reply moves it to
+`conversation`, and a reply marked as an offer moves it to `offer`. Moves never
+go backwards and never set hold, confirmed, or closed. A decline is left for a
+person. Each move writes a `booking.stage_changed` audit event with
+`automatic: true` and the signal.
+
+New booking copy must pass `bookingCopyLintViolations`: no "covers" or
+"originals" wording. `packages/shared/test/booking-copy-lint.test.mjs` checks
+the built-in templates, Stalemate's voice, and the booking source.

@@ -23,13 +23,21 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { z } from "zod";
 import { BookingCampaignsService } from "./booking-campaigns.service";
+import { BookingFollowUpsService } from "./booking-follow-ups.service";
+
+const followUpPrepareSchema = z.object({
+  campaignId: z.string().min(1).optional(),
+  recipientIds: z.array(z.string().min(1)).min(1).max(100).optional()
+}).strict();
 
 @Controller("booking-campaigns")
 @UseGuards(SessionAuthGuard)
 export class BookingCampaignsController {
   constructor(
     private readonly campaigns: BookingCampaignsService,
+    private readonly followUps: BookingFollowUpsService,
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService
   ) {}
@@ -49,6 +57,31 @@ export class BookingCampaignsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     return this.campaigns.list(await this.artistId(operator.id, req, artistHeader));
+  }
+
+  /** Pitched venues and whether their day-7 or day-14 follow-up is due. Read-only. */
+  @Get("follow-ups")
+  async followUpList(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    return this.followUps.list(await this.artistId(operator.id, req, artistHeader));
+  }
+
+  /** Prepares follow-up approvals. Nothing is sent or drafted until a person approves and executes. */
+  @Post("follow-ups/prepare")
+  async prepareFollowUps(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = followUpPrepareSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.followUps.prepare(artistId, parsed.data, operator.email, operator.id);
   }
 
   @Get(":id")

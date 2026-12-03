@@ -3,6 +3,7 @@ import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
 import { BookingCampaignsController } from "./booking-campaigns.controller";
 import { BookingCampaignsService } from "./booking-campaigns.service";
+import { BookingFollowUpsService } from "./booking-follow-ups.service";
 import { BookingLoopController } from "./booking-loop.controller";
 import { BookingLoopService } from "./booking-loop.service";
 import { BookingMarketSprintsController } from "./booking-market-sprints.controller";
@@ -33,6 +34,7 @@ import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
     BookingProfilesService,
     BookingProspectsService,
     BookingCampaignsService,
+    BookingFollowUpsService,
     BookingLoopService,
     BookingMarketSprintsService,
     BookingRepliesService,

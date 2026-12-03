@@ -16,6 +16,7 @@ import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolv
 import { GMAIL_READONLY_SCOPE } from "../integrations/google-oauth.constants";
 import { PrismaService } from "../prisma/prisma.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
+import { applyStageSignal } from "./stage-automation";
 
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
@@ -89,6 +90,7 @@ export class BookingRepliesService {
             const members = await tx.artistMembership.findMany({ where: { artistId }, select: { operatorId: true } });
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId } } });
+            await applyStageSignal(tx, artistId, delivery.recipient.opportunityId, "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
           });
           created += 1;
         }
@@ -103,7 +105,15 @@ export class BookingRepliesService {
     const data = { ...(input.processingStatus !== undefined ? { processingStatus: input.processingStatus } : {}), ...(input.intent !== undefined ? { intent: input.intent } : {}) };
     const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.reviewed", actorLabel, actorOperatorId, metadata: input });
+    if (input.intent !== undefined) await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
     return row;
+  }
+
+  /** An offer moves the opportunity to offer; any other reply to conversation. Declines are left for a person. */
+  private async recordIntentStage(artistId: string, opportunityId: string | null, intent: BookingReplyIntent | null, replyId: string, actorLabel: string, actorOperatorId: string | null) {
+    if (!opportunityId || !intent || intent === BookingReplyIntent.decline) return;
+    const signal = intent === BookingReplyIntent.offer ? "offer_received" : "reply_received";
+    await this.prisma.client.$transaction((tx) => applyStageSignal(tx, artistId, opportunityId, signal, { actorLabel, actorOperatorId }, { bookingReplyId: replyId }));
   }
 
   async analyze(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
@@ -118,6 +128,7 @@ export class BookingRepliesService {
     const analysis = analysisSchema.parse(JSON.parse(raw));
     const row = await this.prisma.client.bookingReply.update({ where: { id }, data: { intent: analysis.intent, summary: analysis.summary, proposedDate: analysis.proposedDate ? new Date(analysis.proposedDate) : null, proposedFeeMinor: analysis.proposedFeeMinor, proposedCurrency: analysis.proposedCurrency, proposedVenue: analysis.proposedVenue, materialConditions: analysis.materialConditions, questions: analysis.questions, recommendedNextAction: analysis.recommendedNextAction, suggestedReplySubject: analysis.suggestedReplySubject, suggestedReplyBody: analysis.suggestedReplyBody, confidence: analysis.confidence, evidence: analysis.evidence, analysisMode: "openai", analysisModel: this.config.get<string>("OPENAI_MODEL") ?? "gpt-5-mini", promptVersion: ANALYSIS_PROMPT_VERSION, analyzedAt: new Date() } });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, promptVersion: ANALYSIS_PROMPT_VERSION } });
+    await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
     return row;
   }
 

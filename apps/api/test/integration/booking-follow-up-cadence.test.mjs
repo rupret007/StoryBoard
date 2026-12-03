@@ -1,0 +1,243 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, repliesMod, mockMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("audit/audit.service.js"),
+  load("approvals/approvals.service.js"),
+  load("booking/booking-campaigns.service.js"),
+  load("booking/booking-profiles.service.js"),
+  load("booking/booking-follow-ups.service.js"),
+  load("booking/booking-replies.service.js"),
+  load("integrations/adapters/mock/mock-adapters.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const audit = new auditMod.AuditService(prisma);
+const created = { artists: [], operators: [] };
+after(async () => {
+  // Recipients restrict prospect deletes, so campaigns go first.
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+
+const DAY = 86_400_000;
+
+function recordingGmail() {
+  const sent = [];
+  const drafted = [];
+  return {
+    sent, drafted,
+    adapter: {
+      id: "gmail", mode: "mock",
+      async draftMessage(input) { drafted.push(input); return { draftId: `example-draft-${drafted.length}`, threadId: input.threadId ?? `example-thread-d${drafted.length}`, preview: input.subject }; },
+      async sendMessage(input) { sent.push(input); return { messageId: `example-message-${sent.length}`, threadId: input.threadId ?? `example-thread-s${sent.length}`, preview: input.subject }; },
+      async getTrackedThread() { return []; }
+    }
+  };
+}
+
+async function setup(deliveryMode = "send_on_execution") {
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-cadence-${suffix}` } });
+  created.artists.push(artist.id);
+  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.com` } });
+  created.operators.push(operator.id);
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
+  const gmail = recordingGmail();
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: gmail.adapter }), artistHasGoogleConnection: async () => false };
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, new profilesMod.BookingProfilesService(prisma, audit), approvals);
+  const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
+  const replies = new repliesMod.BookingRepliesService(prisma, { get: () => undefined, getOrThrow: () => { throw new Error("not used"); } }, registry, audit, approvals);
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId: artist.id, name: "Example spring run", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi {{contactName}}", deliveryMode }
+  });
+  return { artist, operator, gmail, approvals, campaigns, followUps, replies, campaign };
+}
+
+/** A venue that already got its first pitch `daysAgo` days ago. */
+async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status = "sent", email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com` } = {}) {
+  const artistId = ctx.artist.id;
+  const contact = await client.contact.create({ data: { artistId, fullName: `${name} Booker`, email } });
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, title: `${name} pitch`, stage } });
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id, opportunityId: opportunity.id }
+  });
+  const sentAt = new Date(Date.now() - daysAgo * DAY);
+  const task = await client.task.create({ data: { artistId, opportunityId: opportunity.id, title: `Follow up with ${name}`, ownerLabel: "Booking campaign", dueAt: new Date(sentAt.getTime() + 7 * DAY) } });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status,
+      followUpDueAt: new Date(sentAt.getTime() + 7 * DAY), followUpTaskId: task.id }
+  });
+  const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
+  await client.bookingCampaignDelivery.create({
+    data: { artistId, approvalId: pitch.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-pitch-thread-${recipient.id}`, sentAt }
+  });
+  return { contact, opportunity, prospect, recipient, task };
+}
+
+async function approveAndExecute(ctx, approvalId) {
+  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  return ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+}
+
+test("day-7 and day-14 follow-ups land in Approvals, send only on execution, then stop", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const due = await pitchedVenue(ctx, "Example Hall");
+  const early = await pitchedVenue(ctx, "Example Room", { daysAgo: 2 });
+  const replied = await pitchedVenue(ctx, "Example Club", { status: "replied" });
+  const optedOut = await pitchedVenue(ctx, "Example Bar", { email: "booker@optout.example.com" });
+  await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "optout.example.com", source: "manual" } });
+  const moved = await pitchedVenue(ctx, "Example Lounge", { stage: "offer" });
+
+  const byId = (rows) => new Map(rows.map((row) => [row.recipientId, row]));
+  let rows = byId(await ctx.followUps.list(artistId));
+  assert.deepEqual([rows.get(due.recipient.id).due, rows.get(due.recipient.id).step], [true, 1]);
+  assert.equal(rows.get(early.recipient.id).reason, "not_due");
+  assert.equal(rows.get(replied.recipient.id), undefined, "replied venues are not pitched-and-waiting");
+  assert.equal(rows.get(optedOut.recipient.id).reason, "opted_out");
+  assert.equal(rows.get(moved.recipient.id).reason, "pipeline_moved_on");
+
+  const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(prepared.prepared, 1);
+  assert.equal(prepared.approvals.length, 1);
+  const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approvals[0].approval.id } });
+  assert.equal(approval.status, "pending", "a person still has to approve it");
+  assert.equal(approval.actionType, "outbound_email_send_batch");
+  assert.equal(approval.payload.followUp.step, 1);
+  assert.equal(approval.payload.drafts[0].message.to, "example-hall@example.com");
+  assert.equal(approval.payload.drafts[0].message.threadId, `example-pitch-thread-${due.recipient.id}`);
+  assert.match(approval.payload.drafts[0].message.subject, /Following up — Stalemate/);
+  assert.equal(ctx.gmail.sent.length, 0, "preparing never sends");
+
+  rows = byId(await ctx.followUps.list(artistId));
+  assert.equal(rows.get(due.recipient.id).reason, "approval_pending");
+  assert.equal((await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id)).prepared, 0, "no duplicate batch while one waits");
+
+  const executed = await approveAndExecute(ctx, approval.id);
+  assert.equal(executed.status, "executed");
+  assert.equal(ctx.gmail.sent.length, 1);
+  let recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: due.recipient.id } });
+  assert.equal(recipient.followUpCount, 1);
+  assert.ok(recipient.lastFollowUpAt);
+  assert.ok(Math.abs(recipient.followUpDueAt.getTime() - (recipient.lastFollowUpAt.getTime() + 14 * DAY)) < 1000, "second follow-up is due 14 days after the first");
+  assert.equal((await client.task.findUniqueOrThrow({ where: { id: due.task.id } })).status, "done");
+  const nextTask = await client.task.findUniqueOrThrow({ where: { id: recipient.followUpTaskId } });
+  assert.equal(nextTask.title, "Last follow-up with Example Hall");
+  const delivery = await client.bookingCampaignDelivery.findUniqueOrThrow({ where: { approvalId_recipientId: { approvalId: approval.id, recipientId: due.recipient.id } } });
+  assert.equal(delivery.status, "sent");
+
+  rows = byId(await ctx.followUps.list(artistId));
+  assert.equal(rows.get(due.recipient.id).reason, "not_due");
+  const later = new Date(Date.now() + 15 * DAY);
+  rows = byId(await ctx.followUps.list(artistId, later));
+  assert.deepEqual([rows.get(due.recipient.id).due, rows.get(due.recipient.id).step], [true, 2]);
+
+  const second = await ctx.followUps.prepare(artistId, { recipientIds: [due.recipient.id] }, ctx.operator.email, ctx.operator.id, later);
+  const secondApproval = await client.approvalRequest.findUniqueOrThrow({ where: { id: second.approvals[0].approval.id } });
+  assert.equal(secondApproval.payload.followUp.step, 2);
+  assert.match(secondApproval.payload.drafts[0].message.subject, /One last note — Stalemate/);
+  await approveAndExecute(ctx, secondApproval.id);
+  recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: due.recipient.id } });
+  assert.equal(recipient.followUpCount, 2);
+  assert.equal(recipient.followUpDueAt, null);
+  assert.equal(recipient.followUpTaskId, null);
+  rows = byId(await ctx.followUps.list(artistId, new Date(Date.now() + 90 * DAY)));
+  assert.equal(rows.get(due.recipient.id).reason, "sequence_complete");
+  assert.equal(ctx.gmail.sent.length, 2);
+
+  await assert.rejects(() => ctx.followUps.prepare(artistId, { recipientIds: [early.recipient.id] }, ctx.operator.email, ctx.operator.id), /follow-up is due/);
+});
+
+test("a reply that arrives after preparing stops the follow-up before anything is sent", async () => {
+  const ctx = await setup();
+  const venue = await pitchedVenue(ctx, "Example Theater");
+  const prepared = await ctx.followUps.prepare(ctx.artist.id, {}, ctx.operator.email, ctx.operator.id);
+  const approvalId = prepared.approvals[0].approval.id;
+  await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
+  await ctx.campaigns.patchRecipient(ctx.artist.id, ctx.campaign.id, venue.recipient.id, { status: "replied" }, ctx.operator.email, ctx.operator.id);
+  await assert.rejects(
+    () => ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    /no longer due/
+  );
+  assert.equal(ctx.gmail.sent.length, 0);
+  const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+  assert.equal(approval.executionAttemptedAt, null, "the refused execute never claimed the approval");
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } })).followUpCount, 0);
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: venue.opportunity.id } })).stage, "conversation");
+});
+
+test("draft-only campaigns get follow-up drafts in the pitch thread, not sends", async () => {
+  const ctx = await setup("draft_only");
+  const venue = await pitchedVenue(ctx, "Example Cellar", { status: "drafted", stage: "target" });
+  const prepared = await ctx.followUps.prepare(ctx.artist.id, {}, ctx.operator.email, ctx.operator.id);
+  const approval = prepared.approvals[0].approval;
+  assert.equal(approval.actionType, "outbound_email_batch");
+  await approveAndExecute(ctx, approval.id);
+  assert.equal(ctx.gmail.sent.length, 0);
+  assert.equal(ctx.gmail.drafted.length, 1);
+  assert.equal(ctx.gmail.drafted[0].threadId, `example-pitch-thread-${venue.recipient.id}`);
+  const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } });
+  assert.equal(recipient.followUpCount, 1);
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: venue.opportunity.id } })).stage, "target",
+    "a Gmail draft is not proof the venue was contacted");
+});
+
+test("stages move forward from recorded signals only and never past offer", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const target = await pitchedVenue(ctx, "Example Garage", { stage: "target", status: "approval_requested" });
+  const pitchApproval = await client.approvalRequest.create({ data: {
+    artistId, title: "Example pitch", status: "pending", actionType: "outbound_email_send_batch",
+    payload: { drafts: [{ message: { to: target.contact.email, subject: "Booking — Stalemate", body: "Hi" } }],
+      campaign: { campaignId: ctx.campaign.id, deliveryMode: "send_on_execution", recipients: [{ recipientId: target.recipient.id, followUpDueAt: new Date(Date.now() + 7 * DAY).toISOString() }] } }
+  } });
+  await client.bookingCampaignDelivery.create({ data: { artistId, approvalId: pitchApproval.id, recipientId: target.recipient.id } });
+  await approveAndExecute(ctx, pitchApproval.id);
+  const stage = async (id) => (await client.bookingOpportunity.findUniqueOrThrow({ where: { id } })).stage;
+  assert.equal(await stage(target.opportunity.id), "outreach", "an executed send moves target to outreach");
+
+  await ctx.campaigns.patchRecipient(artistId, ctx.campaign.id, target.recipient.id, { status: "replied" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(await stage(target.opportunity.id), "conversation");
+
+  const reply = await client.bookingReply.create({ data: {
+    artistId, recipientId: target.recipient.id, opportunityId: target.opportunity.id, providerMessageId: `example-reply-${target.recipient.id}`,
+    providerThreadId: "example-thread", fromEmail: target.contact.email, receivedAt: new Date()
+  } });
+  await ctx.replies.patch(artistId, reply.id, { intent: "offer" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(await stage(target.opportunity.id), "offer");
+  await ctx.replies.patch(artistId, reply.id, { intent: "interested" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(await stage(target.opportunity.id), "offer", "never moves backwards");
+
+  const hold = await pitchedVenue(ctx, "Example Arena", { stage: "hold" });
+  await ctx.campaigns.patchRecipient(artistId, ctx.campaign.id, hold.recipient.id, { status: "replied" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(await stage(hold.opportunity.id), "hold");
+  const declined = await pitchedVenue(ctx, "Example Pub", { stage: "outreach" });
+  const declineReply = await client.bookingReply.create({ data: {
+    artistId, recipientId: declined.recipient.id, opportunityId: declined.opportunity.id, providerMessageId: `example-reply-${declined.recipient.id}`,
+    providerThreadId: "example-thread-2", fromEmail: declined.contact.email, receivedAt: new Date()
+  } });
+  await ctx.replies.patch(artistId, declineReply.id, { intent: "decline" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(await stage(declined.opportunity.id), "outreach", "a decline is left for a person to close");
+
+  const automatic = await client.auditEvent.findMany({ where: { artistId, action: "booking.stage_changed", aggregateId: target.opportunity.id }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(automatic.map(({ metadata }) => [metadata.from, metadata.to, metadata.automatic, metadata.signal]), [
+    ["target", "outreach", true, "pitch_sent"],
+    ["outreach", "conversation", true, "reply_received"],
+    ["conversation", "offer", true, "offer_received"]
+  ]);
+});
