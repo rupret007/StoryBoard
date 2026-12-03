@@ -3385,6 +3385,47 @@ test("database integration: rehearsal warnings, invitations and member RSVP", as
   assert.deepEqual(row.conflicts, preview);
 });
 
+test("database integration: venue research ranks by fit with band-local contact and pitch signals", async () => {
+  const { VenuesService } = await load("venues/venues.service.js");
+  const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-venue-research" } });
+  const foreign = await client.artist.create({ data: { name: "Test Other Band", slug: "test-venue-research-other" } });
+  const artistId = artist.id;
+  await client.artistBookingProfile.create({
+    data: { artistId, homeRegion: "Example State", targetCapacityMin: 150, targetCapacityMax: 300 }
+  });
+  const base = { artistId, city: "Example City", region: "Example State", capacity: 250 };
+  const hall = await client.venue.create({ data: { ...base, name: "Example Hall", fitScore: 1 } });
+  const room = await client.venue.create({ data: { ...base, name: "Example Room", fitScore: 9 } });
+  await client.contact.createMany({ data: [
+    { artistId, venueId: hall.id, fullName: "Test Booker", email: "booking@example.com" },
+    { artistId: foreign.id, venueId: room.id, fullName: "Test Other Booker", email: "other@example.com" }
+  ] });
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, venueId: hall.id, name: hall.name, city: hall.city, kind: "venue" }
+  });
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId, name: "Example Campaign", subjectTemplate: "Example subject", bodyTemplate: "Example body" }
+  });
+  await client.bookingCampaignRecipient.create({
+    data: { campaignId: campaign.id, prospectId: prospect.id, status: "replied", updatedAt: new Date("2026-11-02Z") }
+  });
+  await client.bookingAgentAction.create({
+    data: {
+      artistId, kind: "first_pitch", venueKey: hall.id, status: "sent", decision: "send", reasons: [],
+      targetEmail: "booking@example.com", subject: "Example subject", body: "Example body",
+      idempotencyKey: "example-first-pitch", updatedAt: new Date("2026-11-03Z")
+    }
+  });
+  const [strong, possible] = await new VenuesService(prisma, audit).research(artistId);
+  assert.equal(strong.id, hall.id);
+  assert.equal(strong.level, "strong");
+  assert.ok(strong.reasons.some(({ text }) => text === "Pitched Nov 3"));
+  assert.equal(strong.nextStep.label, "Follow up");
+  assert.equal(possible.id, room.id);
+  assert.equal(possible.nextStep.label, "Add a booking contact");
+  assert.doesNotMatch(JSON.stringify([strong, possible]), /@example\.com/);
+});
+
 test("database integration: rehearsal suggestions skip weekly time off and booked evenings", async () => {
   const { RehearsalsController } = await load("operations/operations.controller.js");
   const artist = await client.artist.create({ data: { name: "Test Suggestion Band", slug: "test-suggestion-band" } });

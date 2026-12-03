@@ -1,5 +1,5 @@
 import {
-  isBookingOptedOut, isDuplicateFirstPitch, renderBookingPitchText, splitPitchTemplate,
+  bookingCapacityMismatch, bookingMarketMatches, isBookingOptedOut, isDuplicateFirstPitch, renderBookingPitchText, splitPitchTemplate,
   starterPitchTemplates, type BookingOptOut
 } from "@storyboard/shared";
 import type { ArtistBookingProfile, Prisma } from "../generated/prisma/client";
@@ -23,15 +23,9 @@ const normalize = (value: string) => value.trim().toLowerCase();
 // Qualified records can lack capacity or genre evidence. Reject known mismatches,
 // and use the home city when a region is unavailable on either side.
 export function fitsBookingProfile(prospect: Prospect, profile: ArtistBookingProfile) {
-  const { homeCity, homeRegion, homeCountry, targetCapacityMin, targetCapacityMax } = profile;
+  if (!bookingMarketMatches(prospect, profile) ||
+    bookingCapacityMismatch(prospect.capacity ?? prospect.venue?.capacity, profile)) return false;
   const matches = (left: string, right: string) => normalize(left) === normalize(right);
-  if (homeCountry && prospect.country && !matches(homeCountry, prospect.country)) return false;
-  if (homeRegion && prospect.region) {
-    if (!matches(homeRegion, prospect.region)) return false;
-  } else if (homeCity && !matches(homeCity, prospect.city)) return false;
-
-  const capacity = prospect.capacity ?? prospect.venue?.capacity;
-  if (capacity != null && (capacity < (targetCapacityMin ?? 0) || capacity > (targetCapacityMax ?? Infinity))) return false;
   const metadata = prospect.sourceMetadata;
   const genres = metadata && typeof metadata === "object" && !Array.isArray(metadata) && metadata.genres;
   const knownGenres = Array.isArray(genres) ? genres.filter((genre): genre is string => typeof genre === "string" && !!genre.trim()) : [];

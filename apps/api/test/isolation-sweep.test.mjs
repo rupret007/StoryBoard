@@ -1356,6 +1356,60 @@ test("rehearsal routes reject invalid ranges, slots and foreign identifiers", as
   }
 });
 
+test("venue route inventory and research resolve the viewer's band before reading", async () => {
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /venues")).sort(), [
+    "GET /venues", "GET /venues/:id", "GET /venues/:id/pack", "GET /venues/research",
+    "PATCH /venues/:id", "POST /venues", "POST /venues/:id/opportunities", "POST /venues/:id/prospects",
+    "POST /venues/import"
+  ]);
+  const { VenuesService } = await load("venues/venues.service.js");
+  const own = { artistId: BAND_A, city: "Example City", region: "Example State", country: null, notes: null,
+    contacts: [], events: [], opportunities: [], bookingProspects: [], fitScore: 10, capacity: 250 };
+  const rooms = Array.from({ length: 200 }, (_, i) => ({
+    ...own, id: `example-${String(i).padStart(3, "0")}`, name: "Example Room"
+  }));
+  const strong = { ...own, id: "example-hall", name: "Example Hall", fitScore: 1,
+    contacts: [{ id: "example-contact", email: "booking@example.com" }],
+    opportunities: [{ stage: "conversation" }], events: [{ id: "example-show" }] };
+  rooms.push(strong, { ...own, id: "example-z", name: "Example Annex", fitScore: 12, notes: "Website: https://example.com" },
+    { ...strong, id: "foreign-hall", artistId: BAND_B });
+  const table = readRows(rooms);
+  const prisma = database({
+    artistBookingProfile: readRows([{ artistId: BAND_A, homeRegion: "Example State", targetCapacityMin: 150, targetCapacityMax: 300 }]),
+    venue: {
+      findMany(query) {
+        assert.equal(query.take, 200);
+        for (const key of ["contacts", "events", "opportunities", "bookingProspects"]) {
+          assert.equal(query.select[key].where.artistId, BAND_A);
+          assert.equal(query.select[key].take, 1);
+        }
+        assert.deepEqual(query.select.contacts.select, { id: true });
+        return table.findMany(query);
+      }
+    },
+    $queryRaw: async (_sql, ...args) => {
+      assert.ok(args.filter((arg) => !Array.isArray(arg)).every((id) => id === BAND_A));
+      assert.ok(args.filter(Array.isArray).every((ids) => !ids.includes("foreign-hall")));
+      return args.some((arg) => Array.isArray(arg) && arg.includes(strong.id)) ?
+        [{ venueId: strong.id, pitchedAt: new Date("2026-11-03Z"), hasReply: false }] : [];
+    }
+  }, "viewer");
+  const args = { prisma, dependencies: { VenuesService: new VenuesService(prisma, unexpected("audit")) } };
+  await assert.rejects(() => invoke("GET /venues/research", { ...args, target: BAND_B }), status(403));
+  const results = await invoke("GET /venues/research", args);
+  assert.equal(results.length, 200);
+  assert.deepEqual(results.slice(0, 2).map(({ id, level }) => [id, level]), [
+    [strong.id, "strong"], ["example-z", "possible"]
+  ]);
+  assert.deepEqual(results[0].reasons.filter(({ kind }) => kind === "history").map(({ text }) => text),
+    ["You've played here", "In progress: conversation", "Pitched Nov 3"]);
+  assert.equal(results[0].nextStep.label, "Open in pipeline");
+  assert.ok(results[1].reasons.some(({ text }) => text.includes("check the venue website")));
+  assert.equal(results[1].nextStep.label, "Add a booking contact");
+  assert.ok(!JSON.stringify(results).includes("booking@example.com"));
+  assert.ok(!results.some(({ id }) => id === "foreign-hall"));
+});
+
 test("the rehearsal suggestions read excludes only the resolved band's active time off and booked slots", async () => {
   const [member, foreign] = bandRows("suggestion-player", { active: true, name: "Example Player" });
   const inactive = { ...member, id: "example-former-player", active: false };
