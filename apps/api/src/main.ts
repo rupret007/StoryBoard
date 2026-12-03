@@ -37,7 +37,8 @@ async function bootstrap() {
   attachStripeWebhookRawBody(fastify);
 
   const port = config.getOrThrow<number>("API_PORT");
-  await app.listen(port, "0.0.0.0");
+  const listenHost = config.get<string>("API_LISTEN_HOST") ?? "0.0.0.0";
+  await app.listen(port, listenHost);
 }
 
 bootstrap();
