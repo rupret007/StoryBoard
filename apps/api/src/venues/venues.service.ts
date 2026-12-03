@@ -1,3 +1,4 @@
+import { venueResearch } from "./venue-research";
 import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { isBookingOptedOut, programmingWindow, suggestNextContact, venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
@@ -73,6 +74,10 @@ export class VenuesService {
       lastContactedAt: history.get(venue.id) ?? null, stage: stage ?? null,
       window: programmingWindow(venue.programmingMonths, now, zone), now
     });
+  }
+
+  research(artistId: string) {
+    return venueResearch(this.prisma.client, artistId);
   }
 
   async get(artistId: string, id: string) {

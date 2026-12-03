@@ -49,6 +49,16 @@ export class AdapterRegistryResolver {
     return buildAdapterRegistry(env);
   }
 
+  /**
+   * True only when this band has an active Google connection that decrypts and
+   * can construct adapters. A deployment-wide GOOGLE_OAUTH_REFRESH_TOKEN is not
+   * enough — that path is shared across every band.
+   */
+  async artistHasGoogleConnection(artistId: string): Promise<boolean> {
+    const override = await this.googleOverrideForArtist(artistId, this.envSlice());
+    return override != null;
+  }
+
   private async googleOverrideForArtist(
     artistId: string,
     env: IntegrationEnvSlice

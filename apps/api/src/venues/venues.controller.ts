@@ -57,6 +57,15 @@ export class VenuesController {
     return this.venues.list(artistId);
   }
 
+  @Get("research")
+  async research(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    return this.venues.research(await this.artistId(operator.id, req, artistHeader));
+  }
+
   @Get(":id/pack")
   async getPack(
     @Param("id") id: string,

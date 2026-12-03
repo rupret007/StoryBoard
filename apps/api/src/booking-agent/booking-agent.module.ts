@@ -8,6 +8,7 @@ import { MOCK_ADAPTERS } from "../integrations/integrations.module";
 import { QueueModule } from "../queue/queue.module";
 import { AgentSendGate } from "./agent-send-gate";
 import { BookingAgentController } from "./booking-agent.controller";
+import { SendingHealthService } from "./sending-health.service";
 import { BookingAgentScheduler } from "./booking-agent.scheduler";
 import { BOOKING_AGENT_MOCK_GMAIL, BookingAgentService } from "./booking-agent.service";
 import { MockVenueDiscoverySource, TicketmasterVenueDiscoverySource, VENUE_DISCOVERY_SOURCES } from "./venue-discovery-sources";
@@ -16,7 +17,7 @@ import { MockVenueDiscoverySource, TicketmasterVenueDiscoverySource, VENUE_DISCO
   imports: [AuthModule, ApprovalsModule, QueueModule],
   controllers: [BookingAgentController],
   providers: [
-    BookingAgentService, BookingAgentScheduler, AgentSendGate,
+    BookingAgentService, BookingAgentScheduler, AgentSendGate, SendingHealthService,
     { provide: BOOKING_AGENT_MOCK_GMAIL, useValue: mockAdapters.gmail },
     {
       provide: VENUE_DISCOVERY_SOURCES,

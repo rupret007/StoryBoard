@@ -22,6 +22,8 @@ import { requestFirstPitchApproval } from "./first-pitch-approval";
 import { countReservedSends, firstPitchHistory, localDay } from "./first-pitch-history";
 import { dueFollowUp, followUpHistory } from "./follow-ups";
 import { bookingContext, occupiedDates, pendingTerms, prepareDateReply, replyDates } from "./negotiation";
+import { withComplianceHooks } from "./outbound-compliance";
+import { SendingHealthService } from "./sending-health.service";
 import { matchReplyToAction } from "./reply-match";
 import { collectDiscovery, saveDiscovery } from "./venue-discovery";
 import { VENUE_DISCOVERY_SOURCES, type VenueDiscoverySource } from "./venue-discovery-sources";
@@ -41,7 +43,12 @@ export class BookingAgentService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService,
     private readonly sendGate: AgentSendGate, private readonly approvals: ApprovalsService,
     @Inject(BOOKING_AGENT_MOCK_GMAIL) private readonly gmail: GmailAdapter & { mode: "mock" },
-    @Optional() @Inject(VENUE_DISCOVERY_SOURCES) private readonly discoverySources: VenueDiscoverySource[] = []) {}
+    @Optional() @Inject(VENUE_DISCOVERY_SOURCES) private readonly discoverySources: VenueDiscoverySource[] = [],
+    private readonly sendingHealth?: SendingHealthService) {}
+
+  private withCompliance<T extends { subject: string; body: string }>(message: T) {
+    return withComplianceHooks(message, this.sendingHealth?.complianceConfig());
+  }
 
   async settings(artistId: string, tx: Prisma.TransactionClient = this.prisma.client) {
     const row = await tx.bookingAgentSettings.findUnique({ where: { artistId } });
@@ -147,7 +154,7 @@ export class BookingAgentService {
           // Record the invalid template decision and skip delivery.
         }
         const decision = message.subject && message.body ? evaluateOutboundDecision({
-          kind, target, settings, optOuts, pitchHistory: history, text: `${message.subject}\n${message.body}`, now: at, sentToday
+          kind, target, settings, optOuts, pitchHistory: history, text: `${message.subject}\n${this.withCompliance(message).body}`, now: at, sentToday
         }) : { action: "block" as const, reasons: ["invalid_pitch_template"] };
         const blocked = decision.action === "block";
         return {
@@ -207,7 +214,7 @@ export class BookingAgentService {
         const kind = "follow_up";
         const decision = evaluateOutboundDecision({
           kind, target: { venueId: venueKey, email: first.targetEmail }, settings, optOuts,
-          text: `${message.subject}\n${message.body}`, now: at, sentToday,
+          text: `${message.subject}\n${this.withCompliance(message).body}`, now: at, sentToday,
           followUpsSent: due.followUpsSent, lastSentAt: due.lastSentAt
         });
         if (decision.action === "send") sentToday++;
@@ -256,9 +263,12 @@ export class BookingAgentService {
       const sentToday = await countReservedSends(tx, artistId, startedAt, settings.timeZone, id);
       at = now ?? new Date();
       const day = localDay(at, settings.timeZone);
+      const { complianceComplete, ...message } = this.withCompliance({
+        to: targetEmail, subject, body, ...(due?.threadId ? { threadId: due.threadId } : {})
+      });
       const context = {
         target: { venueId: action.venueKey, email: targetEmail },
-        text: `${subject}\n${body}`, settings, pitchHistory: [], optOuts, now: at, sentToday
+        text: `${subject}\n${message.body}`, settings, pitchHistory: [], optOuts, now: at, sentToday
       };
       const input = due ? { ...context, kind: "follow_up" as const, followUpsSent: due.followUpsSent, lastSentAt: due.lastSentAt }
         : { ...context, kind: "first_pitch" as const };
@@ -266,13 +276,12 @@ export class BookingAgentService {
       if (decision.action === "block") return block(decision.reasons);
       if (day !== localDay(startedAt, settings.timeZone) || day !== localDay(action.createdAt, settings.timeZone) ||
         decision.action !== action.decision) return block(["tick_context_changed", ...decision.reasons]);
-      const message = { to: targetEmail, subject, body, ...(due?.threadId ? { threadId: due.threadId } : {}) };
       if (decision.action === "request_approval") {
         const recipientId = await requestFirstPitchApproval(tx, this.approvals, action, prospect.id, contact.id, message, day, actor);
         return save({ status: "approval_requested", recipientId });
       }
       // A2 supplies only a mock registry, even if a connected artist has live credentials.
-      const gmail = this.sendGate.gmail({ gmail: this.gmail }, input, this.gmail);
+      const gmail = this.sendGate.gmail({ gmail: this.gmail }, input, this.gmail, { artistId, complianceComplete });
       if (gmail.mode !== "mock") throw new Error("Booking agent tick requires mock Gmail");
       if (decision.action === "draft") {
         const draft = await gmail.draftMessage(message);
@@ -442,7 +451,8 @@ export class BookingAgentService {
         else if (!body) escalationReason = "unanswerable_questions";
         else {
           const answerSubject = `Re: ${action.subject}`;
-          const decision = evaluateOutboundDecision(await this.replyInput(tx, action, answerSubject, body, settings, now));
+          const answer = this.withCompliance({ subject: answerSubject, body });
+          const decision = evaluateOutboundDecision(await this.replyInput(tx, action, answer.subject, answer.body, settings, now));
           if (decision.reasons.includes("human_escalation_required")) escalationReason = "money_or_contract";
           else if (decision.action !== "block") {
             claim = await tx.bookingAgentAction.create({ data: {
@@ -509,7 +519,10 @@ export class BookingAgentService {
         const plan = await prepareDateReply(tx, reply, action, settings, at);
         if ("reason" in plan) return escalate(plan.reason);
         const subject = `Re: ${action.subject}`;
-        const decision = evaluateOutboundDecision({ ...await this.replyInput(tx, action, subject, plan.body, settings, at), proposal: plan.proposal });
+        const message = this.withCompliance({ subject, body: plan.body });
+        const decision = evaluateOutboundDecision({
+          ...await this.replyInput(tx, action, message.subject, message.body, settings, at), proposal: plan.proposal
+        });
         if (decision.reasons.includes("human_escalation_required")) return escalate("money_or_contract");
         if (decision.action === "block") return escalate(decision.reasons[0] ?? "outbound_blocked");
         const claim = await tx.bookingAgentAction.create({ data: {
@@ -611,7 +624,10 @@ export class BookingAgentService {
       const startedAt = now ?? new Date();
       const plan = negotiation && current.status === "planned" && settings.enabled && !settings.killSwitchEngaged
         ? await prepareDateReply(tx, reply, negotiation, settings, startedAt) : undefined;
-      const input = { ...await this.replyInput(tx, claim, subject, body, settings, startedAt, id),
+      const { complianceComplete, ...message } = this.withCompliance({
+        to: claim.targetEmail, subject, body, threadId: reply.threadId, inReplyTo: inbound.rfcMessageId
+      });
+      const input = { ...await this.replyInput(tx, claim, message.subject, message.body, settings, startedAt, id),
         ...(plan && "proposal" in plan ? { proposal: plan.proposal } : {}) };
       const at = now ?? new Date();
       input.now = at;
@@ -633,18 +649,18 @@ export class BookingAgentService {
         }
         return save("ignored", { status: "blocked", decision: "block", reasons: ["reply_context_changed", ...decision.reasons] });
       }
-      const message: GmailDraft = { to: claim.targetEmail, subject, body, threadId: reply.threadId, inReplyTo: inbound.rfcMessageId };
       if (decision.action === "request_approval") {
         // Review-only action type keeps the generic Approvals executor from using connected Gmail.
         const [approval] = await this.approvals.createMany(artistId, [{
           title: `Review mock booking reply to ${message.to}`, actionType: "booking_agent_reply_review",
-          payload: { message: { ...message, inReplyTo: message.inReplyTo ?? null }, replyId: reply.id },
+          payload: { message: { ...message, inReplyTo: message.inReplyTo ?? null }, replyId: reply.id,
+            ...((message.body !== body || message.headers) && { bookingAgentCompliance: true }) },
           sourceKey: claim.idempotencyKey, proposedBy: actor?.email ?? "Booking agent", actorOperatorId: actor?.id ?? null
         }], { tx });
         if (!approval) throw new Error("Booking agent reply approval could not be prepared");
         return save("approval_requested", { status: "approval_requested" });
       }
-      const gmail = this.sendGate.gmail({ gmail: this.gmail }, input, this.gmail);
+      const gmail = this.sendGate.gmail({ gmail: this.gmail }, input, this.gmail, { artistId, complianceComplete });
       if (gmail.mode !== "mock") throw new Error("Booking agent reply requires mock Gmail");
       if (decision.action === "draft") {
         const draft = await gmail.draftMessage(message);

@@ -163,3 +163,33 @@ test("a new band sees what to set up first; a ready band, other tabs and failed 
   assert.doesNotMatch(other.html, /agent-setup-guide/);
   assert.ok(!other.reads.includes("/setup-status"));
 });
+
+test("only owners see the collapsible sending health card, and Check now reads checks for the active band", async () => {
+  const owner = await render("owner");
+  assert.match(owner.html, /<details><summary[^>]*>.*Sending health.*Check now/);
+  assert.ok(!owner.reads.includes("/booking-agent/sending-health"));
+  for (const role of ["member", "viewer"]) assert.doesNotMatch((await render(role)).html, /Sending health/);
+
+  let harness, reads = 0;
+  const { SendingHealthCard } = loadWebModule(base + "console-client.tsx", { imports: { ...deps,
+    react: { useState: (...args) => harness.useState(...args) },
+    "@/lib/api": { scopedApiFetch: (artistId) => async (path, init) => {
+      assert.equal(artistId, "test-band");
+      assert.equal(path, "/booking-agent/sending-health");
+      assert.equal(init.method ?? "GET", "GET");
+      reads++;
+      return { ready: false, checkedAt: "2031-06-02T12:00:00Z", checks: [
+        { id: "dkim", status: "pass", message: "Key published.", fix: null },
+        { id: "spf", status: "warn", message: "IP unverified.", fix: "Set the sending IP." },
+        { id: "dmarc", status: "fail", message: "Policy missing.", fix: "Publish a DMARC record." }
+      ] };
+    } }
+  } });
+  harness = mountComponent(SendingHealthCard);
+  const props = { artistId: "test-band" };
+  const button = elements(harness.render(props)).find(({ props }) => props.children === "Check now");
+  assert.equal(reads, 0);
+  await button.props.onClick();
+  assert.equal(reads, 1);
+  assert.match(renderToStaticMarkup(harness.render(props)), /DKIM.*pass.*SPF.*warn.*Set the sending IP.*DMARC.*fail.*Publish a DMARC record/);
+});

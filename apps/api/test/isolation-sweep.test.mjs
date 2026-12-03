@@ -37,6 +37,7 @@ const publicRoutes = new Map(Object.entries({
   "GET /auth/tiktok/callback": "Checks signed state, matching session, membership and owner role",
   "GET /social/media/:id/public/:token": "Token grants access to the associated media file",
   "POST /integrations/stripe/webhook": "Checks the Stripe signature on the raw body",
+  "POST /integrations/grokbot/callback": "Checks the Grok Bot HMAC signature and timestamp on the raw body; answers become notes or pending approvals only",
   "POST /integrations/telegram/webhook": "Redeems a /start registration token and checks the webhook secret when configured"
 }));
 
@@ -58,7 +59,7 @@ const personalWrites = new Map(Object.entries({
 }));
 
 const ownerGets = new Set([
-  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export"
+  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export", "GET /booking-agent/sending-health"
 ]);
 
 function moduleGraph(root) {
@@ -353,13 +354,25 @@ test("every artist-scoped mutation with a band write policy rejects a viewer", a
 test("members cannot change owner-only escalation, Telegram or booking-agent controls", async () => {
   for (const key of [
     "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
-    "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings"
+    "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings",
+    "GET /booking-agent/sending-health"
   ]) {
     await assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_A)), status(403, "Owner only"));
   }
   const release = accessFixture("POST /booking-agent/kill-switch", "member", BAND_A);
   release.body.engaged = false;
   await assert.rejects(() => invoke("POST /booking-agent/kill-switch", release), status(403));
+});
+
+test("an owner can refresh sending health only for the resolved band", async () => {
+  const key = "GET /booking-agent/sending-health";
+  const input = accessFixture(key, "owner", BAND_A);
+  const expected = { ready: false, checks: [], checkedAt: "2031-06-02T12:00:00Z" };
+  input.dependencies.SendingHealthService = { refresh: async (id) => {
+    assert.equal(id, BAND_A);
+    return expected;
+  } };
+  assert.deepEqual(await invoke(key, input), expected);
 });
 
 test("Google authorization gives the same forbidden response for foreign and missing bands", async () => {
@@ -1375,6 +1388,60 @@ test("rehearsal routes reject invalid ranges, slots and foreign identifiers", as
       await assert.rejects(() => invoke(key, { body }), status(400));
     }
   }
+});
+
+test("venue route inventory and research resolve the viewer's band before reading", async () => {
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /venues")).sort(), [
+    "GET /venues", "GET /venues/:id", "GET /venues/:id/pack", "GET /venues/research",
+    "PATCH /venues/:id", "POST /venues", "POST /venues/:id/opportunities", "POST /venues/:id/prospects",
+    "POST /venues/import"
+  ]);
+  const { VenuesService } = await load("venues/venues.service.js");
+  const own = { artistId: BAND_A, city: "Example City", region: "Example State", country: null, notes: null,
+    contacts: [], events: [], opportunities: [], bookingProspects: [], fitScore: 10, capacity: 250 };
+  const rooms = Array.from({ length: 200 }, (_, i) => ({
+    ...own, id: `example-${String(i).padStart(3, "0")}`, name: "Example Room"
+  }));
+  const strong = { ...own, id: "example-hall", name: "Example Hall", fitScore: 1,
+    contacts: [{ id: "example-contact", email: "booking@example.com" }],
+    opportunities: [{ stage: "conversation" }], events: [{ id: "example-show" }] };
+  rooms.push(strong, { ...own, id: "example-z", name: "Example Annex", fitScore: 12, notes: "Website: https://example.com" },
+    { ...strong, id: "foreign-hall", artistId: BAND_B });
+  const table = readRows(rooms);
+  const prisma = database({
+    artistBookingProfile: readRows([{ artistId: BAND_A, homeRegion: "Example State", targetCapacityMin: 150, targetCapacityMax: 300 }]),
+    venue: {
+      findMany(query) {
+        assert.equal(query.take, 200);
+        for (const key of ["contacts", "events", "opportunities", "bookingProspects"]) {
+          assert.equal(query.select[key].where.artistId, BAND_A);
+          assert.equal(query.select[key].take, 1);
+        }
+        assert.deepEqual(query.select.contacts.select, { id: true });
+        return table.findMany(query);
+      }
+    },
+    $queryRaw: async (_sql, ...args) => {
+      assert.ok(args.filter((arg) => !Array.isArray(arg)).every((id) => id === BAND_A));
+      assert.ok(args.filter(Array.isArray).every((ids) => !ids.includes("foreign-hall")));
+      return args.some((arg) => Array.isArray(arg) && arg.includes(strong.id)) ?
+        [{ venueId: strong.id, pitchedAt: new Date("2026-11-03Z"), hasReply: false }] : [];
+    }
+  }, "viewer");
+  const args = { prisma, dependencies: { VenuesService: new VenuesService(prisma, unexpected("audit")) } };
+  await assert.rejects(() => invoke("GET /venues/research", { ...args, target: BAND_B }), status(403));
+  const results = await invoke("GET /venues/research", args);
+  assert.equal(results.length, 200);
+  assert.deepEqual(results.slice(0, 2).map(({ id, level }) => [id, level]), [
+    [strong.id, "strong"], ["example-z", "possible"]
+  ]);
+  assert.deepEqual(results[0].reasons.filter(({ kind }) => kind === "history").map(({ text }) => text),
+    ["You've played here", "In progress: conversation", "Pitched Nov 3"]);
+  assert.equal(results[0].nextStep.label, "Open in pipeline");
+  assert.ok(results[1].reasons.some(({ text }) => text.includes("check the venue website")));
+  assert.equal(results[1].nextStep.label, "Add a booking contact");
+  assert.ok(!JSON.stringify(results).includes("booking@example.com"));
+  assert.ok(!results.some(({ id }) => id === "foreign-hall"));
 });
 
 test("the rehearsal suggestions read excludes only the resolved band's active time off and booked slots", async () => {

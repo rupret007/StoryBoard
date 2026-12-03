@@ -5,11 +5,12 @@ import { Building2, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { APP_NAV_LABELS, isSafeHttpUrl } from "@storyboard/shared";
+import { APP_NAV_LABELS, isSafeHttpUrl, type VenueResearch } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueSchedule, VenueSeasonChip } from "./venue-schedule";
 import { VenueImportCard } from "./venue-import-card";
+import { AskGrokBot } from "@/components/ask-grok-bot";
 
 type VenuePackDetail = {
   venue: Venue;
@@ -46,12 +47,16 @@ export function VenuesClient({
   canManage,
   initialVenues,
   focusedVenueId,
+  research,
+  hasProfile,
   firstRun = false
 }: {
   artistId: string | null;
   canManage: boolean;
   initialVenues: Venue[];
   focusedVenueId?: string | null;
+  research: VenueResearch[] | null;
+  hasProfile: boolean | null;
   firstRun?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
@@ -64,6 +69,7 @@ export function VenuesClient({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
   const [venueOpportunityId, setVenueOpportunityId] = useState<string | null>(null);
+  const [sort, setSort] = useState<"fit" | "original">(hasProfile && research ? "fit" : "original");
   const [filter, setFilter] = useState("");
   const [dueOnly, setDueOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(focusedVenueId ?? null);
@@ -82,6 +88,17 @@ export function VenuesClient({
     });
     return dueOnly ? matches.sort((a, b) => (a.nextContactAt ?? "").localeCompare(b.nextContactAt ?? "")) : matches;
   }, [filter, dueOnly, initialVenues]);
+
+  const researchById = useMemo(() => new Map(research?.map((row) => [row.id, row])), [research]);
+  const ranked = sort === "fit" && research !== null;
+  const visibleVenues = useMemo(() => {
+    if (!ranked) return filteredVenues;
+    const byId = new Map(filteredVenues.map((venue) => [venue.id, venue]));
+    return research.flatMap(({ id }) => {
+      const venue = byId.get(id);
+      return venue ? [venue] : [];
+    });
+  }, [filteredVenues, ranked, research]);
 
   const loadPack = useCallback(async (venueId: string) => {
     setPackLoading(true);
@@ -204,6 +221,11 @@ export function VenuesClient({
           You have read-only access. An owner or member can add venues or start booking records.
         </p>
       ) : null}
+      {hasProfile === false ? (
+        <p className="text-sm"><Link href="/band#booking-profile" className="inline-flex min-h-11 items-center underline">
+          Add your home market and capacity range to rank venues
+        </Link></p>
+      ) : null}
       {formError ? (
         <div role="alert" className="text-sm text-red-200">{formError}</div>
       ) : null}
@@ -273,10 +295,26 @@ export function VenuesClient({
       ) : null}
       {canManage && artistId && !loadError ? <VenueImportCard key={artistId} artistId={artistId} /> : null}
       {initialVenues.length > 0 ? (
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
         <VenueTable
           artistId={artistId}
-          venues={filteredVenues}
+          venues={visibleVenues}
+          ranked={ranked}
+          researchById={researchById}
+          sortControl={
+            <div>
+              <label htmlFor="venue-sort" className="sb-label">Sort venues</label>
+              <select id="venue-sort" className="sb-select mt-1.5" value={ranked ? "fit" : "original"}
+                onChange={(event) => setSort(event.target.value === "fit" ? "fit" : "original")}>
+                <option value="fit" disabled={research === null}>Best fits first</option>
+                <option value="original">Recently updated</option>
+              </select>
+              {research === null ? <p role="status" className="mt-2 text-xs">Venue rankings are unavailable.</p> : null}
+              {ranked && initialVenues.length > research.length ? (
+                <p className="mt-2 text-xs text-[var(--text-muted)]">Showing the top {research.length}. Choose Recently updated to see all venues.</p>
+              ) : null}
+            </div>
+          }
           allCount={initialVenues.length}
           filter={filter}
           onFilterChange={setFilter}
@@ -289,6 +327,7 @@ export function VenuesClient({
           canManage={canManage && !loadError}
         />
         <VenuePackPanel
+          artistId={artistId}
           selectedId={selectedId}
           detail={packDetail}
           artistId={artistId}
@@ -312,6 +351,9 @@ export function VenuesClient({
 function VenueTable({
   artistId,
   venues,
+  ranked,
+  researchById,
+  sortControl,
   allCount,
   filter,
   onFilterChange,
@@ -325,6 +367,9 @@ function VenueTable({
 }: {
   artistId: string | null;
   venues: Venue[];
+  ranked: boolean;
+  researchById: Map<string, VenueResearch>;
+  sortControl: React.ReactNode;
   allCount: number;
   filter: string;
   dueOnly: boolean;
@@ -347,7 +392,8 @@ function VenueTable({
   }
   return (
     <SurfaceCard padding="none" className="overflow-hidden">
-      <div className="border-b border-[var(--border)] px-4 py-3">
+      <div className="space-y-3 border-b border-[var(--border)] px-4 py-3">
+        {sortControl}
         <label className="block">
           <span className="sb-label">Find venue</span>
           <input
@@ -361,13 +407,13 @@ function VenueTable({
           className={`mt-2 min-h-11 ${dueOnly ? "sb-btn-primary" : "sb-btn-secondary"}`}>Due to contact</button>
         {(filter.trim() || dueOnly) && venues.length === 0 ? (
           <p className="mt-2 text-xs text-[var(--text-muted)]" role="status">
-            No venues match these filters. Clear the filters to see all {allCount} venues.
+            No venues match these filters. {ranked ? "Clear the filters to see ranked venues." : `Clear the filters to see all ${allCount} venues.`}
           </p>
         ) : null}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <table role="table" className={`w-full text-left text-sm ${ranked ? "block" : "min-w-[720px]"}`}>
+          <thead className={ranked ? "hidden" : "border-b border-[var(--border)] bg-[var(--surface-2)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"}>
             <tr>
               <th className="px-4 py-3 w-8"> </th>
               <th className="px-4 py-3">Name</th>
@@ -378,13 +424,14 @@ function VenueTable({
               <th className="px-4 py-3 w-28"> </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className={ranked ? "block" : undefined}>
             {venues.map((v) => (
               <VenueRow
                 key={v.id}
                 artistId={artistId}
                 canManage={canManage}
                 venue={v}
+                research={ranked ? researchById.get(v.id) : undefined}
                 selected={selectedId === v.id}
                 onSelect={() => onSelect(v.id)}
                 onSaved={onSaved}
@@ -401,6 +448,7 @@ function VenueRow({
   artistId,
   canManage,
   venue,
+  research,
   selected,
   onSelect,
   onSaved
@@ -408,6 +456,7 @@ function VenueRow({
   artistId: string | null;
   canManage: boolean;
   venue: Venue;
+  research: VenueResearch | undefined;
   selected: boolean;
   onSelect: () => void;
   onSaved: () => void;
@@ -461,13 +510,16 @@ function VenueRow({
   }
 
   return (
-    <tr
-      className={`border-b border-[var(--border)] transition-colors hover:bg-[var(--surface-0)]/80 ${selected ? "bg-[var(--accent)]/5" : ""}`}
+    <tr role="row" data-testid={`venue-${venue.id}`}
+      className={`${research ? "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center px-2" : ""} border-b border-[var(--border)] transition-colors hover:bg-[var(--surface-0)]/80 ${selected ? "bg-[var(--accent)]/5" : ""}`}
     >
-      <td className="px-2 py-3">
+      {research ? <td role="cell" className="col-span-2 px-2 pt-4"><VenueFitSummary research={research} /></td> : null}
+      <td role="cell" className={research ? "px-2 py-2" : "px-2 py-3"}>
         <button
           type="button"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+          className={research
+            ? "inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text-primary)]"
+            : "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)]"}
           aria-label={selected ? `Collapse ${venue.name} pack` : `View ${venue.name} pack`}
           aria-expanded={selected}
           onClick={onSelect}
@@ -475,12 +527,14 @@ function VenueRow({
           <ChevronRight
             className={`h-4 w-4 transition-transform ${selected ? "rotate-90" : ""}`}
           />
+          {research ? "Venue pack" : null}
         </button>
       </td>
-      <td className="px-4 py-3">
+      <td role="cell" className="min-w-0 px-4 py-3">
         <input
           disabled={!canManage}
           className="w-full rounded-md border border-transparent bg-transparent px-1 py-1 font-medium text-[var(--text-primary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          aria-label="Venue name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onClick={(e) => e.stopPropagation()}
@@ -488,19 +542,22 @@ function VenueRow({
         <VenueSeasonChip window={venue.window} />
         {venue.contactDue ? <p className="text-xs text-amber-200">Contact due · {venue.nextContactAt?.slice(0, 10)}</p> : null}
       </td>
-      <td className="px-4 py-3">
+      <td role="cell" className="min-w-0 px-4 py-3">
         <input
           disabled={!canManage}
           className="w-full rounded-md border border-transparent bg-transparent px-1 py-1 text-[var(--text-primary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          aria-label="Venue city"
           value={city}
           onChange={(e) => setCity(e.target.value)}
           onClick={(e) => e.stopPropagation()}
         />
       </td>
-      <td className="px-4 py-3 text-[var(--text-muted)]">
+      <td role="cell" className="px-4 py-3 text-[var(--text-muted)]">
+        {research ? <span className="sb-label block">Capacity</span> : null}
         {venue.capacity != null ? venue.capacity : "—"}
       </td>
-      <td className="px-4 py-3">
+      <td role="cell" className="min-w-0 px-4 py-3">
+        {research ? <span className="sb-label block">Fit score</span> : null}
         <input
           disabled={!canManage}
           type="number"
@@ -510,7 +567,8 @@ function VenueRow({
           aria-label={`Fit score for ${venue.name}`}
         />
       </td>
-      <td className="px-4 py-3">
+      <td role="cell" className="min-w-0 px-4 py-3">
+        {research ? <span className="sb-label block">Drive minutes</span> : null}
         <input
           disabled={!canManage}
           type="number"
@@ -520,7 +578,7 @@ function VenueRow({
           aria-label={`Drive minutes for ${venue.name}`}
         />
       </td>
-      <td className="px-4 py-3">
+      <td role="cell" className="px-4 py-3">
         <div className="flex flex-col gap-1">
           <button
             type="button"
@@ -539,7 +597,40 @@ function VenueRow({
   );
 }
 
+const fitLabels = {
+  strong: "Strong fit", possible: "Possible", weak: "Weak fit", unknown: "Add your booking profile"
+};
+
+function VenueFitSummary({ research }: { research: VenueResearch }) {
+  const { id, name, level, fitScore, reasons, nextStep } = research;
+  const drive = reasons.find((reason) => reason.kind === "drive");
+  const market = reasons.find((reason) => reason.kind === "market");
+  const capacity = reasons.find((reason) => reason.kind === "capacity");
+  const contact = reasons.find((reason) => reason.kind === "contact");
+  const local = market?.ok === true ? market : drive ?? market;
+  const history = reasons.find((reason) => reason.kind === "history");
+  const visibleReasons = level === "weak" && capacity?.ok !== false
+    ? [market, drive, contact]
+    : [capacity, contact, level === "strong" ? local : history ?? local];
+  return (
+    <div id={`fit-${id}`} tabIndex={-1} className="scroll-mt-20 space-y-2 break-words">
+      <h3 className="font-semibold text-[var(--text-primary)]">{name}</h3>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-semibold">{fitLabels[level]}</span>
+        {fitScore != null ? <span className="text-xs text-[var(--text-muted)]">Your rating {fitScore}</span> : null}
+      </div>
+      <ul className="space-y-1 text-sm text-[var(--text-muted)]">
+        {visibleReasons.map((reason) => reason && (
+          <li key={reason.kind}>{reason.ok === true ? "✓" : reason.ok === false ? "✕" : "?"} {reason.text}</li>
+        ))}
+      </ul>
+      <Link href={nextStep.href} className="inline-flex min-h-11 items-center underline">{nextStep.label}</Link>
+    </div>
+  );
+}
+
 function VenuePackPanel({
+  artistId,
   selectedId,
   detail,
   artistId,
@@ -554,6 +645,7 @@ function VenuePackPanel({
   onCreateProspect,
   onRetry
 }: {
+  artistId: string | null;
   selectedId: string | null;
   detail: VenuePackDetail | null;
   artistId: string | null;
@@ -614,7 +706,7 @@ function VenuePackPanel({
     pack.notes?.replace(/^seed:dfw-venue-pack:[^\s]+\s*—\s*/i, "") ?? null;
 
   return (
-    <SurfaceCard className="h-fit space-y-4">
+    <SurfaceCard className="h-fit space-y-4 wrap-anywhere">
       <div>
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">{venue.name}</h2>
         <p className="text-xs text-[var(--text-muted)]">
@@ -749,6 +841,14 @@ function VenuePackPanel({
             Add a booking email or safe apply URL on this venue before creating a prospect.
           </p>
         ) : null}
+        <AskGrokBot
+          key={venue.id}
+          artistId={artistId}
+          defaultKind="call"
+          venueId={venue.id}
+          defaultSummary={`${venue.name}: `}
+          disabled={!canManage}
+        />
       </div>
     </SurfaceCard>
   );

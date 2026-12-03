@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Kanban, Plus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
+import { AskGrokBot } from "@/components/ask-grok-bot";
 import { BookedForm } from "./booked-form";
 import { BookingStageEditor } from "./booking-stage-editor";
 
@@ -316,6 +317,13 @@ function OppCard({
         <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
           Open next workspace
         </a>
+        <AskGrokBot
+          artistId={artistId}
+          defaultKind="negotiate"
+          opportunityId={o.id}
+          defaultSummary={`${o.title}${o.venue ? ` at ${o.venue.name}` : ""}: `}
+          disabled={!canManage}
+        />
       </div>
     </SurfaceCard>
   );

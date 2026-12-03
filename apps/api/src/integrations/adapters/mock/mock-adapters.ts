@@ -16,12 +16,12 @@ export class MockGmailAdapter implements GmailAdapter {
 
   async draftMessage(input: GmailDraft) {
     const preview = `To: ${input.to}\nSubject: ${input.subject}\n\n${input.body}`;
-    return { draftId: `mock-draft-${Date.now()}`, preview };
+    return { draftId: `mock-draft-${Date.now()}`, preview, ...(input.headers && { headers: { ...input.headers } }) };
   }
 
   async sendMessage(input: GmailDraft) {
     const preview = `To: ${input.to}\nSubject: ${input.subject}\n\n${input.body}`;
-    return { messageId: `mock-sent-${Date.now()}`, preview };
+    return { messageId: `mock-sent-${Date.now()}`, preview, ...(input.headers && { headers: { ...input.headers } }) };
   }
 
   async getTrackedThread() { return []; }

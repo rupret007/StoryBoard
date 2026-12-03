@@ -29,6 +29,7 @@ import { OperationsModule } from "./operations/operations.module";
 import { SocialModule } from "./social/social.module";
 import { SetupModule } from "./setup/setup.module";
 import { EpkModule } from "./epk/epk.module";
+import { GrokBotModule } from "./grokbot/grokbot.module";
 
 @Module({
   imports: [
@@ -61,7 +62,8 @@ import { EpkModule } from "./epk/epk.module";
     OperationsModule,
     SocialModule,
     SetupModule,
-    EpkModule
+    EpkModule,
+    GrokBotModule
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]
