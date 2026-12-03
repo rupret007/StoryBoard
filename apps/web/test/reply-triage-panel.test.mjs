@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { bookingCopyLintViolations } from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const item = (patch) => ({
+  source: "campaign", id: "r1", category: "offer", state: "needs_you", priority: 98, nextStep: "Check the offer terms and decide.",
+  from: "Example Hall", subject: "Re: Booking", snippet: "We can offer a Friday.", receivedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  href: "/booking-inbox#reply-r1", canPrepareReply: true, ...patch
+});
+const triage = (patch) => ({
+  needsYou: [item(), item({ source: "agent", id: "a1", category: "yes", from: "Example Theater", href: "/booking-agent?tab=replies", canPrepareReply: false })],
+  hiddenCount: 0, waiting: [item({ id: "w1", state: "waiting" })], handledCount: 5,
+  mailbox: { mode: "mock", syncEnabled: false, lastSyncedAt: null, lastSyncError: null }, ...patch
+});
+
+function load(requests, refreshes, respond = async () => ({ approval: { id: "ap1" } })) {
+  let component;
+  const { ReplyTriagePanel } = loadWebModule("../src/app/(app)/booking-inbox/reply-triage-panel.tsx", {
+    imports: {
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
+      "lucide-react": { Inbox: "svg" },
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      react: { useState: (initial) => component.useState(initial) }
+    }
+  });
+  component = mountComponent(ReplyTriagePanel);
+  return component;
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+
+test("needs-you replies from both sources show with counts, labels and the mailbox in use", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes);
+  const props = { artistId: "test-band", canManage: true, triage: triage(), loadError: false };
+  const tree = component.render(props);
+  const all = text(tree);
+  assert.match(all, /simulated mailbox \(test data\)/);
+  assert.match(all, /2\s+need you/);
+  assert.match(all, /1\s+waiting in Approvals/);
+  assert.match(all, /5\s+handled/);
+  assert.match(all, /Offer/);
+  assert.match(all, /Said yes/);
+  assert.match(all, /3 days waiting/);
+  assert.deepEqual(elements(tree).filter(({ type }) => type === "a").map(({ props: p }) => p.href), ["/booking-inbox#reply-r1", "/booking-agent?tab=replies"]);
+  const buttons = elements(tree).filter(({ type }) => type === "button");
+  assert.equal(buttons.length, 1, "only campaign replies get a prepare button");
+  buttons[0].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json]))),
+    [["test-band", "/reply-triage/campaign/r1/prepare-reply", "POST", {}]]);
+  assert.equal(refreshes.length, 1);
+  const status = elements(component.render(props)).find(({ props: p }) => p?.role === "status");
+  assert.match(text(status), /Gmail draft\. Nothing was sent\./);
+});
+
+test("viewers cannot prepare; Gmail states are described honestly", () => {
+  const component = load([], []);
+  assert.equal(elements(component.render({ artistId: "test-band", canManage: false, triage: triage(), loadError: false })).find(({ type }) => type === "button"), undefined);
+  const off = text(component.render({ artistId: "test-band", canManage: true, loadError: false, triage: triage({ mailbox: { mode: "real", syncEnabled: false, lastSyncedAt: null, lastSyncError: null } }) }));
+  assert.match(off, /reply checks are off/);
+  const broken = text(component.render({ artistId: "test-band", canManage: true, loadError: false, triage: triage({ mailbox: { mode: "real", syncEnabled: true, lastSyncedAt: null, lastSyncError: "1 tracked thread(s) failed" } }) }));
+  assert.match(broken, /Last check had a problem: 1 tracked thread\(s\) failed/);
+});
+
+test("a failed load is not an empty inbox, and a failed prepare says nothing was sent", async () => {
+  const component = load([], [], async () => { throw new Error("An answer to this reply is already waiting in Approvals."); });
+  const failed = component.render({ artistId: "test-band", canManage: true, triage: null, loadError: true });
+  assert.match(text(elements(failed).find(({ props: p }) => p?.role === "alert")), /not an empty inbox/);
+  const empty = text(component.render({ artistId: "test-band", canManage: true, loadError: false, triage: triage({ needsYou: [], waiting: [] }) }));
+  assert.match(empty, /No replies need you right now/);
+  const props = { artistId: "test-band", canManage: true, triage: triage(), loadError: false };
+  elements(component.render(props)).find(({ type }) => type === "button").props.onClick();
+  await new Promise(setImmediate);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "alert")), /already waiting in Approvals/);
+});
+
+test("the inbox page loads the queue separately and copy stays neutral", () => {
+  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /serverApiFetch<ReplyTriage>\("\/reply-triage", \{ cache: "no-store", artistId \}\)/);
+  assert.match(page, /catch \{\n\s*triageLoadError = true;/);
+  assert.match(page, /<ReplyTriagePanel artistId=\{artistId\} canManage=\{canManage\} triage=\{triage\} loadError=\{triageLoadError\} \/>/);
+  const all = text(load([], []).render({ artistId: "test-band", canManage: true, triage: triage(), loadError: false }));
+  assert.deepEqual(bookingCopyLintViolations(all), []);
+});

@@ -126,7 +126,7 @@ export class ManagerTodayService {
         key: "venue_replies",
         title: `Read ${plural(venueReplies, "venue reply", "venue replies")}`,
         detail: offerReplies > 0 ? `${plural(offerReplies, "looks", "look")} like an offer.` : "Venues wrote back to a pitch.",
-        href: "/booking-inbox",
+        href: "/booking-inbox#needs-you",
         count: venueReplies,
         urgency: offerReplies > 0 ? 9 : Math.min(venueReplies, 8)
       });
@@ -137,7 +137,7 @@ export class ManagerTodayService {
         key: "agent_replies",
         title: `Look at ${plural(agentReplies, "booking agent reply", "booking agent replies")}`,
         detail: "These need a person before anything else happens.",
-        href: "/booking-agent",
+        href: "/booking-inbox#needs-you",
         count: agentReplies
       });
     }
