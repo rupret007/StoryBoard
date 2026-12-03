@@ -84,3 +84,26 @@ test("follow-up approval payloads are a pitch or a follow-up, never both", () =>
     campaign: { campaignId: "c1", recipients: [{ recipientId: "r1", followUpDueAt: "2030-03-10T12:00:00Z" }] }
   }).success, false);
 });
+
+test("a do-not-contact venue stops follow-ups, ahead of an opt-out, and only when flagged", () => {
+  assert.equal(shared.followUpStopReason(base), null);
+  assert.equal(shared.followUpStopReason({ ...base, doNotContact: false }), null);
+  assert.equal(shared.followUpStopReason({ ...base, doNotContact: true }), "do_not_contact");
+  assert.equal(shared.followUpStopReason({ ...base, doNotContact: true, optedOut: true }), "do_not_contact");
+  assert.deepEqual(shared.followUpDecision({ ...base, doNotContact: true }, now), { due: false, reason: "do_not_contact" });
+});
+
+test("marking a venue do not contact needs a short reason; clearing needs none", () => {
+  const parse = (value) => shared.venueDoNotContactSchema.safeParse(value);
+  assert.equal(parse({ doNotContact: true }).success, false);
+  assert.equal(parse({ doNotContact: true, reason: "  " }).success, false);
+  assert.equal(parse({ doNotContact: true, reason: "x".repeat(301) }).success, false);
+  assert.equal(parse({ doNotContact: true, reason: "Example reason", extra: 1 }).success, false);
+  assert.deepEqual(parse({ doNotContact: true, reason: " Example reason " }).data, { doNotContact: true, reason: "Example reason" });
+  assert.equal(parse({ doNotContact: false }).success, true);
+  assert.equal(parse({ doNotContact: false, reason: null }).success, true);
+  assert.equal(shared.venueDoNotContactRefusal(["Example Hall"], "Nothing was sent."), "Example Hall is marked do not contact. Nothing was sent.");
+  assert.equal(shared.venueDoNotContactRefusal(["Example Room", "Example Hall", "Example Room"], "Nothing was prepared."),
+    "Example Hall, Example Room are marked do not contact. Nothing was prepared.");
+  assert.equal(shared.venueDoNotContactRefusal([], "Nothing was sent."), "This venue is marked do not contact. Nothing was sent.");
+});

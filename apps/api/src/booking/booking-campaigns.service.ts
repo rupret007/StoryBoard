@@ -29,6 +29,7 @@ import { BookingProfilesService } from "./booking-profiles.service";
 import { profileOpenDates } from "./open-dates";
 import { pitchFacts } from "./pitch-facts";
 import { applyStageSignal } from "./stage-automation";
+import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
 const campaignInclude = {
   marketSprint: true,
@@ -354,19 +355,22 @@ export class BookingCampaignsService {
       const contact = contactId
         ? await tx.contact.findFirst({
             where: { id: contactId, artistId },
-            select: { id: true, email: true, fullName: true }
+            select: { id: true, email: true, fullName: true, venueId: true }
           })
         : null;
       if (contactId && !contact) throw new NotFoundException("Contact not found");
+      let opportunityVenueId: string | null = null;
       if (opportunityId) {
         const opportunity = await tx.bookingOpportunity.findFirst({
           where: { id: opportunityId, artistId },
-          select: { id: true }
+          select: { id: true, venueId: true }
         });
         if (!opportunity) {
           throw new NotFoundException("Booking opportunity not found");
         }
+        opportunityVenueId = opportunity.venueId;
       }
+      await assertVenuesContactable(tx, artistId, [prospect.venueId, contact?.venueId, opportunityVenueId]);
 
       const recipient = await tx.bookingCampaignRecipient.create({
         data: {
@@ -545,6 +549,14 @@ export class BookingCampaignsService {
                 "Choose at most 25 recipients per approval batch"
               );
             }
+            // Venues marked do not contact, and opted-out addresses, are
+            // refused here too; execution rechecks both before any send.
+            await assertRecipientsContactable(tx, artistId, recipients.map((recipient) => recipient.id));
+            await assertNotOptedOut(
+              tx, artistId,
+              recipients.flatMap((recipient) => (recipient.contact?.email ? [recipient.contact.email] : [])),
+              "Nothing was prepared."
+            );
 
             const artist = await tx.artist.findUnique({
               where: { id: artistId },

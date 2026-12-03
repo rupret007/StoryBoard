@@ -52,6 +52,18 @@ test("an open offer shows its terms; accepting asks first, then books and says n
   assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /waiting in Approvals\.\s+Nothing was sent\./);
 });
 
+test("accepting a do-not-contact venue says the show is booked and nothing was prepared", async () => {
+  const requests = [];
+  const component = load(requests, [], async () => ({ approval: null, draftSkipped: "Example Hall is marked do not contact. Nothing was prepared." }));
+  const props = { artistId: "test-band", canManage: true, deals: [deal()], loadError: false };
+  button(component.render(props), "Accept their offer").props.onClick();
+  button(component.render(props), "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  const status = text(elements(component.render(props)).find(({ props: p }) => p?.role === "status"));
+  assert.match(status, /^Booked Example Hall offer\.\s+Example Hall is marked do not contact\.\s+Nothing was prepared\./);
+  assert.doesNotMatch(status, /waiting in Approvals/);
+});
+
 test("a counter goes to Approvals with the fee in cents; one waiting counter hides the button", async () => {
   const requests = [];
   const component = load(requests, []);

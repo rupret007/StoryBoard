@@ -7,7 +7,7 @@ import { pitchFacts } from "../booking/pitch-facts";
 
 export const pitchProspectInclude = {
   contact: { select: { id: true, email: true, fullName: true } },
-  venue: { select: { capacity: true } }
+  venue: { select: { capacity: true, doNotContact: true } }
 } as const;
 
 export const qualifiedPitchProspect = (artistId: string): Prisma.BookingProspectWhereInput => ({
@@ -42,7 +42,7 @@ export function selectFirstPitchTargets(prospects: Prospect[], profile: ArtistBo
     const email = normalize(prospect.contact?.email ?? "");
     const target = { email, venueId: prospect.venueId ?? prospect.id };
     const prospectIdentity = { email, venueId: prospect.id };
-    if (!email || !fitsBookingProfile(prospect, profile) || isBookingOptedOut(email, optOuts) ||
+    if (!email || prospect.venue?.doNotContact || !fitsBookingProfile(prospect, profile) || isBookingOptedOut(email, optOuts) ||
       isDuplicateFirstPitch(target, seen) || isDuplicateFirstPitch(prospectIdentity, seen)) continue;
     selected.push({ prospect, target });
     seen.push(target, prospectIdentity);

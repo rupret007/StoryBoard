@@ -7,10 +7,11 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Req,
   UseGuards
 } from "@nestjs/common";
-import { venueImportSchema } from "@storyboard/shared";
+import { venueDoNotContactSchema, venueImportSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
@@ -164,6 +165,23 @@ export class VenuesController {
       throw new BadRequestException(parsed.error.flatten());
     }
     return this.venues.importRows(artistId, parsed.data, operator);
+  }
+
+  /** Marking needs member access and a reason; clearing it is owner-only. */
+  @Put(":id/do-not-contact")
+  async setDoNotContact(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = venueDoNotContactSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (!parsed.data.doNotContact) await this.roles.assertOwner(operator.id, artistId);
+    return this.venues.setDoNotContact(artistId, id, parsed.data, operator.email, operator.id);
   }
 
   @Patch(":id")

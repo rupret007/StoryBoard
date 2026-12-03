@@ -56,13 +56,14 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(key: string, path: string, json: unknown, done: string) {
+  type RunResult = { draftSkipped?: string | null } | null;
+  async function run(key: string, path: string, json: unknown, done: string | ((result: RunResult) => string)) {
     setBusy(key);
     setError(null);
     setMessage(null);
     try {
-      await scopedApiFetch(artistId)(path, { method: "POST", json });
-      setMessage(done);
+      const result = await scopedApiFetch(artistId)<RunResult>(path, { method: "POST", json });
+      setMessage(typeof done === "function" ? done(result) : done);
       setCounterFor(null);
       setConfirming(null);
       router.refresh();
@@ -143,7 +144,9 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
                           onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, { basis: confirming.basis },
-                            deal.hasBuyerEmail ? `Booked ${deal.title}. The reply is waiting in Approvals. Nothing was sent.` : `Booked ${deal.title}. Add the venue's email to prepare a reply.`)}>
+                            // A do-not-contact venue is booked, but nothing is drafted to it.
+                            (result) => result?.draftSkipped ? `Booked ${deal.title}. ${result.draftSkipped}`
+                              : deal.hasBuyerEmail ? `Booked ${deal.title}. The reply is waiting in Approvals. Nothing was sent.` : `Booked ${deal.title}. Add the venue's email to prepare a reply.`)}>
                           {busy === `accept-${deal.id}` ? "Booking…" : "Yes, book it"}
                         </button>
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => setConfirming(null)}>Not yet</button>
