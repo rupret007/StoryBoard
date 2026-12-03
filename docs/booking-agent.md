@@ -110,8 +110,18 @@ send approvals; draft-only campaigns get Gmail drafts in the pitch thread.
 
 A reply, a decline, a booking, an opt-out, a missing email, a pending follow-up
 approval, or an opportunity that already reached conversation or later stops
-the sequence. Execution re-checks this before any provider call, so a reply that
-arrives after a batch was prepared stops it and nothing is sent.
+the sequence. Execution re-checks the whole list (reply, decline, booked, opt-out
+on the address on file and on the address the approval would use, the
+opportunity's current stage, an earlier follow-up that came first) inside the
+claim's own transaction, with the recipient rows locked, before any provider
+call. A refusal rolls the claim back: nothing is sent or drafted and the approval
+stays unclaimed. One stopped venue holds back the whole batch.
+
+If a follow-up send ends with an unknown provider result, or is interrupted, or
+its approval was claimed but never finished, that follow-up may have gone out.
+The venue is held (`delivery_unconfirmed`): it is not counted as sent, it is not
+due again and cannot be prepared or executed again, and a task asks a person to
+check whether it went out.
 
 Opportunities move forward automatically on recorded evidence only: an executed
 send moves `target` to `outreach`, a detected or recorded reply moves it to

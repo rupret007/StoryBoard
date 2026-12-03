@@ -23,7 +23,8 @@ export type FollowUpStopReason =
   | "no_email"
   | "opted_out"
   | "approval_pending"
-  | "pipeline_moved_on";
+  | "pipeline_moved_on"
+  | "delivery_unconfirmed";
 
 export type FollowUpCandidate = {
   /** BookingCampaignRecipient.status */
@@ -33,6 +34,12 @@ export type FollowUpCandidate = {
   contactEmail: string | null;
   optedOut: boolean;
   pendingFollowUpApproval: boolean;
+  /**
+   * A follow-up send for this recipient ended with an unknown or unconfirmed
+   * provider result (or was interrupted mid-send). It may have gone out, so no
+   * follow-up is prepared or executed until a person checks.
+   */
+  unconfirmedFollowUp: boolean;
   /** Linked opportunity stage, when there is one. */
   opportunityStage: string | null;
 };
@@ -46,16 +53,27 @@ const REPLIED = new Set(["replied"]);
 const CLOSED_OUT = new Set(["declined", "booked"]);
 const MOVED_ON = new Set(["conversation", "offer", "hold", "confirmed", "closed"]);
 
+/**
+ * The full stop list, shared by preparing and by executing. Returns why no
+ * follow-up may go out for this recipient right now, or null. It deliberately
+ * ignores "approval_pending" and "not_due": an approval being executed is
+ * itself the pending one, and it was prepared when the follow-up was due.
+ */
+export function followUpStopReason(candidate: FollowUpCandidate): FollowUpStopReason | null {
+  if (REPLIED.has(candidate.status)) return "replied";
+  if (CLOSED_OUT.has(candidate.status)) return "closed_out";
+  if (!PITCHED.has(candidate.status)) return "not_pitched";
+  if (candidate.opportunityStage && MOVED_ON.has(candidate.opportunityStage)) return "pipeline_moved_on";
+  if (candidate.followUpCount >= BOOKING_MAX_FOLLOW_UPS) return "sequence_complete";
+  if (!candidate.contactEmail?.trim()) return "no_email";
+  if (candidate.optedOut) return "opted_out";
+  if (candidate.unconfirmedFollowUp) return "delivery_unconfirmed";
+  return null;
+}
+
 export function followUpDecision(candidate: FollowUpCandidate, now: Date): FollowUpDecision {
-  if (REPLIED.has(candidate.status)) return { due: false, reason: "replied" };
-  if (CLOSED_OUT.has(candidate.status)) return { due: false, reason: "closed_out" };
-  if (!PITCHED.has(candidate.status)) return { due: false, reason: "not_pitched" };
-  if (candidate.opportunityStage && MOVED_ON.has(candidate.opportunityStage)) {
-    return { due: false, reason: "pipeline_moved_on" };
-  }
-  if (candidate.followUpCount >= BOOKING_MAX_FOLLOW_UPS) return { due: false, reason: "sequence_complete" };
-  if (!candidate.contactEmail?.trim()) return { due: false, reason: "no_email" };
-  if (candidate.optedOut) return { due: false, reason: "opted_out" };
+  const stop = followUpStopReason(candidate);
+  if (stop) return { due: false, reason: stop };
   if (candidate.pendingFollowUpApproval) return { due: false, reason: "approval_pending" };
   if (!candidate.followUpDueAt || candidate.followUpDueAt.getTime() > now.getTime()) {
     return { due: false, reason: "not_due" };

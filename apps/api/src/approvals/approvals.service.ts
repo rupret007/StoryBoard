@@ -37,6 +37,7 @@ import {
   parseEventLogisticsApprovalSourceKey
 } from "../operations/event-logistics";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { applyStageSignal } from "../booking/stage-automation";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
@@ -950,31 +951,6 @@ export class ApprovalsService {
     });
   }
 
-  /** Checked before any provider call so a stale follow-up never sends or drafts. */
-  private async assertFollowUpReady(
-    artistId: string,
-    approvalId: string,
-    followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] }
-  ) {
-    const ids = followUp.recipients.map((row) => row.recipientId);
-    if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
-    const [recipients, deliveries] = await Promise.all([
-      this.prisma.client.bookingCampaignRecipient.count({
-        where: {
-          id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId },
-          followUpCount: followUp.step - 1,
-          status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] }
-        }
-      }),
-      this.prisma.client.bookingCampaignDelivery.count({
-        where: { artistId, approvalId, recipientId: { in: ids }, status: BookingCampaignDeliveryStatus.pending }
-      })
-    ]);
-    if (recipients !== ids.length || deliveries !== ids.length) {
-      throw new BadRequestException("These follow-ups are no longer due (a reply, a decline or another follow-up came first). Nothing was sent.");
-    }
-  }
-
   private async finalizeFollowUps(
     artistId: string,
     approvalId: string,
@@ -1008,6 +984,20 @@ export class ApprovalsService {
           }
         });
         const recipient = byId.get(result.recipientId);
+        if (!ok && recipient && result.status === "unknown") {
+          // The provider result is unknown, so the follow-up may have gone out. The recipient keeps its
+          // follow-up count, but its delivery is unconfirmed, which stops every later prepare and execute
+          // until a person looks. Put that on their task list.
+          await tx.task.upsert({
+            where: { artistId_sourceKey: { artistId, sourceKey: `follow_up_unconfirmed:${approvalId}:${recipient.id}` } },
+            update: {},
+            create: {
+              artistId, opportunityId: recipient.opportunityId, ownerLabel: "Booking campaign",
+              title: `Check whether the follow-up to ${recipient.prospect.name} went out`,
+              sourceKey: `follow_up_unconfirmed:${approvalId}:${recipient.id}`
+            }
+          });
+        }
         if (!ok || !recipient) continue;
         if (recipient.followUpTaskId) {
           await tx.task.updateMany({ where: { id: recipient.followUpTaskId, artistId, status: { not: "done" } }, data: { status: "done" } });
@@ -1982,12 +1972,17 @@ export class ApprovalsService {
       );
     }
 
-    if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
-      const followUp = parseOutboundPayload(approvalRow.payload).followUp;
-      if (followUp) await this.assertFollowUpReady(artistId, id, followUp);
-    }
+    const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"
+      ? parseOutboundPayload(approvalRow.payload)
+      : null;
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
+      // The whole follow-up stop list is rechecked here, in the claim's own
+      // transaction and before any provider call. A refusal rolls the claim
+      // back, so the approval stays unclaimed and nothing is sent or drafted.
+      if (followUpContext?.followUp) {
+        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message));
+      }
       const changed = await tx.approvalRequest.updateMany({
         where: {
           id,
