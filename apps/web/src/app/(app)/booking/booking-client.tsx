@@ -7,10 +7,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Kanban, Plus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
+import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
+import { BookingConflictWarning, BookingDatePreview } from "./booking-conflict-warning";
+import { BookingTargetEditor } from "./booking-target-editor";
 import { BookingStageEditor } from "./booking-stage-editor";
 
 const STAGES = bookingStages;
+const conflictBatchSize = 50;
 
 const stageStyle: Record<string, "accent" | "violet" | "neutral" | "success" | "warning"> = {
   target: "neutral",
@@ -52,6 +56,30 @@ export function BookingClient({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [chosenStage, setChosenStage] = useState<(typeof STAGES)[number] | null>(null);
+  const [dateConflicts, setDateConflicts] = useState<Record<string, BookingDateConflicts>>({});
+
+  useEffect(() => {
+    if (!artistId || loadError) return;
+    const bandId = artistId;
+    const request = new AbortController();
+    const ids = opportunities.filter(({ targetDate }) => targetDate).map(({ id }) => id);
+    async function loadConflicts() {
+      for (let offset = 0; offset < ids.length && !request.signal.aborted; offset += conflictBatchSize) {
+        const query = new URLSearchParams({ ids: ids.slice(offset, offset + conflictBatchSize).join(",") });
+        try {
+          const batch = await apiFetch<Record<string, BookingDateConflicts>>(`/booking/opportunities/conflicts?${query}`, {
+            artistId: bandId, cache: "no-store", signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)])
+          });
+          if (!request.signal.aborted) setDateConflicts((current) => ({ ...current, ...batch }));
+        } catch {
+          // This advisory read does not prevent using the pipeline.
+        }
+      }
+    }
+    void loadConflicts();
+    return () => request.abort();
+  }, [artistId, loadError, opportunities]);
+
 
   const byStage = useMemo(() => {
     const m = {} as Record<(typeof STAGES)[number], BookingOpportunity[]>;
@@ -168,6 +196,7 @@ export function BookingClient({
             Create opportunity
           </button>
         </form>
+        <BookingDatePreview artistId={artistId} date={targetDate} />
       </SurfaceCard> : null}
 
       <div>
@@ -226,12 +255,13 @@ export function BookingClient({
                       {...(o.id in opportunityRisks
                         ? { risk: opportunityRisks[o.id]! }
                         : {})}
+                      dateConflicts={dateConflicts[o.id]}
                       artistId={artistId}
                       canManage={canManage}
-                      onSaved={(saved) => {
+                      onSaved={(saved, notice) => {
                         setOpportunities((rows) => rows.map((row) => row.id === saved.id ? saved : row));
                         setChosenStage(saved.stage as (typeof STAGES)[number]);
-                        setNotice(`${saved.title}: recorded as ${saved.stage}.`);
+                        setNotice(notice ?? `${saved.title}: recorded as ${saved.stage}.`);
                         router.refresh();
                       }}
                     />
@@ -250,15 +280,17 @@ export function BookingClient({
 function OppCard({
   opportunity: o,
   risk,
+  dateConflicts,
   artistId,
   canManage,
   onSaved
 }: {
   opportunity: BookingOpportunity;
   risk?: "low" | "med" | "high";
+  dateConflicts: BookingDateConflicts | undefined;
   artistId: string | null;
   canManage: boolean;
-  onSaved: (saved: BookingOpportunity) => void;
+  onSaved: (saved: BookingOpportunity, notice?: string) => void;
 }) {
   const next = bookingStageNextAction(o.stage);
   const target = describeBookingTarget({ targetDate: o.targetDate, stage: o.stage });
@@ -291,6 +323,9 @@ function OppCard({
         {target.label}
         {target.note ? ` — ${target.note}` : ""}
       </p>
+      {dateConflicts && dateConflicts.date === o.targetDate?.slice(0, 10) ? <BookingConflictWarning data={dateConflicts} /> : null}
+      {canManage && artistId ? <BookingTargetEditor opportunity={o} artistId={artistId}
+        onSaved={(saved) => onSaved(saved, `${saved.title}: target date updated.`)} /> : null}
       {o.proposedFeeMinor != null ? (
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           Recorded terms {o.proposedCurrency ?? "USD"} {(o.proposedFeeMinor / 100).toFixed(2)}
@@ -300,7 +335,7 @@ function OppCard({
         Next: {next.nextAction}
       </p>
       <div className="mt-3 flex flex-col gap-2">
-        <BookingStageEditor opportunity={o} artistId={artistId} canManage={canManage} onSaved={onSaved} />
+        <BookingStageEditor opportunity={o} artistId={artistId} canManage={canManage} onSaved={onSaved} dateConflicts={dateConflicts} />
         <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
           Open next workspace
         </a>

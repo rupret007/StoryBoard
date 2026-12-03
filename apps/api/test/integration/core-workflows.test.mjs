@@ -3385,6 +3385,34 @@ test("database integration: rehearsal warnings, invitations and member RSVP", as
   assert.deepEqual(row.conflicts, preview);
 });
 
+test("database integration: booking conflicts are advisory when confirming a gig", async () => {
+  const artist = await client.artist.create({ data: { name: "Test Band Booking", slug: "test-band-booking-conflicts" } });
+  const artistId = artist.id;
+  const date = "2032-06-05";
+  const gig = await client.bandEvent.create({ data: {
+    artistId, type: "gig", status: "confirmed", title: "Example Hall show",
+    startsAt: new Date("2032-06-06T01:00Z"), timezone: "America/Chicago"
+  } });
+  const member = await client.bandMember.create({ data: { artistId, name: "Example Player" } });
+  await client.memberUnavailabilityRule.create({ data: {
+    artistId, bandMemberId: member.id, frequency: "weekly", weekday: 6, startsOn: new Date(date), note: "Example private note"
+  } });
+  const booking = new bookingMod.BookingOpportunitiesService(prisma, audit);
+  const opportunity = await booking.create(artistId, { title: "Example Room", targetDate: `${date}T12:00:00Z` });
+  const expected = { date, conflicts: [
+    { kind: "show", label: "Example Hall show", href: `/operations/events/${gig.id}` },
+    { kind: "time_off", label: "Example Player away", href: "/calendar" }
+  ] };
+  assert.deepEqual(await booking.conflicts(artistId, opportunity.id), expected);
+  assert.deepEqual(await booking.batchConflicts(artistId, [opportunity.id]), { [opportunity.id]: expected });
+  const saved = await booking.updateStage(artistId, opportunity.id, { stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString() });
+  assert.equal(saved.stage, "confirmed");
+  const linked = await client.bandEvent.findFirstOrThrow({ where: { artistId, opportunityId: opportunity.id } });
+  assert.equal(linked.status, "confirmed");
+  assert.deepEqual(linked.startsAt, opportunity.targetDate);
+  assert.deepEqual(await booking.conflicts(artistId, opportunity.id), expected);
+});
+
 test("database integration: venue research ranks by fit with band-local contact and pitch signals", async () => {
   const { VenuesService } = await load("venues/venues.service.js");
   const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-venue-research" } });

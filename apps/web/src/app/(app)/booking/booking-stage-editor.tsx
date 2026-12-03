@@ -4,14 +4,17 @@ import { bookingStageReviewCopy, describeBookingTarget, nextBookingStages } from
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
+import { bookingConflictSummary, type BookingDateConflicts } from "@/lib/booking-conflicts";
+import { useBookingConflictLookup } from "./booking-conflict-warning";
 import type { BookingOpportunity } from "@/lib/types";
 
 type Review = { opportunity: BookingOpportunity; stage: string };
 
-export function BookingStageEditor({ opportunity, artistId, canManage, onSaved }: {
+export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, dateConflicts }: {
   opportunity: BookingOpportunity;
   artistId: string | null;
   canManage: boolean;
+  dateConflicts: BookingDateConflicts | undefined;
   onSaved: (saved: BookingOpportunity) => void;
 }) {
   const router = useRouter();
@@ -27,6 +30,13 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved }
   const allowed = choices.some((choice) => choice === stage);
   const stale = Boolean(review && review.opportunity.updatedAt !== current.updatedAt);
   const canReview = canManage && Boolean(artistId && current.updatedAt) && allowed && !busy && !needsReload;
+  const reviewDay = review?.opportunity.targetDate?.slice(0, 10);
+  const checkConflicts = canManage && review && reviewDay && ["hold", "offer", "confirmed"].includes(review.stage);
+  const latestConflicts = useBookingConflictLookup(artistId, checkConflicts ? `/booking/opportunities/${opportunity.id}/conflicts` : null);
+  const relevantConflicts = latestConflicts?.date === reviewDay ? latestConflicts : dateConflicts;
+  const conflictSummary = checkConflicts && relevantConflicts?.date === reviewDay
+    ? bookingConflictSummary(relevantConflicts) : null;
+
 
   function startReview() {
     if (!canReview) return;
@@ -103,6 +113,9 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved }
       <BookingReviewFacts opportunity={review.opportunity} />
       <p data-testid="booking-stage-review-copy" className={review.stage === "confirmed" || review.stage === "closed" ? "text-xs text-amber-200" : "text-xs text-[var(--text-muted)]"}>{bookingStageReviewCopy(review.stage)}</p>
       {stale || mustReview ? <p role="status" className="text-xs text-amber-200">Review the latest saved details before another save. Your selected stage remains {stage}.</p> : null}
+      {conflictSummary ? <p role="status" className="text-xs text-amber-200">
+        This date already has: {conflictSummary.items}. You can still continue.
+      </p> : null}
       <button type="button" className="sb-btn-primary w-full text-xs" disabled={busy || stale || mustReview || needsReload}
         onClick={() => void save()}>{busy ? "Working…" : "Save reviewed stage"}</button>
       <button type="button" className="sb-btn-ghost text-xs" disabled={busy} onClick={() => { setReview(null); setStage(current.stage); router.refresh(); }}>Cancel review</button>
