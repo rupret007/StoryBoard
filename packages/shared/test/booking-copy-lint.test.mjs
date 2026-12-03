@@ -54,7 +54,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "apps/api/src/booking", "apps/api/src/booking-agent", "apps/api/src/grokbot", "apps/api/src/epk",
     "packages/shared/src/schemas/booking-acquisition.ts", "packages/shared/src/booking-cadence.ts",
     "packages/shared/src/epk.ts", "packages/shared/src/catalog-import.ts",
-    "apps/api/src/manager-today", "packages/shared/src/manager-today.ts", "apps/web/src/app/(app)/dashboard/today-card.tsx",
+    "apps/api/src/manager-today", "packages/shared/src/manager-today.ts", "apps/web/src/app/(app)/dashboard/today-card.tsx",>>>>>>> origin/main
     "scripts/seed-demo.mjs"
   ];
   const hits = [];
