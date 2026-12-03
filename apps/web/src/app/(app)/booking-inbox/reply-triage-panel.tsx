@@ -72,6 +72,22 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
     }
   }
 
+  async function startDeal(item: ReplyTriageItem) {
+    setBusyId(item.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await scopedApiFetch(artistId)("/deal-flow/start", { method: "POST", json: { replyId: item.id } });
+      setMessage(`The offer from ${item.from} is now a deal under Offers and deals. Nothing was sent.`);
+      router.refresh();
+    } catch (cause) {
+      const reason = cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" ? cause.message : "";
+      setError(reason || "The deal could not be started. Nothing was sent. Try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <SurfaceCard elevated>
       <section aria-labelledby="needs-you-heading" id="needs-you" data-testid="reply-triage">
@@ -107,6 +123,11 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
                       {item.canPrepareReply && canManage ? (
                         <button type="button" className="sb-btn-primary min-h-11" disabled={busyId !== null} onClick={() => void prepare(item)}>
                           {busyId === item.id ? "Preparing…" : "Prepare an answer for approval"}
+                        </button>
+                      ) : null}
+                      {item.source === "campaign" && item.category === "offer" && canManage ? (
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busyId !== null} onClick={() => void startDeal(item)}>
+                          Start a deal
                         </button>
                       ) : null}
                       <Link href={item.href} className="sb-btn-secondary inline-flex min-h-11 items-center">Open</Link>
