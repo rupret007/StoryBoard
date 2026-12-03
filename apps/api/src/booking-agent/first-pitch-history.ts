@@ -15,7 +15,7 @@ export async function countReservedSends(tx: Prisma.TransactionClient, artistId:
   const rows = await tx.bookingAgentAction.findMany({
     where: {
       artistId, ...(excludeId ? { id: { not: excludeId } } : {}),
-      OR: [{ status: "sent" }, { status: "planned", decision: "send" }],
+      OR: [{ status: { in: ["sent", "send_uncertain"] } }, { status: { in: ["planned", "bounced"] }, decision: "send" }],
       updatedAt: { gte: new Date(midnight - 86_400_000), lt: new Date(midnight + 2 * 86_400_000) }
     }, select: { updatedAt: true }
   });

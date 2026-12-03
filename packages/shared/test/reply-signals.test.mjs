@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { detectAutomated } from "../dist/index.js";
+
+test("reply signals distinguish delivery reports, auto replies and human messages", () => {
+  for (const [input, expected] of [
+    [{ headers: { "auto-submitted": "auto-generated" } }, "auto_reply"],
+    [{ headers: { "auto-submitted": "no" } }, "human"],
+    ...["bulk", "junk", "auto_reply"].map((precedence) => [{ headers: { precedence } }, "auto_reply"]),
+    ...["x-autoreply", "x-autorespond"].map((name) => [{ headers: { [name]: "" } }, "auto_reply"]),
+    [{ headers: { "x-failed-recipients": "booking@example.com" } }, "bounce_soft"],
+    [{ headers: { "content-type": 'multipart/report; report-type="delivery-status"' } }, "bounce_soft"],
+    ...["no-reply", "noreply", "donotreply"].map((sender) => [{ fromEmail: sender + "@example.com" }, "auto_reply"]),
+    [{ fromEmail: "mailer-daemon@example.com", body: "550 User unknown" }, "bounce_hard"],
+    [{ fromEmail: "postmaster@example.com", body: "Status: 5.1.1" }, "bounce_hard"],
+    [{ subject: "Delivery Status Notification (Failure)", body: "Address not found" }, "bounce_hard"],
+    [{ subject: "Mail delivery failed", body: "4.2.2 Mailbox full" }, "bounce_soft"],
+    [{ subject: "Undeliverable", body: "452 Temporary delivery failure" }, "bounce_soft"],
+    [{ subject: "Automatic reply: Example Hall" }, "auto_reply"],
+    [{ subject: "Out of office: Example Hall" }, "out_of_office"],
+    [{ body: "I am currently out of the office until next week." }, "out_of_office"],
+    [{ body: "This is an automatic response." }, "auto_reply"],
+    [{ body: "I was out of office yesterday and can review this today." }, "human"],
+    [{ subject: "Re: Undeliverable", body: "Try again.\n> 550 5.1.1 User unknown" }, "human"],
+    [{ body: "The old error was 550 5.1.1 User unknown." }, "human"]
+  ]) {
+    const result = detectAutomated({ fromEmail: "booking@example.com", subject: "", body: "", ...input });
+    assert.equal(result.kind, expected, JSON.stringify(input));
+    assert.ok(result.reason);
+  }
+});

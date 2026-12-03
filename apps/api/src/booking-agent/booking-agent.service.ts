@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
-  answerBookingAgentReply, bookingAgentSettingsSchema, bookingOptOutSchema, classifyBookingAgentReply, defaultBookingAgentSettings,
-  evaluateBookingAgentDates, evaluateOutboundDecision, isBookingOptedOut,
+  answerBookingAgentReply, authoredBody, bookingAgentSettingsSchema, bookingOptOutSchema, classifyBookingAgentReply,
+  classifySendFailure, defaultBookingAgentSettings, detectAutomated, evaluateBookingAgentDates, evaluateOutboundDecision,
+  isBookingOptedOut, MAX_SEND_ATTEMPTS,
   type BookingAgentSettings, type BookingAgentSettingsPatch, type BookingOptOut
 } from "@storyboard/shared";
 import { ApprovalsService } from "../approvals/approvals.service";
@@ -21,11 +22,13 @@ import { requestFirstPitchApproval } from "./first-pitch-approval";
 import { countReservedSends, firstPitchHistory, localDay } from "./first-pitch-history";
 import { dueFollowUp, followUpHistory } from "./follow-ups";
 import { bookingContext, occupiedDates, pendingTerms, prepareDateReply, replyDates } from "./negotiation";
+import { matchReplyToAction } from "./reply-match";
 import { collectDiscovery, saveDiscovery } from "./venue-discovery";
 import { VENUE_DISCOVERY_SOURCES, type VenueDiscoverySource } from "./venue-discovery-sources";
 
 export const BOOKING_AGENT_MOCK_GMAIL = Symbol("BOOKING_AGENT_MOCK_GMAIL");
 type TickOptions = { now?: Date | undefined; dryRun?: boolean | undefined };
+type ReplyClassification = ReturnType<typeof classifyBookingAgentReply>;
 type ReadOpenDates = (tx: Prisma.TransactionClient, weekdays: number[] | undefined, now: Date) => Promise<string[]>;
 
 export async function lockBookingAgentArtist(tx: Prisma.TransactionClient, artistId: string) {
@@ -273,11 +276,39 @@ export class BookingAgentService {
       if (gmail.mode !== "mock") throw new Error("Booking agent tick requires mock Gmail");
       if (decision.action === "draft") {
         const draft = await gmail.draftMessage(message);
-        return save({ status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null });
+        return save({ status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null, rfcMessageId: draft.rfcMessageId ?? null });
       }
-      const sent = await gmail.sendMessage(message);
-      return save({ status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null });
+      const sent = await this.sendMock(gmail, message);
+      if ("kind" in sent) return save(await this.sendFailure(tx, current, sent.kind, actor));
+      return save({ status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null, rfcMessageId: sent.rfcMessageId ?? null });
     });
+  }
+
+  private async sendMock(gmail: GmailAdapter, message: GmailDraft) {
+    try {
+      return await gmail.sendMessage(message);
+    } catch (error) {
+      return classifySendFailure(error);
+    }
+  }
+
+  private async sendFailure(tx: Prisma.TransactionClient, action: BookingAgentAction,
+    kind: ReturnType<typeof classifySendFailure>["kind"], actor?: RequestOperator): Promise<Prisma.BookingAgentActionUpdateInput> {
+    const { artistId, id, idempotencyKey } = action;
+    let status: BookingAgentAction["status"] = kind === "uncertain" ? "send_uncertain" : "send_failed";
+    let key = idempotencyKey;
+    const reasons = [kind === "uncertain" ? status : `send_${kind}`];
+    // Only a definitive rejection can release a pitch step for another gated attempt.
+    if (kind === "not_sent" && action.kind !== "reply") {
+      const prefix = `retry:${idempotencyKey}:`;
+      const attempts = await tx.bookingAgentAction.count({ where: { artistId, idempotencyKey: { startsWith: prefix } } });
+      if (attempts + 1 < MAX_SEND_ATTEMPTS) {
+        status = "blocked";
+        key = prefix + id;
+      }
+    }
+    await this.log(tx, artistId, actor, id, "send_failed", { kind, status });
+    return { status, reasons, idempotencyKey: key };
   }
 
   replies(artistId: string, page: number, limit: number, owner: boolean) {
@@ -289,18 +320,19 @@ export class BookingAgentService {
     const { timeZone } = await this.settings(artistId);
     const actions = await this.prisma.client.bookingAgentAction.findMany({
       where: {
-        artistId, kind: { in: ["first_pitch", "follow_up"] }, status: { in: ["sent", "drafted"] },
-        providerThreadId: { not: null }
+        artistId, kind: { in: ["first_pitch", "follow_up"] }, status: { in: ["sent", "drafted", "bounced"] }
       },
       orderBy: [{ kind: "asc" }, { createdAt: "asc" }, { id: "asc" }]
     });
-    const threads = new Set<string>();
+    const threads = new Map<string, BookingAgentAction>();
+    const ownMessages = new Set(actions.map(({ providerMessageId }) => providerMessageId));
+    for (const action of actions) {
+      const thread = action.providerThreadId;
+      if (thread && !threads.has(thread)) threads.set(thread, action);
+    }
     const candidates = [];
     let failedThreads = 0;
-    for (const action of actions) {
-      const threadId = action.providerThreadId;
-      if (!threadId || threads.has(threadId)) continue;
-      threads.add(threadId);
+    for (const threadId of threads.keys()) {
       let messages: GmailThreadMessage[];
       try {
         messages = await this.gmail.getTrackedThread(threadId);
@@ -309,21 +341,27 @@ export class BookingAgentService {
         continue;
       }
       for (const message of messages) {
-        if (message.threadId !== threadId || message.isFromUser || !message.messageId ||
-          message.messageId === action.providerMessageId ||
+        if (!message.threadId || message.isFromUser || !message.messageId || ownMessages.has(message.messageId) ||
           !bookingOptOutSchema.safeParse({ kind: "email", value: message.fromEmail }).success) continue;
+        const action = threads.get(message.threadId) ?? matchReplyToAction(message, actions);
+        if (!action) continue;
         const subject = message.subject?.trim() ?? "";
         const inheritedSubject = subject.replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "");
-        const authoredSubject = inheritedSubject.toLowerCase() === action.subject.trim().toLowerCase() ? "" : subject;
+        const authoredSubject = !inheritedSubject || inheritedSubject.toLowerCase() === action.subject.trim().toLowerCase() ? "" : subject;
         const receivedAt = new Date(message.receivedAt);
-        const classification = classifyBookingAgentReply(authoredSubject, message.bodyText ?? "",
-          Number.isFinite(receivedAt.getTime()) ? localDay(receivedAt, timeZone) : undefined);
-        candidates.push({ action, message, subject, authoredSubject, classification });
+        const body = message.bodyText ?? message.snippet ?? "";
+        const signal = detectAutomated({ fromEmail: message.fromEmail, subject: authoredSubject, body, headers: message.headers });
+        const classification = signal.kind === "human" ? classifyBookingAgentReply(authoredSubject, message.bodyText ?? "",
+          Number.isFinite(receivedAt.getTime()) ? localDay(receivedAt, timeZone) : undefined, { checkAutomated: false }) : undefined;
+        let kind: BookingAgentReply["classification"] = classification?.kind ?? (signal.kind === "human" ? "unknown" : signal.kind);
+        if (kind === "unknown" && !authoredBody(body) && !authoredSubject) kind = "unknown_empty";
+        candidates.push({ action, message, subject, authoredSubject, classification, kind });
       }
     }
 
-    // Honor opt-outs across the batch before planning any replies.
-    candidates.sort((a, b) => Number(b.classification.kind === "opt_out") - Number(a.classification.kind === "opt_out"));
+    // Apply suppressions across the batch before planning any replies.
+    const suppresses = (kind: BookingAgentReply["classification"]) => kind === "opt_out" || kind === "bounce_hard";
+    candidates.sort((a, b) => Number(suppresses(b.kind)) - Number(suppresses(a.kind)));
     const replies = [];
     let failedReplies = 0;
     for (const candidate of candidates) {
@@ -347,11 +385,11 @@ export class BookingAgentService {
 
   private async recordReply(tx: Prisma.TransactionClient, candidate: {
     action: BookingAgentAction; message: GmailThreadMessage; subject: string; authoredSubject: string;
-    classification: ReturnType<typeof classifyBookingAgentReply>;
+    classification: ReplyClassification | undefined; kind: BookingAgentReply["classification"];
   }, now: Date, actor?: RequestOperator) {
-    const { action, message, subject, authoredSubject, classification } = candidate;
+    const { action, message, subject, authoredSubject, classification, kind } = candidate;
     const { artistId } = action;
-    const { kind, confidence, extractedDates, mentionsMoneyOrContract, affirmativeLine } = classification;
+    const { confidence = 1, extractedDates = [], mentionsMoneyOrContract, affirmativeLine } = classification ?? {};
     const fromEmail = message.fromEmail.trim().toLowerCase();
     const receivedAt = new Date(message.receivedAt);
     const [reply] = await tx.bookingAgentReply.createManyAndReturn({
@@ -371,19 +409,28 @@ export class BookingAgentService {
     let claim: BookingAgentAction | undefined;
     const settings = await this.settings(artistId, tx);
     const venue = [{ venueKey: action.venueKey }, { targetEmail: fromEmail }];
-    if (kind === "opt_out") {
-      const entry = { artistId, kind: "email" as const, value: fromEmail };
+    if (kind === "opt_out" || kind === "bounce_hard") {
+      const bounce = kind === "bounce_hard";
+      const source = bounce ? "bounce" : "reply";
+      const entry = { artistId, kind: "email" as const, value: bounce ? action.targetEmail : fromEmail };
       const suppression = await tx.bookingOptOut.upsert({
         where: { artistId_kind_value: entry },
-        create: { ...entry, source: "reply" }, update: { source: "reply" }
+        create: { ...entry, source }, update: { source }
       });
-      await this.log(tx, artistId, actor, suppression.id, "opt_out_added", { source: "reply", value: fromEmail, replyId: reply.id });
-      await tx.bookingAgentAction.updateMany({
-        where: { artistId, status: "planned", OR: venue },
-        data: { status: "blocked", decision: "block", reasons: ["opt_out"] }
-      });
-      status = "opted_out";
-    } else if (settings.enabled && !settings.killSwitchEngaged) {
+      await this.log(tx, artistId, actor, suppression.id, "opt_out_added", { source, kind: entry.kind, value: entry.value, replyId: reply.id });
+      if (bounce) {
+        await tx.bookingAgentAction.update({
+          where: { artistId, id: action.id }, data: { status: "bounced", updatedAt: action.updatedAt }
+        });
+        await this.log(tx, artistId, actor, action.id, "hard_bounce", { replyId: reply.id });
+      } else {
+        await tx.bookingAgentAction.updateMany({
+          where: { artistId, status: "planned", OR: venue },
+          data: { status: "blocked", decision: "block", reasons: ["opt_out"] }
+        });
+        status = "opted_out";
+      }
+    } else if (classification && kind !== "unknown_empty" && settings.enabled && !settings.killSwitchEngaged) {
       if (mentionsMoneyOrContract) escalationReason = "money_or_contract";
       else if (kind === "yes" || kind === "no" || ((kind === "offered_date" || kind === "counter_offer") && extractedDates.length)) {
         status = "pending_negotiation";
@@ -406,7 +453,7 @@ export class BookingAgentService {
             status = "new";
           }
         }
-      } else if (kind !== "out_of_office") escalationReason = kind;
+      } else escalationReason = kind;
     }
 
     const handled = escalationReason ? await this.escalateReply(tx, reply, escalationReason, now) :
@@ -553,10 +600,10 @@ export class BookingAgentService {
     };
   }
 
-  private dispatchReply(reply: BookingAgentReply, claim: BookingAgentAction, inbound: Pick<GmailThreadMessage, "rfcMessageId">,
+  private async dispatchReply(reply: BookingAgentReply, claim: BookingAgentAction, inbound: Pick<GmailThreadMessage, "rfcMessageId">,
     now?: Date, actor?: RequestOperator, negotiation?: BookingAgentAction) {
     // Commit the unique claim before touching the mock mailbox. An uncertain receipt is never retried.
-    return this.prisma.client.$transaction(async (tx) => {
+    const result = await this.prisma.client.$transaction(async (tx) => {
       const { artistId, id, subject, body } = claim;
       await lockBookingAgentArtist(tx, artistId);
       const current = await tx.bookingAgentAction.findUniqueOrThrow({ where: { artistId, id } });
@@ -601,10 +648,14 @@ export class BookingAgentService {
       if (gmail.mode !== "mock") throw new Error("Booking agent reply requires mock Gmail");
       if (decision.action === "draft") {
         const draft = await gmail.draftMessage(message);
-        return save("answer_drafted", { status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null });
+        return save("answer_drafted", { status: "drafted", providerMessageId: draft.messageId ?? null, providerThreadId: draft.threadId ?? null, rfcMessageId: draft.rfcMessageId ?? null });
       }
       // Send first: the hold and the mock calendar call happen only after a successful send.
-      const sent = await gmail.sendMessage(message);
+      const sent = await this.sendMock(gmail, message);
+      if ("kind" in sent) {
+        await save("ignored", await this.sendFailure(tx, current, sent.kind, actor));
+        return { sendFailed: true };
+      }
       if (plan && "hold" in plan && plan.hold) {
         const { opportunity, date, startsAt } = plan.hold;
         await tx.bookingOpportunity.update({
@@ -621,8 +672,11 @@ export class BookingAgentService {
           end: new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10), timeZone: settings.timeZone });
         await this.log(tx, artistId, actor, opportunity.id, "hold_placed", { replyId: reply.id, eventId: event.id, date, mockCalendarId: mock.eventId });
       }
-      return save("auto_answered", { status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null });
+      return save("auto_answered", { status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null, rfcMessageId: sent.rfcMessageId ?? null });
     });
+    // Preserve the run's failed-inbox gate after the delivery outcome commits.
+    if ("sendFailed" in result) throw new Error("Mock booking reply delivery failed");
+    return result;
   }
 
   changeSettings(artistId: string, actor: RequestOperator, patch: BookingAgentSettingsPatch) {
