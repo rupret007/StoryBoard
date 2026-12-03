@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BadRequestException } from "@nestjs/common";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => {
+  const module = await import(pathToFileURL(join(dir, "..", "dist", path)).href);
+  return module.default ?? module;
+};
+const [guard, registry, scopes] = await Promise.all([
+  load("approvals/gmail-provider-guard.js"),
+  load("integrations/build-registry.js"),
+  load("integrations/google-oauth.constants.js")
+]);
+const { assertGmailProviderReady, classifyGmailSource, gmailRealRequired } = guard;
+
+const ready = (mode, source) => ({ mode, source });
+
+test("gmail guard is off unless BOOKING_GMAIL_REQUIRE_REAL is exactly true", () => {
+  assert.equal(gmailRealRequired({}), false);
+  assert.equal(gmailRealRequired({ BOOKING_GMAIL_REQUIRE_REAL: "1" }), false);
+  assert.equal(gmailRealRequired({ BOOKING_GMAIL_REQUIRE_REAL: "true" }), true);
+});
+
+test("gmail guard refuses mock Gmail for draft and send batches when required", () => {
+  for (const actionType of ["outbound_email_batch", "outbound_email_send_batch"]) {
+    assert.throws(() => assertGmailProviderReady(actionType, ready("mock", "mock"), true), BadRequestException);
+    assert.doesNotThrow(() => assertGmailProviderReady(actionType, ready("real", "artist"), true));
+    assert.doesNotThrow(() => assertGmailProviderReady(actionType, ready("mock", "mock"), false));
+  }
+});
+
+test("gmail guard ignores non-Gmail actions", () => {
+  for (const actionType of ["calendar_hold_batch", "drive_ensure_folder", "social_post_batch"]) {
+    assert.doesNotThrow(() => assertGmailProviderReady(actionType, ready("mock", "mock"), true));
+    assert.doesNotThrow(() => assertGmailProviderReady(actionType, ready("real", "env"), true));
+  }
+});
+
+test("a band with no connection is refused even when GOOGLE_OAUTH_REFRESH_TOKEN makes Gmail real", () => {
+  const env = {
+    GOOGLE_CLIENT_ID: "example-client",
+    GOOGLE_CLIENT_SECRET: "example-placeholder",
+    GOOGLE_OAUTH_REFRESH_TOKEN: "deployment-wide-refresh-token",
+    GOOGLE_CALENDAR_DEFAULT_ID: undefined,
+    GOOGLE_DRIVE_ROOT_FOLDER_ID: undefined,
+    BANDSINTOWN_APP_ID: undefined,
+    TICKETMASTER_API_KEY: undefined
+  };
+  const shared = registry.buildAdapterRegistry(env);
+  assert.equal(shared.gmail.mode, "real", "the env refresh token still builds a real adapter (the hazard)");
+  assert.equal(classifyGmailSource(false, shared.gmail.mode), "env");
+  for (const actionType of ["outbound_email_batch", "outbound_email_send_batch"]) {
+    assert.throws(
+      () => assertGmailProviderReady(actionType, { mode: shared.gmail.mode, source: classifyGmailSource(false, shared.gmail.mode) }, true),
+      BadRequestException
+    );
+  }
+  const artist = registry.buildAdapterRegistry(env, {
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    refreshToken: "this-band-refresh-token",
+    scopes: [scopes.GMAIL_SCOPE],
+    calendarId: "primary"
+  });
+  assert.equal(artist.gmail.mode, "real");
+  assert.equal(classifyGmailSource(true, artist.gmail.mode), "artist");
+  assert.doesNotThrow(() =>
+    assertGmailProviderReady("outbound_email_send_batch", { mode: artist.gmail.mode, source: classifyGmailSource(true, artist.gmail.mode) }, true)
+  );
+});

@@ -10,6 +10,7 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     API_PORT: z.coerce.number().int().positive().default(4000),
+    API_LISTEN_HOST: z.string().min(1).default("0.0.0.0"),
     WEB_URL: z.string().url().default("http://localhost:3000"),
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required (see .env.example)"),
     REDIS_URL: z.string().min(1, "REDIS_URL is required (see .env.example)"),
@@ -29,6 +30,7 @@ const envSchema = z
     BOOKING_AGENT_SCHEDULER_ENABLED: z.string().optional().transform((value) => value === "true"),
     BOOKING_ADVISOR_AUTOMATION_ENABLED: z.string().optional().transform((value) => value === "true"),
     GMAIL_REPLY_SYNC_ENABLED: z.string().optional().transform((value) => value === "true"),
+    BOOKING_GMAIL_REQUIRE_REAL: z.string().optional().transform((value) => value === "true"),
     GROKBOT_WEBHOOK_URL: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().url().optional()),
     GROKBOT_WEBHOOK_SECRET: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().min(32).optional()),
     GMAIL_REPLY_SYNC_REPEAT_MS: z.coerce.number().int().positive().optional(),
