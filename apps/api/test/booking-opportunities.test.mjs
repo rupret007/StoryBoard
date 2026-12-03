@@ -37,7 +37,7 @@ function serviceFixture() {
     }
   } }, { log: async (input, client) => { assert.equal(client, tx, "audits must use the write transaction"); calls.audits.push(input); } });
   const input = (stage) => ({ stage, expectedUpdatedAt: row.updatedAt.toISOString() });
-  return { service, row, calls, input, setEvent: (value) => { event = value; }, getEvent: () => event };
+  return { service, row, calls, input, tx, setEvent: (value) => { event = value; }, getEvent: () => event };
 }
 
 test("reviewed booking stages follow the legal policy and confirmation creates one internal gig", async () => {
@@ -112,4 +112,35 @@ test("stage HTTP input requires a precise version and rejects unknown data", () 
   for (const invalid of [{ stage: "confirmed" }, { ...valid, expectedUpdatedAt: "2026-09-06" }, { ...valid, expectedUpdatedAt: "2026-09-06T18:00:00" }, { ...valid, expectedUpdatedAt: "not-a-date" }, { ...valid, stage: "pitch" }, { ...valid, artistId: "artist-b" }]) {
     assert.equal(bookingOpportunityStageSchema.safeParse(invalid).success, false);
   }
+});
+
+test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
+  const { service, row, calls, tx } = serviceFixture();
+  row.venueId = "example-hall";
+  let conflict = true;
+  let tasks = [];
+  tx.bandEvent.findMany = async ({ where }) => {
+    assert.equal(where.artistId, row.artistId);
+    return conflict ? [{ startsAt: new Date("2030-02-15T20:00:00Z"), timezone: null }] : [];
+  };
+  tx.auditEvent = { findFirst: async () => calls.audits.find(({ action }) => action === "booking.booked") };
+  tx.task = { createMany: async ({ data }) => { tasks = data; } };
+  tx.venue = { updateMany: async ({ where, data }) => {
+    assert.deepEqual(where, { id: row.venueId, artistId: row.artistId });
+    assert.equal(data.nextContactAt, null);
+  } };
+  tx.bookingCampaignRecipient = { updateMany: async () => {} };
+  tx.bookingProspect = { updateManyAndReturn: async () => [] };
+  tx.bookingOpportunity.findFirstOrThrow = async () => ({ ...row, tasks });
+  const book = (date) => service.booked(row.artistId, row.id, { date }, "manager@example.com", "test-manager");
+  await assert.rejects(() => book("2030-02-15"), (error) => error.getStatus() === 409);
+  assert.equal(calls.updated, 0);
+  conflict = false;
+  const result = await book("2030-02-15");
+  assert.equal(result.opportunity.stage, "confirmed");
+  assert.equal(result.tasks.length, 6);
+  assert.equal(new Set(result.tasks.map(({ sourceKey }) => sourceKey)).size, 6);
+  assert.deepEqual(await book("2030-03-01"), result);
+  assert.equal(calls.created, 1);
+  assert.equal(calls.updated, 1);
 });

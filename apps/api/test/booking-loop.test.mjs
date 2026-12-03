@@ -15,7 +15,7 @@ const { SessionAuthGuard } = require("../dist/auth/session-auth.guard.js");
 const { signSessionPayload } = require("../dist/auth/session-cookie.js");
 const { BookingLoopController } = require("../dist/booking/booking-loop.controller.js");
 const { BookingLoopService } = require("../dist/booking/booking-loop.service.js");
-const { holdDetail, holdTiming, stalledOpportunityWhere } = require("../dist/booking/booking-pipeline-actions.js");
+const { holdDetail, holdTiming, stalledOpportunityWhere, venuePipelineActions } = require("../dist/booking/booking-pipeline-actions.js");
 const { PrismaService } = require("../dist/prisma/prisma.service.js");
 
 const active = "test-band";
@@ -94,6 +94,7 @@ test("weekly loop is session-authenticated, artist-scoped, and readable by viewe
       })
     },
     venue: { findMany: scoped("venues", ({ where, take }) => {
+      if (where.nextContactAt || where.programmingMonths) return [];
       assert.equal(take, 10);
       assert.deepEqual(where.opportunities.none, { artistId: where.artistId, stage: { not: "target" } });
       return venues.filter((venue) => venue.artistId === where.artistId).map(({ artistId, ...venue }) => venue);
@@ -196,4 +197,34 @@ test("stale opportunities use a strict cutoff and exclude both kinds of due foll
     bookingProspects: { none: prospect },
     campaignRecipients: { none: { AND: [recipient, { prospect }] } }
   });
+});
+
+test("venue actions use artist-scoped active stages and suppress opening reminders after a real pitch", async () => {
+  const nextContactAt = new Date("2030-06-15T12:00:00Z");
+  const venues = [
+    { id: "example-hall", name: "Example Hall", programmingMonths: [7], nextContactAt },
+    { id: "example-room", name: "Example Room", programmingMonths: [7], nextContactAt: null }
+  ];
+  const scoped = (read) => async ({ where }) => {
+    assert.equal(where.artistId, active);
+    return read(where);
+  };
+  const actions = await venuePipelineActions({
+    venue: { findMany: scoped((where) => {
+      if (!where.nextContactAt) return venues;
+      assert.equal(where.nextContactAt.lte, now);
+      assert.deepEqual(where.opportunities.none, { artistId: active, stage: { in: ["conversation", "offer", "hold", "confirmed"] } });
+      return venues.slice(0, 1);
+    }) },
+    managerSettings: { findUnique: scoped(() => ({ timezone: "UTC" })) },
+    bookingOpportunity: { findMany: scoped(() => []) },
+    bookingProspect: { findMany: scoped(() => []) },
+    bookingAgentAction: { findMany: scoped(() => []) },
+    bookingCampaignDelivery: { findMany: scoped((where) => {
+      assert.equal(where.status, "sent");
+      return [{ sentAt: now, recipient: { prospect: { venueId: "example-hall" }, opportunity: null } }];
+    }) }
+  }, active, now);
+  assert.deepEqual(actions.venue_recontact_due.items.map(({ id }) => id), ["example-hall"]);
+  assert.deepEqual(actions.venue_season_opening.items.map(({ id, detail }) => [id, detail]), [["example-room", "Books from July"]]);
 });

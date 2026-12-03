@@ -9,14 +9,19 @@ const pipelineStepTitles = {
   holds: "Holds to confirm or release",
   stalled: "Conversations going quiet",
   advance: "Confirmed shows to advance",
-  settle: "Shows to settle"
+  settle: "Shows to settle",
+  venue_recontact_due: "Venues due to contact",
+  venue_season_opening: "Venue programming opens soon"
 } as const;
 type PipelineStepKey = keyof typeof pipelineStepTitles;
-export type BookingLoopPipeline = Record<PipelineStepKey, {
+type VenueStepKey = "venue_recontact_due" | "venue_season_opening";
+type PipelineStep = {
   count: number;
   items: BookingLoopItem[];
   href: string;
-}>;
+};
+export type BookingLoopPipeline = Record<Exclude<PipelineStepKey, VenueStepKey>, PipelineStep> &
+  Partial<Record<VenueStepKey, PipelineStep>>;
 
 export type BookingLoopTarget = {
   id: string;
@@ -37,13 +42,16 @@ export function buildBookingLoop(input: {
   pendingPitchCount: number;
   pipeline?: BookingLoopPipeline;
 }) {
-  const pipelineStep = (key: PipelineStepKey) => input.pipeline ? [{
-    ...input.pipeline[key],
-    id: key,
-    key,
-    title: pipelineStepTitles[key],
-    items: input.pipeline[key].items.slice(0, BOOKING_LOOP_ITEM_LIMIT)
-  }] : [];
+  const pipelineStep = (key: PipelineStepKey) => {
+    const step = input.pipeline?.[key];
+    return step ? [{
+      ...step,
+      id: key,
+      key,
+      title: pipelineStepTitles[key],
+      items: step.items.slice(0, BOOKING_LOOP_ITEM_LIMIT)
+    }] : [];
+  };
   const targets = [...input.targets]
     .sort((a, b) =>
       (b.fitScore ?? -Infinity) - (a.fitScore ?? -Infinity) ||
@@ -75,6 +83,8 @@ export function buildBookingLoop(input: {
     ...pipelineStep("advance"),
     ...pipelineStep("settle"),
     ...pipelineStep("stalled"),
+    ...pipelineStep("venue_recontact_due"),
+    ...pipelineStep("venue_season_opening"),
     {
       id: "targets",
       title: "Next targets",

@@ -1,0 +1,54 @@
+// Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
+"use client";
+
+import { parseCurrencyToMinor } from "@storyboard/shared";
+import { useId, useState, type FormEvent } from "react";
+import { apiFetch } from "@/lib/api";
+import type { BookingOpportunity } from "@/lib/types";
+
+export function BookedForm({ opportunity, artistId, onSaved }: {
+  opportunity: BookingOpportunity; artistId: string; onSaved: (opportunity: BookingOpportunity) => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const currency = opportunity.proposedCurrency ?? "USD";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    const fee = parseCurrencyToMinor(String(form.get("fee")));
+    if (!fee.ok) return setError(fee.message);
+    setError("");
+    setBusy(true);
+    try {
+      const result = await apiFetch<{ opportunity: BookingOpportunity }>(`/booking/opportunities/${opportunity.id}/booked`, {
+        method: "POST", artistId, signal: AbortSignal.timeout(15_000),
+        json: { date: form.get("date"), feeMinor: fee.amountMinor ?? undefined, currency: fee.amountMinor == null ? undefined : currency, notes: form.get("notes") || undefined }
+      });
+      onSaved(result.opportunity);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not confirm the show.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return <button type="button" className="sb-btn-primary min-h-11" onClick={() => setOpen(true)}>Booked it</button>;
+  return (
+    <form className="space-y-2" onSubmit={(event) => void submit(event)} aria-label="Booked it">
+      <label className="sb-label" htmlFor={`${id}-date`}>Show date</label>
+      <input className="sb-input min-h-11" id={`${id}-date`} name="date" type="date" required defaultValue={opportunity.targetDate?.slice(0, 10)} />
+      <label className="sb-label" htmlFor={`${id}-fee`}>Fee ({currency})</label>
+      <input className="sb-input min-h-11" id={`${id}-fee`} name="fee" inputMode="decimal"
+        defaultValue={opportunity.proposedFeeMinor == null ? "" : (opportunity.proposedFeeMinor / 100).toFixed(2)} />
+      <label className="sb-label" htmlFor={`${id}-notes`}>Show notes</label>
+      <textarea className="sb-input min-h-11" id={`${id}-notes`} name="notes" maxLength={5000} />
+      {error ? <p role="alert" className="text-sm text-red-200">{error}</p> : null}
+      <button className="sb-btn-primary min-h-11" disabled={busy}>Confirm show</button>
+      <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => { setOpen(false); setError(""); }}>Cancel</button>
+    </form>
+  );
+}

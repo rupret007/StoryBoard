@@ -45,3 +45,14 @@ export type BookingOpportunityCreateInput = z.infer<
 export type BookingOpportunityPatchInput = z.infer<
   typeof bookingOpportunityPatchSchema
 >;
+
+export const bookedOpportunitySchema = z.object({
+  date: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
+  feeMinor: z.number().int().min(0).max(2_147_483_647).optional(),
+  currency: z.string().regex(/^[A-Za-z]{3}$/).transform((value) => value.toUpperCase()).optional(),
+  loadInTime: z.union([z.iso.time({ precision: -1 }), z.iso.datetime({ offset: true })]).optional(),
+  setLengthMinutes: z.number().int().positive().max(1440).optional(),
+  notes: z.string().trim().max(5000).optional()
+}).strict();
+
+export type BookedOpportunityInput = z.infer<typeof bookedOpportunitySchema>;

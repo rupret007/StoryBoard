@@ -4,9 +4,10 @@ import type { Venue } from "@/lib/types";
 import { VenuesClient } from "./venues-client";
 
 export default async function VenuesPage({ searchParams }: {
-  searchParams?: Promise<{ from?: string | string[] }>;
+  searchParams?: Promise<{ from?: string | string[]; venue?: string | string[] }>;
 } = {}) {
-  const firstRun = (await searchParams)?.from === "first-run";
+  const query = await searchParams;
+  const firstRun = query?.from === "first-run";
   let venues: Venue[] = [];
   let artistId: string | null = null;
   let canManage = false;
@@ -26,7 +27,7 @@ export default async function VenuesPage({ searchParams }: {
         description="Save places you’d like to play, along with their booking contacts."
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
-        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} firstRun={firstRun} />
+        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />
       )}
     </div>
   );

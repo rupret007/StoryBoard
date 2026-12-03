@@ -15,9 +15,10 @@
 | BookingAdvisorController `/booking-advisor` | Header | Member for generation, feedback and outcomes. Owner for settings. | Latest-run read. Feedback/outcome record IDs untested here. |
 | BookingAgentController `/booking-agent` | Header | Owner for tick, reply ingestion, settings, opt-out removal and kill-switch release. Member for engagement and adding opt-outs. | Action/reply lists and statuses, tracked threads, settings, opt-outs and foreign opt-out deletion. Console status, audit and holds. |
 | BookingCampaignsController `/booking-campaigns` | Header | Member. Owner required to select immediate delivery. | List/detail. Recipient and delivery paths untested here. |
-| BookingLoopController `/booking-loop` | Header | Read-only | Existing `booking-loop.test.mjs` covers header, viewer and tenant queries. |
+| BookingLoopController `/booking-loop` | Header | Read-only | Existing `booking-loop.test.mjs` covers header, viewer and tenant queries, including venue reminders and recorded pitch history. |
 | BookingMarketSprintsController `/market-sprints` | Header | Member | List and foreign detail. Related funnel queries untested here. |
 | BookingOpportunitiesController `/booking-opportunities` | Header | Member | List/detail, patch and stage transition on foreign IDs, including opportunities in `hold`. |
+| BookingOpportunitiesController `/booking/opportunities/:id/booked` | Header | Member | Viewer 403 and foreign opportunity 404. |
 | BookingProfilesController `/booking-profile` | Header | Member | Band-keyed profile read. |
 | BookingProspectsController `/booking-prospects` | Header | Member | List/detail, patch, contact attachment and conversion reject foreign IDs. Discovery provider data untested here. |
 | BookingRepliesController `/booking-replies` | Header | Member. Owner for settings. | Inbox list/detail. Sync, analysis and approval preparation internals untested here. |
@@ -33,7 +34,7 @@
 | SetupController `/setup-status` | Header | Read-only | Route boundary. Existing `setup-status.test.mjs` covers viewer selection and non-members. |
 | SocialController `/social` | Header. OAuth start also accepts a query band. | Member for media and drops. Owner for approve-and-post and OAuth start. | Foreign post detail rejected. Upload/file and publishing internals untested here. |
 | TasksController `/tasks` | Header | Member | List/detail, patch and prerequisite add/remove. Existing `artist-ownership.test.mjs` checks related records. |
-| VenuesController `/venues` | Header | Member | List/detail/update. Existing `venue-booking.test.mjs` checks pack and prospect paths. |
+| VenuesController `/venues` | Header | Member | List/detail/update, including the schedule PATCH. Existing `venue-booking.test.mjs` checks pack and prospect paths. |
 | WeeklySummaryController `/weekly-summary` | Header | Read-only | Two-band pipeline, tasks, pending approvals, audit and commands. |
 | WorkflowNotificationsController `/workflow/notifications` | Header and recipient operator | Viewer may mark their own notification as read. | List/count/mark-read reject foreign band and other-recipient records. |
 | WorkflowSettingsController `/workflow` | Header | Owner for escalation, Telegram settings and registration tokens. Viewer may edit their own preferences. | Personal write checks artist/operator key. Owner controls also deny members. |

@@ -1,12 +1,13 @@
 "use client";
 
-import { bookingStageNextAction, bookingStages, describeBookingTarget, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
+import { bookingStageNextAction, bookingStages, describeBookingTarget, describeTaskDueDate, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Kanban, Plus } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
+import { BookedForm } from "./booked-form";
 import { BookingStageEditor } from "./booking-stage-editor";
 
 const STAGES = bookingStages;
@@ -299,6 +300,18 @@ function OppCard({
         Next: {next.nextAction}
       </p>
       <div className="mt-3 flex flex-col gap-2">
+        {canManage && artistId && !["confirmed", "closed", "played", "declined"].includes(o.stage)
+          ? <BookedForm opportunity={o} artistId={artistId} onSaved={onSaved} /> : null}
+        {o.event && o.tasks?.length ? (
+          <section aria-label="Show checklist" className="space-y-2 text-sm">
+            <h4 className="font-medium">Show checklist</h4>
+            <ul className="list-disc space-y-1 pl-4">
+              {o.tasks.map((task) => <li key={task.id}>{task.title} · {describeTaskDueDate(task.dueAt)?.label}</li>)}
+            </ul>
+            <a className="sb-btn-secondary min-h-11" href={`/operations/events/${o.event.id}`}>Open show</a>
+            <a className="sb-btn-secondary min-h-11" href="/tasks">Open tasks</a>
+          </section>
+        ) : null}
         <BookingStageEditor opportunity={o} artistId={artistId} canManage={canManage} onSaved={onSaved} />
         <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
           Open next workspace

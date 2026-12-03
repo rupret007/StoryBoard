@@ -1,3 +1,5 @@
+import type { ProgrammingWindow } from "@storyboard/shared";
+
 type DashboardEvent = {
   id: string;
   title: string;
@@ -89,6 +91,12 @@ export type Venue = {
   lng?: number | null;
   driveMinutesFromBase?: number | null;
   fitScore?: number | null;
+  programmingMonths?: number[];
+  seasonNotes?: string | null;
+  nextContactAt?: string | null;
+  nextContactNote?: string | null;
+  window?: ProgrammingWindow;
+  contactDue?: boolean;
 };
 
 export type Contact = {
@@ -115,6 +123,8 @@ export type BookingOpportunity = {
   negotiationConditions?: string | null;
   marketNotes?: string | null;
   venue?: Venue | null;
+  event?: { id: string } | null;
+  tasks?: { id: string; title: string; dueAt: string | null }[];
 };
 
 export type ArtistBookingProfile = {
