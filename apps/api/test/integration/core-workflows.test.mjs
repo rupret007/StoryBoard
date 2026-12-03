@@ -62,6 +62,8 @@ const client = prismaMod.createPrismaClient();
 const prisma = { client };
 const audit = new auditMod.AuditService(prisma);
 
+// This reset truncates every band, so `test:integration` runs files one at a
+// time (--test-concurrency=1); other files' fixtures would vanish mid-test.
 async function resetDatabase() {
   await client.$executeRawUnsafe(
     'TRUNCATE TABLE "Artist", "Operator" RESTART IDENTITY CASCADE'
