@@ -1,3 +1,4 @@
+import { assertGmailProviderReady, gmailRealRequired } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
@@ -1870,6 +1871,12 @@ export class ApprovalsService {
         });
         return updated;
       });
+    }
+
+    if (gmailRealRequired() && (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch")) {
+      // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
+      const gmailAdapters = await this.registryResolver.resolveForArtist(artistId);
+      assertGmailProviderReady(approvalRow.actionType, gmailAdapters.gmail.mode, true);
     }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {

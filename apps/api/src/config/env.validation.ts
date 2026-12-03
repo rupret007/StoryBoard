@@ -29,6 +29,7 @@ const envSchema = z
     BOOKING_AGENT_SCHEDULER_ENABLED: z.string().optional().transform((value) => value === "true"),
     BOOKING_ADVISOR_AUTOMATION_ENABLED: z.string().optional().transform((value) => value === "true"),
     GMAIL_REPLY_SYNC_ENABLED: z.string().optional().transform((value) => value === "true"),
+    BOOKING_GMAIL_REQUIRE_REAL: z.string().optional().transform((value) => value === "true"),
     GMAIL_REPLY_SYNC_REPEAT_MS: z.coerce.number().int().positive().optional(),
     MANAGER_SCHEDULE_SCAN_MS: z.coerce.number().int().min(60000).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
