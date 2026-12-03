@@ -3261,3 +3261,26 @@ test("database integration: rehearsal warnings, invitations and member RSVP", as
   assert.equal(row.notes, "Example notes");
   assert.deepEqual(row.conflicts, preview);
 });
+
+test("database integration: rehearsal suggestions skip weekly time off and booked evenings", async () => {
+  const { RehearsalsController } = await load("operations/operations.controller.js");
+  const artist = await client.artist.create({ data: { name: "Test Suggestion Band", slug: "test-suggestion-band" } });
+  const op = await client.operator.create({ data: { email: "suggestion-owner@example.com" } });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: op.id, role: "owner" } });
+  const member = await client.bandMember.create({ data: { artistId: artist.id, name: "Example Player" } });
+  const operations = new operationsMod.OperationsService(prisma, audit);
+  const rehearsals = new RehearsalsController(operations, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  const req = { storyboardSession: { currentArtistId: artist.id } };
+  const from = "2042-06-05", to = "2042-06-08";
+  await operations.addTimeOffRule(artist.id, {
+    bandMemberId: member.id, frequency: "weekly", weekday: new Date(from).getUTCDay(), startsOn: from, note: "Example note"
+  }, op.email, op.id);
+  await client.bandEvent.create({ data: {
+    artistId: artist.id, type: "gig", status: "confirmed", title: "Example Gig",
+    startsAt: new Date("2042-06-06T23:30:00Z")
+  } });
+  const result = await rehearsals.suggestions({ from, to, startTime: "19:00", timezone: "America/Chicago" }, op, req);
+  assert.deepEqual(result.skipped, { away: 1, busy: 1 });
+  assert.deepEqual(result.suggestions.map(({ date }) => date), ["2042-06-07", "2042-06-08"]);
+  assert.equal(await client.bandEvent.count({ where: { artistId: artist.id } }), 1);
+});

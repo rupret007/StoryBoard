@@ -13,7 +13,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { eventCalendarQuerySchema } from "./event-calendar";
 import { fanCreate, fanExport, fanImport, fanList, fanPatch, fanSummaryQuery, FansService } from "./fans.service";
 import { merchItemCreate, merchItemPatch, merchSaleCreate, MerchService } from "./merch.service";
-import { rehearsalCreate, rehearsalPreview, rehearsalQuery } from "./rehearsal-schedule";
+import { rehearsalCreate, rehearsalPreview, rehearsalQuery, rehearsalSuggestionQuery } from "./rehearsal-schedule";
 import { timeOffCreate, timeOffQuery } from "./member-unavailability";
 import { timeOffRuleCreate, timeOffRuleQuery } from "./time-off-rules";
 import { documentTemplateKindSchema, OperationsService } from "./operations.service";
@@ -70,6 +70,11 @@ export class RehearsalsController extends ArtistController {
   @Get() async list(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     const artistId = await this.artistId(op.id, req, h);
     return this.operations.rehearsals(artistId, this.parse(rehearsalQuery, query), op.id);
+  }
+
+  @Get("suggestions") async suggestions(@Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    return this.operations.rehearsalSuggestions(artistId, this.parse(rehearsalSuggestionQuery, query));
   }
 
   @Post("preview") @HttpCode(200) async preview(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
