@@ -1,0 +1,148 @@
+/**
+ * Booking follow-up cadence and automatic pipeline stage moves.
+ *
+ * Every follow-up is prepared as an approval; nothing here sends email.
+ * Stage moves only go forward and never reach hold, confirmed or closed:
+ * those still need an explicit person or an explicit venue yes.
+ */
+
+/** Days after the pitch for follow-up 1, then days after follow-up 1 for follow-up 2. */
+export const BOOKING_FOLLOW_UP_CADENCE_DAYS = [7, 14] as const;
+export const BOOKING_MAX_FOLLOW_UPS = BOOKING_FOLLOW_UP_CADENCE_DAYS.length;
+/** Matches the campaign approval batch limit. */
+export const BOOKING_FOLLOW_UP_BATCH_LIMIT = 25;
+
+const DAY_MS = 86_400_000;
+
+export type FollowUpStopReason =
+  | "not_pitched"
+  | "replied"
+  | "closed_out"
+  | "sequence_complete"
+  | "not_due"
+  | "no_email"
+  | "opted_out"
+  | "approval_pending"
+  | "pipeline_moved_on"
+  | "delivery_unconfirmed";
+
+export type FollowUpCandidate = {
+  /** BookingCampaignRecipient.status */
+  status: string;
+  followUpCount: number;
+  followUpDueAt: Date | null;
+  contactEmail: string | null;
+  optedOut: boolean;
+  pendingFollowUpApproval: boolean;
+  /**
+   * A follow-up send for this recipient ended with an unknown or unconfirmed
+   * provider result (or was interrupted mid-send). It may have gone out, so no
+   * follow-up is prepared or executed until a person checks.
+   */
+  unconfirmedFollowUp: boolean;
+  /** Linked opportunity stage, when there is one. */
+  opportunityStage: string | null;
+};
+
+export type FollowUpDecision =
+  | { due: true; step: number }
+  | { due: false; reason: FollowUpStopReason };
+
+const PITCHED = new Set(["drafted", "sent"]);
+const REPLIED = new Set(["replied"]);
+const CLOSED_OUT = new Set(["declined", "booked"]);
+const MOVED_ON = new Set(["conversation", "offer", "hold", "confirmed", "closed"]);
+
+/**
+ * The full stop list, shared by preparing and by executing. Returns why no
+ * follow-up may go out for this recipient right now, or null. It deliberately
+ * ignores "approval_pending" and "not_due": an approval being executed is
+ * itself the pending one, and it was prepared when the follow-up was due.
+ */
+export function followUpStopReason(candidate: FollowUpCandidate): FollowUpStopReason | null {
+  if (REPLIED.has(candidate.status)) return "replied";
+  if (CLOSED_OUT.has(candidate.status)) return "closed_out";
+  if (!PITCHED.has(candidate.status)) return "not_pitched";
+  if (candidate.opportunityStage && MOVED_ON.has(candidate.opportunityStage)) return "pipeline_moved_on";
+  if (candidate.followUpCount >= BOOKING_MAX_FOLLOW_UPS) return "sequence_complete";
+  if (!candidate.contactEmail?.trim()) return "no_email";
+  if (candidate.optedOut) return "opted_out";
+  if (candidate.unconfirmedFollowUp) return "delivery_unconfirmed";
+  return null;
+}
+
+export function followUpDecision(candidate: FollowUpCandidate, now: Date): FollowUpDecision {
+  const stop = followUpStopReason(candidate);
+  if (stop) return { due: false, reason: stop };
+  if (candidate.pendingFollowUpApproval) return { due: false, reason: "approval_pending" };
+  if (!candidate.followUpDueAt || candidate.followUpDueAt.getTime() > now.getTime()) {
+    return { due: false, reason: "not_due" };
+  }
+  return { due: true, step: candidate.followUpCount + 1 };
+}
+
+/** When the next follow-up is due after follow-up `step` went out, or null when the sequence ends. */
+export function nextFollowUpDueAt(step: number, completedAt: Date): Date | null {
+  const days = BOOKING_FOLLOW_UP_CADENCE_DAYS[step];
+  return days === undefined ? null : new Date(completedAt.getTime() + days * DAY_MS);
+}
+
+export type BookingStageSignal = "pitch_sent" | "reply_received" | "offer_received";
+
+const STAGE_ORDER = ["target", "outreach", "conversation", "offer", "hold", "confirmed"] as const;
+const SIGNAL_TARGET: Record<BookingStageSignal, "outreach" | "conversation" | "offer"> = {
+  pitch_sent: "outreach",
+  reply_received: "conversation",
+  offer_received: "offer"
+};
+
+/**
+ * The stage an opportunity should move to for a signal, or null to leave it.
+ * Forward only. Closed stays closed. Hold and confirmed are never set here.
+ */
+export function automaticStageFor(current: string, signal: BookingStageSignal): "outreach" | "conversation" | "offer" | null {
+  const target = SIGNAL_TARGET[signal];
+  const from = STAGE_ORDER.indexOf(current as (typeof STAGE_ORDER)[number]);
+  if (from < 0) return null;
+  return STAGE_ORDER.indexOf(target) > from ? target : null;
+}
+
+/** Stages from which a signal may move an opportunity. */
+export function automaticStageSources(signal: BookingStageSignal): string[] {
+  const target = STAGE_ORDER.indexOf(SIGNAL_TARGET[signal]);
+  return STAGE_ORDER.slice(0, target).map(String);
+}
+
+/**
+ * Neutral-copy check for outgoing booking templates and built-in copy.
+ * Booking copy describes the band without "covers" or "originals" wording.
+ */
+const COPY_LINT_PATTERNS: readonly RegExp[] = [
+  /\bcovers\b/i,
+  /\bcover (?:band|songs?|set|act|tunes?|material)\b/i,
+  /\boriginals\b/i,
+  /\boriginal (?:music|songs?|material|tunes?|set|act|band)\b/i
+];
+
+export function bookingCopyLintViolations(text: string): string[] {
+  const found: string[] = [];
+  for (const pattern of COPY_LINT_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match) found.push(match[0]);
+  }
+  return found;
+}
+
+/**
+ * Built-in copy for the last follow-up. Follow-up 1 uses the band's saved
+ * "pitch_followup" template, or the starter follow-up template.
+ */
+export const BOOKING_FINAL_FOLLOW_UP_TEMPLATE = `Subject: One last note — {{artistName}}
+
+Hi {{contactName}},
+
+One last note on our booking inquiry for {{prospectName}}. If the timing isn't right, no reply is needed and we won't follow up on this one again.
+{{openDates}}
+
+Thanks,
+{{artistName}}`;

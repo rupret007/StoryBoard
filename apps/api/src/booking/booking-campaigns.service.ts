@@ -28,6 +28,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { BookingProfilesService } from "./booking-profiles.service";
 import { profileOpenDates } from "./open-dates";
 import { pitchFacts } from "./pitch-facts";
+import { applyStageSignal } from "./stage-automation";
 
 const campaignInclude = {
   marketSprint: true,
@@ -437,7 +438,8 @@ export class BookingCampaignsService {
     const status = input.status ?? (
       input.contactId !== undefined ? automaticStatus : current.status
     );
-    const recipient = await this.prisma.client.bookingCampaignRecipient.update({
+    const recipient = await this.prisma.client.$transaction(async (tx) => {
+      const updated = await tx.bookingCampaignRecipient.update({
       where: { id: recipientId },
       data: {
         ...(input.contactId !== undefined ? { contactId } : {}),
@@ -454,6 +456,13 @@ export class BookingCampaignsService {
         status
       },
       include: campaignInclude.recipients.include
+      });
+      // A person recording that the venue replied moves the pipeline forward too.
+      if (status !== current.status && status === BookingCampaignRecipientStatus.replied) {
+        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, "reply_received",
+          { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null }, { campaignRecipientId: updated.id });
+      }
+      return updated;
     });
     await this.audit.log({
       artistId,

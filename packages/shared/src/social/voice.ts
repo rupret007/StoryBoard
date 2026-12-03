@@ -35,7 +35,7 @@ export const STALEMATE_VOICE: SocialVoiceProfile = {
   voiceKey: "stalemate",
   displayName: "Stalemate",
   toneDescription:
-    "Dry. Direct. Slightly self-aware but never self-deprecating for comedic effect. Scene-rooted originals. Allergic to hype.",
+    "Dry. Direct. Slightly self-aware but never self-deprecating for comedic effect. Scene-rooted. Allergic to hype.",
   personalityTraits: [
     "dry wit",
     "scene-rooted",

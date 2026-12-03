@@ -33,7 +33,23 @@ export const outboundEmailBatchPayloadSchema = z.object({
     })
       .strict()
       .optional(),
+  /** Follow-up context: the drafts continue earlier campaign pitches. */
+  followUp: z
+    .object({
+      campaignId: z.string().min(1),
+      step: z.number().int().min(1).max(2),
+      deliveryMode: z.enum(["draft_only", "send_on_execution"]),
+      recipients: z
+        .array(z.object({ recipientId: z.string().min(1) }).strict())
+        .min(1)
+    })
+    .strict()
+    .optional(),
   bookingReplyId: z.string().optional()
+}).refine((payload) => !(payload.campaign && payload.followUp), {
+  message: "An approval is either a campaign pitch or a follow-up, not both"
+}).refine((payload) => !payload.followUp || payload.followUp.recipients.length === payload.drafts.length, {
+  message: "Each follow-up draft needs exactly one recipient"
 });
 
 export const calendarHoldItemSchema = z.object({

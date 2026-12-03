@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
+
+const now = new Date("2030-03-10T15:00:00Z");
+const base = {
+  status: "sent", followUpCount: 0, followUpDueAt: new Date("2030-03-10T12:00:00Z"),
+  contactEmail: "booker@example.com", optedOut: false, pendingFollowUpApproval: false, unconfirmedFollowUp: false, opportunityStage: "outreach"
+};
+
+test("a pitched venue is due for follow-up 1, then 2, then never again", () => {
+  assert.deepEqual(shared.followUpDecision(base, now), { due: true, step: 1 });
+  assert.deepEqual(shared.followUpDecision({ ...base, status: "drafted" }, now), { due: true, step: 1 });
+  assert.deepEqual(shared.followUpDecision({ ...base, followUpCount: 1 }, now), { due: true, step: 2 });
+  assert.deepEqual(shared.followUpDecision({ ...base, followUpCount: 2 }, now), { due: false, reason: "sequence_complete" });
+});
+
+test("every stop reason blocks the follow-up", () => {
+  const reason = (patch) => shared.followUpDecision({ ...base, ...patch }, now).reason;
+  assert.equal(reason({ status: "replied" }), "replied");
+  assert.equal(reason({ status: "declined" }), "closed_out");
+  assert.equal(reason({ status: "booked" }), "closed_out");
+  assert.equal(reason({ status: "ready" }), "not_pitched");
+  assert.equal(reason({ status: "approval_requested" }), "not_pitched");
+  for (const stage of ["conversation", "offer", "hold", "confirmed", "closed"]) {
+    assert.equal(reason({ opportunityStage: stage }), "pipeline_moved_on", stage);
+  }
+  assert.equal(reason({ contactEmail: " " }), "no_email");
+  assert.equal(reason({ optedOut: true }), "opted_out");
+  assert.equal(reason({ unconfirmedFollowUp: true }), "delivery_unconfirmed");
+  assert.equal(reason({ pendingFollowUpApproval: true }), "approval_pending");
+  assert.equal(reason({ followUpDueAt: null }), "not_due");
+  assert.equal(reason({ followUpDueAt: new Date("2030-03-10T15:00:01Z") }), "not_due");
+});
+
+test("the execute-time stop list is the same list minus pending and due-date checks", () => {
+  const stop = (patch) => shared.followUpStopReason({ ...base, ...patch });
+  assert.equal(stop({}), null);
+  assert.equal(stop({ pendingFollowUpApproval: true }), null, "the approval being executed is the pending one");
+  assert.equal(stop({ followUpDueAt: null }), null);
+  const cases = [
+    [{ status: "replied" }, "replied"], [{ status: "declined" }, "closed_out"], [{ status: "booked" }, "closed_out"],
+    [{ status: "ready" }, "not_pitched"], [{ opportunityStage: "hold" }, "pipeline_moved_on"],
+    [{ followUpCount: 2 }, "sequence_complete"], [{ contactEmail: "" }, "no_email"], [{ optedOut: true }, "opted_out"],
+    [{ unconfirmedFollowUp: true }, "delivery_unconfirmed"]
+  ];
+  for (const [patch, reason] of cases) assert.equal(stop(patch), reason, JSON.stringify(patch));
+});
+
+test("cadence is 7 days to the first follow-up and 14 more to the last", () => {
+  assert.deepEqual([...shared.BOOKING_FOLLOW_UP_CADENCE_DAYS], [7, 14]);
+  assert.equal(shared.nextFollowUpDueAt(1, now).toISOString(), "2030-03-24T15:00:00.000Z");
+  assert.equal(shared.nextFollowUpDueAt(2, now), null);
+});
+
+test("automatic stage moves only go forward and stop at offer", () => {
+  const move = shared.automaticStageFor;
+  assert.equal(move("target", "pitch_sent"), "outreach");
+  assert.equal(move("outreach", "pitch_sent"), null);
+  assert.equal(move("target", "reply_received"), "conversation");
+  assert.equal(move("outreach", "reply_received"), "conversation");
+  assert.equal(move("conversation", "reply_received"), null);
+  assert.equal(move("conversation", "offer_received"), "offer");
+  for (const stage of ["offer", "hold", "confirmed", "closed"]) {
+    for (const signal of ["pitch_sent", "reply_received", "offer_received"]) {
+      assert.equal(move(stage, signal), null, `${stage} + ${signal}`);
+    }
+  }
+  assert.deepEqual(shared.automaticStageSources("offer_received"), ["target", "outreach", "conversation"]);
+});
+
+test("follow-up approval payloads are a pitch or a follow-up, never both", () => {
+  const draft = { message: { to: "booker@example.com", subject: "Following up", body: "Hi" } };
+  const followUp = { campaignId: "c1", step: 1, deliveryMode: "send_on_execution", recipients: [{ recipientId: "r1" }] };
+  assert.equal(shared.outboundEmailBatchPayloadSchema.safeParse({ drafts: [draft], followUp }).success, true);
+  assert.equal(shared.outboundEmailBatchPayloadSchema.safeParse({ drafts: [draft, draft], followUp }).success, false);
+  assert.equal(shared.outboundEmailBatchPayloadSchema.safeParse({ drafts: [draft], followUp: { ...followUp, step: 3 } }).success, false);
+  assert.equal(shared.outboundEmailBatchPayloadSchema.safeParse({
+    drafts: [draft], followUp,
+    campaign: { campaignId: "c1", recipients: [{ recipientId: "r1", followUpDueAt: "2030-03-10T12:00:00Z" }] }
+  }).success, false);
+});

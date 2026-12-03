@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const root = join(dir, "..", "..", "..");
+const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
+const lint = shared.bookingCopyLintViolations;
+
+test("the copy lint catches covers and originals wording", () => {
+  for (const text of ["We play covers.", "A cover band from Example City", "all originals", "Original music only", "cover songs and original songs"]) {
+    assert.notDeepEqual(lint(text), [], text);
+  }
+  for (const text of ["Booking inquiry — Stalemate", "We play live in Example City", "Cover charge is $10", "the original date", "UTC padding covers local dates"]) {
+    if (text === "UTC padding covers local dates") assert.deepEqual(lint(text), ["covers"]);
+    else assert.deepEqual(lint(text), [], text);
+  }
+});
+
+test("Stalemate's built-in booking templates and voice never use covers or originals wording", () => {
+  const values = Object.fromEntries(shared.bookingTemplateVariables.map((name) => [name, ""]));
+  values.artistName = "Stalemate";
+  values.prospectName = "Example Hall";
+  values.contactName = "Example Booker";
+  const templates = [...shared.starterPitchTemplates.map(({ bodyTemplate }) => bodyTemplate), shared.BOOKING_FINAL_FOLLOW_UP_TEMPLATE];
+  for (const template of templates) {
+    assert.deepEqual(lint(template), [], template.slice(0, 40));
+    assert.deepEqual(lint(shared.renderBookingPitchText(template, values)), []);
+  }
+  const voice = JSON.stringify(shared.STALEMATE_VOICE);
+  assert.deepEqual(lint(voice), [], "Stalemate's social voice");
+});
+
+/** String literals only, so code comments do not count as copy. */
+function stringLiterals(source) {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+  return [...withoutComments.matchAll(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g)].map(([text]) => text);
+}
+
+function files(path) {
+  const stat = statSync(path);
+  if (stat.isFile()) return [path];
+  return readdirSync(path).flatMap((name) => name === "generated" || name === "node_modules" ? [] : files(join(path, name)))
+    .filter((file) => /\.(ts|tsx|mjs)$/.test(file));
+}
+
+test("outgoing booking copy in the source has no covers or originals wording", () => {
+  // Every place that writes booking text a venue could read. Rad Dad's own social
+  // voice (packages/shared/src/social/voice.ts) is band-specific and checked above
+  // only for Stalemate.
+  const sources = [
+    "apps/api/src/booking", "apps/api/src/booking-agent", "apps/api/src/grokbot", "apps/api/src/epk",
+    "packages/shared/src/schemas/booking-acquisition.ts", "packages/shared/src/booking-cadence.ts",
+    "packages/shared/src/epk.ts", "packages/shared/src/catalog-import.ts",
+    "scripts/seed-demo.mjs"
+  ];
+  const hits = [];
+  for (const source of sources) {
+    for (const file of files(join(root, source))) {
+      for (const literal of stringLiterals(readFileSync(file, "utf8"))) {
+        const found = lint(literal);
+        if (found.length) hits.push(`${relative(root, file)}: ${found.join(", ")}`);
+      }
+    }
+  }
+  assert.deepEqual(hits, []);
+});
