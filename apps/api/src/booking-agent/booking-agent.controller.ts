@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, Param, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { bookingAgentSettingsPatch, bookingOptOutSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
@@ -10,6 +10,7 @@ import { RolePolicyService } from "../auth/role-policy.service";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { BookingAgentActionKind, BookingAgentActionStatus } from "../generated/prisma/enums";
 import { BookingAgentScheduler } from "./booking-agent.scheduler";
+import { SendingHealthService } from "./sending-health.service";
 import { BookingAgentService } from "./booking-agent.service";
 
 const killSwitchBody = z.strictObject({ engaged: z.boolean() });
@@ -39,7 +40,8 @@ export class BookingAgentController {
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService,
     private readonly scheduler: BookingAgentScheduler,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly health: SendingHealthService
   ) {}
 
   private artistId(operator: RequestOperator, req: FastifyRequest, header?: string) {
@@ -114,6 +116,14 @@ export class BookingAgentController {
   async holds(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     const artistId = await this.artistId(actor, req, header);
     return this.agent.holds(artistId, await this.roles.getRole(actor.id, artistId) === "owner");
+  }
+
+  @Get("sending-health")
+  @Header("Cache-Control", "private, no-store")
+  async sendingHealth(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
+    const artistId = await this.artistId(actor, req, header);
+    await this.roles.assertOwner(actor.id, artistId);
+    return this.health.refresh(artistId);
   }
 
   @Get("settings")

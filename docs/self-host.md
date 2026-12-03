@@ -102,6 +102,30 @@ See [invitations](invitations.md) and [operator authentication](auth-operators.m
   disconnected. Leave optional provider credentials unset and `OPENAI_ENABLED=false`
   for the initial deployment.
 
+### Booking agent sending health
+
+Owners can open **Booking agent → Sending health → Check now** to inspect
+DNS records and message compliance configuration. The check uses public DNS
+and caches its result for the active band in the API process handling the
+request. A restart clears the cache. For future real sending, the gate requires
+a ready result from the past 24 hours, a complete compliance footer and opt-out
+link, and the existing send decision and deployment flag.
+
+All six settings are optional. These values are examples only.
+
+| Environment variable | Example | Purpose |
+| --- | --- | --- |
+| `BOOKING_SENDING_DOMAIN` | `example.com` | Domain used for booking email. |
+| `BOOKING_SENDING_DKIM_SELECTOR` | `example` | Selector supplied by the mail provider. |
+| `BOOKING_SENDING_IP` | `192.0.2.10` | Mail server's egress IP. Without it, the SPF check reports a warning. |
+| `BOOKING_UNSUBSCRIBE_MAILTO` | `unsubscribe@example.com` | Mailbox for opt-out requests. |
+| `BOOKING_POSTAL_ADDRESS` | `1 Example Lane, Example City` | Sender's physical mailing address for the footer. |
+| `BOOKING_UNSUBSCRIBE_URL` | `https://example.com/unsubscribe` | Optional HTTPS endpoint that accepts one-click unsubscribe POSTs. |
+
+The health check verifies DNS record presence and policy, and evaluates SPF
+for the configured IP. Actual sender alignment, DKIM signing and one-click
+processing need verification with the intended mail provider before activation.
+
 ### Before enabling a real integration
 
 - [ ] Confirm the owner, target band, provider account, scopes and intended
