@@ -149,3 +149,26 @@ up to 25 ready venues (`POST /manager/today/prepare`, members only). Both only
 create pending approvals through the same services the campaign page uses;
 nothing is drafted or sent until a person approves and runs it. Everything else
 links to the page where the work happens.
+
+## Needs you: one queue for every reply
+
+Booking replies shows **Needs you** above the reply list (`GET /reply-triage`).
+It merges replies to pitch campaigns (stored by Gmail reply checks) and replies
+the booking agent read (the simulated mailbox in dev and tests), and sorts them
+the same way: said yes, offer, suggested a date, interested, question, unclear,
+bounced, passed. Within a kind the longest wait comes first. Out-of-office,
+automatic messages and opt-outs never need a person. The card says which mailbox
+is being read: the simulated mailbox (test data), Gmail with checks off, or Gmail.
+
+A reply moves to **waiting** while an answer sits in Approvals and to
+**handled** once that answer ran or someone marked the reply reviewed. At most
+25 show; the rest are counted.
+
+**Prepare an answer for approval** (members, campaign replies) creates one
+pending `outbound_email_batch` approval: a Gmail draft in the venue's thread
+using the stored suggested reply, or a short neutral starter a person edits. It
+never sends, and only one answer per reply can be open. Booking agent replies
+link to the booking agent page, which keeps its own approval flow.
+
+Because the queue reads stored replies, nothing changes when Gmail reply checks
+are turned on: replies from the real inbox land in the same queue.

@@ -3,6 +3,7 @@ import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { BookingInboxClient } from "./booking-inbox-client";
+import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
 
 const unavailable: BookingReplySettings = { syncEnabled: false, aiAnalysisEnabled: false, deploymentEnabled: false, scopeReady: false, reconnectRequired: false };
 
@@ -13,6 +14,8 @@ export default async function BookingInboxPage() {
   let canManage = false;
   let isOwner = false;
   let loadError = "";
+  let triage: ReplyTriage | null = null;
+  let triageLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -22,15 +25,21 @@ export default async function BookingInboxPage() {
       serverApiFetch<BookingReply[]>("/booking-replies", { cache: "no-store", artistId }),
       serverApiFetch<BookingReplySettings>("/booking-replies/settings", { cache: "no-store", artistId })
     ]);
+    try {
+      triage = await serverApiFetch<ReplyTriage>("/reply-triage", { cache: "no-store", artistId });
+    } catch {
+      triageLoadError = true;
+    }
   } catch {
     loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
   return (
     <div className="space-y-8">
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
-      {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
+      {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
+        <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
         <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
-      )}
+      </>)}
     </div>
   );
 }

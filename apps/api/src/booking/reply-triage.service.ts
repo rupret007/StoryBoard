@@ -1,0 +1,195 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  buildReplyTriage,
+  replyCanBeAnswered,
+  replyStarterDraft,
+  triageAgentReply,
+  triageCampaignReply,
+  type ReplyTriageItem,
+  type ReplyTriageQueue
+} from "@storyboard/shared";
+import { ApprovalStatus } from "../generated/prisma/enums";
+import { ApprovalsService } from "../approvals/approvals.service";
+import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
+import { PrismaService } from "../prisma/prisma.service";
+
+const OPEN_APPROVAL = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
+/** Rows read per source. Older replies are long settled; the queue stays bounded. */
+const READ_LIMIT = 500;
+const snippetOf = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, 280);
+
+function replyIdOf(payload: unknown) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const value = (payload as { bookingReplyId?: unknown }).bookingReplyId;
+  return typeof value === "string" ? value : null;
+}
+
+export type ReplyMailbox = {
+  /** "real" reads Gmail; "mock" is the simulated mailbox used in dev and tests. */
+  mode: "real" | "mock";
+  syncEnabled: boolean;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+};
+
+export type ReplyTriageResponse = ReplyTriageQueue & { mailbox: ReplyMailbox; generatedAt: string };
+
+@Injectable()
+export class ReplyTriageService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly approvals: ApprovalsService,
+    private readonly registry: AdapterRegistryResolver
+  ) {}
+
+  /** Answer approvals per reply: "waiting" while one is open, "answered" once one ran. */
+  private async replyAnswers(db: Pick<PrismaService["client"], "approvalRequest">, artistId: string) {
+    const rows = await db.approvalRequest.findMany({
+      where: { artistId, status: { in: [...OPEN_APPROVAL, ApprovalStatus.executed] }, actionType: "outbound_email_batch" },
+      select: { status: true, payload: true }
+    });
+    const answers = new Map<string, "waiting" | "answered">();
+    for (const row of rows) {
+      const id = replyIdOf(row.payload);
+      if (!id) continue;
+      if (row.status !== ApprovalStatus.executed) answers.set(id, "waiting");
+      else if (!answers.has(id)) answers.set(id, "answered");
+    }
+    return answers;
+  }
+
+  /** Read-only. Both reply sources in one queue. */
+  async queue(artistId: string, now = new Date()): Promise<ReplyTriageResponse> {
+    const db = this.prisma.client;
+    const [campaignReplies, agentReplies, answers, settings, adapters] = await Promise.all([
+      db.bookingReply.findMany({
+        where: { artistId },
+        select: {
+          id: true, intent: true, processingStatus: true, proposedDate: true, subject: true, snippet: true, summary: true, receivedAt: true, fromName: true,
+          recipient: { select: { prospect: { select: { name: true } } } }
+        },
+        orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
+        take: READ_LIMIT
+      }),
+      db.bookingAgentReply.findMany({
+        where: { artistId },
+        select: { id: true, classification: true, status: true, escalated: true, subject: true, snippet: true, receivedAt: true, createdAt: true, fromEmail: true, action: { select: { prospectId: true } } },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        take: READ_LIMIT
+      }),
+      this.replyAnswers(db, artistId),
+      db.artistBookingReplySettings.findUnique({ where: { artistId }, select: { syncEnabled: true, lastSyncedAt: true, lastSyncError: true } }),
+      this.registry.resolveForArtist(artistId)
+    ]);
+    const prospectIds = [...new Set(agentReplies.map((reply) => reply.action?.prospectId).filter((id): id is string => Boolean(id)))];
+    const prospects = new Map(
+      (prospectIds.length
+        ? await db.bookingProspect.findMany({ where: { artistId, id: { in: prospectIds } }, select: { id: true, name: true } })
+        : []
+      ).map((prospect) => [prospect.id, prospect.name])
+    );
+
+    const items: ReplyTriageItem[] = [
+      ...campaignReplies.map((reply) => {
+        const decision = triageCampaignReply({
+          id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus,
+          answer: answers.get(reply.id) ?? "none", proposedDate: reply.proposedDate
+        });
+        return {
+          ...decision,
+          source: "campaign" as const,
+          id: reply.id,
+          from: reply.recipient.prospect.name,
+          subject: reply.subject ?? "",
+          snippet: snippetOf(reply.summary ?? reply.snippet),
+          receivedAt: reply.receivedAt.toISOString(),
+          href: `/booking-inbox#reply-${reply.id}`,
+          canPrepareReply: decision.state === "needs_you" && replyCanBeAnswered(decision.category)
+        };
+      }),
+      ...agentReplies.map((reply) => {
+        const decision = triageAgentReply({ id: reply.id, classification: reply.classification, status: reply.status, escalated: reply.escalated });
+        return {
+          ...decision,
+          source: "agent" as const,
+          id: reply.id,
+          from: (reply.action?.prospectId && prospects.get(reply.action.prospectId)) || reply.fromEmail,
+          subject: reply.subject,
+          snippet: snippetOf(reply.snippet),
+          receivedAt: (reply.receivedAt ?? reply.createdAt).toISOString(),
+          href: "/booking-agent?tab=replies",
+          canPrepareReply: false
+        };
+      })
+    ];
+    return {
+      ...buildReplyTriage(items),
+      mailbox: {
+        mode: adapters.gmail.mode === "real" ? "real" : "mock",
+        syncEnabled: settings?.syncEnabled ?? false,
+        lastSyncedAt: settings?.lastSyncedAt?.toISOString() ?? null,
+        lastSyncError: settings?.lastSyncError ?? null
+      },
+      generatedAt: now.toISOString()
+    };
+  }
+
+  /**
+   * Prepare an answer to a pitch-campaign reply as a pending Gmail-draft
+   * approval in the same thread. Never sends; a person approves and runs it.
+   * One open answer per reply.
+   */
+  async prepareReply(
+    artistId: string,
+    replyId: string,
+    input: { subject?: string | undefined; body?: string | undefined },
+    actorLabel: string,
+    actorOperatorId: string | null
+  ) {
+    const createdIds: string[] = [];
+    const result = await this.prisma.client.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${replyId} AND "artistId" = ${artistId} FOR UPDATE`;
+      if (!locked.length) throw new NotFoundException("Booking reply not found");
+      const reply = await tx.bookingReply.findFirstOrThrow({
+        where: { id: replyId, artistId },
+        include: { recipient: { include: { contact: true, prospect: true } } }
+      });
+      const answer = (await this.replyAnswers(tx, artistId)).get(reply.id) ?? "none";
+      if (answer === "waiting") throw new ConflictException("An answer to this reply is already waiting in Approvals.");
+      const decision = triageCampaignReply({
+        id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus, answer, proposedDate: reply.proposedDate
+      });
+      if (decision.state !== "needs_you") {
+        throw new BadRequestException("This reply is already handled. Mark it unread to answer it.");
+      }
+      const to = reply.recipient.contact?.email;
+      if (!to) throw new BadRequestException("The venue has no contact email. Add one first.");
+      const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
+      const draft = input.subject && input.body
+        ? { subject: input.subject, body: input.body }
+        : reply.suggestedReplySubject && reply.suggestedReplyBody
+          ? { subject: reply.suggestedReplySubject, body: reply.suggestedReplyBody }
+          : replyStarterDraft(decision.category, { contactName: reply.recipient.contact?.fullName ?? null, artistName: artist.name, subject: reply.subject });
+      if (!draft) throw new BadRequestException("There is no starter answer for this kind of reply. Write one first.");
+      const [approval] = await this.approvals.createMany(artistId, [{
+        title: `Draft reply to ${reply.recipient.prospect.name}`,
+        actionType: "outbound_email_batch",
+        payload: { drafts: [{ message: { to, subject: draft.subject, body: draft.body, threadId: reply.providerThreadId } }], bookingReplyId: reply.id },
+        opportunityId: reply.opportunityId,
+        proposedBy: actorLabel,
+        status: ApprovalStatus.pending,
+        actorOperatorId
+      }], { tx, collectCreatedIds: createdIds });
+      if (!approval) throw new ConflictException("The reply could not be prepared. Nothing was sent.");
+      await tx.auditEvent.create({
+        data: {
+          artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.answer_prepared",
+          actorLabel, actorOperatorId, metadata: { approvalId: approval.id, category: decision.category }
+        }
+      });
+      return { approval, preview: { subject: draft.subject, body: draft.body } };
+    });
+    this.approvals.notifyCreatedApprovals(artistId, createdIds);
+    return result;
+  }
+}

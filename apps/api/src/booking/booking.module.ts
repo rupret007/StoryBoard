@@ -17,6 +17,8 @@ import { BookingProspectsService } from "./booking-prospects.service";
 import { BookingRepliesController } from "./booking-replies.controller";
 import { BookingRepliesService } from "./booking-replies.service";
 import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
+import { ReplyTriageController } from "./reply-triage.controller";
+import { ReplyTriageService } from "./reply-triage.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
@@ -27,7 +29,8 @@ import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
     BookingCampaignsController,
     BookingLoopController,
     BookingMarketSprintsController,
-    BookingRepliesController
+    BookingRepliesController,
+    ReplyTriageController
   ],
   providers: [
     BookingOpportunitiesService,
@@ -38,6 +41,7 @@ import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
     BookingLoopService,
     BookingMarketSprintsService,
     BookingRepliesService,
+    ReplyTriageService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
   exports: [BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]

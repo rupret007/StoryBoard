@@ -1,0 +1,126 @@
+"use client";
+
+import { Badge, SurfaceCard } from "@storyboard/ui";
+import { Inbox } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { scopedApiFetch } from "@/lib/api";
+
+export type ReplyTriageItem = {
+  source: "campaign" | "agent";
+  id: string;
+  category: string;
+  state: "needs_you" | "waiting" | "handled";
+  priority: number;
+  nextStep: string;
+  from: string;
+  subject: string;
+  snippet: string;
+  receivedAt: string;
+  href: string;
+  canPrepareReply: boolean;
+};
+
+export type ReplyTriage = {
+  needsYou: ReplyTriageItem[];
+  hiddenCount: number;
+  waiting: ReplyTriageItem[];
+  handledCount: number;
+  mailbox: { mode: "real" | "mock"; syncEnabled: boolean; lastSyncedAt: string | null; lastSyncError: string | null };
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  yes: "Said yes", offer: "Offer", date: "Suggested a date", interested: "Interested", needs_info: "Question",
+  unknown: "Unclear", bounce: "Bounced", decline: "Passed", opt_out: "Opted out", out_of_office: "Out of office", automated: "Automatic message"
+};
+
+function mailboxLine(mailbox: ReplyTriage["mailbox"]) {
+  if (mailbox.mode === "mock") return "Reading the simulated mailbox (test data). No real email is read or sent.";
+  if (!mailbox.syncEnabled) return "Gmail is connected, but reply checks are off. Turn them on below to read new replies.";
+  return mailbox.lastSyncError ? `Reading Gmail. Last check had a problem: ${mailbox.lastSyncError}` : "Reading replies from Gmail.";
+}
+
+function waitedDays(receivedAt: string, now: number) {
+  const days = Math.floor((now - Date.parse(receivedAt)) / 86_400_000);
+  return Number.isFinite(days) && days > 0 ? `${days} day${days === 1 ? "" : "s"} waiting` : "Today";
+}
+
+/** One queue for every booking reply. Preparing an answer only creates an approval. */
+export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
+  artistId: string | null; canManage: boolean; triage: ReplyTriage | null; loadError: boolean;
+}) {
+  const router = useRouter();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const now = Date.now();
+
+  async function prepare(item: ReplyTriageItem) {
+    setBusyId(item.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await scopedApiFetch(artistId)(`/reply-triage/campaign/${encodeURIComponent(item.id)}/prepare-reply`, { method: "POST", json: {} });
+      setMessage(`An answer to ${item.from} is waiting in Approvals as a Gmail draft. Nothing was sent.`);
+      router.refresh();
+    } catch (cause) {
+      const reason = cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" ? cause.message : "";
+      setError(reason || "The answer could not be prepared. Nothing was sent. Try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <SurfaceCard elevated>
+      <section aria-labelledby="needs-you-heading" id="needs-you" data-testid="reply-triage">
+        <div className="flex items-center gap-2">
+          <Inbox className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+          <h2 id="needs-you-heading" className="text-lg font-semibold">Needs you</h2>
+        </div>
+        {loadError || !triage ? (
+          <p role="alert" className="mt-3 text-sm text-amber-100">Replies could not be sorted. Refresh to try again; a missing queue is not an empty inbox.</p>
+        ) : (
+          <>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{mailboxLine(triage.mailbox)}</p>
+            <p className="mt-3 text-sm">
+              <Badge variant={triage.needsYou.length ? "warning" : "neutral"}>{triage.needsYou.length + triage.hiddenCount} need you</Badge>{" "}
+              <Badge variant="neutral">{triage.waiting.length} waiting in Approvals</Badge>{" "}
+              <Badge variant="neutral">{triage.handledCount} handled</Badge>
+            </p>
+            {triage.needsYou.length === 0 ? (
+              <p className="mt-3 text-sm text-[var(--text-secondary)]">No replies need you right now.</p>
+            ) : (
+              <ol className="mt-4 space-y-3">
+                {triage.needsYou.map((item) => (
+                  <li key={`${item.source}:${item.id}`} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <Badge variant="warning">{CATEGORY_LABELS[item.category] ?? item.category}</Badge>
+                      <span className="font-semibold wrap-anywhere">{item.from}</span>
+                      <span className="text-[var(--text-secondary)]">{waitedDays(item.receivedAt, now)}</span>
+                    </div>
+                    {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
+                    {item.snippet ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.snippet}</p> : null}
+                    <p className="mt-2 text-sm font-medium">{item.nextStep}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {item.canPrepareReply && canManage ? (
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busyId !== null} onClick={() => void prepare(item)}>
+                          {busyId === item.id ? "Preparing…" : "Prepare an answer for approval"}
+                        </button>
+                      ) : null}
+                      <Link href={item.href} className="sb-btn-secondary inline-flex min-h-11 items-center">Open</Link>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {triage.hiddenCount > 0 ? <p className="mt-3 text-sm text-[var(--text-secondary)]">{triage.hiddenCount} more after these.</p> : null}
+          </>
+        )}
+        {message ? <p role="status" className="mt-3 text-sm font-semibold">{message} <Link href="/approvals" className="underline">Open Approvals</Link></p> : null}
+        {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
+      </section>
+    </SurfaceCard>
+  );
+}
