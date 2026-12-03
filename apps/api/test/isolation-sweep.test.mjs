@@ -1353,3 +1353,61 @@ test("rehearsal routes reject invalid ranges, slots and foreign identifiers", as
     }
   }
 });
+
+const { bandOpenDates } = await load("booking/open-dates.js");
+
+test("open dates use the band's local day and exclude booked and unavailable nights", async () => {
+  const on = (day) => new Date(`2026-12-${day}T00:00:00Z`);
+  const member = (active) => ({ artistId: BAND_A, active, name: "Example Member" });
+  const gig = (startsAt, status, type = "gig") => ({ artistId: BAND_A, startsAt, status, type });
+  const rule = (weekday, active) => ({ id: `example-rule-${weekday}`, artistId: BAND_A,
+    bandMemberId: `example-member-${weekday}`, frequency: "weekly", weekday, startsOn: on("01"),
+    untilOn: on("17"), bandMember: member(active) });
+  const { client } = database({
+    bandEvent: readRows([
+      gig(new Date("2026-12-12T02:00:00Z"), "draft"), // Friday locally
+      gig(new Date("2026-12-26T02:00:00Z"), "cancelled"),
+      gig(new Date("2026-12-27T02:00:00Z"), "confirmed", "rehearsal")
+    ]),
+    bookingOpportunity: readRows([["hold", "12"], ["offer", "18"], ["confirmed", "19"], ["target", "25"]]
+      .map(([stage, day]) => ({ artistId: BAND_A, stage, targetDate: on(day) }))),
+    memberUnavailability: readRows([
+      { artistId: BAND_A, bandMember: member(true), startsOn: on("23"), endsOn: on("24") },
+      { artistId: BAND_A, bandMember: member(false), startsOn: on("25"), endsOn: on("26") }
+    ]),
+    memberUnavailabilityRule: readRows([rule(4, true), rule(6, false)])
+  });
+  const options = { now: new Date("2026-12-10T01:00:00Z"), timezone: "America/Chicago",
+    weekdays: [4, 5, 6], days: 17 };
+  assert.deepEqual(await bandOpenDates(client, BAND_A, options), ["2026-12-25", "2026-12-26"]);
+  assert.deepEqual(await bandOpenDates(client, BAND_A, { ...options, limit: 1 }), ["2026-12-25"]);
+  assert.deepEqual(await bandOpenDates(client, BAND_A, { ...options, weekdays: [6] }), ["2026-12-26"]);
+  assert.deepEqual(await bandOpenDates(client, BAND_A, { ...options, days: 16 }), ["2026-12-25"]);
+});
+
+test("the open dates route gives viewers their band's dates and ignores foreign blockers", async () => {
+  const key = "GET /booking-profile/open-dates";
+  assert.ok(routeByKey.has(key));
+  const now = new Date();
+  const read = (rows) => readRows(rows.map((row) => ({ artistId: BAND_B, ...row })));
+  const foreignMember = { artistId: BAND_B, active: true, name: "Example Member" };
+  const weekdays = [0, 1, 2, 3, 4, 5, 6];
+  const readOpenDates = async (foreignRows) => {
+    const prisma = database({
+      artistBookingProfile: readRows([{ artistId: BAND_A, preferredShowDays: weekdays }]),
+      managerSettings: readRows([{ artistId: BAND_A, timezone: "UTC" }]),
+      bandEvent: read(foreignRows ? [{ type: "gig", status: "confirmed", startsAt: new Date(now.getTime() + 86_400_000) }] : []),
+      bookingOpportunity: read(foreignRows ? [{ stage: "hold", targetDate: new Date(now.getTime() + 2 * 86_400_000) }] : []),
+      memberUnavailability: read(foreignRows ? [{ bandMember: foreignMember,
+        startsOn: now, endsOn: new Date(now.getTime() + 10 * 86_400_000) }] : []),
+      memberUnavailabilityRule: read(foreignRows ? [{ bandMember: foreignMember, frequency: "weekly",
+        weekday: now.getUTCDay(), startsOn: now, untilOn: null }] : [])
+    }, "viewer");
+    return invoke(key, { prisma, dependencies: { BookingProfilesService: new BookingProfilesService(prisma) } });
+  };
+  const baseline = await readOpenDates(false);
+  assert.equal(baseline.dates.length, 6);
+  assert.deepEqual(baseline.weekdays, weekdays);
+  assert.equal(baseline.horizonDays, 60);
+  assert.deepEqual(await readOpenDates(true), baseline);
+});

@@ -128,6 +128,8 @@ export type ArtistBookingProfile = {
   bookingPitch?: string | null;
   pressKitUrl?: string | null;
   liveVideoUrl?: string | null;
+  preferredShowDays?: number[];
+  typicalDraw?: number | null;
 };
 
 export type BookingProfileResponse = {

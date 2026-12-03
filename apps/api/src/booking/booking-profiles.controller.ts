@@ -34,6 +34,15 @@ export class BookingProfilesController {
     return this.profiles.get(await this.artistId(operator.id, req, artistHeader));
   }
 
+  @Get("open-dates")
+  async openDates(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    return this.profiles.openDates(await this.artistId(operator.id, req, artistHeader));
+  }
+
   @Put()
   async put(
     @Body() body: unknown,
