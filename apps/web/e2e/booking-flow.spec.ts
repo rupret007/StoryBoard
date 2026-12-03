@@ -92,19 +92,23 @@ const managerFoundationProfile = {
 
 async function ensureManagerFoundation(page: Page, checkIns = false) {
   await signInForBrowserTest(page);
-  const artistId = await activeArtistId(page);
-  const currentProfile = await artistApi<{ intakeCompletedAt?: string | null } | null>(page, artistId, "/manager/profile");
-  if (!currentProfile?.intakeCompletedAt) {
-    await artistApi(page, artistId, "/manager/intake/complete", "POST", {
-      profile: managerFoundationProfile,
-      members: [
-        { name: "Alex", roles: ["bandleader", "booking"], instruments: ["vocals", "guitar"], active: true },
-        { name: "Morgan", roles: ["production", "finances"], instruments: ["drums"], active: true }
-      ]
-    });
-  } else {
-    await artistApi(page, artistId, "/manager/profile", "PUT", managerFoundationProfile);
-  }
+  const sourceArtistId = await activeArtistId(page);
+  const created = await page.request.post(`${browserTestApiUrl}/onboarding/additional-artist`, {
+    headers: { origin: browserTestWebUrl },
+    data: { sourceArtistId, name: `Test Band Manager ${Date.now()}` }
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { artistId } = await created.json() as { artistId: string };
+  expect(artistId, "additional-artist must return the new workspace").toBeTruthy();
+  // A fresh band per test: leftover manager chat, eval examples, and receipts on the shared
+  // seeded workspace made later assertions (especially "answer in eval set") race with stale bubbles.
+  await artistApi(page, artistId, "/manager/intake/complete", "POST", {
+    profile: managerFoundationProfile,
+    members: [
+      { name: "Alex", roles: ["bandleader", "booking"], instruments: ["vocals", "guitar"], active: true },
+      { name: "Morgan", roles: ["production", "finances"], instruments: ["drums"], active: true }
+    ]
+  });
   await artistApi(page, artistId, "/manager/settings", "PUT", {
     timezone: "America/Chicago"
   });
@@ -860,6 +864,7 @@ test("manager feedback and reviewed memory feed the release gate", async ({ page
   await expect(page.getByText("Explain our next priority in plain language.", { exact: true })).toBeVisible();
   const plainLanguageReply = conversationMessages
     .getByText("Explain our next priority in plain language.", { exact: true })
+    .last()
     .locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]/following-sibling::div[1]");
   await expect(plainLanguageReply).toBeVisible();
   await managerMessage.fill("That answer was helpful because it explained the next step.");
