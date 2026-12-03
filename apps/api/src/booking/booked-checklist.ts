@@ -1,5 +1,5 @@
 // Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
-import { venueDayMs } from "@storyboard/shared";
+import { HOLD_TASK_PREFIX, venueDayMs } from "@storyboard/shared";
 import type { AuditService } from "../audit/audit.service";
 import type { Prisma } from "../generated/prisma/client";
 
@@ -36,6 +36,12 @@ export async function finishBooking(
     skipDuplicates: true
   });
   if (venueId) await tx.venue.updateMany({ where: { artistId, id: venueId }, data: { nextContactAt: null } });
+  // A confirmed show ends any tentative hold on it.
+  await tx.bookingOpportunity.updateMany({ where: { artistId, id }, data: { holdExpiresOn: null } });
+  await tx.task.updateMany({
+    where: { artistId, sourceKey: { startsWith: `${HOLD_TASK_PREFIX}${id}:` }, status: { not: "done" } },
+    data: { status: "done" }
+  });
 
   // Use the existing terminal recipient outcome that stops campaign and agent follow-ups.
   await tx.bookingCampaignRecipient.updateMany({

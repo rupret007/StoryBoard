@@ -2,6 +2,7 @@ import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboar
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { BookingClient } from "./booking-client";
+import { HoldsPanel, type HoldList } from "./holds-panel";
 import { serverApiFetch } from "@/lib/api-server";
 import type {
   BookingOpportunity,
@@ -19,6 +20,8 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   let loadError = "";
   let insightsLoadError = false;
   let loop: BookingLoop | null = null;
+  let holds: HoldList | null = null;
+  let holdsLoadError = false;
   try {
     const me = await serverApiFetch<{
       currentArtistId: string | null;
@@ -35,6 +38,10 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       serverApiFetch<BookingOpportunity[]>("/booking-opportunities", readOptions),
       serverApiFetch<Venue[]>("/venues", readOptions)
     ]);
+    holds = await serverApiFetch<HoldList>("/booking/holds", readOptions).catch(() => {
+      holdsLoadError = true;
+      return null;
+    });
     const insights = await serverApiFetch<DashboardInsights>("/dashboard/insights", readOptions).catch(() => {
       insightsLoadError = true;
       return null;
@@ -54,6 +61,9 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         description={`Stage opportunities from target to close. ${NO_AUTO_PITCH_COPY}.`}
       />
       {artistId ? <NextBookingActions loop={loop} /> : null}
+      {artistId ? (
+        <HoldsPanel artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />
+      ) : null}
       <BookingClient
         key={artistId ?? "unavailable"}
         artistId={artistId}

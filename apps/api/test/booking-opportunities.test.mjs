@@ -124,7 +124,21 @@ test("Booked it creates the checklist once and returns a conflict before writing
     return conflict ? [{ startsAt: new Date("2030-02-15T20:00:00Z"), timezone: null }] : [];
   };
   tx.auditEvent = { findFirst: async () => calls.audits.find(({ action }) => action === "booking.booked") };
-  tx.task = { createMany: async ({ data }) => { tasks = data; } };
+  const holdCleanups = [];
+  tx.task = {
+    createMany: async ({ data }) => { tasks = data; },
+    updateMany: async ({ where, data }) => { holdCleanups.push(["task", where.sourceKey.startsWith, data.status]); return { count: 0 }; }
+  };
+  // Booked it also ends any tentative hold on the booking (a plain update; the stage write above holds the row).
+  const stageUpdateMany = tx.bookingOpportunity.updateMany;
+  tx.bookingOpportunity.updateMany = async (args) => {
+    if (!args.where.updatedAt) {
+      assert.deepEqual(args, { where: { artistId: row.artistId, id: row.id }, data: { holdExpiresOn: null } });
+      holdCleanups.push(["opportunity", args.data.holdExpiresOn]);
+      return { count: 1 };
+    }
+    return stageUpdateMany(args);
+  };
   tx.venue = { updateMany: async ({ where, data }) => {
     assert.deepEqual(where, { id: row.venueId, artistId: row.artistId });
     assert.equal(data.nextContactAt, null);
@@ -140,7 +154,9 @@ test("Booked it creates the checklist once and returns a conflict before writing
   assert.equal(result.opportunity.stage, "confirmed");
   assert.equal(result.tasks.length, 6);
   assert.equal(new Set(result.tasks.map(({ sourceKey }) => sourceKey)).size, 6);
+  assert.deepEqual(holdCleanups, [["opportunity", null], ["task", "booking-hold:opp-a:", "done"]]);
   assert.deepEqual(await book("2030-03-01"), result);
+  assert.equal(holdCleanups.length, 2, "a repeat Booked it writes nothing");
   assert.equal(calls.created, 1);
   assert.equal(calls.updated, 1);
 });

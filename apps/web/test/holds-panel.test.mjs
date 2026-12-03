@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { HOLD_CONFLICT_PREFIX, bookingCopyLintViolations } from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const hold = (patch) => ({
+  id: "o1", title: "Example Hall show", venueName: "Example Hall", date: "2027-03-13", expiresOn: "2027-02-01",
+  state: "active", nextStep: "Held. Confirm with Booked it when the venue says yes, or release it.", conflicts: [], ...patch
+});
+const list = (holds) => ({ today: "2026-12-03", timeZone: "America/Chicago", holds });
+const opportunities = [
+  { id: "o2", title: "Example Club show", stage: "conversation" },
+  { id: "o3", title: "Example Room show", stage: "confirmed" },
+  { id: "o4", title: "Example Bar show", stage: "closed" },
+  { id: "o5", title: "Example Lounge show", stage: "offer" }
+];
+
+function load(requests, refreshes, respond = async () => ({})) {
+  let component;
+  const { HoldsPanel } = loadWebModule("../src/app/(app)/booking/holds-panel.tsx", {
+    imports: {
+      "@storyboard/shared": { HOLD_CONFLICT_PREFIX },
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
+      "lucide-react": { CalendarClock: "svg" },
+      "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
+      react: { useState: (initial) => component.useState(initial) }
+    }
+  });
+  component = mountComponent(HoldsPanel);
+  return component;
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const button = (tree, label) => elements(tree).find(({ type, props }) => type === "button" && text({ type, props }) === label);
+const sent = (requests) => JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json])));
+const field = (tree, label) => elements(elements(tree).find(({ type, props }) => type === "label" && text({ type, props }).startsWith(label)))
+  .find(({ type }) => type === "input" || type === "select");
+
+test("holds show their state, dates and what else is on that day; release says nothing was sent", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes);
+  const props = { artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([
+    hold({ id: "o9", title: "Gone show", state: "expired", nextStep: "This hold has run out.", conflicts: [{ kind: "show", label: "Another show" }] }),
+    hold()
+  ]) };
+  const tree = component.render(props);
+  const all = text(tree);
+  assert.match(all, /Ran out/);
+  assert.match(all, /Held/);
+  assert.match(all, /Also that day:\s+Another show/);
+  assert.match(all, /Last day:\s+2027-02-01/);
+  elements(tree).filter(({ type, props: p }) => type === "button" && text({ type, props: p }) === "Release")[0].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/booking/opportunities/o9/release-hold", "POST", {}]]);
+  assert.equal(refreshes.length, 1);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /Released the hold on Gone show\.\s+Nothing was sent\./);
+  const options = elements(tree).filter(({ type }) => type === "option").map(({ props: p }) => p.value);
+  assert.deepEqual(options, ["", "o2", "o5"], "only bookings that are not confirmed or closed can be held");
+});
+
+test("a conflict stops the hold and offers hold anyway; a clean hold says no calendar changed", async () => {
+  const requests = [];
+  let conflict = true;
+  const component = load(requests, [], async () => {
+    if (conflict) throw new Error(`${HOLD_CONFLICT_PREFIX} Another show. Check with the band, then hold anyway if it still works.`);
+    return {};
+  });
+  const props = { artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([]) };
+  assert.match(text(component.render(props)), /No dates on hold/);
+  assert.equal(button(component.render(props), "Hold anyway"), undefined);
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "alert")), /Pick a booking, the show date/);
+  assert.deepEqual(requests, []);
+
+  field(component.render(props), "Booking").props.onChange({ target: { value: "o2" } });
+  field(component.render(props), "Show date").props.onChange({ target: { value: "2027-03-13" } });
+  field(component.render(props), "Hold until").props.onChange({ target: { value: "2027-02-01" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  let tree = component.render(props);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "alert")), /Conflicts on that date: Another show/);
+  conflict = false;
+  button(tree, "Hold anyway").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [
+    ["test-band", "/booking/opportunities/o2/hold", "POST", { date: "2027-03-13", expiresOn: "2027-02-01" }],
+    ["test-band", "/booking/opportunities/o2/hold", "POST", { date: "2027-03-13", expiresOn: "2027-02-01", acknowledgeConflicts: true }]
+  ]);
+  tree = component.render(props);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /Nothing was sent and no calendar was changed/);
+  assert.equal(button(tree, "Hold anyway"), undefined);
+});
+
+test("viewers only read; a failed load is not an empty list", () => {
+  const component = load([], []);
+  const viewer = component.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([hold()]) });
+  assert.equal(elements(viewer).find(({ type }) => type === "button"), undefined);
+  assert.equal(elements(viewer).find(({ type }) => type === "form"), undefined);
+  const failed = component.render({ artistId: "test-band", canManage: true, opportunities, loadError: true, holds: null });
+  assert.match(text(elements(failed).find(({ props: p }) => p?.role === "alert")), /does not mean no dates are held/);
+  assert.equal(elements(failed).find(({ type }) => type === "form"), undefined);
+});
+
+test("the booking page loads holds on their own and copy stays neutral", () => {
+  const page = readFileSync(new URL("../src/app/(app)/booking/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /serverApiFetch<HoldList>\("\/booking\/holds", readOptions\)\.catch\(\(\) => \{\n\s*holdsLoadError = true;/);
+  assert.match(page, /<HoldsPanel artistId=\{artistId\} canManage=\{accessState === "manage"\} holds=\{holds\} opportunities=\{opportunities\} loadError=\{holdsLoadError\} \/>/);
+  const all = text(load([], []).render({ artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([hold(), hold({ id: "o8", state: "expiring" })]) }));
+  assert.deepEqual(bookingCopyLintViolations(all), []);
+});
