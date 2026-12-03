@@ -171,6 +171,9 @@ function matches(row, where = {}) {
     if (value === undefined) return true;
     if (key === "OR") return value.some((branch) => matches(row, branch));
     if (value === null || typeof value !== "object" || value instanceof Date) return row[key] === value;
+    if ("none" in value) return !row[key].some((related) => matches(related, value.none));
+    if ("is" in value) return row[key] === null && value.is === null;
+    if ("isNot" in value) return row[key] !== null && !matches(row[key], value.isNot);
     if (row[key] && typeof row[key] === "object" && !(row[key] instanceof Date)) return matches(row[key], value);
     const checks = {
       equals: (expected) => value.mode === "insensitive" ? row[key]?.toUpperCase() === expected.toUpperCase() : row[key] === expected,
@@ -202,6 +205,31 @@ function bandRows(model, fields = {}) {
     id: `${model}-${index + 1}`, artistId, ...fields
   }));
 }
+
+test("booking loop offers, holds, stalled conversations and shows only include the requested band", async () => {
+  const { bookingPipelineActions } = await load("booking/booking-pipeline-actions.js");
+  const now = new Date("2030-12-02T12:00:00Z");
+  const day = (date) => new Date(`2030-${date}T12:00:00Z`);
+  const models = {
+    dealOffer: readRows(bandRows("offer", { status: "proposed", title: "Example Offer", expiresAt: day("12-11") })),
+    bookingOpportunity: readRows([
+      ...bandRows("hold", { stage: "hold", title: "Example Hold", targetDate: null }),
+      ...bandRows("stalled", { stage: "conversation", title: "Example Conversation",
+        updatedAt: day("11-20"), bookingProspects: [], campaignRecipients: [] })
+    ]),
+    bandEvent: readRows([
+      ...bandRows("advance", { status: "confirmed", type: "gig", title: "Example Advance",
+        startsAt: day("12-10"), loadInAt: null, doorsAt: null }),
+      ...bandRows("settle", { status: "confirmed", type: "gig", title: "Example Settlement",
+        startsAt: day("11-27"), settlement: null })
+    ])
+  };
+  const plan = await bookingPipelineActions(models, BAND_A, now, Promise.resolve([]), { artistId: BAND_A }, {});
+  for (const [key, step] of Object.entries(plan)) {
+    assert.equal(step.count, 1, key);
+    assert.deepEqual(step.items.map(({ id }) => id), [`${key.replace(/s$/, "")}-1`]);
+  }
+});
 
 function database(models = {}, role = "member") {
   const memberships = [
