@@ -1,5 +1,22 @@
 export const BOOKING_LOOP_FOLLOW_UP_DAYS = 7;
 export const BOOKING_LOOP_TARGET_LIMIT = 10;
+export const BOOKING_LOOP_ITEM_LIMIT = 5;
+
+export type BookingLoopItem = { id: string; label: string; detail: string; href: string };
+
+const pipelineStepTitles = {
+  offers: "Offers to answer",
+  holds: "Holds to confirm or release",
+  stalled: "Conversations going quiet",
+  advance: "Confirmed shows to advance",
+  settle: "Shows to settle"
+} as const;
+type PipelineStepKey = keyof typeof pipelineStepTitles;
+export type BookingLoopPipeline = Record<PipelineStepKey, {
+  count: number;
+  items: BookingLoopItem[];
+  href: string;
+}>;
 
 export type BookingLoopTarget = {
   id: string;
@@ -18,7 +35,15 @@ export function buildBookingLoop(input: {
   hasPitchTemplate: boolean;
   hasReadyProspect: boolean;
   pendingPitchCount: number;
+  pipeline?: BookingLoopPipeline;
 }) {
+  const pipelineStep = (key: PipelineStepKey) => input.pipeline ? [{
+    ...input.pipeline[key],
+    id: key,
+    key,
+    title: pipelineStepTitles[key],
+    items: input.pipeline[key].items.slice(0, BOOKING_LOOP_ITEM_LIMIT)
+  }] : [];
   const targets = [...input.targets]
     .sort((a, b) =>
       (b.fitScore ?? -Infinity) - (a.fitScore ?? -Infinity) ||
@@ -35,6 +60,8 @@ export function buildBookingLoop(input: {
         : "No new replies need attention.",
       href: "/booking-inbox"
     },
+    ...pipelineStep("offers"),
+    ...pipelineStep("holds"),
     {
       id: "follow-ups",
       title: "Follow-ups due",
@@ -45,6 +72,9 @@ export function buildBookingLoop(input: {
       href: input.pipelineFollowUpCount ? "/booking" : "/booking-campaigns",
       secondaryHref: input.pipelineFollowUpCount && input.campaignFollowUpCount ? "/booking-campaigns" : null
     },
+    ...pipelineStep("advance"),
+    ...pipelineStep("settle"),
+    ...pipelineStep("stalled"),
     {
       id: "targets",
       title: "Next targets",

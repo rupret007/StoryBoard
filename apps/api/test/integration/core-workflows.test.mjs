@@ -74,6 +74,76 @@ after(async () => {
   await client.$disconnect();
 });
 
+test("database integration: booking loop follows offers and holds through show logistics and settlement", async () => {
+  const { BookingLoopService } = await load("booking/booking-loop.service.js");
+  const { id: artistId } = await client.artist.create({ data: { name: "Test Band", slug: "test-booking-actions" } });
+  const now = new Date("2030-12-02T12:00:00Z");
+  const day = (date) => new Date(`2030-${date}T12:00:00Z`);
+  const holdDay = day("12-11");
+  const member = await client.bandMember.create({ data: { artistId, name: "Test Member" } });
+  await client.memberUnavailability.create({
+    data: { artistId, bandMemberId: member.id, startsOn: holdDay, endsOn: holdDay, note: "Example private note" }
+  });
+  const offer = await client.dealOffer.create({
+    data: { artistId, title: "Example Offer", status: "proposed", expiresAt: holdDay, buyerEmail: "buyer@example.com" }
+  });
+  const noExpiry = await client.dealOffer.create({ data: { artistId, title: "Example Open Offer", status: "negotiating" } });
+  await client.dealOffer.create({ data: { artistId, title: "Example Accepted Offer", status: "accepted" } });
+  const hold = await client.bookingOpportunity.create({
+    data: { artistId, title: "Example Hold", stage: "hold", targetDate: holdDay }
+  });
+  const stalled = await client.bookingOpportunity.create({
+    data: { artistId, title: "Example Conversation", stage: "conversation", updatedAt: day("11-20") }
+  });
+  const outreach = await client.bookingOpportunity.create({
+    data: { artistId, title: "Example Outreach", stage: "outreach", updatedAt: day("11-20") }
+  });
+  await client.auditEvent.create({ data: { artistId, aggregateType: "BookingOpportunity", aggregateId: outreach.id,
+    action: "booking.created", metadata: { stage: "outreach" }, createdAt: day("11-20") } });
+  const campaignOutreach = await client.bookingOpportunity.create({
+    data: { artistId, title: "Example Campaign Outreach", stage: "outreach", updatedAt: day("11-20") }
+  });
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, kind: "festival", name: "Example Festival", city: "Test City" }
+  });
+  const approval = await client.approvalRequest.create({
+    data: { artistId, title: "Example Campaign Approval", status: "approved", actionType: "outbound_email_batch", payload: {} }
+  });
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId, name: "Example Campaign", subjectTemplate: "Example subject", bodyTemplate: "Example body", approvalRequestId: approval.id }
+  });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId: campaign.id, prospectId: prospect.id, opportunityId: campaignOutreach.id, status: "sent" }
+  });
+  await client.bookingCampaignDelivery.create({
+    data: { artistId, approvalId: approval.id, recipientId: recipient.id, status: "sent", sentAt: day("11-20") }
+  });
+
+  const gig = (title, startsAt, extra = {}) =>
+    client.bandEvent.create({ data: { artistId, type: "gig", status: "confirmed", title, startsAt, ...extra } });
+  const advance = await gig("Example Upcoming Show", day("12-05"), { doorsAt: day("12-05") });
+  await gig("Example Distant Show", day("12-24"));
+  const settle = await gig("Example Past Show", day("11-15"));
+  const finalized = await gig("Example Settled Show", day("11-20"));
+  await client.settlement.create({ data: { artistId, eventId: finalized.id, status: "finalized" } });
+
+  const plan = await new BookingLoopService(prisma).get(artistId, now);
+  const steps = Object.fromEntries(plan.steps.map((step) => [step.id, step]));
+  assert.equal(plan.nextStepId, "offers");
+  assert.equal(steps["follow-ups"].count, 2);
+  for (const [key, ids] of Object.entries({
+    offers: [offer.id, noExpiry.id], holds: [hold.id], stalled: [stalled.id], advance: [advance.id], settle: [settle.id]
+  })) {
+    assert.equal(steps[key].count, ids.length, key);
+    assert.deepEqual(steps[key].items.map(({ id }) => id), ids);
+  }
+  assert.deepEqual(steps.offers.items.map(({ detail }) => detail), ["Expires Dec 11", "No expiry"]);
+  assert.equal(steps.holds.items[0].detail, "in 9 days · Conflict: a member is away");
+  assert.equal(steps.advance.items[0].detail, "Missing load-in time");
+  assert.equal(steps.advance.items[0].href, `/operations/events/${advance.id}`);
+  assert.doesNotMatch(JSON.stringify(plan), /buyer@example\.com|Example private note/);
+});
+
 test("database integration: finalized settlement, cash entries and ledger export", async () => {
   const { LedgerService } = await load("operations/ledger.service.js");
   const { LedgerController } = await load("operations/operations.controller.js");

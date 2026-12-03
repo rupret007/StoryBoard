@@ -30,3 +30,25 @@ test("the target shortlist uses recorded fit scores and stops at ten", () => {
   assert.deepEqual(plan.targets.map(({ fitScore }) => fitScore), [-1, -2, -3, -4, -5, -6, -7, -8, -9, -10]);
   assert.equal(venues[0].fitScore, -11);
 });
+
+test("pipeline steps interleave with the existing checklist and cap previews without capping counts", () => {
+  const keys = ["offers", "holds", "advance", "settle", "stalled"];
+  const items = Array.from({ length: 7 }, (_, i) => ({
+    id: `example-${i}`, label: "Example Hall", detail: "Example detail", href: "/booking"
+  }));
+  const pipeline = Object.fromEntries(keys.map((key) => [key, { count: 7, items, href: "/booking" }]));
+  pipeline.offers = { ...pipeline.offers, count: 0, items: [] };
+  const plan = buildBookingLoop({ ...empty, pipeline, campaignFollowUpCount: 1 });
+  assert.deepEqual(plan.steps.map(({ id }) => id), [
+    "replies", "offers", "holds", "follow-ups", "advance", "settle", "stalled", "targets", "draft", "approvals"
+  ]);
+  assert.equal(plan.nextStepId, "holds");
+  assert.equal(plan.steps.find(({ id }) => id === "offers").count, 0);
+  for (const key of keys.slice(1)) {
+    const step = plan.steps.find(({ id }) => id === key);
+    assert.equal(step.key, key);
+    assert.equal(step.count, 7);
+    assert.deepEqual(step.items, items.slice(0, 5));
+  }
+  assert.equal(items.length, 7);
+});
