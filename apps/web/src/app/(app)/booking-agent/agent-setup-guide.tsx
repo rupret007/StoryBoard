@@ -17,9 +17,9 @@ export function AgentSetupGuide({ status }: { status: SetupStatus | null }) {
     <p>The booking agent drafts pitches for the venues you save and asks for your approval. Nothing is sent. It has little to work with until:</p>
     <ul className="list-disc space-y-1 pl-5">
       {missing.map((step) => <li key={step.id}>
-        <Link href={step.href} className="underline">{step.title}</Link> — {step.detail}
+        <Link href={step.href} className="underline inline-flex min-h-11 items-center">{step.title}</Link> — {step.detail}
       </li>)}
     </ul>
-    <p><Link href="/setup" className="underline">See all Get started steps</Link></p>
+    <p><Link href="/setup" className="underline inline-flex min-h-11 items-center">See all Get started steps</Link></p>
   </SurfaceCard></div>;
 }

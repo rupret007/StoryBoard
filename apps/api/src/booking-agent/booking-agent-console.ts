@@ -45,7 +45,7 @@ export async function consoleStatus(db: Prisma.TransactionClient, artistId: stri
   const today = { pitched: 0, drafted: 0, approval_requested: 0, sent: 0, blocked: 0 };
   for (const { kind, status, createdAt, updatedAt } of actions) {
     if (kind === "first_pitch" && localDay(createdAt, timeZone) === day) today.pitched++;
-    if (status !== "planned" && localDay(updatedAt, timeZone) === day) today[status]++;
+    if (Object.hasOwn(today, status) && localDay(updatedAt, timeZone) === day) today[status as keyof typeof today]++;
   }
   return { settings: { enabled, killSwitchEngaged, autonomyLevel, timeZone, dailySendCap }, today, openEscalations, dueFollowUps };
 }

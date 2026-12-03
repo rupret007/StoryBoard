@@ -12,6 +12,7 @@ const { BookingAgentController } = load("booking-agent/booking-agent.controller"
 const { BookingAgentScheduler } = load("booking-agent/booking-agent.scheduler");
 const { StoryboardQueueService } = load("queue/storyboard-queue.service");
 const { MockVenueDiscoverySource, TicketmasterVenueDiscoverySource } = load("booking-agent/venue-discovery-sources");
+const { matchReplyToAction } = load("booking-agent/reply-match");
 const { AgentSendGate } = load("booking-agent/agent-send-gate");
 const { SimulatedMailbox } = load("booking-agent/simulated-mailbox");
 const { composeFirstPitch, composePitch, selectFirstPitchTargets } = load("booking-agent/first-pitch");
@@ -104,7 +105,11 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
       },
       update: async ({ where, data }) => update(replies, where, data),
       findFirst: async ({ where }) => {
-        if (where.OR) return replies.find((row) => row.artistId === where.artistId && where.OR.some(({ action, threadId }) =>
+        if (where.OR) return replies.find((row) => row.artistId === where.artistId && where.AND[0].OR.some(
+          ({ classification, OR }) => classification.notIn
+            ? !classification.notIn.includes(row.classification)
+            : classification.in.includes(row.classification) && (row.receivedAt ?? row.createdAt) > OR[0].receivedAt.gt
+        ) && where.OR.some(({ action, threadId }) =>
           threadId?.in.includes(row.threadId) || action && rows.some((entry) => entry.id === row.actionId &&
             entry.artistId === action.artistId && action.OR.some((match) =>
               match.venueKey === entry.venueKey || match.targetEmail === entry.targetEmail))));
@@ -192,13 +197,12 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         if (take) return rows.filter((row) => row.artistId === where.artistId).slice(skip, skip + take);
         forArtist(where.artistId);
         const scoped = rows.filter((row) => row.artistId === where.artistId);
-        if (where.providerThreadId) return scoped.filter((row) =>
-          where.kind.in.includes(row.kind) && where.status.in.includes(row.status) && row.providerThreadId != null);
+        if (where.status?.in) return scoped.filter((row) => where.kind.in.includes(row.kind) && where.status.in.includes(row.status));
         if (where.kind?.in) return scoped.filter((row) => where.kind.in.includes(row.kind) &&
           (!where.venueKey || row.venueKey === where.venueKey)).sort((a, b) => b.updatedAt - a.updatedAt);
         if (where.kind) return scoped.filter((row) => row.kind === where.kind && row.status !== where.status.not);
         return scoped.filter((row) => row.id !== where.id?.not && row.updatedAt >= where.updatedAt.gte &&
-          row.updatedAt < where.updatedAt.lt && (row.status === "sent" || (row.status === "planned" && row.decision === "send")));
+          row.updatedAt < where.updatedAt.lt && where.OR.some(({ status, decision }) => status.in.includes(row.status) && (!decision || row.decision === decision)));
       },
       createManyAndReturn: async ({ data, skipDuplicates }) => {
         assert.equal(skipDuplicates, true);
@@ -225,8 +229,9 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         for (const row of rows.filter((r) => r.artistId === where.artistId && r.status === where.status &&
           where.OR.some((match) => match.venueKey === r.venueKey || match.targetEmail === r.targetEmail))) Object.assign(row, data);
       },
-      update: async ({ where, data }) => Object.assign(rows.find((r) =>
-        r.artistId === where.artistId && r.id === where.id && r.status === where.status), data)
+      count: async ({ where }) => rows.filter((row) =>
+        row.artistId === where.artistId && row.idempotencyKey.startsWith(where.idempotencyKey.startsWith)).length,
+      update: async ({ where, data }) => update(rows, where, data)
     },
     bookingCampaign: {
       create: async ({ data }) => {
@@ -938,7 +943,7 @@ test("an ordinary reply also stops follow-ups even when a foreign band has the s
   await f.agent.tick(artistId, { now });
   f.replies.push({ artistId: "example-other-band", threadId: f.rows[0].providerThreadId, actionId: f.rows[0].id });
   assert.equal((await f.agent.followUps(artistId, { now: afterDays(7) })).actions.length, 1);
-  f.mailbox.scriptReply("first@example.com", { kind: "out_of_office" });
+  f.mailbox.scriptReply("first@example.com", { kind: "unknown" });
   await f.agent.ingestReplies(artistId, { now: afterDays(8) });
   assert.equal((await f.agent.followUps(artistId, { now: afterDays(21) })).actions.length, 0);
 });
@@ -1008,4 +1013,114 @@ test("periodic jobs are opt-in, unique per band, removed on changes, and recheck
     await scheduler.sync(artistId);
   }
   assert.equal(f.audit.length, 0);
+});
+
+test("reply matching prefers one provider thread, then one RFC message ID", () => {
+  const first = { providerThreadId: "example-thread", rfcMessageId: "<first@example.com>" };
+  const second = { providerThreadId: "example-other-thread", rfcMessageId: "<second@example.com>" };
+  assert.equal(matchReplyToAction({ threadId: first.providerThreadId, inReplyTo: second.rfcMessageId }, [first, second]), first);
+  assert.equal(matchReplyToAction({ inReplyTo: " FIRST@example.com " }, [first, second]), first);
+  assert.equal(matchReplyToAction({ references: "<old@example.com> <second@example.com>" }, [first, second]), second);
+  assert.equal(matchReplyToAction({ references: [first.rfcMessageId, second.rfcMessageId] }, [first, second]), null);
+  assert.equal(matchReplyToAction({ threadId: first.providerThreadId }, [first, { ...first }]), null);
+  assert.equal(matchReplyToAction({}, [first]), null);
+});
+
+test("ingest finds a split thread by headers only within the resolved artist", async () => {
+  const f = fixture(auto, [prospect("first")]);
+  const { actions: [first] } = await f.agent.tick(artistId, { now });
+  f.rows.push({ ...first, id: "foreign", artistId: "example-other-band",
+    providerThreadId: "example-foreign-thread", rfcMessageId: "<foreign@example.com>" });
+  f.mailbox.scriptReply(first.providerThreadId, { kind: "unknown", threadId: "example-split", inReplyTo: "<foreign@example.com>" });
+  assert.equal((await f.agent.ingestReplies(artistId, { now })).created, 0);
+  f.mailbox.scriptReply(first.providerThreadId, { kind: "unknown", threadId: "example-split", references: first.rfcMessageId });
+  const { replies: [reply] } = await f.agent.ingestReplies(artistId, { now });
+  assert.equal(reply.actionId, first.id);
+  assert.equal(reply.threadId, "example-split");
+});
+
+test("a hard bounce suppresses only the matched target email and stops first pitches and follow-ups", async () => {
+  const f = fixture(auto, [prospect("first")]);
+  const { actions: [first] } = await f.agent.tick(artistId, { now });
+  f.mailbox.scriptReply(first.providerThreadId, { kind: "unknown", fromEmail: "mailer-daemon@example.com",
+    subject: "Undeliverable", body: "550 5.1.1 User unknown" });
+  const { replies: [bounce] } = await f.agent.ingestReplies(artistId, { now });
+  assert.equal(bounce.classification, "bounce_hard");
+  assert.equal(f.rows[0].status, "bounced");
+  assert.equal(f.audit.some(({ action }) => action === "hard_bounce"), true);
+  assert.deepEqual(f.optOuts.map(({ kind, value, source }) => [kind, value, source]), [["email", "first@example.com", "bounce"]]);
+  assert.equal((await f.agent.followUps(artistId, { now: afterDays(7) })).actions.length, 0);
+  // Prove the suppression still blocks a pitch after its original action is gone.
+  f.rows.length = 0;
+  f.prospects.push(prospect("alias", { contact: { ...f.prospects[0].contact } }), prospect("other"));
+  assert.deepEqual((await f.agent.tick(artistId, { now: afterDays(7) })).actions.map(({ targetEmail }) => targetEmail), ["other@example.com"]);
+});
+
+test("automated replies postpone but do not stop sequences, while soft bounces and empty replies preserve cadence", async () => {
+  for (const [script, kind, due] of [
+    [{ kind: "out_of_office" }, "out_of_office", 9],
+    [{ kind: "needs_info", headers: { "auto-submitted": "auto-replied" } }, "auto_reply", 9],
+    [{ kind: "unknown", subject: "Delivery Status Notification", body: "452 4.2.2 Mailbox full" }, "bounce_soft", 7],
+    [{ kind: "unknown", body: "> old message" }, "unknown_empty", 7]
+  ]) {
+    const f = fixture(auto, [prospect("first")]);
+    const { actions: [first] } = await f.agent.tick(artistId, { now });
+    f.setReceivedAt(afterDays(6));
+    f.mailbox.scriptReply(first.providerThreadId, script);
+    const { replies: [reply] } = await f.agent.ingestReplies(artistId, { now: afterDays(6) });
+    assert.equal(reply.classification, kind);
+    assert.equal(reply.status, "ignored");
+    assert.equal(f.optOuts.length + f.tasks.length, 0);
+    assert.equal(f.rows.length, 1);
+    assert.equal((await f.agent.followUps(artistId, { now: afterDays(due - 1) })).actions.length, 0);
+    assert.equal((await f.agent.followUps(artistId, { now: afterDays(due) })).actions.length, 1);
+  }
+});
+
+test("an uncertain send reserves the daily cap and a later tick never resends it", async () => {
+  const f = fixture({ ...auto, dailySendCap: 1 }, [prospect("first")]);
+  let calls = 0;
+  f.mailbox.sendMessage = async () => {
+    calls++;
+    throw Object.assign(new Error("Example connection reset"), { code: "ECONNRESET" });
+  };
+  const { actions: [first] } = await f.agent.tick(artistId, { now });
+  assert.equal(first.status, "send_uncertain");
+  f.prospects.push(prospect("second"));
+  assert.equal((await f.agent.tick(artistId, { now })).actions.length, 0);
+  f.prospects.pop();
+  assert.equal((await f.agent.tick(artistId, { now: afterDays(1) })).actions.length, 0);
+  assert.equal(calls, 1);
+});
+
+test("definitive send failures release a pitch for at most three attempts", async () => {
+  const f = fixture(auto, [prospect("first")]);
+  let calls = 0;
+  f.mailbox.sendMessage = async () => {
+    calls++;
+    throw Object.assign(new Error("Example connection refused"), { code: "ECONNREFUSED" });
+  };
+  for (const status of ["blocked", "blocked", "send_failed"]) {
+    assert.equal((await f.agent.tick(artistId, { now })).actions[0].status, status);
+  }
+  assert.equal((await f.agent.tick(artistId, { now })).actions.length, 0);
+  assert.equal(calls, 3);
+});
+
+test("an uncertain answer commits before the run stops on its inbox failure", async () => {
+  const f = fixture(auto, [prospect("first")]);
+  const { actions: [pitch] } = await f.agent.tick(artistId, { now });
+  f.prospects.push(prospect("second"));
+  f.mailbox.scriptReply(pitch.providerThreadId, { kind: "needs_info" });
+  let calls = 0;
+  f.mailbox.sendMessage = async () => {
+    calls++;
+    throw Object.assign(new Error("Example timeout"), { code: "ETIMEDOUT" });
+  };
+  const { counts, inboxComplete } = await f.agent.run(artistId, { now });
+  assert.equal(inboxComplete, false);
+  assert.deepEqual([counts.failedReplies, counts.pitches], [1, 0]);
+  assert.equal(f.rows[1].status, "send_uncertain");
+  assert.equal((await f.agent.ingestReplies(artistId, { now })).created, 0);
+  assert.equal(calls, 1);
 });

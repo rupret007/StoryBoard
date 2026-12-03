@@ -18,7 +18,7 @@ const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?
 const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
 
-function authoredBody(body: string) {
+export function authoredBody(body: string) {
   const lines = [];
   const source = body.split(/\r?\n/).map((line) => line.trim());
   for (const [index, line] of source.entries()) {
@@ -28,6 +28,19 @@ function authoredBody(body: string) {
     lines.push(line);
   }
   return lines.join("\n");
+}
+
+export function automatedReplyText(subject: string, body: string, legacySubject = false) {
+  const normalize = (text: string) => text.normalize("NFKC").replace(/[‘’]/g, "'");
+  const header = normalize(subject.trim());
+  const content = normalize(authoredBody(body));
+  const match = outOfOffice.exec(header);
+  const subjectSignal = match && (legacySubject || match.index === 0) ? match[0] : "";
+  const autoResponse = /^this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content);
+  const away = /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(content);
+  if (away || (subjectSignal && !/^auto/i.test(subjectSignal))) return "out_of_office";
+  if (autoResponse || subjectSignal) return "auto_reply";
+  return null;
 }
 
 function dateEvidence(text: string, referenceDate?: string) {
@@ -52,7 +65,8 @@ function dateEvidence(text: string, referenceDate?: string) {
   return { hasDate: extractedDates.length > 0 || named.some((match) => !match[3]) || relatives.length > 0, extractedDates, unresolvedDate };
 }
 
-export function classifyBookingAgentReply(subject: string, body: string, referenceDate?: string) {
+export function classifyBookingAgentReply(subject: string, body: string, referenceDate?: string,
+  { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
   const content = authored.normalize("NFKC").replace(/[‘’]/g, "'");
@@ -69,7 +83,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
   if (optOut.test(evidence)) return result("opt_out", 1);
-  if (outOfOffice.test(header) || /^this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content) || /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(content)) return result("out_of_office");
+  if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
   if (!questions.length && !unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
     for (const line of [authored, authoredSubject && subject.trim()].join("\n").split("\n")) {

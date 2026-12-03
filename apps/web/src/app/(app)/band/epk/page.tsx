@@ -98,7 +98,7 @@ function PressKit({ epk, reviewScope }: { epk: Epk; reviewScope: { operatorId: s
           </h2>
           <ul className="space-y-2 text-sm">
             {completeness.map(({ section, hint, href }) => (
-              <li key={section}><Link href={href} className="text-[var(--accent)] underline underline-offset-4">{hint}</Link></li>
+              <li key={section}><Link href={href} className="text-[var(--accent)] underline underline-offset-4 inline-flex min-h-11 items-center">{hint}</Link></li>
             ))}
           </ul>
         </section>

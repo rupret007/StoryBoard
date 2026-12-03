@@ -16,7 +16,7 @@ export function MemberAccounts({ artistId, members, accounts, loadError }: { art
     {loadError ? <p role="alert" className="mt-3 text-sm">Member accounts could not be loaded. <button type="button" className="sb-btn-secondary" onClick={() => router.refresh()}>Reload accounts</button></p> : <>
       {!members.length ? <p className="mt-3 text-sm">Add the working lineup in Band context first.</p> : null}
       <div className="mt-4 space-y-3">{members.map((member) => <MemberAccountRow key={`${artistId}:${member.id}:${member.linkedOperatorId ?? "none"}`} artistId={artistId} member={member} members={members} accounts={accounts} onSaved={() => router.refresh()} />)}</div>
-      <a href="/team" className="mt-4 inline-block text-sm text-[var(--accent)]">Open Team to invite bandmates</a>
+      <a href="/team" className="mt-4 inline-flex min-h-11 items-center text-sm text-[var(--accent)]">Open Team to invite bandmates</a>
     </>}
   </SurfaceCard>;
 }

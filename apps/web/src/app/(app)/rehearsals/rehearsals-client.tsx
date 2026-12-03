@@ -5,12 +5,14 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react
 import { dateTimeLocalToIso, formatRecordedShowTime, instantToDateTimeLocal } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { apiFetch } from "@/lib/api";
-import { rehearsalEndsAt, rsvpSummary, type Rehearsal, type RehearsalConflict } from "@/lib/rehearsals";
+import { rehearsalEndsAt, rsvpSummary, type Rehearsal, type RehearsalConflict, type RehearsalSuggestion } from "@/lib/rehearsals";
 import { ConflictWarning } from "../operations/conflict-warning";
+import { FindRehearsalTime } from "./rehearsal-suggestions";
 
 const subscribe = () => () => {};
 const fieldClass = "sb-input mt-1 min-w-0 max-w-full";
 const wrap = "[overflow-wrap:anywhere]";
+const standardDurations = [1, 1.5, 2, 3, 4];
 
 export function RehearsalsClient({ artistId, canManage }: { artistId: string; canManage: boolean }) {
   const browserZone = useSyncExternalStore(subscribe, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => "");
@@ -95,7 +97,17 @@ export function RehearsalsClient({ artistId, canManage }: { artistId: string; ca
   }
 
   const currentPreview = preview?.key === slotKey ? preview : undefined;
+  function pickSuggestion(slot: RehearsalSuggestion) {
+    const local = instantToDateTimeLocal(slot.startsAt, slot.timezone);
+    if (!local.ok) return;
+    setDate(slot.date);
+    setTime(local.value.slice(11));
+    setDuration((Date.parse(slot.endsAt) - Date.parse(slot.startsAt)) / 3_600_000);
+  }
+
   return <>
+    {timezone ? <FindRehearsalTime key={`${timezone}:${revision}`} artistId={artistId} timezone={timezone}
+      onPick={canManage ? pickSuggestion : null} saving={busy} /> : null}
     {canManage ? <SurfaceCard>
       <h2 className="font-semibold">Schedule a rehearsal</h2>
       <form onSubmit={schedule} className="mt-3">
@@ -104,7 +116,8 @@ export function RehearsalsClient({ artistId, canManage }: { artistId: string; ca
           <label className="min-w-0"><span className="sb-label">Time</span><input className={fieldClass} type="time" value={time} onChange={(event) => setTime(event.target.value)} required /></label>
           <div className="min-w-0"><label className="sb-label" htmlFor="rehearsal-duration">Duration</label>
             <select id="rehearsal-duration" className="sb-select mt-1" value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
-              {[1, 1.5, 2, 3, 4].map((hours) => <option key={hours} value={hours}>{hours} {hours === 1 ? "hour" : "hours"}</option>)}
+              {standardDurations.map((hours) => <option key={hours} value={hours}>{hours} {hours === 1 ? "hour" : "hours"}</option>)}
+              {!standardDurations.includes(duration) ? <option value={duration}>{Math.round(duration * 60)} minutes</option> : null}
             </select>
           </div>
           <label><span className="sb-label">Timezone</span><input className={fieldClass} value={zoneInput ?? browserZone} maxLength={80} onChange={(event) => setZone(event.target.value)} required /></label>

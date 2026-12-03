@@ -228,7 +228,7 @@ export function VenuesClient({
           Add venue
         </h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Save one venue you’d like to play or <a className="underline" href="#import-venues">import a list from CSV</a>.
+          Save one venue you’d like to play or <a className="underline inline-flex min-h-11 items-center" href="#import-venues">import a list from CSV</a>.
         </p>
         <form
           className="mt-4 grid gap-4 sm:grid-cols-3"

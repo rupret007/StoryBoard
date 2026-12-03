@@ -2285,6 +2285,7 @@ enum BookingOptOutKind {
 enum BookingOptOutSource {
   manual
   reply
+  bounce
 }
 
 model BookingAgentSettings {
@@ -2334,6 +2335,9 @@ enum BookingAgentActionStatus {
   approval_requested
   sent
   blocked
+  bounced
+  send_uncertain
+  send_failed
 }
 
 enum BookingAgentActionDecision {
@@ -2358,6 +2362,7 @@ model BookingAgentAction {
   body              String
   providerMessageId String?
   providerThreadId  String?
+  rfcMessageId      String?
   idempotencyKey    String
   createdAt         DateTime                   @default(now())
   updatedAt         DateTime                   @updatedAt
@@ -2380,6 +2385,10 @@ enum BookingAgentReplyClassification {
   opt_out
   out_of_office
   unknown
+  auto_reply
+  bounce_hard
+  bounce_soft
+  unknown_empty
 }
 
 enum BookingAgentReplyStatus {

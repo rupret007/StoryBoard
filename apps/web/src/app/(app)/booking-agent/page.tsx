@@ -8,7 +8,7 @@ import { ActivityTable, AgentControls, BookingAgentTabs, type ActionRow, type Ag
 
 const sections = ["Overview", "Activity", "Replies", "Holds", "Audit", "Settings"];
 const kinds = ["first_pitch", "follow_up", "reply"];
-const statuses = ["planned", "drafted", "approval_requested", "sent", "blocked"];
+const statuses = ["planned", "drafted", "approval_requested", "sent", "blocked", "bounced", "send_uncertain", "send_failed"];
 const actionFilters = [["kind", kinds], ["status", statuses]] as const;
 const docs = "https://github.com/rupret007/StoryBoard/blob/main/docs/booking-agent.md";
 type Query = Record<string, string | string[] | undefined>;
@@ -108,9 +108,9 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
         openDates.dates.length ? <ul className="flex flex-wrap gap-x-4 gap-y-2">
           {openDates.dates.map((date) => <li key={date}><time dateTime={date}>{formatBookingOpenDate(date)}</time></li>)}
         </ul> : <p>No open dates on your preferred nights in the next {openDates.horizonDays} days.</p>}
-      <Link href="/calendar" className="underline">View calendar</Link>
+      <Link href="/calendar" className="underline inline-flex min-h-11 items-center">View calendar</Link>
     </SurfaceCard>}
-    {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline">Run history</Link></p>}
+    {tab === "overview" && <p><Link href={href("audit", new URLSearchParams({ runs: "true" }))} className="underline inline-flex min-h-11 items-center">Run history</Link></p>}
     {tab === "activity" && <SurfaceCard className="space-y-4">
       <h2 className="text-lg font-semibold">Activity <span className="text-sm font-normal">· {timeZone}</span></h2>
       <form action="/booking-agent" className="flex flex-wrap items-end gap-2">
@@ -172,6 +172,6 @@ export default async function BookingAgentPage({ searchParams }: { searchParams:
   return <div className="space-y-4">
     <PageHeader title="Booking agent" />
     <BookingAgentTabs tabs={tabs} activeTab={tab}>{panel}</BookingAgentTabs>
-    <p className="text-sm"><a className="underline" href={docs}>Read the booking agent design and safety rules</a></p>
+    <p className="text-sm"><a className="underline inline-flex min-h-11 items-center" href={docs}>Read the booking agent design and safety rules</a></p>
   </div>;
 }
