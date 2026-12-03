@@ -50,6 +50,7 @@ const nullableUrl = z.string().trim().url().max(2_000).nullable().optional();
 const nullablePositiveInt = z.int().positive().max(1_000_000).nullable().optional();
 const nullableId = z.string().trim().min(1).max(128).nullable().optional();
 const isoDate = z.string().datetime({ offset: true });
+export const defaultPreferredShowDays = [4, 5, 6] as const;
 
 export const artistBookingProfileSchema = z
   .object({
@@ -61,7 +62,10 @@ export const artistBookingProfileSchema = z
     targetCapacityMax: nullablePositiveInt,
     bookingPitch: nullableText,
     pressKitUrl: nullableUrl,
-    liveVideoUrl: nullableUrl
+    liveVideoUrl: nullableUrl,
+    preferredShowDays: z.array(z.int().min(0).max(6)).max(7)
+      .refine((days) => new Set(days).size === days.length, "Choose each night at most once.").optional(),
+    typicalDraw: z.int().min(0).max(100_000).nullable().optional()
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -212,7 +216,10 @@ export const bookingTemplateVariables = [
   "prospectName",
   "market",
   "bookingPitch",
-  "pressKitUrl"
+  "pressKitUrl",
+  "openDates",
+  "bandFacts",
+  "liveVideoUrl"
 ] as const;
 
 export type BookingTemplateVariable = (typeof bookingTemplateVariables)[number];
@@ -238,8 +245,13 @@ Hi {{contactName}},
 
 {{bookingPitch}}
 
+{{bandFacts}}
+
 Would you be open to talking about a show at {{prospectName}} in {{market}}?
+{{openDates}}
+
 {{pressKitUrl}}
+{{liveVideoUrl}}
 
 Thanks,
 {{artistName}}`
@@ -252,6 +264,7 @@ Thanks,
 Hi {{contactName}},
 
 I'm following up on our booking inquiry for {{prospectName}}. Are you considering acts for any upcoming dates?
+{{openDates}}
 
 Thanks,
 {{artistName}}`
@@ -294,8 +307,23 @@ export function renderBookingTemplate(
     throw new Error(errors.join(" "));
   }
   return template.replace(templateToken, (_, raw: string) => {
-    return values[raw.trim() as BookingTemplateVariable];
+    return values[raw.trim() as BookingTemplateVariable] ?? "";
   });
+}
+
+export function renderBookingPitchText(template: string, values: BookingTemplateValues): string {
+  return renderBookingTemplate(template, values)
+    .replaceAll(/[ \t]+(?=\r?$)/gm, "")
+    .replaceAll(/(?:\r?\n){3,}/g, "\n\n")
+    .trim();
+}
+
+const openDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC", weekday: "short", month: "short", day: "numeric"
+});
+
+export function formatBookingOpenDate(date: string): string {
+  return openDateFormatter.format(new Date(date));
 }
 
 const campaignFields = {

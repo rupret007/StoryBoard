@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import type { ArtistBookingProfileInput } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { profileOpenDates } from "./open-dates";
 
 export type BookingProfileReadiness = {
   ready: boolean;
@@ -52,6 +53,13 @@ export class BookingProfilesService {
     return profile;
   }
 
+  async openDates(artistId: string) {
+    const profile = await this.prisma.client.artistBookingProfile.findUnique({
+      where: { artistId }, select: { preferredShowDays: true }
+    });
+    return profileOpenDates(this.prisma.client, artistId, profile?.preferredShowDays, new Date());
+  }
+
   async put(
     artistId: string,
     data: ArtistBookingProfileInput,
@@ -71,7 +79,9 @@ export class BookingProfilesService {
       targetCapacityMax: data.targetCapacityMax ?? null,
       bookingPitch: data.bookingPitch ?? null,
       pressKitUrl: data.pressKitUrl ?? null,
-      liveVideoUrl: data.liveVideoUrl ?? null
+      liveVideoUrl: data.liveVideoUrl ?? null,
+      ...(data.preferredShowDays !== undefined ? { preferredShowDays: data.preferredShowDays } : {}),
+      typicalDraw: data.typicalDraw ?? null
     };
     const update = {
       ...(data.homeCity !== undefined ? { homeCity: data.homeCity } : {}),
@@ -88,7 +98,9 @@ export class BookingProfilesService {
         : {}),
       ...(data.bookingPitch !== undefined ? { bookingPitch: data.bookingPitch } : {}),
       ...(data.pressKitUrl !== undefined ? { pressKitUrl: data.pressKitUrl } : {}),
-      ...(data.liveVideoUrl !== undefined ? { liveVideoUrl: data.liveVideoUrl } : {})
+      ...(data.liveVideoUrl !== undefined ? { liveVideoUrl: data.liveVideoUrl } : {}),
+      ...(data.preferredShowDays !== undefined ? { preferredShowDays: data.preferredShowDays } : {}),
+      ...(data.typicalDraw !== undefined ? { typicalDraw: data.typicalDraw } : {})
     };
     const profile = await this.prisma.client.artistBookingProfile.upsert({
       where: { artistId },

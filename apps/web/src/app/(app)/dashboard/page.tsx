@@ -3,6 +3,7 @@ import { serverApiFetch } from "@/lib/api-server";
 import { GetStartedCard } from "@/components/first-run-checklist";
 import { getSetupStatus } from "@/lib/setup-status";
 import type {
+  DashboardBandWeek,
   DashboardInsights,
   DashboardStats,
   Task,
@@ -17,11 +18,13 @@ import {
   Sparkles
 } from "lucide-react";
 import Link from "next/link";
+import { ComingUpCard } from "./coming-up-card";
 
 export default async function DashboardPage() {
   let stats: DashboardStats | null = null;
   let tasks: Task[] = [];
   let summary: WeeklySummary | null = null;
+  let bandWeek: DashboardBandWeek | null = null;
   let insights: DashboardInsights | null = null;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
@@ -30,7 +33,7 @@ export default async function DashboardPage() {
   let insightsLoadError = false;
   let error: string | null = null;
   try {
-    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult] =
+    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult] =
       await Promise.allSettled([
         serverApiFetch<DashboardStats>("/dashboard/stats", { cache: "no-store" }),
         serverApiFetch<Task[]>("/tasks", { cache: "no-store" }),
@@ -38,7 +41,8 @@ export default async function DashboardPage() {
         serverApiFetch<DashboardInsights>("/dashboard/insights", {
           cache: "no-store"
         }),
-        getSetupStatus()
+        getSetupStatus(),
+        serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store" })
       ]);
     if (statsResult.status === "fulfilled") stats = statsResult.value;
     else statsLoadError = true;
@@ -49,6 +53,7 @@ export default async function DashboardPage() {
     if (insightsResult.status === "fulfilled") insights = insightsResult.value;
     else insightsLoadError = true;
     if (setupResult.status === "fulfilled") setupStatus = setupResult.value;
+    if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
   } catch (e) {
     error = e instanceof Error ? e.message : "Could not reach the API.";
   }
@@ -75,6 +80,7 @@ export default async function DashboardPage() {
           description="Connect the API to see live operational data."
         />
         {setupCard}
+        <ComingUpCard week={bandWeek} />
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -133,6 +139,7 @@ export default async function DashboardPage() {
       />
 
       {setupCard}
+      <ComingUpCard week={bandWeek} />
 
       {statsLoadError ? (
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
@@ -148,7 +155,7 @@ export default async function DashboardPage() {
               At a glance
             </h2>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div data-testid="dashboard-metrics" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 [&>a]:min-w-0 [&>a]:wrap-anywhere">
             {statCards.map((card) => (
               <MetricStat
                 key={card.label}
@@ -293,7 +300,7 @@ export default async function DashboardPage() {
             </h2>
             <Link
               href="/summary"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]"
+              className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]"
             >
               Full summary
               <ArrowRight className="h-3 w-3" />
@@ -350,7 +357,7 @@ export default async function DashboardPage() {
             <li>
               <Link
                 href="/booking"
-                className="text-[var(--accent)] hover:text-[var(--accent-hover)]"
+                className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
                 Booking pipeline
               </Link>
@@ -362,7 +369,7 @@ export default async function DashboardPage() {
             <li>
               <Link
                 href="/booking-loop"
-                className="text-[var(--accent)] hover:text-[var(--accent-hover)]"
+                className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
                 Weekly booking loop
               </Link>
@@ -370,7 +377,7 @@ export default async function DashboardPage() {
             <li>
               <Link
                 href="/approvals"
-                className="text-[var(--accent)] hover:text-[var(--accent-hover)]"
+                className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
                 Approval center
               </Link>
@@ -385,7 +392,7 @@ export default async function DashboardPage() {
             <li>
               <Link
                 href="/activity"
-                className="text-[var(--accent)] hover:text-[var(--accent-hover)]"
+                className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
                 Activity log
               </Link>

@@ -2,7 +2,7 @@
 
 import { SurfaceCard } from "@storyboard/ui";
 import {
-  bookingTemplateVariables, renderBookingTemplate, splitPitchTemplate, starterPitchTemplates,
+  bookingTemplateVariables, renderBookingPitchText, splitPitchTemplate, starterPitchTemplates,
   templateVariableErrors, type BookingTemplateValues, type PitchTemplateKind
 } from "@storyboard/shared";
 import { useRouter } from "next/navigation";
@@ -55,7 +55,7 @@ export function PitchTemplates({ artistId, isOwner, templates, previewValues, fi
       <h2 className="text-sm font-semibold">Pitch templates</h2>
       {templates ? <>
         <p className="text-sm text-[var(--text-secondary)]">
-          The newest version of each template is available for new campaigns. Preview uses a fictional venue and contact.
+          The newest version of each template is available for new campaigns. Preview uses sample dates, band facts, live video, venue, and contact.
           {!isOwner ? " An owner can save custom versions." : ""}
         </p>
         {!firstRun && !templates.length ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save()}>
@@ -146,8 +146,8 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
       {errors.length ? <p role="alert" className="text-sm text-rose-100">{errors.join(" ")}</p> : previewValues ? (
         <div className="rounded-lg bg-[var(--surface-0)] p-3 text-sm [overflow-wrap:anywhere]">
           <h3 className="sb-label">Preview</h3>
-          <p className="mt-1 font-medium">{renderBookingTemplate(subjectTemplate, previewValues)}</p>
-          <p className="mt-2 whitespace-pre-wrap">{renderBookingTemplate(bodyTemplate, previewValues)}</p>
+          <p className="mt-1 font-medium">{renderBookingPitchText(subjectTemplate, previewValues)}</p>
+          <p className="mt-2 whitespace-pre-wrap">{renderBookingPitchText(bodyTemplate, previewValues)}</p>
         </div>
       ) : <p className="text-sm text-[var(--text-muted)]">Booking profile unavailable. Refresh to preview the template.</p>}
     </div>

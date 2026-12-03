@@ -88,7 +88,7 @@ export default async function AppLayout({
       showTeamLink={showTeamLink}
     >
       {activeMembership.artistSlug === "demo-band" && (
-        <aside aria-label="Demo workspace" className="mb-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-primary)]">
+        <aside data-app-chrome aria-label="Demo workspace" className="mb-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-primary)]">
           <strong>Demo workspace</strong>{" "}
           <span>Fictional sample data — nothing here is real and nothing is sent</span>
         </aside>

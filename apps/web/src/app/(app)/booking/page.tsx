@@ -1,5 +1,6 @@
-import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
-import { PageHeader } from "@storyboard/ui";
+import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboard/shared";
+import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
+import Link from "next/link";
 import { BookingClient } from "./booking-client";
 import { serverApiFetch } from "@/lib/api-server";
 import type {
@@ -17,6 +18,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
   let loadError = "";
   let insightsLoadError = false;
+  let loop: BookingLoop | null = null;
   try {
     const me = await serverApiFetch<{
       currentArtistId: string | null;
@@ -28,7 +30,8 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
     accessState = role === "owner" || role === "member" ? "manage" : role === "viewer" ? "read_only" : "unavailable";
     if (!artistId) throw new Error("No band available");
     const readOptions = { artistId, cache: "no-store" as const };
-    [opportunities, venues] = await Promise.all([
+    [loop, opportunities, venues] = await Promise.all([
+      serverApiFetch<BookingLoop>("/booking-loop", readOptions).catch(() => null),
       serverApiFetch<BookingOpportunity[]>("/booking-opportunities", readOptions),
       serverApiFetch<Venue[]>("/venues", readOptions)
     ]);
@@ -50,6 +53,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         title={APP_NAV_LABELS["/booking"]}
         description={`Stage opportunities from target to close. ${NO_AUTO_PITCH_COPY}.`}
       />
+      {artistId ? <NextBookingActions loop={loop} /> : null}
       <BookingClient
         key={artistId ?? "unavailable"}
         artistId={artistId}
@@ -62,5 +66,41 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
         insightsLoadError={insightsLoadError}
       />
     </div>
+  );
+}
+
+function NextBookingActions({ loop }: { loop: BookingLoop | null }) {
+  const steps = loop?.steps.filter(({ count }) => count > 0).slice(0, 3) ?? [];
+  return (
+    <section aria-labelledby="next-booking-actions">
+      <SurfaceCard className="min-w-0 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <h2 id="next-booking-actions" className="text-sm font-semibold">Next booking actions</h2>
+          <Link href="/booking-loop" className="sb-btn-secondary min-h-11">See all</Link>
+        </div>
+        {!loop ? <p className="mt-2 text-sm">Next booking actions could not be loaded.</p> : steps.length > 0 ? (
+          <ul className="mt-2 grid gap-2 lg:grid-cols-3">
+            {steps.map((step) => {
+              const item = "items" in step ? step.items[0] : undefined;
+              const target = step.id === "targets" ? loop.targets[0] : undefined;
+              return (
+                <li key={step.id} className="min-w-0">
+                  <Link href={item?.href ?? step.href} className="flex min-h-11 flex-col gap-1 rounded-lg border border-[var(--border)] p-3 text-sm hover:bg-[var(--surface-subtle)]">
+                    <span className="flex flex-wrap items-center gap-2 font-medium">{step.title} <Badge variant="neutral">{step.count}</Badge></span>
+                    {item ? <><span>{item.label}</span><span className="text-[var(--text-secondary)]">{item.detail}</span></>
+                      : <span className="text-[var(--text-secondary)]">{target?.name ?? ("detail" in step ? step.detail : null)}</span>}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm">
+            You&apos;re caught up. <Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/prospects">Add targets</Link>
+            {" or "}<Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking-campaigns?from=weekly-loop#new-campaign">draft this week&apos;s batch</Link>.
+          </p>
+        )}
+      </SurfaceCard>
+    </section>
   );
 }

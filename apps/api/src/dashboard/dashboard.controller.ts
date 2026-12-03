@@ -9,6 +9,7 @@ import type { BookingOpportunity, Task } from "../generated/prisma/client";
 import { BookingStage, TaskStatus } from "../generated/prisma/enums";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { readBandWeek } from "./band-week";
 
 @Controller("dashboard")
 @UseGuards(SessionAuthGuard)
@@ -58,6 +59,16 @@ export class DashboardController {
       pendingApprovals: approvalAttention.pendingDecision,
       approvalAttention
     };
+  }
+
+  @Get("band-week")
+  async bandWeek(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, req.storyboardSession ?? null, artistHeader);
+    return readBandWeek(this.prisma.client, artistId, operator.id);
   }
 
   @Get("insights")

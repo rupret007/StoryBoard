@@ -171,6 +171,9 @@ function matches(row, where = {}) {
     if (value === undefined) return true;
     if (key === "OR") return value.some((branch) => matches(row, branch));
     if (value === null || typeof value !== "object" || value instanceof Date) return row[key] === value;
+    if ("none" in value) return !row[key].some((related) => matches(related, value.none));
+    if ("is" in value) return row[key] === null && value.is === null;
+    if ("isNot" in value) return row[key] !== null && !matches(row[key], value.isNot);
     if (row[key] && typeof row[key] === "object" && !(row[key] instanceof Date)) return matches(row[key], value);
     const checks = {
       equals: (expected) => value.mode === "insensitive" ? row[key]?.toUpperCase() === expected.toUpperCase() : row[key] === expected,
@@ -202,6 +205,31 @@ function bandRows(model, fields = {}) {
     id: `${model}-${index + 1}`, artistId, ...fields
   }));
 }
+
+test("booking loop offers, holds, stalled conversations and shows only include the requested band", async () => {
+  const { bookingPipelineActions } = await load("booking/booking-pipeline-actions.js");
+  const now = new Date("2030-12-02T12:00:00Z");
+  const day = (date) => new Date(`2030-${date}T12:00:00Z`);
+  const models = {
+    dealOffer: readRows(bandRows("offer", { status: "proposed", title: "Example Offer", expiresAt: day("12-11") })),
+    bookingOpportunity: readRows([
+      ...bandRows("hold", { stage: "hold", title: "Example Hold", targetDate: null }),
+      ...bandRows("stalled", { stage: "conversation", title: "Example Conversation",
+        updatedAt: day("11-20"), bookingProspects: [], campaignRecipients: [] })
+    ]),
+    bandEvent: readRows([
+      ...bandRows("advance", { status: "confirmed", type: "gig", title: "Example Advance",
+        startsAt: day("12-10"), loadInAt: null, doorsAt: null }),
+      ...bandRows("settle", { status: "confirmed", type: "gig", title: "Example Settlement",
+        startsAt: day("11-27"), settlement: null })
+    ])
+  };
+  const plan = await bookingPipelineActions(models, BAND_A, now, Promise.resolve([]), { artistId: BAND_A }, {});
+  for (const [key, step] of Object.entries(plan)) {
+    assert.equal(step.count, 1, key);
+    assert.deepEqual(step.items.map(({ id }) => id), [`${key.replace(/s$/, "")}-1`]);
+  }
+});
 
 function database(models = {}, role = "member") {
   const memberships = [
@@ -675,6 +703,43 @@ test("dashboard counts and weekly summary keep the other band's activity out", a
   assert.deepEqual(summary.recentCommands, [commands[0]]);
 });
 
+test("dashboard band week is viewer-readable and keeps foreign events, time off, and merch out", async () => {
+  const startsAt = new Date(Date.now() + 3 * 86_400_000);
+  const day = startsAt.toISOString().slice(0, 10);
+  const members = bandRows("player", { name: "Test Player" });
+  members[1].name = "Test Foreign Player";
+  const timeOff = bandRows("block", { startsOn: new Date(day), endsOn: new Date(day) });
+  const rule = bandRows("rule", { startsOn: new Date(day), untilOn: null, frequency: "weekly", weekday: startsAt.getUTCDay() })[1];
+  const gigs = bandRows("gig", { type: "gig", startsAt, status: "confirmed", timezone: "UTC", title: "Example Gig" });
+  const rehearsal = { ...gigs[1], id: "foreign-rehearsal", type: "rehearsal" };
+  const items = bandRows("tee", { name: "Example Tee", variant: null, active: true, onHand: 2, lowStockAt: 2 });
+  const thresholdField = Symbol("lowStockAt");
+  const prisma = database({
+    managerSettings: readRows([]),
+    bandEvent: readRows([gigs[1], rehearsal, gigs[0]]),
+    memberUnavailability: readRows(timeOff.map((block, i) => ({ ...block, bandMemberId: members[i].id, bandMember: members[i] }))),
+    memberUnavailabilityRule: readRows([{ ...rule, bandMemberId: members[1].id, bandMember: members[1] }]),
+    merchItem: {
+      fields: { lowStockAt: thresholdField },
+      findMany: async ({ where: { onHand, ...where }, select, take }) => {
+        assert.equal(onHand.lte, thresholdField);
+        return items.filter((item) => matches(item, where) && item.onHand <= item.lowStockAt).slice(0, take)
+          .map((item) => Object.fromEntries(Object.keys(select).map((field) => [field, item[field]])));
+      }
+    },
+    task: readRows([{ artistId: BAND_B, status: "todo", bandMember: { artistId: BAND_B, linkedOperatorId: actor.id } }])
+  }, "viewer");
+
+  const result = await invoke("GET /dashboard/band-week", { prisma });
+  assert.equal(result.nextShow.id, gigs[0].id);
+  assert.equal(result.nextRehearsal, null);
+  assert.deepEqual(result.away, [{ bandMemberId: members[0].id, name: members[0].name, date: day, recurring: false }]);
+  assert.equal(result.conflicts, 1);
+  assert.deepEqual(result.lowStock, [{ id: items[0].id, name: items[0].name, variant: null, onHand: 2, lowStockAt: 2 }]);
+  assert.equal(result.myOpenTasks, 0);
+  await assert.rejects(() => invoke("GET /dashboard/band-week", { prisma, target: BAND_B }), status(403));
+});
+
 const recordServices = [
   ["booking/booking-opportunities", "BookingOpportunitiesService", "bookingOpportunity", { stage: "hold" }],
   ["booking/booking-prospects", "BookingProspectsService", "bookingProspect", { status: "qualified" }],
@@ -770,6 +835,23 @@ test("operations reads are filtered for every operations controller", async (t) 
         assert.deepEqual((await service[method](BAND_A)).map(({ id }) => id), [own.id]);
         if (method === "events") await assert.rejects(() => service.event(BAND_A, foreign.id), status(404));
       }
+    });
+  }
+});
+
+test("setlist route inventory includes the member-scoped stage view", async () => {
+  assert.deepEqual(routes.map(({ key }) => key).filter((key) => key.includes(" /setlists")).sort(),
+    ["GET /setlists", "GET /setlists/:id/stage", "PATCH /setlists/:id", "POST /setlists"]);
+  const [own, foreign] = bandRows("setlist", { name: "Test Set", items: [] });
+  const prisma = database({ setlist: readRows([own, foreign]) }, "viewer");
+  const dependencies = { OperationsService: new OperationsService(prisma) };
+  const stage = (id) => invoke("GET /setlists/:id/stage", { prisma, dependencies, params: { id } });
+  assert.equal((await stage(own.id)).id, own.id);
+  const notFound = { statusCode: 404, message: "Setlist not found", error: "Not Found" };
+  for (const id of [foreign.id, "missing-setlist"]) {
+    await assert.rejects(() => stage(id), (error) => {
+      assert.deepEqual(error.getResponse(), notFound);
+      return true;
     });
   }
 });
@@ -1270,4 +1352,62 @@ test("rehearsal routes reject invalid ranges, slots and foreign identifiers", as
       await assert.rejects(() => invoke(key, { body }), status(400));
     }
   }
+});
+
+const { bandOpenDates } = await load("booking/open-dates.js");
+
+test("open dates use the band's local day and exclude booked and unavailable nights", async () => {
+  const on = (day) => new Date(`2026-12-${day}T00:00:00Z`);
+  const member = (active) => ({ artistId: BAND_A, active, name: "Example Member" });
+  const gig = (startsAt, status, type = "gig") => ({ artistId: BAND_A, startsAt, status, type });
+  const rule = (weekday, active) => ({ id: `example-rule-${weekday}`, artistId: BAND_A,
+    bandMemberId: `example-member-${weekday}`, frequency: "weekly", weekday, startsOn: on("01"),
+    untilOn: on("17"), bandMember: member(active) });
+  const { client } = database({
+    bandEvent: readRows([
+      gig(new Date("2026-12-12T02:00:00Z"), "draft"), // Friday locally
+      gig(new Date("2026-12-26T02:00:00Z"), "cancelled"),
+      gig(new Date("2026-12-27T02:00:00Z"), "confirmed", "rehearsal")
+    ]),
+    bookingOpportunity: readRows([["hold", "12"], ["offer", "18"], ["confirmed", "19"], ["target", "25"]]
+      .map(([stage, day]) => ({ artistId: BAND_A, stage, targetDate: on(day) }))),
+    memberUnavailability: readRows([
+      { artistId: BAND_A, bandMember: member(true), startsOn: on("23"), endsOn: on("24") },
+      { artistId: BAND_A, bandMember: member(false), startsOn: on("25"), endsOn: on("26") }
+    ]),
+    memberUnavailabilityRule: readRows([rule(4, true), rule(6, false)])
+  });
+  const options = { now: new Date("2026-12-10T01:00:00Z"), timezone: "America/Chicago",
+    weekdays: [4, 5, 6], days: 17 };
+  assert.deepEqual(await bandOpenDates(client, BAND_A, options), ["2026-12-25", "2026-12-26"]);
+  assert.deepEqual(await bandOpenDates(client, BAND_A, { ...options, limit: 1 }), ["2026-12-25"]);
+  assert.deepEqual(await bandOpenDates(client, BAND_A, { ...options, weekdays: [6] }), ["2026-12-26"]);
+  assert.deepEqual(await bandOpenDates(client, BAND_A, { ...options, days: 16 }), ["2026-12-25"]);
+});
+
+test("the open dates route gives viewers their band's dates and ignores foreign blockers", async () => {
+  const key = "GET /booking-profile/open-dates";
+  assert.ok(routeByKey.has(key));
+  const now = new Date();
+  const read = (rows) => readRows(rows.map((row) => ({ artistId: BAND_B, ...row })));
+  const foreignMember = { artistId: BAND_B, active: true, name: "Example Member" };
+  const weekdays = [0, 1, 2, 3, 4, 5, 6];
+  const readOpenDates = async (foreignRows) => {
+    const prisma = database({
+      artistBookingProfile: readRows([{ artistId: BAND_A, preferredShowDays: weekdays }]),
+      managerSettings: readRows([{ artistId: BAND_A, timezone: "UTC" }]),
+      bandEvent: read(foreignRows ? [{ type: "gig", status: "confirmed", startsAt: new Date(now.getTime() + 86_400_000) }] : []),
+      bookingOpportunity: read(foreignRows ? [{ stage: "hold", targetDate: new Date(now.getTime() + 2 * 86_400_000) }] : []),
+      memberUnavailability: read(foreignRows ? [{ bandMember: foreignMember,
+        startsOn: now, endsOn: new Date(now.getTime() + 10 * 86_400_000) }] : []),
+      memberUnavailabilityRule: read(foreignRows ? [{ bandMember: foreignMember, frequency: "weekly",
+        weekday: now.getUTCDay(), startsOn: now, untilOn: null }] : [])
+    }, "viewer");
+    return invoke(key, { prisma, dependencies: { BookingProfilesService: new BookingProfilesService(prisma) } });
+  };
+  const baseline = await readOpenDates(false);
+  assert.equal(baseline.dates.length, 6);
+  assert.deepEqual(baseline.weekdays, weekdays);
+  assert.equal(baseline.horizonDays, 60);
+  assert.deepEqual(await readOpenDates(true), baseline);
 });

@@ -55,7 +55,10 @@ export default async function BookingCampaignsPage({ searchParams }: {
         pressKitUrl: profile?.pressKitUrl ?? "",
         contactName: "Example Booker",
         prospectName: "Example Hall",
-        market: "Example City"
+        market: "Example City",
+        openDates: "Open dates we can offer: Fri, Dec 11; Sat, Dec 12.",
+        bandFacts: "We play indie rock, are based in Example City, and typically draw around 150 people.",
+        liveVideoUrl: "https://example.com/live"
       };
     }
     const supportingDataLoadFailed = [prospectRows, contactRows, sprintRows].some(
