@@ -462,6 +462,14 @@ enum SettlementStatus {
   voided
 }
 
+enum MemberPayoutMethod {
+  cash
+  bank_transfer
+  payment_app
+  check
+  other
+}
+
 enum MemberLedgerKind {
   payment
   reimbursement
@@ -2094,6 +2102,10 @@ model MemberSplit {
   basisPoints  Int
   amountMinor  Int
   paidAt       DateTime?
+  /// How the band says it paid this share. A record only; StoryBoard never moves money.
+  paidMethod       MemberPayoutMethod?
+  paidNote         String?            @db.VarChar(200)
+  paidByOperatorId String?
   settlement   Settlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
   bandMember   BandMember @relation(fields: [bandMemberId], references: [id], onDelete: Restrict)
 
