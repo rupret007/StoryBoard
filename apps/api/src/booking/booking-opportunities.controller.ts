@@ -7,23 +7,32 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards
 } from "@nestjs/common";
+import { z } from "zod";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { calendarDate } from "../operations/member-unavailability";
 import {
   bookingOpportunityCreateSchema,
   bookingOpportunityPatchSchema,
   bookingOpportunityStageSchema
 } from "./booking-opportunity.schema";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
+import { opportunityConflictBatchSize } from "./opportunity-conflicts";
 
-@Controller("booking-opportunities")
+const opportunityId = z.string().trim().min(1).max(128);
+const conflictIds = z.string().max(opportunityConflictBatchSize * 129)
+  .transform((ids) => ids.split(",")).pipe(z.array(opportunityId).min(1).max(opportunityConflictBatchSize));
+const previewQuery = z.object({ date: calendarDate, excludeOpportunityId: opportunityId.optional() });
+
+@Controller()
 @UseGuards(SessionAuthGuard)
 export class BookingOpportunitiesController {
   constructor(
@@ -44,7 +53,7 @@ export class BookingOpportunitiesController {
     );
   }
 
-  @Get()
+  @Get("booking-opportunities")
   async list(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
@@ -54,7 +63,7 @@ export class BookingOpportunitiesController {
     return this.booking.list(artistId);
   }
 
-  @Get(":id")
+  @Get("booking-opportunities/:id")
   async get(
     @Param("id") id: string,
     @CurrentOperator() operator: RequestOperator,
@@ -65,7 +74,45 @@ export class BookingOpportunitiesController {
     return this.booking.get(artistId, id);
   }
 
-  @Post()
+  @Get("booking/opportunities/conflicts-preview")
+  async previewConflicts(
+    @Query() query: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    const parsed = previewQuery.safeParse(query);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const { date, excludeOpportunityId } = parsed.data;
+    return this.booking.previewConflicts(artistId, { date, ...(excludeOpportunityId ? { excludeOpportunityId } : {}) });
+  }
+
+  @Get("booking/opportunities/conflicts")
+  async batchConflicts(
+    @Query("ids") ids: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    const parsed = conflictIds.safeParse(ids);
+    if (!parsed.success) throw new BadRequestException("Provide between 1 and 50 opportunity IDs");
+    return this.booking.batchConflicts(artistId, [...new Set(parsed.data)]);
+  }
+
+  @Get("booking/opportunities/:id/conflicts")
+  async conflicts(
+    @Param("id") id: string,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    return this.booking.conflicts(artistId, id);
+  }
+
+  @Post("booking-opportunities")
   async create(
     @Body() body: unknown,
     @CurrentOperator() operator: RequestOperator,
@@ -81,7 +128,7 @@ export class BookingOpportunitiesController {
     return this.booking.create(artistId, parsed.data, operator.email, operator.id);
   }
 
-  @Patch(":id/stage")
+  @Patch("booking-opportunities/:id/stage")
   async stage(
     @Param("id") id: string,
     @Body() body: unknown,
@@ -104,7 +151,7 @@ export class BookingOpportunitiesController {
     );
   }
 
-  @Patch(":id")
+  @Patch("booking-opportunities/:id")
   async patch(
     @Param("id") id: string,
     @Body() body: unknown,
