@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { ComingUpCard } from "./coming-up-card";
+import { TodayCard, type ManagerToday } from "./today-card";
 
 export default async function DashboardPage() {
   let stats: DashboardStats | null = null;
@@ -26,6 +27,8 @@ export default async function DashboardPage() {
   let summary: WeeklySummary | null = null;
   let bandWeek: DashboardBandWeek | null = null;
   let insights: DashboardInsights | null = null;
+  let today: ManagerToday | null = null;
+  let todayLoadError = false;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -33,7 +36,7 @@ export default async function DashboardPage() {
   let insightsLoadError = false;
   let error: string | null = null;
   try {
-    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult] =
+    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult] =
       await Promise.allSettled([
         serverApiFetch<DashboardStats>("/dashboard/stats", { cache: "no-store" }),
         serverApiFetch<Task[]>("/tasks", { cache: "no-store" }),
@@ -42,7 +45,8 @@ export default async function DashboardPage() {
           cache: "no-store"
         }),
         getSetupStatus(),
-        serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store" })
+        serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store" }),
+        serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store" })
       ]);
     if (statsResult.status === "fulfilled") stats = statsResult.value;
     else statsLoadError = true;
@@ -54,6 +58,8 @@ export default async function DashboardPage() {
     else insightsLoadError = true;
     if (setupResult.status === "fulfilled") setupStatus = setupResult.value;
     if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
+    if (todayResult.status === "fulfilled") today = todayResult.value;
+    else todayLoadError = true;
   } catch (e) {
     error = e instanceof Error ? e.message : "Could not reach the API.";
   }
@@ -140,6 +146,7 @@ export default async function DashboardPage() {
 
       {setupCard}
       <ComingUpCard week={bandWeek} />
+      <TodayCard today={today} loadError={todayLoadError} />
 
       {statsLoadError ? (
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">

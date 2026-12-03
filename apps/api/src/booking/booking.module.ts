@@ -40,6 +40,6 @@ import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
     BookingRepliesService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
-  exports: [BookingProfilesService, BookingProspectsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
+  exports: [BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
 })
 export class BookingModule {}

@@ -1,0 +1,164 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { MANAGER_TODAY_LIMIT, bookingCopyLintViolations } from "@storyboard/shared";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, todayMod, mockMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("audit/audit.service.js"),
+  load("approvals/approvals.service.js"),
+  load("booking/booking-campaigns.service.js"),
+  load("booking/booking-profiles.service.js"),
+  load("booking/booking-follow-ups.service.js"),
+  load("operational-intelligence/operational-intelligence.service.js"),
+  load("manager-today/manager-today.service.js"),
+  load("integrations/adapters/mock/mock-adapters.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const audit = new auditMod.AuditService(prisma);
+const created = { artists: [], operators: [] };
+after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+
+const DAY = 86_400_000;
+
+async function band(label) {
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: `Example ${label}`, slug: `example-today-${label}-${suffix}` } });
+  created.artists.push(artist.id);
+  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.com` } });
+  created.operators.push(operator.id);
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
+  const sent = [];
+  const gmail = {
+    id: "gmail", mode: "mock",
+    async draftMessage(input) { sent.push(["draft", input]); return { draftId: "example-draft", threadId: "example-thread", preview: input.subject }; },
+    async sendMessage(input) { sent.push(["send", input]); return { messageId: "example-message", threadId: "example-thread", preview: input.subject }; },
+    async getTrackedThread() { return []; }
+  };
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail }), artistHasGoogleConnection: async () => false };
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const profiles = new profilesMod.BookingProfilesService(prisma, audit);
+  await profiles.put(artist.id, {
+    homeCity: "Example City", homeRegion: "TX", homeCountry: "US", genres: ["rock"],
+    targetCapacityMin: 100, targetCapacityMax: 400, bookingPitch: "A tight live show.", pressKitUrl: "https://example.com/epk"
+  });
+  const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals);
+  const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
+  const intelligence = new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined });
+  const today = new todayMod.ManagerTodayService(prisma, intelligence, followUps, campaigns);
+  return { artist, operator, sent, approvals, campaigns, followUps, today };
+}
+
+async function venue(ctx, campaignId, name, { status = "sent", daysAgo = 8, stage = "outreach" } = {}) {
+  const artistId = ctx.artist.id;
+  const contact = await client.contact.create({ data: { artistId, fullName: `${name} Booker`, email: `${name.toLowerCase().replace(/\W+/g, "-")}@example.com` } });
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, title: `${name} pitch`, stage } });
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id, opportunityId: opportunity.id }
+  });
+  if (status === "ready") {
+    return client.bookingCampaignRecipient.create({ data: { campaignId, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status } });
+  }
+  const sentAt = new Date(Date.now() - daysAgo * DAY);
+  const task = await client.task.create({ data: { artistId, opportunityId: opportunity.id, title: `Follow up with ${name}`, dueAt: new Date(sentAt.getTime() + 7 * DAY) } });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status,
+      followUpDueAt: new Date(sentAt.getTime() + 7 * DAY), followUpTaskId: task.id }
+  });
+  const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
+  await client.bookingCampaignDelivery.create({
+    data: { artistId, approvalId: pitch.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-thread-${recipient.id}`, sentAt }
+  });
+  return recipient;
+}
+
+test("Today ranks real work, caps the list, counts the rest and prepares approvals only", async () => {
+  const ctx = await band("a");
+  const other = await band("b");
+  const artistId = ctx.artist.id;
+  const now = Date.now();
+
+  const active = await client.bookingCampaign.create({
+    data: { artistId, name: "Example spring run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi {{contactName}}", deliveryMode: "send_on_execution" }
+  });
+  await venue(ctx, active.id, "Example Hall");
+  const replied = await venue(ctx, active.id, "Example Club", { status: "replied" });
+  await client.bookingReply.create({
+    data: { artistId, recipientId: replied.id, providerMessageId: `example-${randomUUID()}`, providerThreadId: "example-thread", fromEmail: "booker@example.com", receivedAt: new Date(), intent: "offer" }
+  });
+  const draft = await client.bookingCampaign.create({
+    data: { artistId, name: "Example fall run", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi {{contactName}}", deliveryMode: "draft_only" }
+  });
+  await venue(ctx, draft.id, "Example Room", { status: "ready" });
+  await venue(ctx, draft.id, "Example Lounge", { status: "ready" });
+  await client.bookingOpportunity.create({ data: { artistId, title: "Example offer night", stage: "offer", updatedAt: new Date(now - 3 * DAY) } });
+  await client.bookingOpportunity.create({ data: { artistId, title: "Example second offer", stage: "offer", updatedAt: new Date(now - 1 * DAY) } });
+  await client.bookingOpportunity.create({ data: { artistId, title: "Example held date", stage: "hold", targetDate: new Date(now + 10 * DAY) } });
+  await client.bookingOpportunity.create({ data: { artistId, title: "Example far hold", stage: "hold", targetDate: new Date(now + 90 * DAY) } });
+  await client.bookingOpportunity.create({ data: { artistId, title: "Example quiet talk", stage: "conversation", updatedAt: new Date(now - 20 * DAY) } });
+  await client.task.create({ data: { artistId, title: "Example overdue chore", dueAt: new Date(now - 3 * DAY) } });
+  // The other band's work must never show on this band's list.
+  await client.task.create({ data: { artistId: other.artist.id, title: "Other band chore", dueAt: new Date(now - 3 * DAY) } });
+  await client.bookingOpportunity.create({ data: { artistId: other.artist.id, title: "Other band offer", stage: "offer" } });
+
+  const list = await ctx.today.today(artistId);
+  assert.equal(list.limit, MANAGER_TODAY_LIMIT);
+  assert.deepEqual(list.items.map((item) => item.kind), [
+    "venue_replies", "offer_waiting", "offer_waiting", "follow_ups_due", "hold_expiring", "campaign_ready", "overdue_tasks"
+  ]);
+  assert.equal(list.hiddenCount, 1, "the quiet booking is counted, not dropped");
+  assert.deepEqual(list.items.filter((item) => item.kind === "offer_waiting").map((item) => item.title),
+    ["Answer the offer: Example offer night", "Answer the offer: Example second offer"], "the longest wait comes first");
+  assert.deepEqual(list.items.map((item) => item.rank), list.items.map((_, index) => index + 1));
+  const byKind = new Map(list.items.map((item) => [item.kind, item]));
+  assert.match(byKind.get("venue_replies").detail, /looks like an offer/);
+  assert.equal(byKind.get("hold_expiring").title, "Confirm or release the hold: Example held date", "holds beyond 30 days wait");
+  assert.equal(byKind.get("overdue_tasks").count, 1, "campaign follow-up tasks and other bands' tasks are not double counted");
+  assert.deepEqual(byKind.get("follow_ups_due").action, { type: "prepare_follow_ups", label: "Prepare 1 follow-up" });
+  assert.deepEqual(byKind.get("campaign_ready").action, { type: "prepare_campaign", campaignId: draft.id, label: "Prepare 2 pitches" });
+  for (const item of list.items) assert.deepEqual(bookingCopyLintViolations(`${item.title} ${item.detail}`), [], item.kind);
+
+  const followUps = await ctx.today.prepare(artistId, { type: "prepare_follow_ups" }, ctx.operator.email, ctx.operator.id);
+  assert.equal(followUps.prepared, 1);
+  assert.match(followUps.message, /Nothing was sent/);
+  const pitches = await ctx.today.prepare(artistId, { type: "prepare_campaign", campaignId: draft.id }, ctx.operator.email, ctx.operator.id);
+  assert.equal(pitches.prepared, 2);
+  const approvals = await client.approvalRequest.findMany({ where: { id: { in: [...followUps.approvalIds, ...pitches.approvalIds] } } });
+  assert.equal(approvals.length, 2);
+  assert.ok(approvals.every((approval) => approval.status === "pending" && approval.executionAttemptedAt === null));
+  assert.deepEqual(ctx.sent, [], "preparing never drafts or sends");
+
+  await assert.rejects(
+    () => ctx.today.prepare(artistId, { type: "prepare_campaign", campaignId: draft.id }, ctx.operator.email, ctx.operator.id),
+    (error) => error?.getStatus?.() === 400 && /no longer waiting/.test(error.message)
+  );
+  await assert.rejects(
+    () => other.today.prepare(other.artist.id, { type: "prepare_campaign", campaignId: draft.id }, other.operator.email, other.operator.id),
+    (error) => error?.getStatus?.() === 400,
+    "another band cannot prepare this band's campaign"
+  );
+
+  const after = await ctx.today.today(artistId);
+  const kinds = after.items.map((item) => item.kind);
+  assert.ok(kinds.includes("approval_decisions"), "prepared work shows up as a decision");
+  assert.ok(!kinds.includes("follow_ups_due") && !kinds.includes("campaign_ready"), "prepared work is not offered twice");
+  assert.equal(after.items.find((item) => item.kind === "approval_decisions").count, 2);
+
+  const otherList = await other.today.today(other.artist.id);
+  assert.deepEqual(otherList.items.map((item) => item.kind).sort(), ["offer_waiting", "overdue_tasks"]);
+});
