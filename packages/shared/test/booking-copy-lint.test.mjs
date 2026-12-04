@@ -58,6 +58,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/reply-triage.ts", "apps/web/src/app/(app)/booking-inbox/reply-triage-panel.tsx",
     "packages/shared/src/reply-voice.ts", "apps/api/src/booking/reply-voice.service.ts", "apps/web/src/app/(app)/booking-inbox/reply-voice-card.tsx",
     "packages/shared/src/logged-reply.ts", "apps/api/src/booking/logged-replies.service.ts", "apps/web/src/app/(app)/booking-inbox/log-reply-card.tsx",
+    "packages/shared/src/booking-organization.ts", "apps/api/src/venues/booking-organizations.service.ts", "apps/web/src/app/(app)/venues/organizations-card.tsx",
     "packages/shared/src/short-notice.ts", "apps/api/src/booking/short-notice.service.ts", "apps/web/src/app/(app)/booking-campaigns/short-notice-card.tsx",
     "packages/shared/src/band-rules.ts", "apps/web/src/app/(app)/band/band-rules-card.tsx",
     "packages/shared/src/booking-holds.ts", "apps/web/src/app/(app)/booking/holds-panel.tsx",

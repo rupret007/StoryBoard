@@ -2,6 +2,7 @@ import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { VenueResearch } from "@storyboard/shared";
 import type { BookingProfileResponse, Venue } from "@/lib/types";
+import { OrganizationsCard, type OrganizationView } from "./organizations-card";
 import { VenueTargetsCard } from "./venue-targets-card";
 import { VenuesClient } from "./venues-client";
 
@@ -16,6 +17,8 @@ export default async function VenuesPage({ searchParams }: {
   let artistId: string | null = null;
   let canManage = false;
   let loadError = "";
+  let organizations: OrganizationView[] | null = null;
+  let organizationsLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -29,6 +32,11 @@ export default async function VenuesPage({ searchParams }: {
     venues = venueRows;
     research = researchRows;
     hasProfile = bookingProfile ? !!bookingProfile.profile : null;
+    try {
+      organizations = await serverApiFetch<OrganizationView[]>("/booking-organizations", options);
+    } catch {
+      organizationsLoadError = true;
+    }
   } catch {
     loadError = "Venues could not be loaded. Reload to verify your band and try again.";
   }
@@ -41,6 +49,7 @@ export default async function VenuesPage({ searchParams }: {
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
         <>
           <VenueTargetsCard key={`targets-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
+          <OrganizationsCard key={`orgs-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} organizations={organizations} venues={venues.map((venue) => ({ id: venue.id, name: venue.name, city: venue.city }))} loadError={organizationsLoadError} />
           <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />
         </>
       )}
