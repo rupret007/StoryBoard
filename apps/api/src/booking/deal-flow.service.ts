@@ -11,6 +11,7 @@ import {
   dealNextStep,
   dealTaskKey,
   isOpenDealStatus,
+  offerChecks,
   venueDoNotContactRefusal,
   type DealAcceptInput,
   type DealCounter,
@@ -22,6 +23,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, BookingStage, DealStatus, TaskStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { bandRulesFromRow } from "./band-rules.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
 import { applyStageSignal } from "./stage-automation";
 import { assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
@@ -144,6 +146,14 @@ export class DealFlowService {
         : []
       ).map((row) => row.id)
     );
+    // Each open offer is checked against the band's rules and the other open offers for the same night.
+    const rulesRow = await this.prisma.client.bandBookingRules.findUnique({ where: { artistId } });
+    const checks = offerChecks(
+      deals.map((deal) => ({ id: deal.id, title: deal.title, status: deal.status, ...offerTerms(deal) })),
+      bandRulesFromRow(rulesRow),
+      Boolean(rulesRow?.approvedAt),
+      Boolean(rulesRow)
+    );
     return deals.map((deal) => {
       const { counter, replyId } = this.dealContext(deal.memos);
       const counterWaiting = Boolean(counter && waiting.has(counter.approvalId));
@@ -161,7 +171,8 @@ export class DealFlowService {
         opportunity: deal.opportunity,
         eventId: deal.eventId,
         acceptedAt: deal.acceptedAt?.toISOString() ?? null,
-        nextStep: dealNextStep(deal.status, counterWaiting)
+        nextStep: dealNextStep(deal.status, counterWaiting),
+        check: checks[deal.id] ?? null
       };
     });
   }

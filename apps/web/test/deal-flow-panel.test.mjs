@@ -123,3 +123,47 @@ test("the inbox page loads deals separately and copy stays neutral", () => {
   const all = text(load([], []).render({ artistId: "test-band", canManage: true, deals: [deal(), deal({ id: "d2", status: "negotiating", counter: { feeMinor: 50000, date: "2027-03-20", note: null } })], loadError: false }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
 });
+
+test("an offer check shows what to look at and prefills a counter at the suggested fee", async () => {
+  const requests = [];
+  const component = load(requests, []);
+  const check = {
+    checks: [
+      { rule: "fee_floor", status: "warn", message: "$300.00 is below your floor of $450.00." },
+      { rule: "night", status: "ok", message: "Saturday is one of your nights." },
+      { rule: "drive", status: "unset", message: "No drive limit set." },
+      { rule: "set_length", status: "unset", message: "No set length set." }
+    ],
+    needsPerson: true, rulesUnapproved: true, unset: ["drive", "set_length"],
+    counter: { feeMinor: 45000, reason: "fee_floor", message: "Counter at your floor of $450.00." },
+    sameNight: [{ id: "d2", title: "Example Room offer", feeMinor: 25000, currency: "USD" }], highestForNight: true
+  };
+  const props = { artistId: "test-band", canManage: true, deals: [deal({ offer: { feeMinor: 30000, currency: "USD", date: "2027-03-13" }, check })], loadError: false };
+  let tree = component.render(props);
+  const box = text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "offer-check"));
+  assert.match(box, /Check:\s+\$300\.00 is below your floor of \$450\.00\./);
+  assert.match(box, /OK:\s+Saturday is one of your nights\./);
+  assert.match(box, /Not set in band rules:\s+drive limit, set length\s*\./);
+  assert.match(box, /not approved by an owner yet/);
+  assert.match(box, /Example Room offer \(\$250\.00\)\s*\./);
+  assert.match(box, /This is the highest offer for that night\./);
+  assert.deepEqual(bookingCopyLintViolations(box), []);
+
+  button(tree, "Counter at $450.00").props.onClick();
+  tree = component.render(props);
+  const form = elements(tree).find(({ type }) => type === "form");
+  assert.ok(form, "the counter form opens");
+  const feeInput = elements(form).find(({ type, props: p }) => type === "input" && p?.placeholder === "500");
+  assert.equal(feeInput.props.value, "450");
+  form.props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/prepare-counter", "POST", { feeMinor: 45000 }]], "only a counter draft for approval");
+});
+
+test("a closed deal or one without a check shows no check box", () => {
+  const component = load([], []);
+  const tree = component.render({ artistId: "test-band", canManage: true, deals: [deal({ status: "accepted", check: null }), deal({ id: "d3" })], loadError: false });
+  assert.equal(elements(tree).find(({ props: p }) => p?.["data-testid"] === "offer-check"), undefined);
+  assert.equal(button(tree, "Counter at $450.00"), undefined);
+});
+
