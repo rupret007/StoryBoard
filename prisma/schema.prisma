@@ -419,6 +419,11 @@ enum ArtistProjectStatus {
   cancelled
 }
 
+enum AdvancePacketStatus {
+  draft
+  approved
+}
+
 enum DealStatus {
   draft
   proposed
@@ -615,6 +620,7 @@ model Artist {
   merchItems                  MerchItem[]
   merchSales                  MerchSale[]
   settlements                 Settlement[]
+  advancePackets              AdvancePacket[]
   memberLedgerEntries         MemberLedgerEntry[]
   socialVoiceProfile          SocialVoiceProfile?
   socialAccounts              SocialAccount[]
@@ -1734,6 +1740,7 @@ model BandEvent {
   merchSales             MerchSale[]
   fans                   Fan[]
   settlement             Settlement?
+  advancePacket          AdvancePacket?
   managerRecommendations ManagerRecommendation[]
   approvals              ApprovalRequest[]
   socialPosts            SocialPost[]
@@ -1885,6 +1892,24 @@ model DealOffer {
   invoices          Invoice[]
 
   @@index([artistId, status, performanceDate])
+}
+
+/// The show's advance packet: built from the deal and the show, a draft until an owner approves it. Approving sends nothing.
+model AdvancePacket {
+  id          String              @id @default(cuid())
+  artistId    String
+  eventId     String              @unique
+  status      AdvancePacketStatus @default(draft)
+  content     Json
+  generatedBy String
+  approvedBy  String?
+  approvedAt  DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  artist      Artist              @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  event       BandEvent           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, status])
 }
 
 model DealMemo {

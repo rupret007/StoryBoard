@@ -7,6 +7,7 @@ import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";
 import { SettlementSheetCard } from "./settlement-sheet-card";
 import { PayoutsCard } from "./payouts-card";
+import { AdvancePacketCard } from "./advance-packet-card";
 import { merchMoney } from "./merch-cards";
 import { MyAvailability } from "./my-availability";
 import { CatalogImportForm } from "./catalog-import-form";
@@ -113,6 +114,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
       </div> : null}
     </fieldset>
     {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}`} artistId={artistId} canManage={canManage} shows={initialEvents} />}
+    {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} today={new Date().toLocaleDateString("en-CA")} />}
   </div>;
