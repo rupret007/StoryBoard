@@ -242,7 +242,9 @@ test("a call outcome flows back: first offered date fills an empty target date a
   assert.equal(task.opportunityId, opportunity.id);
   const audit = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: handoff.id, action: "grokbot.escalation.result_recorded" } });
   assert.deepEqual(audit.metadata.booking, { reached: true, interest: "yes", datesOffered: 2, hasTerms: true, followUp: true, outcomeTaskId: task.id, targetDateSet: true });
-  assert.equal(/300|press kit|Talent buyer/.test(JSON.stringify(audit.metadata)), false, "audit holds counts only");
+  // Generated ids are not content; leave them out so a random id containing "300" cannot trip the check.
+  const { taskId: _taskId, booking: { outcomeTaskId: _outcomeTaskId, ...bookingCounts }, ...auditCounts } = audit.metadata;
+  assert.equal(/300|press kit|Talent buyer/.test(JSON.stringify({ ...auditCounts, booking: bookingCounts })), false, "audit holds counts only");
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "nothing to send");
 
   // Grok Bot's own signed answer flows the same way, and never overwrites a date the band already set.
