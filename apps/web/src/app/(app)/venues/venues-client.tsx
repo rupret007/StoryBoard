@@ -5,7 +5,7 @@ import { Building2, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { APP_NAV_LABELS, isSafeHttpUrl, type VenueResearch } from "@storyboard/shared";
+import { APP_NAV_LABELS, formatVenueGenres, isSafeHttpUrl, parseVenueGenres, type VenueResearch } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueDoNotContact } from "./venue-do-not-contact";
@@ -473,6 +473,7 @@ function VenueRow({
       ? String(venue.driveMinutesFromBase)
       : ""
   );
+  const [genres, setGenres] = useState(formatVenueGenres(venue.genres));
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -485,6 +486,7 @@ function VenueRow({
         ? String(venue.driveMinutesFromBase)
         : ""
     );
+    setGenres(formatVenueGenres(venue.genres));
   }, [venue]);
 
   async function save() {
@@ -499,7 +501,8 @@ function VenueRow({
           city: city.trim(),
           fitScore: fitScore === "" ? null : parseInt(fitScore, 10),
           driveMinutesFromBase:
-            driveMin === "" ? null : parseInt(driveMin, 10)
+            driveMin === "" ? null : parseInt(driveMin, 10),
+          genres: parseVenueGenres(genres)
         }
       });
       onSaved();
@@ -538,6 +541,15 @@ function VenueRow({
           aria-label="Venue name"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+        />
+        <input
+          disabled={!canManage}
+          className="mt-1 w-full rounded-md border border-transparent bg-transparent px-1 py-1 text-xs text-[var(--text-secondary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          aria-label={`Genres for ${venue.name}`}
+          placeholder="Genres, comma separated"
+          value={genres}
+          onChange={(e) => setGenres(e.target.value)}
           onClick={(e) => e.stopPropagation()}
         />
         <VenueSeasonChip window={venue.window} />

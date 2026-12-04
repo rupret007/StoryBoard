@@ -73,3 +73,10 @@ test("Booked it labels its form and submits the date and fee to the selected art
   await setImmediate();
   assert.equal(saved?.stage, "confirmed");
 });
+
+test("each venue row has a genres field that saves with the row", () => {
+  const source = readFileSync(new URL("../src/app/(app)/venues/venues-client.tsx", import.meta.url), "utf8");
+  assert.match(source, /aria-label=\{`Genres for \$\{venue\.name\}`\}/);
+  assert.match(source, /genres: parseVenueGenres\(genres\)/);
+  assert.match(source, /useState\(formatVenueGenres\(venue\.genres\)\)/);
+});
