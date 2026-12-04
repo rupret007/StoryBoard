@@ -11,7 +11,9 @@ import {
   dealNextStep,
   dealTaskKey,
   isOpenDealStatus,
+  OFFER_TRAVEL_CATEGORY,
   offerChecks,
+  offerNet,
   venueDoNotContactRefusal,
   type DealAcceptInput,
   type DealCounter,
@@ -133,7 +135,7 @@ export class DealFlowService {
       },
       include: {
         contact: { select: { fullName: true, email: true } },
-        opportunity: { select: { id: true, title: true, stage: true } },
+        opportunity: { select: { id: true, title: true, stage: true, venue: { select: { id: true, driveMinutesFromBase: true } } } },
         memos: { orderBy: { version: "desc" }, select: { termsSnapshot: true } }
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
@@ -154,6 +156,16 @@ export class DealFlowService {
       Boolean(rulesRow?.approvedAt),
       Boolean(rulesRow)
     );
+    const rules = bandRulesFromRow(rulesRow);
+    const [members, pastTravel] = await Promise.all([
+      this.prisma.client.bandMember.findMany({
+        where: { artistId, active: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { name: true, defaultSplitBasisPoints: true }
+      }),
+      this.pastTravel(artistId, deals.map((deal) => deal.opportunity?.venue?.id).filter((id): id is string => Boolean(id)), now)
+    ]);
+    const memberSplits = members.map((member) => ({ name: member.name, basisPoints: member.defaultSplitBasisPoints }));
     return deals.map((deal) => {
       const { counter, replyId } = this.dealContext(deal.memos);
       const counterWaiting = Boolean(counter && waiting.has(counter.approvalId));
@@ -172,9 +184,56 @@ export class DealFlowService {
         eventId: deal.eventId,
         acceptedAt: deal.acceptedAt?.toISOString() ?? null,
         nextStep: dealNextStep(deal.status, counterWaiting),
-        check: checks[deal.id] ?? null
+        check: checks[deal.id] ?? null,
+        net: isOpenDealStatus(deal.status) ? this.netFor(deal, rules, memberSplits, pastTravel) : null
       };
     });
+  }
+
+  /** Net math for one open offer: travel from the last show at this venue, else the drive time. */
+  private netFor(
+    deal: { currency: string; offerAmountMinor: number | null; opportunity: { venue: { id: string; driveMinutesFromBase: number | null } | null } | null },
+    rules: ReturnType<typeof bandRulesFromRow>,
+    members: { name: string; basisPoints: number | null }[],
+    pastTravel: Map<string, { on: string; byCurrency: Map<string, number> }>
+  ) {
+    const venue = deal.opportunity?.venue ?? null;
+    const past = venue ? pastTravel.get(venue.id) ?? null : null;
+    const spent = past?.byCurrency.get(deal.currency.toUpperCase()) ?? null;
+    return offerNet({
+      feeMinor: deal.offerAmountMinor,
+      currency: deal.currency,
+      floorMinor: rules.feeFloorMinor,
+      floorCurrency: rules.currency,
+      pastTravelMinor: spent,
+      pastTravelOn: spent !== null ? past!.on : null,
+      driveMinutes: venue?.driveMinutesFromBase ?? null,
+      members
+    });
+  }
+
+  /** Travel spent at the latest past show at each venue, by currency. Only travel-like expense categories count. */
+  private async pastTravel(artistId: string, venueIds: string[], now: Date) {
+    const result = new Map<string, { on: string; byCurrency: Map<string, number> }>();
+    if (!venueIds.length) return result;
+    const events = await this.prisma.client.bandEvent.findMany({
+      where: { artistId, venueId: { in: [...new Set(venueIds)] }, status: { not: "cancelled" }, startsAt: { lt: now }, expenses: { some: {} } },
+      orderBy: [{ startsAt: "desc" }, { id: "asc" }],
+      take: 200,
+      select: { venueId: true, startsAt: true, expenses: { where: { artistId }, select: { category: true, amountMinor: true, currency: true } } }
+    });
+    for (const event of events) {
+      if (!event.venueId || result.has(event.venueId)) continue;
+      const travel = event.expenses.filter((expense) => OFFER_TRAVEL_CATEGORY.test(expense.category));
+      if (!travel.length) continue;
+      const byCurrency = new Map<string, number>();
+      for (const expense of travel) {
+        const key = expense.currency.toUpperCase();
+        byCurrency.set(key, (byCurrency.get(key) ?? 0) + expense.amountMinor);
+      }
+      result.set(event.venueId, { on: event.startsAt!.toISOString().slice(0, 10), byCurrency });
+    }
+    return result;
   }
 
   /** Capture an offer as a deal with review tasks. One open deal per booking; a repeat returns it. */

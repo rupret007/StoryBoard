@@ -86,6 +86,7 @@ export type Venue = {
   country?: string | null;
   addressLine?: string | null;
   capacity?: number | null;
+  genres?: string[];
   notes?: string | null;
   lat?: number | null;
   lng?: number | null;

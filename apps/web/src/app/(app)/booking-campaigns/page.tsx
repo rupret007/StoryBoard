@@ -6,6 +6,7 @@ import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, Book
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
 import { ShortNoticeCard } from "./short-notice-card";
+import { TripRoutesCard, type TripRoutesView } from "./trip-routes-card";
 import { OutcomeLearningCard } from "./outcome-learning-card";
 import { WeekendBoardCard, type WeekendBoardView } from "./weekend-board-card";
 
@@ -32,6 +33,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
   let loadError: string | null = null;
   let weekendBoard: WeekendBoardView | null = null;
   let weekendLoadError = false;
+  let tripRoutes: TripRoutesView | null = null;
+  let tripLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -56,6 +59,11 @@ export default async function BookingCampaignsPage({ searchParams }: {
         weekendBoard = await serverApiFetch<WeekendBoardView>("/weekend-board", readOptions);
       } catch {
         weekendLoadError = true;
+      }
+      try {
+        tripRoutes = await serverApiFetch<TripRoutesView>("/trip-routes", readOptions);
+      } catch {
+        tripLoadError = true;
       }
     }
     if (followUpRows.status === "fulfilled") followUps = followUpRows.value;
@@ -102,6 +110,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
         actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
       />
       {showCampaignTools ? <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} /> : null}
+      {showCampaignTools ? <TripRoutesCard trips={tripRoutes} loadError={tripLoadError} /> : null}
       {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
       {followUps ? <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} /> : null}
       {showCampaignTools ? <OutcomeLearningCard key={`outcomes-${artistId ?? "unverified"}`} artistId={artistId} /> : null}
