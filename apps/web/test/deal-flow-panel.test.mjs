@@ -167,3 +167,38 @@ test("a closed deal or one without a check shows no check box", () => {
   assert.equal(button(tree, "Counter at $450.00"), undefined);
 });
 
+
+test("offer net shows the math and its travel source, and the higher counter prefills the form", async () => {
+  const requests = [];
+  const component = load(requests, []);
+  const check = {
+    checks: [], needsPerson: false, rulesUnapproved: false, unset: [],
+    counter: { feeMinor: 45000, reason: "fee_floor", message: "Counter at your floor of $450.00." }, sameNight: [], highestForNight: null
+  };
+  const net = {
+    netMinor: 17400, status: "below_floor", counterFeeMinor: 57500,
+    travelReason: "Travel about $126.00: 90 min each way at about 70 cents a minute (60 mph, 70 cents a mile)",
+    counterReason: "Counter at $575.00: your floor of $450.00 plus $126.00 travel, rounded up to the next 25.",
+    summary: "$300.00 fee minus $126.00 travel leaves $174.00. That is $276.00 under your floor of $450.00."
+  };
+  const props = { artistId: "test-band", canManage: true, deals: [deal({ offer: { feeMinor: 30000, currency: "USD", date: "2027-03-13" }, check, net })], loadError: false };
+  let tree = component.render(props);
+  const box = text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "offer-net"));
+  assert.match(box, /Net:\s+\$300\.00 fee minus \$126\.00 travel leaves \$174\.00\. That is \$276\.00 under your floor/);
+  assert.match(box, /90 min each way/);
+  assert.match(box, /Counter at \$575\.00: your floor of \$450\.00 plus \$126\.00 travel/);
+  assert.deepEqual(bookingCopyLintViolations(box), []);
+  assert.equal(button(tree, "Counter at $450.00"), undefined, "the lower rule counter is not offered");
+  button(tree, "Counter at $575.00").props.onClick();
+  tree = component.render(props);
+  const form = elements(tree).find(({ type }) => type === "form");
+  form.props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/prepare-counter", "POST", { feeMinor: 57500 }]], "only a counter draft for approval");
+});
+
+test("a closed deal shows no net box", () => {
+  const component = load([], []);
+  const tree = component.render({ artistId: "test-band", canManage: true, deals: [deal({ status: "accepted", net: null })], loadError: false });
+  assert.equal(elements(tree).find(({ props: p }) => p?.["data-testid"] === "offer-net"), undefined);
+});
