@@ -19,6 +19,8 @@ import { BookingRepliesService } from "./booking-replies.service";
 import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
 import { BandRulesController } from "./band-rules.controller";
 import { BandRulesService } from "./band-rules.service";
+import { ReplyVoiceController } from "./reply-voice.controller";
+import { ReplyVoiceService } from "./reply-voice.service";
 import { BookingHoldsController } from "./booking-holds.controller";
 import { BookingHoldsService } from "./booking-holds.service";
 import { DealFlowController } from "./deal-flow.controller";
@@ -38,6 +40,7 @@ import { ReplyTriageService } from "./reply-triage.service";
     BookingRepliesController,
     ReplyTriageController,
     BandRulesController,
+    ReplyVoiceController,
     BookingHoldsController,
     DealFlowController
   ],
@@ -52,6 +55,7 @@ import { ReplyTriageService } from "./reply-triage.service";
     BookingRepliesService,
     ReplyTriageService,
     BandRulesService,
+    ReplyVoiceService,
     BookingHoldsService,
     DealFlowService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }

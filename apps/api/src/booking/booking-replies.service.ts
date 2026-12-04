@@ -17,6 +17,7 @@ import { GMAIL_READONLY_SCOPE } from "../integrations/google-oauth.constants";
 import { PrismaService } from "../prisma/prisma.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { applyStageSignal } from "./stage-automation";
+import { assertReplyVoice } from "./reply-voice.service";
 
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
@@ -195,6 +196,7 @@ export class BookingRepliesService {
 
   async prepareApproval(artistId: string, id: string, input: { subject: string; body: string }, actorLabel: string, actorOperatorId: string) {
     const reply = await this.get(artistId, id);
+    assertReplyVoice(input.body);
     const to = reply.recipient.contact?.email;
     if (!to) throw new BadRequestException("The campaign recipient has no contact email");
     const approval = await this.approvals.create(artistId, { title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to, subject: input.subject, body: input.body, threadId: reply.providerThreadId } }], bookingReplyId: id }, opportunityId: reply.opportunityId, proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId });
