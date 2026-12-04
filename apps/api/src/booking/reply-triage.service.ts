@@ -186,12 +186,12 @@ export class ReplyTriageService {
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
       const voice = await loadReplyVoice(tx, artistId);
       const written = input.subject && input.body ? { subject: input.subject, body: input.body } : null;
-      // A reply the read is not sure about gets no suggested answer: a person writes it.
+      // A reply the read is not sure about, or an unclear one, gets no suggested answer: a person writes it.
       const read = readReplyIntent({
         source: "campaign", stored: reply.intent, confidence: reply.confidence,
         setByPerson: reply.analysisMode === "logged", text: reply.snippet ?? ""
       });
-      if (!written && read.route === "owner" && decision.category !== "unknown") {
+      if (!written && (read.route === "owner" || decision.category === "unknown")) {
         throw new BadRequestException(`Not sure enough to suggest an answer. ${read.reasons.join(" ")} Write your answer, then prepare it.`);
       }
       const stored = reply.suggestedReplySubject && reply.suggestedReplyBody

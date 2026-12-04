@@ -127,7 +127,7 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
                       <Badge variant="warning">{CATEGORY_LABELS[item.category] ?? item.category}</Badge>
                       <span className="font-semibold wrap-anywhere">{item.from}</span>
                       <span className="text-[var(--text-secondary)]">{waitedDays(item.receivedAt, now)}</span>
-                      {item.route === "owner" && item.category !== "unknown" ? <Badge variant="warning">Not sure: for you to read</Badge> : null}
+                      {item.route === "owner" || item.category === "unknown" ? <Badge variant="warning">Not sure: for you to read</Badge> : null}
                     </div>
                     {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
                     {item.snippet ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.snippet}</p> : null}

@@ -60,16 +60,32 @@ const WORDS: [ReplyIntent, RegExp][] = [
   ["maybe", /\b(maybe|possibly|might work|tentative|pencil (you|it) in|let me check)\b/i],
   ["question", /\?/]
 ];
-const POSITIVE = new Set<ReplyIntent>(["yes", "maybe", "counter"]);
+const POSITIVE: ReplyIntent[] = ["yes", "maybe", "counter"];
+/** Word signals that back up a read. */
+const SUPPORTS: Record<ReplyIntent, readonly ReplyIntent[]> = {
+  yes: POSITIVE, maybe: POSITIVE, counter: POSITIVE, no: ["no"], question: ["question"], unclear: []
+};
+/** Word signals that point the other way from a read. */
+const OPPOSES: Record<ReplyIntent, readonly ReplyIntent[]> = {
+  yes: ["no"], maybe: ["no"], counter: ["no"],
+  no: POSITIVE,
+  question: ["yes", "no", "counter"],
+  unclear: []
+};
 
 export function wordSignals(text: string): ReplyIntent[] {
   return WORDS.filter(([, pattern]) => pattern.test(text)).map(([intent]) => intent);
 }
 
-function conflicts(intent: ReplyIntent, signals: readonly ReplyIntent[]) {
-  if (POSITIVE.has(intent)) return signals.includes("no") && !signals.some((signal) => POSITIVE.has(signal));
-  if (intent === "no") return signals.includes("yes") && !signals.includes("no");
-  return false;
+/**
+ * The wording contradicts the read when it has a signal pointing the other way
+ * and nothing backing the read up. Every read is checked: a positive read
+ * against a no, a no against a yes, maybe or offer, and a question against a
+ * yes, a no or an offer with no question in it.
+ */
+export function opposingSignals(intent: ReplyIntent, signals: readonly ReplyIntent[]): ReplyIntent[] {
+  if (signals.some((signal) => SUPPORTS[intent].includes(signal))) return [];
+  return signals.filter((signal) => OPPOSES[intent].includes(signal));
 }
 
 const pct = (value: number) => `${Math.round(value * 100)}%`;
@@ -93,8 +109,9 @@ export function readReplyIntent(input: ReplyIntentInput): ReplyIntentRead {
   reasons.push(reader === "person" ? `A person marked it as ${LABEL[intent]}.` : `Read as ${LABEL[intent]}${valid !== null ? ` at ${pct(valid)} confidence` : ""}.`);
 
   let confidence = valid;
-  if (reader !== "person" && conflicts(intent, signals)) {
-    const shown = signals.filter((signal) => signal !== "question").map((signal) => LABEL[signal]).join(" and ");
+  const opposing = reader === "person" ? [] : opposingSignals(intent, signals);
+  if (opposing.length) {
+    const shown = opposing.map((signal) => LABEL[signal]).join(" and ");
     reasons.push(`The wording reads more like ${shown}, so the read is not trusted.`);
     confidence = confidence === null ? REPLY_INTENT_CONFLICT_CAP : Math.min(confidence, REPLY_INTENT_CONFLICT_CAP);
   }
@@ -113,12 +130,11 @@ type RoutableItem = { state: string; category: string; nextStep: string; canPrep
 
 /**
  * Attach the read to a triage item. A reply routed to the owner that still
- * needs a person gets a "read it yourself" step and no prepared answer,
- * except replies already marked unclear, which say that and start blank.
+ * needs a person, unclear ones included, gets a "read it yourself" step and no
+ * prepared answer.
  */
 export function routeTriageItem<T extends RoutableItem>(item: T, read: ReplyIntentRead) {
-  // An "unclear" item already asks a person to read it, and its starter answer is blank, not a guess.
-  const owner = read.route === "owner" && item.state === "needs_you" && item.category !== "unknown";
+  const owner = item.state === "needs_you" && (read.route === "owner" || item.category === "unknown");
   return {
     ...item,
     intent: read.intent,

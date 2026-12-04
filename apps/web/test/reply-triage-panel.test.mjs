@@ -132,3 +132,19 @@ test("a reply the read is not sure about is flagged for you, with no prepare or 
   assert.equal(labels.filter((label) => label === "Prepare an answer for approval").length, 1, "only the sure reply can be prepared");
   assert.deepEqual(bookingCopyLintViolations(words), []);
 });
+
+test("an unclear reply is flagged for you too, with no prepare button", () => {
+  const component = load([], []);
+  const unclear = item({
+    id: "u1", category: "unknown", route: "owner", canPrepareReply: false,
+    routeReasons: ["Read as unclear at 90% confidence.", "It is unclear, so it goes to you to read; no answer is suggested."],
+    nextStep: "Not sure enough to suggest a step. It is unclear, so it goes to you to read; no answer is suggested. Read it yourself and decide."
+  });
+  const tree = component.render({ artistId: "test-band", canManage: true, triage: triage({ needsYou: [unclear] }), loadError: false });
+  const words = text(tree);
+  assert.match(words, /Not sure: for you to read/);
+  const labels = elements(tree).filter(({ type }) => type === "button").map(({ type, props: p }) => text({ type, props: p }));
+  assert.equal(labels.filter((label) => label === "Prepare an answer for approval").length, 0);
+  assert.equal(labels.filter((label) => label === "Start a deal").length, 0);
+  assert.deepEqual(bookingCopyLintViolations(words), []);
+});
