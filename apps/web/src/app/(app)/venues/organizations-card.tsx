@@ -109,8 +109,8 @@ export function OrganizationsCard({ artistId, canManage, organizations, venues, 
       </ul>
       {canManage ? (
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <input aria-label="Name" className="sb-input" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Promoter or group name" />
-          <select aria-label="Kind" className="sb-select" value={kind} onChange={(event) => setKind(event.target.value as BookingOrganizationKind)}>
+          <input aria-label="Promoter or group name" className="sb-input" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="Promoter or group name" />
+          <select aria-label="Promoter or group kind" className="sb-select" value={kind} onChange={(event) => setKind(event.target.value as BookingOrganizationKind)}>
             {BOOKING_ORGANIZATION_KINDS.map((value) => <option key={value} value={value}>{BOOKING_ORGANIZATION_KIND_LABELS[value]}</option>)}
           </select>
           <button type="button" className="rounded bg-slate-200 px-3 py-1 text-sm text-slate-900" disabled={busy || !name.trim()} onClick={() => void add()}>Add</button>

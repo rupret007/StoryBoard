@@ -39,7 +39,7 @@ test("a member adds a promoter and picks its rooms", async () => {
   assert.match(text(tree), /1 room,\s*2 shows played,\s*1 ahead,\s*1 open booking/);
   assert.match(text(tree), /nobody is contacted/);
   assert.equal(button(tree, "Add").props.disabled, true);
-  byType(tree, "input").find((node) => node.props["aria-label"] === "Name").props.onChange({ target: { value: " Example Fest " } });
+  byType(tree, "input").find((node) => node.props["aria-label"] === "Promoter or group name").props.onChange({ target: { value: " Example Fest " } });
   byType(component.render(props), "select")[0].props.onChange({ target: { value: "festival" } });
   button(component.render(props), "Add").props.onClick();
   await new Promise(setImmediate);
