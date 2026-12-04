@@ -66,4 +66,5 @@ export * from "./advance-packet";
 export * from "./reply-voice";
 export * from "./logged-reply";
 export * from "./short-notice";
+export * from "./approval-quick";
 export * from "./quiet-venue";
