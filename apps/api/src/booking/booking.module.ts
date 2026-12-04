@@ -27,12 +27,15 @@ import { DealFlowController } from "./deal-flow.controller";
 import { DealFlowService } from "./deal-flow.service";
 import { ReplyTriageController } from "./reply-triage.controller";
 import { ReplyTriageService } from "./reply-triage.service";
+import { LoggedRepliesController } from "./logged-replies.controller";
+import { LoggedRepliesService } from "./logged-replies.service";
 import { ShortNoticeController } from "./short-notice.controller";
 import { ShortNoticeService } from "./short-notice.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
   controllers: [
+    LoggedRepliesController,
     ShortNoticeController,
     BookingOpportunitiesController,
     BookingProfilesController,
@@ -48,6 +51,7 @@ import { ShortNoticeService } from "./short-notice.service";
     DealFlowController
   ],
   providers: [
+    LoggedRepliesService,
     ShortNoticeService,
     BookingOpportunitiesService,
     BookingProfilesService,

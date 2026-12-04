@@ -4,6 +4,7 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { BookingInboxClient } from "./booking-inbox-client";
 import { DealFlowPanel, type DealFlowItem } from "./deal-flow-panel";
+import { LogReplyCard } from "./log-reply-card";
 import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
 import { ReplyVoiceCard, type ReplyVoiceView } from "./reply-voice-card";
 
@@ -55,6 +56,7 @@ export default async function BookingInboxPage() {
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
         <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
+        <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
         <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
       </>)}
