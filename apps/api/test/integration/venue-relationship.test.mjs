@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { bandToday } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -33,6 +34,9 @@ after(async () => {
 
 const DAY = 86_400_000;
 const day = (date) => date.toISOString().slice(0, 10);
+// Dates sent to the API are the band's calendar dates (the service checks "not in the future" in the band zone).
+const ZONE = "America/Chicago";
+const bandDay = (date) => bandToday(date, ZONE);
 const status = (error) => error?.getStatus?.();
 const req = {};
 
@@ -76,13 +80,13 @@ test("history merges notes and shows, outcomes are once per show, and dates and 
   assert.match(detail.timeline[1].text, /Example Night: Good room/);
   assert.deepEqual(detail.contacts.map((row) => Object.keys(row).sort()), [["fullName", "id", "role"]], "only names, never contact details");
 
-  const callOn = day(new Date(now.getTime() - 3 * DAY));
+  const callOn = bandDay(new Date(now.getTime() - 3 * DAY));
   detail = await controller.addTouch(ctx.venue.id, { kind: "call", occurredOn: callOn, summary: "Talked about spring" }, member, req, artistId);
   assert.equal(detail.lastContactedOn, callOn);
-  detail = await controller.addTouch(ctx.venue.id, { kind: "note", occurredOn: day(now), summary: "Load-in is round back" }, member, req, artistId);
+  detail = await controller.addTouch(ctx.venue.id, { kind: "note", occurredOn: bandDay(now), summary: "Load-in is round back" }, member, req, artistId);
   assert.equal(detail.lastContactedOn, callOn, "a note is not contact");
 
-  await assert.rejects(controller.addTouch(ctx.venue.id, { kind: "note", occurredOn: day(new Date(now.getTime() + 3 * DAY)), summary: "Future" }, member, req, artistId),
+  await assert.rejects(controller.addTouch(ctx.venue.id, { kind: "note", occurredOn: bandDay(new Date(now.getTime() + 3 * DAY)), summary: "Future" }, member, req, artistId),
     (error) => status(error) === 400);
   await assert.rejects(controller.addTouch(ctx.venue.id, { kind: "note", occurredOn: callOn, summary: "x", wouldRebook: "yes" }, member, req, artistId),
     (error) => status(error) === 400);
@@ -91,7 +95,7 @@ test("history merges notes and shows, outcomes are once per show, and dates and 
   await assert.rejects(controller.addTouch(ctx.venue.id, { kind: "show_outcome", occurredOn: callOn, summary: "x", eventId: upcoming.id, wouldRebook: "yes" }, member, req, artistId),
     (error) => status(error) === 400, "an upcoming show has no outcome yet");
 
-  const outcome = { kind: "show_outcome", occurredOn: day(played.startsAt), summary: "Full room, paid on time", eventId: played.id, paidAsAgreed: true, wouldRebook: "yes" };
+  const outcome = { kind: "show_outcome", occurredOn: bandDay(played.startsAt), summary: "Full room, paid on time", eventId: played.id, paidAsAgreed: true, wouldRebook: "yes" };
   detail = await controller.addTouch(ctx.venue.id, outcome, member, req, artistId);
   assert.deepEqual(detail.showsNeedingOutcome, []);
   assert.deepEqual(detail.summary, { showsPlayed: 1, paidAsAgreed: 1, notPaidAsAgreed: 0, latestRebook: "yes" });
@@ -136,11 +140,11 @@ test("another band's venue, contacts, shows and notes stay out of reach", async 
 
   await assert.rejects(controller.detail(other.venue.id, ctx.owner, req, ctx.artist.id), (error) => status(error) === 404);
   await assert.rejects(controller.update(other.venue.id, { tier: "cold" }, ctx.owner, req, ctx.artist.id), (error) => status(error) === 404);
-  await assert.rejects(controller.addTouch(other.venue.id, { kind: "note", occurredOn: day(new Date()), summary: "x" }, ctx.owner, req, ctx.artist.id),
+  await assert.rejects(controller.addTouch(other.venue.id, { kind: "note", occurredOn: bandDay(new Date()), summary: "x" }, ctx.owner, req, ctx.artist.id),
     (error) => status(error) === 404);
   await assert.rejects(controller.detail(ctx.venue.id, ctx.owner, req, other.artist.id), (error) => status(error) === 403);
   await assert.rejects(controller.addTouch(ctx.venue.id, {
-    kind: "show_outcome", occurredOn: day(otherShow.startsAt), summary: "x", eventId: otherShow.id, wouldRebook: "no"
+    kind: "show_outcome", occurredOn: bandDay(otherShow.startsAt), summary: "x", eventId: otherShow.id, wouldRebook: "no"
   }, ctx.owner, req, ctx.artist.id), (error) => status(error) === 400);
 
   const mine = await controller.detail(ctx.venue.id, ctx.owner, req, ctx.artist.id);
