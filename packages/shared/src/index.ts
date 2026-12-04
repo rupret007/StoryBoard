@@ -72,3 +72,4 @@ export * from "./offer-check";
 export * from "./offer-net";
 export * from "./quiet-venue";
 export * from "./weekend-board";
+export * from "./trip-routing";
