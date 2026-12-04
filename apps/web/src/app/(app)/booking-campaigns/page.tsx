@@ -5,6 +5,7 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
+import { ShortNoticeCard } from "./short-notice-card";
 
 export default async function BookingCampaignsPage({ searchParams }: {
   searchParams?: Promise<{ from?: string | string[] }>;
@@ -89,6 +90,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
           : "Write booking pitches, choose who to contact, and review each message."}
         actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
       />
+      {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
       {followUps ? <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} /> : null}
       <BookingCampaignsClient
         key={`${artistId ?? "unavailable"}:${typeof source === "string" ? source : "campaigns"}`}

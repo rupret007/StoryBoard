@@ -26,7 +26,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { BookingProfilesService } from "./booking-profiles.service";
-import { profileOpenDates } from "./open-dates";
+import { campaignOpenDates } from "./open-dates";
 import { pitchFacts } from "./pitch-facts";
 import { applyStageSignal } from "./stage-automation";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
@@ -564,7 +564,7 @@ export class BookingCampaignsService {
             });
             if (!artist) throw new NotFoundException("Artist not found");
             const now = new Date();
-            const { dates } = await profileOpenDates(tx, artistId, profile.preferredShowDays, now);
+            const dates = await campaignOpenDates(tx, artistId, profile.preferredShowDays, now, campaign);
             const facts = pitchFacts(profile, dates);
             const drafts = recipients.map((recipient) => {
               if (!recipient.contact?.email) {

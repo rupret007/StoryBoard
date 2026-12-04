@@ -56,3 +56,22 @@ export async function profileOpenDates(db: AvailabilityDb & Pick<Prisma.Transact
   const dates = await bandOpenDates(db, artistId, { now, timezone: settings?.timezone ?? null, weekdays });
   return { dates, weekdays, horizonDays };
 }
+
+/**
+ * Open dates for one campaign. With a date window, only nights inside it are
+ * offered (a February pitch should not offer December). Without one, the
+ * profile's usual 60-day view is used.
+ */
+export async function campaignOpenDates(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">, artistId: string,
+  weekdays: readonly number[], now: Date, window: { dateWindowStart: Date | null; dateWindowEnd: Date | null }) {
+  if (!window.dateWindowStart && !window.dateWindowEnd) return (await profileOpenDates(db, artistId, weekdays, now)).dates;
+  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  const zone = settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
+  const today = eventLocalDate({ startsAt: now, timezone: zone })!;
+  const start = window.dateWindowStart ? dateOnly(window.dateWindowStart) : null;
+  const end = window.dateWindowEnd ? dateOnly(window.dateWindowEnd) : null;
+  const days = end ? Math.min(400, Math.round((Date.parse(end) - Date.parse(today)) / dayMs)) : horizonDays;
+  if (days <= 0) return [];
+  const dates = await bandOpenDates(db, artistId, { now, timezone: zone, weekdays, days, limit: 400 });
+  return dates.filter((date) => !start || date >= start).slice(0, 6);
+}
