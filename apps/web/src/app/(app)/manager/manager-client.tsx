@@ -4,6 +4,7 @@ import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { Activity, Archive, ArrowUpRight, BrainCircuit, CalendarRange, Check, CircleAlert, CircleHelp, ClipboardList, Clock3, GitCompareArrows, ListChecks, MessageSquareText, Pencil, Plus, RefreshCw, Route, Save, Send, ShieldCheck, Target, ThumbsDown, ThumbsUp, TrendingUp, UsersRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { mergeEvalSnapshot } from "./eval-snapshot";
 import { describeTaskDueDate } from "@storyboard/shared";
 import { apiFetch as fetchApi, type ApiFetchInit } from "@/lib/api";
 import type { BandMember, BandMemberCheckIn, ManagerCommitmentHealth, ManagerContextHealth, ManagerConversation, ManagerConversationSummary, ManagerDecision, ManagerDecisionOption, ManagerEvalExample, ManagerEvaluationRun, ManagerEvidenceHealth, ManagerFollowThrough, ManagerFollowThroughItem, ManagerGoal, ManagerGoalMeasurement, ManagerGoalMeasurementKind, ManagerGoalPath, ManagerGoalProgressEvent, ManagerGoalTargetDirection, ManagerKnowledgeHealth, ManagerLearningSummary, ManagerMemoryFact, ManagerMessage, ManagerMessageFeedback, ManagerOutcomeReview, ManagerPlanHealth, ManagerProfile, ManagerProviderContextPolicy, ManagerRecommendation, ManagerRecommendationEvalReviewQueue, ManagerResponseEvalExample, ManagerResponseEvalReviewQueue, ManagerResponseReviewQueue, ManagerRun, ManagerSettings, ManagerTeamLoad, ManagerWorkSequence } from "@/lib/types";
@@ -59,8 +60,8 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
   useEffect(() => setPlanHealth(initialPlanHealth), [initialPlanHealth]);
   useEffect(() => setContextHealth(initialContextHealth), [initialContextHealth]);
   useEffect(() => setKnowledgeHealth(initialKnowledgeHealth), [initialKnowledgeHealth]);
-  useEffect(() => setEvalExamples(initialEvalExamples), [initialEvalExamples]);
-  useEffect(() => setResponseEvalExamples(initialResponseEvalExamples), [initialResponseEvalExamples]);
+  useEffect(() => setEvalExamples((current) => mergeEvalSnapshot(current, initialEvalExamples, (item) => item.recommendationId)), [initialEvalExamples]);
+  useEffect(() => setResponseEvalExamples((current) => mergeEvalSnapshot(current, initialResponseEvalExamples, (item) => item.managerMessageId)), [initialResponseEvalExamples]);
   useEffect(() => setEvaluation(initialEvaluation), [initialEvaluation]);
   useEffect(() => setLearning(initialLearning), [initialLearning]);
   useEffect(() => setFollowThrough(initialFollowThrough), [initialFollowThrough]);
