@@ -1,5 +1,10 @@
-export const GROKBOT_KINDS = ["call", "negotiate", "research", "other"] as const;
+import { GROKBOT_HANDOFF_KINDS, type GrokBotPlan } from "@storyboard/shared";
+
+export const GROKBOT_KINDS = GROKBOT_HANDOFF_KINDS;
 export type GrokBotKind = (typeof GROKBOT_KINDS)[number];
+
+/** What Grok Bot is asked to do and the rules it keeps. Names and band facts only; no contact details. */
+export type GrokBotBrief = { plan: GrokBotPlan | null; guardrails: string[]; text: string };
 
 /** Below this analysis confidence the app suggests asking Grok Bot. */
 export const GROKBOT_LOW_CONFIDENCE = 0.6;
@@ -20,6 +25,7 @@ export type GrokBotEscalationPayloadV1 = {
   requestedBy: { id: string; name: string };
   suggestedByApp: boolean;
   callback: { url: string; escalationId: string };
+  brief: GrokBotBrief | null;
 };
 
 export function buildGrokBotPayload(input: {
@@ -37,6 +43,7 @@ export function buildGrokBotPayload(input: {
   requestedBy: { id: string; name: string | null };
   suggestedByApp: boolean;
   callbackUrl: string;
+  brief?: GrokBotBrief | null;
 }): GrokBotEscalationPayloadV1 {
   const venue = input.venue
     ? {
@@ -61,7 +68,8 @@ export function buildGrokBotPayload(input: {
     deepLink: input.deepLink,
     requestedBy: { id: input.requestedBy.id, name: input.requestedBy.name?.trim() || "Band owner" },
     suggestedByApp: input.suggestedByApp,
-    callback: { url: input.callbackUrl, escalationId: input.escalationId }
+    callback: { url: input.callbackUrl, escalationId: input.escalationId },
+    brief: input.brief ?? null
   };
 }
 

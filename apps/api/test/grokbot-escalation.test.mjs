@@ -49,10 +49,13 @@ test("outbound webhook also carries a GitHub-style X-Hub-Signature-256 over the 
 
 test("payload carries the documented fields and only a call includes the public phone", () => {
   const call = payloadMod.buildGrokBotPayload({ ...base, kind: "call" });
-  assert.deepEqual(Object.keys(call).sort(), ["band", "bookingId", "callback", "createdAt", "deepLink", "escalationId", "event", "replyId", "requestedBy", "suggestedByApp", "summary", "type", "venue", "version", "workspace"].sort());
+  assert.deepEqual(Object.keys(call).sort(), ["band", "bookingId", "callback", "createdAt", "deepLink", "escalationId", "event", "replyId", "requestedBy", "suggestedByApp", "summary", "type", "venue", "version", "workspace", "brief"].sort());
+  assert.equal(call.brief, null, "no brief unless the approved handoff has one");
+  const brief = { plan: { ask: "Ask about Friday", dates: ["Fri Dec 11"], fee: "No floor set.", fallback: "Ask for next dates." }, guardrails: ["Speak as the band's booking manager."], text: "Goal" };
+  assert.deepEqual(payloadMod.buildGrokBotPayload({ ...base, kind: "call", brief }).brief, brief);
   assert.equal(call.venue.publicPhone, "+1 512 555 0100");
   assert.equal(call.bookingId, "o1");
-  for (const kind of ["negotiate", "research", "other"]) {
+  for (const kind of ["negotiate", "research", "reply_chase", "other"]) {
     const p = payloadMod.buildGrokBotPayload({ ...base, kind });
     assert.equal("publicPhone" in p.venue, false, `${kind} must not carry a phone`);
   }
