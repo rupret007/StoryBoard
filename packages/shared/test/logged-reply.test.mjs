@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { bookingCopyLintViolations, isLoggedReplyThread, loggedReplySchema, readLoggedReply, readLoggedReplyDate, readLoggedReplyFee } from "../dist/index.js";
+
+const today = "2026-12-04"; // a Friday
+
+test("dates: named, numeric, relative and weekdays, always from today on", () => {
+  const cases = [
+    ["Can you do Dec 12?", "2026-12-12"],
+    ["How about December 19th, 2026", "2026-12-19"],
+    ["We have 12/12 open", "2026-12-12"],
+    ["1/9/27 works", "2027-01-09"],
+    ["We have Jan 9", "2027-01-09"],
+    ["Can you play tonight?", "2026-12-04"],
+    ["tomorrow night is open", "2026-12-05"],
+    ["this Saturday?", "2026-12-05"],
+    ["next Friday", "2026-12-11"],
+    ["Friday works", "2026-12-04"],
+    ["thurs the 10th", "2026-12-10"],
+    ["Nov 2 was great, want Dec 18?", "2026-12-18"],
+    ["We sat down and talked about it", null],
+    ["No dates yet", null],
+    ["Feb 30 maybe", null]
+  ];
+  for (const [text, expected] of cases) assert.equal(readLoggedReplyDate(text, today), expected, text);
+});
+
+test("fees: dollars, thousands and words; splits are left to the person", () => {
+  assert.equal(readLoggedReplyFee("We can do $300 guarantee"), 30000);
+  assert.equal(readLoggedReplyFee("$1,500 flat"), 150000);
+  assert.equal(readLoggedReplyFee("$1.5k"), 150000);
+  assert.equal(readLoggedReplyFee("$250.50"), 25050);
+  assert.equal(readLoggedReplyFee("200 bucks and a bar tab"), 20000);
+  assert.equal(readLoggedReplyFee("70/30 door split"), null);
+  assert.equal(readLoggedReplyFee("doors at 8"), null);
+});
+
+test("intent: offer, date, interest, question, decline and out of office", () => {
+  const read = (text) => readLoggedReply(text, today);
+  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"] });
+  assert.equal(read("We could use you next Friday").intent, "interested");
+  assert.equal(read("Sounds good, let's do it").intent, "interested");
+  assert.equal(read("Door deal, 70/30").intent, "offer");
+  assert.equal(read("Send me some links and your draw?").intent, "needs_info");
+  assert.equal(read("We don't have a PA, can you bring one?").intent, "needs_info", "not a decline");
+  assert.equal(read("Sorry, we're booked through March").intent, "decline");
+  assert.equal(read("Not a fit for us").intent, "decline");
+  assert.equal(read("We're booked Friday but have Dec 19").intent, "interested", "a date beats a soft no");
+  assert.equal(read("I'm out of the office until Monday").intent, "out_of_office");
+  assert.equal(read("ok").intent, "unknown");
+});
+
+test("the input is strict, dates are real, and logged threads are marked", () => {
+  const ok = { recipientId: "r1", channel: "phone", text: "Talked to Sam, they want Dec 12" };
+  assert.equal(loggedReplySchema.safeParse(ok).success, true);
+  assert.equal(loggedReplySchema.safeParse({ ...ok, channel: "fax" }).success, false);
+  assert.equal(loggedReplySchema.safeParse({ ...ok, proposedDate: "2026-02-30" }).success, false);
+  assert.equal(loggedReplySchema.safeParse({ ...ok, proposedDate: null, proposedFee: null, intent: "offer" }).success, true);
+  assert.equal(loggedReplySchema.safeParse({ ...ok, send: true }).success, false);
+  assert.equal(loggedReplySchema.safeParse({ ...ok, text: "x".repeat(2001) }).success, false);
+  assert.equal(isLoggedReplyThread("logged:r1"), true);
+  assert.equal(isLoggedReplyThread("18c0ffee"), false);
+  assert.equal(isLoggedReplyThread(null), false);
+  assert.deepEqual(bookingCopyLintViolations("Phone call Text Instagram Their own email In person"), []);
+});

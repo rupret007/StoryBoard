@@ -1,0 +1,125 @@
+import { z } from "zod";
+
+/**
+ * Replies that came outside Gmail (a call, a text, an Instagram message, a
+ * personal email) logged by a band member so triage, offers and holds work.
+ * Reading is deterministic: plain patterns, no AI. The person confirms or
+ * corrects what was read before saving. Nothing here sends anything.
+ */
+export const LOGGED_REPLY_CHANNELS = ["phone", "text", "instagram", "facebook", "email", "in_person", "other"] as const;
+export type LoggedReplyChannel = (typeof LOGGED_REPLY_CHANNELS)[number];
+export const LOGGED_REPLY_CHANNEL_LABELS: Record<LoggedReplyChannel, string> = {
+  phone: "Phone call", text: "Text", instagram: "Instagram", facebook: "Facebook", email: "Their own email", in_person: "In person", other: "Other"
+};
+export const LOGGED_REPLY_INTENTS = ["interested", "offer", "needs_info", "decline", "out_of_office", "unknown"] as const;
+export type LoggedReplyIntent = (typeof LOGGED_REPLY_INTENTS)[number];
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => isRealDay(value), "Use a real date");
+
+export const loggedReplyPreviewSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+  receivedOn: day.optional()
+}).strict();
+
+export const loggedReplySchema = z.object({
+  recipientId: z.string().min(1).max(64),
+  channel: z.enum(LOGGED_REPLY_CHANNELS),
+  text: z.string().trim().min(1).max(2000),
+  receivedOn: day.optional(),
+  /** What the person confirmed. Omitted fields fall back to what was read from the text. */
+  intent: z.enum(LOGGED_REPLY_INTENTS).optional(),
+  proposedDate: day.nullable().optional(),
+  proposedFee: z.number().int().min(0).max(1_000_000).nullable().optional()
+}).strict();
+export type LoggedReplyInput = z.infer<typeof loggedReplySchema>;
+
+export type LoggedReplyReading = { intent: LoggedReplyIntent; proposedDate: string | null; proposedFeeMinor: number | null; questions: string[] };
+
+function isRealDay(value: string) {
+  const parsed = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+}
+
+function addDays(today: string, days: number) {
+  return new Date(Date.parse(`${today}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const pad = (value: number) => String(value).padStart(2, "0");
+
+function monthDay(today: string, month: number, date: number, year?: number) {
+  const thisYear = Number(today.slice(0, 4));
+  const candidate = (y: number) => `${y}-${pad(month)}-${pad(date)}`;
+  if (year !== undefined) return isRealDay(candidate(year)) ? candidate(year) : null;
+  const first = candidate(thisYear);
+  if (isRealDay(first) && first >= today) return first;
+  // A past day this year means next year only when that is a booking-sized distance away ("Nov 2 was great" is not a date offer).
+  const next = candidate(thisYear + 1);
+  return isRealDay(next) && next <= addDays(today, 270) ? next : null;
+}
+
+/** The first date the venue mentions, as a plain day from `today` on. */
+export function readLoggedReplyDate(text: string, today: string): string | null {
+  const lower = text.toLowerCase();
+  const found: { index: number; value: string | null }[] = [];
+  const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/g;
+  for (const match of lower.matchAll(named)) {
+    found.push({ index: match.index, value: monthDay(today, MONTHS.indexOf(match[1]!.slice(0, 3)) + 1, Number(match[2]), match[3] ? Number(match[3]) : undefined) });
+  }
+  const numeric = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/g;
+  for (const match of lower.matchAll(numeric)) {
+    const year = match[3] ? Number(match[3].length === 2 ? `20${match[3]}` : match[3]) : undefined;
+    found.push({ index: match.index, value: monthDay(today, Number(match[1]), Number(match[2]), year) });
+  }
+  const relative = /\b(tonight|today|tomorrow)\b/g;
+  for (const match of lower.matchAll(relative)) found.push({ index: match.index, value: match[1] === "tomorrow" ? addDays(today, 1) : today });
+  const weekday = /\b(next\s+|this\s+)?(sunday|monday|mon|tuesday|tues?|wednesday|wed|thursday|thurs?|thu|friday|fri|saturday)\b/g;
+  const todayIndex = new Date(`${today}T12:00:00Z`).getUTCDay();
+  for (const match of lower.matchAll(weekday)) {
+    const target = WEEKDAYS.indexOf(match[2]!.slice(0, 3));
+    let ahead = (target - todayIndex + 7) % 7;
+    if (match[1]?.trim() === "next" && ahead === 0) ahead = 7;
+    found.push({ index: match.index, value: addDays(today, ahead) });
+  }
+  const first = found.filter((item) => item.value && item.value >= today).sort((a, b) => a.index - b.index)[0];
+  return first?.value ?? null;
+}
+
+/** A dollar amount the venue names, in cents. Splits and percentages are left for the person. */
+export function readLoggedReplyFee(text: string): number | null {
+  const dollars = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s?(k)?\b/i.exec(text);
+  if (dollars) {
+    const whole = Number(dollars[1]!.replace(/,/g, ""));
+    const cents = dollars[2] ? Number(dollars[2].padEnd(2, "0")) : 0;
+    return dollars[3] ? Math.round((whole + cents / 100) * 1000) * 100 : whole * 100 + cents;
+  }
+  const words = /\b(\d{2,5})\s?(bucks|dollars)\b/i.exec(text);
+  return words ? Number(words[1]) * 100 : null;
+}
+
+const OUT_OF_OFFICE = /\b(out of (the )?office|on vacation|away until|auto-?reply)\b/i;
+const DECLINE = /\b(not a (good )?fit|pass(ing)? on|no thanks|not interested|(we'?re|we are) (all |fully )?booked|fully booked|not booking|can'?t (do|make) it|won'?t work|no openings?|nothing open|not right now|don'?t book (bands|live music|shows))\b/i;
+const OFFER = /\b(guarantee|door deal|door split|offer|pay (you|the band)|we can pay|of the door|bar tab|flat fee)\b/i;
+const INTERESTED = /\b(interested|sounds good|works for (us|me)|we'?d love|love to have|let'?s do|could use you|have an opening|open (night|date)|hold (the|that)|pencil (you|it) in|you'?re in|book you)\b/i;
+const NEEDS_INFO = /\b(send (us|me|over)|what('?s| is) your|do you have|links?|epk|draw|how many|music|videos?)\b/i;
+
+/** Read one logged reply: intent, the first date, a fee, and any questions. */
+export function readLoggedReply(text: string, today: string): LoggedReplyReading {
+  const proposedDate = readLoggedReplyDate(text, today);
+  const proposedFeeMinor = readLoggedReplyFee(text);
+  const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
+  let intent: LoggedReplyIntent = "unknown";
+  if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";
+  else if (DECLINE.test(text) && !proposedDate) intent = "decline";
+  else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
+  else if (proposedDate || INTERESTED.test(text)) intent = "interested";
+  else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
+  return { intent, proposedDate, proposedFeeMinor, questions };
+}
+
+/** Logged replies have no Gmail thread of their own unless the pitch went out by Gmail. */
+export const LOGGED_REPLY_THREAD_PREFIX = "logged:";
+export function isLoggedReplyThread(threadId: string | null | undefined) {
+  return Boolean(threadId?.startsWith(LOGGED_REPLY_THREAD_PREFIX));
+}

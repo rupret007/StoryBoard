@@ -1,0 +1,162 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bandToday } from "@storyboard/shared";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, auditMod, approvalsMod, triageMod, loggedMod, controllerMod, membershipMod, rolesMod, mailboxMod, mockMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("audit/audit.service.js"),
+  load("approvals/approvals.service.js"),
+  load("booking/reply-triage.service.js"),
+  load("booking/logged-replies.service.js"),
+  load("booking/logged-replies.controller.js"),
+  load("auth/membership.service.js"),
+  load("auth/role-policy.service.js"),
+  load("booking-agent/simulated-mailbox.js"),
+  load("integrations/adapters/mock/mock-adapters.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const audit = new auditMod.AuditService(prisma);
+const logged = new loggedMod.LoggedRepliesService(prisma, audit);
+const controller = new controllerMod.LoggedRepliesController(logged, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+const created = { artists: [], operators: [] };
+after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+
+const req = {};
+const status = (error) => error?.getStatus?.();
+const today = bandToday(new Date(), "America/Chicago");
+const isoDay = (offset) => new Date(Date.parse(`${today}T12:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+const spoken = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+async function operator(artistId, role) {
+  const row = await client.operator.create({ data: { email: `${role}-${randomUUID().slice(0, 8)}@example.com`, name: `Example ${role}` } });
+  created.operators.push(row.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: row.id, role } });
+  return { id: row.id, email: row.email, name: row.name };
+}
+
+async function band(label) {
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `example-logged-${label}-${randomUUID().slice(0, 8)}` } });
+  created.artists.push(artist.id);
+  await client.managerSettings.create({ data: { artistId: artist.id, timezone: "America/Chicago" } });
+  const mailbox = new mailboxMod.SimulatedMailbox();
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const campaign = await client.bookingCampaign.create({ data: { artistId: artist.id, name: "Example short-notice run", status: "active", subjectTemplate: "Booking", bodyTemplate: "Hi" } });
+  return {
+    artistId: artist.id, campaign, mailbox, triage: new triageMod.ReplyTriageService(prisma, approvals, registry),
+    owner: await operator(artist.id, "owner"), member: await operator(artist.id, "member"), viewer: await operator(artist.id, "viewer")
+  };
+}
+
+async function pitched(ctx, name, recipientStatus = "sent", { thread = false } = {}) {
+  const { artistId } = ctx;
+  const contact = await client.contact.create({ data: { artistId, fullName: `${name} Booker`, email: `${name.toLowerCase().replace(/\W+/g, "-")}@example.com` } });
+  const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id } });
+  const recipient = await client.bookingCampaignRecipient.create({ data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, status: recipientStatus } });
+  if (thread) {
+    const approval = await client.approvalRequest.create({ data: { artistId, title: "Example pitch", actionType: "outbound_email_send_batch", payload: {}, status: "executed" } });
+    await client.bookingCampaignDelivery.create({ data: { artistId, approvalId: approval.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-thread-${recipient.id}` } });
+  }
+  return recipient;
+}
+
+test("a member logs a phone reply; it is read, lands in Needs you, and the pitch becomes replied", async () => {
+  const ctx = await band("flow");
+  const other = await band("flow-other");
+  const { artistId } = ctx;
+  const hall = await pitched(ctx, "Example Hall");
+  const offered = isoDay(8);
+  const text = `Talked to the buyer. They can do ${spoken(offered)}, $300 guarantee. Load in at 7?`;
+
+  const list = await controller.recipients(ctx.viewer, req, artistId);
+  assert.deepEqual(list.map((row) => [row.venueName, row.status]), [["Example Hall", "sent"]]);
+  assert.ok(list.every((row) => Object.keys(row).sort().join() === "campaignName,city,id,status,venueName"), "names only");
+  assert.deepEqual(await controller.recipients(other.owner, req, other.artistId), [], "another band sees none");
+
+  await assert.rejects(controller.preview({ text }, ctx.viewer, req, artistId), (error) => status(error) === 403);
+  const reading = await controller.preview({ text }, ctx.member, req, artistId);
+  assert.deepEqual(reading, { intent: "offer", proposedDate: offered, proposedFeeMinor: 30000, questions: ["Load in at 7?"] });
+
+  await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text }, ctx.viewer, req, artistId), (error) => status(error) === 403);
+  await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text }, other.owner, req, other.artistId), (error) => status(error) === 404, "another band's pitch");
+  await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text, receivedOn: isoDay(2) }, ctx.member, req, artistId), (error) => status(error) === 400);
+  await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text, send: true }, ctx.member, req, artistId), (error) => status(error) === 400);
+
+  const result = await controller.log({ recipientId: hall.id, channel: "phone", text }, ctx.member, req, artistId);
+  assert.equal(result.pendingPitch, false);
+  const stored = await client.bookingReply.findUniqueOrThrow({ where: { id: result.reply.id } });
+  assert.equal(stored.intent, "offer");
+  assert.equal(stored.proposedFeeMinor, 30000);
+  assert.equal(stored.proposedCurrency, "USD");
+  assert.equal(stored.proposedDate.toISOString().slice(0, 10), offered);
+  assert.equal(stored.subject, "Phone call reply");
+  assert.equal(stored.summary, text);
+  assert.equal(stored.analysisMode, "logged");
+  assert.match(stored.providerThreadId, /^logged:/);
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: hall.id } })).status, "replied");
+
+  const queue = await ctx.triage.queue(artistId);
+  const item = queue.needsYou.find((row) => row.id === stored.id);
+  assert.equal(item.category, "offer");
+  assert.equal(item.from, "Example Hall");
+
+  const event = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: stored.id, action: "booking_reply.logged" } });
+  assert.deepEqual(event.metadata, { recipientId: hall.id, channel: "phone", intent: "offer", readIntent: "offer", corrected: false, hasDate: true, hasFee: true });
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging sends nothing");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("the person's corrections win, and a pitch still waiting in Approvals is left alone", async () => {
+  const ctx = await band("correct");
+  const { artistId } = ctx;
+  const waiting = await pitched(ctx, "Example Room", "approval_requested");
+  const result = await controller.log({ recipientId: waiting.id, channel: "text", text: "Can you do Friday? $200", intent: "interested", proposedDate: null, proposedFee: 250 }, ctx.member, req, artistId);
+  assert.equal(result.pendingPitch, true, "the UI warns that a pitch to this venue is still waiting");
+  assert.equal(result.reading.intent, "offer");
+  const stored = await client.bookingReply.findUniqueOrThrow({ where: { id: result.reply.id } });
+  assert.deepEqual([stored.intent, stored.proposedDate, stored.proposedFeeMinor], ["interested", null, 25000]);
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: waiting.id } })).status, "approval_requested");
+  const event = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: stored.id, action: "booking_reply.logged" } });
+  assert.equal(event.metadata.corrected, true);
+  assert.equal(JSON.stringify(event.metadata).includes("Friday"), false, "audit holds no reply text");
+
+  const past = await controller.log({ recipientId: waiting.id, channel: "instagram", text: "Not a fit for us right now", receivedOn: isoDay(-2) }, ctx.member, req, artistId);
+  const old = await client.bookingReply.findUniqueOrThrow({ where: { id: past.reply.id } });
+  assert.equal(old.intent, "decline");
+  assert.equal(old.receivedAt.toISOString().slice(0, 10), isoDay(-2));
+  const needsAll = await pitched(ctx, "Example Unpitched", "needs_contact");
+  await assert.rejects(controller.log({ recipientId: needsAll.id, channel: "phone", text: "hi" }, ctx.member, req, artistId), (error) => status(error) === 404, "only venues the band pitched");
+});
+
+test("answering a logged reply drafts an email in the pitch's Gmail thread when there is one, and without a thread otherwise", async () => {
+  const ctx = await band("answer");
+  const { artistId } = ctx;
+  const phoned = await pitched(ctx, "Example Phone Bar");
+  const threaded = await pitched(ctx, "Example Thread Bar", "sent", { thread: true });
+  const a = await controller.log({ recipientId: phoned.id, channel: "phone", text: "We're interested, send dates" }, ctx.member, req, artistId);
+  const b = await controller.log({ recipientId: threaded.id, channel: "email", text: "We're interested, send dates" }, ctx.member, req, artistId);
+  const first = await ctx.triage.prepareReply(artistId, a.reply.id, { subject: "Dates", body: "Hey,\n\nWe're free Fri or Sat. Either work?\n\nThanks,\nJeff" }, ctx.member.email, ctx.member.id);
+  const second = await ctx.triage.prepareReply(artistId, b.reply.id, { subject: "Dates", body: "Hey,\n\nWe're free Fri or Sat. Either work?\n\nThanks,\nJeff" }, ctx.member.email, ctx.member.id);
+  const draftOf = async (prepared) => (await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approval.id } })).payload.drafts[0].message;
+  const one = await draftOf(first);
+  assert.equal("threadId" in one, false, "no made-up Gmail thread");
+  assert.equal(one.to, "example-phone-bar@example.com");
+  assert.equal((await draftOf(second)).threadId, `example-thread-${threaded.id}`);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: first.approval.id } })).status, "pending", "approve-each");
+});

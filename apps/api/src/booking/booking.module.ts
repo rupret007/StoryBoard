@@ -27,10 +27,13 @@ import { DealFlowController } from "./deal-flow.controller";
 import { DealFlowService } from "./deal-flow.service";
 import { ReplyTriageController } from "./reply-triage.controller";
 import { ReplyTriageService } from "./reply-triage.service";
+import { LoggedRepliesController } from "./logged-replies.controller";
+import { LoggedRepliesService } from "./logged-replies.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
   controllers: [
+    LoggedRepliesController,
     BookingOpportunitiesController,
     BookingProfilesController,
     BookingProspectsController,
@@ -45,6 +48,7 @@ import { ReplyTriageService } from "./reply-triage.service";
     DealFlowController
   ],
   providers: [
+    LoggedRepliesService,
     BookingOpportunitiesService,
     BookingProfilesService,
     BookingProspectsService,
