@@ -36,8 +36,12 @@ export type OutcomeRate = {
   rate: number | null;
   low: number | null;
   high: number | null;
-  /** Compared with the band's overall rate. */
-  vsOverall: "above" | "below" | "same" | "too_few";
+  /**
+   * Compared with the band's overall rate. "not_clear" means the 90% range
+   * overlaps the overall rate: it did not clear the bar, which is not a claim
+   * that the two are the same.
+   */
+  vsOverall: "above" | "below" | "not_clear" | "too_few";
 };
 
 export type OutcomeGroup = {
@@ -56,6 +60,20 @@ export type OutcomeLearning = {
   groups: OutcomeGroup[];
   summary: string;
 };
+
+/** Show statuses that count as a booking. Draft and hold shows do not. */
+export const OUTCOME_BOOKED_EVENT_STATUSES: readonly string[] = ["confirmed", "completed"];
+
+/**
+ * Whether a pitch became a booking. A linked show decides it: only a confirmed
+ * or completed show counts (a draft, a hold or a cancelled show does not, even
+ * when the booking stage says confirmed). With no show yet, a confirmed stage
+ * counts.
+ */
+export function outcomeBooked(stage: string | null | undefined, eventStatus: string | null | undefined) {
+  if (eventStatus != null) return OUTCOME_BOOKED_EVENT_STATUSES.includes(eventStatus);
+  return stage === "confirmed";
+}
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const pct = (value: number) => `${Math.round(value * 100)}%`;
@@ -89,7 +107,7 @@ export function outcomeVenueType(kind: string | null, capacity: number | null) {
 function rate(successes: number, count: number, overall: number | null): OutcomeRate {
   if (count < OUTCOME_MIN_PITCHES) return { count, rate: null, low: null, high: null, vsOverall: "too_few" };
   const { low, high } = wilsonRange(successes, count);
-  let vsOverall: OutcomeRate["vsOverall"] = "same";
+  let vsOverall: OutcomeRate["vsOverall"] = "not_clear";
   if (count < OUTCOME_MIN_PITCHES_TO_COMPARE || overall === null) vsOverall = "too_few";
   else if (low > overall) vsOverall = "above";
   else if (high < overall) vsOverall = "below";
@@ -101,7 +119,7 @@ function describe(label: string, reply: OutcomeRate, booking: OutcomeRate, count
   const compare = (name: string, value: OutcomeRate) =>
     value.vsOverall === "above" ? `${name} clearly above your overall`
       : value.vsOverall === "below" ? `${name} clearly below your overall`
-        : value.vsOverall === "same" ? `${name} about the same as overall`
+        : value.vsOverall === "not_clear" ? `${name} not clearly different from your overall`
           : `not enough to compare ${name}`;
   return `${label}: ${count} pitches, ${pct(reply.rate)} replied and ${pct(booking.rate ?? 0)} booked; ${compare("replies", reply)}, ${compare("bookings", booking)}.`;
 }

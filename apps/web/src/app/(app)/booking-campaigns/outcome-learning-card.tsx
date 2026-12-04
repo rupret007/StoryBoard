@@ -12,9 +12,11 @@ const DIMENSIONS: [OutcomeDimension, string][] = [
 ];
 
 function groupRow(group: OutcomeGroup) {
-  const tone = group.reply.vsOverall === "above" || group.booking.vsOverall === "above"
-    ? "text-emerald-200"
-    : group.reply.vsOverall === "below" || group.booking.vsOverall === "below" ? "text-amber-200" : "text-slate-300";
+  // Green only when something is clearly above and nothing is clearly below; amber the reverse; mixed stays neutral.
+  const marks = [group.reply.vsOverall, group.booking.vsOverall];
+  const above = marks.includes("above");
+  const below = marks.includes("below");
+  const tone = above && !below ? "text-emerald-200" : below && !above ? "text-amber-200" : "text-slate-300";
   return <li key={`${group.dimension}:${group.key}`} data-testid="outcome-group" className={`text-sm ${tone}`}>{group.reason}</li>;
 }
 

@@ -52,11 +52,14 @@ async function band(label) {
 const SENT = new Date("2026-11-03T16:00:00.000Z");
 
 /** One sent pitch to a room of this capacity; optionally a reply and a booking. */
-async function sentPitch(ctx, n, capacity, { reply = null, replyBefore = false, booked = false } = {}) {
+async function sentPitch(ctx, n, capacity, { reply = null, replyBefore = false, booked = false, stage = null, event = null } = {}) {
   const { artistId } = ctx;
   const venue = await client.venue.create({ data: { artistId, name: `Example Room ${n}`, city: "Example City", capacity } });
   const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name: venue.name, city: "Example City", venueId: venue.id } });
-  const opportunity = booked ? await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: `${venue.name} show`, stage: "confirmed" } }) : null;
+  const opportunity = booked || stage || event
+    ? await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: `${venue.name} show`, stage: stage ?? "confirmed" } })
+    : null;
+  if (event) await client.bandEvent.create({ data: { artistId, opportunityId: opportunity.id, venueId: venue.id, type: "gig", status: event, title: `${venue.name} show`, startsAt: new Date("2026-12-20T02:00:00.000Z") } });
   const recipient = await client.bookingCampaignRecipient.create({ data: { campaignId: ctx.campaign.id, prospectId: prospect.id, status: "sent", opportunityId: opportunity?.id ?? null } });
   await client.bookingCampaignDelivery.create({ data: { artistId, approvalId: ctx.approval.id, recipientId: recipient.id, status: "sent", sentAt: SENT } });
   if (reply) {
@@ -111,4 +114,36 @@ test("rates by template, venue type and send timing; small groups and non-replie
   assert.ok(Array.isArray((await controller.get(ctx.viewer, {}, ctx.artistId)).groups), "any band role can read");
   await assert.rejects(controller.get(ctx.viewer, {}, other.artistId), (error) => [403, 404].includes(status(error)));
   assert.equal(await client.approvalRequest.count({ where: { artistId: ctx.artistId } }), 1, "nothing new prepared");
+});
+
+test("only confirmed or completed shows count as bookings; draft, hold and cancelled shows never do", async () => {
+  const ctx = await band("booked");
+  const cases = [
+    { stage: "hold", event: "hold" }, { stage: "hold", event: "hold" },
+    { stage: "offer", event: "draft" }, { stage: "offer", event: "draft" },
+    { stage: "confirmed", event: "cancelled" }, { stage: "confirmed", event: "cancelled" },
+    { stage: "confirmed", event: "completed" }, { stage: "confirmed", event: "completed" },
+    { stage: "hold", event: "confirmed" },
+    { stage: "confirmed" }
+  ];
+  for (const [i, options] of cases.entries()) await sentPitch(ctx, `k${i}`, 100, options);
+  const learning = await service.get(ctx.artistId);
+  assert.equal(learning.pitches, 10);
+  assert.equal(learning.overall.booking, 4 / 10, "2 completed + 1 confirmed show + 1 confirmed stage with no show");
+  assert.match(learning.summary, /40% became a booking/);
+});
+
+test("hold and draft shows cannot clear the bar and move the pitch list", async () => {
+  const ctx = await band("holds");
+  for (let i = 0; i < 20; i += 1) await sentPitch(ctx, `h${i}`, 100, { stage: "hold", event: i % 2 ? "hold" : "draft" });
+  for (let i = 0; i < 20; i += 1) await sentPitch(ctx, `n${i}`, 900);
+  const learning = await service.get(ctx.artistId);
+  const small = learning.groups.find((row) => row.dimension === "venue_type" && row.key === "venue, under 150");
+  assert.equal(small.booking.rate, 0, "held and draft shows are not bookings");
+  assert.notEqual(small.booking.vsOverall, "above");
+  const fresh = await client.venue.create({ data: { artistId: ctx.artistId, name: "Example Fresh Small", city: "Example City", capacity: 120 } });
+  await client.contact.create({ data: { artistId: ctx.artistId, venueId: fresh.id, fullName: "Example Booker", email: `f-${randomUUID().slice(0, 8)}@example.com` } });
+  const row = (await targets.list(ctx.artistId)).pitch.find((item) => item.venueId === fresh.id);
+  assert.ok(row, "the fresh room is in the pitch list");
+  assert.equal(row.reasons.some((reason) => reason.startsWith("Past pitches to this kind of room")), false, "no +5 from holds");
 });

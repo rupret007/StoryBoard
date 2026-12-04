@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const { learnOutcomes, wilsonRange, outcomeVenueType, outcomeVenueTypeSignal, sendTimeBucket, rankVenueTargets, bookingCopyLintViolations,
+const { learnOutcomes, outcomeBooked, wilsonRange, outcomeVenueType, outcomeVenueTypeSignal, sendTimeBucket, rankVenueTargets, bookingCopyLintViolations,
   OUTCOME_MIN_PITCHES, OUTCOME_MIN_PITCHES_TO_COMPARE } = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 
 const pitch = (patch = {}) => ({ templateKey: "t1", templateLabel: 'Subject "Hello"', venueType: "venue, under 150", sendWeekday: 2, sendHour: 10, replied: false, booked: false, ...patch });
@@ -61,6 +61,35 @@ test("a clear difference with enough pitches is called out, and only then moves 
     { maxDriveMinutes: null, regions: [] }, "2026-12-04");
   assert.deepEqual(list.pitch.map((row) => row.venueId), ["c", "b", "a"]);
   assert.ok(list.pitch[0].reasons.some((reason) => reason.startsWith("Past pitches to this kind of room")));
+});
+
+test("only a confirmed or completed show is a booking; draft, hold and cancelled shows are not", () => {
+  assert.equal(outcomeBooked("confirmed", null), true, "confirmed stage with no show yet");
+  assert.equal(outcomeBooked("hold", null), false);
+  assert.equal(outcomeBooked("offer", null), false);
+  assert.equal(outcomeBooked(null, null), false);
+  assert.equal(outcomeBooked("hold", "confirmed"), true);
+  assert.equal(outcomeBooked("confirmed", "completed"), true);
+  assert.equal(outcomeBooked("hold", "hold"), false);
+  assert.equal(outcomeBooked("offer", "draft"), false);
+  assert.equal(outcomeBooked("confirmed", "draft"), false, "the show decides, not the stage");
+  assert.equal(outcomeBooked("confirmed", "hold"), false);
+  assert.equal(outcomeBooked("confirmed", "cancelled"), false, "a cancelled show is not a booking even at a confirmed stage");
+});
+
+test("an interval that only overlaps the overall rate is 'not clearly different', never 'the same', and earns no points", () => {
+  const rows = [
+    ...many(20, (i) => ({ venueType: "venue, under 150", replied: i < 6, booked: i < 2 })),
+    ...many(20, (i) => ({ venueType: "venue, over 500", replied: i < 6, booked: i < 2 }))
+  ];
+  const learning = learnOutcomes(rows);
+  const small = group(learning, "venue_type", "venue, under 150");
+  assert.equal(small.reply.vsOverall, "not_clear");
+  assert.equal(small.booking.vsOverall, "not_clear");
+  assert.ok(small.reply.low < learning.overall.reply && small.reply.high > learning.overall.reply, "the range overlaps the overall rate");
+  assert.equal(small.reason, "venue, under 150: 20 pitches, 30% replied and 10% booked; replies not clearly different from your overall, bookings not clearly different from your overall.");
+  for (const row of learning.groups) assert.equal(/same/.test(row.reason), false, row.reason);
+  assert.equal(outcomeVenueTypeSignal(learning, "venue, under 150"), null);
 });
 
 test("groups by template, venue type, send day and send time; buckets and venue types are plain", () => {

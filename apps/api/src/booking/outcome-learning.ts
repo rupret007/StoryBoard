@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { learnOutcomes, outcomeVenueType, type OutcomeLearning, type OutcomePitch } from "@storyboard/shared";
+import { learnOutcomes, outcomeBooked, outcomeVenueType, type OutcomeLearning, type OutcomePitch } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 
 /** Pitches read for learning. Older ones still count up to this many. */
@@ -56,7 +56,8 @@ export async function loadOutcomeLearning(db: Db, artistId: string, zone: string
       sendHour: hour,
       // An out-of-office note is not a reply.
       replied: recipient.replies.some((reply) => reply.receivedAt >= sentAt && reply.intent !== "out_of_office"),
-      booked: opportunity?.stage === "confirmed" || (opportunity?.event != null && opportunity.event.status !== "cancelled")
+      // Only a confirmed or completed show is a booking; draft, hold and cancelled shows are not.
+      booked: outcomeBooked(opportunity?.stage ?? null, opportunity?.event?.status ?? null)
     });
   }
   return { ...learnOutcomes(pitches), truncated: deliveries.length === OUTCOME_PITCH_LIMIT };

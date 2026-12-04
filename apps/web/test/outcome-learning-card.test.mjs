@@ -45,6 +45,25 @@ test("shows the summary, the guards, and each group's plain reason; reads only",
   assert.deepEqual(bookingCopyLintViolations(words), []);
 });
 
+test("a row with replies clearly above but bookings clearly below is not painted green", async () => {
+  const rows = [
+    ...Array.from({ length: 30 }, (_, i) => pitch({ replied: i < 18, booked: false })),
+    ...Array.from({ length: 60 }, (_, i) => pitch({ venueType: "venue, over 500", replied: i < 6, booked: i < 9 }))
+  ];
+  const learning = learnOutcomes(rows);
+  const mixed = learning.groups.find((row) => row.dimension === "venue_type" && row.key === "venue, under 150");
+  assert.deepEqual([mixed.reply.vsOverall, mixed.booking.vsOverall], ["above", "below"]);
+  const { component, effects } = load(async () => ({ ...learning, timezone: "America/Chicago", truncated: false }));
+  component.render({ artistId: "test-band" });
+  effects.forEach((effect) => effect());
+  await flush();
+  const row = elements(component.render({ artistId: "test-band" }))
+    .find(({ props }) => props?.["data-testid"] === "outcome-group" && String(props.children).startsWith("venue, under 150:"));
+  assert.ok(row, "the mixed row renders");
+  assert.equal(row.props.className.includes("emerald"), false, "mixed results are not shown as good");
+  assert.equal(row.props.className.includes("amber"), false, "or as bad");
+});
+
 test("a failed load says so", async () => {
   const { component, effects } = load(async () => { throw new Error("nope"); });
   component.render({ artistId: "test-band" });
