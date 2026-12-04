@@ -5,7 +5,9 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 
 const shared = {
   GROKBOT_RESULT_OUTCOMES: ["reached", "left_message", "no_answer", "info_found", "declined", "other"],
-  GROKBOT_RESULT_OUTCOME_LABELS: { reached: "Reached them", left_message: "Left a message", no_answer: "No answer", info_found: "Found the information", declined: "They passed", other: "Other" }
+  GROKBOT_RESULT_OUTCOME_LABELS: { reached: "Reached them", left_message: "Left a message", no_answer: "No answer", info_found: "Found the information", declined: "They passed", other: "Other" },
+  GROKBOT_INTEREST: ["yes", "maybe", "no", "unknown"],
+  GROKBOT_INTEREST_LABELS: { yes: "Interested", maybe: "Maybe", no: "Not interested", unknown: "Not clear" }
 };
 const handoff = (patch = {}) => ({
   id: "h1", kind: "call", status: "awaiting_approval", summary: "Call Example Hall", deepLink: "https://app.example.com/venues?venue=v1",
@@ -93,4 +95,36 @@ test("viewers read only, and the page and Ask Grok Bot say an owner approves fir
   assert.match(page, /An owner approves each one first, and nothing is sent from here\./);
   const ask = readFileSync(new URL("../src/components/ask-grok-bot.tsx", import.meta.url), "utf8");
   assert.match(ask, /Saved for an owner to approve\. Nothing goes to Grok Bot until then/);
+});
+
+test("a call result can carry who they spoke with, dates offered, terms and a follow-up; research results cannot", async () => {
+  const requests = [];
+  const approved = handoff({ status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" });
+  const component = load(requests, async (_path, init) => ({ ...approved, status: "answered", outcomeTaskId: "t1",
+    result: { outcome: init.json.outcome, summary: init.json.summary, facts: [], nextSteps: [], booking: { interest: "yes", datesOffered: [], ...init.json.booking } } }));
+  const props = { artistId: "test-band", initial: list({ escalations: [approved] }), suggestions: [] };
+  button(component.render(props), "Record the result").props.onClick();
+  const byName = (name) => elements(component.render(props)).find(({ props: p }) => p?.name === name);
+  byName("summary").props.onChange({ target: { value: "Talked to the buyer" } });
+  byName("contactRole").props.onChange({ target: { value: "Talent buyer" } });
+  byName("interest").props.onChange({ target: { value: "yes" } });
+  byName("offered0").props.onChange({ target: { value: "2026-12-12" } });
+  byName("offerTerms").props.onChange({ target: { value: "$300 guarantee" } });
+  byName("followUpOn").props.onChange({ target: { value: "2026-12-07" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations/h1/result", "POST", { outcome: "reached", summary: "Talked to the buyer", nextSteps: [],
+    booking: { reached: true, interest: "yes", datesOffered: ["2026-12-12"], contactRole: "Talent buyer", offerTerms: "$300 guarantee", followUpOn: "2026-12-07" } }]]);
+  const tree = component.render(props);
+  assert.match(text(tree), /The dates, terms and follow-up are in Tasks\. Nothing was sent or accepted\./);
+  assert.match(text(tree), /Interested\. Spoke with: Talent buyer\. Dates offered: Sat, Dec 12\. Terms: \$300 guarantee\. Follow up Mon, Dec 7/);
+
+  const research = handoff({ id: "h3", kind: "research", status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" });
+  const other = load([], async () => ({}));
+  const researchProps = { artistId: "test-band", initial: list({ escalations: [research] }), suggestions: [] };
+  button(other.render(researchProps), "Record the result").props.onClick();
+  assert.equal(elements(other.render(researchProps)).find(({ props: p }) => p?.name === "offered0"), undefined);
+  const ask = readFileSync(new URL("../src/components/ask-grok-bot.tsx", import.meta.url), "utf8");
+  assert.match(ask, /reply_chase: "Chase a reply"/);
+  assert.match(ask, /says it is an AI if asked/);
 });

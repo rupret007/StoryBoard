@@ -28,6 +28,7 @@ const service = new serviceMod.GrokBotEscalationsService(prisma, config, new aud
 const controller = new controllerMod.GrokBotEscalationsController(service, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
   await client.artist.deleteMany({ where: { id: { in: created.artists } } });
   await client.operator.deleteMany({ where: { id: { in: created.operators } } });
   await client.$disconnect();
@@ -159,4 +160,118 @@ test("suggestions: offers to weigh, calls for phone-only venues, research for ve
     ["negotiate", offer.id], ["call", phone.id], ["research", blank.id]
   ]);
   assert.equal(JSON.stringify(suggestions).includes("Other"), false);
+});
+
+const isoDay = (offsetDays) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+test("a call brief carries the band's dates, fee floor, ask and fallback, and Grok Bot is told to be honest it is an AI", async () => {
+  const ctx = await band("brief");
+  const { artistId } = ctx;
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 30000 } });
+  const room = await venue(artistId, "Example Phone Room", { phone: true });
+  const [a, b] = [isoDay(9), isoDay(8)];
+
+  await assert.rejects(controller.create({ kind: "call", summary: "x", venueId: room.id, targetDates: [isoDay(-3)] }, ctx.member, req, artistId),
+    (error) => status(error) === 400 && /already passed/.test(error.message));
+  await assert.rejects(controller.create({ kind: "call", summary: "x", venueId: room.id, targetDates: ["2027-02-30"] }, ctx.member, req, artistId),
+    (error) => status(error) === 400 && /not a real date/.test(error.message));
+  await assert.rejects(controller.create({ kind: "call", summary: "x", venueId: room.id, targetDates: ["Dec 12"] }, ctx.member, req, artistId), (error) => status(error) === 400);
+
+  const handoff = await controller.create({ kind: "call", summary: "Short-notice OKC dates", venueId: room.id, targetDates: [a, b, a], ask: "Ask if they need an opener." }, ctx.member, req, artistId);
+  const { plan } = handoff.briefing;
+  assert.equal(plan.dates.length, 2, "deduped");
+  assert.match(plan.dates[0], /^[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}$/);
+  assert.equal(plan.ask, "Ask if they need an opener.");
+  assert.match(plan.fee, /^At least \$?300/);
+  assert.match(plan.fallback, /next open dates/);
+  assert.match(handoff.briefing.text, /\nPlan\n- Ask: Ask if they need an opener\.\n- Dates: [^\n]+\n- Fee: At least[\s\S]*\nQuestions\n/);
+  assert.ok(handoff.briefing.guardrails.some((rule) => /booking manager\. If anyone asks whether you are an AI, say yes plainly\. Never claim to be a person/.test(rule)));
+
+  const research = await controller.create({ kind: "research", summary: "Who books here?", venueId: room.id }, ctx.member, req, artistId);
+  assert.equal(research.briefing.plan, null, "research has no call plan");
+
+  await controller.approve(handoff.id, ctx.owner, req, artistId);
+  const stored = await client.grokBotEscalation.findUniqueOrThrow({ where: { id: handoff.id } });
+  assert.deepEqual(stored.payload.brief.plan, plan, "the approved webhook carries the plan");
+  assert.ok(stored.payload.brief.guardrails.some((rule) => /AI, say yes plainly/.test(rule)));
+  assert.equal(/555|@example\.com/.test(JSON.stringify(stored.payload.brief)), false, "no contact details in the brief");
+  const audit = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: handoff.id, action: "grokbot.escalation.requested" } });
+  assert.equal(audit.metadata.targetDates, 2);
+  assert.equal(JSON.stringify(audit.metadata).includes(a), false, "audit holds counts, not dates");
+});
+
+test("reply chases need a venue and are refused for do-not-contact venues, at request and at approval", async () => {
+  const ctx = await band("chase");
+  const { artistId } = ctx;
+  await assert.rejects(controller.create({ kind: "reply_chase", summary: "x" }, ctx.member, req, artistId), (error) => status(error) === 400);
+  const closed = await venue(artistId, "Example Closed Door", { email: true, phone: true, dnc: true });
+  await assert.rejects(controller.create({ kind: "reply_chase", summary: "x", venueId: closed.id }, ctx.member, req, artistId), (error) => status(error) === 400);
+  const room = await venue(artistId, "Example Quiet Room", { email: true, phone: true });
+  const chase = await controller.create({ kind: "reply_chase", summary: "No answer to our pitch", venueId: room.id }, ctx.member, req, artistId);
+  assert.match(chase.briefing.goal, /has not answered/);
+  assert.match(chase.briefing.plan.ask, /in the next few weeks/);
+  assert.match(chase.briefing.plan.fee, /No floor set/);
+  await client.venue.update({ where: { id: room.id }, data: { doNotContact: true } });
+  await assert.rejects(controller.approve(chase.id, ctx.owner, req, artistId), (error) => status(error) === 409);
+});
+
+test("a call outcome flows back: first offered date fills an empty target date and one task holds dates, terms and follow-up", async () => {
+  const ctx = await band("outcome");
+  const other = await band("outcome-other");
+  const { artistId } = ctx;
+  const room = await venue(artistId, "Example Phone Room", { phone: true });
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, title: "Example Phone Room", stage: "target", venueId: room.id } });
+  const handoff = await controller.create({ kind: "call", summary: "Ask about dates", venueId: room.id, opportunityId: opportunity.id }, ctx.member, req, artistId);
+  await controller.approve(handoff.id, ctx.owner, req, artistId);
+  const [later, sooner, follow] = [isoDay(12), isoDay(10), isoDay(3)];
+  const result = { outcome: "reached", summary: "Talked to the talent buyer.", booking: { reached: true, contactRole: "Talent buyer", interest: "yes", datesOffered: [later, sooner], offerTerms: "$300 guarantee", followUpOn: follow, followUpNote: "send the press kit" } };
+
+  await assert.rejects(controller.result(handoff.id, { ...result, summary: "Call them back at 405 555 0100" }, ctx.member, req, artistId), (error) => status(error) === 400, "no phone numbers in results");
+  await assert.rejects(controller.result(handoff.id, { ...result, booking: { ...result.booking, offerTerms: "email talent@example.com" } }, ctx.member, req, artistId), (error) => status(error) === 400);
+  await assert.rejects(controller.result(handoff.id, { ...result, booking: { ...result.booking, datesOffered: ["2027-02-30"] } }, ctx.member, req, artistId), (error) => status(error) === 400);
+  await assert.rejects(controller.result(handoff.id, result, other.owner, req, other.artistId), (error) => status(error) === 404);
+
+  const recorded = await controller.result(handoff.id, result, ctx.member, req, artistId);
+  assert.equal(recorded.targetDateSet, true);
+  const opp = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } });
+  assert.equal(opp.targetDate.toISOString().slice(0, 10), sooner, "the earliest date offered");
+  assert.equal(opp.stage, "target", "nothing is accepted for the band");
+  const task = await client.task.findUniqueOrThrow({ where: { id: recorded.outcomeTaskId } });
+  assert.match(task.title, /^Example Phone Room: interested\. Dates offered: [^.]+, [^.]+\. Terms: \$300 guarantee\. Follow up [^:]+: send the press kit\.$/);
+  assert.equal(task.dueAt.toISOString().slice(0, 10), follow);
+  assert.equal(task.opportunityId, opportunity.id);
+  const audit = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: handoff.id, action: "grokbot.escalation.result_recorded" } });
+  assert.deepEqual(audit.metadata.booking, { reached: true, interest: "yes", datesOffered: 2, hasTerms: true, followUp: true, outcomeTaskId: task.id, targetDateSet: true });
+  assert.equal(/300|press kit|Talent buyer/.test(JSON.stringify(audit.metadata)), false, "audit holds counts only");
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "nothing to send");
+
+  // Grok Bot's own signed answer flows the same way, and never overwrites a date the band already set.
+  const second = await controller.create({ kind: "call", summary: "Ask again", venueId: room.id, opportunityId: opportunity.id }, ctx.member, req, artistId);
+  await controller.approve(second.id, ctx.owner, req, artistId);
+  await service.receiveAnswer({ escalationId: second.id, status: "answered", result: { outcome: "reached", summary: "They offered another night.", facts: [], nextSteps: [], booking: { reached: true, interest: "maybe", datesOffered: [isoDay(20)] } } });
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } })).targetDate.toISOString().slice(0, 10), sooner);
+  const chaseTask = await client.task.findFirstOrThrow({ where: { artistId, sourceKey: `grokbot-outcome:${second.id}` } });
+  assert.match(chaseTask.title, /^Example Phone Room: maybe\. Dates offered: /);
+  const none = await controller.create({ kind: "call", summary: "No answer", venueId: room.id }, ctx.member, req, artistId);
+  await controller.approve(none.id, ctx.owner, req, artistId);
+  const empty = await controller.result(none.id, { outcome: "no_answer", summary: "Rang out.", booking: { reached: false } }, ctx.member, req, artistId);
+  assert.equal(empty.outcomeTaskId, null, "no dates, terms or follow-up: no task");
+});
+
+test("suggestions chase a pitch whose follow-up is due when the venue has a phone", async () => {
+  const ctx = await band("chase-suggest");
+  const { artistId } = ctx;
+  const quiet = await venue(artistId, "Example Quiet Room", { email: true, phone: true });
+  const emailOnly = await venue(artistId, "Example Email Room", { email: true });
+  const fresh = await venue(artistId, "Example Fresh Room", { email: true, phone: true });
+  const campaign = await client.bookingCampaign.create({ data: { artistId, name: "Example run", status: "active", subjectTemplate: "Booking", bodyTemplate: "Hi" } });
+  for (const [room, due] of [[quiet, -1], [emailOnly, -1], [fresh, 3]]) {
+    const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name: room.name, city: "Example City", venueId: room.id } });
+    await client.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id, status: "sent", followUpDueAt: new Date(Date.now() + due * 86_400_000) } });
+  }
+  let suggestions = await service.suggestions(artistId);
+  assert.deepEqual(suggestions.map((item) => [item.kind, item.venueId]), [["reply_chase", quiet.id]], "due, unanswered and reachable by phone only");
+  await controller.create({ kind: "reply_chase", summary: "x", venueId: quiet.id, suggestedByApp: true }, ctx.member, req, artistId);
+  suggestions = await service.suggestions(artistId);
+  assert.deepEqual(suggestions, [], "not suggested twice");
 });
