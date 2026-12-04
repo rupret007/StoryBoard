@@ -3,11 +3,13 @@ import { AuthModule } from "../auth/auth.module";
 import { BookingModule } from "../booking/booking.module";
 import { OperationalIntelligenceModule } from "../operational-intelligence/operational-intelligence.module";
 import { ManagerTodayController } from "./manager-today.controller";
+import { ManagerDigestService } from "./manager-digest.service";
+import { ManagerTodayFeedbackService } from "./manager-today-feedback.service";
 import { ManagerTodayService } from "./manager-today.service";
 
 @Module({
   imports: [AuthModule, BookingModule, OperationalIntelligenceModule],
   controllers: [ManagerTodayController],
-  providers: [ManagerTodayService]
+  providers: [ManagerTodayService, ManagerTodayFeedbackService, ManagerDigestService]
 })
 export class ManagerTodayModule {}

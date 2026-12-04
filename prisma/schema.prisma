@@ -419,6 +419,12 @@ enum ArtistProjectStatus {
   cancelled
 }
 
+enum TodayFeedbackState {
+  done
+  snoozed
+  never
+}
+
 enum DealStatus {
   draft
   proposed
@@ -615,6 +621,7 @@ model Artist {
   merchItems                  MerchItem[]
   merchSales                  MerchSale[]
   settlements                 Settlement[]
+  todayFeedback               ManagerTodayFeedback[]
   memberLedgerEntries         MemberLedgerEntry[]
   socialVoiceProfile          SocialVoiceProfile?
   socialAccounts              SocialAccount[]
@@ -653,6 +660,22 @@ model ArtistOperatingProfile {
   createdAt                DateTime  @default(now())
   updatedAt                DateTime  @updatedAt
   artist                   Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+}
+
+/// A person's done / snooze / never-suggest on one Today item, per band. Hidden items are always listed back with an undo.
+model ManagerTodayFeedback {
+  id        String             @id @default(cuid())
+  artistId  String
+  itemKey   String             @db.VarChar(200)
+  state     TodayFeedbackState
+  title     String             @db.VarChar(300)
+  hideUntil DateTime?
+  createdBy String
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+  artist    Artist             @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@unique([artistId, itemKey])
 }
 
 model ManagerSettings {

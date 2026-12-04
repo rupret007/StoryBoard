@@ -3,10 +3,12 @@ import {
   MANAGER_TODAY_HOLD_WINDOW_DAYS,
   MANAGER_TODAY_LIMIT,
   MANAGER_TODAY_STALLED_DAYS,
+  applyTodayFeedback,
   rankManagerToday,
   type ManagerTodayCandidate,
   type ManagerTodayList,
-  type ManagerTodayPrepareInput
+  type ManagerTodayPrepareInput,
+  type TodayHiddenItem
 } from "@storyboard/shared";
 import {
   BookingAgentReplyStatus,
@@ -33,7 +35,7 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 const daysBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / DAY_MS));
 const startOfUtcDay = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
-export type ManagerTodayResponse = ManagerTodayList & { generatedAt: string };
+export type ManagerTodayResponse = ManagerTodayList & { hidden: TodayHiddenItem[]; generatedAt: string };
 
 export type ManagerTodayPrepareResult = {
   type: ManagerTodayPrepareInput["type"];
@@ -51,8 +53,29 @@ export class ManagerTodayService {
     private readonly campaigns: BookingCampaignsService
   ) {}
 
-  /** Read-only. Builds candidates from records the band already has, then ranks and caps them. */
+  /**
+   * Read-only. Builds candidates from records the band already has, leaves out
+   * what a person marked done, snoozed or never-suggest (listed back as
+   * `hidden`), then ranks and caps the rest.
+   */
   async today(artistId: string, now = new Date()): Promise<ManagerTodayResponse> {
+    const [candidates, records] = await Promise.all([
+      this.candidates(artistId, now),
+      this.prisma.client.managerTodayFeedback.findMany({
+        where: { artistId },
+        select: { itemKey: true, state: true, title: true, hideUntil: true }
+      })
+    ]);
+    const { visible, hidden } = applyTodayFeedback(
+      candidates,
+      records.map((record) => ({ itemKey: record.itemKey, state: record.state, title: record.title, hideUntil: record.hideUntil?.toISOString() ?? null })),
+      now
+    );
+    return { ...rankManagerToday(visible, MANAGER_TODAY_LIMIT), hidden, generatedAt: now.toISOString() };
+  }
+
+  /** Every candidate for Today before feedback and the cap. */
+  async candidates(artistId: string, now = new Date()): Promise<ManagerTodayCandidate[]> {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
     const holdUntil = new Date(now.getTime() + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS);
@@ -239,7 +262,7 @@ export class ManagerTodayService {
       });
     }
 
-    return { ...rankManagerToday(candidates, MANAGER_TODAY_LIMIT), generatedAt: now.toISOString() };
+    return candidates;
   }
 
   /**
