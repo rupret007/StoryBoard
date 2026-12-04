@@ -31,12 +31,15 @@ import { LoggedRepliesController } from "./logged-replies.controller";
 import { LoggedRepliesService } from "./logged-replies.service";
 import { ShortNoticeController } from "./short-notice.controller";
 import { ShortNoticeService } from "./short-notice.service";
+import { WeekendBoardController } from "./weekend-board.controller";
+import { WeekendBoardService } from "./weekend-board.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
   controllers: [
     LoggedRepliesController,
     ShortNoticeController,
+    WeekendBoardController,
     BookingOpportunitiesController,
     BookingProfilesController,
     BookingProspectsController,
@@ -53,6 +56,7 @@ import { ShortNoticeService } from "./short-notice.service";
   providers: [
     LoggedRepliesService,
     ShortNoticeService,
+    WeekendBoardService,
     BookingOpportunitiesService,
     BookingProfilesService,
     BookingProspectsService,
