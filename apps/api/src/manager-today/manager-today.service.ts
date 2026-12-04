@@ -22,6 +22,7 @@ import {
 } from "../generated/prisma/enums";
 import { BookingCampaignsService } from "../booking/booking-campaigns.service";
 import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
+import { BookingNextActionsService } from "../booking/booking-next-actions.service";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -50,7 +51,8 @@ export class ManagerTodayService {
     private readonly prisma: PrismaService,
     private readonly intelligence: OperationalIntelligenceService,
     private readonly followUps: BookingFollowUpsService,
-    private readonly campaigns: BookingCampaignsService
+    private readonly campaigns: BookingCampaignsService,
+    private readonly nextActions: BookingNextActionsService
   ) {}
 
   /**
@@ -79,7 +81,7 @@ export class ManagerTodayService {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
     const holdUntil = new Date(now.getTime() + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS);
-    const [attention, venueReplies, offerReplies, agentReplies, offers, holds, readyCampaigns, overdueTasks, stalled, followUps] =
+    const [attention, venueReplies, offerReplies, agentReplies, offers, holds, readyCampaigns, overdueTasks, stalled, followUps, nextActions] =
       await Promise.all([
         this.intelligence.getApprovalAttention(artistId),
         db.bookingReply.count({ where: { artistId, processingStatus: BookingReplyProcessingStatus.unread } }),
@@ -129,7 +131,8 @@ export class ManagerTodayService {
         db.bookingOpportunity.count({
           where: { artistId, stage: { in: [BookingStage.outreach, BookingStage.conversation] }, updatedAt: { lt: stalledBefore } }
         }),
-        this.followUps.list(artistId, now)
+        this.followUps.list(artistId, now),
+        this.nextActions.list(artistId, now)
       ]);
 
     const candidates: ManagerTodayCandidate[] = [];
@@ -259,6 +262,20 @@ export class ManagerTodayService {
         detail: `No movement in ${MANAGER_TODAY_STALLED_DAYS}+ days.`,
         href: "/booking",
         count: stalled
+      });
+    }
+    if (nextActions.needsPerson.length > 0) {
+      const [item] = nextActions.needsPerson;
+      const more = nextActions.needsPerson.length - 1;
+      candidates.push({
+        kind: "booking_next_action",
+        key: `booking_next_action:${item.id}`,
+        title: `${item.label}: ${item.title}`,
+        detail: `${item.venueName ? `${item.venueName}. ` : ""}${item.reason}${
+          more ? ` ${more} more booking${more === 1 ? "" : "s"} also need a person. The inbox lists every one.` : ""
+        }`,
+        href: "/booking-inbox#next-on-bookings",
+        count: nextActions.needsPerson.length
       });
     }
 

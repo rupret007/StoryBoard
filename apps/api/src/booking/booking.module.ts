@@ -34,7 +34,9 @@ import { LoggedRepliesService } from "./logged-replies.service";
 import { ShortNoticeController } from "./short-notice.controller";
 import { ShortNoticeService } from "./short-notice.service";
 import { WeekendBoardController } from "./weekend-board.controller";
+import { BookingNextActionsController } from "./booking-next-actions.controller";
 import { WeekendBoardService } from "./weekend-board.service";
+import { BookingNextActionsService } from "./booking-next-actions.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
@@ -43,6 +45,7 @@ import { WeekendBoardService } from "./weekend-board.service";
     LoggedRepliesController,
     ShortNoticeController,
     WeekendBoardController,
+    BookingNextActionsController,
     BookingOpportunitiesController,
     BookingProfilesController,
     BookingProspectsController,
@@ -61,6 +64,7 @@ import { WeekendBoardService } from "./weekend-board.service";
     LoggedRepliesService,
     ShortNoticeService,
     WeekendBoardService,
+    BookingNextActionsService,
     BookingOpportunitiesService,
     BookingProfilesService,
     BookingProspectsService,
@@ -76,6 +80,6 @@ import { WeekendBoardService } from "./weekend-board.service";
     DealFlowService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
-  exports: [BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
+  exports: [BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
 })
 export class BookingModule {}
