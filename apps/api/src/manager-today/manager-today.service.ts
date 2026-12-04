@@ -264,14 +264,14 @@ export class ManagerTodayService {
         count: stalled
       });
     }
-    if (nextActions.needsPerson.length > 0) {
-      const [item] = nextActions.needsPerson;
+    const topAction = nextActions.needsPerson[0];
+    if (topAction) {
       const more = nextActions.needsPerson.length - 1;
       candidates.push({
         kind: "booking_next_action",
-        key: `booking_next_action:${item.id}`,
-        title: `${item.label}: ${item.title}`,
-        detail: `${item.venueName ? `${item.venueName}. ` : ""}${item.reason}${
+        key: `booking_next_action:${topAction.id}`,
+        title: `${topAction.label}: ${topAction.title}`,
+        detail: `${topAction.venueName ? `${topAction.venueName}. ` : ""}${topAction.reason}${
           more ? ` ${more} more booking${more === 1 ? "" : "s"} also need a person. The inbox lists every one.` : ""
         }`,
         href: "/booking-inbox#next-on-bookings",
