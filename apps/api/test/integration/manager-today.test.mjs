@@ -133,6 +133,12 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   assert.match(byKind.get("booking_next_action").title, /: /);
   assert.match(byKind.get("booking_next_action").detail, /StoryBoard will not|will not place the call|also need a person/);
   assert.equal(byKind.get("booking_next_action").href, "/booking-inbox#next-on-bookings");
+  // The overdue item fell off the capped list; check it on the uncapped candidates so the count is still locked.
+  const uncapped = await ctx.today.candidates(artistId);
+  const overdue = uncapped.filter((item) => item.kind === "overdue_tasks");
+  assert.equal(overdue.length, 1, "one overdue item for this band");
+  assert.equal(overdue[0].count, 1, "campaign follow-up tasks and other bands' tasks are not double counted");
+  assert.equal(list.items.some((item) => item.kind === "overdue_tasks"), false, "overdue is the item the cap hides");
   assert.deepEqual(byKind.get("follow_ups_due").action, { type: "prepare_follow_ups", label: "Prepare 1 follow-up" });
   assert.deepEqual(byKind.get("campaign_ready").action, { type: "prepare_campaign", campaignId: draft.id, label: "Prepare 2 pitches" });
   for (const item of list.items) assert.deepEqual(bookingCopyLintViolations(`${item.title} ${item.detail}`), [], item.kind);
