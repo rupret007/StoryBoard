@@ -1,0 +1,114 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bookingCopyLintViolations } from "@storyboard/shared";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, serviceMod, controllerMod, membershipMod, auditMod, rulesMod, targetsMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("booking/outcome-learning.service.js"),
+  load("booking/outcome-learning.controller.js"),
+  load("auth/membership.service.js"),
+  load("audit/audit.service.js"),
+  load("booking/band-rules.service.js"),
+  load("venues/venue-targets.service.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const service = new serviceMod.OutcomeLearningService(prisma);
+const controller = new controllerMod.OutcomeLearningController(service, new membershipMod.MembershipService(prisma));
+const targets = new targetsMod.VenueTargetsService(prisma, new auditMod.AuditService(prisma), new rulesMod.BandRulesService(prisma));
+const created = { artists: [], operators: [] };
+after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.bookingProspect.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+const status = (error) => error?.getStatus?.();
+
+async function band(label) {
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `example-learn-${label}-${randomUUID().slice(0, 8)}` } });
+  created.artists.push(artist.id);
+  await client.managerSettings.create({ data: { artistId: artist.id, timezone: "America/Chicago" } });
+  const viewer = await client.operator.create({ data: { email: `viewer-${randomUUID().slice(0, 8)}@example.com` } });
+  created.operators.push(viewer.id);
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: viewer.id, role: "viewer" } });
+  const campaign = await client.bookingCampaign.create({ data: { artistId: artist.id, name: "Example run", status: "active", subjectTemplate: "Example Band at {{prospectName}}", bodyTemplate: "Hi" } });
+  const approval = await client.approvalRequest.create({ data: { artistId: artist.id, title: "Example pitch", status: "executed", actionType: "outbound_email_batch", payload: {} } });
+  return { artistId: artist.id, viewer, campaign, approval };
+}
+
+// Tuesday Nov 3, 2026, 10 AM Chicago.
+const SENT = new Date("2026-11-03T16:00:00.000Z");
+
+/** One sent pitch to a room of this capacity; optionally a reply and a booking. */
+async function sentPitch(ctx, n, capacity, { reply = null, replyBefore = false, booked = false } = {}) {
+  const { artistId } = ctx;
+  const venue = await client.venue.create({ data: { artistId, name: `Example Room ${n}`, city: "Example City", capacity } });
+  const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name: venue.name, city: "Example City", venueId: venue.id } });
+  const opportunity = booked ? await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: `${venue.name} show`, stage: "confirmed" } }) : null;
+  const recipient = await client.bookingCampaignRecipient.create({ data: { campaignId: ctx.campaign.id, prospectId: prospect.id, status: "sent", opportunityId: opportunity?.id ?? null } });
+  await client.bookingCampaignDelivery.create({ data: { artistId, approvalId: ctx.approval.id, recipientId: recipient.id, status: "sent", sentAt: SENT } });
+  if (reply) {
+    await client.bookingReply.create({ data: {
+      artistId, recipientId: recipient.id, providerMessageId: `example-${randomUUID()}`, providerThreadId: `example-thread-${recipient.id}`,
+      fromEmail: "booker@example.com", receivedAt: new Date(SENT.getTime() + (replyBefore ? -86_400_000 : 86_400_000)), intent: reply
+    } });
+  }
+}
+
+test("rates by template, venue type and send timing; small groups and non-replies are never overclaimed; clear differences move the pitch list", async () => {
+  const ctx = await band("main");
+  const other = await band("other");
+  for (let i = 0; i < 30; i += 1) await sentPitch(ctx, `s${i}`, 100, { reply: i < 18 ? "interested" : null, booked: i < 9 });
+  for (let i = 0; i < 40; i += 1) {
+    await sentPitch(ctx, `b${i}`, 900, {
+      reply: i < 3 ? "interested" : i < 13 ? "out_of_office" : i < 20 ? "interested" : null,
+      replyBefore: i >= 13 && i < 20,
+      booked: false
+    });
+  }
+  for (let i = 0; i < 4; i += 1) await sentPitch(ctx, `m${i}`, 300, { reply: "interested" });
+  for (let i = 0; i < 12; i += 1) await sentPitch(other, `o${i}`, 900, { reply: "interested", booked: true });
+
+  const learning = await service.get(ctx.artistId);
+  assert.equal(learning.pitches, 74, "one row per recipient; other bands never counted");
+  assert.equal(learning.timezone, "America/Chicago");
+  const by = (dimension, key) => learning.groups.find((row) => row.dimension === dimension && row.key === key);
+  const big = by("venue_type", "venue, over 500");
+  assert.equal(big.reply.rate, 3 / 40, "out-of-office notes and replies from before the pitch are not replies");
+  assert.equal(big.reply.vsOverall, "below");
+  assert.equal(by("venue_type", "venue, under 150").booking.vsOverall, "above");
+  const mid = by("venue_type", "venue, 150 to 500");
+  assert.deepEqual([mid.pitches, mid.reply.rate, mid.reply.vsOverall], [4, null, "too_few"]);
+  assert.equal(by("send_day", "2").label, "Tuesday");
+  assert.equal(by("send_time", "morning").pitches, 74);
+  assert.equal(learning.groups.filter((row) => row.dimension === "template").length, 1);
+  const text = JSON.stringify(learning);
+  assert.equal(text.includes("@example.com") || text.includes("Example Room"), false, "counts and labels only");
+  for (const row of learning.groups) assert.deepEqual(bookingCopyLintViolations(row.reason), []);
+
+  // Two fresh rooms to pitch: the small one is lifted, the big one lowered, each saying why.
+  const small = await client.venue.create({ data: { artistId: ctx.artistId, name: "Example New Small", city: "Example City", capacity: 120 } });
+  const large = await client.venue.create({ data: { artistId: ctx.artistId, name: "Example New Large", city: "Example City", capacity: 1200 } });
+  for (const venue of [small, large]) await client.contact.create({ data: { artistId: ctx.artistId, venueId: venue.id, fullName: "Example Booker", email: `b-${randomUUID().slice(0, 8)}@example.com` } });
+  const list = await targets.list(ctx.artistId);
+  const ids = list.pitch.map((row) => row.venueId);
+  assert.ok(ids.indexOf(small.id) < ids.indexOf(large.id));
+  assert.match(list.pitch.find((row) => row.venueId === small.id).reasons.join(" "), /Past pitches to this kind of room \(venue, under 150\): bookings clearly above/);
+  assert.match(list.pitch.find((row) => row.venueId === large.id).reasons.join(" "), /clearly below/);
+
+  assert.ok(Array.isArray((await controller.get(ctx.viewer, {}, ctx.artistId)).groups), "any band role can read");
+  await assert.rejects(controller.get(ctx.viewer, {}, other.artistId), (error) => [403, 404].includes(status(error)));
+  assert.equal(await client.approvalRequest.count({ where: { artistId: ctx.artistId } }), 1, "nothing new prepared");
+});

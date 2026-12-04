@@ -34,6 +34,8 @@ import { LoggedRepliesService } from "./logged-replies.service";
 import { ShortNoticeController } from "./short-notice.controller";
 import { ShortNoticeService } from "./short-notice.service";
 import { WeekendBoardController } from "./weekend-board.controller";
+import { OutcomeLearningController } from "./outcome-learning.controller";
+import { OutcomeLearningService } from "./outcome-learning.service";
 import { WeekendBoardService } from "./weekend-board.service";
 
 @Module({
@@ -42,7 +44,7 @@ import { WeekendBoardService } from "./weekend-board.service";
     QuietVenuesController,
     LoggedRepliesController,
     ShortNoticeController,
-    WeekendBoardController,
+    WeekendBoardController, OutcomeLearningController,
     BookingOpportunitiesController,
     BookingProfilesController,
     BookingProspectsController,
@@ -61,6 +63,7 @@ import { WeekendBoardService } from "./weekend-board.service";
     LoggedRepliesService,
     ShortNoticeService,
     WeekendBoardService,
+    OutcomeLearningService,
     BookingOpportunitiesService,
     BookingProfilesService,
     BookingProspectsService,

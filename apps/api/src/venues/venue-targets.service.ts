@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   bandToday,
+  outcomeVenueType,
+  outcomeVenueTypeSignal,
   programmingWindow,
   rankVenueTargets,
   venueContactLaneTaskTitle,
@@ -11,6 +13,7 @@ import type { PrismaClient } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { BandRulesService } from "../booking/band-rules.service";
 import { crmWebsite } from "../booking-agent/venue-discovery-sources";
+import { loadOutcomeLearning } from "../booking/outcome-learning";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueContactHistory, venueTimeZone } from "./venue-contact-history";
 
@@ -52,7 +55,7 @@ export class VenueTargetsService {
           id: true, name: true, city: true, region: true, country: true, capacity: true, fitScore: true, notes: true,
           driveMinutesFromBase: true, programmingMonths: true, relationshipTier: true, doNotContact: true,
           contacts: { where: { artistId, email: { not: null } }, take: 1, select: { id: true } },
-          bookingProspects: { where: { artistId, websiteUrl: { not: null } }, take: 1, select: { id: true } },
+          bookingProspects: { where: { artistId }, orderBy: { id: "asc" }, take: 5, select: { websiteUrl: true, kind: true } },
           events: { where: { artistId, status: { not: "cancelled" }, startsAt: { lt: now } }, take: 1, select: { id: true } },
           opportunities: {
             where: { artistId, stage: { notIn: ["closed"] } },
@@ -65,6 +68,8 @@ export class VenueTargetsService {
         }
       })
     ]);
+    // Past pitch outcomes nudge the ranking only where a difference is clear.
+    const learning = venues.length ? await loadOutcomeLearning(db, artistId, zone) : null;
     const history = venues.length ? await venueContactHistory(db, artistId, venues.map((venue) => venue.id)) : new Map<string, Date>();
     const today = bandToday(now, zone);
 
@@ -73,7 +78,8 @@ export class VenueTargetsService {
       const dates = [sent ? bandToday(sent, zone) : null, venue.touches[0]?.occurredOn.toISOString().slice(0, 10) ?? null]
         .filter((value): value is string => Boolean(value)).sort();
       const hasEmail = venue.contacts.length > 0;
-      const hasWebsite = Boolean(crmWebsite(venue.notes)) || venue.bookingProspects.length > 0;
+      const hasWebsite = Boolean(crmWebsite(venue.notes)) || venue.bookingProspects.some((prospect) => prospect.websiteUrl !== null);
+      const kind = venue.bookingProspects.find((prospect) => prospect.kind !== "venue")?.kind ?? "venue";
       const fit = venueFit(venue, profile, {
         venueId: venue.id, hasBookingEmail: hasEmail, hasWebsite,
         playedBefore: venue.events.length > 0, activeStage: venue.opportunities[0]?.stage ?? null,
@@ -86,7 +92,8 @@ export class VenueTargetsService {
         hasEmail, hasWebsite, lastContactedOn: dates.at(-1) ?? null,
         activeStage: stage && stage !== "target" ? stage : null,
         season: programmingWindow(venue.programmingMonths, now, zone).state,
-        driveMinutes: venue.driveMinutesFromBase
+        driveMinutes: venue.driveMinutesFromBase,
+        learned: learning ? outcomeVenueTypeSignal(learning, outcomeVenueType(kind, venue.capacity)) : null
       };
     });
 

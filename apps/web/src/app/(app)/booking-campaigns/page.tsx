@@ -6,6 +6,7 @@ import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, Book
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
 import { ShortNoticeCard } from "./short-notice-card";
+import { OutcomeLearningCard } from "./outcome-learning-card";
 import { WeekendBoardCard, type WeekendBoardView } from "./weekend-board-card";
 
 export default async function BookingCampaignsPage({ searchParams }: {
@@ -103,6 +104,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
       {showCampaignTools ? <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} /> : null}
       {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
       {followUps ? <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} /> : null}
+      {showCampaignTools ? <OutcomeLearningCard key={`outcomes-${artistId ?? "unverified"}`} artistId={artistId} /> : null}
       <BookingCampaignsClient
         key={`${artistId ?? "unavailable"}:${typeof source === "string" ? source : "campaigns"}`}
         artistId={artistId}

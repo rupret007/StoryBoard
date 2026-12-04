@@ -27,6 +27,8 @@ export type VenueTargetInput = {
   activeStage: string | null;
   season: VenueTargetSeason;
   driveMinutes: number | null;
+  /** What past pitches to this kind of room say, only when the difference is clear. */
+  learned?: { points: number; reason: string } | null;
 };
 
 /** Only rules the band has set are checked. */
@@ -98,6 +100,7 @@ export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: Ven
     if (since === null) { score += 10; reasons.push("Never contacted"); }
     else if (since >= 90) { score += 8; reasons.push(`Last contacted ${since} days ago`); }
     else { score += 4; reasons.push(`Last contacted ${since} days ago`); }
+    if (venue.learned) { score += venue.learned.points; reasons.push(venue.learned.reason); }
     score += SEASON_POINTS[venue.season];
     if (venue.season === "open_now") reasons.push("Booking season is open");
     else if (venue.season === "opens_soon") reasons.push("Booking season opens soon");
