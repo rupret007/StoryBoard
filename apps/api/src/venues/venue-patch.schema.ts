@@ -1,4 +1,4 @@
-import { venueSchedulingFields } from "@storyboard/shared";
+import { venueGenresSchema, venueSchedulingFields } from "@storyboard/shared";
 import { z } from "zod";
 
 /** Allowed PATCH fields only; unknown keys rejected via `.strict()`. */
@@ -11,6 +11,7 @@ export const venuePatchSchema = z
     country: z.string().nullable().optional(),
     addressLine: z.string().nullable().optional(),
     capacity: z.number().int().nonnegative().nullable().optional(),
+    genres: venueGenresSchema.optional(),
     notes: z.string().nullable().optional(),
     lat: z.number().nullable().optional(),
     lng: z.number().nullable().optional(),
