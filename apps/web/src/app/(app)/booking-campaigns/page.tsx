@@ -6,6 +6,7 @@ import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, Book
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
 import { ShortNoticeCard } from "./short-notice-card";
+import { WeekendBoardCard, type WeekendBoardView } from "./weekend-board-card";
 
 export default async function BookingCampaignsPage({ searchParams }: {
   searchParams?: Promise<{ from?: string | string[] }>;
@@ -28,6 +29,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
   let campaignsLoaded = false;
   let loadError: string | null = null;
+  let weekendBoard: WeekendBoardView | null = null;
+  let weekendLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -47,6 +50,13 @@ export default async function BookingCampaignsPage({ searchParams }: {
       )) : [],
       showCampaignTools ? serverApiFetch<FollowUpRow[]>("/booking-campaigns/follow-ups", readOptions) : null
     ]);
+    if (showCampaignTools) {
+      try {
+        weekendBoard = await serverApiFetch<WeekendBoardView>("/weekend-board", readOptions);
+      } catch {
+        weekendLoadError = true;
+      }
+    }
     if (followUpRows.status === "fulfilled") followUps = followUpRows.value;
     campaignsLoaded = campaignRows.status === "fulfilled";
     if (campaignRows.status === "fulfilled") campaigns = campaignRows.value;
@@ -90,6 +100,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
           : "Write booking pitches, choose who to contact, and review each message."}
         actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
       />
+      {showCampaignTools ? <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} /> : null}
       {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
       {followUps ? <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} /> : null}
       <BookingCampaignsClient
