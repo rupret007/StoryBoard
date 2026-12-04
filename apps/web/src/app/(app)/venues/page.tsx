@@ -2,6 +2,7 @@ import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { VenueResearch } from "@storyboard/shared";
 import type { BookingProfileResponse, Venue } from "@/lib/types";
+import { VenueTargetsCard } from "./venue-targets-card";
 import { VenuesClient } from "./venues-client";
 
 export default async function VenuesPage({ searchParams }: {
@@ -38,7 +39,10 @@ export default async function VenuesPage({ searchParams }: {
         description="Save places you’d like to play, along with their booking contacts."
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
-        <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />
+        <>
+          <VenueTargetsCard key={`targets-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
+          <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />
+        </>
       )}
     </div>
   );
