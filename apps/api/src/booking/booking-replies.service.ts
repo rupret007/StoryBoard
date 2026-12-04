@@ -17,6 +17,7 @@ import { GMAIL_READONLY_SCOPE } from "../integrations/google-oauth.constants";
 import { PrismaService } from "../prisma/prisma.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { applyStageSignal } from "./stage-automation";
+import { isLoggedReplyThread } from "@storyboard/shared";
 
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
@@ -120,6 +121,7 @@ export class BookingRepliesService {
     const reply = await this.get(artistId, id);
     const settings = await this.settings(artistId);
     if (!settings.aiAnalysisEnabled) throw new BadRequestException("Enable AI email analysis before analyzing replies");
+    if (reply.analysisMode === "logged") throw new BadRequestException("This reply was logged by hand. Edit what was read instead of analyzing it.");
     const adapters = await this.registry.resolveForArtist(artistId);
     const message = (await adapters.gmail.getTrackedThread(reply.providerThreadId)).find((item) => item.messageId === reply.providerMessageId);
     if (!message?.bodyText) throw new BadRequestException("The tracked Gmail reply body is unavailable");
@@ -197,7 +199,7 @@ export class BookingRepliesService {
     const reply = await this.get(artistId, id);
     const to = reply.recipient.contact?.email;
     if (!to) throw new BadRequestException("The campaign recipient has no contact email");
-    const approval = await this.approvals.create(artistId, { title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to, subject: input.subject, body: input.body, threadId: reply.providerThreadId } }], bookingReplyId: id }, opportunityId: reply.opportunityId, proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId });
+    const approval = await this.approvals.create(artistId, { title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to, subject: input.subject, body: input.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: id }, opportunityId: reply.opportunityId, proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId });
     return { approval, preview: { to, subject: input.subject, body: input.body } };
   }
 

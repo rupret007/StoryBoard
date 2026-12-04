@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  isLoggedReplyThread,
   buildReplyTriage,
   replyCanBeAnswered,
   replyStarterDraft,
@@ -180,7 +181,7 @@ export class ReplyTriageService {
       const [approval] = await this.approvals.createMany(artistId, [{
         title: `Draft reply to ${reply.recipient.prospect.name}`,
         actionType: "outbound_email_batch",
-        payload: { drafts: [{ message: { to, subject: draft.subject, body: draft.body, threadId: reply.providerThreadId } }], bookingReplyId: reply.id },
+        payload: { drafts: [{ message: { to, subject: draft.subject, body: draft.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: reply.id },
         opportunityId: reply.opportunityId,
         proposedBy: actorLabel,
         status: ApprovalStatus.pending,
