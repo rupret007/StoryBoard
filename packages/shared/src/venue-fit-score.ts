@@ -14,8 +14,6 @@ export type VenueFitFactor = (typeof VENUE_FIT_FACTORS)[number];
 export const VENUE_FIT_WEIGHTS: Record<VenueFitFactor, number> = {
   capacity: 20, draw: 20, distance: 15, genre: 10, outcomes: 20, tier: 15
 };
-/** Drive limit used when the band has not set one. */
-export const VENUE_FIT_DEFAULT_DRIVE_MINUTES = 180;
 /** Fewer known factors than this and no score is given. */
 export const VENUE_FIT_MIN_FACTORS = 2;
 
@@ -87,8 +85,10 @@ function drawFactor(input: VenueFitScoreInput) {
 
 function distanceFactor(input: VenueFitScoreInput) {
   if (input.driveMinutes == null) return unknown("distance", "Drive time not recorded");
-  const limit = input.maxDriveMinutes ?? VENUE_FIT_DEFAULT_DRIVE_MINUTES;
-  const source = input.maxDriveMinutes == null ? "the default limit" : "your limit";
+  // No band drive limit means distance is unknown: never guess a limit.
+  if (input.maxDriveMinutes == null) return unknown("distance", "No drive limit set, so distance is left out");
+  const limit = input.maxDriveMinutes;
+  const source = "your limit";
   const minutes = input.driveMinutes;
   if (minutes <= limit / 2) return known("distance", 1, `${minutes} min drive, well inside ${source} of ${limit}`);
   if (minutes <= limit) return known("distance", 2 / 3, `${minutes} min drive, inside ${source} of ${limit}`);

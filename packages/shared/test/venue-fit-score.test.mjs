@@ -43,7 +43,8 @@ test("missing facts are left out, never guessed; too few known factors gives no 
   assert.ok(none.factors.every((row) => !row.known && row.points === 0));
   const one = venueFitScore({ ...blank, tier: "warm" });
   assert.equal(one.score, null, "one factor is not enough");
-  const two = venueFitScore({ ...blank, tier: "warm", driveMinutes: 60 });
+  assert.equal(venueFitScore({ ...blank, tier: "warm", driveMinutes: 60 }).score, null, "a drive time with no band limit is not a known fact");
+  const two = venueFitScore({ ...blank, tier: "warm", driveMinutes: 60, maxDriveMinutes: 120 });
   // tier 12/15 + distance 15/15 over 30 known points
   assert.equal(two.score, 90);
   assert.equal(two.basedOn, 2);
@@ -65,14 +66,33 @@ test("bad signals pull the score down with plain reasons", () => {
   assert.equal(result.score, 5);
 });
 
-test("near misses score half, and the default drive limit is named when the band has none", () => {
-  const result = venueFitScore({ ...full, capacity: 80, typicalDraw: 100, driveMinutes: 150, maxDriveMinutes: null, latestRebook: "maybe" });
+test("near misses score half", () => {
+  const result = venueFitScore({ ...full, capacity: 80, typicalDraw: 100, driveMinutes: 150, latestRebook: "maybe" });
   assert.equal(factor(result, "capacity").points, 10);
   assert.match(factor(result, "capacity").reason, /just under/);
   assert.equal(factor(result, "draw").points, 10);
   assert.match(factor(result, "draw").reason, /a bit more than the room holds/);
-  assert.match(factor(result, "distance").reason, /inside the default limit of 180/);
+  assert.match(factor(result, "distance").reason, /inside your limit of 180/);
   assert.equal(factor(result, "outcomes").reason, "Last show here: maybe rebook");
+});
+
+test("with no band drive limit, distance is unknown and not counted, never a guessed default", () => {
+  const result = venueFitScore({ ...full, driveMinutes: 150, maxDriveMinutes: null });
+  const distance = factor(result, "distance");
+  assert.equal(distance.known, false);
+  assert.equal(distance.points, 0);
+  assert.equal(distance.reason, "No drive limit set, so distance is left out");
+  assert.equal(result.basedOn, 5);
+  assert.equal(result.summary, `Fit score ${result.score}/100 from 5 of 6 factors`);
+  // A tier plus a drive time with no limit is one known fact: too few to publish a score.
+  const thin = venueFitScore({ ...blank, tier: "regular", driveMinutes: 40, maxDriveMinutes: null });
+  assert.equal(thin.basedOn, 1);
+  assert.equal(thin.score, null);
+  assert.equal(factor(thin, "distance").known, false);
+  // The same facts with a real limit do give a score.
+  const limited = venueFitScore({ ...blank, tier: "regular", driveMinutes: 40, maxDriveMinutes: 180 });
+  assert.equal(limited.basedOn, 2);
+  assert.equal(limited.score, 100);
 });
 
 test("same inputs always give the same score", () => {

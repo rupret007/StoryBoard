@@ -84,6 +84,12 @@ test("pitch list ranks this band's venues, leaves out DNC, in-progress and recen
   const pitchIds = list.pitch.map((row) => row.venueId);
   assert.ok(pitchIds.includes(good.id) && pitchIds.includes(far.id) && pitchIds.includes(noted.id), "a note is not contact");
   assert.equal(pitchIds.indexOf(far.id) < pitchIds.indexOf(good.id), false, "warm and rated ranks first with no rules");
+  const goodFit = list.pitch.find((row) => row.venueId === good.id).fit;
+  const goodDistance = goodFit.factors.find((row) => row.factor === "distance");
+  assert.equal(goodDistance.known, false, "no band drive limit: distance is unknown, not a guessed default");
+  assert.equal(goodDistance.reason, "No drive limit set, so distance is left out");
+  assert.equal(goodFit.basedOn, 1, "only the tier is known");
+  assert.equal(goodFit.score, null, "a tier plus a drive time with no limit is too few facts for a score");
   assert.deepEqual(list.callLane.map((row) => [row.venueId, row.contactPath]).sort(), [[form.id, "web_form"], [phone.id, "call"]].sort());
   assert.deepEqual(list.excluded.map((row) => [row.venueId, row.reason]), [
     [busy.id, "Already in progress (conversation)"],
