@@ -5,6 +5,7 @@ import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { BookingInboxClient } from "./booking-inbox-client";
 import { DealFlowPanel, type DealFlowItem } from "./deal-flow-panel";
 import { LogReplyCard } from "./log-reply-card";
+import { QuietVenuesCard, type QuietVenuesView } from "./quiet-venues-card";
 import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
 import { ReplyVoiceCard, type ReplyVoiceView } from "./reply-voice-card";
 
@@ -22,6 +23,8 @@ export default async function BookingInboxPage() {
   let deals: DealFlowItem[] | null = null;
   let dealsLoadError = false;
   let voice: ReplyVoiceView | null = null;
+  let quiet: QuietVenuesView | null = null;
+  let quietLoadError = false;
   let voiceLoadError = false;
   try {
     const access = await serverBandAccess();
@@ -47,6 +50,11 @@ export default async function BookingInboxPage() {
     } catch {
       voiceLoadError = true;
     }
+    try {
+      quiet = await serverApiFetch<QuietVenuesView>("/quiet-venues", { cache: "no-store", artistId });
+    } catch {
+      quietLoadError = true;
+    }
   } catch {
     loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
@@ -57,6 +65,7 @@ export default async function BookingInboxPage() {
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
         <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
+        <QuietVenuesCard key={`quiet-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} view={quiet} loadError={quietLoadError} />
         <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
       </>)}
