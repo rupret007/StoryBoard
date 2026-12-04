@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { bandToday, buildGrokBotBriefing, grokBotSuggestions, type GrokBotResult, type GrokBotResultEntry } from "@storyboard/shared";
+import { GROKBOT_CONTACT_KINDS, GROKBOT_INTEREST_LABELS, bandToday, buildGrokBotBriefing, grokBotPlan, grokBotSuggestions, type GrokBotBriefing, type GrokBotResult, type GrokBotResultEntry } from "@storyboard/shared";
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "../generated/prisma/client";
 import { AuditSeverity, BookingStage, DealStatus } from "../generated/prisma/enums";
@@ -16,7 +16,22 @@ const DISPATCH_TIMEOUT_MS = 10_000;
 const ESCALATION_SELECT = { id: true, kind: true, status: true, venueId: true, opportunityId: true, replyId: true, summary: true, deepLink: true, suggestedByApp: true, lastError: true, responseNote: true, responseApprovalId: true, respondedAt: true, briefing: true, approvedAt: true, result: true, createdAt: true } as const;
 /** Escalations still waiting or in flight; a venue or booking with one is not suggested again. */
 const OPEN_STATUSES = ["awaiting_approval", "not_configured", "sent", "failed", "in_progress"] as const;
-const ESCALATION_KINDS_NEEDING_CONTACT = new Set(["call", "negotiate"]);
+const ESCALATION_KINDS_NEEDING_CONTACT = new Set<string>(GROKBOT_CONTACT_KINDS);
+const DAY_MS = 86_400_000;
+const noonUtc = (day: string) => new Date(`${day}T12:00:00.000Z`);
+const shortDay = (day: string) => noonUtc(day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).replace(",", "");
+
+function briefOf(briefing: unknown) {
+  const value = briefing as Partial<GrokBotBriefing> | null;
+  if (!value || typeof value.text !== "string") return null;
+  return { plan: value.plan ?? null, guardrails: Array.isArray(value.guardrails) ? value.guardrails : [], text: value.text };
+}
+
+/** Audit counts only: never the dates, terms or any contact detail. */
+function outcomeAudit(result: GrokBotResult, applied: { taskId: string | null; targetDateSet: boolean }) {
+  if (!result.booking) return {};
+  return { booking: { reached: result.booking.reached, interest: result.booking.interest, datesOffered: result.booking.datesOffered.length, hasTerms: Boolean(result.booking.offerTerms), followUp: Boolean(result.booking.followUpOn), outcomeTaskId: applied.taskId, targetDateSet: applied.targetDateSet } };
+}
 
 export type CreateEscalationInput = {
   kind: GrokBotKind;
@@ -25,6 +40,9 @@ export type CreateEscalationInput = {
   opportunityId?: string | undefined;
   replyId?: string | undefined;
   suggestedByApp?: boolean | undefined;
+  targetDates?: string[] | undefined;
+  ask?: string | undefined;
+  fallback?: string | undefined;
 };
 
 export type GrokBotAnswer = {
@@ -83,6 +101,15 @@ export class GrokBotEscalationsService {
     const venue = venueId ? await db.venue.findFirst({ where: { id: venueId, artistId }, select: { id: true, name: true, city: true } }) : null;
     if (venueId && !venue) throw new NotFoundException("Venue not found");
     if (input.kind === "call" && !venue) throw new BadRequestException("Pick a venue for Grok Bot to call");
+    if (input.kind === "reply_chase" && !venue) throw new BadRequestException("Pick the venue whose reply Grok Bot should chase");
+    const zone = await venueTimeZone(db, artistId);
+    const today = bandToday(new Date(), zone);
+    const targetDates = [...new Set(input.targetDates ?? [])].sort();
+    for (const day of targetDates) {
+      const parsed = noonUtc(day);
+      if (Number.isNaN(parsed.getTime()) || !parsed.toISOString().startsWith(day)) throw new BadRequestException(`${day} is not a real date`);
+      if (day < today) throw new BadRequestException(`${day} has already passed. Pick dates from today on.`);
+    }
 
     // Only a call needs a number, and only the venue's own listed phone (never a person's email).
     let venuePublicPhone: string | null = null;
@@ -99,18 +126,18 @@ export class GrokBotEscalationsService {
 
     const webUrl = this.config.get<string>("WEB_URL") ?? "http://localhost:3000";
     const deepLink = grokBotDeepLink(webUrl, { opportunityId, replyId, venueId: venue?.id ?? null });
-    const briefing = await this.briefing(artistId, artist.name, input.kind, summary, venue, opportunityId);
+    const briefing = await this.briefing(artistId, artist.name, input.kind, summary, venue, opportunityId, { targetDates, ask: input.ask, fallback: input.fallback });
 
     // A handoff waits for an owner. Nothing goes to Grok Bot until an owner approves it.
     const row = await db.grokBotEscalation.create({
       data: { artistId, kind: input.kind, status: "awaiting_approval", venueId: venue?.id ?? null, opportunityId, replyId, summary, deepLink, requestedByOperatorId: operator.id, suggestedByApp: input.suggestedByApp === true, payload: {}, briefing: briefing as unknown as Prisma.InputJsonValue }
     });
-    await this.audit.log({ artistId, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: "grokbot.escalation.requested", actorLabel: operator.email, actorOperatorId: operator.id, metadata: { kind: input.kind, venueId: venue?.id ?? null, opportunityId, replyId, suggestedByApp: input.suggestedByApp === true, awaitingApproval: true } });
+    await this.audit.log({ artistId, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: "grokbot.escalation.requested", actorLabel: operator.email, actorOperatorId: operator.id, metadata: { kind: input.kind, venueId: venue?.id ?? null, opportunityId, replyId, suggestedByApp: input.suggestedByApp === true, awaitingApproval: true, targetDates: targetDates.length } });
     return this.get(artistId, row.id);
   }
 
   /** The briefing packet: goal, context, facts the band already has, questions and guardrails. Names only; no contact details. */
-  private async briefing(artistId: string, bandName: string, kind: GrokBotKind, summary: string, venue: { id: string; name: string; city: string | null } | null, opportunityId: string | null) {
+  private async briefing(artistId: string, bandName: string, kind: GrokBotKind, summary: string, venue: { id: string; name: string; city: string | null } | null, opportunityId: string | null, ask: { targetDates: string[]; ask?: string | undefined; fallback?: string | undefined }) {
     const db = this.prisma.client;
     const [rulesView, venueRow, booking, history, zone] = await Promise.all([
       this.rules.get(artistId),
@@ -120,7 +147,10 @@ export class GrokBotEscalationsService {
       venueTimeZone(db, artistId)
     ]);
     const last = venue ? history.get(venue.id) ?? null : null;
+    const dates = ask.targetDates.length ? ask.targetDates : booking?.targetDate ? [booking.targetDate.toISOString().slice(0, 10)] : [];
+    const feeFloor = rulesView.facts.find((fact) => fact.startsWith("Fee floor: "))?.slice("Fee floor: ".length) ?? null;
     return buildGrokBotBriefing({
+      plan: grokBotPlan({ kind, bandName, dates, feeFloor, ask: ask.ask, fallback: ask.fallback }),
       kind, summary, bandName,
       venue: venue ? { name: venue.name, city: venue.city, tier: venueRow?.relationshipTier ?? null, lastContactedOn: last ? bandToday(last, zone) : null, showsPlayed: venueRow?._count.events ?? 0 } : null,
       booking: booking ? { title: booking.title, stage: booking.stage, targetDate: booking.targetDate ? booking.targetDate.toISOString().slice(0, 10) : null } : null,
@@ -163,7 +193,8 @@ export class GrokBotEscalationsService {
       escalationId: row.id, createdAt: row.createdAt, artist, kind: row.kind, venue: venue ? { id: venue.id, name: venue.name, city: venue.city } : null, venuePublicPhone,
       opportunityId: row.opportunityId, replyId: row.replyId, summary: row.summary, deepLink: row.deepLink,
       requestedBy: { id: row.requestedByOperatorId, name: requester?.name ?? null },
-      suggestedByApp: row.suggestedByApp, callbackUrl: `${apiUrl}${GROKBOT_CALLBACK_PATH}`
+      suggestedByApp: row.suggestedByApp, callbackUrl: `${apiUrl}${GROKBOT_CALLBACK_PATH}`,
+      brief: briefOf(row.briefing)
     });
     await db.grokBotEscalation.update({ where: { id: row.id }, data: { payload } });
 
@@ -191,7 +222,7 @@ export class GrokBotEscalationsService {
   /** A person records what Grok Bot found (for example from a chat). Only after an owner approved the handoff. */
   async recordResult(artistId: string, id: string, input: GrokBotResultEntry, operator: { id: string; email: string }) {
     const db = this.prisma.client;
-    const row = await db.grokBotEscalation.findFirst({ where: { id, artistId }, select: { id: true, approvedAt: true, status: true, result: true, opportunityId: true, summary: true } });
+    const row = await db.grokBotEscalation.findFirst({ where: { id, artistId }, select: { id: true, approvedAt: true, status: true, result: true, opportunityId: true, venueId: true, summary: true } });
     if (!row) throw new NotFoundException("Escalation not found");
     if (!row.approvedAt) throw new ConflictException("An owner has to approve this handoff first.");
     if (row.result) throw new ConflictException("A result is already recorded for this handoff.");
@@ -201,6 +232,7 @@ export class GrokBotEscalationsService {
       data: { result: result as unknown as Prisma.InputJsonValue, status: "answered", respondedAt: new Date(), responseNote: result.summary }
     });
     if (claimed.count !== 1) throw new ConflictException("A result is already recorded for this handoff.");
+    const applied = await this.applyBookingOutcome(db, artistId, row, result);
     let taskId: string | null = null;
     if (followUpTask && result.nextSteps[0]) {
       const sourceKey = `grokbot-result:${row.id}`;
@@ -212,8 +244,45 @@ export class GrokBotEscalationsService {
       });
       taskId = task.id;
     }
-    await this.audit.log({ artistId, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: "grokbot.escalation.result_recorded", actorLabel: operator.email, actorOperatorId: operator.id, metadata: { outcome: result.outcome, facts: result.facts.length, nextSteps: result.nextSteps.length, taskId } });
-    return { ...(await this.get(artistId, row.id)), taskId };
+    await this.audit.log({ artistId, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: "grokbot.escalation.result_recorded", actorLabel: operator.email, actorOperatorId: operator.id, metadata: { outcome: result.outcome, facts: result.facts.length, nextSteps: result.nextSteps.length, taskId, ...outcomeAudit(result, applied) } });
+    return { ...(await this.get(artistId, row.id)), taskId, outcomeTaskId: applied.taskId, targetDateSet: applied.targetDateSet };
+  }
+
+  /**
+   * A call or chase outcome flows into the booking: the first date offered
+   * fills an empty target date, and one task holds the dates, terms and
+   * follow-up. Nothing is accepted or sent; the band decides.
+   */
+  private async applyBookingOutcome(
+    db: Pick<Prisma.TransactionClient, "venue" | "bookingOpportunity" | "task">,
+    artistId: string,
+    row: { id: string; opportunityId: string | null; venueId: string | null },
+    result: GrokBotResult
+  ): Promise<{ taskId: string | null; targetDateSet: boolean }> {
+    const outcome = result.booking;
+    if (!outcome) return { taskId: null, targetDateSet: false };
+    const dates = [...new Set(outcome.datesOffered)].sort();
+    let targetDateSet = false;
+    if (dates[0] && row.opportunityId) {
+      const updated = await db.bookingOpportunity.updateMany({ where: { id: row.opportunityId, artistId, targetDate: null }, data: { targetDate: noonUtc(dates[0]) } });
+      targetDateSet = updated.count === 1;
+    }
+    if (!dates.length && !outcome.offerTerms && !outcome.followUpOn) return { taskId: null, targetDateSet };
+    const venue = row.venueId ? await db.venue.findFirst({ where: { id: row.venueId, artistId }, select: { name: true } }) : null;
+    const parts = [
+      `${venue?.name ?? "Venue"}: ${outcome.reached ? GROKBOT_INTEREST_LABELS[outcome.interest].toLowerCase() : "not reached"}.`,
+      dates.length ? `Dates offered: ${dates.map(shortDay).join(", ")}.` : "",
+      outcome.offerTerms ? `Terms: ${outcome.offerTerms}.` : "",
+      outcome.followUpOn ? `Follow up ${shortDay(outcome.followUpOn)}${outcome.followUpNote ? `: ${outcome.followUpNote}` : ""}.` : ""
+    ].filter(Boolean);
+    const sourceKey = `grokbot-outcome:${row.id}`;
+    const task = await db.task.upsert({
+      where: { artistId_sourceKey: { artistId, sourceKey } },
+      create: { artistId, sourceKey, opportunityId: row.opportunityId, title: parts.join(" ").replace(/\.\.+/g, ".").slice(0, 300), dueAt: outcome.followUpOn ? noonUtc(outcome.followUpOn) : new Date(Date.now() + DAY_MS) },
+      update: {},
+      select: { id: true }
+    });
+    return { taskId: task.id, targetDateSet };
   }
 
   /** Read-only: where asking Grok Bot would help. Never for do-not-contact venues or work already handed off. */
@@ -227,7 +296,8 @@ export class GrokBotEscalationsService {
         select: {
           id: true, name: true, notes: true, doNotContact: true,
           contacts: { where: { artistId }, select: { email: true, phone: true }, take: 20 },
-          bookingProspects: { where: { artistId, websiteUrl: { not: null } }, take: 1, select: { id: true } }
+          bookingProspects: { where: { artistId, websiteUrl: { not: null } }, take: 1, select: { id: true } },
+          _count: { select: { bookingProspects: { where: { artistId, campaignRecipients: { some: { status: "sent", followUpDueAt: { lte: new Date() }, campaign: { artistId } } } } } } }
         }
       }),
       db.bookingOpportunity.findMany({
@@ -245,7 +315,8 @@ export class GrokBotEscalationsService {
         id: venue.id, name: venue.name, doNotContact: venue.doNotContact, openHandoff: openVenues.has(venue.id),
         hasEmail: venue.contacts.some((contact) => Boolean(contact.email?.trim())),
         hasPhone: venue.contacts.some((contact) => Boolean(contact.phone?.trim())),
-        hasWebsite: Boolean(crmWebsite(venue.notes)) || venue.bookingProspects.length > 0
+        hasWebsite: Boolean(crmWebsite(venue.notes)) || venue.bookingProspects.length > 0,
+        unansweredPitch: venue._count.bookingProspects > 0
       })),
       offers.map((offer) => ({ id: offer.id, title: offer.title, venueName: offer.venue?.name ?? null, doNotContact: offer.venue?.doNotContact ?? false, openHandoff: openOffers.has(offer.id) }))
     );
@@ -301,9 +372,10 @@ export class GrokBotEscalationsService {
 
     const finished = answer.status !== "in_progress";
     await db.$transaction(async (tx) => {
+      const applied = answer.result && !row.result ? await this.applyBookingOutcome(tx, artistId, row, answer.result) : null;
       await tx.grokBotEscalation.update({ where: { id: row.id }, data: { status: answer.status, ...(note ? { responseNote: note } : {}), ...(answer.result && !row.result ? { result: answer.result as unknown as Prisma.InputJsonValue } : {}), ...(approvalId ? { responseApprovalId: approvalId } : {}), ...(finished ? { respondedAt: new Date() } : {}) } });
       await tx.workflowNotification.create({ data: { artistId, recipientOperatorId: row.requestedByOperatorId, kind: "grokbot_answer_received", title: answer.status === "in_progress" ? "Grok Bot is working on your request" : answer.status === "declined" ? "Grok Bot couldn't take this one" : approvalId ? "Grok Bot drafted a reply for your approval" : "Grok Bot answered your request", body: (note ?? row.summary).slice(0, 500), metadata: { grokBotEscalationId: row.id, approvalId, href: row.deepLink } } });
-      await this.audit.log({ artistId, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: `grokbot.escalation.${answer.status}`, actorLabel, actorOperatorId: null, metadata: { approvalId, hasNote: Boolean(note) } }, tx);
+      await this.audit.log({ artistId, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: `grokbot.escalation.${answer.status}`, actorLabel, actorOperatorId: null, metadata: { approvalId, hasNote: Boolean(note), ...(applied && answer.result ? outcomeAudit(answer.result, applied) : {}) } }, tx);
     });
     return { ok: true, duplicate: false, escalationId: row.id, status: answer.status, approvalId };
   }

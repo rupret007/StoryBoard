@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
-import { grokBotResultEntrySchema } from "@storyboard/shared";
+import { GROKBOT_MAX_TARGET_DATES, grokBotResultEntrySchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -17,7 +17,11 @@ const createSchema = z.object({
   venueId: z.string().min(1).max(64).optional(),
   opportunityId: z.string().min(1).max(64).optional(),
   replyId: z.string().min(1).max(64).optional(),
-  suggestedByApp: z.boolean().optional()
+  suggestedByApp: z.boolean().optional(),
+  /** Days the band wants (YYYY-MM-DD) for a call, chase or negotiation. */
+  targetDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(GROKBOT_MAX_TARGET_DATES).optional(),
+  ask: z.string().trim().min(1).max(300).optional(),
+  fallback: z.string().trim().min(1).max(300).optional()
 }).strict();
 
 @Controller("grokbot/escalations")

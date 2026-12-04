@@ -2643,6 +2643,7 @@ enum GrokBotEscalationKind {
   negotiate
   research
   other
+  reply_chase
 }
 
 enum GrokBotEscalationStatus {
