@@ -68,4 +68,5 @@ export * from "./logged-reply";
 export * from "./short-notice";
 export * from "./approval-quick";
 export * from "./offer-check";
+export * from "./quiet-venue";
 export * from "./booking-organization";
