@@ -1,3 +1,5 @@
+import { AdvancePacketController } from "./advance-packet.controller";
+import { AdvancePacketService } from "./advance-packet.service";
 import { Module } from "@nestjs/common";
 import { BandAssetsService } from "../assets/band-assets.service";
 import { ApprovalsModule } from "../approvals/approvals.module";
@@ -10,5 +12,5 @@ import { OperationsService } from "./operations.service";
 import { SettlementSheetController } from "./settlement-sheet.controller";
 import { SettlementSheetService } from "./settlement-sheet.service";
 
-@Module({ imports: [AuthModule, ApprovalsModule], controllers: [BandAssetsController, EventsController, MemberUnavailabilityController, TimeOffRulesController, RehearsalsController, SongsController, SetlistsController, ProjectsController, DealsController, DocumentTemplatesController, InvoicesController, ExpensesController, SettlementsController, FansController, LedgerController, MerchController, SettlementSheetController], providers: [BandAssetsService, OperationsService, FansService, LedgerService, MerchService, SettlementSheetService], exports: [OperationsService] })
+@Module({ imports: [AuthModule, ApprovalsModule], controllers: [BandAssetsController, EventsController, MemberUnavailabilityController, TimeOffRulesController, RehearsalsController, SongsController, SetlistsController, ProjectsController, DealsController, DocumentTemplatesController, InvoicesController, ExpensesController, SettlementsController, FansController, LedgerController, MerchController, SettlementSheetController, AdvancePacketController], providers: [BandAssetsService, OperationsService, FansService, LedgerService, MerchService, SettlementSheetService, AdvancePacketService], exports: [OperationsService] })
 export class OperationsModule {}
