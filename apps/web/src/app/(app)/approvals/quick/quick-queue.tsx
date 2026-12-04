@@ -61,7 +61,7 @@ export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | nu
                 <p className="mt-2 font-semibold wrap-anywhere">{item.title}</p>
                 {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
                 {item.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.excerpt}</p> : null}
-                {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">Reads machine-written: {item.voiceFlags.join(", ")}. Edit before approving.</p> : null}
+                {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">Reads machine-written: {item.voiceFlags.join(" ")} Edit before approving.</p> : null}
                 {decided ? (
                   <p role="status" className="mt-3 text-sm font-semibold">{decided === "approved" ? "Approved. Nothing was sent." : "Set aside. Nothing was sent."}</p>
                 ) : (

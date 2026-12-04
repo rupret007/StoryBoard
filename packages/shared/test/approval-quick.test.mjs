@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { QUICK_EXCERPT_LIMIT, bookingCopyLintViolations, quickApprovalView } from "../dist/index.js";
+import { QUICK_EXCERPT_LIMIT, bookingCopyLintViolations, lintReplyVoice, quickApprovalView } from "../dist/index.js";
 
 const reply = {
   id: "a1", title: "Draft reply to Example Hall", actionType: "outbound_email_batch", opportunityId: "o1",
@@ -38,6 +38,16 @@ test("holds and unknown shapes never throw and fall back to Approvals", () => {
     assert.equal(view.count, 1);
     assert.ok(Array.isArray(view.voiceFlags) && view.voiceFlags.every((flag) => typeof flag === "string"));
   }
+});
+
+test("stored voice flags are lint objects; their messages are shown, bad entries dropped", () => {
+  const flags = lintReplyVoice("Hi Sam,\n\nI hope this email finds you well — Saturday works.\n\nJess");
+  assert.ok(flags.length >= 1 && flags.every((flag) => typeof flag === "object" && typeof flag.code === "string"), "the real stored shape");
+  const view = quickApprovalView({ id: "a5", title: "Answer", actionType: "outbound_email_batch", payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: flags } });
+  assert.deepEqual(view.voiceFlags, flags.map((flag) => flag.message));
+  const mixed = quickApprovalView({ id: "a6", title: "Answer", actionType: "outbound_email_batch",
+    payload: { voiceFlags: ["dash", { code: "as_an_ai" }, { code: "x", message: "Say it plainly." }, { code: 3 }, { message: "" }, null, 7, ""] } });
+  assert.deepEqual(mixed.voiceFlags, ["dash", "as_an_ai", "Say it plainly."]);
 });
 
 test("labels stay neutral", () => {

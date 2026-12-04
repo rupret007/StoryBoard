@@ -82,4 +82,6 @@ test("an empty or unavailable queue is said plainly", () => {
 test("voice flags on a draft are shown before deciding", () => {
   const tree = load([], []).render({ queue: queue({ pendingDecision: [item("a1", { payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: ["as_an_ai"] } })] }), loadError: null });
   assert.match(text(tree), /Reads machine-written:\s+as_an_ai/);
+  const stored = load([], []).render({ queue: queue({ pendingDecision: [item("a2", { payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: [{ code: "dash", message: "Use a comma or period instead of a long dash.", excerpt: "x" }] } })] }), loadError: null });
+  assert.match(text(stored), /Reads machine-written:\s+Use a comma or period instead of a long dash\./, "stored lint objects show their message");
 });

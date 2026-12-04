@@ -62,7 +62,13 @@ export function quickApprovalView(item: QuickApprovalInput): QuickApprovalView {
   const first = record(record(drafts[0])?.message) ?? record(drafts[0]);
   const items = Array.isArray(payload?.items) ? payload.items : Array.isArray(payload?.holds) ? payload.holds : [];
   const count = drafts.length || items.length || 1;
-  const voiceFlags = Array.isArray(payload?.voiceFlags) ? payload.voiceFlags.filter((flag): flag is string => typeof flag === "string") : [];
+  // Stored flags are lintReplyVoice objects ({ code, message }); older payloads may hold bare codes.
+  const voiceFlags = (Array.isArray(payload?.voiceFlags) ? payload.voiceFlags : []).flatMap((flag) => {
+    if (typeof flag === "string") return flag ? [flag] : [];
+    const entry = record(flag);
+    const label = typeof entry?.message === "string" && entry.message ? entry.message : typeof entry?.code === "string" && entry.code ? entry.code : null;
+    return label ? [label] : [];
+  });
 
   let editHref = "/approvals";
   let editLabel = "Open in Approvals";
