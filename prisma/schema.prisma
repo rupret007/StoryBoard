@@ -639,6 +639,7 @@ model Artist {
   socialWeeklyPlans           SocialWeeklyPlan[]
   socialAnalyticsSnapshots    SocialAnalyticsSnapshot[]
   grokBotEscalations          GrokBotEscalation[]
+  replyVoice                  BandReplyVoice?
 }
 
 model ArtistOperatingProfile {
@@ -2687,4 +2688,19 @@ model GrokBotEscalation {
   artist                Artist                  @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@index([artistId, createdAt])
+}
+
+/// Who signs answers to venue replies, and how they sound. Owner-set. The signer
+/// is always a member of the band signing as themselves.
+model BandReplyVoice {
+  id                     String   @id @default(cuid())
+  artistId               String   @unique
+  signerOperatorId       String
+  signerName             String
+  signOff                String   @default("vary")
+  tone                   String   @default("casual")
+  updatedByOperatorId    String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  artist                 Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
 }

@@ -1,0 +1,178 @@
+import "reflect-metadata";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bookingCopyLintViolations, lintReplyVoice } from "@storyboard/shared";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const [prismaMod, auditMod, approvalsMod, triageMod, voiceMod, mailboxMod, mockMod] = await Promise.all([
+  load("lib/prisma.js"),
+  load("audit/audit.service.js"),
+  load("approvals/approvals.service.js"),
+  load("booking/reply-triage.service.js"),
+  load("booking/reply-voice.service.js"),
+  load("booking-agent/simulated-mailbox.js"),
+  load("integrations/adapters/mock/mock-adapters.js")
+]);
+
+const client = prismaMod.createPrismaClient();
+const prisma = { client };
+const audit = new auditMod.AuditService(prisma);
+const created = { artists: [], operators: [] };
+after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
+  await client.artist.deleteMany({ where: { id: { in: created.artists } } });
+  await client.operator.deleteMany({ where: { id: { in: created.operators } } });
+  await client.$disconnect();
+});
+
+async function operator(name) {
+  const op = await client.operator.create({ data: { email: `${randomUUID().slice(0, 8)}@example.com`, name } });
+  created.operators.push(op.id);
+  return op;
+}
+
+async function band(label) {
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-voice-${label}-${suffix}` } });
+  created.artists.push(artist.id);
+  const owner = await operator("Jeff Example");
+  const member = await operator("Sam Example");
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: owner.id, role: "owner" } });
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: member.id, role: "member" } });
+  const mailbox = new mailboxMod.SimulatedMailbox();
+  const registry = { resolveForArtist: async () => ({ ...mockMod.mockAdapters, gmail: mailbox }), artistHasGoogleConnection: async () => false };
+  const approvals = new approvalsMod.ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const triage = new triageMod.ReplyTriageService(prisma, approvals, registry);
+  const voice = new voiceMod.ReplyVoiceService(prisma, audit);
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId: artist.id, name: "Example run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi" }
+  });
+  return { artist, owner, member, mailbox, approvals, triage, voice, campaign };
+}
+
+async function campaignReply(ctx, name, { intent = "interested", proposedDate = null, suggested = null } = {}) {
+  const artistId = ctx.artist.id;
+  const contact = await client.contact.create({ data: { artistId, fullName: "Casey Booker", email: `${name.toLowerCase().replace(/\W+/g, "-")}@example.com` } });
+  const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id } });
+  const recipient = await client.bookingCampaignRecipient.create({ data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, status: "replied" } });
+  return client.bookingReply.create({
+    data: {
+      artistId, recipientId: recipient.id, providerMessageId: `example-${randomUUID()}`, providerThreadId: `example-thread-${recipient.id}`,
+      fromEmail: contact.email, subject: "Re: Booking", snippet: "Thanks for reaching out.", receivedAt: new Date(), processingStatus: "unread",
+      intent, proposedDate, ...(suggested ? { suggestedReplySubject: "Re: Booking", suggestedReplyBody: suggested } : {})
+    }
+  });
+}
+
+const actor = (ctx) => ({ actorLabel: ctx.owner.email, actorOperatorId: ctx.owner.id });
+
+test("an owner picks a member to sign; only that member's own name is allowed", async () => {
+  const ctx = await band("a");
+  const other = await band("b");
+  const artistId = ctx.artist.id;
+  let view = await ctx.voice.get(artistId);
+  assert.equal(view.settings, null);
+  assert.equal(view.active, false);
+  assert.deepEqual(view.members.map((m) => m.name).sort(), ["Jeff Example", "Sam Example"]);
+  assert.ok(view.members.every((m) => Object.keys(m).sort().join() === "name,operatorId"), "names only, no contact details");
+
+  await assert.rejects(ctx.voice.save(artistId, { signerOperatorId: other.owner.id, signerName: "Jeff", signOff: "vary", tone: "casual" }, actor(ctx)),
+    (error) => error?.getStatus?.() === 400 && /member of this band/.test(error.message), "never another band's member");
+  await assert.rejects(ctx.voice.save(artistId, { signerOperatorId: ctx.member.id, signerName: "Jeff", signOff: "vary", tone: "casual" }, actor(ctx)),
+    (error) => error?.getStatus?.() === 400 && /own name/.test(error.message), "a member cannot sign as someone else");
+  const nameless = await operator(null);
+  await client.artistMembership.create({ data: { artistId, operatorId: nameless.id, role: "member" } });
+  await assert.rejects(ctx.voice.save(artistId, { signerOperatorId: nameless.id, signerName: "Pat", signOff: "vary", tone: "casual" }, actor(ctx)),
+    (error) => error?.getStatus?.() === 400 && /no name/.test(error.message));
+
+  view = await ctx.voice.save(artistId, { signerOperatorId: ctx.member.id, signerName: "sam", signOff: "Cheers", tone: "plain" }, actor(ctx));
+  assert.equal(view.active, true);
+  assert.deepEqual({ ...view.settings, updatedAt: undefined }, { signerOperatorId: ctx.member.id, signerName: "sam", signOff: "Cheers", tone: "plain", updatedAt: undefined });
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "reply_voice.saved" } }), 1);
+  assert.equal((await other.voice.get(other.artist.id)).settings, null, "settings are per band");
+});
+
+test("with a voice set, answers sound like the member, use the venue's details and pass the lint", async () => {
+  const ctx = await band("c");
+  const artistId = ctx.artist.id;
+  await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
+  await ctx.voice.save(artistId, { signerOperatorId: ctx.owner.id, signerName: "Jeff", signOff: "Thanks", tone: "casual" }, actor(ctx));
+
+  const dated = await campaignReply(ctx, "Example Hall", { intent: "offer", proposedDate: new Date("2026-12-12T20:00:00.000Z") });
+  const prepared = await ctx.triage.prepareReply(artistId, dated.id, {}, ctx.owner.email, ctx.owner.id);
+  assert.equal(prepared.voice, "member");
+  assert.deepEqual(prepared.voiceFlags, []);
+  assert.match(prepared.preview.body, /^(?:Hey|Hi) Casey,\n\n|^Casey,\n\n/);
+  assert.match(prepared.preview.body, /\n\nThanks,\nJeff$/);
+  assert.doesNotMatch(prepared.preview.body, /Stalemate/, "signs as the member, not the band");
+  assert.deepEqual(lintReplyVoice(prepared.preview.body), []);
+  assert.deepEqual(bookingCopyLintViolations(prepared.preview.body), []);
+  const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approval.id } });
+  assert.equal(approval.status, "pending", "still approve-each");
+  assert.equal(approval.actionType, "outbound_email_batch", "a Gmail draft, never a direct send");
+  assert.equal(approval.payload.voiceFlags, undefined);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+  assert.deepEqual(ctx.mailbox.messagesFor("example-hall@example.com"), []);
+
+  const date = await campaignReply(ctx, "Example Room", { intent: "interested", proposedDate: new Date("2026-12-12T20:00:00.000Z") });
+  const answered = await ctx.triage.prepareReply(artistId, date.id, {}, ctx.owner.email, ctx.owner.id);
+  assert.match(answered.preview.body, /Sat Dec 12/, "names the date they suggested, in the band's time zone");
+
+  const stiff = await campaignReply(ctx, "Example Bar", { suggested: "Dear Casey,\n\nI hope this email finds you well — we are thrilled.\n\nBest regards,\nStalemate" });
+  const replaced = await ctx.triage.prepareReply(artistId, stiff.id, {}, ctx.owner.email, ctx.owner.id);
+  assert.doesNotMatch(replaced.preview.body, /finds you well|thrilled|Best regards/, "a stored suggestion with tells is not used");
+  assert.match(replaced.preview.body, /\nJeff$/);
+  const plain = await campaignReply(ctx, "Example Club", { suggested: "Hi Casey,\n\nFriday works. What's load-in?\n\nThanks,\nJeff" });
+  assert.equal((await ctx.triage.prepareReply(artistId, plain.id, {}, ctx.owner.email, ctx.owner.id)).preview.body, "Hi Casey,\n\nFriday works. What's load-in?\n\nThanks,\nJeff");
+});
+
+test("machine-sounding answers are refused before approval and nothing is created", async () => {
+  const ctx = await band("d");
+  const artistId = ctx.artist.id;
+  const reply = await campaignReply(ctx, "Example Hall");
+  const before = await client.approvalRequest.count({ where: { artistId } });
+  await assert.rejects(
+    ctx.triage.prepareReply(artistId, reply.id, { subject: "Re: Booking", body: "Hi Casey,\n\nI hope this email finds you well. We're excited to play — here are our dates:\n- Fri\n- Sat\n\nBest regards,\nJeff" }, ctx.owner.email, ctx.owner.id),
+    (error) => {
+      if (error?.getStatus?.() !== 400) return false;
+      const codes = error.getResponse().flags.map((flag) => flag.code).sort();
+      assert.deepEqual(codes, ["ai_word", "dash", "list", "stiff_sign_off", "stock_opener"]);
+      return true;
+    }
+  );
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "nothing waits in Approvals");
+  const fixed = await ctx.triage.prepareReply(artistId, reply.id, { subject: "Re: Booking", body: "Hey Casey,\n\nWe're free Fri the 11th or Sat the 12th. Either work?\n\nThanks,\nJeff" }, ctx.owner.email, ctx.owner.id);
+  assert.deepEqual(fixed.voiceFlags, []);
+
+  const question = await campaignReply(ctx, "Example Room", { intent: "needs_info" });
+  await ctx.voice.save(artistId, { signerOperatorId: ctx.owner.id, signerName: "Jeff", signOff: "vary", tone: "plain" }, actor(ctx));
+  await assert.rejects(ctx.triage.prepareReply(artistId, question.id, {}, ctx.owner.email, ctx.owner.id),
+    (error) => error?.getStatus?.() === 400 && error.getResponse().flags.some((flag) => flag.code === "placeholder"), "a question needs a real answer first");
+});
+
+test("the band-signed starter stays until a member signs, and stops when the signer leaves", async () => {
+  const ctx = await band("e");
+  const artistId = ctx.artist.id;
+  const first = await campaignReply(ctx, "Example Hall");
+  const legacy = await ctx.triage.prepareReply(artistId, first.id, {}, ctx.owner.email, ctx.owner.id);
+  assert.equal(legacy.voice, "not_set");
+  assert.match(legacy.preview.body, /\nStalemate$/);
+  assert.deepEqual(legacy.voiceFlags.map((flag) => flag.code), ["placeholder"], "the old starter's gaps are shown, not hidden");
+  const legacyApproval = await client.approvalRequest.findUniqueOrThrow({ where: { id: legacy.approval.id } });
+  assert.deepEqual(legacyApproval.payload.voiceFlags.map((flag) => flag.code), ["placeholder"]);
+
+  await ctx.voice.save(artistId, { signerOperatorId: ctx.member.id, signerName: "Sam", signOff: "Cheers", tone: "casual" }, actor(ctx));
+  await client.artistMembership.deleteMany({ where: { artistId, operatorId: ctx.member.id } });
+  assert.equal((await ctx.voice.get(artistId)).active, false, "a former member never signs");
+  const second = await campaignReply(ctx, "Example Room");
+  const after = await ctx.triage.prepareReply(artistId, second.id, {}, ctx.owner.email, ctx.owner.id);
+  assert.equal(after.voice, "not_set");
+  assert.doesNotMatch(after.preview.body, /Sam/);
+});

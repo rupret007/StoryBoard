@@ -104,3 +104,12 @@ test("the inbox page loads the queue separately and copy stays neutral", () => {
   const all = text(load([], []).render({ artistId: "test-band", canManage: true, triage: triage(), loadError: false }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
 });
+
+test("a prepared answer says who signs it and what still needs fixing", async () => {
+  const component = load([], [], async () => ({ approval: { id: "ap1" }, voice: "not_set", voiceFlags: [{ code: "placeholder", message: "Fill in the placeholder before approving.", excerpt: "[add dates]" }] }));
+  const props = { artistId: "test-band", canManage: true, triage: triage(), loadError: false };
+  elements(component.render(props)).filter(({ type }) => type === "button")[0].props.onClick();
+  await new Promise(setImmediate);
+  const status = text(elements(component.render(props)).find(({ props: p }) => p?.role === "status"));
+  assert.match(status, /Nothing was sent\.\s+Edit it before approving: Fill in the placeholder before approving\.\s+It is signed by the band\. Pick who signs replies under Reply voice/);
+});

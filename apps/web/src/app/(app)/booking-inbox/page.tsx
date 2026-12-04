@@ -5,6 +5,7 @@ import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { BookingInboxClient } from "./booking-inbox-client";
 import { DealFlowPanel, type DealFlowItem } from "./deal-flow-panel";
 import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
+import { ReplyVoiceCard, type ReplyVoiceView } from "./reply-voice-card";
 
 const unavailable: BookingReplySettings = { syncEnabled: false, aiAnalysisEnabled: false, deploymentEnabled: false, scopeReady: false, reconnectRequired: false };
 
@@ -19,6 +20,8 @@ export default async function BookingInboxPage() {
   let triageLoadError = false;
   let deals: DealFlowItem[] | null = null;
   let dealsLoadError = false;
+  let voice: ReplyVoiceView | null = null;
+  let voiceLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -38,6 +41,11 @@ export default async function BookingInboxPage() {
     } catch {
       dealsLoadError = true;
     }
+    try {
+      voice = await serverApiFetch<ReplyVoiceView>("/reply-voice", { cache: "no-store", artistId });
+    } catch {
+      voiceLoadError = true;
+    }
   } catch {
     loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
@@ -46,6 +54,7 @@ export default async function BookingInboxPage() {
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
+        <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
       </>)}
