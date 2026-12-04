@@ -25,6 +25,8 @@ import { BookingHoldsController } from "./booking-holds.controller";
 import { BookingHoldsService } from "./booking-holds.service";
 import { DealFlowController } from "./deal-flow.controller";
 import { DealFlowService } from "./deal-flow.service";
+import { QuietVenuesController } from "./quiet-venues.controller";
+import { QuietVenuesService } from "./quiet-venues.service";
 import { ReplyTriageController } from "./reply-triage.controller";
 import { ReplyTriageService } from "./reply-triage.service";
 import { LoggedRepliesController } from "./logged-replies.controller";
@@ -37,6 +39,7 @@ import { WeekendBoardService } from "./weekend-board.service";
 @Module({
   imports: [AuthModule, ApprovalsModule],
   controllers: [
+    QuietVenuesController,
     LoggedRepliesController,
     ShortNoticeController,
     WeekendBoardController,
@@ -54,6 +57,7 @@ import { WeekendBoardService } from "./weekend-board.service";
     DealFlowController
   ],
   providers: [
+    QuietVenuesService,
     LoggedRepliesService,
     ShortNoticeService,
     WeekendBoardService,
