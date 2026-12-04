@@ -147,6 +147,9 @@ export default async function DashboardPage() {
       {setupCard}
       <ComingUpCard week={bandWeek} />
       <TodayCard today={today} loadError={todayLoadError} />
+      <p className="text-sm text-[var(--text-secondary)]">
+        <Link href="/digest" className="underline">Open today&apos;s digest</Link> for shows this week, tasks due and what you hid. It stays in the app; nothing is emailed.
+      </p>
 
       {statsLoadError ? (
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
