@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import {
   isLoggedReplyThread,
   buildReplyTriage,
+  lintReplyVoice,
   replyCanBeAnswered,
   replyStarterDraft,
   triageAgentReply,
@@ -13,6 +14,7 @@ import { ApprovalStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertReplyVoice, humanReplyDraft, loadReplyVoice } from "./reply-voice.service";
 import { assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
 const OPEN_APPROVAL = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
@@ -172,16 +174,33 @@ export class ReplyTriageService {
         await assertVenuesContactable(tx, artistId, [opportunity?.venueId]);
       }
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
-      const draft = input.subject && input.body
-        ? { subject: input.subject, body: input.body }
-        : reply.suggestedReplySubject && reply.suggestedReplyBody
-          ? { subject: reply.suggestedReplySubject, body: reply.suggestedReplyBody }
-          : replyStarterDraft(decision.category, { contactName: reply.recipient.contact?.fullName ?? null, artistName: artist.name, subject: reply.subject });
+      const voice = await loadReplyVoice(tx, artistId);
+      const written = input.subject && input.body ? { subject: input.subject, body: input.body } : null;
+      const stored = reply.suggestedReplySubject && reply.suggestedReplyBody
+        ? { subject: reply.suggestedReplySubject, body: reply.suggestedReplyBody }
+        : null;
+      // With a reply voice set, answers are written the way the signing member
+      // writes. A stored suggestion is only used when it already reads human.
+      const human = voice
+        ? humanReplyDraft({
+          seed: reply.id, category: decision.category, contactName: reply.recipient.contact?.fullName ?? null,
+          venueName: reply.recipient.prospect.name, subject: reply.subject, proposedDate: reply.proposedDate,
+          timeZone: voice.timeZone, signerName: voice.signerName, signOff: voice.signOff, tone: voice.tone
+        })
+        : null;
+      const draft = written
+        ?? (voice ? (stored && !lintReplyVoice(stored.body).length ? stored : human) : stored)
+        ?? replyStarterDraft(decision.category, { contactName: reply.recipient.contact?.fullName ?? null, artistName: artist.name, subject: reply.subject });
       if (!draft) throw new BadRequestException("There is no starter answer for this kind of reply. Write one first.");
+      // Anything a person wrote, and every reply-voice draft, must read human
+      // before it can wait for approval. The older band-signed starter is
+      // unchanged until an owner sets who signs replies.
+      if (written || voice) assertReplyVoice(draft.body);
+      const voiceFlags = lintReplyVoice(draft.body);
       const [approval] = await this.approvals.createMany(artistId, [{
         title: `Draft reply to ${reply.recipient.prospect.name}`,
         actionType: "outbound_email_batch",
-        payload: { drafts: [{ message: { to, subject: draft.subject, body: draft.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: reply.id },
+        payload: { drafts: [{ message: { to, subject: draft.subject, body: draft.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: reply.id, ...(voiceFlags.length ? { voiceFlags } : {}) },
         opportunityId: reply.opportunityId,
         proposedBy: actorLabel,
         status: ApprovalStatus.pending,
@@ -191,10 +210,10 @@ export class ReplyTriageService {
       await tx.auditEvent.create({
         data: {
           artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.answer_prepared",
-          actorLabel, actorOperatorId, metadata: { approvalId: approval.id, category: decision.category }
+          actorLabel, actorOperatorId, metadata: { approvalId: approval.id, category: decision.category, voice: voice ? "member" : "band_starter", voiceFlags: voiceFlags.map((flag) => flag.code) }
         }
       });
-      return { approval, preview: { subject: draft.subject, body: draft.body } };
+      return { approval, preview: { subject: draft.subject, body: draft.body }, voice: voice ? "member" as const : "not_set" as const, voiceFlags };
     });
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
     return result;

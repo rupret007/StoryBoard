@@ -46,6 +46,15 @@ function waitedDays(receivedAt: string, now: number) {
   return Number.isFinite(days) && days > 0 ? `${days} day${days === 1 ? "" : "s"} waiting` : "Today";
 }
 
+type PreparedReply = { voice?: "member" | "not_set"; voiceFlags?: { message: string }[] };
+
+function voiceNote(result: PreparedReply | undefined) {
+  const flags = result?.voiceFlags ?? [];
+  const fix = flags.length ? ` Edit it before approving: ${flags.map((flag) => flag.message).join(" ")}` : "";
+  const signer = result?.voice === "not_set" ? " It is signed by the band. Pick who signs replies under Reply voice so answers come from a person." : "";
+  return `${fix}${signer}`;
+}
+
 /** One queue for every booking reply. Preparing an answer only creates an approval. */
 export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
   artistId: string | null; canManage: boolean; triage: ReplyTriage | null; loadError: boolean;
@@ -61,8 +70,8 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
     setError(null);
     setMessage(null);
     try {
-      await scopedApiFetch(artistId)(`/reply-triage/campaign/${encodeURIComponent(item.id)}/prepare-reply`, { method: "POST", json: {} });
-      setMessage(`An answer to ${item.from} is waiting in Approvals as a Gmail draft. Nothing was sent.`);
+      const result = await scopedApiFetch(artistId)(`/reply-triage/campaign/${encodeURIComponent(item.id)}/prepare-reply`, { method: "POST", json: {} }) as PreparedReply | undefined;
+      setMessage(`An answer to ${item.from} is waiting in Approvals as a Gmail draft. Nothing was sent.${voiceNote(result)}`);
       router.refresh();
     } catch (cause) {
       const reason = cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" ? cause.message : "";

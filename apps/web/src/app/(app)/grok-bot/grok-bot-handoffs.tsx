@@ -2,9 +2,13 @@
 
 import { useState } from "react";
 import {
+  GROKBOT_INTEREST,
+  GROKBOT_INTEREST_LABELS,
   GROKBOT_RESULT_OUTCOMES,
   GROKBOT_RESULT_OUTCOME_LABELS,
+  type GrokBotBookingOutcome,
   type GrokBotBriefing,
+  type GrokBotInterest,
   type GrokBotResult,
   type GrokBotResultOutcome,
   type GrokBotSuggestion
@@ -13,7 +17,7 @@ import { scopedApiFetch } from "@/lib/api";
 
 export type GrokBotHandoff = {
   id: string;
-  kind: "call" | "negotiate" | "research" | "other";
+  kind: "call" | "negotiate" | "research" | "reply_chase" | "other";
   status: string;
   summary: string;
   deepLink: string;
@@ -24,6 +28,7 @@ export type GrokBotHandoff = {
   approvedAt: string | null;
   result: GrokBotResult | null;
   createdAt: string;
+  outcomeTaskId?: string | null;
 };
 
 export type GrokBotHandoffList = { configured: boolean; canRequest: boolean; canApprove: boolean; escalations: GrokBotHandoff[] };
@@ -38,7 +43,20 @@ const STATUS_TEXT: Record<string, string> = {
   declined: "Grok Bot passed",
   cancelled: "Withdrawn"
 };
-const KIND_TEXT = { call: "Call", negotiate: "Negotiate", research: "Research", other: "Other" } as const;
+const KIND_TEXT = { call: "Call", negotiate: "Negotiate", research: "Research", reply_chase: "Chase a reply", other: "Other" } as const;
+/** Kinds where Grok Bot talks to the venue, so the result can carry dates, terms and a follow-up. */
+const CALL_KINDS = new Set(["call", "negotiate", "reply_chase"]);
+const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+function bookingLine(booking: GrokBotBookingOutcome) {
+  return [
+    booking.reached ? GROKBOT_INTEREST_LABELS[booking.interest] : "Did not reach them",
+    booking.contactRole ? `Spoke with: ${booking.contactRole}` : "",
+    booking.datesOffered.length ? `Dates offered: ${booking.datesOffered.map(dayText).join(", ")}` : "",
+    booking.offerTerms ? `Terms: ${booking.offerTerms}` : "",
+    booking.followUpOn ? `Follow up ${dayText(booking.followUpOn)}${booking.followUpNote ? `: ${booking.followUpNote}` : ""}` : ""
+  ].filter(Boolean).join(". ");
+}
 const RESULT_OPEN = new Set(["not_configured", "sent", "failed", "in_progress"]);
 
 function messageOf(cause: unknown) {
@@ -61,6 +79,12 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   const [summary, setSummary] = useState("");
   const [nextStep, setNextStep] = useState("");
   const [followUp, setFollowUp] = useState(true);
+  const [role, setRole] = useState("");
+  const [interest, setInterest] = useState<GrokBotInterest>("unknown");
+  const [offered, setOffered] = useState(["", ""]);
+  const [terms, setTerms] = useState("");
+  const [followOn, setFollowOn] = useState("");
+  const [followNote, setFollowNote] = useState("");
   const api = scopedApiFetch(artistId);
 
   async function act(key: string, request: () => Promise<GrokBotHandoff>, done: string) {
@@ -91,14 +115,30 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
     if (row) setPrepared((current) => ({ ...current, [key]: true }));
   }
 
-  async function saveResult(id: string) {
+  function bookingOutcome(kind: GrokBotHandoff["kind"]) {
+    if (!CALL_KINDS.has(kind)) return null;
+    const dates = offered.filter(Boolean);
+    const filled = role.trim() || interest !== "unknown" || dates.length || terms.trim() || followOn || followNote.trim();
+    if (!filled) return null;
+    return {
+      reached: outcome === "reached", interest, datesOffered: dates,
+      ...(role.trim() ? { contactRole: role.trim() } : {}), ...(terms.trim() ? { offerTerms: terms.trim() } : {}),
+      ...(followOn ? { followUpOn: followOn } : {}), ...(followNote.trim() ? { followUpNote: followNote.trim() } : {})
+    };
+  }
+
+  async function saveResult(id: string, kind: GrokBotHandoff["kind"]) {
     const text = summary.trim();
     if (!text) { setError("Add a short summary of what Grok Bot found."); return; }
     const step = nextStep.trim();
+    const booking = bookingOutcome(kind);
     const row = await act(`result:${id}`, () => api<GrokBotHandoff>(`/grokbot/escalations/${encodeURIComponent(id)}/result`, { method: "POST", json: {
-      outcome, summary: text, nextSteps: step ? [step] : [], ...(step && followUp ? { followUpTask: true } : {})
+      outcome, summary: text, nextSteps: step ? [step] : [], ...(step && followUp ? { followUpTask: true } : {}), ...(booking ? { booking } : {})
     } }), step && followUp ? "Result saved and the next step added to Tasks. Nothing was sent." : "Result saved. Nothing was sent.");
-    if (row) { setResultFor(""); setSummary(""); setNextStep(""); }
+    if (row) {
+      if (row.outcomeTaskId) setMessage("Result saved. The dates, terms and follow-up are in Tasks. Nothing was sent or accepted.");
+      setResultFor(""); setSummary(""); setNextStep(""); setRole(""); setInterest("unknown"); setOffered(["", ""]); setTerms(""); setFollowOn(""); setFollowNote("");
+    }
   }
 
   const openSuggestions = suggestions.filter((item) => !prepared[suggestionKey(item)]);
@@ -145,6 +185,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                     <p className="font-medium">{GROKBOT_RESULT_OUTCOME_LABELS[row.result.outcome]}: {row.result.summary}</p>
                     {row.result.facts.map((fact) => <p key={`${fact.label}:${fact.value}`}>{fact.label}: {fact.value}</p>)}
                     {row.result.nextSteps.map((step) => <p key={step}>Next: {step}</p>)}
+                    {row.result.booking ? <p>{bookingLine(row.result.booking)}</p> : null}
                   </div>
                 ) : row.responseNote ? <p className="whitespace-pre-wrap text-xs">{row.responseNote}</p> : null}
                 <div className="flex flex-wrap gap-2">
@@ -166,7 +207,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                   ) : null}
                 </div>
                 {resultFor === row.id ? (
-                  <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void saveResult(row.id); }}>
+                  <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void saveResult(row.id, row.kind); }}>
                     <label className="text-xs">Outcome
                       <select className="sb-input mt-1 block min-h-11 w-full" value={outcome} onChange={(event) => setOutcome(event.target.value as GrokBotResultOutcome)}>
                         {GROKBOT_RESULT_OUTCOMES.map((value) => <option key={value} value={value}>{GROKBOT_RESULT_OUTCOME_LABELS[value]}</option>)}
@@ -179,6 +220,33 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                       <input name="nextStep" className="sb-input mt-1 block min-h-11 w-full" maxLength={300} value={nextStep} onChange={(event) => setNextStep(event.target.value)} />
                     </label>
                     <label className="text-xs"><input type="checkbox" checked={followUp} onChange={(event) => setFollowUp(event.target.checked)} /> Add the next step to Tasks</label>
+                    {CALL_KINDS.has(row.kind) ? (
+                      <fieldset className="grid gap-2 sm:grid-cols-2">
+                        <legend className="text-xs font-medium">What the venue said (optional). No phone numbers or emails here.</legend>
+                        <label className="text-xs">Who they spoke with (role)
+                          <input name="contactRole" className="sb-input mt-1 block min-h-11 w-full" maxLength={80} value={role} onChange={(event) => setRole(event.target.value)} />
+                        </label>
+                        <label className="text-xs">Interest
+                          <select name="interest" className="sb-input mt-1 block min-h-11 w-full" value={interest} onChange={(event) => setInterest(event.target.value as GrokBotInterest)}>
+                            {GROKBOT_INTEREST.map((value) => <option key={value} value={value}>{GROKBOT_INTEREST_LABELS[value]}</option>)}
+                          </select>
+                        </label>
+                        {offered.map((value, index) => (
+                          <label key={`offered-${index}`} className="text-xs">{index === 0 ? "Date they offered" : "Another date"}
+                            <input name={`offered${index}`} type="date" className="sb-input mt-1 block min-h-11 w-full" value={value} onChange={(event) => setOffered((current) => current.map((day, i) => (i === index ? event.target.value : day)))} />
+                          </label>
+                        ))}
+                        <label className="text-xs">Offer terms
+                          <input name="offerTerms" className="sb-input mt-1 block min-h-11 w-full" maxLength={500} value={terms} onChange={(event) => setTerms(event.target.value)} />
+                        </label>
+                        <label className="text-xs">Follow up on
+                          <input name="followUpOn" type="date" className="sb-input mt-1 block min-h-11 w-full" value={followOn} onChange={(event) => setFollowOn(event.target.value)} />
+                        </label>
+                        <label className="text-xs sm:col-span-2">Follow-up note
+                          <input name="followUpNote" className="sb-input mt-1 block min-h-11 w-full" maxLength={300} value={followNote} onChange={(event) => setFollowNote(event.target.value)} />
+                        </label>
+                      </fieldset>
+                    ) : null}
                     <div className="flex gap-2">
                       <button type="submit" className="sb-btn-primary min-h-11" disabled={Boolean(busy)}>Save result</button>
                       <button type="button" className="sb-btn-secondary min-h-11" onClick={() => setResultFor("")}>Cancel</button>

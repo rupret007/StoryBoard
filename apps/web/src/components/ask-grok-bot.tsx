@@ -7,12 +7,14 @@ import { apiFetch } from "@/lib/api";
 /** Matches the API: below this analysis confidence the app suggests Grok Bot. */
 export const GROKBOT_LOW_CONFIDENCE = 0.6;
 
-export type GrokBotKind = "call" | "negotiate" | "research" | "other";
+export type GrokBotKind = "call" | "negotiate" | "research" | "reply_chase" | "other";
+const PLAN_KINDS = new Set<GrokBotKind>(["call", "negotiate", "reply_chase"]);
 
 const KIND_LABELS: Record<GrokBotKind, string> = {
   call: "Call the venue",
   negotiate: "Help negotiate",
   research: "Research",
+  reply_chase: "Chase a reply",
   other: "Something else"
 };
 
@@ -46,6 +48,8 @@ export function AskGrokBot({
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<GrokBotKind>(defaultKind);
   const [summary, setSummary] = useState(defaultSummary);
+  const [dates, setDates] = useState(["", "", ""]);
+  const [ask, setAsk] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +67,9 @@ export function AskGrokBot({
           ...(venueId ? { venueId } : {}),
           ...(opportunityId ? { opportunityId } : {}),
           ...(replyId ? { replyId } : {}),
-          ...(suggested ? { suggestedByApp: true } : {})
+          ...(suggested ? { suggestedByApp: true } : {}),
+          ...(PLAN_KINDS.has(kind) && dates.some(Boolean) ? { targetDates: dates.filter(Boolean) } : {}),
+          ...(PLAN_KINDS.has(kind) && ask.trim() ? { ask: ask.trim() } : {})
         }
       });
       setResult(
@@ -114,6 +120,20 @@ export function AskGrokBot({
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
           />
+          {PLAN_KINDS.has(kind) ? (
+            <fieldset className="grid gap-2">
+              <legend className="text-xs font-medium text-[var(--text-secondary)]">Dates to ask about (optional)</legend>
+              <div className="flex flex-wrap gap-2">
+                {dates.map((value, index) => (
+                  <input key={`date-${index}`} type="date" aria-label={`Date ${index + 1}`} className="sb-input min-h-11" value={value}
+                    onChange={(e) => setDates((current) => current.map((day, i) => (i === index ? e.target.value : day)))} />
+                ))}
+              </div>
+              <label className="text-xs font-medium text-[var(--text-secondary)]" htmlFor={`${formId}-ask`}>The ask (optional)</label>
+              <input id={`${formId}-ask`} className="sb-input min-h-11" maxLength={300} value={ask} onChange={(e) => setAsk(e.target.value)} />
+              <p className="text-xs text-[var(--text-muted)]">Grok Bot speaks as the band&apos;s booking manager and says it is an AI if asked. The fee floor comes from your booking rules.</p>
+            </fieldset>
+          ) : null}
           <p className="text-xs text-[var(--text-muted)]">An owner approves the handoff first. Grok Bot answers with a note or a draft for you to approve. It never sends anything on its own.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="sb-btn-primary min-h-11" disabled={busy || !summary.trim()} onClick={() => void submit()}>
