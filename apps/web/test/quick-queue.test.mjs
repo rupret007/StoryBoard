@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as shared from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+function load(requests, refreshes, respond = async () => ({})) {
+  let component;
+  const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
+      "@/lib/api": { apiFetch: async (path, init) => { requests.push({ path, init }); return respond(path); } },
+      react: { useState: (initial) => component.useState(initial) }
+    }
+  });
+  component = mountComponent(QuickQueue);
+  return component;
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const buttons = (tree, label) => elements(tree).filter(({ type, props }) => type === "button" && text({ type, props }) === label);
+const item = (id, patch = {}) => ({
+  id, title: `Draft reply ${id}`, status: "pending", actionType: "outbound_email_batch", campaignId: null, opportunityId: null, eventId: null,
+  payload: { drafts: [{ message: { to: "booker@example.com", subject: `Re: ${id}`, body: "Hi Sam, Saturday works. Jess" } }], bookingReplyId: "r1" }, ...patch
+});
+const queue = (patch = {}) => ({ capabilities: { canDecide: true, canExecute: true, canReconcile: true }, pendingDecision: [item("a1"), item("a2")], ...patch });
+
+test("each waiting item gets one-tap approve and set-aside; deciding records only and says nothing was sent", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes);
+  const props = { queue: queue(), loadError: null };
+  let tree = component.render(props);
+  const all = text(tree);
+  assert.match(all, /2 waiting on you/);
+  assert.match(all, /Nothing is sent from this screen/);
+  assert.match(all, /Re: a1/);
+  assert.equal(all.includes("booker@example.com"), false);
+  assert.equal(buttons(tree, "Approve").length, 2);
+  buttons(tree, "Approve")[0].props.onClick();
+  await new Promise(setImmediate);
+  tree = component.render(props);
+  buttons(tree, "Not this one")[0].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ path, init }) => [path, init.method, init.json ?? null]))), [
+    ["/approvals/a1/approve", "POST", null],
+    ["/approvals/a2/reject", "POST", {}]
+  ]);
+  assert.equal(requests.some(({ path }) => path.includes("execute")), false, "nothing runs from here");
+  assert.equal(refreshes.length, 2);
+  const statuses = elements(component.render(props)).filter(({ props: p }) => p?.role === "status").map((node) => text(node));
+  assert.deepEqual(statuses, ["Approved. Nothing was sent.", "Set aside. Nothing was sent."]);
+  assert.deepEqual(shared.bookingCopyLintViolations(text(component.render(props))), []);
+});
+
+test("a viewer sees the queue and edit links but no decision buttons", () => {
+  const tree = load([], []).render({ queue: queue({ capabilities: { canDecide: false, canExecute: false, canReconcile: false } }), loadError: null });
+  assert.equal(buttons(tree, "Approve").length, 0);
+  assert.equal(buttons(tree, "Not this one").length, 0);
+  assert.match(text(tree), /can read the queue but not decide/);
+  assert.equal(elements(tree).filter(({ type, props }) => type === "a" && props.href === "/booking-inbox").length, 2);
+});
+
+test("a failed decision says nothing changed and keeps the buttons", async () => {
+  const requests = [];
+  const component = load(requests, [], async () => { throw new Error("This approval changed. Reload and try again."); });
+  const props = { queue: queue({ pendingDecision: [item("a1")] }), loadError: null };
+  buttons(component.render(props), "Approve")[0].props.onClick();
+  await new Promise(setImmediate);
+  const tree = component.render(props);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "alert")), /This approval changed/);
+  assert.equal(buttons(tree, "Approve").length, 1);
+});
+
+test("an empty or unavailable queue is said plainly", () => {
+  assert.match(text(load([], []).render({ queue: queue({ pendingDecision: [] }), loadError: null })), /Nothing waiting on you/);
+  assert.match(text(load([], []).render({ queue: null, loadError: "The queue could not be loaded." })), /could not be loaded/);
+});
+
+test("voice flags on a draft are shown before deciding", () => {
+  const tree = load([], []).render({ queue: queue({ pendingDecision: [item("a1", { payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: ["as_an_ai"] } })] }), loadError: null });
+  assert.match(text(tree), /Reads machine-written:\s+as_an_ai/);
+});
