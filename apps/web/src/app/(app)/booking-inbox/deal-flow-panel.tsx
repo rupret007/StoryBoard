@@ -25,6 +25,17 @@ export type DealFlowItem = {
   nextStep: string;
   /** Rules check and same-night comparison; open offers only. Older APIs send nothing. */
   check?: OfferCheckView | null;
+  /** Net after travel against the floor; open offers only. Older APIs send nothing. */
+  net?: OfferNetView | null;
+};
+
+export type OfferNetView = {
+  netMinor: number | null;
+  travelReason: string;
+  status: "above_floor" | "below_floor" | "no_floor" | "no_fee";
+  counterFeeMinor: number | null;
+  counterReason: string | null;
+  summary: string;
 };
 
 type RuleName = "fee_floor" | "night" | "drive" | "set_length";
@@ -119,7 +130,12 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
           <ol className="mt-4 space-y-3">
             {deals.map((deal) => {
               const open = OPEN.has(deal.status);
-              const suggestion = deal.check?.counter ?? null;
+              const ruleCounter = deal.check?.counter?.feeMinor ?? null;
+              const netCounter = deal.net?.counterFeeMinor ?? null;
+              // The higher of the two suggestions prefills the counter form. It still goes to Approvals.
+              const suggestion = netCounter !== null && (ruleCounter === null || netCounter > ruleCounter)
+                ? { feeMinor: netCounter }
+                : ruleCounter !== null ? { feeMinor: ruleCounter } : null;
               return (
                 <li key={deal.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -150,6 +166,13 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                         </p>
                       ) : null}
                       {deal.check.counter ? <p className="font-medium">{deal.check.counter.message}</p> : null}
+                    </div>
+                  ) : null}
+                  {open && deal.net ? (
+                    <div className="mt-2 space-y-1 text-sm" data-testid="offer-net">
+                      <p className={deal.net.status === "below_floor" ? "text-amber-100" : "text-[var(--text-secondary)]"}>Net: {deal.net.summary}</p>
+                      {deal.net.status !== "no_fee" ? <p className="text-[var(--text-secondary)]">{deal.net.travelReason}.</p> : null}
+                      {deal.net.counterReason ? <p className="font-medium">{deal.net.counterReason}</p> : null}
                     </div>
                   ) : null}
                   <p className="mt-2 text-sm font-medium">{deal.nextStep}</p>

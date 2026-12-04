@@ -1253,6 +1253,8 @@ model Venue {
   driveMinutesFromBase Int?
   fitScore             Int?
   capacity             Int?
+  /// Genres this room books, lowercased. Used by the venue fit score.
+  genres               String[]             @default([])
   notes                String?
   programmingMonths    Int[]                @default([])
   seasonNotes          String?
