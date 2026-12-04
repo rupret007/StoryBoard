@@ -63,6 +63,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/settlement-sheet.ts", "apps/web/src/app/(app)/operations/settlement-sheet-card.tsx", "apps/api/src/operations/settlement-sheet.service.ts",
     "packages/shared/src/member-payouts.ts", "apps/web/src/app/(app)/operations/payouts-card.tsx", "apps/api/src/member-payouts",
     "packages/shared/src/venue-relationship.ts", "apps/web/src/app/(app)/venues/venue-relationship-card.tsx", "apps/api/src/venues/venue-relationship.service.ts",
+    "packages/shared/src/grokbot-handoff.ts", "apps/web/src/app/(app)/grok-bot", "apps/api/src/grokbot/grokbot-escalations.service.ts",
     "scripts/seed-demo.mjs"
   ];
   const hits = [];

@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const shared = {
+  GROKBOT_RESULT_OUTCOMES: ["reached", "left_message", "no_answer", "info_found", "declined", "other"],
+  GROKBOT_RESULT_OUTCOME_LABELS: { reached: "Reached them", left_message: "Left a message", no_answer: "No answer", info_found: "Found the information", declined: "They passed", other: "Other" }
+};
+const handoff = (patch = {}) => ({
+  id: "h1", kind: "call", status: "awaiting_approval", summary: "Call Example Hall", deepLink: "https://app.example.com/venues?venue=v1",
+  suggestedByApp: true, lastError: null, responseNote: null, approvedAt: null, result: null, createdAt: "2026-12-03T10:00:00.000Z",
+  briefing: { version: 1, kind: "call", goal: "g", context: "c", facts: [], questions: [], guardrails: [], text: "Goal: Call the venue\nRules\n- Do not agree to dates, fees or terms." },
+  ...patch
+});
+const list = (patch = {}) => ({ configured: false, canRequest: true, canApprove: false, escalations: [handoff()], ...patch });
+const suggestion = { kind: "call", venueId: "v2", opportunityId: null, reason: "No booking email, but there is a phone number.", summary: "Call Example Room and ask how they book shows." };
+
+function load(requests, respond) {
+  let component;
+  const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
+      react: { useState: (initial) => component.useState(initial) }
+    }
+  });
+  component = mountComponent(GrokBotHandoffs);
+  return component;
+}
+
+const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const sent = (requests) => JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init?.method ?? "GET", init?.json ?? null])));
+const button = (tree, label) => elements(tree).find(({ type, props }) => type === "button" && [props.children].flat().join("") === label);
+const flush = () => new Promise(setImmediate);
+
+test("a member prepares a suggested handoff; it waits for an owner and nothing is sent", async () => {
+  const requests = [];
+  const component = load(requests, async () => handoff({ id: "h2", summary: suggestion.summary }));
+  const props = { artistId: "test-band", initial: list(), suggestions: [suggestion] };
+  let tree = component.render(props);
+  assert.match(text(tree), /No booking email, but there is a phone number\./);
+  assert.match(text(tree), /Waiting for an owner to approve/);
+  assert.match(text(tree), /Do not agree to dates, fees or terms/);
+  assert.equal(button(tree, "Approve handoff"), undefined, "members cannot approve");
+  button(tree, "Prepare a handoff").props.onClick();
+  await flush();
+  tree = component.render(props);
+  assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations", "POST", { kind: "call", summary: suggestion.summary, suggestedByApp: true, venueId: "v2" }]]);
+  assert.match(text(tree), /saved for an owner to approve\. Nothing was sent\./);
+  assert.equal(button(tree, "Prepare a handoff"), undefined, "a prepared suggestion leaves the list");
+});
+
+test("an owner approves; without a connection the briefing stays in the app", async () => {
+  const requests = [];
+  const component = load(requests, async () => handoff({ status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" }));
+  const props = { artistId: "test-band", initial: list({ canApprove: true }), suggestions: [] };
+  button(component.render(props), "Approve handoff").props.onClick();
+  await flush();
+  const tree = component.render(props);
+  assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations/h1/approve", "POST", null]]);
+  assert.match(text(tree), /Hand the briefing to Grok Bot yourself; nothing was sent\./);
+  assert.ok(button(tree, "Record the result"));
+});
+
+test("recording a result sends the structured record and an optional next-step task", async () => {
+  const requests = [];
+  const approved = handoff({ status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" });
+  const component = load(requests, async (_path, init) => ({ ...approved, status: "answered", result: { outcome: init.json.outcome, summary: init.json.summary, facts: [], nextSteps: init.json.nextSteps } }));
+  const props = { artistId: "test-band", initial: list({ escalations: [approved] }), suggestions: [] };
+  button(component.render(props), "Record the result").props.onClick();
+  const form = () => elements(component.render(props)).find(({ type }) => type === "form");
+  form().props.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.match(text(component.render(props)), /Add a short summary/);
+  assert.equal(requests.length, 0);
+  const byName = (name) => elements(component.render(props)).find(({ props: p }) => p?.name === name);
+  byName("summary").props.onChange({ target: { value: "Open in April" } });
+  byName("nextStep").props.onChange({ target: { value: "Pitch April dates" } });
+  form().props.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations/h1/result", "POST", { outcome: "reached", summary: "Open in April", nextSteps: ["Pitch April dates"], followUpTask: true }]]);
+  const tree = component.render(props);
+  assert.match(text(tree), /Reached them :\s+Open in April/);
+  assert.match(text(tree), /next step added to Tasks\. Nothing was sent\./);
+});
+
+test("viewers read only, and the page and Ask Grok Bot say an owner approves first", () => {
+  const component = load([], async () => ({}));
+  const tree = component.render({ artistId: "test-band", initial: list({ canRequest: false }), suggestions: [suggestion] });
+  assert.equal(elements(tree).filter(({ type }) => type === "button").length, 0);
+  const page = readFileSync(new URL("../src/app/(app)/grok-bot/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /An owner approves each one first, and nothing is sent from here\./);
+  const ask = readFileSync(new URL("../src/components/ask-grok-bot.tsx", import.meta.url), "utf8");
+  assert.match(ask, /Saved for an owner to approve\. Nothing goes to Grok Bot until then/);
+});

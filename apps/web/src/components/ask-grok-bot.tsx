@@ -67,7 +67,9 @@ export function AskGrokBot({
         }
       });
       setResult(
-        res.status === "sent"
+        res.status === "awaiting_approval"
+          ? "Saved for an owner to approve. Nothing goes to Grok Bot until then; see Grok Bot handoffs."
+          : res.status === "sent"
           ? "Sent to Grok Bot. Its answer will show up here as a note or an approval."
           : res.status === "not_configured"
             ? "Saved, but the Grok Bot webhook isn't set up on this server yet."
@@ -112,7 +114,7 @@ export function AskGrokBot({
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
           />
-          <p className="text-xs text-[var(--text-muted)]">Grok Bot answers with a note or a draft for you to approve. It never sends anything on its own.</p>
+          <p className="text-xs text-[var(--text-muted)]">An owner approves the handoff first. Grok Bot answers with a note or a draft for you to approve. It never sends anything on its own.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="sb-btn-primary min-h-11" disabled={busy || !summary.trim()} onClick={() => void submit()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
@@ -122,7 +124,7 @@ export function AskGrokBot({
           </div>
         </div>
       )}
-      {result ? <p role="status" className="mt-2 text-xs text-[var(--text-secondary)]">{result}</p> : null}
+      {result ? <p role="status" className="mt-2 text-xs text-[var(--text-secondary)]">{result} <a href="/grok-bot" className="underline">Open Grok Bot handoffs</a></p> : null}
       {error ? <p role="alert" className="mt-2 text-xs text-red-300">{error}</p> : null}
     </div>
   );

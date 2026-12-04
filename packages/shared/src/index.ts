@@ -59,3 +59,4 @@ export * from "./band-rules";
 export * from "./booking-holds";
 export * from "./venue-do-not-contact";
 export * from "./deal-flow";
+export * from "./grokbot-handoff";

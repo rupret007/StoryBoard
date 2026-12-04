@@ -2,6 +2,7 @@ import { BadRequestException, Controller, Headers, HttpCode, HttpStatus, Payload
 import { ConfigService } from "@nestjs/config";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
+import { grokBotResultSchema } from "@storyboard/shared";
 import { GrokBotEscalationsService } from "./grokbot-escalations.service";
 import { GROKBOT_MAX_RAW_BODY_BYTES, GROKBOT_SIGNATURE_HEADER, GROKBOT_TIMESTAMP_HEADER, verifyGrokBotSignature } from "./grokbot-signature";
 
@@ -9,7 +10,9 @@ export const grokBotAnswerSchema = z.object({
   escalationId: z.string().min(1).max(64),
   status: z.enum(["in_progress", "answered", "declined"]),
   note: z.string().max(20000).optional(),
-  draftReply: z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000) }).strict().optional()
+  draftReply: z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000) }).strict().optional(),
+  /** Structured result: outcome, facts and next steps. A record only. */
+  result: grokBotResultSchema.optional()
 }).strict();
 
 type RawBodyRequest = FastifyRequest & { rawBody?: string };
@@ -32,7 +35,7 @@ export class GrokBotCallbackController {
     try { json = JSON.parse(raw!); } catch { throw new BadRequestException("Body must be JSON"); }
     const parsed = grokBotAnswerSchema.safeParse(json);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    if (parsed.data.status === "answered" && !parsed.data.note && !parsed.data.draftReply) throw new BadRequestException("An answer needs a note or a draftReply");
+    if (parsed.data.status === "answered" && !parsed.data.note && !parsed.data.draftReply && !parsed.data.result) throw new BadRequestException("An answer needs a note, a result or a draftReply");
     return this.escalations.receiveAnswer(parsed.data);
   }
 }
