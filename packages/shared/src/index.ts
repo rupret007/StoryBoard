@@ -58,6 +58,7 @@ export * from "./booking-cadence";
 export * from "./manager-today";
 export * from "./today-feedback";
 export * from "./reply-triage";
+export * from "./reply-intent";
 export * from "./band-rules";
 export * from "./booking-holds";
 export * from "./venue-do-not-contact";

@@ -55,7 +55,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/schemas/booking-acquisition.ts", "packages/shared/src/booking-cadence.ts",
     "packages/shared/src/epk.ts", "packages/shared/src/catalog-import.ts",
     "apps/api/src/manager-today", "packages/shared/src/manager-today.ts", "apps/web/src/app/(app)/dashboard/today-card.tsx",
-    "packages/shared/src/reply-triage.ts", "apps/web/src/app/(app)/booking-inbox/reply-triage-panel.tsx",
+    "packages/shared/src/reply-triage.ts", "packages/shared/src/reply-intent.ts", "apps/web/src/app/(app)/booking-inbox/reply-triage-panel.tsx",
     "packages/shared/src/reply-voice.ts", "apps/api/src/booking/reply-voice.service.ts", "apps/web/src/app/(app)/booking-inbox/reply-voice-card.tsx",
     "packages/shared/src/logged-reply.ts", "apps/api/src/booking/logged-replies.service.ts", "apps/web/src/app/(app)/booking-inbox/log-reply-card.tsx",
     "packages/shared/src/quiet-venue.ts", "apps/api/src/booking/quiet-venues.service.ts", "apps/web/src/app/(app)/booking-inbox/quiet-venues-card.tsx",
