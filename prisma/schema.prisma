@@ -2652,10 +2652,13 @@ enum GrokBotEscalationStatus {
   in_progress
   answered
   declined
+  awaiting_approval
+  cancelled
 }
 
-/// A request from the band to Grok Bot (call a venue, negotiate, research). Outbound is an
-/// HMAC-signed webhook; Grok Bot's answer comes back as a note or a pending approval only.
+/// A request from the band to Grok Bot (call a venue, negotiate, research). It waits for an
+/// owner's approval; only then is the HMAC-signed webhook sent. Grok Bot's answer comes back
+/// as a note, a structured result or a pending approval only.
 model GrokBotEscalation {
   id                    String                  @id @default(cuid())
   artistId              String
@@ -2673,6 +2676,12 @@ model GrokBotEscalation {
   responseNote          String?
   responseApprovalId    String?
   respondedAt           DateTime?
+  /// In-app briefing packet for Grok Bot (goal, context, questions, guardrails).
+  briefing              Json?
+  approvedByOperatorId  String?
+  approvedAt            DateTime?
+  /// Structured result back from Grok Bot (outcome, facts, next steps).
+  result                Json?
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   artist                Artist                  @relation(fields: [artistId], references: [id], onDelete: Cascade)
