@@ -20,6 +20,9 @@ export type ReplyTriageItem = {
   receivedAt: string;
   href: string;
   canPrepareReply: boolean;
+  /** How the reply was read. Owner-routed replies get no suggested answer. Older APIs send nothing. */
+  route?: "suggest" | "owner";
+  routeReasons?: string[];
 };
 
 export type ReplyTriage = {
@@ -124,9 +127,11 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
                       <Badge variant="warning">{CATEGORY_LABELS[item.category] ?? item.category}</Badge>
                       <span className="font-semibold wrap-anywhere">{item.from}</span>
                       <span className="text-[var(--text-secondary)]">{waitedDays(item.receivedAt, now)}</span>
+                      {item.route === "owner" && item.category !== "unknown" ? <Badge variant="warning">Not sure: for you to read</Badge> : null}
                     </div>
                     {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
                     {item.snippet ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.snippet}</p> : null}
+                    {item.route === "suggest" && item.routeReasons?.[0] ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.routeReasons[0]}</p> : null}
                     <p className="mt-2 text-sm font-medium">{item.nextStep}</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {item.canPrepareReply && canManage ? (
@@ -134,7 +139,7 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
                           {busyId === item.id ? "Preparing…" : "Prepare an answer for approval"}
                         </button>
                       ) : null}
-                      {item.source === "campaign" && item.category === "offer" && canManage ? (
+                      {item.source === "campaign" && item.category === "offer" && item.route !== "owner" && canManage ? (
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busyId !== null} onClick={() => void startDeal(item)}>
                           Start a deal
                         </button>
