@@ -263,3 +263,44 @@ test("open offers carry a rules check and a same-night comparison; other bands' 
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
 
+
+test("open offers carry net math: past travel here beats the drive estimate, members split the rest, and a short net suggests a counter", async () => {
+  const ctx = await band("net");
+  const artistId = ctx.artist.id;
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 40000 } });
+  await client.bandMember.createMany({ data: [
+    { artistId, name: "Example Drummer" }, { artistId, name: "Example Singer" }, { artistId, name: "Example Former", active: false }
+  ] });
+  const played = await offerReply(ctx, "Example Played Hall", { feeMinor: 45000 });
+  await client.venue.update({ where: { id: played.venue.id }, data: { driveMinutesFromBase: 200 } });
+  const show = await client.bandEvent.create({
+    data: { artistId, type: "gig", title: "Example past show", status: "completed", venueId: played.venue.id, startsAt: new Date("2026-09-12T02:00:00.000Z") }
+  });
+  await client.expense.createMany({ data: [
+    { artistId, eventId: show.id, category: "Travel", description: "Gas", amountMinor: 6000, incurredAt: new Date("2026-09-12T00:00:00.000Z") },
+    { artistId, eventId: show.id, category: "tolls", description: "Tolls", amountMinor: 2000, incurredAt: new Date("2026-09-12T00:00:00.000Z") },
+    { artistId, eventId: show.id, category: "Food", description: "Dinner", amountMinor: 5000, incurredAt: new Date("2026-09-12T00:00:00.000Z") }
+  ] });
+  const drive = await offerReply(ctx, "Example Drive Hall", { feeMinor: 80000, date: "2027-03-20" });
+  await client.venue.update({ where: { id: drive.venue.id }, data: { driveMinutesFromBase: 60 } });
+  const playedDeal = await ctx.deals.start(artistId, { replyId: played.reply.id }, ctx.actor);
+  const driveDeal = await ctx.deals.start(artistId, { replyId: drive.reply.id }, ctx.actor);
+
+  const byId = Object.fromEntries((await ctx.deals.list(artistId)).map((row) => [row.id, row.net]));
+  const short = byId[playedDeal.deal.id];
+  assert.equal(short.travelSource, "past_show");
+  assert.equal(short.travelMinor, 8000, "travel and tolls count; dinner does not");
+  assert.equal(short.netMinor, 37000);
+  assert.deepEqual(short.members.map((row) => [row.name, row.amountMinor]), [["Example Drummer", 18500], ["Example Singer", 18500]], "inactive members get no share");
+  assert.equal(short.status, "below_floor");
+  assert.equal(short.counterFeeMinor, 50000);
+  assert.match(short.counterReason, /your floor of \$400\.00 plus \$80\.00 travel/);
+  const ok = byId[driveDeal.deal.id];
+  assert.equal(ok.travelSource, "drive_estimate");
+  assert.equal(ok.travelMinor, 8400);
+  assert.equal(ok.status, "above_floor");
+  assert.equal(ok.counterFeeMinor, null);
+  assert.deepEqual(bookingCopyLintViolations([short.summary, short.travelReason, short.counterReason, ok.summary].join(" ")), []);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "net math never prepares anything");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
