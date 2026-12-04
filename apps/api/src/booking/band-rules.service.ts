@@ -14,7 +14,8 @@ import { PrismaService } from "../prisma/prisma.service";
 type Actor = { actorLabel: string; actorOperatorId: string };
 type Row = Prisma.BandBookingRulesGetPayload<object>;
 
-function toRules(row: Row | null): BandRules {
+/** Stored rules row to rules; no row means nothing set. */
+export function bandRulesFromRow(row: Row | null): BandRules {
   if (!row) return { ...EMPTY_BAND_RULES, preferredNights: [], regions: [], playbook: [] };
   return {
     currency: row.currency,
@@ -39,7 +40,7 @@ export class BandRulesService {
   constructor(private readonly prisma: PrismaService) {}
 
   private view(row: Row | null) {
-    const rules = toRules(row);
+    const rules = bandRulesFromRow(row);
     return {
       rules,
       configured: Boolean(row),

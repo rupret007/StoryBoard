@@ -231,3 +231,35 @@ test("passing closes the deal without sending, and a booking-only deal never dra
   assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { opportunityId: handOffer.id } })).guaranteeMinor, 30000);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
 });
+
+test("open offers carry a rules check and a same-night comparison; other bands' rules never apply", async () => {
+  const ctx = await band("check");
+  const other = await band("check-other");
+  const artistId = ctx.artist.id;
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 45000, preferredNights: [6] } });
+  await client.bandBookingRules.create({ data: { artistId: other.artist.id, feeFloorMinor: 10, approvedAt: new Date() } });
+  const low = await offerReply(ctx, "Example Low Hall", { feeMinor: 30000 });
+  const high = await offerReply(ctx, "Example High Hall", { feeMinor: 50000 });
+  const lowDeal = await ctx.deals.start(artistId, { replyId: low.reply.id }, ctx.actor);
+  const highDeal = await ctx.deals.start(artistId, { replyId: high.reply.id }, ctx.actor);
+
+  const listed = await ctx.deals.list(artistId);
+  const byId = Object.fromEntries(listed.map((row) => [row.id, row.check]));
+  const lowCheck = byId[lowDeal.deal.id];
+  assert.equal(lowCheck.needsPerson, true);
+  assert.equal(lowCheck.rulesUnapproved, true, "rules exist but no owner approved them");
+  assert.equal(lowCheck.checks.find((check) => check.rule === "fee_floor").status, "warn");
+  assert.equal(lowCheck.checks.find((check) => check.rule === "night").status, "ok");
+  assert.deepEqual(lowCheck.sameNight.map((row) => row.title), ["Example High Hall offer"]);
+  assert.equal(lowCheck.highestForNight, false);
+  assert.deepEqual([lowCheck.counter.reason, lowCheck.counter.feeMinor], ["same_night", 50000]);
+  assert.equal(byId[highDeal.deal.id].highestForNight, true);
+  assert.equal(byId[highDeal.deal.id].counter, null, "above the floor and highest for the night");
+
+  await ctx.deals.pass(artistId, highDeal.deal.id, ctx.actor);
+  const afterPass = Object.fromEntries((await ctx.deals.list(artistId)).map((row) => [row.id, row.check]));
+  assert.deepEqual([afterPass[lowDeal.deal.id].counter.reason, afterPass[lowDeal.deal.id].counter.feeMinor], ["fee_floor", 45000], "a passed offer is no longer compared");
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "checking never prepares anything");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
