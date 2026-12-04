@@ -23,7 +23,22 @@ export type DealFlowItem = {
   opportunity: { id: string; title: string; stage: string } | null;
   eventId: string | null;
   nextStep: string;
+  /** Rules check and same-night comparison; open offers only. Older APIs send nothing. */
+  check?: OfferCheckView | null;
 };
+
+type RuleName = "fee_floor" | "night" | "drive" | "set_length";
+export type OfferCheckView = {
+  checks: { rule: RuleName; status: "ok" | "warn" | "unset" | "unknown"; message: string }[];
+  needsPerson: boolean;
+  rulesUnapproved: boolean;
+  unset: RuleName[];
+  counter: { feeMinor: number; reason: "fee_floor" | "same_night"; message: string } | null;
+  sameNight: { id: string; title: string; feeMinor: number | null; currency: string }[];
+  highestForNight: boolean | null;
+};
+
+const RULE_NAMES: Record<RuleName, string> = { fee_floor: "fee floor", night: "nights", drive: "drive limit", set_length: "set length" };
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "Draft", proposed: "Offer in", negotiating: "Countered", accepted: "Booked", declined: "Passed", cancelled: "Cancelled", completed: "Done"
@@ -104,6 +119,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
           <ol className="mt-4 space-y-3">
             {deals.map((deal) => {
               const open = OPEN.has(deal.status);
+              const suggestion = deal.check?.counter ?? null;
               return (
                 <li key={deal.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -116,12 +132,38 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <p className="mt-1 text-sm">Your counter: {termsLine({ feeMinor: deal.counter.feeMinor ?? deal.offer.feeMinor, date: deal.counter.date ?? deal.offer.date }, deal.offer.currency)}</p>
                   ) : null}
                   {deal.terms ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">Terms: {deal.terms}</p> : null}
+                  {open && deal.check ? (
+                    <div className="mt-2 space-y-1 text-sm" data-testid="offer-check">
+                      {deal.check.checks.filter((check) => check.status === "warn" || check.status === "ok").map((check) => (
+                        <p key={check.rule} className={check.status === "warn" ? "text-amber-100" : "text-[var(--text-secondary)]"}>
+                          {check.status === "warn" ? "Check: " : "OK: "}{check.message}
+                        </p>
+                      ))}
+                      {deal.check.unset.length ? (
+                        <p className="text-[var(--text-secondary)]">Not set in band rules: {deal.check.unset.map((rule) => RULE_NAMES[rule]).join(", ")}.</p>
+                      ) : null}
+                      {deal.check.rulesUnapproved ? <p className="text-[var(--text-secondary)]">The band rules are not approved by an owner yet.</p> : null}
+                      {deal.check.sameNight.length ? (
+                        <p>
+                          Also for that night: {deal.check.sameNight.map((other) => `${other.title} (${other.feeMinor !== null ? formatDealFee(other.feeMinor, other.currency) : "no fee yet"})`).join("; ")}.
+                          {deal.check.highestForNight === true ? " This is the highest offer for that night." : deal.check.highestForNight === false ? " Another offer for that night is higher." : ""}
+                        </p>
+                      ) : null}
+                      {deal.check.counter ? <p className="font-medium">{deal.check.counter.message}</p> : null}
+                    </div>
+                  ) : null}
                   <p className="mt-2 text-sm font-medium">{deal.nextStep}</p>
                   {open && canManage ? (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {!deal.counterWaiting ? (
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => { setCounterFor(counterFor === deal.id ? null : deal.id); setConfirming(null); }}>
                           Counter
+                        </button>
+                      ) : null}
+                      {!deal.counterWaiting && suggestion ? (
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
+                          onClick={() => { setFee(String(suggestion.feeMinor / 100)); setCounterFor(deal.id); setConfirming(null); }}>
+                          {`Counter at ${formatDealFee(suggestion.feeMinor, deal.offer.currency)}`}
                         </button>
                       ) : null}
                       <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer" }); setCounterFor(null); }}>
