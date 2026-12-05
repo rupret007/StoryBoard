@@ -108,8 +108,15 @@ test("rates by template, venue type and send timing; small groups and non-replie
   const list = await targets.list(ctx.artistId);
   const ids = list.pitch.map((row) => row.venueId);
   assert.ok(ids.indexOf(small.id) < ids.indexOf(large.id));
-  assert.match(list.pitch.find((row) => row.venueId === small.id).reasons.join(" "), /Past pitches to this kind of room \(venue, under 150\): bookings clearly above/);
-  assert.match(list.pitch.find((row) => row.venueId === large.id).reasons.join(" "), /clearly below/);
+  const smallRow = list.pitch.find((row) => row.venueId === small.id);
+  const largeRow = list.pitch.find((row) => row.venueId === large.id);
+  assert.match(smallRow.reasons.join(" "), /Past pitches to this kind of room \(venue, under 150\): bookings clearly above/);
+  assert.match(largeRow.reasons.join(" "), /clearly below/);
+  // These rooms have no show of their own, so the type-level signal fills the outcomes factor.
+  // Too few other facts for a 0–100 score, so the ±5 stay on the list (not doubled inside a score).
+  assert.equal(smallRow.fit.score, null);
+  assert.match(smallRow.fit.factors.find((row) => row.factor === "outcomes").reason, /bookings clearly above/);
+  assert.match(largeRow.fit.factors.find((row) => row.factor === "outcomes").reason, /clearly below/);
 
   assert.ok(Array.isArray((await controller.get(ctx.viewer, {}, ctx.artistId)).groups), "any band role can read");
   await assert.rejects(controller.get(ctx.viewer, {}, other.artistId), (error) => [403, 404].includes(status(error)));
