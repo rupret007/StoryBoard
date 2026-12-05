@@ -64,7 +64,7 @@ export class VenueTargetsService {
         take: VENUE_SCAN_LIMIT,
         select: {
           id: true, name: true, city: true, region: true, country: true, capacity: true, fitScore: true, notes: true,
-          driveMinutesFromBase: true, programmingMonths: true, relationshipTier: true, doNotContact: true,
+          driveMinutesFromBase: true, programmingMonths: true, relationshipTier: true, doNotContact: true, genres: true,
           contacts: { where: { artistId, email: { not: null } }, take: 1, select: { id: true } },
           bookingProspects: { where: { artistId }, orderBy: { id: "asc" }, take: 5, select: { websiteUrl: true, kind: true } },
           events: { where: { artistId, status: { not: "cancelled" }, startsAt: { lt: now } }, select: { id: true } },
@@ -109,13 +109,13 @@ export class VenueTargetsService {
         driveMinutes: venue.driveMinutesFromBase,
         maxDriveMinutes: rulesView.rules.maxDriveMinutes,
         bandGenres: profile?.genres ?? [],
-        // Venues have no genre field yet, so genre is reported as not recorded.
-        venueGenres: [],
+        venueGenres: venue.genres,
         showsPlayed: outcome.showsPlayed,
         paidAsAgreed: outcome.paidAsAgreed,
         notPaidAsAgreed: outcome.notPaidAsAgreed,
         latestRebook: outcome.latestRebook as VenueRebookAnswer | null,
-        tier: venue.relationshipTier
+        tier: venue.relationshipTier,
+        learned: learning ? outcomeVenueTypeSignal(learning, outcomeVenueType(kind, venue.capacity)) : null
       });
       return {
         venueId: venue.id, name: venue.name, city: venue.city, region: venue.region,

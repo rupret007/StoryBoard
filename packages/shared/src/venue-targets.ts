@@ -110,7 +110,10 @@ export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: Ven
     if (since === null) { score += 10; reasons.push("Never contacted"); }
     else if (since >= 90) { score += 8; reasons.push(`Last contacted ${since} days ago`); }
     else { score += 4; reasons.push(`Last contacted ${since} days ago`); }
-    if (venue.learned) { score += venue.learned.points; reasons.push(venue.learned.reason); }
+    // Skip the ±5 when a published fit score already used this signal as its outcomes factor.
+    const outcomesUsedLearned = fit && fit.score !== null && fit.factors.some((factor) =>
+      factor.factor === "outcomes" && factor.known && venue.learned != null && factor.reason === venue.learned.reason);
+    if (venue.learned && !outcomesUsedLearned) { score += venue.learned.points; reasons.push(venue.learned.reason); }
     score += SEASON_POINTS[venue.season];
     if (venue.season === "open_now") reasons.push("Booking season is open");
     else if (venue.season === "opens_soon") reasons.push("Booking season opens soon");

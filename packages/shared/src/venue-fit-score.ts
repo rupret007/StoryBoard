@@ -31,6 +31,11 @@ export type VenueFitScoreInput = {
   notPaidAsAgreed: number;
   latestRebook: VenueRebookAnswer | null;
   tier: VenueRelationshipTier | null;
+  /**
+   * A clear venue-type difference from outcome learning (above or below the
+   * band's rate). Used only when this venue has no show outcomes of its own.
+   */
+  learned?: { points: number; reason: string } | null;
 };
 
 export type VenueFitFactorResult = {
@@ -108,9 +113,15 @@ function genreFactor(input: VenueFitScoreInput) {
     : known("genre", 0, "No shared genre with this venue");
 }
 
+function hasLocalOutcomes(input: VenueFitScoreInput) {
+  return input.showsPlayed > 0 || input.paidAsAgreed + input.notPaidAsAgreed > 0 || input.latestRebook != null;
+}
+
 function outcomesFactor(input: VenueFitScoreInput) {
-  const { showsPlayed, paidAsAgreed, notPaidAsAgreed, latestRebook } = input;
-  if (showsPlayed <= 0 && paidAsAgreed + notPaidAsAgreed === 0 && latestRebook == null) {
+  const { showsPlayed, paidAsAgreed, notPaidAsAgreed, latestRebook, learned } = input;
+  if (!hasLocalOutcomes(input)) {
+    if (learned && learned.points > 0) return known("outcomes", 1, learned.reason);
+    if (learned && learned.points < 0) return known("outcomes", 0, learned.reason);
     return unknown("outcomes", "No past shows here yet");
   }
   if (notPaidAsAgreed > 0) {
@@ -143,5 +154,7 @@ export function venueFitScore(input: VenueFitScoreInput): VenueFitScore {
   const summary = score == null
     ? `Not enough facts for a fit score (${basedOn} of ${factors.length} factors known)`
     : `Fit score ${score}/100 from ${basedOn} of ${factors.length} factors`;
-  return { score, basedOn, factors, summary, inputs: { ...input, bandGenres: [...input.bandGenres], venueGenres: [...input.venueGenres] } };
+  const echoed: VenueFitScoreInput = { ...input, bandGenres: [...input.bandGenres], venueGenres: [...input.venueGenres] };
+  if (input.learned) echoed.learned = { ...input.learned };
+  return { score, basedOn, factors, summary, inputs: echoed };
 }

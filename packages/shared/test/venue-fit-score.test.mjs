@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const { venueFitScore, rankVenueTargets, VENUE_FIT_WEIGHTS, VENUE_FIT_FACTORS } = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
+const { venueFitScore, rankVenueTargets, VENUE_FIT_WEIGHTS, VENUE_FIT_FACTORS, OUTCOME_RANK_POINTS } = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 
 const blank = {
   capacity: null, targetCapacityMin: null, targetCapacityMax: null, typicalDraw: null, driveMinutes: null, maxDriveMinutes: null,
@@ -93,6 +93,49 @@ test("with no band drive limit, distance is unknown and not counted, never a gue
   const limited = venueFitScore({ ...blank, tier: "regular", driveMinutes: 40, maxDriveMinutes: 180 });
   assert.equal(limited.basedOn, 2);
   assert.equal(limited.score, 100);
+});
+
+test("a clear learned venue-type difference fills the outcomes factor when this venue has no shows of its own", () => {
+  const above = { points: OUTCOME_RANK_POINTS, reason: "Past pitches to this kind of room (venue, under 150): bookings clearly above your overall (30 pitches)" };
+  const below = { points: -OUTCOME_RANK_POINTS, reason: "Past pitches to this kind of room (venue, over 500): bookings clearly below your overall (60 pitches)" };
+  const filled = venueFitScore({ ...blank, tier: "warm", learned: above });
+  assert.equal(factor(filled, "outcomes").known, true);
+  assert.equal(factor(filled, "outcomes").points, 20);
+  assert.equal(factor(filled, "outcomes").reason, above.reason);
+  assert.equal(filled.basedOn, 2);
+  assert.equal(filled.score, 91, "tier 12/15 + outcomes 20/20 over the 35 known points");
+  const poor = venueFitScore({ ...blank, tier: "warm", learned: below });
+  assert.equal(factor(poor, "outcomes").points, 0);
+  assert.equal(poor.score, 34, "tier 12/15 + outcomes 0/20");
+  // This venue's own show outcomes take precedence; a type-level signal is not mixed in.
+  const local = venueFitScore({ ...full, learned: below });
+  assert.equal(factor(local, "outcomes").reason, "Last show here: you would rebook");
+  assert.equal(local.score, 100);
+  // Too few other facts: the factor is known but no 0–100 score is published.
+  const thin = venueFitScore({ ...blank, learned: above });
+  assert.equal(thin.basedOn, 1);
+  assert.equal(thin.score, null);
+  assert.equal(venueFitScore({ ...blank, learned: null }).factors.find((row) => row.factor === "outcomes").known, false);
+});
+
+test("when a published fit score already used the learned signal, ranking does not add the same ±5 again", () => {
+  const above = { points: OUTCOME_RANK_POINTS, reason: "Past pitches to this kind of room (venue, under 150): bookings clearly above your overall (30 pitches)" };
+  const row = (id, patch) => ({
+    venueId: id, name: `Example ${id}`, city: "Example City", region: "TX", fitLevel: "possible", fitScore: null, tier: null,
+    doNotContact: false, hasEmail: true, hasWebsite: false, lastContactedOn: null, activeStage: null, season: "unknown",
+    driveMinutes: null, ...patch
+  });
+  const scored = venueFitScore({ ...blank, tier: "warm", learned: above });
+  assert.equal(scored.score, 91);
+  const list = rankVenueTargets([
+    row("with-fit", { computedFit: scored, learned: above }),
+    row("nudge-only", { learned: above })
+  ], { maxDriveMinutes: null, regions: [] }, "2026-12-04");
+  const withFit = list.pitch.find((item) => item.venueId === "with-fit");
+  const nudge = list.pitch.find((item) => item.venueId === "nudge-only");
+  assert.equal(withFit.reasons.filter((reason) => reason.startsWith("Past pitches")).length, 0, "the ±5 is already inside the fit score");
+  assert.ok(withFit.reasons.includes("Fit score 91/100 (2 of 6 factors)"));
+  assert.ok(nudge.reasons.some((reason) => reason.startsWith("Past pitches to this kind of room")), "a null fit score still gets the ±5 so the list can move");
 });
 
 test("same inputs always give the same score", () => {

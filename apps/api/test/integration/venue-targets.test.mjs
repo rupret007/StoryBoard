@@ -150,7 +150,7 @@ test("each pitch row carries a six-factor fit score built from this band's profi
   const viewer = await operator(artistId, "viewer");
   await client.artistBookingProfile.create({ data: { artistId, targetCapacityMin: 100, targetCapacityMax: 300, typicalDraw: 120, genres: ["Rock"] } });
   await client.bandBookingRules.create({ data: { artistId, maxDriveMinutes: 180 } });
-  const played = await venue(artistId, "Example Played Room", { capacity: 200, driveMinutesFromBase: 40, relationshipTier: "regular" });
+  const played = await venue(artistId, "Example Played Room", { capacity: 200, driveMinutesFromBase: 40, relationshipTier: "regular", genres: ["Rock", "punk"] });
   await client.venueTouch.create({
     data: { artistId, venueId: played.id, kind: "show_outcome", occurredOn: new Date("2026-10-01T00:00:00.000Z"), summary: "Went well", paidAsAgreed: true, wouldRebook: "yes" }
   });
@@ -161,11 +161,13 @@ test("each pitch row carries a six-factor fit score built from this band's profi
   const rowOf = (id) => list.pitch.find((row) => row.venueId === id);
   const top = rowOf(played.id);
   assert.equal(top.fit.score, 100);
-  assert.equal(top.fit.basedOn, 5, "venue genre is not recorded, so five of six");
-  assert.ok(top.reasons.includes("Fit score 100/100 (5 of 6 factors)"));
+  assert.equal(top.fit.basedOn, 6, "shared genre now fills the sixth factor");
+  assert.ok(top.reasons.includes("Fit score 100/100 (6 of 6 factors)"));
   assert.equal(top.fit.factors.find((row) => row.factor === "outcomes").reason, "Last show here: you would rebook");
-  assert.equal(top.fit.factors.find((row) => row.factor === "genre").known, false);
+  assert.equal(top.fit.factors.find((row) => row.factor === "genre").known, true);
+  assert.equal(top.fit.factors.find((row) => row.factor === "genre").reason, "Shared genre: rock");
   assert.equal(rowOf(big.id).fit.score, 0);
+  assert.equal(rowOf(big.id).fit.factors.find((row) => row.factor === "genre").known, false, "no genres on the venue: still unknown, never guessed");
   assert.equal(rowOf(bare.id).fit.score, null, "no capacity, drive or tier: no score claimed");
   assert.equal(list.pitch[0].venueId, played.id);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "ranking only; nothing to send");
