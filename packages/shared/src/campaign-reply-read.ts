@@ -19,7 +19,7 @@ export const CAMPAIGN_REPLY_KINDS = [
 ] as const;
 export type CampaignReplyKind = (typeof CAMPAIGN_REPLY_KINDS)[number];
 /** Same values as the stored BookingReplyIntent. */
-export type CampaignReplyIntent = "interested" | "offer" | "needs_info" | "decline" | "out_of_office" | "unknown";
+export type CampaignReplyReadIntent = "interested" | "offer" | "needs_info" | "decline" | "out_of_office" | "unknown";
 
 export type CampaignReplyFacts = {
   pressKitUrl?: string | null;
@@ -39,7 +39,7 @@ export type CampaignReplyMessage = {
 
 export type CampaignReplyRead = {
   kind: CampaignReplyKind;
-  intent: CampaignReplyIntent;
+  intent: CampaignReplyReadIntent;
   confidence: number;
   summary: string;
   /** Every date the reply names, as YYYY-MM-DD, in the order written. */
@@ -185,7 +185,7 @@ const clip = (text: string, size = 160) => (text.length > size ? `${text.slice(0
 const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const money = (minor: number) => `$${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 ? 2 : 0 })}`;
 
-const INTENT: Record<CampaignReplyKind, CampaignReplyIntent> = {
+const INTENT: Record<CampaignReplyKind, CampaignReplyReadIntent> = {
   said_yes: "interested", offered_date: "interested", offer: "offer", interested: "interested", asks_dates: "interested",
   asks_links: "needs_info", asks_terms: "needs_info", question: "needs_info", not_booking: "decline", opt_out: "decline",
   wrong_contact: "unknown", out_of_office: "out_of_office", auto_reply: "out_of_office", bounce: "unknown", unclear: "unknown"
