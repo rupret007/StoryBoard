@@ -1,13 +1,14 @@
-import { isValidIanaTimeZone } from "@storyboard/shared";
+import { isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
 import { sharedMemberBusy } from "./shared-member-busy";
 
 type ConflictDB = Pick<PrismaClient, "bandEvent" | "bookingOpportunity" | "managerSettings" |
-  "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<PrismaClient, "artistMembership" | "bandMember">>;
-type Conflict = { kind: "show" | "hold" | "offer" | "time_off"; label: string; href: string };
-type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventId?: string };
+  "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<PrismaClient, "artistMembership" | "bandMember" | "artistBookingProfile">>;
+type Conflict = { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string; href: string };
+/** city: where the new date would be. When left out, the excluded opportunity's venue city is used. */
+type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventId?: string; city?: string | null };
 
 const dayMs = 86_400_000;
 export const opportunityConflictBatchSize = 50;
@@ -78,6 +79,7 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       away: [...away.values()]
     }] as const;
   }));
+  const travel = await travelNeighbors(db, artistId, inputs, bandZone);
   // People who play in both bands: the other band's shows, holds and time off count too, as a generic "Busy (other band)".
   const otherBands = await sharedMemberBusy(db, artistId, dates);
   return inputs.map(({ date, excludeOpportunityId, excludeEventId }): Conflict[] => {
@@ -90,7 +92,57 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
         kind: stage === "hold" ? "hold" as const : "offer" as const,
         label: `${title} (${stage})`, href: "/booking"
       })),
-      ...matches.away.map((name) => ({ kind: "time_off" as const, label: `${name} away`, href: "/calendar" }))
+      ...matches.away.map((name) => ({ kind: "time_off" as const, label: `${name} away`, href: "/calendar" })),
+      ...travel(date, excludeOpportunityId, excludeEventId)
     ];
   });
+}
+
+/**
+ * Travel-day buffer for this band: an out-of-town date the night before or
+ * after a show or hold in a different out-of-town city. Needs the band's home
+ * city and both cities; with any of them missing it says nothing.
+ */
+async function travelNeighbors(db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string) {
+  const none = () => [] as Conflict[];
+  if (!db.artistBookingProfile) return none;
+  const lookup = inputs.filter((row) => row.city === undefined && row.excludeOpportunityId).map((row) => row.excludeOpportunityId!);
+  const [profile, own] = await Promise.all([
+    db.artistBookingProfile.findUnique({ where: { artistId }, select: { homeCity: true } }),
+    lookup.length
+      ? db.bookingOpportunity.findMany({ where: { artistId, id: { in: lookup } }, select: { id: true, venue: { select: { city: true } } } })
+      : Promise.resolve([])
+  ]);
+  const ownCity = new Map(own.map((row) => [row.id, row.venue?.city ?? null]));
+  const cityFor = (row: ConflictDate) => row.city !== undefined ? row.city : (row.excludeOpportunityId ? ownCity.get(row.excludeOpportunityId) ?? null : null);
+  const homeCity = profile?.homeCity?.trim() || null;
+  if (!homeCity || !inputs.some((row) => cityFor(row))) return none;
+  const windows = [...new Set(inputs.map((row) => row.date))].map((date) => {
+    const start = new Date(date);
+    return { start, from: new Date(+start - 2 * dayMs), to: new Date(+start + 3 * dayMs) };
+  });
+  const [shows, holds] = await Promise.all([
+    db.bandEvent.findMany({
+      where: { artistId, type: "gig", status: { not: "cancelled" }, OR: windows.map(({ from, to }) => ({ startsAt: { gte: from, lt: to } })) },
+      select: { id: true, startsAt: true, timezone: true, opportunityId: true, venue: { select: { city: true } } }
+    }),
+    db.bookingOpportunity.findMany({
+      where: { artistId, stage: { in: ["hold", "confirmed"] }, OR: windows.map(({ start }) => ({ targetDate: { gte: new Date(+start - dayMs), lt: new Date(+start + 2 * dayMs) } })) },
+      select: { id: true, targetDate: true, venue: { select: { city: true } } }
+    })
+  ]);
+  type Neighbor = TravelBooking & { opportunityId: string | null; eventId: string | null };
+  const neighbors: Neighbor[] = [
+    ...shows.map((show) => {
+      const zone = show.timezone?.trim();
+      return { date: eventLocalDate({ ...show, timezone: zone && isValidIanaTimeZone(zone) ? zone : bandZone }), city: show.venue?.city ?? null, opportunityId: show.opportunityId, eventId: show.id };
+    }),
+    ...holds.filter((row) => row.targetDate).map((row) => ({ date: dateOnly(row.targetDate!), city: row.venue?.city ?? null, opportunityId: row.id, eventId: null }))
+  ];
+  return (date: string, excludeOpportunityId?: string, excludeEventId?: string): Conflict[] => {
+    const input = inputs.find((row) => row.date === date && row.excludeOpportunityId === excludeOpportunityId && row.excludeEventId === excludeEventId);
+    const city = input ? cityFor(input) : null;
+    const booked = neighbors.filter((row) => (!excludeOpportunityId || row.opportunityId !== excludeOpportunityId) && (!excludeEventId || row.eventId !== excludeEventId));
+    return travelBufferProblems({ date, city }, booked, homeCity).map(({ label }) => ({ kind: "travel" as const, label, href: "/calendar" }));
+  };
 }
