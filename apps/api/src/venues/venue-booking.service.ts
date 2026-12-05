@@ -17,6 +17,19 @@ import { TasksService } from "../tasks/tasks.service";
 import type { VenueCreateOpportunityInput, VenueCreateProspectInput } from "./venue-booking.schema";
 
 const VENUE_PROSPECT_SOURCE = "venue_crm";
+
+/** Prefer a contact with a non-empty email; otherwise the first remaining contact (for apply-URL-only venues). */
+function contactHasEmail(contact: { email?: string | null } | null | undefined): boolean {
+  return Boolean(contact?.email?.trim());
+}
+
+function pickBookingContact<T extends { email?: string | null }>(contacts: T[]): T | null {
+  return contacts.find((contact) => contactHasEmail(contact)) ?? contacts[0] ?? null;
+}
+
+const MISSING_OUTREACH_ERROR =
+  "Add a booking contact email or a safe apply URL on this venue before creating a prospect. A phone-only contact is not enough.";
+
 const OUTREACH_NOTE = "Your team owns outreach. StoryBoard records prospects and drafts only. Nothing sends automatically.";
 
 @Injectable()
@@ -37,10 +50,11 @@ export class VenueBookingService {
   }
 
   private async loadBookingContact(artistId: string, venueId: string) {
-    return this.prisma.client.contact.findFirst({
+    const contacts = await this.prisma.client.contact.findMany({
       where: { artistId, venueId },
       orderBy: [{ contactKind: "asc" }, { updatedAt: "desc" }]
     });
+    return pickBookingContact(contacts);
   }
 
   async getPackDetail(artistId: string, venueId: string) {
@@ -49,8 +63,7 @@ export class VenueBookingService {
       where: { artistId, venueId },
       orderBy: { updatedAt: "desc" }
     });
-    const bookingContact =
-      contacts.find((c) => c.contactKind === "venue_staff") ?? contacts[0] ?? null;
+    const bookingContact = pickBookingContact(contacts);
     const outreach = resolveVenueBookingOutreachContext(venue, bookingContact);
     return {
       venue,
@@ -162,13 +175,11 @@ export class VenueBookingService {
       };
     }
 
-    if (!bookingContact?.email && !safeApplyUrl) {
-      throw new BadRequestException(
-        "Add a booking contact email or safe apply URL on this venue before creating a prospect."
-      );
+    if (!contactHasEmail(bookingContact) && !safeApplyUrl) {
+      throw new BadRequestException(MISSING_OUTREACH_ERROR);
     }
 
-    const status = bookingContact?.email
+    const status = contactHasEmail(bookingContact)
       ? BookingProspectStatus.qualified
       : BookingProspectStatus.discovered;
 
@@ -197,7 +208,7 @@ export class VenueBookingService {
     let applicationTask: Awaited<ReturnType<TasksService["create"]>> | null = null;
     const shouldTrackApplication =
       Boolean(safeApplyUrl) &&
-      (outreach.webApplicationFirst || !bookingContact?.email);
+      (outreach.webApplicationFirst || !contactHasEmail(bookingContact));
     if (shouldTrackApplication && safeApplyUrl) {
       const taskTitle = venueApplicationTaskTitle(safeApplyUrl);
       const existingTask = await this.prisma.client.task.findFirst({

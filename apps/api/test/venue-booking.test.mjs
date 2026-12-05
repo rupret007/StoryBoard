@@ -100,10 +100,15 @@ function serviceFixture({ venue = exampleVenue, contacts = [exampleContact] } = 
             : null
       },
       contact: {
-        findFirst: async ({ where }) =>
-          state.contacts.find(
+        findFirst: async ({ where }) => {
+          const rows = state.contacts.filter(
             (contact) => contact.artistId === where.artistId && contact.venueId === where.venueId
-          ) ?? null,
+          );
+          if (where.email?.not === null) {
+            return rows.find((contact) => Boolean(contact.email?.trim())) ?? null;
+          }
+          return rows[0] ?? null;
+        },
         findMany: async ({ where }) =>
           state.contacts.filter(
             (contact) => contact.artistId === where.artistId && contact.venueId === where.venueId
@@ -381,4 +386,71 @@ test("createOpportunityFromVenue is idempotent while an open opportunity exists"
   assert.equal(first.id, second.id);
   assert.equal(second.created, false);
   assert.equal(state.opportunities.length, 1);
+});
+
+test("createProspectFromVenue prefers a contact with an email over a newer phone-only contact", async () => {
+  const phoneOnly = {
+    ...exampleContact,
+    id: "contact-phone",
+    email: null,
+    phone: "555-0199",
+    updatedAt: new Date("2026-12-05T00:00:00Z")
+  };
+  const withEmail = {
+    ...exampleContact,
+    id: "contact-email",
+    email: "buyer@venue.example.com",
+    phone: null,
+    updatedAt: new Date("2026-01-01T00:00:00Z")
+  };
+  const { service, state } = serviceFixture({ contacts: [phoneOnly, withEmail] });
+  const detail = await service.getPackDetail("artist-a", "venue-example");
+  assert.equal(detail.pack.bookingEmail, "buyer@venue.example.com");
+  const result = await service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
+  assert.equal(result.created, true);
+  assert.equal(result.contactLinked, true);
+  assert.equal(result.prospect.contactId, "contact-email");
+  assert.equal(result.prospect.status, "qualified");
+  assert.equal(state.prospects[0].contactId, "contact-email");
+});
+
+test("createProspectFromVenue rejects a phone-only contact when there is no apply URL", async () => {
+  const { service, state } = serviceFixture({
+    venue: { ...exampleVenue, notes: "No application link on this card." },
+    contacts: [{
+      ...exampleContact,
+      email: null,
+      phone: "555-0199",
+      notes: null
+    }]
+  });
+  await assert.rejects(
+    service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1"),
+    (error) =>
+      error.getStatus() === 400 &&
+      /booking contact email or.*apply URL/.test(error.message) &&
+      /phone-only contact is not enough/.test(error.message)
+  );
+  assert.equal(state.prospects.length, 0);
+  assert.equal(state.tasks.length, 0);
+});
+
+test("createProspectFromVenue treats a blank email as missing", async () => {
+  const { service, state } = serviceFixture({
+    venue: { ...exampleVenue, notes: "No application link on this card." },
+    contacts: [{
+      ...exampleContact,
+      email: "   ",
+      phone: "555-0199",
+      notes: null
+    }]
+  });
+  await assert.rejects(
+    service.createProspectFromVenue("artist-a", "venue-example", {}, "owner", "op-1"),
+    (error) =>
+      error.getStatus() === 400 &&
+      /booking contact email or.*apply URL/.test(error.message) &&
+      /phone-only contact is not enough/.test(error.message)
+  );
+  assert.equal(state.prospects.length, 0);
 });
