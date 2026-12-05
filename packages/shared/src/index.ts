@@ -79,3 +79,4 @@ export * from "./trip-routing";
 export * from "./booking-next-action";
 export * from "./post-show-settle";
 export * from "./booking-organization";
+export * from "./google-connect-notice";

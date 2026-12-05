@@ -19,3 +19,13 @@ test("app layout shows the connect gmail banner to owners only, above page conte
   assert.match(layout, /\{showTeamLink \? <ConnectGmailBanner artistId=\{activeArtistId\}/);
   assert.ok(layout.indexOf("<ConnectGmailBanner") < layout.indexOf("{children}"));
 });
+
+test("the connect result notice shows once after Google returns, then clears the query", () => {
+  const notice = read("components/google-connect-notice.tsx");
+  assert.match(notice, /googleConnectNotice\(\{ connected: url\.searchParams\.get\("googleConnected"\), error: url\.searchParams\.get\("googleError"\) \}\)/);
+  assert.match(notice, /url\.searchParams\.delete\("googleConnected"\);\s*url\.searchParams\.delete\("googleError"\);\s*window\.history\.replaceState/);
+  assert.match(notice, /role=\{success \? "status" : "alert"\}/);
+  assert.match(notice, /min-h-11 min-w-11/, "dismiss is a 44px tap target");
+  const layout = read("app/(app)/layout.tsx");
+  assert.ok(layout.indexOf("<GoogleConnectNoticeBanner />") < layout.indexOf("<ConnectGmailBanner"), "result shows above the connect prompt");
+});
