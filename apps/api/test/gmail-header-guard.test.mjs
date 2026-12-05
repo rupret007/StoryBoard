@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import mod from "../dist/integrations/adapters/gmail/real-gmail.adapter.js";
 
-const { rfc822, UnsafeEmailHeaderError, RealGmailAdapter } = mod;
+const { rfc822, flattenHeaderText, UnsafeEmailHeaderError, RealGmailAdapter } = mod;
 const base = { to: "booker@venue.com", subject: "Friday at the club", body: "Hi there,\nAre you booking March?" };
 
 test("a normal pitch builds with one To header and CRLF line endings", () => {
@@ -26,8 +26,22 @@ test("the adapter refuses before any Google call is made", async () => {
   await assert.rejects(adapter.draftMessage({ ...base, to: "a@b.com\nBcc: c@d.com" }), UnsafeEmailHeaderError);
 });
 
-test("subject line breaks are still flattened, not refused", () => {
-  const raw = rfc822({ ...base, subject: "Line one\r\nBcc: x@y.com" });
-  assert.ok(raw.includes("Subject: Line one Bcc: x@y.com\r\n"));
-  assert.equal(raw.split("\r\n\r\n")[0].split("\r\n").some((line) => /^Bcc:/i.test(line)), false);
+test("subject line breaks are still flattened, not refused, including a bare CR, LF, CRLF and NUL", () => {
+  for (const subject of ["Line one\r\nBcc: x@y.com", "Line one\rBcc: x@y.com", "Line one\nBcc: x@y.com", "Line one\u0000Bcc: x@y.com", "Line one\u007fBcc: x@y.com"]) {
+    const raw = rfc822({ ...base, subject });
+    const head = raw.split("\r\n\r\n")[0].split("\r\n");
+    assert.deepEqual(head.filter((line) => /^Subject:/i.test(line)), ["Subject: Line one Bcc: x@y.com"], JSON.stringify(subject));
+    assert.equal(head.some((line) => /^Bcc:/i.test(line)), false, JSON.stringify(subject));
+    assert.equal(head.some((line) => [...line].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; })), false, "no control character remains in any header line");
+  }
+  assert.equal(flattenHeaderText("  hello\r\nworld\r!\u0000 "), "hello world !");
+});
+
+test("a caller-supplied header with a bare CR or any other control character is refused", () => {
+  assert.throws(
+    () => rfc822({ ...base, headers: { "List-Unsubscribe": "https://example.com\runsubscribe" } }),
+    (err) => err instanceof UnsafeEmailHeaderError && /custom header/.test(err.message) && /Nothing was sent/.test(err.message)
+  );
+  const raw = rfc822({ ...base, headers: { "List-Unsubscribe": "<mailto:off@venue.com>" } });
+  assert.ok(raw.includes("List-Unsubscribe: <mailto:off@venue.com>"));
 });

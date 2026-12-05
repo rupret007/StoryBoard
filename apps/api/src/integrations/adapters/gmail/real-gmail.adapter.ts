@@ -4,13 +4,23 @@ import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../adapter.ty
 type GmailPart = { mimeType?: string | null; body?: { data?: string | null } | null; parts?: GmailPart[] | null };
 const GOOGLE_REQUEST_TIMEOUT_MS = 30_000;
 
-/** True when a header value could start a new header line (CR, LF, or any other control character). */
+/** True when a header value could start a new header line (CR, LF, NUL, or any other control character). */
 function hasHeaderBreak(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
     if (code < 0x20 || code === 0x7f) return true;
   }
   return false;
+}
+
+/** Replace every control character (including a bare CR) with a space, then collapse and trim. */
+export function flattenHeaderText(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    out += code < 0x20 || code === 0x7f ? " " : value[i]!;
+  }
+  return out.replace(/ +/g, " ").trim();
 }
 
 export class UnsafeEmailHeaderError extends Error {
@@ -21,14 +31,21 @@ export class UnsafeEmailHeaderError extends Error {
 }
 
 /**
- * Builds the raw message. To and In-Reply-To come from stored contacts and
- * inbound mail, so a value with a line break could inject extra headers
- * (for example a hidden Bcc). Those are refused outright instead of cleaned.
+ * Builds the raw message. To, In-Reply-To, and caller-supplied headers come
+ * from stored contacts, inbound mail, or list-unsubscribe fields, so a value
+ * with a line break could inject extra headers (for example a hidden Bcc).
+ * Those are refused outright instead of cleaned. Subject has every control
+ * character stripped (including a bare CR) so it cannot start a new header.
  */
 export function rfc822(draft: GmailDraft): string {
   if (hasHeaderBreak(draft.to.trim())) throw new UnsafeEmailHeaderError("To");
   if (draft.inReplyTo && hasHeaderBreak(draft.inReplyTo)) throw new UnsafeEmailHeaderError("In-Reply-To");
-  const subject = draft.subject.replace(/\r?\n/g, " ").trim();
+  for (const [name, value] of Object.entries(draft.headers ?? {})) {
+    if (hasHeaderBreak(name) || hasHeaderBreak(value)) throw new UnsafeEmailHeaderError("custom");
+  }
+  // Subject and other free-text headers: strip every control character (a
+  // bare CR used to survive the old /\r?\n/ replace and reach the header line).
+  const subject = flattenHeaderText(draft.subject);
   const body = draft.body.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n");
   return [
     `To: ${draft.to.trim()}`,
