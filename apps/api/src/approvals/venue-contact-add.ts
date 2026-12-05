@@ -2,7 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import { isBookingOptedOut, venueContactAddPayloadSchema, type VenueContactAddPayload } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 
-type Tx = Pick<Prisma.TransactionClient, "contact" | "bookingProspect" | "bookingOptOut">;
+type Tx = Pick<Prisma.TransactionClient, "contact" | "bookingProspect" | "bookingOptOut" | "venue">;
 
 export function parseVenueContactAdd(payload: unknown): VenueContactAddPayload {
   const parsed = venueContactAddPayloadSchema.safeParse(payload);
@@ -22,7 +22,11 @@ export async function applyVenueContactAdd(tx: Tx, artistId: string, payload: Ve
     ? await tx.bookingProspect.findFirst({ where: { id: payload.prospectId, artistId }, select: { id: true, venueId: true } })
     : null;
   if (payload.prospectId && !prospect) throw new BadRequestException("That prospect is gone. Nothing was added.");
-  const venueId = payload.venueId ?? prospect?.venueId ?? null;
+  const wantedVenueId = payload.venueId ?? prospect?.venueId ?? null;
+  // Only link a venue this band owns; otherwise keep the contact unlinked.
+  const venueId = wantedVenueId
+    ? (await tx.venue.findFirst({ where: { id: wantedVenueId, artistId }, select: { id: true } }))?.id ?? null
+    : null;
   const existing = await tx.contact.findFirst({ where: { artistId, email: { equals: payload.email, mode: "insensitive" } }, select: { id: true } });
   const contact = existing ?? await tx.contact.create({
     data: {

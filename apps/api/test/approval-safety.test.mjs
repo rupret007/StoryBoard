@@ -27,7 +27,8 @@ function fakeHarness({
   social = undefined,
   contactRows = [],
   prospectRows = [],
-  optOutRows = []
+  optOutRows = [],
+  venueRows = [{ id: "venue-1", artistId: "artist-1" }]
 } = {}) {
   const approvals = new Map(approval ? [[approval.id, approval]] : []);
   const events = new Map(event ? [[event.id, event]] : []);
@@ -220,6 +221,7 @@ function fakeHarness({
       }
     },
     bookingOptOut: { findMany: async ({ where }) => optOutRows.filter((row) => row.artistId === where.artistId) },
+    venue: { findFirst: async ({ where }) => venueRows.find((row) => row.id === where.id && row.artistId === where.artistId) ?? null },
     $transaction: async (callback) => callback(client)
   };
   const adapters = {
