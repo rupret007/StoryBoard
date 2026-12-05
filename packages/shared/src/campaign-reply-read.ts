@@ -39,6 +39,8 @@ export type CampaignReplyMessage = {
 
 export type CampaignReplyRead = {
   kind: CampaignReplyKind;
+  /** For a bounce: "hard" when the address does not exist, "soft" when delivery may only be delayed. */
+  bounce: "hard" | "soft" | null;
   intent: CampaignReplyReadIntent;
   confidence: number;
   summary: string;
@@ -210,7 +212,7 @@ function nextAction(kind: CampaignReplyKind, read: Pick<CampaignReplyRead, "date
     case "opt_out": return "They asked not to be contacted. Do not pitch them again.";
     case "out_of_office": return "Out of office. Wait for them to get back; follow-ups still pause on this reply.";
     case "auto_reply": return "Automatic reply. Wait for a person to answer.";
-    case "bounce": return "The address bounced. Find a working contact or another way to reach them.";
+    case "bounce": return "The address bounced. Find a working email, or reach them by phone or their website's booking form.";
     case "unclear": return "Read it yourself and decide what it is.";
   }
 }
@@ -320,7 +322,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   }
 
   const read = {
-    kind, intent: INTENT[kind], confidence, dates,
+    kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
+    intent: INTENT[kind], confidence, dates,
     proposedDate: dates[0] ? `${dates[0]}T12:00:00.000Z` : null,
     proposedFeeMinor: fee, proposedCurrency: fee !== null ? "USD" : null,
     materialConditions: door ? clip(door, 500) : null,

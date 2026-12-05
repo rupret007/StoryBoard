@@ -100,6 +100,10 @@ test("not booking, try later, opt out and wrong contact", () => {
 test("bounces and out-of-office replies are read from the message, not the words alone", () => {
   const bounce = readCampaignReply({ fromEmail: "mailer-daemon@example.test", subject: "Delivery Status Notification (Failure)", body: "Address not found. 550 5.1.1 user unknown", receivedAt: DEC });
   assert.equal(bounce.kind, "bounce");
+  assert.equal(bounce.bounce, "hard");
+  const delayed = readCampaignReply({ fromEmail: "mailer-daemon@example.test", subject: "Delivery Status Notification (Delay)", body: "Delivery incomplete. 421 4.4.2 temporary failure", receivedAt: DEC });
+  assert.equal(delayed.bounce, "soft");
+  assert.equal(read("Sounds good.").bounce, null);
   assert.equal(bounce.intent, "unknown");
   assert.match(bounce.recommendedNextAction, /bounced/);
   const away = read("I am out of the office until January 4 with limited email.");

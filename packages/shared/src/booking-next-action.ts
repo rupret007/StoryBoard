@@ -174,7 +174,7 @@ export function bookingNextAction(fact: BookingNextActionFact): BookingNextActio
     return decide("drop", "They passed on this booking.", fact);
   }
   if (fact.bounced) {
-    return decide("drop", "The last message bounced. Find a better contact before pitching again.", fact);
+    return decide("drop", "The last message bounced, so that address is blocked. Find a working email, or reach them by phone or their booking form, before pitching again.", fact);
   }
   if (fact.followUpCount >= BOOKING_NEXT_ACTION_DROP_AFTER_FOLLOW_UPS && fact.latestReply === "none") {
     return decide("drop", `No reply after ${fact.followUpCount} follow-ups. Consider dropping this booking.`, fact);

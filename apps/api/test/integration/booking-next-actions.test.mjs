@@ -112,3 +112,27 @@ test("any band role reads it; another band's header is refused; reading writes n
   await assert.rejects(controller.list(ctx.viewer, {}, other.artistId), (error) => [403, 404].includes(status(error)));
   assert.equal(await client.auditEvent.count({ where: { artistId: ctx.artistId } }), 0, "reading writes nothing");
 });
+
+test("a booking whose contact hard-bounced is dropped with a way forward, and the address never shows", async () => {
+  const { artistId } = await band("bounce");
+  const venue = await client.venue.create({ data: { artistId, name: "Example Club", city: "Example City" } });
+  const booking = await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: "Example Club show", stage: "outreach" } });
+  const live = await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: "Example Club second room", stage: "outreach" } });
+  const campaign = await client.bookingCampaign.create({ data: { artistId, name: "Example pitch", subjectTemplate: "Hello", bodyTemplate: "Hello from the band." } });
+  const prospect = await client.bookingProspect.create({ data: { artistId, venueId: venue.id, kind: "venue", name: "Example Club", city: "Example City" } });
+  const dead = await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Example Booker", email: "Gone@Example-Club.test" } });
+  const working = await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Example Second", email: "rooms@example-club.test" } });
+  await client.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id, contactId: dead.id, opportunityId: booking.id, status: "replied" } });
+  await client.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id, contactId: working.id, opportunityId: live.id, status: "sent" } });
+  await client.bookingOptOut.create({ data: { artistId, kind: "email", value: "gone@example-club.test", source: "bounce" } });
+  // A manual opt-out of the working address is not a bounce.
+  await client.bookingOptOut.create({ data: { artistId, kind: "email", value: "rooms@example-club.test", source: "manual" } });
+
+  const view = await service.list(artistId, now);
+  const byTitle = Object.fromEntries(view.items.map((item) => [item.title, item]));
+  assert.equal(byTitle["Example Club show"].action, "drop");
+  assert.equal(byTitle["Example Club show"].inputs.bounced, true);
+  assert.match(byTitle["Example Club show"].reason, /bounced.*phone or their booking form/);
+  assert.equal(byTitle["Example Club second room"].inputs.bounced, false);
+  assert.doesNotMatch(JSON.stringify(view), /@/, "no addresses in the view");
+});

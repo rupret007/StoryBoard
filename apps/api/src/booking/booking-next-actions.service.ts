@@ -60,7 +60,7 @@ export class BookingNextActionsService {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
     });
     const ids = bookings.map((row) => row.id);
-    const [recipients, deals, approvals, rulesRow] = await Promise.all([
+    const [recipients, deals, approvals, rulesRow, bouncedRows] = await Promise.all([
       ids.length
         ? db.bookingCampaignRecipient.findMany({
             where: { opportunityId: { in: ids } },
@@ -70,6 +70,7 @@ export class BookingNextActionsService {
               followUpDueAt: true,
               followUpCount: true,
               lastFollowUpAt: true,
+              contact: { select: { email: true } },
               deliveries: { select: { sentAt: true }, orderBy: { sentAt: "desc" }, take: 1 },
               replies: {
                 select: { intent: true, confidence: true, receivedAt: true },
@@ -91,8 +92,11 @@ export class BookingNextActionsService {
             select: { opportunityId: true }
           })
         : Promise.resolve([]),
-      db.bandBookingRules.findUnique({ where: { artistId } })
+      db.bandBookingRules.findUnique({ where: { artistId } }),
+      db.bookingOptOut.findMany({ where: { artistId, kind: "email", source: "bounce" }, select: { value: true } })
     ]);
+    // Addresses that hard-bounced. Used only as a yes/no per booking; the address itself is never returned.
+    const bouncedEmails = new Set(bouncedRows.map((row) => row.value.trim().toLowerCase()));
 
     const byBooking = new Map<string, typeof recipients>();
     for (const row of recipients) {
@@ -143,7 +147,7 @@ export class BookingNextActionsService {
         replyConfidence: latestReply?.confidence ?? null,
         declined: rows.some((row) => row.status === BookingCampaignRecipientStatus.declined),
         optedOut: Boolean(booking.venue?.doNotContact),
-        bounced: false,
+        bounced: rows.some((row) => Boolean(row.contact?.email && bouncedEmails.has(row.contact.email.trim().toLowerCase()))),
         openOffer: deal
           ? {
               feeMinor: deal.offerAmountMinor,
