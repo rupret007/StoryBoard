@@ -21,7 +21,9 @@ function load({ respond = async () => ({}) } = {}) {
       "@/lib/api": { apiFetch: async (path, init) => { calls.push([path, init]); return respond(path, init); } },
       "./approval-email-preview": preview,
       react: { useState: (initial) => component.useState(initial), useRef: (value) => ({ current: value }) }
-    }
+    },
+    // Share this realm's Error so `error instanceof Error` sees the errors thrown here.
+    globals: { Error }
   });
   component = mountComponent(ApprovalsClient);
   return { component, calls, refreshes };
@@ -68,7 +70,7 @@ test("an email pitch has one tap that approves and then runs, as two separate re
   assert.match(words(tree), /Sends 1 email to booker@example\.com as soon as you tap\./);
   button(tree, "Approve and send").props.onClick();
   await settle();
-  assert.deepEqual(calls, [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
   assert.equal(refreshes.length, 1);
   assert.match(words(render(component, queue([approval()]))), /Approved and run: Pitch to Example Hall\./);
 });
