@@ -11,7 +11,7 @@ export function ApprovalEmailPreview({ payload, id }: { payload: unknown; id: st
       {rest.length > 0 ? (
         <details className="rounded-[var(--radius-lg)] border border-[var(--border)]">
           <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-[var(--text-secondary)]">
-            Show the other {rest.length} {rest.length === 1 ? "message" : "messages"}
+            {`Show the other ${rest.length} ${rest.length === 1 ? "message" : "messages"}`}
           </summary>
           <div className="space-y-3 p-3">
             {rest.map((email, index) => (
@@ -43,7 +43,7 @@ export function ApprovalAgeNote({ createdAt, observedAt }: { createdAt: string; 
   if (!age) return null;
   return (
     <p className={`mt-2 text-xs ${age.stale ? "font-medium text-amber-200" : "text-[var(--text-muted)]"}`} data-testid="approval-age">
-      {age.label}.{age.stale ? " Dates, rules or venue details may have changed. Check the message before you approve." : ""}
+      {`${age.label}.${age.stale ? " Dates, rules or venue details may have changed. Check the message before you approve." : ""}`}
     </p>
   );
 }
