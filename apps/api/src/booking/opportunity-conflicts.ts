@@ -133,9 +133,10 @@ async function travelNeighbors(db: ConflictDB, artistId: string, inputs: Conflic
   ]);
   type Neighbor = TravelBooking & { opportunityId: string | null; eventId: string | null };
   const neighbors: Neighbor[] = [
-    ...shows.map((show) => {
+    ...shows.flatMap((show) => {
       const zone = show.timezone?.trim();
-      return { date: eventLocalDate({ ...show, timezone: zone && isValidIanaTimeZone(zone) ? zone : bandZone }), city: show.venue?.city ?? null, opportunityId: show.opportunityId, eventId: show.id };
+      const date = eventLocalDate({ ...show, timezone: zone && isValidIanaTimeZone(zone) ? zone : bandZone });
+      return date ? [{ date, city: show.venue?.city ?? null, opportunityId: show.opportunityId, eventId: show.id }] : [];
     }),
     ...holds.filter((row) => row.targetDate).map((row) => ({ date: dateOnly(row.targetDate!), city: row.venue?.city ?? null, opportunityId: row.id, eventId: null }))
   ];
