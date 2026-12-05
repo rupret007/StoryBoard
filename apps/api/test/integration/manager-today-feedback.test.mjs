@@ -11,7 +11,7 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod] = await Promise.all([
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("approvals/approvals.service.js"),
@@ -19,6 +19,7 @@ const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMo
   load("booking/booking-profiles.service.js"),
   load("booking/booking-follow-ups.service.js"),
   load("operational-intelligence/operational-intelligence.service.js"),
+  load("booking/booking-next-actions.service.js"),
   load("manager-today/manager-today.service.js"),
   load("manager-today/manager-today-feedback.service.js"),
   load("manager-today/manager-digest.service.js"),
@@ -38,7 +39,8 @@ const today = new todayMod.ManagerTodayService(
   prisma,
   new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined }),
   new followUpsMod.BookingFollowUpsService(prisma, approvals),
-  new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals)
+  new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals),
+  new nextActionsMod.BookingNextActionsService(prisma)
 );
 const feedback = new feedbackMod.ManagerTodayFeedbackService(prisma, audit, today);
 const digests = new digestMod.ManagerDigestService(prisma, today);
