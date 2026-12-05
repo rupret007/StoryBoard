@@ -514,7 +514,10 @@ test("with the model off, sync reads each reply by rules on arrival", async () =
 });
 
 test("an offer read by rules stores the fee and moves the booking to offer", async () => {
-  const { service, state } = serviceFixture({ threadMessages: venueReply("We can do Saturday 1/23 with a $250 guarantee. Cover is $10.") });
+  const { service, state } = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: venueReply("We can do Saturday 1/23 with a $250 guarantee. Cover is $10.")
+  });
   await service.sync("artist-a", "owner", "operator-a");
   const [reply] = state.replies;
   assert.equal(reply.intent, "offer");
