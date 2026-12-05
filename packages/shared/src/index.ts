@@ -35,6 +35,7 @@ export * from "./venue-relationship";
 export * from "./venue-targets";
 export * from "./venue-genres";
 export * from "./venue-fit-score";
+export * from "./outcome-learning";
 export * from "./count";
 export * from "./recorded-show-time";
 export * from "./dfw-venue-packs";
