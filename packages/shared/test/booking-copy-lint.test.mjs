@@ -55,12 +55,13 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/schemas/booking-acquisition.ts", "packages/shared/src/booking-cadence.ts",
     "packages/shared/src/epk.ts", "packages/shared/src/catalog-import.ts",
     "apps/api/src/manager-today", "packages/shared/src/manager-today.ts", "apps/web/src/app/(app)/dashboard/today-card.tsx",
-    "packages/shared/src/reply-triage.ts", "apps/web/src/app/(app)/booking-inbox/reply-triage-panel.tsx",
+    "packages/shared/src/reply-triage.ts", "packages/shared/src/reply-intent.ts", "apps/web/src/app/(app)/booking-inbox/reply-triage-panel.tsx",
     "packages/shared/src/reply-voice.ts", "apps/api/src/booking/reply-voice.service.ts", "apps/web/src/app/(app)/booking-inbox/reply-voice-card.tsx",
     "packages/shared/src/logged-reply.ts", "apps/api/src/booking/logged-replies.service.ts", "apps/web/src/app/(app)/booking-inbox/log-reply-card.tsx",
     "packages/shared/src/quiet-venue.ts", "apps/api/src/booking/quiet-venues.service.ts", "apps/web/src/app/(app)/booking-inbox/quiet-venues-card.tsx",
     "packages/shared/src/weekend-board.ts", "apps/api/src/booking/weekend-board.service.ts", "apps/web/src/app/(app)/booking-campaigns/weekend-board-card.tsx",
     "packages/shared/src/trip-routing.ts", "apps/api/src/booking/trip-routes.service.ts", "apps/web/src/app/(app)/booking-campaigns/trip-routes-card.tsx",
+    "packages/shared/src/booking-next-action.ts", "apps/api/src/booking/booking-next-actions.service.ts", "apps/web/src/app/(app)/booking-inbox/booking-next-actions-card.tsx",
     "packages/shared/src/booking-organization.ts", "apps/api/src/venues/booking-organizations.service.ts", "apps/web/src/app/(app)/venues/organizations-card.tsx",
     "packages/shared/src/short-notice.ts", "apps/api/src/booking/short-notice.service.ts", "apps/web/src/app/(app)/booking-campaigns/short-notice-card.tsx",
     "packages/shared/src/band-rules.ts", "apps/web/src/app/(app)/band/band-rules-card.tsx",
@@ -74,7 +75,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/grokbot-handoff.ts", "apps/web/src/app/(app)/grok-bot", "apps/web/src/components/ask-grok-bot.tsx", "apps/api/src/grokbot/grokbot-escalations.service.ts",
     "packages/shared/src/today-feedback.ts", "apps/api/src/manager-today/manager-today-feedback.service.ts", "apps/api/src/manager-today/manager-digest.service.ts", "apps/web/src/app/(app)/digest/page.tsx",
     "packages/shared/src/advance-packet.ts", "apps/web/src/app/(app)/operations/advance-packet-card.tsx", "apps/api/src/operations/advance-packet.service.ts",
-    "packages/shared/src/venue-targets.ts", "apps/web/src/app/(app)/venues/venue-targets-card.tsx", "apps/api/src/venues/venue-targets.service.ts",
+    "packages/shared/src/venue-targets.ts", "packages/shared/src/venue-fit-score.ts", "apps/web/src/app/(app)/venues/venue-targets-card.tsx", "apps/api/src/venues/venue-targets.service.ts",
     "scripts/seed-demo.mjs"
   ];
   const hits = [];

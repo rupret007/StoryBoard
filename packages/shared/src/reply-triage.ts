@@ -112,6 +112,11 @@ export type ReplyTriageItem = ReplyTriageDecision & {
   href: string;
   /** Campaign replies a person still owes an answer can get a prepared reply. */
   canPrepareReply: boolean;
+  /** How the reply was read and where it goes. Owner-routed replies get no suggested answer. */
+  intent?: "yes" | "maybe" | "no" | "question" | "counter" | "unclear";
+  confidence?: number | null;
+  route?: "suggest" | "owner";
+  routeReasons?: string[];
 };
 
 export type ReplyTriageQueue = {

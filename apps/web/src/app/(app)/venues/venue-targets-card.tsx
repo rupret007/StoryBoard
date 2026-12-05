@@ -17,6 +17,21 @@ function messageOf(cause: unknown) {
 
 const venueHref = (venueId: string) => `/venues?venue=${encodeURIComponent(venueId)}`;
 
+/** How the six-factor fit score was worked out: each known factor's points and reason. */
+function fitDetail(target: VenueTarget) {
+  const fit = target.fit;
+  if (!fit) return null;
+  const used = fit.factors.filter((factor) => factor.known);
+  const missing = fit.factors.filter((factor) => !factor.known);
+  return (
+    <p className="text-xs text-slate-400">
+      {fit.summary}
+      {used.length ? `: ${used.map((factor) => `${factor.reason} (${factor.points}/${factor.max})`).join("; ")}` : ""}
+      {missing.length ? `. Not known: ${missing.map((factor) => factor.reason.toLowerCase()).join("; ")}` : ""}.
+    </p>
+  );
+}
+
 function targetRow(target: VenueTarget, rank: number) {
   return (
     <li key={target.venueId} className="space-y-1 rounded-lg border border-white/10 p-3">
@@ -24,6 +39,7 @@ function targetRow(target: VenueTarget, rank: number) {
         {rank}. <a className="underline" href={venueHref(target.venueId)}>{target.name}</a> · {target.city}
       </p>
       <p className="text-xs text-slate-300">{target.reasons.join(" · ")}</p>
+      {fitDetail(target)}
       {target.ruleWarnings.map((warning) => <p key={warning} className="text-xs text-amber-200">Rule check: {warning}</p>)}
     </li>
   );
@@ -94,6 +110,7 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
                   <a className="underline" href={venueHref(target.venueId)}>{target.name}</a> · {target.contactPath === "web_form" ? "Web form" : "Call"}
                 </p>
                 <p className="text-xs text-slate-300">{target.reasons.join(" · ")}</p>
+                {fitDetail(target)}
                 {target.ruleWarnings.map((warning) => <p key={warning} className="text-xs text-amber-200">Rule check: {warning}</p>)}
                 {tasked[target.venueId]
                   ? <p className="text-xs text-emerald-200">{tasked[target.venueId]}</p>
