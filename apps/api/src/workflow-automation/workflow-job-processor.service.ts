@@ -22,6 +22,7 @@ import { TasksService } from "../tasks/tasks.service";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { ManagerService } from "../manager/manager.service";
 import { BOOKING_REPLIES_SYNC, type BookingRepliesSyncPort } from "../booking/booking-replies.tokens";
+import { APPROVAL_CREATED_EMAIL_WINDOW_MS, decideApprovalEmail } from "./approval-email-plan";
 import { MembershipNotifyTargetsService } from "./membership-notify-targets.service";
 import { WorkflowEmailService } from "./workflow-email.service";
 import { WorkflowNotificationService } from "./workflow-notification.service";
@@ -303,7 +304,25 @@ export class WorkflowJobProcessorService {
         }
       });
     }
+    const emailDecision = await decideApprovalEmail(event, { title, body }, {
+      recentCreatedDraft: async () =>
+        (await this.prisma.client.auditEvent.count({
+          where: {
+            artistId,
+            action: "workflow.email.approval_notify",
+            createdAt: { gte: new Date(Date.now() - APPROVAL_CREATED_EMAIL_WINDOW_MS) },
+            metadata: { path: ["event"], equals: "created" }
+          }
+        })) > 0,
+      pendingCount: () =>
+        this.prisma.client.approvalRequest.count({
+          where: { artistId, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] } }
+        })
+    });
     for (const r of recipients) {
+      if (!emailDecision.send) {
+        break;
+      }
       if (!this.prefs.channelAllows(kind, "email", prefsMap.get(r.operatorId)!)) {
         continue;
       }
@@ -311,8 +330,8 @@ export class WorkflowJobProcessorService {
         await this.email.draftForOperatorIfEnabled({
           artistId,
           recipient: r,
-          subject: title,
-          body,
+          subject: emailDecision.subject,
+          body: emailDecision.body,
           auditAction: "workflow.email.approval_notify",
           auditMetadata: { approvalId, event, actionType: row.actionType }
         });
