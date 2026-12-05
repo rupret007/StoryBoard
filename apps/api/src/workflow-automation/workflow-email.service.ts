@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { checkDeliverableEmail } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
@@ -28,6 +29,22 @@ export class WorkflowEmailService {
     });
     if (!op?.workflowEmailEnabled) {
       return { mode: "skipped", skipped: "operator_pref_disabled" };
+    }
+    // A local sign-in identity (for example the Dev login operator at
+    // `@localhost`) is not a mailbox. Skip it instead of asking Gmail to
+    // draft to an address it will reject with "Invalid To header".
+    const deliverable = checkDeliverableEmail(input.recipient.email);
+    if (!deliverable.ok) {
+      await this.audit.log({
+        artistId: input.artistId,
+        aggregateType: "workflow_email",
+        aggregateId: input.recipient.operatorId,
+        action: `${input.auditAction}.skipped`,
+        actorLabel: "automation",
+        actorOperatorId: null,
+        metadata: { ...input.auditMetadata, skipped: "undeliverable_recipient", reason: deliverable.reason }
+      });
+      return { mode: "skipped", skipped: "undeliverable_recipient" };
     }
     const adapters = await this.registry.resolveForArtist(input.artistId);
     try {
