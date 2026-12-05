@@ -14,6 +14,7 @@ import {
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
+import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-health";
 import { GMAIL_READONLY_SCOPE } from "../integrations/google-oauth.constants";
 import { PrismaService } from "../prisma/prisma.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
@@ -48,7 +49,7 @@ export class BookingRepliesService {
     const connection = await this.prisma.client.integrationConnection.findUnique({ where: { artistId_provider: { artistId, provider: "google" } }, select: { status: true, scopes: true } });
     const deploymentEnabled = this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED") ?? false;
     const scopeReady = connection?.status === "active" && connection.scopes.includes(GMAIL_READONLY_SCOPE);
-    return { syncEnabled: settings?.syncEnabled ?? false, aiAnalysisEnabled: settings?.aiAnalysisEnabled ?? false, lastSyncedAt: settings?.lastSyncedAt ?? null, lastSyncError: settings?.lastSyncError ?? null, deploymentEnabled, scopeReady, reconnectRequired: deploymentEnabled && connection?.status === "active" && !scopeReady };
+    return { syncEnabled: settings?.syncEnabled ?? false, aiAnalysisEnabled: settings?.aiAnalysisEnabled ?? false, lastSyncedAt: settings?.lastSyncedAt ?? null, lastSyncError: settings?.lastSyncError ?? null, deploymentEnabled, scopeReady, reconnectRequired: deploymentEnabled && (connection?.status === GOOGLE_RECONNECT_REQUIRED_STATUS || (connection?.status === "active" && !scopeReady)) };
   }
 
   async updateSettings(artistId: string, input: { syncEnabled?: boolean | undefined; aiAnalysisEnabled?: boolean | undefined }, actorLabel: string, actorOperatorId: string) {
