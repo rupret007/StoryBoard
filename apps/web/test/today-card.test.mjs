@@ -99,3 +99,11 @@ test("the dashboard loads Today on its own and shows a load error instead of an 
   assert.match(page, /if \(todayResult\.status === "fulfilled"\) today = todayResult\.value;\n\s*else todayLoadError = true;/);
   assert.match(page, /<ComingUpCard week=\{bandWeek\} \/>\s*<TodayCard today=\{today\} loadError=\{todayLoadError\} \/>/);
 });
+
+test("a post-show settle prompt is a plain link with no prepare button", () => {
+  const tree = load([], []).render({ today: today({ items: [item({ kind: "settle_shows", key: "settle_shows:e1", rank: 1, title: "Wrap up Friday at the Hall",
+    detail: "Example Hall. Last night's show. Record the crowd, the door and how it went while it's fresh.", href: "/operations/events/e1", count: undefined })] }), loadError: false });
+  assert.match(text(tree), /Wrap up Friday at the Hall/);
+  assert.ok(elements(tree).some(({ type, props }) => type === "a" && props?.href === "/operations/events/e1"));
+  assert.equal(elements(tree).filter(({ type }) => type === "button").some((button) => /Prepare/.test(text(button))), false);
+});

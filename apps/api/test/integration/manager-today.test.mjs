@@ -172,3 +172,38 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   const otherList = await other.today.today(other.artist.id);
   assert.deepEqual(otherList.items.map((item) => item.kind).sort(), ["offer_waiting", "overdue_tasks"]);
 });
+
+test("after a gig, Today asks to wrap up, then settle, then finalize, and never creates anything", async () => {
+  const ctx = await band("settle");
+  const other = await band("settle-other");
+  const artistId = ctx.artist.id;
+  const now = new Date();
+  const ago = (hours) => new Date(now.getTime() - hours * 3_600_000);
+  const hall = await client.venue.create({ data: { artistId, name: "Example Hall", city: "Example City" } });
+  const wrap = await client.bandEvent.create({ data: { artistId, type: "gig", status: "confirmed", title: "Friday at the Hall", startsAt: ago(20), venueId: hall.id } });
+  const settle = await client.bandEvent.create({ data: { artistId, type: "gig", status: "completed", title: "Saturday show", startsAt: ago(24 * 3), attendance: 140 } });
+  const finalize = await client.bandEvent.create({ data: { artistId, type: "gig", status: "confirmed", title: "Last week show", startsAt: ago(24 * 7) } });
+  await client.settlement.create({ data: { artistId, eventId: finalize.id, status: "draft" } });
+  const done = await client.bandEvent.create({ data: { artistId, type: "gig", status: "completed", title: "Settled show", startsAt: ago(24 * 4) } });
+  await client.settlement.create({ data: { artistId, eventId: done.id, status: "finalized", finalizedAt: now } });
+  await client.bandEvent.create({ data: { artistId, type: "gig", status: "confirmed", title: "Still playing", startsAt: ago(1) } });
+  await client.bandEvent.create({ data: { artistId, type: "gig", status: "cancelled", title: "Called off", startsAt: ago(30) } });
+  await client.bandEvent.create({ data: { artistId, type: "rehearsal", status: "confirmed", title: "Practice", startsAt: ago(30) } });
+  await client.bandEvent.create({ data: { artistId, type: "gig", status: "confirmed", title: "Long ago", startsAt: ago(24 * 70) } });
+  await client.bandEvent.create({ data: { artistId: other.artist.id, type: "gig", status: "confirmed", title: "Other band show", startsAt: ago(20) } });
+
+  const before = await client.settlement.count({ where: { artistId } });
+  const candidates = (await ctx.today.candidates(artistId, now)).filter((item) => item.kind === "settle_shows");
+  assert.deepEqual(candidates.map((item) => [item.key, item.title, item.href]), [
+    [`settle_shows:${wrap.id}`, "Wrap up Friday at the Hall", `/operations/events/${wrap.id}`],
+    [`settle_shows:${settle.id}`, "Settle Saturday show", `/operations?tab=deals&event=${settle.id}&focus=money`],
+    [`settle_shows:${finalize.id}`, "Finalize the settlement for Last week show", `/operations?tab=deals&event=${finalize.id}&focus=money`]
+  ]);
+  assert.match(candidates[0].detail, /^Example Hall\. Last night's show\./);
+  for (const item of candidates) assert.deepEqual(bookingCopyLintViolations(`${item.title} ${item.detail}`), []);
+  const list = await ctx.today.today(artistId, now);
+  assert.ok(list.items.some((item) => item.key === `settle_shows:${wrap.id}`));
+  assert.equal(await client.settlement.count({ where: { artistId } }), before, "Today only links; it creates no settlement");
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: wrap.id } })).status, "confirmed", "and never closes the gig");
+  assert.deepEqual((await other.today.candidates(other.artist.id, now)).filter((item) => item.kind === "settle_shows").map((item) => item.title), ["Wrap up Other band show"]);
+});
