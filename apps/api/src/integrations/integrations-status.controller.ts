@@ -9,6 +9,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AdapterRegistryResolver } from "./adapter-registry.resolver";
 import { cred, providerModes } from "./build-registry";
 import { GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "./google-auth-health";
 
 @Controller("integrations")
 @UseGuards(SessionAuthGuard)
@@ -61,7 +62,8 @@ export class IntegrationsStatusController {
         provider: GOOGLE_CONNECTION_PROVIDER,
         scopes: conn?.scopes ?? [],
         accountLabel: conn?.accountLabel ?? null,
-        hasEncryptedSecrets: Boolean(conn?.encryptedSecrets)
+        hasEncryptedSecrets: Boolean(conn?.encryptedSecrets),
+        reconnectRequired: conn?.status === GOOGLE_RECONNECT_REQUIRED_STATUS
       },
       envHints: {
         gmail: gmailEnvReady,
