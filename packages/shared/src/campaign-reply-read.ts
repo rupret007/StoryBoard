@@ -335,7 +335,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
     const nights = [...new Set(facts.openDates ?? [])].filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort().slice(0, CAMPAIGN_REPLY_MAX_OFFERED_NIGHTS);
     // Only a dates question is answered here; money, draw or tech questions need a person.
     const others = questions.filter((question) => !ASKS_DATES.test(question) && !INTERESTED.test(question));
-    if (signer && nights.length >= 2 && !others.length && fee === null && !door) {
+    if (signer && nights.length >= 2 && !others.length && fee === null && !door && !ASKS_TERMS.test(text) && !ASKS_LINKS.test(text)) {
       const first = contactName?.split(" ")[0];
       const original = subject.trim().replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || "Booking";
       const named = nights.map(nightText);
