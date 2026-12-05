@@ -37,6 +37,8 @@ import { WeekendBoardController } from "./weekend-board.controller";
 import { TripRoutesController } from "./trip-routes.controller";
 import { TripRoutesService } from "./trip-routes.service";
 import { BookingNextActionsController } from "./booking-next-actions.controller";
+import { OutcomeLearningController } from "./outcome-learning.controller";
+import { OutcomeLearningService } from "./outcome-learning.service";
 import { WeekendBoardService } from "./weekend-board.service";
 import { BookingNextActionsService } from "./booking-next-actions.service";
 
@@ -48,6 +50,7 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     ShortNoticeController,
     WeekendBoardController, TripRoutesController,
     BookingNextActionsController,
+    OutcomeLearningController,
     BookingOpportunitiesController,
     BookingProfilesController,
     BookingProspectsController,
@@ -68,6 +71,7 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     WeekendBoardService,
     TripRoutesService,
     BookingNextActionsService,
+    OutcomeLearningService,
     BookingOpportunitiesService,
     BookingProfilesService,
     BookingProspectsService,

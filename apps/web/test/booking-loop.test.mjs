@@ -76,6 +76,7 @@ test("the weekly-loop and first-run campaign entries lock delivery to draft_only
       "./short-notice-card": { ShortNoticeCard: "short-notice-card" },
       "./weekend-board-card": { WeekendBoardCard: "weekend-board-card" },
       "./trip-routes-card": { TripRoutesCard: "trip-routes-card" },
+      "./outcome-learning-card": { OutcomeLearningCard: "outcome-learning-card" },
       "@/lib/api-server": {
         serverBandAccess: async () => ({ artistId, artistName: "Test Band", isOwner: true, canManage: true, accessState: "manage" }),
         serverApiFetch: async (path, init) => {
