@@ -158,7 +158,7 @@ export function BookingInboxClient({
           </p>
         ) : settings.reconnectRequired ? (
           <p className="mt-3 text-xs text-amber-300">
-            Reconnect Google as an owner to grant the new read-only Gmail permission.
+            Reconnect Google as an owner. Google signed StoryBoard out, or the read-only Gmail permission is missing. Nothing was sent.
           </p>
         ) : null}
         {settings.lastSyncedAt ? (
