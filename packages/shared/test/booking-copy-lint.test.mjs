@@ -63,6 +63,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/trip-routing.ts", "apps/api/src/booking/trip-routes.service.ts", "apps/web/src/app/(app)/booking-campaigns/trip-routes-card.tsx",
     "packages/shared/src/booking-next-action.ts", "apps/api/src/booking/booking-next-actions.service.ts", "apps/web/src/app/(app)/booking-inbox/booking-next-actions-card.tsx",
     "packages/shared/src/post-show-settle.ts",
+    "packages/shared/src/booking-organization.ts", "apps/api/src/venues/booking-organizations.service.ts", "apps/web/src/app/(app)/venues/organizations-card.tsx",
     "packages/shared/src/short-notice.ts", "apps/api/src/booking/short-notice.service.ts", "apps/web/src/app/(app)/booking-campaigns/short-notice-card.tsx",
     "packages/shared/src/band-rules.ts", "apps/web/src/app/(app)/band/band-rules-card.tsx",
     "packages/shared/src/booking-holds.ts", "apps/web/src/app/(app)/booking/holds-panel.tsx",

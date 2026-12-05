@@ -565,6 +565,7 @@ model Artist {
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
   venues                      Venue[]
+  bookingOrganizations        BookingOrganization[]
   venueTouches                VenueTouch[]
   contacts                    Contact[]
   opportunities               BookingOpportunity[]
@@ -1271,10 +1272,38 @@ model Venue {
   artist               Artist               @relation(fields: [artistId], references: [id], onDelete: Cascade)
   contacts             Contact[]
   primaryContact       Contact?             @relation("VenuePrimaryContact", fields: [primaryContactId], references: [id], onDelete: SetNull)
+  /// Promoter, venue group, festival or agency that books this room (same band only).
+  organizationId       String?
+  organization         BookingOrganization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   touches              VenueTouch[]
   opportunities        BookingOpportunity[]
   bookingProspects     BookingProspect[]
   events               BandEvent[]
+
+  @@index([organizationId])
+}
+
+enum BookingOrganizationKind {
+  promoter
+  venue_group
+  festival
+  agency
+  other
+}
+
+/// A promoter, venue group, festival or agency that books several rooms. Per band.
+model BookingOrganization {
+  id        String                  @id @default(cuid())
+  artistId  String
+  name      String                  @db.VarChar(120)
+  kind      BookingOrganizationKind @default(promoter)
+  notes     String?                 @db.VarChar(1000)
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+  artist    Artist                  @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  venues    Venue[]
+
+  @@unique([artistId, name])
 }
 
 model Contact {
