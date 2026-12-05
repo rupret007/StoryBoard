@@ -1,6 +1,7 @@
 import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
 import { nextFollowUpDueAt } from "@storyboard/shared";
+import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
 import {
   BadRequestException,
   ConflictException,
@@ -1917,6 +1918,9 @@ export class ApprovalsService {
           opportunityId: bookingReplyConfirmationPayload!.opportunityId,
           replyId: bookingReplyConfirmationPayload!.replyId
         };
+      } else if (approvalRow.actionType === "venue_contact_add") {
+        const contact = parseVenueContactAdd(approvalRow.payload);
+        preview = { wouldAddContact: contact.email, prospectId: contact.prospectId, sendsNothing: true };
       } else if (approvalRow.actionType === "social_post_batch") {
         preview = this.social?.previewApproved(approvalRow.payload) ?? {
           wouldPublish: [],
@@ -2036,6 +2040,32 @@ export class ApprovalsService {
     try {
       const logisticsSource = this.eventLogisticsSourceFor(approvalRow);
       const adapters = await this.registryResolver.resolveForArtist(artistId);
+      if (approvalRow.actionType === "venue_contact_add") {
+        const payload = parseVenueContactAdd(approvalRow.payload);
+        const updated = await this.prisma.client.$transaction(async (tx) => {
+          const result = await applyVenueContactAdd(tx, artistId, payload);
+          const executionResult = { at: new Date().toISOString(), ...result, bookingReplyId: payload.bookingReplyId };
+          const row = await tx.approvalRequest.update({
+            where: { id },
+            data: { status: ApprovalStatus.executed, payload: { ...basePayload, executionResult } as object }
+          });
+          await tx.auditEvent.create({
+            data: {
+              artistId, severity: AuditSeverity.info, aggregateType: "Contact", aggregateId: result.contactId,
+              action: "venue_contact.added_from_reply", actorLabel, actorOperatorId,
+              metadata: { approvalId: id, bookingReplyId: payload.bookingReplyId, created: result.created, prospectUpdated: result.prospectUpdated }
+            }
+          });
+          return row;
+        });
+        await this.audit.log({
+          artistId, aggregateType: "ApprovalRequest", aggregateId: id, severity: AuditSeverity.info,
+          action: "approval.execution.succeeded", actorLabel, actorOperatorId,
+          metadata: { actionType: approvalRow.actionType, bookingReplyId: payload.bookingReplyId }
+        });
+        this.notifyApproval(artistId, id, "executed");
+        return updated;
+      }
       if (approvalRow.actionType === "booking_reply_confirm") {
         const payload = parseBookingReplyConfirmation(approvalRow.payload);
         const updated = await this.finalizeBookingReplyConfirmation(

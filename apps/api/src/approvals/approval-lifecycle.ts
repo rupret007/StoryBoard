@@ -18,6 +18,7 @@ export const APPROVAL_EXECUTABLE_ACTION_TYPES = [
   "calendar_hold_batch",
   "drive_ensure_folder",
   "booking_reply_confirm",
+  "venue_contact_add",
   "social_post_batch"
 ] as const;
 
