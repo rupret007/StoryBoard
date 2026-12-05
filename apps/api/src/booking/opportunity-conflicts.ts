@@ -2,9 +2,10 @@ import { isValidIanaTimeZone } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
+import { sharedMemberBusy } from "./shared-member-busy";
 
 type ConflictDB = Pick<PrismaClient, "bandEvent" | "bookingOpportunity" | "managerSettings" |
-  "memberUnavailability" | "memberUnavailabilityRule">;
+  "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<PrismaClient, "artistMembership" | "bandMember">>;
 type Conflict = { kind: "show" | "hold" | "offer" | "time_off"; label: string; href: string };
 type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventId?: string };
 
@@ -77,9 +78,12 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       away: [...away.values()]
     }] as const;
   }));
+  // People who play in both bands: the other band's shows, holds and time off count too.
+  const otherBands = await sharedMemberBusy(db, artistId, dates);
   return inputs.map(({ date, excludeOpportunityId, excludeEventId }): Conflict[] => {
     const matches = byDate.get(date)!;
     return [
+      ...otherBands.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: kind === "time_off" ? "/calendar" : "/booking" })),
       ...matches.shows.filter((show) => show.id !== excludeEventId && (!excludeOpportunityId || show.opportunityId !== excludeOpportunityId))
         .map((show) => ({ kind: "show" as const, label: show.title, href: `/operations/events/${show.id}` })),
       ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ stage, title }) => ({

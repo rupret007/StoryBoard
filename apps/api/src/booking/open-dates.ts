@@ -2,11 +2,12 @@ import { defaultPreferredShowDays, isValidIanaTimeZone } from "@storyboard/share
 import type { Prisma } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
+import { sharedMemberBusy } from "./shared-member-busy";
 
 const horizonDays = 60;
 const dayMs = 86_400_000;
 type AvailabilityDb = Pick<Prisma.TransactionClient, "bandEvent" | "bookingOpportunity" |
-  "memberUnavailability" | "memberUnavailabilityRule">;
+  "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<Prisma.TransactionClient, "artistMembership" | "bandMember" | "managerSettings">>;
 
 export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
   now, timezone, weekdays, days = horizonDays, limit = 6
@@ -41,13 +42,15 @@ export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
       occupied.add(block.startsOn);
     }
   }
-  const dates: string[] = [];
-  for (const day = new Date(first); day <= last && dates.length < limit; day.setUTCDate(day.getUTCDate() + 1)) {
+  const candidates: string[] = [];
+  for (const day = new Date(first); day <= last; day.setUTCDate(day.getUTCDate() + 1)) {
     if (!weekdays.includes(day.getUTCDay())) continue;
     const date = dateOnly(day);
-    if (!occupied.has(date) && !blocks.some(({ startsOn, endsOn }) => startsOn <= day && endsOn >= day)) dates.push(date);
+    if (!occupied.has(date) && !blocks.some(({ startsOn, endsOn }) => startsOn <= day && endsOn >= day)) candidates.push(date);
   }
-  return dates;
+  // A night a shared member already gave to the other band (show, hold or time off) is not open. Offers alone do not block.
+  const otherBands = new Set((await sharedMemberBusy(db, artistId, candidates)).filter((busy) => busy.kind !== "offer").map((busy) => busy.date));
+  return candidates.filter((date) => !otherBands.has(date)).slice(0, limit);
 }
 
 export async function profileOpenDates(db: AvailabilityDb & Pick<Prisma.TransactionClient, "managerSettings">, artistId: string,
