@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations } from "@storyboard/shared";
+import { loadWebModule, mountComponent } from "./component-harness.mjs";
+
+const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
+  imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
+});
+
+function load({ respond = async () => ({}) } = {}) {
+  const calls = [];
+  const refreshes = [];
+  let component;
+  const icon = () => null;
+  const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
+    imports: {
+      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep },
+      "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
+      "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
+      "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
+      "@/lib/api": { apiFetch: async (path, init) => { calls.push([path, init]); return respond(path, init); } },
+      "./approval-email-preview": preview,
+      react: { useState: (initial) => component.useState(initial), useRef: (value) => ({ current: value }) }
+    },
+    // Share this realm's Error so `error instanceof Error` sees the errors thrown here.
+    globals: { Error }
+  });
+  component = mountComponent(ApprovalsClient);
+  return { component, calls, refreshes };
+}
+
+function expand(node) {
+  if (Array.isArray(node)) return node.map(expand);
+  if (!node || typeof node !== "object") return node;
+  if (typeof node.type === "function") return expand(node.type(node.props));
+  return { ...node, props: { ...node.props, children: expand(node.props?.children) } };
+}
+function all(node) {
+  if (Array.isArray(node)) return node.flatMap(all);
+  if (!node || typeof node !== "object") return [];
+  return [node, ...all(node.props?.children)];
+}
+function words(node) {
+  if (Array.isArray(node)) return node.map(words).join(" ");
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (!node || typeof node !== "object") return "";
+  return words(node.props?.children);
+}
+const buttons = (tree) => all(tree).filter(({ type }) => type === "button");
+const button = (tree, label) => buttons(tree).find((node) => words(node) === label);
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+const approval = (patch = {}) => ({
+  id: "a1", title: "Pitch to Example Hall", status: "pending", actionType: "outbound_email_send_batch", lifecycleStage: "pending_decision",
+  createdAt: "2026-12-05T17:00:00.000Z", payload: { drafts: [{ message: { to: "booker@example.com", subject: "Booking", body: "Hello" } }] },
+  reconciliations: [], deliverySummary: null, eventId: null, campaignId: null, opportunityId: null, managerRecommendationId: null,
+  capabilities: { canApprove: true, canReject: true, canExecute: false, canReconcile: false, canRetry: false }, ...patch
+});
+const queue = (pending, capabilities = {}) => ({
+  observedAt: "2026-12-05T18:00:00.000Z",
+  counts: { needsReconciliation: 0, pendingDecision: pending.length, readyToExecute: 0, executionInProgress: 0, reconciled: 0, attentionTotal: pending.length },
+  capabilities: { canDecide: true, canExecute: true, canReconcile: true, ...capabilities },
+  pendingDecision: pending, readyToExecute: [], executionInProgress: [], needsReconciliation: [], reconciled: [], approvedNotExecutable: []
+});
+const render = (component, q) => expand(component.render({ initialQueue: q, loadError: null }));
+
+test("an email pitch has one tap that approves and then runs, as two separate requests in order", async () => {
+  const { component, calls, refreshes } = load();
+  const tree = render(component, queue([approval()]));
+  assert.match(words(tree), /Sends 1 email to booker@example\.com as soon as you tap\./);
+  button(tree, "Approve and send").props.onClick();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
+  assert.equal(refreshes.length, 1);
+  assert.match(words(render(component, queue([approval()]))), /Approved and run: Pitch to Example Hall\./);
+});
+
+test("Approve only still approves and does not run", async () => {
+  const { component, calls } = load();
+  const tree = render(component, queue([approval()]));
+  button(tree, "Approve only").props.onClick();
+  await settle();
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+});
+
+test("if the approval fails, nothing runs", async () => {
+  const { component, calls } = load({ respond: async (path) => { if (path.endsWith("/approve")) throw new Error("Approval is not pending"); return {}; } });
+  const tree = render(component, queue([approval()]));
+  button(tree, "Approve and send").props.onClick();
+  await settle();
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+  assert.match(words(render(component, queue([approval()]))), /Approval is not pending/);
+});
+
+test("if the run fails after approving, it says so and points at the ready-to-execute list", async () => {
+  const { component, calls, refreshes } = load({ respond: async (path) => { if (path.endsWith("/execute")) throw new Error("Gmail refused the message."); return {}; } });
+  const tree = render(component, queue([approval()]));
+  button(tree, "Approve and send").props.onClick();
+  await settle();
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
+  const after = words(render(component, queue([approval()])));
+  assert.match(after, /Approved, but it did not run: Gmail refused the message\./);
+  assert.match(after, /ready to execute/);
+  assert.equal(refreshes.length, 1);
+});
+
+test("other kinds of approval, and people who cannot execute, keep plain Approve", () => {
+  const hold = approval({ actionType: "calendar_hold_batch", payload: { holds: [{ title: "Hold", start: "2027-01-09T19:00:00-06:00" }] } });
+  const { component } = load();
+  const holdTree = render(component, queue([hold]));
+  assert.ok(button(holdTree, "Approve"));
+  assert.equal(button(holdTree, "Approve and send"), undefined);
+  const readOnlyExecute = render(component, queue([approval()], { canExecute: false }));
+  assert.ok(button(readOnlyExecute, "Approve"));
+  assert.equal(button(readOnlyExecute, "Approve and send"), undefined);
+});
+
+test("the new button copy passes the booking copy lint", () => {
+  for (const text of ["Approve and send", "Approve only", "Approve and make drafts", "Approved and run: Pitch.", "Approved, but it did not run: reason. It is waiting under the ready to execute list."]) {
+    assert.deepEqual(bookingCopyLintViolations(text), []);
+  }
+});
