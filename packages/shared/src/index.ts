@@ -34,6 +34,7 @@ export * from "./member-payouts";
 export * from "./venue-relationship";
 export * from "./venue-targets";
 export * from "./venue-genres";
+export * from "./venue-fit-score";
 export * from "./count";
 export * from "./recorded-show-time";
 export * from "./dfw-venue-packs";
