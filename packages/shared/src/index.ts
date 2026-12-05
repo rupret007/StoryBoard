@@ -80,3 +80,4 @@ export * from "./booking-next-action";
 export * from "./post-show-settle";
 export * from "./booking-organization";
 export * from "./deliverable-email";
+export * from "./google-connect-notice";
