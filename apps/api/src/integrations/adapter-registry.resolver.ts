@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
 import type { StoryboardAdapterRegistry } from "./adapters/adapter.types";
@@ -7,9 +7,12 @@ import { SecretBox } from "./crypto/secret-box";
 import type { GoogleAuthForRegistry } from "./google-auth.types";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
 import { GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GOOGLE_RECONNECT_REQUIRED_STATUS, withGoogleAuthHealth } from "./google-auth-health";
 
 @Injectable()
 export class AdapterRegistryResolver {
+  private readonly log = new Logger(AdapterRegistryResolver.name);
+
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
@@ -44,7 +47,14 @@ export class AdapterRegistryResolver {
     const env = this.envSlice();
     const override = await this.googleOverrideForArtist(artistId, env);
     if (override) {
-      return buildAdapterRegistry(env, override);
+      const registry = buildAdapterRegistry(env, override);
+      const onRevoked = () => this.markReconnectRequired(artistId);
+      return {
+        ...registry,
+        gmail: registry.gmail.mode === "real" ? withGoogleAuthHealth(registry.gmail, onRevoked) : registry.gmail,
+        calendar: registry.calendar.mode === "real" ? withGoogleAuthHealth(registry.calendar, onRevoked) : registry.calendar,
+        drive: registry.drive.mode === "real" ? withGoogleAuthHealth(registry.drive, onRevoked) : registry.drive
+      };
     }
     return buildAdapterRegistry(env);
   }
@@ -57,6 +67,22 @@ export class AdapterRegistryResolver {
   async artistHasGoogleConnection(artistId: string): Promise<boolean> {
     const override = await this.googleOverrideForArtist(artistId, this.envSlice());
     return override != null;
+  }
+
+  /**
+   * Google refused this band's stored grant. Only an active connection moves,
+   * so a fresh reconnect that raced the failure is never undone. Secrets are
+   * kept (nothing is deleted); the owner reconnects to replace them.
+   */
+  async markReconnectRequired(artistId: string): Promise<boolean> {
+    const result = await this.prisma.client.integrationConnection.updateMany({
+      where: { artistId, provider: GOOGLE_CONNECTION_PROVIDER, status: "active" },
+      data: { status: GOOGLE_RECONNECT_REQUIRED_STATUS }
+    });
+    if (result.count > 0) {
+      this.log.warn(`google connection needs reconnect for artist ${artistId}: grant revoked or expired`);
+    }
+    return result.count > 0;
   }
 
   private async googleOverrideForArtist(
