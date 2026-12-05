@@ -11,7 +11,7 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, todayMod, mockMod] = await Promise.all([
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, mockMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("approvals/approvals.service.js"),
@@ -19,6 +19,7 @@ const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMo
   load("booking/booking-profiles.service.js"),
   load("booking/booking-follow-ups.service.js"),
   load("operational-intelligence/operational-intelligence.service.js"),
+  load("booking/booking-next-actions.service.js"),
   load("manager-today/manager-today.service.js"),
   load("integrations/adapters/mock/mock-adapters.js")
 ]);
@@ -60,7 +61,8 @@ async function band(label) {
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals);
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
   const intelligence = new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined });
-  const today = new todayMod.ManagerTodayService(prisma, intelligence, followUps, campaigns);
+  const nextActions = new nextActionsMod.BookingNextActionsService(prisma);
+  const today = new todayMod.ManagerTodayService(prisma, intelligence, followUps, campaigns, nextActions);
   return { artist, operator, sent, approvals, campaigns, followUps, today };
 }
 
@@ -119,16 +121,24 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   const list = await ctx.today.today(artistId);
   assert.equal(list.limit, MANAGER_TODAY_LIMIT);
   assert.deepEqual(list.items.map((item) => item.kind), [
-    "venue_replies", "offer_waiting", "offer_waiting", "follow_ups_due", "hold_expiring", "campaign_ready", "overdue_tasks"
+    "venue_replies", "offer_waiting", "offer_waiting", "booking_next_action", "follow_ups_due", "hold_expiring", "campaign_ready"
   ]);
-  assert.equal(list.hiddenCount, 1, "the quiet booking is counted, not dropped");
+  assert.equal(list.hiddenCount, 2, "the quiet booking and the overdue task are counted, not dropped");
   assert.deepEqual(list.items.filter((item) => item.kind === "offer_waiting").map((item) => item.title),
     ["Answer the offer: Example offer night", "Answer the offer: Example second offer"], "the longest wait comes first");
   assert.deepEqual(list.items.map((item) => item.rank), list.items.map((_, index) => index + 1));
   const byKind = new Map(list.items.map((item) => [item.kind, item]));
   assert.match(byKind.get("venue_replies").detail, /looks like an offer/);
   assert.equal(byKind.get("hold_expiring").title, "Confirm or release the hold: Example held date", "holds beyond 30 days wait");
-  assert.equal(byKind.get("overdue_tasks").count, 1, "campaign follow-up tasks and other bands' tasks are not double counted");
+  assert.match(byKind.get("booking_next_action").title, /: /);
+  assert.match(byKind.get("booking_next_action").detail, /StoryBoard will not|will not place the call|also need a person/);
+  assert.equal(byKind.get("booking_next_action").href, "/booking-inbox#next-on-bookings");
+  // The overdue item fell off the capped list; check it on the uncapped candidates so the count is still locked.
+  const uncapped = await ctx.today.candidates(artistId);
+  const overdue = uncapped.filter((item) => item.kind === "overdue_tasks");
+  assert.equal(overdue.length, 1, "one overdue item for this band");
+  assert.equal(overdue[0].count, 1, "campaign follow-up tasks and other bands' tasks are not double counted");
+  assert.equal(list.items.some((item) => item.kind === "overdue_tasks"), false, "overdue is the item the cap hides");
   assert.deepEqual(byKind.get("follow_ups_due").action, { type: "prepare_follow_ups", label: "Prepare 1 follow-up" });
   assert.deepEqual(byKind.get("campaign_ready").action, { type: "prepare_campaign", campaignId: draft.id, label: "Prepare 2 pitches" });
   for (const item of list.items) assert.deepEqual(bookingCopyLintViolations(`${item.title} ${item.detail}`), [], item.kind);

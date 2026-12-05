@@ -3,6 +3,8 @@ import {
   isLoggedReplyThread,
   buildReplyTriage,
   lintReplyVoice,
+  readReplyIntent,
+  routeTriageItem,
   replyCanBeAnswered,
   replyStarterDraft,
   triageAgentReply,
@@ -70,6 +72,7 @@ export class ReplyTriageService {
         where: { artistId },
         select: {
           id: true, intent: true, processingStatus: true, proposedDate: true, subject: true, snippet: true, summary: true, receivedAt: true, fromName: true,
+          confidence: true, analysisMode: true,
           recipient: { select: { prospect: { select: { name: true } } } }
         },
         orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
@@ -77,7 +80,7 @@ export class ReplyTriageService {
       }),
       db.bookingAgentReply.findMany({
         where: { artistId },
-        select: { id: true, classification: true, status: true, escalated: true, subject: true, snippet: true, receivedAt: true, createdAt: true, fromEmail: true, action: { select: { prospectId: true } } },
+        select: { id: true, classification: true, status: true, escalated: true, confidence: true, subject: true, snippet: true, receivedAt: true, createdAt: true, fromEmail: true, action: { select: { prospectId: true } } },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: READ_LIMIT
       }),
@@ -99,7 +102,11 @@ export class ReplyTriageService {
           id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus,
           answer: answers.get(reply.id) ?? "none", proposedDate: reply.proposedDate
         });
-        return {
+        const read = readReplyIntent({
+          source: "campaign", stored: reply.intent, confidence: reply.confidence,
+          setByPerson: reply.analysisMode === "logged", text: reply.snippet ?? ""
+        });
+        return routeTriageItem({
           ...decision,
           source: "campaign" as const,
           id: reply.id,
@@ -109,11 +116,14 @@ export class ReplyTriageService {
           receivedAt: reply.receivedAt.toISOString(),
           href: `/booking-inbox#reply-${reply.id}`,
           canPrepareReply: decision.state === "needs_you" && replyCanBeAnswered(decision.category)
-        };
+        }, read);
       }),
       ...agentReplies.map((reply) => {
         const decision = triageAgentReply({ id: reply.id, classification: reply.classification, status: reply.status, escalated: reply.escalated });
-        return {
+        const read = readReplyIntent({
+          source: "agent", stored: reply.classification, confidence: reply.confidence, setByPerson: false, text: reply.snippet
+        });
+        return routeTriageItem({
           ...decision,
           source: "agent" as const,
           id: reply.id,
@@ -123,7 +133,7 @@ export class ReplyTriageService {
           receivedAt: (reply.receivedAt ?? reply.createdAt).toISOString(),
           href: "/booking-agent?tab=replies",
           canPrepareReply: false
-        };
+        }, read);
       })
     ];
     return {
@@ -176,6 +186,14 @@ export class ReplyTriageService {
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
       const voice = await loadReplyVoice(tx, artistId);
       const written = input.subject && input.body ? { subject: input.subject, body: input.body } : null;
+      // A reply the read is not sure about, or an unclear one, gets no suggested answer: a person writes it.
+      const read = readReplyIntent({
+        source: "campaign", stored: reply.intent, confidence: reply.confidence,
+        setByPerson: reply.analysisMode === "logged", text: reply.snippet ?? ""
+      });
+      if (!written && (read.route === "owner" || decision.category === "unknown")) {
+        throw new BadRequestException(`Not sure enough to suggest an answer. ${read.reasons.join(" ")} Write your answer, then prepare it.`);
+      }
       const stored = reply.suggestedReplySubject && reply.suggestedReplyBody
         ? { subject: reply.suggestedReplySubject, body: reply.suggestedReplyBody }
         : null;
