@@ -17,13 +17,16 @@ function serviceFixture({
   scopeReady = true,
   threadMessages = [],
   existingOpportunity = null,
-  createApproval
+  createApproval,
+  profile = null,
+  settings = null,
+  openAiEnabled = false
 } = {}) {
   const state = {
     replies: [],
     recipientStatus: "sent",
     audits: [],
-    settings: null,
+    settings,
     opportunities: existingOpportunity
       ? [existingOpportunity]
       : [{ id: "opp-a", artistId: "artist-a", stage: "scoped" }],
@@ -119,7 +122,10 @@ function serviceFixture({
       },
       findMany: async () => []
     },
-    artistMembership: { findMany: async () => [] },
+    artistMembership: { findMany: async () => [], findFirst: async () => null },
+    artistBookingProfile: { findUnique: async () => profile },
+    bandReplyVoice: { findUnique: async () => null },
+    artist: { findUnique: async () => ({ name: "Example Band" }) },
     workflowNotification: { createMany: async () => ({ count: 0 }) },
     bookingOpportunity: {
       findFirst: async ({ where }) =>
@@ -172,7 +178,7 @@ function serviceFixture({
 
   const service = new repliesMod.BookingRepliesService(
     { client },
-    { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" },
+    { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" || (openAiEnabled && key === "OPENAI_ENABLED") },
     {
       resolveForArtist: async () => ({
         gmail: {
@@ -478,4 +484,83 @@ test("prepare confirmation creates idempotent approval payload", async () => {
     "No linked venue is stored; the confirmed show will remain location-neutral."
   ]);
   assert.equal(state.approvals.length, 1);
+});
+
+function venueReply(body, extra = {}) {
+  return [{
+    messageId: "reply-rules", threadId: "thread-a", fromEmail: "buyer@example.test", fromName: "Dana Example",
+    subject: "Re: Booking inquiry", snippet: body.slice(0, 120), bodyText: body,
+    receivedAt: "2026-12-05T18:00:00.000Z", isFromUser: false, ...extra
+  }];
+}
+
+test("with the model off, sync reads each reply by rules on arrival", async () => {
+  const { service, state } = serviceFixture({ threadMessages: venueReply("We have Friday Jan 15 open if that works.\n\nThanks,\nDana") });
+  assert.equal((await service.sync("artist-a", "owner", "operator-a")).created, 1);
+  const [reply] = state.replies;
+  assert.equal(reply.intent, "interested");
+  assert.equal(reply.analysisMode, "rules");
+  assert.equal(reply.promptVersion, "booking-reply-rules-v1");
+  assert.equal(reply.proposedDate.toISOString(), "2027-01-15T12:00:00.000Z");
+  assert.ok(reply.confidence >= 0.6);
+  assert.match(reply.recommendedNextAction, /both bands/);
+  assert.match(reply.summary, /Signed by Dana/);
+  assert.ok(reply.analyzedAt instanceof Date);
+  const detected = state.audits.find((row) => row.action === "booking_reply.detected");
+  assert.equal(detected.metadata.read, "rules");
+  assert.equal(detected.metadata.kind, "offered_date");
+  // Reading never sends or queues anything.
+  assert.equal(state.approvals.length, 0);
+});
+
+test("an offer read by rules stores the fee and moves the booking to offer", async () => {
+  const { service, state } = serviceFixture({ threadMessages: venueReply("We can do Saturday 1/23 with a $250 guarantee. Cover is $10.") });
+  await service.sync("artist-a", "owner", "operator-a");
+  const [reply] = state.replies;
+  assert.equal(reply.intent, "offer");
+  assert.equal(reply.proposedFeeMinor, 25000);
+  assert.equal(reply.proposedCurrency, "USD");
+  const stage = state.audits.find((row) => row.action === "booking.stage_changed");
+  assert.equal(stage.metadata.signal, "offer_received");
+  assert.equal(state.opportunities[0].stage, "offer");
+});
+
+test("a links request gets a stored answer from saved links only, never an approval", async () => {
+  const profile = { pressKitUrl: "https://example.test/epk", liveVideoUrl: null };
+  const withLinks = serviceFixture({ profile, threadMessages: venueReply("Can you send me a link to some music?\n\nThanks,\nDana") });
+  await withLinks.service.sync("artist-a");
+  const [reply] = withLinks.state.replies;
+  assert.equal(reply.intent, "needs_info");
+  assert.match(reply.suggestedReplyBody, /https:\/\/example\.test\/epk/);
+  assert.match(reply.suggestedReplyBody, /Example Band$/);
+  assert.equal(withLinks.state.approvals.length, 0);
+  const without = serviceFixture({ threadMessages: venueReply("Can you send me a link to some music?") });
+  await without.service.sync("artist-a");
+  assert.equal(without.state.replies[0].suggestedReplyBody, null);
+  assert.match(without.state.replies[0].recommendedNextAction, /Add the press kit/);
+});
+
+test("with the model on, sync leaves the read to the model", async () => {
+  const { service, state } = serviceFixture({
+    openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true },
+    threadMessages: venueReply("We have Friday Jan 15 open.")
+  });
+  await service.sync("artist-a");
+  assert.equal(state.replies[0].intent, undefined);
+  assert.equal(state.replies[0].analysisMode, undefined);
+});
+
+test("Analyze fails closed to the rules when the model errors", async () => {
+  const messages = venueReply("Thanks, but we're not booking live music right now.");
+  const { service, state } = serviceFixture({
+    openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true }, threadMessages: messages
+  });
+  state.replies.push({ id: "reply-x", artistId: "artist-a", providerMessageId: "reply-rules", providerThreadId: "thread-a", analysisMode: null, opportunityId: null, recipient: { prospect: { name: "A Buyer" } } });
+  // The fixture config has no API key reader, so the model call throws before any network use.
+  const row = await service.analyze("artist-a", "reply-x", "owner", "operator-a");
+  assert.equal(row.intent, "decline");
+  assert.equal(row.analysisMode, "rules");
+  assert.match(row.recommendedNextAction, /no follow-up/);
+  const analyzed = state.audits.find((entry) => entry.action === "booking_reply.analyzed");
+  assert.equal(analyzed, undefined, "the audit service logs analyze events, not the raw audit table");
 });
