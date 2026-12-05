@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { ApprovalAgeNote, ApprovalEmailPreview } from "./approval-email-preview";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -239,6 +240,7 @@ export function ApprovalsClient({
               approval={approval}
               icon={<Shield className="h-4 w-4 shrink-0 text-violet-300" aria-hidden />}
               className="border-violet-500/20 bg-[var(--surface-2)]/90"
+              waitingSince={queue.observedAt}
             >
               {queue.capabilities.canDecide &&
               (approval.capabilities.canApprove || approval.capabilities.canReject) ? (
@@ -324,6 +326,7 @@ export function ApprovalsClient({
               approval={approval}
               icon={<Play className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden />}
               className="border-cyan-500/20 bg-[var(--surface-2)]/90"
+              waitingSince={queue.observedAt}
             >
               {queue.capabilities.canExecute && approval.capabilities.canExecute ? (
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
@@ -658,12 +661,15 @@ function ApprovalCard({
   icon,
   className,
   statusOverride,
+  waitingSince,
   children
 }: {
   approval: ApprovalLifecycleItem;
   icon: ReactNode;
   className: string;
   statusOverride?: string;
+  /** Server time to measure a waiting decision against. Set only where age matters. */
+  waitingSince?: string;
   children?: ReactNode;
 }) {
   return (
@@ -685,6 +691,8 @@ function ApprovalCard({
               <Badge variant="violet">{friendlyLabel(approval.actionType)}</Badge>
             </div>
             <ApprovalMetadata approval={approval} />
+            {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
+            <ApprovalEmailPreview payload={approval.payload} id={approval.id} />
             <DeliverySummary approval={approval} />
             <ApprovalLinks approval={approval} />
             <ReconciliationHistory receipts={approval.reconciliations} />

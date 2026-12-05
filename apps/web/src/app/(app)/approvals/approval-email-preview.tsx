@@ -1,0 +1,49 @@
+import { approvalAge, approvalEmailPreviews } from "@storyboard/shared";
+
+/** The email an approval will create or send, written out so it can be read without opening the raw request. */
+export function ApprovalEmailPreview({ payload, id }: { payload: unknown; id: string }) {
+  const emails = approvalEmailPreviews(payload);
+  if (emails.length === 0) return null;
+  const [first, ...rest] = emails;
+  return (
+    <div className="mt-4 space-y-3" data-testid="approval-email-preview">
+      <EmailBlock email={first!} heading={emails.length > 1 ? `Message 1 of ${emails.length}` : "The message"} id={`${id}-0`} />
+      {rest.length > 0 ? (
+        <details className="rounded-[var(--radius-lg)] border border-[var(--border)]">
+          <summary className="cursor-pointer px-4 py-3 text-xs font-medium text-[var(--text-secondary)]">
+            {`Show the other ${rest.length} ${rest.length === 1 ? "message" : "messages"}`}
+          </summary>
+          <div className="space-y-3 p-3">
+            {rest.map((email, index) => (
+              <EmailBlock key={`${id}-${index + 1}`} email={email} heading={`Message ${index + 2} of ${emails.length}`} id={`${id}-${index + 1}`} />
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function EmailBlock({ email, heading, id }: { email: { to: string | null; subject: string | null; body: string | null }; heading: string; id: string }) {
+  return (
+    <section aria-labelledby={`email-heading-${id}`} className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] p-4">
+      <h4 id={`email-heading-${id}`} className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">{heading}</h4>
+      <dl className="mt-2 space-y-1 text-sm">
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-[var(--text-muted)]">To</dt><dd className="min-w-0 break-words font-medium text-[var(--text-primary)]">{email.to ?? "No address on this message"}</dd></div>
+        <div className="flex gap-2"><dt className="w-16 shrink-0 text-[var(--text-muted)]">Subject</dt><dd className="min-w-0 break-words text-[var(--text-primary)]">{email.subject ?? "No subject"}</dd></div>
+      </dl>
+      {email.body ? <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--text-secondary)]">{email.body}</p> : null}
+    </section>
+  );
+}
+
+/** How long a decision has been waiting, with a note once it is old enough that the facts may have changed. */
+export function ApprovalAgeNote({ createdAt, observedAt }: { createdAt: string; observedAt: string }) {
+  const age = approvalAge(createdAt, observedAt);
+  if (!age) return null;
+  return (
+    <p className={`mt-2 text-xs ${age.stale ? "font-medium text-amber-200" : "text-[var(--text-muted)]"}`} data-testid="approval-age">
+      {`${age.label}.${age.stale ? " Dates, rules or venue details may have changed. Check the message before you approve." : ""}`}
+    </p>
+  );
+}

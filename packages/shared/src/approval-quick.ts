@@ -33,6 +33,7 @@ export type QuickApprovalView = {
 
 const KIND_LABELS: Record<string, string> = {
   outbound_email_batch: "Email drafts",
+  outbound_email_send_batch: "Email to send",
   gmail_draft: "Email draft",
   calendar_hold_batch: "Calendar holds",
   booking_reply_confirm: "Reply to confirm",
