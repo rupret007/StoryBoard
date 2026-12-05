@@ -1602,7 +1602,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   ).toBeVisible();
 });
 
-test("approved immediate-send campaigns remain executable and create follow-up work", async ({ page }) => {
+async function immediateSendFlow(page: Page, oneTap: boolean) {
   const suffix = Date.now().toString(36);
   const prospectName = `E2E immediate buyer ${suffix}`;
   const campaignName = `E2E immediate campaign ${suffix}`;
@@ -1649,18 +1649,28 @@ test("approved immediate-send campaigns remain executable and create follow-up w
     .getByRole("region", { name: "Pending decisions" })
     .getByRole("article", { name: approvalTitle });
   await expect(pendingCard).toBeVisible();
-  const approved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/approve") && response.ok());
-  await pendingCard.getByRole("button", { name: "Approve" }).click();
-  await approved;
-
   const readyCard = page
     .getByRole("region", { name: "Approved — ready to execute" })
     .getByRole("article", { name: approvalTitle });
-  await expect(readyCard).toBeVisible();
-  await expect(readyCard.getByText("outbound email send batch", { exact: true })).toBeVisible();
+  // The card reads as an email: who it goes to, the subject and the message.
+  await expect(pendingCard.getByTestId("approval-email-preview")).toContainText(`immediate-${suffix}@example.test`);
+  const approved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/approve") && response.ok());
   const executed = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/execute") && response.ok());
-  await readyCard.getByRole("button", { name: "Execute", exact: true }).click();
-  await executed;
+  if (oneTap) {
+    await expect(pendingCard).toContainText("Sends 1 email to");
+    await pendingCard.getByRole("button", { name: "Approve and send", exact: true }).click();
+    await approved;
+    await executed;
+    await expect(pendingCard).toHaveCount(0);
+    await expect(page.getByText(`Approved and run: ${approvalTitle}.`)).toBeVisible();
+  } else {
+    await pendingCard.getByRole("button", { name: "Approve only", exact: true }).click();
+    await approved;
+    await expect(readyCard).toBeVisible();
+    await expect(readyCard.getByText("outbound email send batch", { exact: true })).toBeVisible();
+    await readyCard.getByRole("button", { name: "Execute", exact: true }).click();
+    await executed;
+  }
   await expect(readyCard).toHaveCount(0);
 
   await page.goto("/booking-campaigns");
@@ -1669,6 +1679,14 @@ test("approved immediate-send campaigns remain executable and create follow-up w
   await expect(campaignCard.getByRole("button", { name: `Mark ${prospectName} as replied`, exact: true })).toBeVisible();
   await page.goto("/tasks");
   await expect(page.getByRole("rowheader", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();
+}
+
+test("approved immediate-send campaigns remain executable and create follow-up work", async ({ page }) => {
+  await immediateSendFlow(page, false);
+});
+
+test("Approve and send runs approve then execute from one tap and creates the same follow-up work", async ({ page }) => {
+  await immediateSendFlow(page, true);
 });
 
 test("day-of live run advances the assigned set without inventing a song", async ({ page }) => {
