@@ -87,3 +87,24 @@ test("a refused task shows the server's reason", async () => {
   await flush();
   assert.match(text(component.render(props)), /marked do not contact\. Nothing was created\./);
 });
+
+test("a computed fit score shows how each known factor scored and what is not known", async () => {
+  const fit = {
+    score: 90, basedOn: 2, summary: "Fit score 90/100 from 2 of 6 factors",
+    factors: [
+      { factor: "distance", known: true, points: 15, max: 15, reason: "60 min drive, well inside your limit of 180" },
+      { factor: "tier", known: true, points: 12, max: 15, reason: "Warm relationship" },
+      { factor: "genre", known: false, points: 0, max: 10, reason: "The venue's genres are not recorded" }
+    ]
+  };
+  const requests = [];
+  const { component, effects } = load(requests, async () => list({ pitch: [row("a", { fit })], callLane: [] }));
+  const props = { artistId: "test-band", canManage: false };
+  component.render(props);
+  effects.forEach((effect) => effect());
+  await flush();
+  const words = text(component.render(props));
+  assert.match(words, /Fit score 90\/100 from 2 of 6 factors/);
+  assert.match(words, /60 min drive, well inside your limit of 180 \(15\/15\); Warm relationship \(12\/15\)/);
+  assert.match(words, /Not known: the venue's genres are not recorded/);
+});

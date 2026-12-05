@@ -113,3 +113,38 @@ test("a prepared answer says who signs it and what still needs fixing", async ()
   const status = text(elements(component.render(props)).find(({ props: p }) => p?.role === "status"));
   assert.match(status, /Nothing was sent\.\s+Edit it before approving: Fill in the placeholder before approving\.\s+It is signed by the band\. Pick who signs replies under Reply voice/);
 });
+
+test("a reply the read is not sure about is flagged for you, with no prepare or deal button; a sure one shows how it was read", () => {
+  const component = load([], []);
+  const unsure = item({
+    route: "owner", canPrepareReply: false,
+    routeReasons: ["Read as a counter or offer at 45% confidence.", "Below the 60% line, so it goes to you to read; no answer is suggested."],
+    nextStep: "Not sure enough to suggest a step. Read as a counter or offer at 45% confidence. Read it yourself and decide."
+  });
+  const sure = item({ id: "r2", category: "needs_info", route: "suggest", routeReasons: ["Read as a question at 92% confidence.", "Sure enough to suggest a next step. You still decide."] });
+  const tree = component.render({ artistId: "test-band", canManage: true, triage: triage({ needsYou: [unsure, sure] }), loadError: false });
+  const words = text(tree);
+  assert.match(words, /Not sure: for you to read/);
+  assert.match(words, /Read it yourself and decide\./);
+  assert.match(words, /Read as a question at 92% confidence\./);
+  const labels = elements(tree).filter(({ type }) => type === "button").map(({ type, props: p }) => text({ type, props: p }));
+  assert.equal(labels.filter((label) => label === "Start a deal").length, 0, "no deal button on an unsure offer read");
+  assert.equal(labels.filter((label) => label === "Prepare an answer for approval").length, 1, "only the sure reply can be prepared");
+  assert.deepEqual(bookingCopyLintViolations(words), []);
+});
+
+test("an unclear reply is flagged for you too, with no prepare button", () => {
+  const component = load([], []);
+  const unclear = item({
+    id: "u1", category: "unknown", route: "owner", canPrepareReply: false,
+    routeReasons: ["Read as unclear at 90% confidence.", "It is unclear, so it goes to you to read; no answer is suggested."],
+    nextStep: "Not sure enough to suggest a step. It is unclear, so it goes to you to read; no answer is suggested. Read it yourself and decide."
+  });
+  const tree = component.render({ artistId: "test-band", canManage: true, triage: triage({ needsYou: [unclear] }), loadError: false });
+  const words = text(tree);
+  assert.match(words, /Not sure: for you to read/);
+  const labels = elements(tree).filter(({ type }) => type === "button").map(({ type, props: p }) => text({ type, props: p }));
+  assert.equal(labels.filter((label) => label === "Prepare an answer for approval").length, 0);
+  assert.equal(labels.filter((label) => label === "Start a deal").length, 0);
+  assert.deepEqual(bookingCopyLintViolations(words), []);
+});

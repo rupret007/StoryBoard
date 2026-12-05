@@ -7,6 +7,9 @@ import {
   rankVenueTargets,
   venueContactLaneTaskTitle,
   venueFit,
+  venueFitScore,
+  venueOutcomeSummary,
+  type VenueRebookAnswer,
   type VenueTargetInput
 } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
@@ -20,6 +23,11 @@ import { venueContactHistory, venueTimeZone } from "./venue-contact-history";
 type Actor = { actorLabel: string; actorOperatorId: string };
 const VENUE_SCAN_LIMIT = 1000;
 const LANE_PREFIX = "venue-contact-lane:";
+
+/** The latest call or visit, as YYYY-MM-DD. Touches arrive newest first. */
+function lastTouch(touches: readonly { kind: string; occurredOn: Date }[]) {
+  return touches.find((touch) => touch.kind === "call" || touch.kind === "in_person")?.occurredOn.toISOString().slice(0, 10) ?? null;
+}
 
 function prismaErrorCode(error: unknown) {
   return error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : null;
@@ -43,7 +51,10 @@ export class VenueTargetsService {
     const [profile, zone, rulesView, venues] = await Promise.all([
       db.artistBookingProfile.findUnique({
         where: { artistId },
-        select: { homeCity: true, homeRegion: true, homeCountry: true, targetCapacityMin: true, targetCapacityMax: true }
+        select: {
+          homeCity: true, homeRegion: true, homeCountry: true, targetCapacityMin: true, targetCapacityMax: true,
+          typicalDraw: true, genres: true
+        }
       }),
       venueTimeZone(db, artistId),
       this.rules.get(artistId),
@@ -56,14 +67,15 @@ export class VenueTargetsService {
           driveMinutesFromBase: true, programmingMonths: true, relationshipTier: true, doNotContact: true,
           contacts: { where: { artistId, email: { not: null } }, take: 1, select: { id: true } },
           bookingProspects: { where: { artistId }, orderBy: { id: "asc" }, take: 5, select: { websiteUrl: true, kind: true } },
-          events: { where: { artistId, status: { not: "cancelled" }, startsAt: { lt: now } }, take: 1, select: { id: true } },
+          events: { where: { artistId, status: { not: "cancelled" }, startsAt: { lt: now } }, select: { id: true } },
           opportunities: {
             where: { artistId, stage: { notIn: ["closed"] } },
             orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 1, select: { stage: true }
           },
           touches: {
-            where: { artistId, kind: { in: ["call", "in_person"] } },
-            orderBy: { occurredOn: "desc" }, take: 1, select: { occurredOn: true }
+            where: { artistId, kind: { in: ["call", "in_person", "show_outcome"] } },
+            orderBy: [{ occurredOn: "desc" }, { id: "asc" }], take: 50,
+            select: { kind: true, occurredOn: true, paidAsAgreed: true, wouldRebook: true }
           }
         }
       })
@@ -75,7 +87,7 @@ export class VenueTargetsService {
 
     const inputs: VenueTargetInput[] = venues.map((venue) => {
       const sent = history.get(venue.id) ?? null;
-      const dates = [sent ? bandToday(sent, zone) : null, venue.touches[0]?.occurredOn.toISOString().slice(0, 10) ?? null]
+      const dates = [sent ? bandToday(sent, zone) : null, lastTouch(venue.touches)]
         .filter((value): value is string => Boolean(value)).sort();
       const hasEmail = venue.contacts.length > 0;
       const hasWebsite = Boolean(crmWebsite(venue.notes)) || venue.bookingProspects.some((prospect) => prospect.websiteUrl !== null);
@@ -86,6 +98,25 @@ export class VenueTargetsService {
         lastPitchedAt: sent, hasReply: false
       });
       const stage = venue.opportunities[0]?.stage ?? null;
+      const outcome = venueOutcomeSummary(venue.events.length, venue.touches.filter((row) => row.kind === "show_outcome").map((row) => ({
+        paidAsAgreed: row.paidAsAgreed, wouldRebook: row.wouldRebook, occurredOn: row.occurredOn.toISOString().slice(0, 10)
+      })));
+      const computedFit = venueFitScore({
+        capacity: venue.capacity,
+        targetCapacityMin: profile?.targetCapacityMin ?? null,
+        targetCapacityMax: profile?.targetCapacityMax ?? null,
+        typicalDraw: profile?.typicalDraw ?? null,
+        driveMinutes: venue.driveMinutesFromBase,
+        maxDriveMinutes: rulesView.rules.maxDriveMinutes,
+        bandGenres: profile?.genres ?? [],
+        // Venues have no genre field yet, so genre is reported as not recorded.
+        venueGenres: [],
+        showsPlayed: outcome.showsPlayed,
+        paidAsAgreed: outcome.paidAsAgreed,
+        notPaidAsAgreed: outcome.notPaidAsAgreed,
+        latestRebook: outcome.latestRebook as VenueRebookAnswer | null,
+        tier: venue.relationshipTier
+      });
       return {
         venueId: venue.id, name: venue.name, city: venue.city, region: venue.region,
         fitLevel: fit.level, fitScore: venue.fitScore, tier: venue.relationshipTier, doNotContact: venue.doNotContact,
@@ -93,7 +124,8 @@ export class VenueTargetsService {
         activeStage: stage && stage !== "target" ? stage : null,
         season: programmingWindow(venue.programmingMonths, now, zone).state,
         driveMinutes: venue.driveMinutesFromBase,
-        learned: learning ? outcomeVenueTypeSignal(learning, outcomeVenueType(kind, venue.capacity)) : null
+        learned: learning ? outcomeVenueTypeSignal(learning, outcomeVenueType(kind, venue.capacity)) : null,
+        computedFit
       };
     });
 

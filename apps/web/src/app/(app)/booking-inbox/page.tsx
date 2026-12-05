@@ -4,6 +4,7 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { BookingInboxClient } from "./booking-inbox-client";
 import { DealFlowPanel, type DealFlowItem } from "./deal-flow-panel";
+import { BookingNextActionsCard, type BookingNextActionsView } from "./booking-next-actions-card";
 import { LogReplyCard } from "./log-reply-card";
 import { QuietVenuesCard, type QuietVenuesView } from "./quiet-venues-card";
 import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
@@ -26,6 +27,8 @@ export default async function BookingInboxPage() {
   let quiet: QuietVenuesView | null = null;
   let quietLoadError = false;
   let voiceLoadError = false;
+  let nextActions: BookingNextActionsView | null = null;
+  let nextActionsLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -55,6 +58,11 @@ export default async function BookingInboxPage() {
     } catch {
       quietLoadError = true;
     }
+    try {
+      nextActions = await serverApiFetch<BookingNextActionsView>("/booking-next-actions", { cache: "no-store", artistId });
+    } catch {
+      nextActionsLoadError = true;
+    }
   } catch {
     loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
@@ -63,6 +71,7 @@ export default async function BookingInboxPage() {
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
+        <BookingNextActionsCard view={nextActions} loadError={nextActionsLoadError} />
         <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
         <QuietVenuesCard key={`quiet-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} view={quiet} loadError={quietLoadError} />

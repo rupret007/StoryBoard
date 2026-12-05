@@ -1,3 +1,4 @@
+import type { VenueFitScore } from "./venue-fit-score";
 import type { VenueRelationshipTier } from "./venue-relationship";
 
 /** "Pitch these 10": a ranked, explained list of venues to approach next. Ranking only; nothing here contacts anyone. */
@@ -29,6 +30,8 @@ export type VenueTargetInput = {
   driveMinutes: number | null;
   /** What past pitches to this kind of room say, only when the difference is clear. */
   learned?: { points: number; reason: string } | null;
+  /** The computed six-factor fit score, when the service has it. */
+  computedFit?: VenueFitScore | null;
 };
 
 /** Only rules the band has set are checked. */
@@ -44,6 +47,8 @@ export type VenueTarget = {
   lastContactedOn: string | null;
   reasons: string[];
   ruleWarnings: string[];
+  /** The six-factor fit score with each factor's reason, or null. */
+  fit: VenueFitScore | null;
 };
 
 export type VenueTargetExclusion = { venueId: string; name: string; reason: string };
@@ -96,6 +101,11 @@ export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: Ven
       score += Math.round(rating / 10);
       reasons.push(`Your rating ${rating}/100`);
     }
+    const fit = venue.computedFit ?? null;
+    if (fit && fit.score !== null) {
+      score += Math.round(fit.score / 5);
+      reasons.push(`Fit score ${fit.score}/100 (${fit.basedOn} of 6 factors)`);
+    }
     if (venue.tier) { score += TIER_POINTS[venue.tier]; reasons.push(TIER_TEXT[venue.tier]); }
     if (since === null) { score += 10; reasons.push("Never contacted"); }
     else if (since >= 90) { score += 8; reasons.push(`Last contacted ${since} days ago`); }
@@ -122,7 +132,7 @@ export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: Ven
     ranked.push({
       venueId: venue.venueId, name: venue.name, city: venue.city, score,
       contactPath: venue.hasEmail ? "email" : venue.hasWebsite ? "web_form" : "call",
-      tier: venue.tier, lastContactedOn: venue.lastContactedOn, reasons, ruleWarnings
+      tier: venue.tier, lastContactedOn: venue.lastContactedOn, reasons, ruleWarnings, fit
     });
   }
 

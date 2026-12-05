@@ -107,6 +107,7 @@ test("both reply sources land in one queue, ordered by what needs a person most"
   assert.equal(byId.get(yes.id).canPrepareReply, false, "agent replies are answered on the booking agent page");
   assert.equal(byId.get(yes.id).href, "/booking-agent?tab=replies");
   assert.equal(byId.get(offer.id).canPrepareReply, true);
+  assert.deepEqual([byId.get(unclear.id).route, byId.get(unclear.id).canPrepareReply], ["owner", false], "an unclear reply gets no suggested answer");
   assert.equal(byId.get(offer.id).href, `/booking-inbox#reply-${offer.id}`);
   assert.ok(!queue.needsYou.some((item) => item.id === optOut.id));
   for (const item of queue.needsYou) assert.deepEqual(bookingCopyLintViolations(item.nextStep), []);
@@ -172,4 +173,77 @@ test("a written answer is used as-is; replies with nothing to answer are refused
   const reviewed = await campaignReply(ctx, "Example Room", { intent: "interested", processingStatus: "reviewed" });
   await assert.rejects(() => ctx.triage.prepareReply(artistId, reviewed.id, {}, ctx.operator.email, ctx.operator.id), (error) => error?.getStatus?.() === 400);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+});
+
+test("a low-confidence or contradicted read goes to the owner: no suggested answer, and prepare needs a written one", async () => {
+  const ctx = await band("route");
+  const artistId = ctx.artist.id;
+  const unsure = await campaignReply(ctx, "Example Unsure Hall", { intent: "offer" });
+  await client.bookingReply.update({ where: { id: unsure.id }, data: { confidence: 0.42, analysisMode: "openai" } });
+  const contradicted = await campaignReply(ctx, "Example Mixed Room", { intent: "interested" });
+  await client.bookingReply.update({ where: { id: contradicted.id }, data: { confidence: 0.95, analysisMode: "openai", snippet: "Thanks, but we'll pass this time." } });
+  const sure = await campaignReply(ctx, "Example Sure Club", { intent: "needs_info" });
+  await client.bookingReply.update({ where: { id: sure.id }, data: { confidence: 0.9, analysisMode: "openai", snippet: "What is your draw?" } });
+  const lowAgent = await agentReply(ctx, "Example Agent Bar", "counter_offer");
+  await client.bookingAgentReply.update({ where: { id: lowAgent.id }, data: { confidence: 0.3 } });
+
+  const queue = await ctx.triage.queue(artistId);
+  const byId = new Map(queue.needsYou.map((item) => [item.id, item]));
+  const a = byId.get(unsure.id);
+  assert.deepEqual([a.route, a.intent, a.confidence, a.canPrepareReply], ["owner", "counter", 0.42, false]);
+  assert.match(a.nextStep, /Read as a counter or offer at 42% confidence\..*Read it yourself and decide\./);
+  const b = byId.get(contradicted.id);
+  assert.deepEqual([b.route, b.confidence], ["owner", 0.4]);
+  assert.match(b.routeReasons.join(" "), /The wording reads more like a no/);
+  const c = byId.get(sure.id);
+  assert.deepEqual([c.route, c.intent, c.canPrepareReply], ["suggest", "question", true]);
+  assert.equal(c.nextStep, "Send what they asked for.");
+  assert.equal(byId.get(lowAgent.id).route, "owner");
+  for (const item of queue.needsYou) assert.deepEqual(bookingCopyLintViolations(item.nextStep), []);
+
+  await assert.rejects(
+    ctx.triage.prepareReply(artistId, unsure.id, {}, "owner@example.com", ctx.operator.id),
+    (error) => error?.getStatus?.() === 400 && /Not sure enough to suggest an answer\..*Write your answer/.test(error.message)
+  );
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "no guessed answer was prepared");
+  const written = await ctx.triage.prepareReply(artistId, unsure.id, { subject: "Re: Booking — Stalemate", body: "Hi, thanks for the offer. Can you tell me more about the night?\n\nThanks,\nJeff" }, "owner@example.com", ctx.operator.id);
+  assert.ok(written);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1, "a person's own answer still only waits for approval");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("unclear and contradicted replies go to the owner, and the server refuses to prepare a suggested answer for them", async () => {
+  const ctx = await band("unclear");
+  const artistId = ctx.artist.id;
+  const unclear = await campaignReply(ctx, "Example Unclear Hall");
+  // Analysis stored a suggested answer; it must still not be used for an unclear reply.
+  await client.bookingReply.update({ where: { id: unclear.id }, data: { intent: "unknown", confidence: 0.9, analysisMode: "openai", suggestedReplySubject: "Re: Booking", suggestedReplyBody: "Hi, we would love to play. Thanks, Jeff" } });
+  const passQuestion = await campaignReply(ctx, "Example Pass Room", { intent: "needs_info" });
+  await client.bookingReply.update({ where: { id: passQuestion.id }, data: { confidence: 0.9, analysisMode: "openai", snippet: "Thanks, but we'll pass." } });
+  const offerNo = await campaignReply(ctx, "Example Offer Club", { intent: "decline" });
+  await client.bookingReply.update({ where: { id: offerNo.id }, data: { confidence: 0.9, analysisMode: "openai", snippet: "We can offer $400." } });
+
+  const queue = await ctx.triage.queue(artistId);
+  const byId = new Map(queue.needsYou.map((item) => [item.id, item]));
+  for (const id of [unclear.id, passQuestion.id, offerNo.id]) {
+    const item = byId.get(id);
+    assert.deepEqual([item.route, item.canPrepareReply], ["owner", false], id);
+    assert.match(item.nextStep, /^Not sure enough to suggest a step\./);
+    assert.deepEqual(bookingCopyLintViolations(item.nextStep), []);
+  }
+  assert.match(byId.get(passQuestion.id).routeReasons.join(" "), /more like a no/);
+  assert.match(byId.get(offerNo.id).routeReasons.join(" "), /more like a counter or offer/);
+
+  for (const id of [unclear.id, passQuestion.id, offerNo.id]) {
+    await assert.rejects(
+      ctx.triage.prepareReply(artistId, id, {}, "owner@example.com", ctx.operator.id),
+      (error) => error?.getStatus?.() === 400 && /Not sure enough to suggest an answer\..*Write your answer/.test(error.message),
+      id
+    );
+  }
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "no suggested answer was prepared");
+  const written = await ctx.triage.prepareReply(artistId, unclear.id, { subject: "Re: Booking — Stalemate", body: "Hi, thanks for writing. Could you say a bit more about what you have in mind?\n\nThanks,\nJeff" }, "owner@example.com", ctx.operator.id);
+  assert.ok(written);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1, "a person's own answer only waits for approval");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
