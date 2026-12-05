@@ -59,3 +59,29 @@ export function approvalAge(createdAt: string, now: string): ApprovalAge | null 
     : `Prepared ${plural(days, "day")}`;
   return { days, label, stale: days >= APPROVAL_STALE_DAYS };
 }
+
+export type ApprovalOneStep = {
+  /** Button text for approving and running in one tap. */
+  label: string;
+  /** What the tap does, in plain words, shown next to the button. */
+  effect: string;
+};
+
+/**
+ * Email approvals can be approved and run in one tap. Both steps still happen
+ * and are recorded separately, and only a person's tap starts them. Everything
+ * else (calendar holds, Drive folders, social posts) keeps approve and run apart.
+ */
+export function approvalOneStep(actionType: string, emails: ApprovalEmailPreview[]): ApprovalOneStep | null {
+  const count = emails.length;
+  if (count === 0) return null;
+  const noun = count === 1 ? "email" : "emails";
+  if (actionType === "outbound_email_send_batch") {
+    const to = count === 1 ? emails[0]?.to : null;
+    return { label: "Approve and send", effect: `Sends ${count} ${noun}${to ? ` to ${to}` : ""} as soon as you tap.` };
+  }
+  if (actionType === "outbound_email_batch") {
+    return { label: "Approve and make drafts", effect: `Makes ${count} Gmail ${count === 1 ? "draft" : "drafts"}. Nothing is sent.` };
+  }
+  return null;
+}

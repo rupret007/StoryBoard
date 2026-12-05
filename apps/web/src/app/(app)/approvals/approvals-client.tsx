@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview } from "./approval-email-preview";
 import type {
   ApprovalLifecycleItem,
@@ -72,6 +73,34 @@ export function ApprovalsClient({
     await runAction(id, "Approval recorded. It is now ready for its separate execution step when supported.", () =>
       apiFetch(`/approvals/${id}/approve`, { method: "POST" })
     );
+  }
+
+  /**
+   * Approve, then run, from one tap. Two separate requests, so the audit trail
+   * records both. If the run fails the approval stays approved and waiting
+   * under "ready to execute"; nothing is retried.
+   */
+  async function approveAndRun(approval: ApprovalLifecycleItem) {
+    setBusyId(approval.id);
+    setActionError(null);
+    setNotice(null);
+    try {
+      await apiFetch(`/approvals/${approval.id}/approve`, { method: "POST" });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "The approval action failed.");
+      setBusyId(null);
+      return;
+    }
+    try {
+      await apiFetch(`/approvals/${approval.id}/execute`, { method: "POST", json: {} });
+      setNotice(`Approved and run: ${approval.title}. Review the recorded result before treating the email as delivered.`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "The run failed.";
+      setActionError(`Approved, but it did not run: ${reason} It is waiting under "Approved — ready to execute".`);
+    } finally {
+      setBusyId(null);
+      router.refresh();
+    }
   }
 
   async function reject(id: string) {
@@ -144,13 +173,15 @@ export function ApprovalsClient({
   }
 
   const queue = initialQueue;
+  const oneStepFor = (approval: ApprovalLifecycleItem) =>
+    approvalOneStep(approval.actionType, approvalEmailPreviews(approval.payload));
   const hasActiveWork = queue.counts.attentionTotal > 0;
 
   return (
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
 
-      <div className="space-y-2" aria-live="polite" aria-atomic="true">
+      <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
         {actionError ? (
           <p
             role="alert"
@@ -278,6 +309,19 @@ export function ApprovalsClient({
                     </>
                   ) : (
                     <>
+                      {approval.capabilities.canApprove && queue.capabilities.canExecute && oneStepFor(approval) ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === approval.id}
+                            onClick={() => void approveAndRun(approval)}
+                            className="min-h-11 rounded-lg bg-emerald-500/25 px-4 py-2.5 text-sm font-semibold text-emerald-100 ring-1 ring-emerald-400/50 hover:bg-emerald-500/35 disabled:opacity-50"
+                          >
+                            {busyId === approval.id ? "Working…" : oneStepFor(approval)!.label}
+                          </button>
+                          <p className="text-xs leading-relaxed text-[var(--text-muted)]">{oneStepFor(approval)!.effect}</p>
+                        </>
+                      ) : null}
                       {approval.capabilities.canApprove ? (
                         <button
                           type="button"
@@ -285,7 +329,7 @@ export function ApprovalsClient({
                           onClick={() => void approve(approval.id)}
                           className="min-h-11 rounded-lg bg-emerald-500/15 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-50"
                         >
-                          Approve
+                          {queue.capabilities.canExecute && oneStepFor(approval) ? "Approve only" : "Approve"}
                         </button>
                       ) : null}
                       {approval.capabilities.canReject ? (
