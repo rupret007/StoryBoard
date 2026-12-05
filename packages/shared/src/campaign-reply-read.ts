@@ -1,0 +1,333 @@
+/**
+ * A rules read of one venue reply to a pitch campaign. Today only the model
+ * reads campaign replies, and most installs keep the model off, so every reply
+ * landed as "unclear". This reads the reply with plain word rules: what kind
+ * of reply it is, the dates and money it names, who signed it, and whether it
+ * points to a different contact. It may suggest an answer, but only from facts
+ * the band has already saved; a suggestion only ever becomes an approval.
+ *
+ * Pure and deterministic. Nothing here sends, books or changes a contact.
+ */
+import { authoredBody, classifyBookingAgentReply } from "./booking-agent-replies";
+import { detectAutomated } from "./reply-signals";
+
+export const CAMPAIGN_REPLY_READ_VERSION = "booking-reply-rules-v1";
+
+export const CAMPAIGN_REPLY_KINDS = [
+  "said_yes", "offered_date", "offer", "interested", "asks_dates", "asks_links", "asks_terms", "question",
+  "not_booking", "wrong_contact", "opt_out", "out_of_office", "auto_reply", "bounce", "unclear"
+] as const;
+export type CampaignReplyKind = (typeof CAMPAIGN_REPLY_KINDS)[number];
+/** Same values as the stored BookingReplyIntent. */
+export type CampaignReplyIntent = "interested" | "offer" | "needs_info" | "decline" | "out_of_office" | "unknown";
+
+export type CampaignReplyFacts = {
+  pressKitUrl?: string | null;
+  liveVideoUrl?: string | null;
+  /** Who signs the answer; the band name when no member is set. */
+  signerName?: string | null;
+};
+
+export type CampaignReplyMessage = {
+  fromEmail: string;
+  subject: string;
+  body: string;
+  headers?: Readonly<Record<string, string>>;
+  /** When it arrived; dates without a year are read as the next one after this. */
+  receivedAt: Date | string;
+};
+
+export type CampaignReplyRead = {
+  kind: CampaignReplyKind;
+  intent: CampaignReplyIntent;
+  confidence: number;
+  summary: string;
+  /** Every date the reply names, as YYYY-MM-DD, in the order written. */
+  dates: string[];
+  /** The first named date, at noon UTC so it shows as the same day in US time zones. */
+  proposedDate: string | null;
+  proposedFeeMinor: number | null;
+  proposedCurrency: string | null;
+  /** Door deals and splits, in their own words. */
+  materialConditions: string | null;
+  questions: string[];
+  contactName: string | null;
+  /** A phone number the venue wrote in its own reply (never one quoted from the pitch). */
+  contactPhone: string | null;
+  /** A different address the reply says to write to. */
+  redirectEmail: string | null;
+  recommendedNextAction: string;
+  /** Only when every question can be answered from saved facts. Never sent from here. */
+  suggestedReply: { subject: string; body: string } | null;
+  /** Short plain lines on why it was read this way. At most five. */
+  evidence: string[];
+};
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const NAMED_DATE = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/gi;
+const NUMERIC_DATE = /(?<![\d/$.])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d/%])/g;
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+const MONEY = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?(?!\s?%)|\b(\d{2,5})\s?(?:dollars|bucks)\b/gi;
+const FEE_CONTEXT = /\b(?:guarantee[ds]?|pay(?:s|ing)?|offer(?:ing)?|flat|fee|budget|we (?:can|could) do|for the night|plus)\b/i;
+const DOOR = /\b(?:door (?:deal|split|money)|(?:\d{2,3}\s?\/\s?\d{2,3}|\d{2,3}\s?%)\s*(?:split|of (?:the )?door|of (?:the )?(?:ticket|bar)|door)|split (?:the )?door|percent(?:age)? of (?:the )?door|ticket split)\b[^.\n]*/i;
+const PHONE = /(?<![\w])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?![\w])/g;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const SIGN_OFF = /^(?:thanks|thank you|thx|best|best regards|regards|cheers|talk soon|take care|sincerely|-+)\s*[,!.]?$/i;
+const NAME_LINE = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2}$/;
+
+const WRONG_CONTACT = /\b(?:(?:i|we) (?:don'?t|do not|no longer) (?:handle|do|book|run) (?:the )?(?:booking|bookings|shows|music|talent)|(?:i'?m|i am) not the (?:right|best) (?:person|contact)|wrong (?:person|contact|email|address)|(?:no longer|not) (?:with|at|working (?:at|for|with)) (?:the|this)|(?:booking|bookings|talent|music|shows) (?:is|are) (?:handled|done|run) by|(?:please )?(?:reach out to|email|contact|write to|send (?:it|that|this|your (?:info|stuff)) to) [\w.+-]+@|forward(?:ed|ing)? (?:this|your (?:email|note|message)) to)\b/i;
+const NOT_BOOKING = /\b(?:not (?:booking|doing|hosting) (?:any )?(?:live )?(?:music|shows|bands)|(?:we'?re|we are) (?:all |fully |completely )?booked(?: up)?|no (?:openings|availability|open dates)|(?:don'?t|do not) (?:have|do) (?:live )?(?:music|bands)|not a (?:good )?fit|(?:going to|have to|will|we'?ll|gonna) pass|not (?:looking|taking) (?:for )?(?:new )?(?:bands|acts|submissions))\b/i;
+const LATER = /\b(?:(?:try|check|reach out|circle back|ask) (?:us )?(?:again )?(?:in|next|later|after)|(?:in|for) (?:the )?(?:spring|summer|fall|autumn|new year|next year)|later (?:this|in the) year|(?:after|in) (?:feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?))\b/i;
+const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?:footage|clips?)|spotify|bandcamp|youtube|instagram|socials|website|recordings?|demo|samples?|hear (?:you|some|what))\b/i;
+const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
+const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
+const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
+
+const LABEL: Record<CampaignReplyKind, string> = {
+  said_yes: "Said yes", offered_date: "Offered a date", offer: "Made an offer", interested: "Interested",
+  asks_dates: "Asked which dates", asks_links: "Asked for music or a press kit", asks_terms: "Asked about pay, draw or tech",
+  question: "Asked a question", not_booking: "Not booking", wrong_contact: "Points to someone else",
+  opt_out: "Asked not to be contacted", out_of_office: "Out of office", auto_reply: "Automatic reply",
+  bounce: "Bounced", unclear: "Unclear"
+};
+
+export function campaignReplyKindLabel(kind: CampaignReplyKind) {
+  return LABEL[kind];
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+const iso = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`;
+
+function realDay(year: number, month: number, day: number) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** The next real date on or after the reference day, for a month and day with no year. */
+function nextOccurrence(reference: Date, month: number, day: number) {
+  const start = reference.getUTCFullYear();
+  for (const year of [start, start + 1, start + 2, start + 3, start + 4]) {
+    if (!realDay(year, month, day)) continue;
+    if (Date.UTC(year, month - 1, day) >= Date.UTC(start, reference.getUTCMonth(), reference.getUTCDate())) return iso(year, month, day);
+  }
+  return null;
+}
+
+/** Dates named in the reply. Dates without a year are the next one after the reply arrived. */
+export function campaignReplyDates(text: string, receivedAt: Date | string): string[] {
+  const reference = new Date(receivedAt);
+  if (Number.isNaN(reference.getTime())) return [];
+  const found: Array<[number, string]> = [];
+  const add = (index: number, year: number | null, month: number, day: number) => {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return;
+    const value = year === null ? nextOccurrence(reference, month, day) : realDay(year, month, day) ? iso(year, month, day) : null;
+    if (value) found.push([index, value]);
+  };
+  for (const match of text.matchAll(ISO_DATE)) add(match.index, Number(match[1]), Number(match[2]), Number(match[3]));
+  for (const match of text.matchAll(NAMED_DATE)) {
+    const month = MONTHS.indexOf(match[1]!.toLowerCase().slice(0, 3)) + 1;
+    add(match.index, match[3] ? Number(match[3]) : null, month, Number(match[2]));
+  }
+  for (const match of text.matchAll(NUMERIC_DATE)) {
+    const yearText = match[3];
+    const year = yearText ? Number(yearText.length === 2 ? `20${yearText}` : yearText) : null;
+    add(match.index, year, Number(match[1]), Number(match[2]));
+  }
+  return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, value]) => value))];
+}
+
+/** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
+export function campaignReplyFee(text: string): number | null {
+  const amounts: Array<{ minor: number; paid: boolean }> = [];
+  for (const match of text.matchAll(MONEY)) {
+    const whole = match[1] ?? match[3];
+    if (!whole) continue;
+    const around = text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 40);
+    const near = text.slice(Math.max(0, match.index - 25), match.index + match[0].length + 25);
+    if (/\b(?:cover|tickets?|admission|entry|at the door|presale|adv(?:ance)?|drinks?|beers?|parking)\b/i.test(near) && !FEE_CONTEXT.test(near)) continue;
+    const minor = Number(whole.replaceAll(",", "")) * 100 + Number(match[2] ?? 0);
+    if (minor > 0) amounts.push({ minor, paid: FEE_CONTEXT.test(around) });
+  }
+  return (amounts.find((amount) => amount.paid) ?? amounts[0])?.minor ?? null;
+}
+
+/** The text up to the quoted pitch: the venue's own words plus their signature. */
+function ownPart(body: string) {
+  const lines: string[] = [];
+  const source = body.split(/\r?\n/);
+  for (const [index, raw] of source.entries()) {
+    const line = raw.trim();
+    if (line.startsWith(">")) break;
+    if (/^on .+ wrote:$/i.test(line) || (/^on /i.test(line) && /wrote:$/i.test(source[index + 1]?.trim() ?? ""))) break;
+    if (/^(?:-{2,}\s*)?(?:original message|forwarded message|begin forwarded message)/i.test(line) || /^from:\s/i.test(line)) break;
+    lines.push(line);
+  }
+  return { own: lines.join("\n"), quoted: source.slice(lines.length).join("\n") };
+}
+
+function digits(phone: string) {
+  return phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+}
+
+/** Who signed the reply: the name line right under a sign-off, else the From name. */
+export function campaignReplySigner(body: string, fromName?: string | null): string | null {
+  const lines = ownPart(body).own.split("\n").map((line) => line.trim()).filter(Boolean);
+  for (const [index, line] of lines.entries()) {
+    const inline = /^(?:thanks|thank you|best|cheers|regards)\s*[,!.-]+\s*([A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2})$/i.exec(line)?.[1];
+    if (inline && NAME_LINE.test(inline)) return inline;
+    if (SIGN_OFF.test(line) && lines[index + 1] && NAME_LINE.test(lines[index + 1]!)) return lines[index + 1]!;
+  }
+  const name = fromName?.trim();
+  return name && NAME_LINE.test(name) && !/\b(?:booking|bookings|info|team|events?|music|talent|office|admin)\b/i.test(name) ? name : null;
+}
+
+const clip = (text: string, size = 160) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
+const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const money = (minor: number) => `$${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 ? 2 : 0 })}`;
+
+const INTENT: Record<CampaignReplyKind, CampaignReplyIntent> = {
+  said_yes: "interested", offered_date: "interested", offer: "offer", interested: "interested", asks_dates: "interested",
+  asks_links: "needs_info", asks_terms: "needs_info", question: "needs_info", not_booking: "decline", opt_out: "decline",
+  wrong_contact: "unknown", out_of_office: "out_of_office", auto_reply: "out_of_office", bounce: "unknown", unclear: "unknown"
+};
+
+function nextAction(kind: CampaignReplyKind, read: Pick<CampaignReplyRead, "dates" | "proposedFeeMinor" | "materialConditions" | "redirectEmail" | "suggestedReply">, later: boolean) {
+  const date = read.dates[0] ? dayText(read.dates[0]) : null;
+  switch (kind) {
+    case "said_yes": return `They said yes${date ? ` for ${date}` : ""}. Check both bands' calendars, then confirm date, pay, set length and load-in before anything is booked.`;
+    case "offered_date": return `They offered ${date ?? "a date"}. Check both bands' calendars and the band rules, then answer.`;
+    case "offer": return `They named terms${read.proposedFeeMinor !== null ? ` (${money(read.proposedFeeMinor)})` : read.materialConditions ? " (a door deal)" : ""}. Check them against the fee floor in the band rules, then accept or counter.`;
+    case "interested": return "They're interested. Answer with two or three open nights.";
+    case "asks_dates": return "They want dates. Answer with two or three open nights that fit the band rules.";
+    case "asks_links": return read.suggestedReply ? "They asked for music or a press kit. An answer with the saved links is ready to prepare." : "They asked for music or a press kit. Add the press kit or live video link to the booking profile, then answer.";
+    case "asks_terms": return "They asked about pay, draw or tech. Answer with real numbers only; nothing is filled in for you.";
+    case "question": return "They asked a question. Answer it.";
+    case "not_booking": return later ? "They passed for now but said to try later. Note when, and follow up then." : "They passed. Close it out; no follow-up will be suggested.";
+    case "wrong_contact": return read.redirectEmail ? `They say someone else books. Add ${read.redirectEmail} as the contact, then pitch them.` : "They say someone else books. Find the right contact before pitching again.";
+    case "opt_out": return "They asked not to be contacted. Do not pitch them again.";
+    case "out_of_office": return "Out of office. Wait for them to get back; follow-ups still pause on this reply.";
+    case "auto_reply": return "Automatic reply. Wait for a person to answer.";
+    case "bounce": return "The address bounced. Find a working contact or another way to reach them.";
+    case "unclear": return "Read it yourself and decide what it is.";
+  }
+}
+
+/** Answer a links request from saved facts only. Null when a needed link is missing. */
+function linksAnswer(text: string, facts: CampaignReplyFacts) {
+  const wantsVideo = /\b(?:videos?|live (?:footage|clips?)|youtube)\b/i.test(text);
+  const wantsAudio = /\b(?:epk|press kit|links?|music|songs|tracks|spotify|bandcamp|recordings?|demo|samples?|hear|website|socials|instagram)\b/i.test(text);
+  const lines: string[] = [];
+  if (wantsAudio || !wantsVideo) {
+    if (!facts.pressKitUrl) return null;
+    lines.push(`Press kit and music: ${facts.pressKitUrl}`);
+  }
+  if (wantsVideo) {
+    if (!facts.liveVideoUrl && !facts.pressKitUrl) return null;
+    lines.push(facts.liveVideoUrl ? `Live video: ${facts.liveVideoUrl}` : "Live video is in the press kit above.");
+  }
+  return lines;
+}
+
+export function readCampaignReply(message: CampaignReplyMessage & { fromName?: string | null }, facts: CampaignReplyFacts = {}): CampaignReplyRead {
+  const subject = message.subject ?? "";
+  const { own, quoted } = ownPart(message.body ?? "");
+  const authored = authoredBody(message.body ?? "").normalize("NFKC").replace(/[‘’]/g, "'");
+  const text = authored || own.normalize("NFKC").replace(/[‘’]/g, "'");
+  const evidence: string[] = [];
+
+  const quotedPhones = new Set([...quoted.matchAll(PHONE)].map((match) => digits(match[0])));
+  const phone = [...own.matchAll(PHONE)].map((match) => match[0].trim()).find((value) => !quotedPhones.has(digits(value))) ?? null;
+  const from = message.fromEmail.trim().toLowerCase();
+  const quotedEmails = new Set((quoted.match(EMAIL) ?? []).map((value) => value.toLowerCase()));
+  const otherEmail = (own.match(EMAIL) ?? []).map((value) => value.toLowerCase()).find((value) => value !== from && !quotedEmails.has(value)) ?? null;
+
+  const dates = campaignReplyDates(text, message.receivedAt);
+  const fee = campaignReplyFee(text);
+  const door = DOOR.exec(text)?.[0]?.trim() ?? null;
+  const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
+  const questions = classified.questions.slice(0, 10).map((question) => clip(question, 300));
+  const contactName = campaignReplySigner(message.body ?? "", message.fromName);
+
+  let kind: CampaignReplyKind;
+  let confidence: number;
+  const automated = detectAutomated({ fromEmail: message.fromEmail, subject, body: message.body ?? "", headers: message.headers });
+  if (automated.kind === "bounce_hard" || automated.kind === "bounce_soft") {
+    kind = "bounce"; confidence = automated.kind === "bounce_hard" ? 0.95 : 0.7;
+    evidence.push(automated.kind === "bounce_hard" ? "A delivery failure says the address does not work." : "A delivery notice says the email may not have arrived.");
+  } else if (automated.kind !== "human") {
+    kind = automated.kind === "out_of_office" ? "out_of_office" : "auto_reply"; confidence = 0.9;
+    evidence.push(kind === "out_of_office" ? "Reads as an out-of-office message." : "Marked as an automatic message.");
+  } else if (classified.kind === "opt_out") {
+    kind = "opt_out"; confidence = 1;
+    evidence.push("Asks not to be contacted.");
+  } else if (WRONG_CONTACT.test(text)) {
+    kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
+    evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");
+  } else if (classified.kind === "no" || NOT_BOOKING.test(text)) {
+    kind = "not_booking"; confidence = 0.9;
+    evidence.push("Says they are not booking this.");
+  } else if (fee !== null || door) {
+    kind = "offer"; confidence = 0.85;
+    evidence.push(fee !== null ? `Names money: ${money(fee)}.` : "Names a door deal.");
+  } else if (classified.kind === "yes") {
+    kind = "said_yes"; confidence = 0.9;
+    evidence.push("Reads as a yes.");
+  } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || /\b(?:open|available|free|works?|hold|pencil)\b/i.test(text))) {
+    kind = "offered_date"; confidence = 0.85;
+    evidence.push("Names a date they could do.");
+  } else if (ASKS_DATES.test(text)) {
+    kind = "asks_dates"; confidence = 0.85;
+    evidence.push("Asks which dates you want.");
+  } else if (questions.length && ASKS_TERMS.test(text)) {
+    kind = "asks_terms"; confidence = 0.8;
+    evidence.push("Asks about pay, draw or tech.");
+  } else if ((questions.length || /\b(?:send|share)\b/i.test(text)) && ASKS_LINKS.test(text)) {
+    kind = "asks_links"; confidence = 0.85;
+    evidence.push("Asks for music, video or a press kit.");
+  } else if (INTERESTED.test(text)) {
+    kind = "interested"; confidence = 0.75;
+    evidence.push("Sounds interested.");
+  } else if (questions.length) {
+    kind = "question"; confidence = 0.7;
+    evidence.push("Asks a question.");
+  } else {
+    kind = "unclear"; confidence = 0.25;
+    evidence.push("No clear booking signal in the wording.");
+  }
+
+  // Money changes a yes or a date into something a person must look at.
+  if ((kind === "said_yes" || kind === "offered_date") && (fee !== null || door)) kind = "offer";
+  const later = kind === "not_booking" && LATER.test(text);
+  if (later) evidence.push("Says to try again later.");
+  if (dates.length) evidence.push(`Dates named: ${dates.slice(0, 4).map(dayText).join(", ")}.`);
+  if (door) evidence.push(`Deal in their words: ${clip(door, 120)}`);
+  if (contactName) evidence.push(`Signed by ${contactName}.`);
+
+  let suggestedReply: CampaignReplyRead["suggestedReply"] = null;
+  if (kind === "asks_links") {
+    const lines = linksAnswer(text, facts);
+    const signer = facts.signerName?.trim();
+    // Only when the links request is the whole ask; any other question needs a person.
+    const others = questions.filter((question) => !ASKS_LINKS.test(question));
+    if (lines && signer && !others.length) {
+      const first = contactName?.split(" ")[0];
+      const original = subject.trim().replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || "Booking";
+      suggestedReply = { subject: `Re: ${original}`, body: `${first ? `Hi ${first},` : "Hi,"}\n\nHere you go.\n${lines.join("\n")}\n\nThanks,\n${signer}` };
+    }
+  }
+
+  const read = {
+    kind, intent: INTENT[kind], confidence, dates,
+    proposedDate: dates[0] ? `${dates[0]}T12:00:00.000Z` : null,
+    proposedFeeMinor: fee, proposedCurrency: fee !== null ? "USD" : null,
+    materialConditions: door ? clip(door, 500) : null,
+    questions, contactName, contactPhone: phone, redirectEmail: kind === "wrong_contact" ? otherEmail : null,
+    suggestedReply
+  };
+  return {
+    ...read,
+    summary: `${LABEL[kind]}.${dates[0] ? ` Date: ${dayText(dates[0])}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
+    recommendedNextAction: nextAction(kind, read, later),
+    evidence: evidence.slice(0, 5).map((line) => clip(line, 500))
+  };
+}
