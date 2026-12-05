@@ -1,12 +1,13 @@
 "use client";
 
-import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction, describeTaskDueDate } from "@storyboard/shared";
+import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { AskGrokBot, GROKBOT_LOW_CONFIDENCE } from "@/components/ask-grok-bot";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
+import { ReplyReadFacts } from "./reply-read-facts";
 
 export function BookingInboxClient({
   artistId,
@@ -252,19 +253,7 @@ function ReplyCard({
         {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
       </p>
 
-      {reply.summary ? (
-        <div className="mt-4 rounded-lg border border-[var(--border)] p-3">
-          <p className="text-sm font-medium">AI summary</p>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">{reply.summary}</p>
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Confidence {Math.round((reply.confidence ?? 0) * 100)}%
-            {reply.proposedFeeMinor != null
-              ? ` · proposed ${reply.proposedCurrency ?? ""} ${(reply.proposedFeeMinor / 100).toFixed(2)}`
-              : ""}
-            {reply.proposedDate ? (() => { const due = describeTaskDueDate(reply.proposedDate); return due ? ` · ${due.label}${due.timing === "past" ? " (passed)" : due.timing === "today" ? " (today)" : ""}` : ""; })() : ""}
-          </p>
-        </div>
-      ) : null}
+      <ReplyReadFacts reply={{ ...reply, contactName: reply.recipient.contact?.fullName ?? null }} id={reply.id} />
 
       <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
         Next: {next.nextAction}
