@@ -22,6 +22,7 @@ import { TasksService } from "../tasks/tasks.service";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { ManagerService } from "../manager/manager.service";
 import { BOOKING_REPLIES_SYNC, type BookingRepliesSyncPort } from "../booking/booking-replies.tokens";
+import { APPROVAL_CREATED_EMAIL_WINDOW_MS, decideApprovalEmail } from "./approval-email-plan";
 import { MembershipNotifyTargetsService } from "./membership-notify-targets.service";
 import { WorkflowEmailService } from "./workflow-email.service";
 import { WorkflowNotificationService } from "./workflow-notification.service";
@@ -303,21 +304,41 @@ export class WorkflowJobProcessorService {
         }
       });
     }
-    for (const r of recipients) {
-      if (!this.prefs.channelAllows(kind, "email", prefsMap.get(r.operatorId)!)) {
-        continue;
-      }
-      try {
-        await this.email.draftForOperatorIfEnabled({
-          artistId,
-          recipient: r,
-          subject: title,
-          body,
-          auditAction: "workflow.email.approval_notify",
-          auditMetadata: { approvalId, event, actionType: row.actionType }
-        });
-      } catch {
-        /* logged in email service */
+    const emailRecipients = recipients.filter((r) =>
+      this.prefs.channelAllows(kind, "email", prefsMap.get(r.operatorId)!)
+    );
+    const emailDecision =
+      emailRecipients.length === 0
+        ? null
+        : await decideApprovalEmail(event, { title, body }, {
+            recentCreatedDraft: async () =>
+              (await this.prisma.client.auditEvent.count({
+                where: {
+                  artistId,
+                  action: "workflow.email.approval_notify",
+                  createdAt: { gte: new Date(Date.now() - APPROVAL_CREATED_EMAIL_WINDOW_MS) },
+                  metadata: { path: ["event"], equals: "created" }
+                }
+              })) > 0,
+            pendingCount: () =>
+              this.prisma.client.approvalRequest.count({
+                where: { artistId, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] } }
+              })
+          });
+    if (emailDecision?.send) {
+      for (const r of emailRecipients) {
+        try {
+          await this.email.draftForOperatorIfEnabled({
+            artistId,
+            recipient: r,
+            subject: emailDecision.subject,
+            body: emailDecision.body,
+            auditAction: "workflow.email.approval_notify",
+            auditMetadata: { approvalId, event, actionType: row.actionType }
+          });
+        } catch {
+          /* logged in email service */
+        }
       }
     }
     await this.audit.log({
