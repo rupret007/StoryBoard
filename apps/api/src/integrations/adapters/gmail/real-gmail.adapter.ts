@@ -4,7 +4,30 @@ import type { GmailAdapter, GmailDraft, GmailThreadMessage } from "../adapter.ty
 type GmailPart = { mimeType?: string | null; body?: { data?: string | null } | null; parts?: GmailPart[] | null };
 const GOOGLE_REQUEST_TIMEOUT_MS = 30_000;
 
-function rfc822(draft: GmailDraft): string {
+/** True when a header value could start a new header line (CR, LF, or any other control character). */
+function hasHeaderBreak(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export class UnsafeEmailHeaderError extends Error {
+  constructor(header: string) {
+    super(`The ${header} header contains a line break or control character, so this email was not built. Nothing was sent.`);
+    this.name = "UnsafeEmailHeaderError";
+  }
+}
+
+/**
+ * Builds the raw message. To and In-Reply-To come from stored contacts and
+ * inbound mail, so a value with a line break could inject extra headers
+ * (for example a hidden Bcc). Those are refused outright instead of cleaned.
+ */
+export function rfc822(draft: GmailDraft): string {
+  if (hasHeaderBreak(draft.to.trim())) throw new UnsafeEmailHeaderError("To");
+  if (draft.inReplyTo && hasHeaderBreak(draft.inReplyTo)) throw new UnsafeEmailHeaderError("In-Reply-To");
   const subject = draft.subject.replace(/\r?\n/g, " ").trim();
   const body = draft.body.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n");
   return [
