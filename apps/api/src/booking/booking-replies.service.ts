@@ -7,6 +7,8 @@ import { CAMPAIGN_REPLY_READ_VERSION, isLoggedReplyThread, readCampaignReply, ty
 import {
   ApprovalStatus,
   BookingCampaignRecipientStatus,
+  BookingOptOutKind,
+  BookingOptOutSource,
   BookingReplyIntent,
   BookingReplyProcessingStatus,
   BookingStage
@@ -22,6 +24,7 @@ import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 
+const AUTOMATED_KINDS: ReadonlySet<string> = new Set(["bounce", "auto_reply", "out_of_office"]);
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
 const ACTIVE_SINCE_MS = 180 * 86400000;
 const analysisSchema = z.object({ intent: z.nativeEnum(BookingReplyIntent), summary: z.string().min(1).max(2000), proposedDate: z.string().datetime({ offset: true }).nullable(), proposedFeeMinor: z.number().int().nonnegative().nullable(), proposedCurrency: z.string().trim().min(3).max(3).nullable(), proposedVenue: z.string().max(500).nullable(), materialConditions: z.string().max(5000).nullable(), questions: z.array(z.string().max(1000)).max(10), recommendedNextAction: z.string().min(1).max(2000), suggestedReplySubject: z.string().min(1).max(200), suggestedReplyBody: z.string().min(1).max(20000), confidence: z.number().min(0).max(1), evidence: z.array(z.string().max(500)).max(5) }).strict();
@@ -136,7 +139,23 @@ export class BookingRepliesService {
             const members = await tx.artistMembership.findMany({ where: { artistId }, select: { operatorId: true } });
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId, ...(rules ? { read: "rules", kind: rules.read.kind, intent: rules.read.intent, confidence: rules.read.confidence } : {}) } } });
-            await applyStageSignal(tx, artistId, delivery.recipient.opportunityId, rules?.read.intent === "offer" ? "offer_received" : "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
+            // A bounce or an automatic message is not a conversation, so the booking stays where it is.
+            if (!rules || !AUTOMATED_KINDS.has(rules.read.kind)) {
+              await applyStageSignal(tx, artistId, delivery.recipient.opportunityId, rules?.read.intent === "offer" ? "offer_received" : "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
+            }
+            // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
+            const blocked = rules?.read.bounce === "hard" ? delivery.recipient.contact?.email : rules?.read.kind === "opt_out" ? message.fromEmail : null;
+            const value = blocked?.trim().toLowerCase();
+            if (rules && value) {
+              const source = rules.read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce;
+              const entry = { artistId, kind: BookingOptOutKind.email, value };
+              const row = await tx.bookingOptOut.upsert({
+                where: { artistId_kind_value: entry },
+                create: { ...entry, source, reason: source === BookingOptOutSource.bounce ? "Hard bounce on a campaign pitch" : "Asked not to be contacted in a reply" },
+                update: {}
+              });
+              await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked", actorLabel, actorOperatorId, metadata: { bookingReplyId: reply.id, source } } });
+            }
           });
           created += 1;
         }

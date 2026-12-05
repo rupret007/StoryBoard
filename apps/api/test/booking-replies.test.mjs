@@ -30,7 +30,8 @@ function serviceFixture({
     opportunities: existingOpportunity
       ? [existingOpportunity]
       : [{ id: "opp-a", artistId: "artist-a", stage: "scoped" }],
-    approvals: []
+    approvals: [],
+    optOuts: []
   };
 
   const client = {
@@ -125,6 +126,16 @@ function serviceFixture({
     artistMembership: { findMany: async () => [], findFirst: async () => null },
     artistBookingProfile: { findUnique: async () => profile },
     bandReplyVoice: { findUnique: async () => null },
+    bookingOptOut: {
+      upsert: async ({ where, create }) => {
+        const key = where.artistId_kind_value;
+        const found = state.optOuts.find((row) => row.artistId === key.artistId && row.kind === key.kind && row.value === key.value);
+        if (found) return found;
+        const row = { id: `optout-${state.optOuts.length + 1}`, ...create };
+        state.optOuts.push(row);
+        return row;
+      }
+    },
     artist: { findUnique: async () => ({ name: "Example Band" }) },
     workflowNotification: { createMany: async () => ({ count: 0 }) },
     bookingOpportunity: {
@@ -565,4 +576,36 @@ test("Analyze fails closed to the rules when the model errors", async () => {
   assert.equal(row.analysisMode, "rules");
   assert.match(row.recommendedNextAction, /no follow-up/);
   assert.equal(state.replies.find((entry) => entry.id === "reply-x").promptVersion, "booking-reply-rules-v1");
+});
+
+test("a hard bounce blocks the pitched address and leaves the booking where it is", async () => {
+  const { service, state } = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    threadMessages: venueReply("Address not found. 550 5.1.1 user unknown", { fromEmail: "mailer-daemon@example.test", fromName: "Mail Delivery Subsystem", subject: "Delivery Status Notification (Failure)" })
+  });
+  await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(state.replies[0].analysisMode, "rules");
+  assert.deepEqual(state.optOuts.map(({ kind, value, source }) => ({ kind, value, source })), [{ kind: "email", value: "buyer@example.test", source: "bounce" }]);
+  assert.ok(state.audits.some((row) => row.action === "booking_reply.address_blocked" && row.metadata.source === "bounce"));
+  assert.equal(state.opportunities[0].stage, "outreach");
+  assert.equal(state.approvals.length, 0);
+});
+
+test("a soft bounce or an out-of-office blocks nothing and does not move the booking", async () => {
+  for (const [body, extra] of [
+    ["Delivery incomplete. 421 4.4.2 temporary failure, will retry", { fromEmail: "mailer-daemon@example.test", subject: "Delivery Status Notification (Delay)" }],
+    ["I am out of the office until January 4.", {}]
+  ]) {
+    const { service, state } = serviceFixture({ existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" }, threadMessages: venueReply(body, extra) });
+    await service.sync("artist-a");
+    assert.deepEqual(state.optOuts, [], body);
+    assert.equal(state.opportunities[0].stage, "outreach", body);
+  }
+});
+
+test("a reply asking not to be contacted blocks the address it came from", async () => {
+  const { service, state } = serviceFixture({ threadMessages: venueReply("Please remove us from your list.", { fromEmail: "Owner@Example.test" }) });
+  await service.sync("artist-a");
+  assert.equal(state.replies[0].intent, "decline");
+  assert.deepEqual(state.optOuts.map(({ value, source }) => ({ value, source })), [{ value: "owner@example.test", source: "reply" }]);
 });
