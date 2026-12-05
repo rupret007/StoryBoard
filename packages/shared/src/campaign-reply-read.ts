@@ -142,11 +142,14 @@ export function campaignReplyFee(text: string): number | null {
   for (const match of text.matchAll(MONEY)) {
     const whole = match[1] ?? match[3];
     if (!whole) continue;
-    const around = text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 40);
+    const before = text.slice(Math.max(0, match.index - 20), match.index);
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 20);
+    // A price the crowd pays, not the band: "cover is $10", "$15 tickets", "$15 at the door".
+    if (/\b(?:cover(?: charge)?|tickets?|admission|entry|presale|adv(?:ance)?|drinks?|beers?|parking)\b[^$\d]*$/i.test(before) ||
+      /^\s*(?:cover|tickets?|admission|entry|presale|adv(?:ance)?|at the door|a ticket|per (?:person|ticket|head))\b/i.test(after)) continue;
     const near = text.slice(Math.max(0, match.index - 25), match.index + match[0].length + 25);
-    if (/\b(?:cover|tickets?|admission|entry|at the door|presale|adv(?:ance)?|drinks?|beers?|parking)\b/i.test(near) && !FEE_CONTEXT.test(near)) continue;
     const minor = Number(whole.replaceAll(",", "")) * 100 + Number(match[2] ?? 0);
-    if (minor > 0) amounts.push({ minor, paid: FEE_CONTEXT.test(around) });
+    if (minor > 0) amounts.push({ minor, paid: FEE_CONTEXT.test(near) });
   }
   return (amounts.find((amount) => amount.paid) ?? amounts[0])?.minor ?? null;
 }
@@ -173,7 +176,7 @@ function digits(phone: string) {
 export function campaignReplySigner(body: string, fromName?: string | null): string | null {
   const lines = ownPart(body).own.split("\n").map((line) => line.trim()).filter(Boolean);
   for (const [index, line] of lines.entries()) {
-    const inline = /^(?:thanks|thank you|best|cheers|regards)\s*[,!.-]+\s*([A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2})$/i.exec(line)?.[1];
+    const inline = /(?:^|[.!?]\s+)(?:thanks|thank you|best|cheers|regards)\s*[,!.-]+\s*([A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2})$/i.exec(line)?.[1];
     if (inline && NAME_LINE.test(inline)) return inline;
     if (SIGN_OFF.test(line) && lines[index + 1] && NAME_LINE.test(lines[index + 1]!)) return lines[index + 1]!;
   }

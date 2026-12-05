@@ -27,6 +27,7 @@ test("the fee prefers pay words and skips cover and ticket prices", () => {
   assert.equal(campaignReplyFee("Cover is $10 and we can do a $300 guarantee."), 30000);
   assert.equal(campaignReplyFee("We pay $1,200 flat."), 120000);
   assert.equal(campaignReplyFee("Tickets are $15 at the door."), null);
+  assert.equal(campaignReplyFee("$12 tickets, and we pay the band $200."), 20000);
   assert.equal(campaignReplyFee("No money talk here."), null);
   assert.equal(campaignReplyFee("We could do 250 bucks plus drinks"), 25000);
 });
