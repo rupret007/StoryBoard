@@ -24,12 +24,13 @@ export function travelBufferProblems(
   const out: TravelProblem[] = [];
   for (const row of booked) {
     const there = norm(row.city);
-    if (!there || there === home || there === here) continue;
+    const city = row.city?.trim();
+    if (!there || !city || there === home || there === here) continue;
     const gap = dayDiff(candidate.date, row.date);
     if (gap === 0 || Math.abs(gap) > bufferDays) continue;
     if (out.some((problem) => problem.date === row.date && norm(problem.city) === there)) continue;
     const when = gap > 0 ? (gap === 1 ? "the night before" : `${gap} nights before`) : (gap === -1 ? "the night after" : `${-gap} nights after`);
-    out.push({ date: row.date, city: row.city.trim(), label: `Travel day: show in ${row.city.trim()} ${when}` });
+    out.push({ date: row.date, city, label: `Travel day: show in ${city} ${when}` });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
