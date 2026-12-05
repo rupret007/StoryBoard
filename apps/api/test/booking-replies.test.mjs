@@ -561,6 +561,5 @@ test("Analyze fails closed to the rules when the model errors", async () => {
   assert.equal(row.intent, "decline");
   assert.equal(row.analysisMode, "rules");
   assert.match(row.recommendedNextAction, /no follow-up/);
-  const analyzed = state.audits.find((entry) => entry.action === "booking_reply.analyzed");
-  assert.equal(analyzed, undefined, "the audit service logs analyze events, not the raw audit table");
+  assert.equal(state.replies.find((entry) => entry.id === "reply-x").promptVersion, "booking-reply-rules-v1");
 });
