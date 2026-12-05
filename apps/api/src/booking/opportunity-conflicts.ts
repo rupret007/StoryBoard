@@ -78,12 +78,12 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       away: [...away.values()]
     }] as const;
   }));
-  // People who play in both bands: the other band's shows, holds and time off count too.
+  // People who play in both bands: the other band's shows, holds and time off count too, as a generic "Busy (other band)".
   const otherBands = await sharedMemberBusy(db, artistId, dates);
   return inputs.map(({ date, excludeOpportunityId, excludeEventId }): Conflict[] => {
     const matches = byDate.get(date)!;
     return [
-      ...otherBands.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: kind === "time_off" ? "/calendar" : "/booking" })),
+      ...otherBands.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: "/calendar" })),
       ...matches.shows.filter((show) => show.id !== excludeEventId && (!excludeOpportunityId || show.opportunityId !== excludeOpportunityId))
         .map((show) => ({ kind: "show" as const, label: show.title, href: `/operations/events/${show.id}` })),
       ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ stage, title }) => ({

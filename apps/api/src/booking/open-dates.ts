@@ -49,7 +49,7 @@ export async function bandOpenDates(db: AvailabilityDb, artistId: string, {
     if (!occupied.has(date) && !blocks.some(({ startsOn, endsOn }) => startsOn <= day && endsOn >= day)) candidates.push(date);
   }
   // A night a shared member already gave to the other band (show, hold or time off) is not open. Offers alone do not block.
-  const otherBands = new Set((await sharedMemberBusy(db, artistId, candidates)).filter((busy) => busy.kind !== "offer").map((busy) => busy.date));
+  const otherBands = new Set((await sharedMemberBusy(db, artistId, candidates)).map((busy) => busy.date));
   return candidates.filter((date) => !otherBands.has(date)).slice(0, limit);
 }
 
