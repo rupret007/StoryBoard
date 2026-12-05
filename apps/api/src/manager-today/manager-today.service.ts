@@ -5,6 +5,9 @@ import {
   MANAGER_TODAY_STALLED_DAYS,
   applyTodayFeedback,
   rankManagerToday,
+  SETTLE_PROMPT_AFTER_HOURS,
+  SETTLE_PROMPT_WINDOW_DAYS,
+  settlePromptCandidate,
   type ManagerTodayCandidate,
   type ManagerTodayList,
   type ManagerTodayPrepareInput,
@@ -16,8 +19,11 @@ import {
   BookingCampaignStatus,
   BookingReplyIntent,
   BookingReplyProcessingStatus,
+  BandEventStatus,
+  BandEventType,
   BookingStage,
   DealStatus,
+  SettlementStatus,
   TaskStatus
 } from "../generated/prisma/enums";
 import { BookingCampaignsService } from "../booking/booking-campaigns.service";
@@ -81,7 +87,7 @@ export class ManagerTodayService {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
     const holdUntil = new Date(now.getTime() + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS);
-    const [attention, venueReplies, offerReplies, agentReplies, offers, holds, readyCampaigns, overdueTasks, stalled, followUps, nextActions] =
+    const [attention, venueReplies, offerReplies, agentReplies, offers, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions] =
       await Promise.all([
         this.intelligence.getApprovalAttention(artistId),
         db.bookingReply.count({ where: { artistId, processingStatus: BookingReplyProcessingStatus.unread } }),
@@ -132,6 +138,23 @@ export class ManagerTodayService {
           where: { artistId, stage: { in: [BookingStage.outreach, BookingStage.conversation] }, updatedAt: { lt: stalledBefore } }
         }),
         this.followUps.list(artistId, now),
+        // Recent gigs that still need the night recorded, a settlement, or finalizing.
+        db.bandEvent.findMany({
+          where: {
+            artistId,
+            type: BandEventType.gig,
+            status: { in: [BandEventStatus.confirmed, BandEventStatus.completed] },
+            startsAt: { gte: new Date(now.getTime() - SETTLE_PROMPT_WINDOW_DAYS * DAY_MS), lte: new Date(now.getTime() - SETTLE_PROMPT_AFTER_HOURS * 3_600_000) },
+            OR: [{ settlement: null }, { settlement: { is: { artistId, status: { in: [SettlementStatus.draft, SettlementStatus.ready] } } } }]
+          },
+          select: {
+            id: true, title: true, status: true, startsAt: true, attendance: true, grossRevenueMinor: true, postShowNotes: true, relationshipOutcome: true,
+            venue: { where: { artistId }, select: { name: true } },
+            settlement: { select: { status: true } }
+          },
+          orderBy: [{ startsAt: "desc" }, { id: "asc" }],
+          take: PER_KIND
+        }),
         this.nextActions.list(artistId, now)
       ]);
 
@@ -213,6 +236,10 @@ export class ManagerTodayService {
         urgency: Math.min(dueFollowUps.length, 9),
         action: { type: "prepare_follow_ups", label: `Prepare ${plural(dueFollowUps.length, "follow-up")}` }
       });
+    }
+    for (const show of shows) {
+      const candidate = settlePromptCandidate({ ...show, venueName: show.venue?.name ?? null }, now);
+      if (candidate) candidates.push(candidate);
     }
     for (const hold of holds) {
       const daysLeft = hold.targetDate ? daysBetween(now, hold.targetDate) : MANAGER_TODAY_HOLD_WINDOW_DAYS;
