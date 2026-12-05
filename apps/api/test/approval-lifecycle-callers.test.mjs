@@ -358,7 +358,7 @@ function workflowProcessor(overrides = {}) {
     },
     {
       prefsForOperators: async () => new Map([[recipient.operatorId, prefs]]),
-      channelAllows: (_kind, channel) => channel === "inApp",
+      channelAllows: (_kind, channel) => channel === "inApp" || (channel === "email" && overrides.emailAllowed === true),
       digestEnabled: () => true,
       includeDigestSection: (_pref, section) => section === "approvals"
     },
@@ -411,6 +411,42 @@ test("every approval lifecycle notification deep-links to Approvals and approved
   assert.match(approved.body, /review its current status/i);
   assert.doesNotMatch(approved.body, /ready to execute/i);
   assert.equal(harness.telegram.length, 1);
+});
+
+test("approval emails: only a new approval (once per burst) and a failure make a draft; approve, reject and execute stay in-app", async () => {
+  const row = approval({ id: "approval-email", title: "Pitch to Example Hall" });
+  let recentCreated = false;
+  let pending = 28;
+  const harness = workflowProcessor({
+    emailAllowed: true,
+    prisma: {
+      client: {
+        approvalRequest: {
+          findFirst: async () => row,
+          count: async () => pending
+        },
+        auditEvent: { count: async () => (recentCreated ? 1 : 0) }
+      }
+    }
+  });
+  const notify = (event) => harness.processor.process({ name: "approval.notify", data: { artistId: row.artistId, approvalId: row.id, event } });
+
+  await notify("created");
+  assert.equal(harness.emails.length, 1);
+  assert.equal(harness.emails[0].subject, "28 approvals are waiting for your decision");
+  assert.equal(harness.emails[0].auditMetadata.event, "created");
+
+  recentCreated = true;
+  await notify("created");
+  assert.equal(harness.emails.length, 1, "the rest of the burst makes no more drafts");
+
+  for (const event of ["approved", "rejected", "executed"]) await notify(event);
+  assert.equal(harness.emails.length, 1, "approve, reject and execute never make a draft");
+
+  await notify("failed");
+  assert.equal(harness.emails.length, 2);
+  assert.match(harness.emails[1].subject, /execution failed/i);
+  assert.equal(harness.createdNotifications.length, 6, "every event still lands in the app");
 });
 
 test("daily digest separates reconciliation, ready, pending, and unsupported approval work", async () => {
