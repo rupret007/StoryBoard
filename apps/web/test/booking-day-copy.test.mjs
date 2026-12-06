@@ -65,16 +65,14 @@ test("dashboard and campaign load errors use operator recovery steps", () => {
   assert.doesNotMatch(source("booking-campaigns/booking-campaigns-client.tsx"), /recipient\.status\.replace\(|error instanceof Error \? error\.message/);
 });
 
-test("a campaign with an incomplete booking profile points the operator to Band", async () => {
+function campaignClient(respond, overrides = {}) {
   let mounted;
   const { BookingCampaignsClient } = loadWebModule("../src/app/(app)/booking-campaigns/booking-campaigns-client.tsx", {
     imports: {
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span", EmptyState: "div" },
       "@/components/buyer-contact-linker": { BuyerContactLinker: "contact-linker" },
       "./pitch-templates": { PitchTemplates: "pitch-templates" },
-      "@/lib/api": { scopedApiFetch: () => async () => {
-        throw { status: 400, message: "Complete the booking profile before continuing: home market." };
-      } },
+      "@/lib/api": { scopedApiFetch: () => respond },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       react: { useState: (initial) => mounted.useState(initial), useEffect: () => {} }
     }
@@ -82,9 +80,67 @@ test("a campaign with an incomplete booking profile points the operator to Band"
   mounted = mountComponent(BookingCampaignsClient);
   const props = {
     artistId: "example-band", accessState: "manage", campaignsLoaded: true, loadError: null,
-    initialCampaigns: [], qualifiedProspects: [], contacts: [], sprints: []
+    initialCampaigns: [], qualifiedProspects: [], contacts: [], sprints: [], ...overrides
   };
-  elements(mounted.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  return () => mounted.render(props);
+}
+
+function rejectedCampaign(lifecycleStage = "send_rejected") {
+  return {
+    id: "example-campaign", name: "Example City pitches", status: "active", deliveryMode: "send_on_execution",
+    defaultFollowUpDays: 7, recipients: [], approvalRequestId: "example-approval",
+    approvalState: { lifecycleStage, canPrepareReplacement: lifecycleStage === "send_rejected", requiresRepair: false }
+  };
+}
+
+function campaignCard(tree) {
+  const root = elements(tree).find(({ type }) => typeof type === "function" && type.name === "CampaignCard");
+  return elements(root.type(root.props));
+}
+
+function campaignStatus(card) {
+  const status = card.find(({ props }) => props?.role === "status");
+  return [status?.props.children].flat().filter((child) => typeof child === "string").join("");
+}
+
+test("a campaign with an incomplete booking profile points the operator to Band", async () => {
+  const render = campaignClient(async () => {
+    throw { status: 400, message: "Complete the booking profile before continuing: home market." };
+  });
+  elements(render()).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
   await new Promise(setImmediate);
-  assertRecovery(alertCopy(mounted.render(props)), /Open Band and complete your booking profile/);
+  assertRecovery(alertCopy(render()), /Open Band and complete your booking profile/);
+});
+
+test("a rejected send points to a fresh approval for only the rejected emails", () => {
+  const render = campaignClient(undefined, { initialCampaigns: [rejectedCampaign()] });
+  const card = campaignCard(render());
+  const copy = campaignStatus(card);
+  assertRecovery(copy, /Gmail rejected .* Choose Prepare new approval to preview only the rejected emails/);
+  assert.match(copy, /Sending requires a separate approval and send action/);
+  assert.doesNotMatch(copy, /result .* unknown|send_rejected/);
+  assert.equal(card.find(({ type }) => type === "button")?.props["aria-label"], "Prepare new approval for Example City pitches");
+});
+
+test("a read-only campaign tells the viewer who can prepare the rejected emails", () => {
+  const render = campaignClient(undefined, { initialCampaigns: [rejectedCampaign()], accessState: "read_only" });
+  const card = campaignCard(render());
+  assertRecovery(campaignStatus(card), /Gmail rejected .* Ask a band owner or member to prepare a new approval/);
+  assert.equal(card.some(({ type }) => type === "button"), false);
+});
+
+test("an unknown send result points to Approvals for a check", () => {
+  const render = campaignClient(undefined, { initialCampaigns: [rejectedCampaign("execution_unknown")] });
+  const card = campaignCard(render());
+  assertRecovery(campaignStatus(card), /The result for this batch is unknown\. Check Gmail and record what happened in Approvals/);
+  assert.equal(card.some(({ type }) => type === "button"), false);
+});
+
+test("a changed address on a rejected send calls for a fresh campaign", async () => {
+  const render = campaignClient(async () => {
+    throw { status: 400, message: "The saved recipient changed. Check the venue's email address and prepare a new campaign for it." };
+  }, { initialCampaigns: [rejectedCampaign()] });
+  campaignCard(render()).find(({ type }) => type === "button").props.onClick();
+  await new Promise(setImmediate);
+  assertRecovery(alertCopy(render()), /Check the venue's email address and prepare a new campaign/);
 });
