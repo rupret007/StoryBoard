@@ -58,7 +58,16 @@ export class VenueBookingService {
   }
 
   async getPackDetail(artistId: string, venueId: string) {
-    const venue = await this.loadVenue(artistId, venueId);
+    const record = await this.prisma.client.venue.findFirst({
+      where: { id: venueId, artistId },
+      include: { opportunities: {
+        where: { artistId, stage: BookingStage.hold },
+        select: { id: true, title: true, targetDate: true },
+        orderBy: [{ targetDate: { sort: "asc", nulls: "last" } }, { id: "asc" }]
+      } }
+    });
+    if (!record) throw new NotFoundException("Venue not found");
+    const { opportunities: heldBookings, ...venue } = record;
     const contacts = await this.prisma.client.contact.findMany({
       where: { artistId, venueId },
       orderBy: { updatedAt: "desc" }
@@ -68,6 +77,7 @@ export class VenueBookingService {
     return {
       venue,
       contacts,
+      heldBookings,
       pack: {
         slug: outreach.slug,
         bookingEmail: outreach.bookingEmail,

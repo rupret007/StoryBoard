@@ -24,11 +24,32 @@ test("records a venue's programming months and then confirms the pitch with a ch
   await page.goto("/venues");
   await page.getByRole("button", { name: "View Example Hall pack" }).click();
   const month = new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(new Date());
-  await page.getByRole("button", { name: month, exact: true }).click();
+  const programmingMonth = page.getByRole("button", { name: month, exact: true });
+  await programmingMonth.click();
+  await expect(programmingMonth).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Next contact", { exact: true }).fill("2020-01-01");
-  await page.getByRole("button", { name: "Save venue schedule" }).click();
+
+  // Keep the background refresh pending after the real PATCH has succeeded.
+  let releaseRefresh!: () => void;
+  const refreshReleased = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route("**/venues?**", async (route) => {
+    if (route.request().headers().rsc === "1") await refreshReleased;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "Save venue schedule" }).click();
+    await expect(page.getByText("Venue schedule saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Books now", { exact: true })).toBeVisible();
+    const dueFilter = page.getByRole("button", { name: "Due to contact" });
+    await dueFilter.click();
+    await expect(dueFilter).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Contact due · 2020-01-01")).toBeVisible();
+  } finally {
+    releaseRefresh();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await page.reload();
   await expect(page.getByText("Books now", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Due to contact" }).click();
   await expect(page.getByText("Contact due · 2020-01-01")).toBeVisible();
 
   await page.goto(`/booking?opportunity=${pitch.id}`);
@@ -46,4 +67,69 @@ test("records a venue's programming months and then confirms the pitch with a ch
   await expect(checklist.getByRole("listitem")).toHaveCount(6);
   await page.goto(`/venues?venue=${venue.id}`);
   await expect(page.getByLabel("Next contact", { exact: true })).toHaveValue("");
+});
+
+test("a held date leads from Today, Venues and Holds to an explicit show confirmation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band ${randomUUID()}` }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  async function create(path: string, data: Record<string, string>) {
+    const response = await page.request.post(`${api}${path}`, { headers, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  const venue = await create("/venues", { name: "Example Hold Hall", city: "Example City" });
+  const booking = await create("/booking-opportunities", { title: "Example held show", stage: "offer", venueId: venue.id });
+  const dateIn = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const date = dateIn(45);
+  await create(`/booking/opportunities/${booking.id}/hold`, { date, expiresOn: dateIn(2) });
+  const href = `/booking?opportunity=${booking.id}#opportunity-${booking.id}`;
+  const heldCard = page.locator(`#opportunity-${booking.id}`);
+  const review = heldCard.getByRole("form", { name: "Review held show" });
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith(`/booking/opportunities/${booking.id}/booked`)) writes += 1;
+  });
+
+  await page.goto("/dashboard");
+  const today = page.getByTestId("manager-today").getByRole("link", { name: "Review and confirm show" });
+  await expect(today).toHaveAttribute("href", href);
+  await today.click();
+  await expect(review.getByLabel("Show date")).toHaveValue(date);
+  await expect(review).toContainText("StoryBoard saves the show here. Nothing is sent to the venue.");
+
+  await page.goto("/booking-loop");
+  const fromWeeklyLoop = page.getByRole("link", { name: /Example held show/ });
+  await expect(fromWeeklyLoop).toHaveAttribute("href", href);
+  await fromWeeklyLoop.click();
+  await expect(review.getByLabel("Show date")).toHaveValue(date);
+
+  await page.goto(`/venues?venue=${venue.id}`);
+  const fromVenue = page.getByRole("link", { name: "Review and confirm show" });
+  await expect(fromVenue).toHaveAttribute("href", href);
+  await fromVenue.click();
+  await expect(review.getByLabel("Show date")).toHaveValue(date);
+
+  await page.goto(`/booking#hold-${booking.id}`);
+  const fromHold = page.locator(`#hold-${booking.id}`).getByRole("link", { name: "Review and confirm show" });
+  await expect(fromHold).toHaveAttribute("href", href);
+  await fromHold.click();
+  await expect(review.getByLabel("Show date")).toHaveValue(date);
+  expect(writes).toBe(0);
+
+  await review.getByRole("button", { name: "Confirm show", exact: true }).click();
+  await expect(heldCard.getByRole("region", { name: "Show checklist" }).getByRole("listitem")).toHaveCount(6);
+  expect(writes).toBe(1);
+  await page.reload();
+  await expect(heldCard.getByRole("link", { name: "Open show" })).toBeVisible();
+  await page.goto(`/venues?venue=${venue.id}`);
+  await expect(page.getByRole("heading", { name: venue.name, exact: true })).toBeVisible();
+  await expect(fromVenue).toHaveCount(0);
 });
