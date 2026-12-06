@@ -4,7 +4,7 @@ import { operatorActionErrorMessage, quickApprovalView, UNCONFIRMED_APPROVAL_DEC
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
@@ -21,6 +21,13 @@ export function QuickQueue({ artistId, queue, loadError }: {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
   const sends = usePitchSends(apiFetch, () => router.refresh());
+  const latestResult = sends.results.at(-1);
+  useEffect(() => {
+    if (latestResult && !sends.sending) {
+      document.getElementById(`pitch-send-result-${latestResult.approval.id}`)?.focus();
+    }
+  }, [latestResult, sends.sending]);
+
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, "approved" | "rejected">>({});
   const [error, setError] = useState<string | null>(null);

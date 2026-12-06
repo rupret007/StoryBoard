@@ -167,7 +167,9 @@ export function PitchSendResults({ sends, canExecute, disabled }: {
         <ul className="space-y-2">
           {sends.results.map(({ approval, messages, retry, nextStep, review }) => (
             <li key={approval.id} className="rounded-lg border border-[var(--border)] p-3">
-              <p className="font-semibold">{nextStep ? approval.title : `Approved and run: ${approval.title}.`}</p>
+              <h3 id={`pitch-send-result-${approval.id}`} tabIndex={-1} className="scroll-mt-20 font-semibold">
+                {nextStep ? approval.title : `Approved and run: ${approval.title}.`}
+              </h3>
               {messages.length ? (
                 <ul className="space-y-1 text-sm">
                   {messages.map(({ to, subject, text }, index) => (
