@@ -205,6 +205,8 @@ function occupiedNamedDates(text: string, receivedAt: Date | string) {
     for (const day of campaignReplyDates(clause, receivedAt)) taken.add(day);
   }
   return taken;
+}
+
 /** Named nights marked only as a maybe / still-to-check in their own clause. */
 function tentativeNamedDates(text: string, receivedAt: Date | string) {
   const maybe = new Set<string>();
