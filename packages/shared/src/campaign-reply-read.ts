@@ -128,8 +128,8 @@ const NIGHT_ALREADY_HAS = /\b(?:already have (?:a |an )?(?:show|gig|wedding|priv
 const NIGHT_REJECTED = /\b(?:is out|is a no)\b/i;
 /** A named night they can't do / cannot do / can't make / can't play is not an offered date. */
 const NIGHT_CANT_DO = /\b(?:can'?t|cannot|can not) (?:do|make|play)\b/i;
-/** A named night that does not work, is taken, is booked, is full, is blocked, is unavailable, is sold out, is closed, is spoken for, is reserved (including already reserved), is tied up, is committed, or is double-booked is not an offered date. */
-const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|unavailable|is taken|already taken|already booked|is booked|are booked|is fully booked|are fully booked|is full|are full|is blocked|are blocked|(?<!(?:isn'?t|aren'?t|not)\s)sold[-\s]?out|is closed|are closed|(?<!(?:isn'?t|aren'?t|not)\s)spoken[-\s]?for|is (?:already )?reserved|are (?:already )?reserved|is (?:already )?tied[-\s]?up|are (?:already )?tied[-\s]?up|is (?:already )?committed|are (?:already )?committed(?!\s+to)|is (?:already )?double[-\s]?booked|are (?:already )?double[-\s]?booked)\b/i;
+/** A named night that does not work, is taken, is booked, is full, is blocked, is unavailable, is sold out, is closed, is spoken for, is reserved (including already reserved), is tied up, is committed, is double-booked, or is claimed is not an offered date. */
+const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|unavailable|is taken|already taken|already booked|is booked|are booked|is fully booked|are fully booked|is full|are full|is blocked|are blocked|(?<!(?:isn'?t|aren'?t|not)\s)sold[-\s]?out|is closed|are closed|(?<!(?:isn'?t|aren'?t|not)\s)spoken[-\s]?for|is (?:already )?reserved|are (?:already )?reserved|is (?:already )?tied[-\s]?up|are (?:already )?tied[-\s]?up|is (?:already )?committed|are (?:already )?committed(?!\s+to)|is (?:already )?double[-\s]?booked|are (?:already )?double[-\s]?booked|is (?:already )?claimed|are (?:already )?claimed)\b/i;
 /** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
 const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
 /** A night already held for someone else is not an offered date for us. */
@@ -369,7 +369,7 @@ function cantDoNamedDates(text: string, receivedAt: Date | string) {
   return rejected;
 }
 
-/** Named nights marked taken / not available / unavailable / sold out / closed / spoken for / reserved / already reserved / tied up / committed / double-booked / does not work in their own clause. */
+/** Named nights marked taken / not available / unavailable / sold out / closed / spoken for / reserved / already reserved / tied up / committed / double-booked / claimed / does not work in their own clause. */
 function unavailableNamedDates(text: string, receivedAt: Date | string) {
   const taken = new Set<string>();
   for (const clause of bookingClauses(text)) {
