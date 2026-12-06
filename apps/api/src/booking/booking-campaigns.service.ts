@@ -6,7 +6,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import {
-  renderBookingPitchText,
+  renderBookingPitch,
   type BookingCampaignCreateInput,
   type BookingCampaignPatchInput,
   type BookingCampaignPrepareApprovalInput,
@@ -592,11 +592,7 @@ export class BookingCampaignsService {
                 recipientId: recipient.id,
                 message: {
                   to: recipient.contact.email,
-                  subject: renderBookingPitchText(
-                    campaign.subjectTemplate,
-                    values
-                  ),
-                  body: renderBookingPitchText(campaign.bodyTemplate, values)
+                  ...renderBookingPitch(campaign, values)
                 },
                 followUpDueAt:
                   recipient.followUpDueAt ??
