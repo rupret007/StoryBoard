@@ -272,3 +272,38 @@ test("Portuguese or Spanish not-hiring-bands wording is a pass", () => {
   assert.equal(read("Não estamos a contratar bandas neste momento.").kind, "not_booking");
   assert.equal(read("No estamos contratando grupos ahora.").kind, "not_booking");
 });
+
+test("stacked never then except that lands on not is not a decision", () => {
+  // New wording, not the hard-set "Not booking? Us? Never. Except we are, for you, definitely not."
+  assert.equal(read("Hold a night? Us? Never. Except we would, for this routing, definitely not.").kind, "unclear");
+  assert.equal(read("Skip the date? Please. Never. Except we are, for this band, actually not.").kind, "unclear");
+  assert.equal(read("A Friday? Us? Never. Except we would, absolutely not.").kind, "unclear");
+  // A real exception that names a night is still that night. A real yes is still a yes.
+  const named = read("We never book Mondays, except June 8 is open.");
+  assert.notEqual(named.kind, "unclear");
+  assert.deepEqual(named.dates, ["2027-06-08"]);
+  assert.equal(read("Yes, we'd love to have you!").kind, "said_yes");
+  const sure = read("Never been more sure. How about June 8? We have that night open.");
+  assert.notEqual(sure.kind, "unclear");
+  assert.deepEqual(sure.dates, ["2027-06-08"]);
+  const exceptYou = read("Except for you, June 8 is open.");
+  assert.notEqual(exceptYou.kind, "unclear");
+  assert.deepEqual(exceptYou.dates, ["2027-06-08"]);
+  // A standalone never without the except-not, or a question with no stack, is not this rule.
+  const laterNight = read("Hold a night? Never. How about June 8? We have that night open.");
+  assert.notEqual(laterNight.kind, "unclear");
+  assert.deepEqual(laterNight.dates, ["2027-06-08"]);
+  assert.equal(read("What dates are you looking at?").kind, "asks_dates");
+  // Real fully-booked, a pass, money, and a real bounce still win.
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("How about June 8 with a $400 guarantee? We have that night open.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. Hold a night? Us? Never. Except we would, for this routing, definitely not.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
