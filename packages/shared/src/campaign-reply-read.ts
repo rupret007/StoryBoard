@@ -122,6 +122,8 @@ const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?
 const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
 const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
+/** A night already held for someone else is not an offered date for us. */
+const HELD_ELSEWHERE = /\b(?:(?:already )?on hold|already have a hold|a hold with)\b[^.\n]{0,60}\b(?:another|someone else|a different)\b/i;
 
 const LABEL: Record<CampaignReplyKind, string> = {
   said_yes: "Said yes", offered_date: "Offered a date", offer: "Made an offer", interested: "Interested",
@@ -380,7 +382,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (offeredDates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
+  } else if (offeredDates.length && !HELD_ELSEWHERE.test(text) && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else {

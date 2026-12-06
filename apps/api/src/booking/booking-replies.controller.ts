@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { holdPlaceSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -36,4 +37,5 @@ export class BookingRepliesController {
   @Post(":id/apply-terms") async applyTerms(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.replies.applyTerms(artistId, id, op.email, op.id); }
   @Post(":id/prepare-approval") async prepare(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = draftSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return this.replies.prepareApproval(artistId, id, parsed.data, op.email, op.id); }
   @Post(":id/prepare-confirmation") async prepareConfirmation(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); return this.replies.prepareConfirmation(artistId, id, op.email, op.id); }
+  @Post(":id/place-hold") async placeHold(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.artistId(op.id, req, h); await this.roles.assertCanMutateWorkflow(op.id, artistId); const parsed = holdPlaceSchema.safeParse(body ?? {}); if (!parsed.success) throw new BadRequestException(parsed.error.flatten()); return this.replies.placeHold(artistId, id, parsed.data, op.email, op.id); }
 }
