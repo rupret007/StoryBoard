@@ -559,6 +559,9 @@ model Artist {
   workflowOverdueGraceDays    Int?
   workflowStaleFollowupDays   Int?
   workflowPendingApprovalDays Int?
+  /// Days after a pitch until the first follow-up, then days after that until the last. Max two follow-ups.
+  followUpFirstDays           Int                          @default(7)
+  followUpSecondDays          Int                          @default(14)
   telegramUrgentEnabled       Boolean                      @default(false)
   telegramChatId              String?
   telegramNotifyCategories    Json?

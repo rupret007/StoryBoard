@@ -1,6 +1,6 @@
 import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
-import { nextFollowUpDueAt } from "@storyboard/shared";
+import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
 import {
   BadRequestException,
@@ -965,12 +965,22 @@ export class ApprovalsService {
   ) {
     return this.prisma.client.$transaction(async (tx) => {
       const completedAt = new Date();
-      const recipients = await tx.bookingCampaignRecipient.findMany({
-        where: { id: { in: followUp.recipients.map((row) => row.recipientId) }, campaignId: followUp.campaignId, campaign: { artistId } },
-        include: { prospect: { select: { name: true, opportunityId: true } } }
-      });
+      const [recipients, artist] = await Promise.all([
+        tx.bookingCampaignRecipient.findMany({
+          where: { id: { in: followUp.recipients.map((row) => row.recipientId) }, campaignId: followUp.campaignId, campaign: { artistId } },
+          include: { prospect: { select: { name: true, opportunityId: true } } }
+        }),
+        tx.artist.findUnique({
+          where: { id: artistId },
+          select: { followUpFirstDays: true, followUpSecondDays: true }
+        })
+      ]);
       const byId = new Map(recipients.map((recipient) => [recipient.id, recipient]));
-      const nextDue = nextFollowUpDueAt(followUp.step, completedAt);
+      const cadence = bookingFollowUpCadenceDays(parseBookingFollowUpCadence({
+        firstDays: artist?.followUpFirstDays,
+        secondDays: artist?.followUpSecondDays
+      }));
+      const nextDue = nextFollowUpDueAt(followUp.step, completedAt, cadence);
       for (const result of results) {
         const ok = result.status === "sent" || result.status === "drafted";
         await tx.bookingCampaignDelivery.update({
