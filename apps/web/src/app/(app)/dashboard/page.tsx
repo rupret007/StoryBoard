@@ -175,7 +175,7 @@ export default async function DashboardPage() {
               <div>
                 <h2 className="font-semibold text-red-100">Provider work needs reconciliation</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to see what happened before you start the work again.
+                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. StoryBoard will not retry this work automatically. Open Approvals to see what happened before you start the work again.
                 </p>
               </div>
             </div>

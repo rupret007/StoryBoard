@@ -41,10 +41,10 @@ const campaignStatusLabels: Record<BookingCampaign["status"], string> = {
 
 const recipientStatusLabels: Record<BookingCampaignRecipient["status"], string> = {
   needs_contact: "Needs a booking email",
-  ready: "Ready for review",
+  ready: "ready",
   approval_requested: "Waiting for approval",
   drafted: "Draft created",
-  sent: "Sent",
+  sent: "sent",
   replied: "Replied",
   declined: "Declined",
   booked: "Booked"
