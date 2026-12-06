@@ -8,7 +8,7 @@
  *
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
-import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims } from "./booking-agent-replies";
+import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, stackedNeverExcept } from "./booking-agent-replies";
 import { detectAutomated } from "./reply-signals";
 
 export const CAMPAIGN_REPLY_READ_VERSION = "booking-reply-rules-v1";
@@ -344,6 +344,9 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (WRONG_CONTACT.test(text)) {
     kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
     evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");
+  } else if (stackedNeverExcept(text) && dates.length === 0 && fee === null && !door) {
+    kind = "unclear"; confidence = 0.25;
+    evidence.push("Stacked never and except, with no usable night or fee.");
   } else if (classified.kind === "no" || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
