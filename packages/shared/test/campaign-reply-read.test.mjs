@@ -201,6 +201,48 @@ test("auto-reply wording plus away or return wording reads as out of office", ()
   assert.equal(received.kind, "auto_reply");
 });
 
+test("a named fee mocked against the room is not an offer", () => {
+  // New wording, not the hard-set $10,000 / 80-cap / Come on text.
+  const mocked = read("Sure, $8,000 guarantee. In this 60-cap room. Come on.");
+  assert.equal(mocked.kind, "unclear");
+  assert.equal(mocked.proposedFeeMinor, null);
+  const right = read("Yeah, $5,000. In a 40-cap room. Yeah right.");
+  assert.equal(right.kind, "unclear");
+  assert.equal(right.proposedFeeMinor, null);
+  const asIf = read("$7,000 guarantee. As if. This 50-cap room.");
+  assert.equal(asIf.kind, "unclear");
+  assert.equal(asIf.proposedFeeMinor, null);
+  // A real guarantee without that mock still is an offer, including a large number
+  // and including "come on down Friday". Enthusiastic "come on" without a room is not a joke.
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  assert.equal(read("We can do a $400 guarantee.").proposedFeeMinor, 40000);
+  const large = read("We can do an $8,000 guarantee.");
+  assert.equal(large.kind, "offer");
+  assert.equal(large.proposedFeeMinor, 800000);
+  const down = read("Come on down Friday. We can do a $400 guarantee.");
+  assert.equal(down.kind, "offer");
+  assert.equal(down.proposedFeeMinor, 40000);
+  const named = read("Yeah, $400 guarantee, totally. How about June 8? We have that night open.");
+  assert.equal(named.kind, "offer");
+  assert.equal(named.proposedFeeMinor, 40000);
+  assert.deepEqual(named.dates, ["2027-06-08"]);
+  const cheer = read("We can do a $400 guarantee. Come on!");
+  assert.equal(cheer.kind, "offer");
+  assert.equal(cheer.proposedFeeMinor, 40000);
+  // Real fully-booked, a pass, money, and a real bounce still win.
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("How about June 8 with a $400 guarantee? We have that night open.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. Sure, $8,000 guarantee. In this 60-cap room. Come on.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
+
 test("a dates question is answered only with the open nights given, two or three of them, in order", async () => {
   const facts = { signerName: "Sam", openDates: ["2027-01-22", "2027-01-15", "2027-01-29", "2027-02-05", "2027-01-15"] };
   const answer = read("Sounds fun. What dates are you looking at?\n\nThanks,\nDana", { facts });

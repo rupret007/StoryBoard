@@ -28,10 +28,12 @@ export const REPLY_EVAL_FLOORS = Object.freeze({
 // D1: kind 17/32, dates 30/32, fee 31/32, redirect 32/32, bounce 32/32,
 // overall 88.75%. Raised 2026-12-06 D4: kind 19/32, overall 90.0%. Closed
 // hard-multi-04 (yes plus a draw question) and hard-instr-02 (we don't book).
-// Frozen fixtures were not edited. Later PRs may only raise these.
-const HARD_KIND = 19 / 32;
+// Raised again 2026-12-06 with a joke fee mocked against the room: kind 20/32,
+// fee 32/32, overall 91.25%. Closed hard-sarc-02. Floors only rise;
+// frozen fixtures were not edited. Later PRs may only raise these.
+const HARD_KIND = 20 / 32;
 const HARD_DATES = 30 / 32;
-const HARD_FEE = 31 / 32;
+const HARD_FEE = 32 / 32;
 
 export const REPLY_EVAL_HARD_FLOORS = Object.freeze({
   overall: (HARD_KIND + HARD_DATES + HARD_FEE + 2) / 5,

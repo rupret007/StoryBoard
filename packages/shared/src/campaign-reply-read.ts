@@ -79,6 +79,10 @@ const NUMERIC_DATE = /(?<![\d/$.])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const MONEY = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?(?!\s?%)|\b(\d{2,5})\s?(?:dollars|bucks)\b/gi;
 const FEE_CONTEXT = /\b(?:guarantee[ds]?|pay(?:s|ing)?|offer(?:ing)?|flat|fee|budget|we (?:can|could) do|for the night|plus)\b/i;
+/** A room size they point at while mocking the fee: "this 60-cap room". */
+const ROOM_CAP = /\b\d{1,4}\s*-?\s*cap(?:acity)?\b/i;
+/** Standalone dismissive sentence. "Come on down Friday" is not this. */
+const MOCK_FEE = /(?:^|[.!?]\s+)(?:come on|yeah right|as if)[.!]+(?:\s|$)/i;
 const DOOR = /\b(?:door (?:deal|split|money)|(?:\d{2,3}\s?\/\s?\d{2,3}|\d{2,3}\s?%)\s*(?:split|of (?:the )?door|of (?:the )?(?:ticket|bar)|door)|split (?:the )?door|percent(?:age)? of (?:the )?door|ticket split)\b[^.\n]*/i;
 const PHONE = /(?<![\w])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?![\w])/g;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -148,6 +152,10 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
 
 /** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
 export function campaignReplyFee(text: string): number | null {
+  // A named fee mocked against the room (an N-cap room) with a standalone
+  // "come on" / "yeah right" / "as if" is not an offer. A real guarantee
+  // without that mock, including a large number, still is.
+  if (ROOM_CAP.test(text) && MOCK_FEE.test(text)) return null;
   const amounts: Array<{ minor: number; paid: boolean }> = [];
   for (const match of text.matchAll(MONEY)) {
     const whole = match[1] ?? match[3];
