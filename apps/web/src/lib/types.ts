@@ -101,6 +101,7 @@ export type Venue = {
   doNotContactAt?: string | null;
   window?: ProgrammingWindow;
   contactDue?: boolean;
+  updatedAt?: string;
 };
 
 export type Contact = {

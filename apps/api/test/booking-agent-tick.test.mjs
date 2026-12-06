@@ -130,7 +130,8 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
     },
     bookingOpportunity: {
       findFirst: async ({ where }) => opportunities.find((row) =>
-        row.artistId === where.artistId && row.id === where.id && row.venueId === where.venueId),
+        row.artistId === where.artistId && row.id === where.id &&
+        (where.venueId === undefined || row.venueId === where.venueId)),
       findMany: async ({ where }) => opportunities.filter((row) =>
         row.artistId === where.artistId && where.stage.in.includes(row.stage) && row.id !== where.id?.not && row.targetDate),
       update: async ({ where, data }) => update(opportunities, where, data)
@@ -355,6 +356,30 @@ test("autonomy matrix prepares mock drafts, individual draft-only approvals, or 
     assert.equal(f.audit[0].action, "tick_planned");
     assert.equal(f.audit[0].metadata.claimed, 2);
   }
+});
+
+test("first-pitch approval recipients keep only a linked opportunity from their own band", async () => {
+  const leads = [
+    ["linked", "example-opportunity"], ["unlinked", null], ["other-band", "other-opportunity"]
+  ].map(([id, opportunityId]) => prospect(id, {
+    opportunityId,
+    contact: { id: `contact-${id}`, artistId, email: `${id}@example.test`, fullName: "Example Booker" }
+  }));
+  const f = fixture({ autonomyLevel: "approve_each" }, leads);
+  f.opportunities.push(
+    { id: "example-opportunity", artistId, venueId: null },
+    { id: "other-opportunity", artistId: "other-band", venueId: null }
+  );
+
+  const { actions } = await f.agent.tick(artistId, { now });
+
+  assert.deepEqual(actions.map(({ status }) => status), Array(3).fill("approval_requested"));
+  const recipients = f.campaigns.flatMap((campaign) => campaign.recipients);
+  assert.deepEqual(Object.fromEntries(recipients.map(({ prospectId, opportunityId }) => [prospectId, opportunityId])), {
+    linked: "example-opportunity", unlinked: null, "other-band": null
+  });
+  assert.equal(f.approvals.length, leads.length);
+  for (const { contact } of leads) assert.deepEqual(f.mailbox.messagesFor(contact.email), []);
 });
 
 test("an agent first pitch adds the profile press kit to the pending approval without contacting the buyer", async () => {
