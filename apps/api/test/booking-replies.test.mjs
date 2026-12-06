@@ -539,6 +539,73 @@ test("with the model off, sync reads each reply by rules on arrival", async () =
   assert.equal(state.approvals.length, 0);
 });
 
+test("rules read stores only the nights the reader treats as holdable, not every named date", async () => {
+  // A taken night plus an offered night: the picker must see only the offered one.
+  const mixed = serviceFixture({
+    threadMessages: venueReply("Sadly Jan 15 doesn't work, but Jan 22 is open.\n\nThanks,\nDana")
+  });
+  await mixed.service.sync("artist-a", "owner", "operator-a");
+  const [mixedReply] = mixed.state.replies;
+  assert.deepEqual(mixedReply.proposedDates, ["2027-01-22"], "only the offered night reaches the picker");
+  assert.equal(mixedReply.proposedDate.toISOString(), "2027-01-22T12:00:00.000Z");
+
+  // A maybe night is not holdable either: two named dates, one maybe, one open.
+  const maybeMixed = serviceFixture({
+    threadMessages: venueReply("Jan 15 might work. Jan 22 is free.\n\nThanks,\nDana")
+  });
+  await maybeMixed.service.sync("artist-a", "owner", "operator-a");
+  const [maybeReply] = maybeMixed.state.replies;
+  assert.deepEqual(maybeReply.proposedDates, ["2027-01-22"]);
+  assert.equal(maybeReply.proposedDate.toISOString(), "2027-01-22T12:00:00.000Z");
+
+  // All named dates filtered: picker falls back to nothing, not to a taken day.
+  const allTaken = serviceFixture({
+    threadMessages: venueReply("Sadly Jan 15 is taken and Jan 22 is already booked.\n\nThanks,\nDana")
+  });
+  await allTaken.service.sync("artist-a", "owner", "operator-a");
+  const [takenReply] = allTaken.state.replies;
+  assert.equal(takenReply.proposedDate, null, "a reply with no holdable night stores no proposedDate");
+  // Prisma.JsonNull serializes to a SQL null; store nothing the picker could render.
+  assert.ok(
+    !Array.isArray(takenReply.proposedDates) || takenReply.proposedDates.length === 0,
+    "a reply with no holdable night stores no offered dates"
+  );
+});
+
+test("a night already on hold for another band is not stored for the picker and the hold endpoint refuses it", async () => {
+  const holdCalls = [];
+  const holds = { place: async (artistId, opportunityId, input) => { holdCalls.push({ artistId, opportunityId, input }); return { held: true }; } };
+  const hold = (date) => ({ date, expiresOn: "2027-01-01" });
+
+  // Karen's example: a yes whose only named night is held elsewhere.
+  const yes = serviceFixture({ threadMessages: venueReply("Sounds great. June 8 is already on hold for another band.\n\nThanks,\nDana") });
+  yes.service.holds = holds;
+  await yes.service.sync("artist-a", "owner", "operator-a");
+  const [yesReply] = yes.state.replies;
+  assert.equal(yesReply.proposedDate, null, "no hold night is stored");
+  assert.ok(!Array.isArray(yesReply.proposedDates) || yesReply.proposedDates.length === 0, "no offered dates are stored");
+  await assert.rejects(
+    () => yes.service.placeHold("artist-a", yesReply.id, hold("2027-06-08"), "owner", "operator-a"),
+    /didn't offer a date/
+  );
+
+  // The held night next to an open one: only the open night is offered and holdable.
+  const mixed = serviceFixture({ threadMessages: venueReply("Sounds good. June 8 is on hold for someone else, but June 15 is open.\n\nThanks,\nDana") });
+  mixed.service.holds = holds;
+  await mixed.service.sync("artist-a", "owner", "operator-a");
+  const [mixedReply] = mixed.state.replies;
+  assert.deepEqual(mixedReply.proposedDates, ["2027-06-15"]);
+  assert.equal(mixedReply.proposedDate.toISOString(), "2027-06-15T12:00:00.000Z");
+  await assert.rejects(
+    () => mixed.service.placeHold("artist-a", mixedReply.id, hold("2027-06-08"), "owner", "operator-a"),
+    /Pick one of the dates the venue offered/
+  );
+  assert.equal(holdCalls.length, 0, "the holds service is never reached for a held-elsewhere night");
+  await mixed.service.placeHold("artist-a", mixedReply.id, hold("2027-06-15"), "owner", "operator-a");
+  assert.equal(holdCalls.length, 1);
+  assert.equal(holdCalls[0].input.date, "2027-06-15");
+});
+
 test("an offer read by rules stores the fee and moves the booking to offer", async () => {
   const { service, state } = serviceFixture({
     existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },

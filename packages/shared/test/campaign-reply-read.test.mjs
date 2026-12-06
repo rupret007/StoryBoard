@@ -591,6 +591,51 @@ test("stacked never then except that lands on not is not a decision", () => {
   assert.equal(bounced.kind, "bounce");
   assert.equal(bounced.bounce, "hard");
 });
+
+test("offeredDates exposes the nights the reader treats as holdable, filtering taken and maybe", () => {
+  // Fresh wording, not fixture-tuned. The picker uses this list, not `dates`,
+  // so a one-tap hold never offers a night the venue already ruled out.
+  const mixed = read("June 8 doesn't work, but August 21 is open.");
+  assert.deepEqual(mixed.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(mixed.offeredDates, ["2027-08-21"]);
+
+  const maybeMixed = read("June 8 might work. August 21 is free.");
+  assert.deepEqual(maybeMixed.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(maybeMixed.offeredDates, ["2027-08-21"]);
+
+  const allTaken = read("Sadly June 8 is taken and August 21 is already booked.");
+  assert.deepEqual(allTaken.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(allTaken.offeredDates, []);
+
+  const twoOpen = read("We can host you on June 8 or August 21. Let us know which works.");
+  assert.deepEqual(twoOpen.offeredDates, ["2027-06-08", "2027-08-21"]);
+
+  // No named dates in the reply → no offered dates either.
+  assert.deepEqual(read("Thanks, we'll be in touch.").offeredDates, []);
+});
+
+test("a night already on hold for another band is not an offered date or the hold night", () => {
+  // The one-tap hold picker reads offeredDates. A night the venue says is on
+  // hold for someone else must never be offered, whether the reply reads as a
+  // yes or names an alternative.
+  const yes = read("Sounds great. June 8 is already on hold for another band.");
+  assert.deepEqual(yes.dates, ["2027-06-08"]);
+  assert.deepEqual(yes.offeredDates, []);
+  assert.equal(yes.proposedDate, null, "the held-elsewhere night is not the hold night either");
+
+  const alt = read("Sounds good. June 8 is on hold for someone else right now, but August 21 is open.");
+  assert.deepEqual(alt.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(alt.offeredDates, ["2027-08-21"]);
+  assert.equal(alt.proposedDate, "2027-08-21T12:00:00.000Z");
+
+  // A hold with another band is clause-scoped: the open night next to it stays offered.
+  const other = read("We already have a hold with a different band on June 8. We could do June 22 instead.");
+  assert.deepEqual(other.offeredDates, ["2027-06-22"]);
+
+  // Other nights in a reply with no hold wording are untouched.
+  assert.deepEqual(read("We can host you on June 8 or August 21.").offeredDates, ["2027-06-08", "2027-08-21"]);
+});
+
 test("a named night they already have a show on is not an offered date", () => {
   // New wording, not fixture-tuned. A night they already have a show, wedding,
   // private event, or another act on is not ours to hold. "We have" is not
