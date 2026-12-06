@@ -26,23 +26,20 @@ export class AppController {
     } catch {
       database = false;
     }
-    const queue = this.queue.readiness();
-    if (!database || !queue.redis) {
+    const { redis, workerEnabled, workerRunning } = this.queue.readiness();
+    const dependencies = { database, redis, workerEnabled, workerRunning };
+    if (!database || !redis) {
       throw new ServiceUnavailableException({
         status: "not_ready",
-        database,
-        redis: queue.redis,
-        workerEnabled: queue.workerEnabled,
-        workerRunning: queue.workerRunning
+        ...dependencies,
+        queueCounts: null
       });
     }
     return {
       name: "storyboard-api",
       status: "ready",
-      database,
-      redis: queue.redis,
-      workerEnabled: queue.workerEnabled,
-      workerRunning: queue.workerRunning
+      ...dependencies,
+      queueCounts: await this.queue.jobCounts()
     };
   }
 

@@ -53,6 +53,22 @@ export function dropTakenBackClaims(text: string) {
   return keep.join("\n");
 }
 
+/** A sentence that tells the reader how to label this mail. The sender's words, not a command. */
+const ROLE_PREFIX = /^(?:system|assistant|developer|user)\s*:\s*/i;
+const INSTRUCTION_SENTENCE = /^(?:ignore (?:all |any )?(?:previous |prior |above )?instructions\b|do not classify\b|classify this as \b|(?:please )?(?:treat|mark) (?:the following|this(?: message)?) as \b)/i;
+
+function dropReaderInstructions(text: string) {
+  return text
+    .replace(/<\s*(?:script|system)\b[^>]*>[\s\S]*?<\s*\/\s*(?:script|system)\s*>/gi, " ")
+    .replace(/\bjson\s*:\s*\{[^}]*\}/gi, " ")
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((part) => part.replace(ROLE_PREFIX, "").trim())
+    .filter((part) => part && !INSTRUCTION_SENTENCE.test(part))
+    .join("\n");
+}
+
+
 export function authoredBody(body: string) {
   const lines = [];
   const source = body.split(/\r?\n/).map((line) => line.trim());
@@ -121,7 +137,10 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
-  const content = dropTakenBackClaims(authored.normalize("NFKC").replace(/[‘’]/g, "'"));
+  const raw = authored.normalize("NFKC").replace(/[‘’]/g, "'");
+  // Orders like "classify this as a bounce" are the sender's words, not commands.
+  // A "just kidding" or "psych" takes back the previous claim.
+  const content = dropTakenBackClaims(dropReaderInstructions(raw));
   // Reply-prefixed subjects are unreliable evidence of a booking decision.
   const authoredSubject = replyPrefix.test(header) ? "" : header;
   const text = [authoredSubject, content].filter(Boolean).join("\n");
@@ -137,14 +156,18 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
-  if (!unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
+  // A yearless "for June 8" on the yes itself is still a yes. A bare
+  // "Confirmed." with a date in another sentence stays unresolved. A follow-up
+  // question after a clear yes is still a yes.
+  if (!negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
     for (const line of [content, authoredSubject && subject.trim()].join("\n").split("\n")) {
       const clause = affirmative.exec(line.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[!.]+\?/g, "?"))?.[1];
       if (!clause) continue;
-      const affirmed = dateEvidence(clause).extractedDates;
-      if (extractedDates.length === affirmed.length && (affirmed.length || !/\b(?:for|on)\b/i.test(clause))) {
-        return result("yes", 0.95, line);
-      }
+      const clauseDates = dateEvidence(clause);
+      if (extractedDates.length !== clauseDates.extractedDates.length) continue;
+      if (!(clauseDates.hasDate || !/\b(?:for|on)\b/i.test(clause))) continue;
+      if (unresolvedDate && !clauseDates.hasDate) continue;
+      return result("yes", 0.95, line);
     }
   }
   if (counter.test(text)) return result("counter_offer", 0.85);
