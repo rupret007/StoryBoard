@@ -1,5 +1,6 @@
 "use client";
 
+import { operatorActionErrorMessage } from "@storyboard/shared";
 import { Plus, UserRoundPlus } from "lucide-react";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -56,9 +57,11 @@ export function BuyerContactLinker({
       setOpen(false);
       setForm({ fullName: "", email: "", role: "" });
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : "Could not link the buyer."
-      );
+      setError(operatorActionErrorMessage(caught,
+        "Could not check whether the buyer was linked. Refresh the page and check the contact list before adding another.", [
+          ["Contact not found", "Refresh the page and choose an existing contact from the updated list."],
+          ["Booking prospect not found", "Refresh Find shows and choose a lead from the updated list."]
+        ]));
     } finally {
       setBusy(false);
     }

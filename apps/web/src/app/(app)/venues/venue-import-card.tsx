@@ -1,6 +1,6 @@
 "use client";
 
-import { VENUE_IMPORT_MAX_ROWS, type VenueImportField, type VenueImportResult } from "@storyboard/shared";
+import { operatorActionErrorMessage, VENUE_IMPORT_MAX_ROWS, type VenueImportField, type VenueImportResult } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -37,6 +37,23 @@ const headerKey = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, "
 
 type MappedRow = Partial<Record<VenueImportField, string | number>>;
 
+function invalidRowCopy(reason: string) {
+  const field = reason.split(":", 1)[0];
+  switch (field) {
+    case "contactKind": return "Check the contact kind against the sample file and preview again.";
+    case "bookingEmail": return "Enter a valid booking email or leave it blank, then preview again.";
+    case "bookingUrl":
+    case "website": return "Enter a full website address or leave it blank, then preview again.";
+    case "capacity": return "Enter a whole number for capacity or leave it blank, then preview again.";
+    default: {
+      const column = columns.find(([key]) => key === field);
+      return column
+        ? `Check ${column[1].toLowerCase()} in this row and preview again.`
+        : "Check this row against the sample file and preview again.";
+    }
+  }
+}
+
 export function VenueImportCard({ artistId }: { artistId: string }) {
   const router = useRouter();
   const [source, setSource] = useState("");
@@ -61,7 +78,10 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
       }
       return { header, rows, keys: header.map(headerKey) };
     } catch (err) {
-      return { error: (err as Error).message };
+      const message = (err as Error).message;
+      return { error: /^(?:Unexpected|Unclosed)/.test(message)
+        ? `${message} Fix the quotation marks in that row or choose another file.`
+        : message };
     }
   }, [source]);
 
@@ -88,12 +108,15 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
 
   async function readFile(file: File) {
     changeSource("");
+    if (file.size > maxBytes) {
+      setError(csvSizeError);
+      return;
+    }
     setBusy("file");
     try {
-      if (file.size > maxBytes) throw new Error(csvSizeError);
       setSource(await file.text());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not read the file.");
+    } catch {
+      setError("Could not read this file. Choose the CSV again or paste its contents below.");
     } finally {
       setBusy(null);
     }
@@ -132,7 +155,12 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
         router.refresh();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not process the import.");
+      setError(operatorActionErrorMessage(err, dryRun
+        ? "Could not preview the import. Check the required columns and choose Preview import again."
+        : "Could not check whether the venues were imported. Refresh the page and check the venue list before previewing the file again.", [
+          ["The import plan changed. Preview the CSV again.", "The venue list changed. Choose Preview import again and review the updated list."],
+          [/request.*(?:too large|exceeds)/i, csvSizeError]
+        ]));
     } finally {
       setBusy(null);
     }
@@ -164,7 +192,7 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
         {csv?.header ? (
           <>
             <h3 className="text-sm font-semibold">Map CSV columns</h3>
-            <p className="text-sm text-[var(--text-muted)]">Contact kinds are general, promoter, and venue_staff.</p>
+            <p className="text-sm text-[var(--text-muted)]">You can include general contacts, promoters, and venue staff. See the sample file for the format.</p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {mappedColumns.map(({ field, label, index }) => (
                 <label key={field} className="min-w-0">
@@ -202,7 +230,11 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
                   {reviewed.result.rows.map((plan, index) => (
                     <tr key={index} className="border-b border-[var(--border)] align-top">
                       <td className="px-3 py-2">{index + 1}</td>
-                      <td className="min-w-40 px-3 py-2">{statusLabels[plan.status]}{"reason" in plan ? ` — ${plan.reason}` : ""}</td>
+                      <td className="min-w-40 px-3 py-2">
+                        {statusLabels[plan.status]}
+                        {plan.status === "invalid" ? ` — ${invalidRowCopy(plan.reason)}` : null}
+                        {plan.status === "skip_duplicate" ? ` — ${plan.reason}` : null}
+                      </td>
                       {previewColumns.map(({ field }) => (
                         <td key={field} className="max-w-60 break-words px-3 py-2">{reviewed.rows[index]?.[field] ?? "—"}</td>
                       ))}
@@ -227,7 +259,7 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
                 Import {reviewed.result.createCount} {reviewed.result.createCount === 1 ? "venue" : "venues"}
                 {" and "}{reviewed.result.contactCount} linked {reviewed.result.contactCount === 1 ? "contact" : "contacts"}
               </button>
-            ) : <p role="status">No new venues to import.</p>}
+            ) : <p role="status">No new venues to import. Check the rows above or choose another file.</p>}
           </div>
         ) : null}
       </fieldset>

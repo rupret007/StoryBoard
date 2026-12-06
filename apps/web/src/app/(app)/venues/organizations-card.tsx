@@ -1,6 +1,6 @@
 "use client";
 
-import { BOOKING_ORGANIZATION_KINDS, BOOKING_ORGANIZATION_KIND_LABELS, type BookingOrganizationKind, type BookingOrganizationSummary } from "@storyboard/shared";
+import { BOOKING_ORGANIZATION_KINDS, BOOKING_ORGANIZATION_KIND_LABELS, operatorActionErrorMessage, type BookingOrganizationKind, type BookingOrganizationSummary } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -15,10 +15,6 @@ export type OrganizationView = {
   summary: BookingOrganizationSummary;
 };
 type VenueOption = { id: string; name: string; city: string };
-
-function reasonOf(cause: unknown, fallback: string) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : fallback;
-}
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -57,7 +53,11 @@ export function OrganizationsCard({ artistId, canManage, organizations, venues, 
       setMessage(done);
       router.refresh();
     } catch (cause) {
-      setError(reasonOf(cause, fallback));
+      setError(operatorActionErrorMessage(cause, fallback, [
+        ["This band already has an organization with that name.", "A group already has that name. Open it below or choose a different name."],
+        ["Organization not found", "Reload the page and choose a group from the updated list."],
+        ["Pick venues from this band's list.", "Reload the page and select rooms from the updated venue list."]
+      ]));
     } finally {
       setBusy(false);
     }
@@ -66,12 +66,12 @@ export function OrganizationsCard({ artistId, canManage, organizations, venues, 
   const add = () => run(async () => {
     await api("/booking-organizations", { method: "POST", json: { name: name.trim(), kind } });
     setName("");
-  }, "Saved.", "It could not be saved. Try again.");
+  }, "Group added.", "Could not check whether the group was saved. Refresh the page and check the list before adding it again.");
 
   const save = (id: string) => run(async () => {
     await api(`/booking-organizations/${encodeURIComponent(id)}/venues`, { method: "PUT", json: { venueIds: picked } });
     setEditing(null);
-  }, "Rooms saved.", "Rooms could not be saved. Try again.");
+  }, "Rooms saved.", "Could not check whether the rooms were saved. Refresh the page and check the group before trying again.");
 
   return (
     <SurfaceCard>
