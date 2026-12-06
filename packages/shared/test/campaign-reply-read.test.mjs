@@ -3409,3 +3409,76 @@ test("a named night that is a festival is not an offered date", () => {
   assert.equal(bounce.kind, "bounce");
 });
 
+test("a named night that is a rental is not an offered date", () => {
+  // New wording, not fixture-tuned. A rental night is not ours to hold.
+  const rental = read("June 8 is a rental.");
+  assert.equal(rental.kind, "unclear");
+  assert.deepEqual(rental.dates, ["2027-06-08"]);
+  assert.deepEqual(rental.offeredDates, []);
+  const alsoRental = read("August 21 is a rental.");
+  assert.equal(alsoRental.kind, "unclear");
+  assert.deepEqual(alsoRental.dates, ["2027-08-21"]);
+  assert.deepEqual(alsoRental.offeredDates, []);
+  const areRentals = read("June 8 and August 21 are rentals.");
+  assert.equal(areRentals.kind, "unclear");
+  assert.deepEqual(areRentals.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(areRentals.offeredDates, []);
+  const alreadyRental = read("June 8 is already a rental.");
+  assert.equal(alreadyRental.kind, "unclear");
+  assert.deepEqual(alreadyRental.dates, ["2027-06-08"]);
+  assert.deepEqual(alreadyRental.offeredDates, []);
+  const rentalNight = read("June 8 is a rental night.");
+  assert.equal(rentalNight.kind, "unclear");
+  assert.deepEqual(rentalNight.dates, ["2027-06-08"]);
+  assert.deepEqual(rentalNight.offeredDates, []);
+  const rentalEvent = read("June 8 is a rental event.");
+  assert.equal(rentalEvent.kind, "unclear");
+  assert.deepEqual(rentalEvent.dates, ["2027-06-08"]);
+  assert.deepEqual(rentalEvent.offeredDates, []);
+  // A later named night that is open still is an offered date.
+  const later = read("June 8 is a rental. August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(later.offeredDates, ["2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("June 8 is a rental, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(butOpen.offeredDates, ["2027-08-21"]);
+  // Asking whether a night works, naming an open night, saying it is not a rental, or keeping a rental for us still is an offer.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  const notRental = read("June 8 is not a rental. That night is open.");
+  assert.equal(notRental.kind, "offered_date");
+  assert.equal(notRental.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(notRental.offeredDates, ["2027-06-08"]);
+  const rentalForYou = read("June 8 is a rental for you. That night is open.");
+  assert.equal(rentalForYou.kind, "offered_date");
+  assert.equal(rentalForYou.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(rentalForYou.offeredDates, ["2027-06-08"]);
+  // Interest plus a rental night is interest, not a holdable date.
+  const interest = read("Sounds great. June 8 is a rental.");
+  assert.equal(interest.kind, "interested");
+  assert.deepEqual(interest.dates, ["2027-06-08"]);
+  assert.deepEqual(interest.offeredDates, []);
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
+
