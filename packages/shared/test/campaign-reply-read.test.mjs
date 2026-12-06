@@ -216,3 +216,59 @@ test("a dates question is answered only with the open nights given, two or three
   assert.equal(read("What dates are you looking at, and what's your fee?", { facts }).suggestedReply, null);
   assert.equal(read("What dates are you looking at?", { facts: { openDates: facts.openDates } }).suggestedReply, null);
 });
+
+test("Spanish vacation or away wording reads as out of office", () => {
+  const vacation = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Automatic reply",
+    body: "Estoy de vacaciones hasta el lunes. Escribiré a mi regreso.",
+    receivedAt: DEC
+  });
+  assert.equal(vacation.kind, "out_of_office");
+  const away = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Re: Available Friday",
+    body: "Thanks — estoy fuera hasta el miércoles.",
+    receivedAt: DEC
+  });
+  assert.equal(away.kind, "out_of_office");
+  const english = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Re: Routing",
+    body: "Thanks — I am out of the office until Wednesday.",
+    receivedAt: DEC
+  });
+  assert.equal(english.kind, "out_of_office");
+});
+
+test("own words that only point at quoted mail are not a booking decision", () => {
+  const seeBelow = read(
+    "Please see below.\n\n-----Original Message-----\nFrom: events@cedar-room.example.test\nThanks, but we're not booking live music right now."
+  );
+  assert.equal(seeBelow.kind, "unclear");
+  const fyi = read(
+    "See below.\n\nBegin forwarded message:\nFrom: shows@cedar-room.example.test\nYes, we'd love to have you. Let's find a night."
+  );
+  assert.equal(fyi.kind, "unclear");
+  // A pointer plus their own pass is still a pass. A pointer plus a redirect is still a redirect.
+  assert.equal(
+    read("Please see below. We're fully booked through spring.").kind,
+    "not_booking"
+  );
+  const redirect = read(
+    "Passing this along. I don't handle booking anymore, please reach out to talent@cedar-room.example.test.\n\nBegin forwarded message:\nHi, we'd love a Friday."
+  );
+  assert.equal(redirect.kind, "wrong_contact");
+  assert.equal(redirect.redirectEmail, "talent@cedar-room.example.test");
+});
+
+test("a press-kit ask before a dates question is a links ask", () => {
+  assert.equal(read("Please send the press kit. What nights are you thinking?").kind, "asks_links");
+  assert.equal(read("What nights are you thinking? Please send the press kit.").kind, "asks_dates");
+  assert.equal(read("Sounds fun. What dates are you looking at?").kind, "asks_dates");
+});
+
+test("Portuguese or Spanish not-hiring-bands wording is a pass", () => {
+  assert.equal(read("Não estamos a contratar bandas neste momento.").kind, "not_booking");
+  assert.equal(read("No estamos contratando grupos ahora.").kind, "not_booking");
+});
