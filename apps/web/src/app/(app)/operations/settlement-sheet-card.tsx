@@ -161,7 +161,7 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
         <p className="mt-1 text-xs text-[var(--text-muted)]">Work the band&apos;s pay out from the deal terms, take off this show&apos;s expenses, and split the rest. This records the numbers only. Nothing is paid or sent.</p>
         <label className="mt-3 block text-sm">
           <span className="sb-label">Show</span>
-          <select className="sb-select mt-1.5" value={eventId} disabled={busy} onChange={(event) => {
+          <select aria-label="Show" className="sb-select mt-1.5" value={eventId} disabled={busy} onChange={(event) => {
             setLoaded(null);
             setMessage("");
             setError("");

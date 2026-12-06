@@ -40,7 +40,9 @@ test("a settlement updates payouts and the ledger through recording and undo", a
   const ledger = page.getByRole("region", { name: "Ledger" });
   const balance = ledger.getByRole("row").filter({ hasText: "Test Member" }).getByRole("cell").last();
   await expect(payouts.getByText("Nobody is owed from finalized shows.")).toBeVisible();
-  await sheet.getByLabel("Show", { exact: true }).selectOption(event.id);
+  const show = sheet.getByRole("combobox", { name: "Show", exact: true });
+  await expect(show.getByRole("option", { name: "Example Hall show" })).toHaveAttribute("value", event.id);
+  await show.selectOption(event.id);
   await sheet.getByRole("button", { name: "Save settlement sheet" }).click();
   await page.getByRole("button", { name: "Finalize PDF" }).click();
   await expect(sheet.getByText(/Finalized net/)).toBeVisible();
