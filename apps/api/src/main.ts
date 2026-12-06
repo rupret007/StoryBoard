@@ -5,6 +5,7 @@ import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
+import { attachAuthIntegrationRateLimit } from "./auth/auth-integration-rate-limit";
 import "./auth/request-operator";
 import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
 import { attachStripeWebhookRawBody } from "./integrations/stripe-webhook-raw-body";
@@ -35,6 +36,7 @@ async function bootstrap() {
   });
 
   const fastify = app.getHttpAdapter().getInstance();
+  attachAuthIntegrationRateLimit(fastify);
   attachStripeWebhookRawBody(fastify);
   attachGrokBotRawBody(fastify);
 
