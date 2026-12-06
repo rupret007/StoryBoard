@@ -1,4 +1,17 @@
 import { approvalAge, approvalEmailPreviews } from "@storyboard/shared";
+import type { ApprovalLifecycleItem } from "@/lib/types";
+
+export function ApprovalPitchFit({ fit }: { fit: NonNullable<ApprovalLifecycleItem["pitchFit"]> }) {
+  const score = fit.score === null ? null : fit.venueCount > 1
+    ? `Average venue fit ${fit.score}/100 (${fit.scoredVenueCount} of ${fit.venueCount} venues scored)`
+    : `Venue fit ${fit.score}/100`;
+  return (
+    <div className="mt-2 text-sm wrap-anywhere text-[var(--text-secondary)]">
+      {score ? <p className="font-medium">{score}</p> : null}
+      <p>{fit.reasons.join(" · ")}</p>
+    </div>
+  );
+}
 
 /** The email an approval will create or send, written out so it can be read without opening the raw request. */
 export function ApprovalEmailPreview({ payload, id }: { payload: unknown; id: string }) {

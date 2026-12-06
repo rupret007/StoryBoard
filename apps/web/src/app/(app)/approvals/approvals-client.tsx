@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
-import { ApprovalAgeNote, ApprovalEmailPreview } from "./approval-email-preview";
+import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -736,6 +736,7 @@ function ApprovalCard({
             </div>
             <ApprovalMetadata approval={approval} />
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
+            {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
             <ApprovalEmailPreview payload={approval.payload} id={approval.id} />
             <DeliverySummary approval={approval} />
             <ApprovalLinks approval={approval} />
