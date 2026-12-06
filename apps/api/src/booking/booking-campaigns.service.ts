@@ -6,6 +6,7 @@ import {
   NotFoundException
 } from "@nestjs/common";
 import {
+  outboundEmailBatchPayloadSchema,
   renderBookingPitch,
   type BookingCampaignCreateInput,
   type BookingCampaignPatchInput,
@@ -40,6 +41,7 @@ const campaignInclude = {
       status: true,
       actionType: true,
       executionAttemptedAt: true,
+      campaignDeliveries: { select: { artistId: true, recipientId: true, status: true } },
       reconciliations: {
         select: { outcome: true, createdAt: true },
         orderBy: { createdAt: "desc" as const }
@@ -86,16 +88,27 @@ function campaignApprovalState(
       : null;
   if (!approval) return null;
   const lifecycleStage = approvalLifecycleStage(approval);
+  const confirmedRejection = rejectedPitchRecipients(approval).length > 0;
   return {
     approvalId: approval.id,
     status: approval.status,
-    lifecycleStage,
+    lifecycleStage: confirmedRejection ? "send_rejected" as const : lifecycleStage,
     canPrepareReplacement:
       approval.status === ApprovalStatus.rejected ||
       approval.status === ApprovalStatus.expired ||
-      lifecycleStage === "reconciled_no_external_effect",
+      lifecycleStage === "reconciled_no_external_effect" ||
+      confirmedRejection,
     requiresRepair: lifecycleStage === "reconciled_external_effect"
   };
+}
+
+function rejectedPitchRecipients(approval: CampaignRow["approvalRequest"]): string[] {
+  if (!approval || approval.actionType !== "outbound_email_send_batch" || !approval.executionAttemptedAt ||
+      approvalLifecycleStage(approval) !== "failed_needs_reconciliation") return [];
+  const deliveries = approval.campaignDeliveries;
+  if (deliveries.some((delivery) => delivery.artistId !== approval.artistId ||
+      (delivery.status !== BookingCampaignDeliveryStatus.sent && delivery.status !== BookingCampaignDeliveryStatus.failed))) return [];
+  return deliveries.filter(({ status }) => status === BookingCampaignDeliveryStatus.failed).map(({ recipientId }) => recipientId);
 }
 
 function projectCampaign(campaign: CampaignRow) {
@@ -200,6 +213,12 @@ export class BookingCampaignsService {
       throw new BadRequestException("New campaigns must start as drafts");
     }
     if (input.marketSprintId) await this.assertMarketSprint(artistId, input.marketSprintId);
+    const artist = input.defaultFollowUpDays === undefined
+      ? await this.prisma.client.artist.findUnique({
+        where: { id: artistId },
+        select: { followUpFirstDays: true }
+      })
+      : null;
     const campaign = await this.prisma.client.bookingCampaign.create({
       data: {
         artistId,
@@ -211,7 +230,7 @@ export class BookingCampaignsService {
         dateWindowEnd: input.dateWindowEnd ? new Date(input.dateWindowEnd) : null,
         subjectTemplate: input.subjectTemplate,
         bodyTemplate: input.bodyTemplate,
-        defaultFollowUpDays: input.defaultFollowUpDays ?? 7,
+        defaultFollowUpDays: input.defaultFollowUpDays ?? artist?.followUpFirstDays ?? 7,
         deliveryMode: input.deliveryMode ?? BookingCampaignDeliveryMode.draft_only,
         marketSprintId: input.marketSprintId ?? null
       },
@@ -506,6 +525,8 @@ export class BookingCampaignsService {
 
             const state = campaignApprovalState(campaign);
             const replacing = Boolean(campaign.approvalRequestId);
+            const rejectedRecipients = new Set(rejectedPitchRecipients(campaign.approvalRequest));
+            const retryingRejected = rejectedRecipients.size > 0;
             if (replacing) {
               if (
                 !campaign.approvalRequest ||
@@ -534,6 +555,7 @@ export class BookingCampaignsService {
             const recipients = campaign.recipients.filter(
               (recipient) =>
                 recipient.status === expectedRecipientStatus &&
+                (!retryingRejected || rejectedRecipients.has(recipient.id)) &&
                 (!wanted || wanted.has(recipient.id))
             );
             if (
@@ -566,11 +588,28 @@ export class BookingCampaignsService {
             const now = new Date();
             const dates = await campaignOpenDates(tx, artistId, profile.preferredShowDays, now, campaign);
             const facts = pitchFacts(profile, dates);
+            const previousPayload = retryingRejected ? (await tx.approvalRequest.findFirstOrThrow({
+              where: { id: campaign.approvalRequestId!, artistId },
+              select: { payload: true }
+            })).payload : null;
+            const previous = previousPayload ? outboundEmailBatchPayloadSchema.safeParse(previousPayload) : null;
+            const previousMessages = new Map(previous?.success && previous.data.campaign?.campaignId === campaignId
+              ? previous.data.campaign.recipients.map(({ recipientId, followUpDueAt }, index) => [
+                recipientId, { message: previous.data.drafts[index]?.message, followUpDueAt }
+              ] as const)
+              : []);
             const drafts = recipients.map((recipient) => {
               if (!recipient.contact?.email) {
                 throw new BadRequestException(
                   "Campaign recipient needs a contact email"
                 );
+              }
+              if (retryingRejected) {
+                const saved = previousMessages.get(recipient.id);
+                if (!saved?.message || saved.message.to.trim().toLowerCase() !== recipient.contact.email.trim().toLowerCase()) {
+                  throw new BadRequestException("The saved recipient changed. Check the venue's email address and prepare a new campaign for it.");
+                }
+                return { recipientId: recipient.id, message: saved.message, followUpDueAt: new Date(saved.followUpDueAt) };
               }
               const market = [
                 recipient.prospect.city,
@@ -602,16 +641,16 @@ export class BookingCampaignsService {
                   )
               };
             });
-            const actionType =
-              campaign.deliveryMode ===
-              BookingCampaignDeliveryMode.send_on_execution
-                ? "outbound_email_send_batch"
-                : "outbound_email_batch";
+            const deliveryMode = retryingRejected ? BookingCampaignDeliveryMode.send_on_execution : campaign.deliveryMode;
+            const actionType = deliveryMode === BookingCampaignDeliveryMode.send_on_execution ? "outbound_email_send_batch" : "outbound_email_batch";
+            const preserveCompliance = previousPayload && typeof previousPayload === "object" &&
+              "bookingAgentCompliance" in previousPayload && previousPayload.bookingAgentCompliance === true;
             const payload = {
               drafts: drafts.map((draft) => ({ message: draft.message })),
+              ...(preserveCompliance ? { bookingAgentCompliance: true } : {}),
               campaign: {
                 campaignId,
-                deliveryMode: campaign.deliveryMode,
+                deliveryMode,
                 recipients: drafts.map((draft) => ({
                   recipientId: draft.recipientId,
                   followUpDueAt: draft.followUpDueAt.toISOString()
@@ -623,7 +662,7 @@ export class BookingCampaignsService {
               artistId,
               [
                 {
-                  title: `${campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution ? "Send" : "Draft"} ${drafts.length} pitch email(s) — ${campaign.name}`,
+                  title: `${deliveryMode === BookingCampaignDeliveryMode.send_on_execution ? "Send" : "Draft"} ${drafts.length} pitch email(s) — ${campaign.name}`,
                   actionType,
                   payload,
                   sourceKey: campaignApprovalSourceKey(

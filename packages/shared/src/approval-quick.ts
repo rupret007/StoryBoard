@@ -43,6 +43,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 export const QUICK_EXCERPT_LIMIT = 280;
+export const UNCONFIRMED_APPROVAL_DECISION = "StoryBoard couldn’t confirm your decision. Refresh Approvals to check whether your decision was saved.";
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;

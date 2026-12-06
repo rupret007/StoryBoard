@@ -6,9 +6,29 @@
  * those still need an explicit person or an explicit venue yes.
  */
 
+import { z } from "zod";
+
 /** Days after the pitch for follow-up 1, then days after follow-up 1 for follow-up 2. */
 export const BOOKING_FOLLOW_UP_CADENCE_DAYS = [7, 14] as const;
 export const BOOKING_MAX_FOLLOW_UPS = BOOKING_FOLLOW_UP_CADENCE_DAYS.length;
+
+const followUpDayCount = z.int().min(1).max(90);
+/** Owner-only band cadence: exactly two follow-ups, each 1–90 days. */
+export const bookingFollowUpCadencePatchSchema = z.object({
+  firstDays: followUpDayCount,
+  secondDays: followUpDayCount
+}).strict();
+export type BookingFollowUpCadence = z.infer<typeof bookingFollowUpCadencePatchSchema>;
+
+export function bookingFollowUpCadenceDays(cadence: BookingFollowUpCadence): [number, number] {
+  return [cadence.firstDays, cadence.secondDays];
+}
+
+export function parseBookingFollowUpCadence(value: unknown): BookingFollowUpCadence {
+  const parsed = bookingFollowUpCadencePatchSchema.safeParse(value);
+  return parsed.success ? parsed.data : { firstDays: BOOKING_FOLLOW_UP_CADENCE_DAYS[0], secondDays: BOOKING_FOLLOW_UP_CADENCE_DAYS[1] };
+}
+
 /** Matches the campaign approval batch limit. */
 export const BOOKING_FOLLOW_UP_BATCH_LIMIT = 25;
 
@@ -86,8 +106,13 @@ export function followUpDecision(candidate: FollowUpCandidate, now: Date): Follo
 }
 
 /** When the next follow-up is due after follow-up `step` went out, or null when the sequence ends. */
-export function nextFollowUpDueAt(step: number, completedAt: Date): Date | null {
-  const days = BOOKING_FOLLOW_UP_CADENCE_DAYS[step];
+export function nextFollowUpDueAt(
+  step: number,
+  completedAt: Date,
+  cadence: readonly number[] = BOOKING_FOLLOW_UP_CADENCE_DAYS
+): Date | null {
+  if (step >= BOOKING_MAX_FOLLOW_UPS) return null;
+  const days = cadence[step];
   return days === undefined ? null : new Date(completedAt.getTime() + days * DAY_MS);
 }
 

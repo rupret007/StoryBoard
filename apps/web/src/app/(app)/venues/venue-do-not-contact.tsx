@@ -1,5 +1,6 @@
 "use client";
 
+import { operatorActionErrorMessage } from "@storyboard/shared";
 import { Badge } from "@storyboard/ui";
 import { useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -46,8 +47,11 @@ export function VenueDoNotContact({ venue, artistId, canManage, onSaved }: {
         : `${venue.name} can be contacted again. Nothing was sent.`);
       onSaved();
     } catch (cause) {
-      const message = cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" ? cause.message : "";
-      setError(message || "That did not save. Try again.");
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether the setting was saved. Reopen the venue to check Do not contact before trying again.", [
+          ["Owner only", "Ask a band owner to clear Do not contact."],
+          ["Only an owner can do that.", "Only an owner can do that. Ask a band owner to clear Do not contact."]
+        ]));
     } finally {
       setBusy(false);
     }

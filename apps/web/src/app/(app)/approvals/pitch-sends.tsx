@@ -1,10 +1,9 @@
 "use client";
 
-import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage } from "@storyboard/shared";
 import { useRef, useState } from "react";
 import type { apiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalRequest } from "@/lib/types";
-import { approvalActionError } from "./approval-action-error";
 
 const SEND_EMAIL = "outbound_email_send_batch";
 
@@ -97,7 +96,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
               approval,
               messages: [],
               retry: false,
-              nextStep: approvalActionError(cause, "Could not confirm your approval. Refresh the queue to see its status before trying again.")
+              nextStep: operatorActionErrorMessage(cause, "Could not confirm your approval. Refresh the queue to see its status before trying again.")
             };
           }
         }

@@ -14,8 +14,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
-import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
-import { approvalActionError } from "./approval-action-error";
+import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -57,7 +56,7 @@ export function ApprovalsClient({
     id: string,
     successMessage: string,
     action: () => Promise<unknown>,
-    failureMessage?: string
+    failureMessage = UNCONFIRMED_APPROVAL_DECISION
   ): Promise<boolean> {
     setBusyId(id);
     setActionError(null);
@@ -68,7 +67,7 @@ export function ApprovalsClient({
       router.refresh();
       return true;
     } catch (error) {
-      setActionError(approvalActionError(error, failureMessage));
+      setActionError(operatorActionErrorMessage(error, failureMessage));
       return false;
     } finally {
       setBusyId(null);
@@ -88,7 +87,7 @@ export function ApprovalsClient({
     try {
       await apiFetch(`/approvals/${approval.id}/approve`, { method: "POST" });
     } catch (error) {
-      setActionError(approvalActionError(error));
+      setActionError(operatorActionErrorMessage(error, UNCONFIRMED_APPROVAL_DECISION));
       setBusyId(null);
       return;
     }
@@ -102,7 +101,7 @@ export function ApprovalsClient({
       const gmail = isRecord(payload?.executionResult) ? payload.executionResult.gmailMode : null;
       setNotice(gmail === "mock" ? "Test drafts recorded." : "Draft result saved. Check Gmail Drafts for the messages.");
     } catch (error) {
-      setActionError(approvalActionError(error, "Approval saved. Refresh Approvals and check Gmail before trying again. An item that is ready to execute can still be reviewed there."));
+      setActionError(`Approval saved. ${operatorActionErrorMessage(error, "Refresh Approvals and check Gmail Drafts before trying again.")}`);
     } finally {
       setBusyId(null);
       router.refresh();
@@ -495,6 +494,14 @@ function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
   );
 }
 
+export function campaignRetryHref(approval: ApprovalLifecycleItem): string | null {
+  const summary = approval.deliverySummary;
+  if (!approval.campaignId || !approval.executionAttemptedAt || approval.actionType !== "outbound_email_send_batch" ||
+      approval.lifecycleStage !== "failed_needs_reconciliation" || !summary || summary.failed === 0 ||
+      summary.total !== summary.sent + summary.failed) return null;
+  return `/booking-campaigns#campaign-${encodeURIComponent(approval.campaignId)}`;
+}
+
 function ReconciliationCard({
   approval,
   canReconcile,
@@ -510,6 +517,7 @@ function ReconciliationCard({
   ) => Promise<boolean>;
 }) {
   const unknown = approval.lifecycleStage === "execution_unknown";
+  const retryHref = campaignRetryHref(approval);
   const [outcome, setOutcome] =
     useState<ApprovalReconciliationOutcome>("still_unknown");
   const [checkedLocation, setCheckedLocation] = useState("");
@@ -574,13 +582,19 @@ function ReconciliationCard({
       <div className="w-full max-w-md space-y-3 lg:w-[25rem]">
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-xs text-[var(--text-secondary)]">
           <p className="font-semibold text-[var(--text-primary)]">
-            {unknown ? "Do not execute this request again" : "This request cannot run again"}
+            {retryHref ? "Prepare a new approval for the rejected emails" : unknown ? "Do not execute this request again" : "This request cannot run again"}
           </p>
           <p className="mt-1 leading-relaxed">
-            {unknown
+            {retryHref ? "Check Gmail and the failed addresses. Then open the campaign to prepare a new approval."
+              : unknown
               ? "StoryBoard couldn’t confirm what happened. Check the service and Activity before preparing a new request."
               : "Check the affected service and record what you find before preparing a new request."}
           </p>
+          {retryHref ? (
+            <a className="sb-btn-secondary mt-2 min-h-11" href={retryHref}>
+              Open campaign to prepare retry
+            </a>
+          ) : null}
         </div>
         {canReconcile ? (
           <form

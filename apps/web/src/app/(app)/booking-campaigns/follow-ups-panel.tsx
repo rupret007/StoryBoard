@@ -1,5 +1,6 @@
 "use client";
 
+import { operatorActionErrorMessage } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { MailCheck } from "lucide-react";
 import Link from "next/link";
@@ -40,7 +41,10 @@ export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string
       setMessage(`${result.prepared} follow-up(s) are waiting in Approvals. Nothing was sent.`);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Follow-ups could not be prepared. Try again.");
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether follow-ups were prepared. Look in Approvals before trying again.", [
+          ["Choose recipients whose follow-up is due", "Refresh the page to see which follow-ups are still due."]
+        ]));
     } finally {
       setBusy(false);
     }

@@ -4,15 +4,13 @@ import * as shared from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx");
-const errorCopy = loadWebModule("../src/app/(app)/approvals/approval-action-error.ts");
-
 function load(requests, refreshes, respond = async () => ({})) {
   let component;
   const react = {
     useState: (initial) => component.useState(initial),
     useRef: (value) => component.useState({ current: value })[0]
   };
-  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react, "./approval-action-error": errorCopy } });
+  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {
     imports: {
       "@storyboard/shared": shared,
@@ -21,7 +19,6 @@ function load(requests, refreshes, respond = async () => ({})) {
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (artistId) => async (path, init) => { requests.push({ path, init, artistId }); return respond(path); } },
       "../approval-email-preview": preview,
-      "../approval-action-error": errorCopy,
       "../pitch-sends": pitchSends,
       react
     }
@@ -132,7 +129,7 @@ test("the phone queue tells a signed-out user to sign in before trying again", a
   await new Promise(setImmediate);
   const alert = elements(component.render(props)).find(({ props: p }) => p?.role === "alert");
   const copy = text(alert);
-  assert.match(copy, /Sign in to StoryBoard again/);
+  assert.match(copy, /sign in again/i);
   assert.doesNotMatch(copy, /401|SESSION_EXPIRED/);
   assert.deepEqual(shared.bookingCopyLintViolations(copy), []);
   assert.deepEqual(requests.map(({ path }) => path), ["/approvals/a1/approve"]);

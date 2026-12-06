@@ -1,13 +1,12 @@
 "use client";
 
-import { quickApprovalView } from "@storyboard/shared";
+import { operatorActionErrorMessage, quickApprovalView, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
-import { approvalActionError } from "../approval-action-error";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
@@ -39,7 +38,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {
-      setError(approvalActionError(cause));
+      setError(operatorActionErrorMessage(cause, UNCONFIRMED_APPROVAL_DECISION));
     } finally {
       setBusy(null);
     }

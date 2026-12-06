@@ -29,6 +29,10 @@ This document describes the **integration** Google OAuth flow (Calendar / Gmail 
 3. API validates `state` (HMAC with `SESSION_SECRET`, includes `operatorId` — must match session), exchanges `code`, **upserts** `IntegrationConnection` with `provider = "google"`, `status = "active"`, and encrypted secrets `{ blob: … }`.
 4. User is redirected to **`WEB_URL/?googleConnected=1`** (or `googleError=…` on failure).
 
+On a booking morning, owners reconnect from the amber **Reconnect Gmail**
+banner. That uses this same authorize route, replaces stored tokens, and
+sends nothing. Operator steps are in [`MORNING.md`](MORNING.md).
+
 ## Connection vs env gating
 
 - **Per-artist:** If an active `IntegrationConnection` exists for `google`, refresh token and **recorded `scopes`** determine whether Gmail, Calendar, and Drive use **real** or **mock** adapters (see `build-registry.ts` + `scopeAllows`).

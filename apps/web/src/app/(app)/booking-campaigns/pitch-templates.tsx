@@ -2,7 +2,7 @@
 
 import { SurfaceCard } from "@storyboard/ui";
 import {
-  bookingTemplateVariables, renderBookingPitch, splitPitchTemplate, starterPitchTemplates,
+  bookingTemplateVariables, operatorActionErrorMessage, renderBookingPitch, splitPitchTemplate, starterPitchTemplates,
   templateVariableErrors, type BookingTemplateValues, type PitchTemplateKind
 } from "@storyboard/shared";
 import { useRouter } from "next/navigation";
@@ -43,7 +43,8 @@ export function PitchTemplates({ artistId, isOwner, templates, previewValues, fi
       startRefresh(() => router.refresh());
       return true;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save pitch templates. Try again.");
+      setError(operatorActionErrorMessage(caught,
+        "Could not check whether the template was saved. Refresh the page and check Pitch templates before trying again."));
       return false;
     } finally {
       setSaving(false);

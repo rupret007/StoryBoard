@@ -1,6 +1,18 @@
 import { BadRequestException } from "@nestjs/common";
 
 const GMAIL_ACTIONS = new Set(["outbound_email_batch", "outbound_email_send_batch"]);
+const GMAIL_REJECTION_STATUSES = new Set([400, 401, 403, 404, 429]);
+
+/** An explicit client rejection leaves no message to resend. A missing response or server error is uncertain. */
+export function isConfirmedGmailRejection(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("response" in error)) return false;
+  const response = error.response as { status?: number; data?: { error?: unknown } } | undefined;
+  const status = response?.status;
+  const detail = response?.data?.error;
+  if (status === 400 && detail === "invalid_grant") return true;
+  return status !== undefined && GMAIL_REJECTION_STATUSES.has(status) &&
+    detail !== null && typeof detail === "object" && "code" in detail && detail.code === status;
+}
 
 export type GmailCredentialSource = "artist" | "env" | "mock";
 

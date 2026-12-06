@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations } from "@storyboard/shared";
+import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
 });
-
-const errorCopy = loadWebModule("../src/app/(app)/approvals/approval-action-error.ts");
 
 function load({ respond = async (path) => path.endsWith("/execute") ? {
   status: "executed", payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
@@ -20,10 +18,10 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
     useState: (initial) => component.useState(initial),
     useRef: (value) => component.useState({ current: value })[0]
   };
-  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react, "./approval-action-error": errorCopy } });
+  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep },
+      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -33,7 +31,6 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
         return respond(path, init);
       } },
       "./approval-email-preview": preview,
-      "./approval-action-error": errorCopy,
       "./pitch-sends": pitchSends,
       react
     },
@@ -204,9 +201,9 @@ test("the new button copy passes the booking copy lint", () => {
 test("approval decision failures explain recovery without showing transport details", async () => {
   const props = queue([approval()]);
   for (const [status, nextStep] of [
-    [401, /Sign in to StoryBoard again/],
+    [401, /sign in again/i],
     [403, /Ask a band owner/],
-    [429, /Wait a minute/],
+    [429, /Wait a moment/],
     [undefined, /Refresh Approvals to check whether your decision was saved/]
   ]) {
     const { component, calls } = load({ respond: async () => {
@@ -246,7 +243,7 @@ test("an expired session during Approve and send explains how to sign in without
   button(render(component, props), "Approve and send").props.onClick();
   await settle();
   const copy = words(render(component, props));
-  assert.match(copy, /Sign in to StoryBoard again/);
+  assert.match(copy, /sign in again/i);
   assert.doesNotMatch(copy, /401|SESSION_EXPIRED/);
   assert.deepEqual(bookingCopyLintViolations(copy), []);
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
