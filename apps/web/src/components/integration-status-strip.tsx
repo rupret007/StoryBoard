@@ -14,7 +14,7 @@ type StatusResponse = {
 };
 
 function providerStatus(mode: string | undefined) {
-  if (mode === "real") return "connected";
+  if (mode === "real") return "available";
   if (mode === "mock") return "test mode";
   return "unavailable";
 }
