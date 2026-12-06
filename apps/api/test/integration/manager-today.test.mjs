@@ -89,6 +89,22 @@ async function venue(ctx, campaignId, name, { status = "sent", daysAgo = 8, stag
   return recipient;
 }
 
+test("Today links directly to a hold ending soon even when the show is months away", async () => {
+  const { artist, today, sent } = await band("hold-deadline");
+  const now = new Date("2030-06-01T16:00:00.000Z");
+  const hold = await client.bookingOpportunity.create({
+    data: { artistId: artist.id, title: "Example held date", stage: "hold",
+      targetDate: new Date("2030-09-01T12:00:00.000Z"), holdExpiresOn: new Date("2030-06-03T00:00:00.000Z") }
+  });
+  const item = (await today.today(artist.id, now)).items.find((entry) => entry.kind === "hold_expiring");
+  assert.ok(item, "the hold deadline puts the distant show on Today");
+  assert.equal(item.href, `/booking?opportunity=${hold.id}#opportunity-${hold.id}`);
+  assert.match(item.detail, /Hold deadline June 3/);
+  assert.match(item.detail, /venue agrees to the date and terms/);
+  assert.equal(item.action, undefined);
+  assert.deepEqual(sent, []);
+});
+
 test("Today ranks real work, caps the list, counts the rest and prepares approvals only", async () => {
   const ctx = await band("a");
   const other = await band("b");
@@ -110,7 +126,7 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   await venue(ctx, draft.id, "Example Lounge", { status: "ready" });
   await client.bookingOpportunity.create({ data: { artistId, title: "Example offer night", stage: "offer", updatedAt: new Date(now - 3 * DAY) } });
   await client.bookingOpportunity.create({ data: { artistId, title: "Example second offer", stage: "offer", updatedAt: new Date(now - 1 * DAY) } });
-  await client.bookingOpportunity.create({ data: { artistId, title: "Example held date", stage: "hold", targetDate: new Date(now + 10 * DAY) } });
+  const hold = await client.bookingOpportunity.create({ data: { artistId, title: "Example held date", stage: "hold", targetDate: new Date(now + 10 * DAY) } });
   await client.bookingOpportunity.create({ data: { artistId, title: "Example far hold", stage: "hold", targetDate: new Date(now + 90 * DAY) } });
   await client.bookingOpportunity.create({ data: { artistId, title: "Example quiet talk", stage: "conversation", updatedAt: new Date(now - 20 * DAY) } });
   await client.task.create({ data: { artistId, title: "Example overdue chore", dueAt: new Date(now - 3 * DAY) } });
@@ -129,7 +145,9 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   assert.deepEqual(list.items.map((item) => item.rank), list.items.map((_, index) => index + 1));
   const byKind = new Map(list.items.map((item) => [item.kind, item]));
   assert.match(byKind.get("venue_replies").detail, /looks like an offer/);
-  assert.equal(byKind.get("hold_expiring").title, "Confirm or release the hold: Example held date", "holds beyond 30 days wait");
+  assert.equal(byKind.get("hold_expiring").title, "Show on hold: Example held date", "distant shows without a hold deadline wait");
+  assert.equal(byKind.get("hold_expiring").href, `/booking?opportunity=${hold.id}#opportunity-${hold.id}`);
+  assert.equal(byKind.get("hold_expiring").action, undefined);
   assert.match(byKind.get("booking_next_action").title, /: /);
   assert.match(byKind.get("booking_next_action").detail, /StoryBoard will not|will not place the call|also need a person/);
   assert.equal(byKind.get("booking_next_action").href, "/booking-inbox#next-on-bookings");

@@ -6,14 +6,15 @@ import { useId, useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity } from "@/lib/types";
 
-export function BookedForm({ opportunity, artistId, onSaved }: {
-  opportunity: BookingOpportunity; artistId: string; onSaved: (opportunity: BookingOpportunity) => void;
+export function BookedForm({ opportunity, artistId, onSaved, defaultOpen = false }: {
+  opportunity: BookingOpportunity; artistId: string; onSaved: (opportunity: BookingOpportunity) => void; defaultOpen?: boolean;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const currency = opportunity.proposedCurrency ?? "USD";
+  const held = opportunity.stage === "hold";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,9 +37,12 @@ export function BookedForm({ opportunity, artistId, onSaved }: {
     }
   }
 
-  if (!open) return <button type="button" className="sb-btn-primary min-h-11" onClick={() => setOpen(true)}>Booked it</button>;
+  if (!open) return <button type="button" className="sb-btn-primary min-h-11" onClick={() => setOpen(true)}>
+    {held ? "Review and confirm show" : "Booked it"}
+  </button>;
   return (
-    <form className="space-y-2" onSubmit={(event) => void submit(event)} aria-label="Booked it">
+    <form className="space-y-2" onSubmit={(event) => void submit(event)} aria-label={held ? "Review held show" : "Booked it"}>
+      {held ? <p className="text-xs text-[var(--text-secondary)]">StoryBoard saves the show here. Nothing is sent to the venue.</p> : null}
       <label className="sb-label" htmlFor={`${id}-date`}>Show date</label>
       <input className="sb-input min-h-11" id={`${id}-date`} name="date" type="date" required defaultValue={opportunity.targetDate?.slice(0, 10)} />
       <label className="sb-label" htmlFor={`${id}-fee`}>Fee ({currency})</label>

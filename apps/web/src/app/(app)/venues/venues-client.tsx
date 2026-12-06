@@ -18,6 +18,7 @@ type VenuePackDetail = {
   venue: Venue;
   suggestedNextContactAt?: string | null;
   contacts: Contact[];
+  heldBookings?: { id: string; title: string; targetDate: string | null }[];
   pack: {
     slug: string | null;
     bookingEmail: string | null;
@@ -737,6 +738,21 @@ function VenuePackPanel({
           {[venue.city, pack.region ?? venue.region].filter(Boolean).join(", ")}
         </p>
       </div>
+      {detail.heldBookings?.length ? (
+        <section aria-label="Held bookings" className="space-y-2 text-sm">
+          <h3 className="font-semibold">Shows on hold</h3>
+          {canManage ? <p>Record a show once the venue agrees to the date and terms.</p> : null}
+          <ul className="space-y-2">
+            {detail.heldBookings.map(({ id, title, targetDate }) => (
+              <li key={id} className="flex flex-wrap items-center gap-2">
+                <span>{title}{targetDate ? ` · ${targetDate.slice(0, 10)}` : ""}</span>
+                <Link href={`/booking?opportunity=${encodeURIComponent(id)}#opportunity-${encodeURIComponent(id)}`}
+                  className="sb-btn-secondary min-h-11">{canManage ? "Review and confirm show" : "View held booking"}</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <VenueSchedule key={venue.id} venue={venue} artistId={canManage ? artistId : null}
         suggestion={detail.suggestedNextContactAt ?? null} onSaved={onScheduleSaved} />
