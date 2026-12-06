@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWebModule } from "./component-harness.mjs";
 
-const { campaignRetryHref } = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx");
+const { campaignRetryHref } = loadWebModule("../src/app/(app)/approvals/campaign-send-retry.ts");
 
 const approval = {
   actionType: "outbound_email_send_batch",

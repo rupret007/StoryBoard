@@ -88,15 +88,16 @@ function campaignApprovalState(
       : null;
   if (!approval) return null;
   const lifecycleStage = approvalLifecycleStage(approval);
+  const confirmedRejection = rejectedPitchRecipients(approval).length > 0;
   return {
     approvalId: approval.id,
     status: approval.status,
-    lifecycleStage,
+    lifecycleStage: confirmedRejection ? "send_rejected" as const : lifecycleStage,
     canPrepareReplacement:
       approval.status === ApprovalStatus.rejected ||
       approval.status === ApprovalStatus.expired ||
       lifecycleStage === "reconciled_no_external_effect" ||
-      rejectedPitchRecipients(approval).length > 0,
+      confirmedRejection,
     requiresRepair: lifecycleStage === "reconciled_external_effect"
   };
 }

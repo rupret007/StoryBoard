@@ -15,13 +15,14 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
-import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit, campaignRetryHref } from "./approval-email-preview";
+import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
   ApprovalReconciliationOutcome,
   ApprovalWorkQueue
 } from "@/lib/types";
+import { campaignRetryHref } from "./campaign-send-retry";
 
 type ReconciliationSubmission = {
   outcome: ApprovalReconciliationOutcome;

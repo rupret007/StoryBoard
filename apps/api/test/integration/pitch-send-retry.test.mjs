@@ -51,16 +51,17 @@ async function fixture(sendMessage, emails) {
     await campaigns.addRecipient(artistId, campaign.id, { prospectId: prospect.id, contactId: contact.id });
   }
   const prepare = () => campaigns.prepareApproval(artistId, campaign.id, {}, actor);
+  const inspect = () => campaigns.get(artistId, campaign.id);
   const approve = (id) => approvals.approve(artistId, id, actor);
   const execute = (id) => approvals.executeApproved(artistId, id, actor);
-  return { prepare, approve, execute };
+  return { prepare, inspect, approve, execute };
 }
 
 test("a declined Gmail write can be prepared again without sending the successful recipient twice", async () => {
   const attempts = [];
   const rejected = "rejected@example.test";
   const accepted = "accepted@example.test";
-  const { prepare, approve, execute } = await fixture(async (input) => {
+  const { prepare, inspect, approve, execute } = await fixture(async (input) => {
     attempts.push(input.to);
     if (input.to === rejected && attempts.filter((to) => to === rejected).length === 1) {
       throw Object.assign(new Error("Gmail rejected the request"), { response: { status: 403, data: { error: { code: 403 } } } });
@@ -78,6 +79,9 @@ test("a declined Gmail write can be prepared again without sending the successfu
   const partial = await execute(first.approval.id);
   assert.equal(partial.status, "failed");
   assert.deepEqual(partial.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "sent"]);
+  const campaign = await inspect();
+  assert.equal(campaign.approvalState.lifecycleStage, "send_rejected");
+  assert.equal(campaign.approvalState.canPrepareReplacement, true);
   const [one, two] = await Promise.all([prepare(), prepare()]);
   assert.notEqual(one.approval.id, first.approval.id);
   assert.equal(one.approval.id, two.approval.id);
@@ -96,7 +100,7 @@ test("a declined Gmail write can be prepared again without sending the successfu
 
 test("a dropped connection leaves the original pitch unconfirmed and blocks an unchecked repeat", async () => {
   let sends = 0;
-  const { prepare, approve, execute } = await fixture(async ({ to }) => {
+  const { prepare, inspect, approve, execute } = await fixture(async ({ to }) => {
     sends++;
     if (to === "rejected@example.test") {
       throw Object.assign(new Error("Gmail rejected the request"), { response: { status: 403, data: { error: { code: 403 } } } });
@@ -107,6 +111,9 @@ test("a dropped connection leaves the original pitch unconfirmed and blocks an u
   await approve(first.approval.id);
   const failed = await execute(first.approval.id);
   assert.deepEqual(failed.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "unknown"]);
+  const campaign = await inspect();
+  assert.equal(campaign.approvalState.lifecycleStage, "failed_needs_reconciliation");
+  assert.equal(campaign.approvalState.canPrepareReplacement, false);
   assert.equal((await prepare()).approval.id, first.approval.id);
   await assert.rejects(() => execute(first.approval.id), /previously failed/);
   assert.equal(sends, 2);
