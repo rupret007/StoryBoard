@@ -8,7 +8,9 @@ This document describes the **integration** Google OAuth flow (Calendar / Gmail 
 2. Add **Authorized redirect URIs**:
    - **`GOOGLE_REDIRECT_URI`** — integration connect (e.g. `http://localhost:4000/auth/google/callback`).
    - **`GOOGLE_OPERATOR_REDIRECT_URI`** — operator login (e.g. `http://localhost:4000/auth/operator/google/callback`).
-3. Scopes used by StoryBoard are fixed in code (`GOOGLE_OAUTH_SCOPES` in `apps/api/src/integrations/google-oauth.constants.ts`): Gmail compose, Calendar events, Drive file.
+3. The base scopes in `GOOGLE_OAUTH_SCOPES` cover Gmail compose, Calendar events,
+   Drive file, and the Google account email (`openid email`). Gmail read access
+   is requested only when the deployment enables reply sync.
 
 ## Environment
 
@@ -28,6 +30,12 @@ This document describes the **integration** Google OAuth flow (Calendar / Gmail 
 2. User signs in and consents; Google redirects to **`GET {API_URL}/auth/google/callback?code=…&state=…`**.
 3. API validates `state` (HMAC with `SESSION_SECRET`, includes `operatorId` — must match session), exchanges `code`, **upserts** `IntegrationConnection` with `provider = "google"`, `status = "active"`, and encrypted secrets `{ blob: … }`.
 4. User is redirected to **`WEB_URL/?googleConnected=1`** (or `googleError=…` on failure).
+
+The callback saves the verified email of the authorized Google account as the
+connection's `accountLabel`. On reconnect it replaces the old label. If Google
+does not provide a verifiable email, the connection can still succeed with an
+empty label. Existing connections pick up a label the next time an owner
+reconnects.
 
 On a booking morning, owners reconnect from the amber **Reconnect Gmail**
 banner. That uses this same authorize route, replaces stored tokens, and

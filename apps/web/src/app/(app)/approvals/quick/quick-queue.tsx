@@ -1,6 +1,6 @@
 "use client";
 
-import { quickApprovalView } from "@storyboard/shared";
+import { operatorActionErrorMessage, quickApprovalView, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,9 +10,9 @@ import type { ApprovalWorkQueue } from "@/lib/types";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
-function errorText(cause: unknown) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message
-    ? cause.message : "That did not work. Nothing changed. Try again.";
+function voiceFlagCopy(flag: string) {
+  if (flag === "as_an_ai" || flag === "assistant_voice") return "This draft has wording that sounds automated.";
+  return /^[a-z][a-z0-9_]*$/i.test(flag) ? "Review the tone of this draft." : flag;
 }
 
 export function QuickQueue({ artistId, queue, loadError }: {
@@ -43,7 +43,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {
-      setError(errorText(cause));
+      setError(operatorActionErrorMessage(cause, UNCONFIRMED_APPROVAL_DECISION));
     } finally {
       setBusy(null);
     }
@@ -61,6 +61,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
       <ol className="space-y-3">
         {pending.map((approval) => {
           const item = quickApprovalView(approval);
+          const voiceFlags = Array.from(new Set(item.voiceFlags.map(voiceFlagCopy)));
           const decided = done[item.id];
           const sendChoice = pitchSendChoice(approval);
           const canSendThis = !decided && sendChoices.includes(approval);
@@ -79,7 +80,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
                     {item.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.excerpt}</p> : null}
                   </>
                 )}
-                {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">Reads machine-written: {item.voiceFlags.join(" ")} Edit before approving.</p> : null}
+                {voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">{voiceFlags.join(" ")} Edit the draft before approving.</p> : null}
                 {decided ? (
                   <p role="status" className="mt-3 text-sm font-semibold">{decided === "approved" ? "Approved. Nothing was sent." : "Set aside. Nothing was sent."}</p>
                 ) : (

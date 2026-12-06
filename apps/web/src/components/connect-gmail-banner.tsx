@@ -22,7 +22,7 @@ export function gmailBannerState(conn: StatusResponse["googleConnection"]): Gmai
  * connects or reconnects.
  */
 export function ConnectGmailBanner({ artistId, artistName }: { artistId: string; artistName: string }) {
-  const [state, setState] = useState<GmailState | null>(null);
+  const [state, setState] = useState<GmailState | "unavailable" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +31,7 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
         if (!cancelled) setState(gmailBannerState(res.googleConnection));
       })
       .catch(() => {
-        if (!cancelled) setState(null);
+        if (!cancelled) setState("unavailable");
       });
     return () => {
       cancelled = true;
@@ -39,6 +39,13 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
   }, [artistId]);
 
   if (state === null || state === "connected") return null;
+  if (state === "unavailable") {
+    return (
+      <p data-app-chrome role="alert" className="mb-4 rounded-lg border border-amber-500/50 bg-[var(--surface-2)] px-4 py-3 text-sm">
+        StoryBoard couldn’t check Gmail for this band. Refresh this page to check again before sending a pitch.
+      </p>
+    );
+  }
   const reconnect = state === "reconnect";
 
   const connectHref = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
@@ -55,12 +62,12 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
           {reconnect ? (
             <>
               <strong>Reconnect Gmail for {artistName}</strong>{" "}
-              <span className="text-[var(--text-secondary)]">Google signed StoryBoard out of this mailbox, so pitches and reply checks are paused. Nothing was sent. Reconnect to pick up where you left off.</span>
+              <span className="text-[var(--text-secondary)]">Google signed StoryBoard out of this mailbox. Reconnect to send pitches again. Allow Gmail read access if you use reply checks.</span>
             </>
           ) : (
             <>
               <strong>Connect Gmail for {artistName}</strong>{" "}
-              <span className="text-[var(--text-secondary)]">to send approved pitches from your mailbox. Nothing sends until you approve and execute it.</span>
+              <span className="text-[var(--text-secondary)]">to send pitches from your mailbox. In Approvals, review the pitch and choose Approve and send.</span>
             </>
           )}
         </span>

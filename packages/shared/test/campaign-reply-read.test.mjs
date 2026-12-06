@@ -146,6 +146,20 @@ test("a confident rules read routes to a suggested step, and evidence stays shor
   assert.equal(shared.CAMPAIGN_REPLY_READ_VERSION, "booking-reply-rules-v1");
 });
 
+test("a clear yes plus a follow-up question is still a yes", () => {
+  // New wording: a booking yes is not demoted by a later draw or bill question.
+  assert.equal(read("Yes, we'd love to have you. What's the typical draw on a weeknight?").kind, "said_yes");
+  assert.equal(read("We're in. Who else is on the bill that night?").kind, "said_yes");
+  // Opt-out still wins over a yes-shaped line. A draw question with no yes stays a terms ask.
+  assert.equal(read("Yes, we'd love to have you. Please take us off the list.").kind, "opt_out");
+  assert.equal(read("What's the typical draw on a weeknight?").kind, "asks_terms");
+});
+
+test("we or I do not book reads as a pass", () => {
+  assert.equal(read("We do not book touring acts this year.").kind, "not_booking");
+  assert.equal(read("I don't book outside bands anymore.").kind, "not_booking");
+});
+
 test("reader catches short-form yes, soft not-booking, request-to-hear and mid-body auto-response", () => {
   // Enthusiastic yes with no date and no money is a plain yes.
   assert.equal(read("Yes! Let's do it. Pumped to make this happen.").kind, "said_yes");

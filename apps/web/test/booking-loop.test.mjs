@@ -137,3 +137,35 @@ test("the weekly-loop and first-run campaign entries lock delivery to draft_only
   assert.ok(elements(component.render(firstRun)).some(({ props }) =>
     props.children === "Your pitch draft is saved. Nothing has been sent."));
 });
+
+test("the follow-ups panel is given the band cadence, not hardcoded 7 and 14", async () => {
+  const artistId = "test-band";
+  const paths = [];
+  const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/page.tsx", {
+    imports: {
+      "@storyboard/ui": { PageHeader: "header" },
+      "./booking-campaigns-client": { BookingCampaignsClient: "campaign-client" },
+      "./follow-ups-panel": { FollowUpsPanel: "follow-ups-panel" },
+      "./short-notice-card": { ShortNoticeCard: "short-notice-card" },
+      "./weekend-board-card": { WeekendBoardCard: "weekend-board-card" },
+      "./trip-routes-card": { TripRoutesCard: "trip-routes-card" },
+      "./outcome-learning-card": { OutcomeLearningCard: "outcome-learning-card" },
+      "@/lib/api-server": {
+        serverBandAccess: async () => ({ artistId, artistName: "Test Band", isOwner: true, canManage: true, accessState: "manage" }),
+        serverApiFetch: async (path, init) => {
+          assert.equal(init.artistId, artistId);
+          paths.push(path);
+          if (path === "/booking-campaigns/follow-ups/cadence") return { firstDays: 3, secondDays: 5 };
+          if (path === "/booking-campaigns/follow-ups") return [{ recipientId: "r1" }];
+          return [];
+        }
+      }
+    }
+  });
+  const panel = elements(await CampaignPage({ searchParams: Promise.resolve({}) }))
+    .find(({ type }) => type === "follow-ups-panel");
+  assert.ok(paths.includes("/booking-campaigns/follow-ups/cadence"));
+  assert.deepEqual(panel.props.cadence, { firstDays: 3, secondDays: 5 });
+  assert.equal(panel.props.isOwner, true);
+  assert.equal(panel.props.canManage, true);
+});

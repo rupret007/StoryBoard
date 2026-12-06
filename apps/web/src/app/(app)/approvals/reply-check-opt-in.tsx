@@ -9,11 +9,12 @@ export type ReplyCheckSettings = Pick<BookingReplySettings, "syncEnabled" | "dep
 };
 
 export function ReplyCheckOptIn({ artistId, settings }: { artistId: string; settings: ReplyCheckSettings }) {
-  const [enabledHere, setEnabledHere] = useState(false);
+  const [updatedSettings, setUpdatedSettings] = useState<ReplyCheckSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = settings.deploymentEnabled && settings.scopeReady;
-  const enabled = ready && (settings.syncEnabled || enabledHere);
+  const current = updatedSettings ?? settings;
+  const ready = current.deploymentEnabled && current.scopeReady;
+  const enabled = ready && current.syncEnabled;
   const gmailUrl = `${publicApiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
 
   async function enable() {
@@ -24,13 +25,25 @@ export function ReplyCheckOptIn({ artistId, settings }: { artistId: string; sett
       const saved = await scopedApiFetch(artistId)<BookingReplySettings>("/booking-replies/settings", {
         method: "PATCH", json: { syncEnabled: true }
       });
-      if (saved.syncEnabled && saved.scopeReady && saved.deploymentEnabled) {
-        setEnabledHere(true);
-      } else {
-        setError("Reply checks are still off. Reload Approvals to check your Gmail connection.");
+      setUpdatedSettings(saved);
+      if (saved.deploymentEnabled && saved.scopeReady && !saved.syncEnabled) {
+        setError("Reply checks are still off. Refresh Approvals before trying again.");
       }
-    } catch {
-      setError("StoryBoard couldn't turn on reply checks. Try again. If it still fails, reload Approvals to check your Gmail connection.");
+    } catch (cause) {
+      const status = cause && typeof cause === "object" && "status" in cause ? cause.status : undefined;
+      if (status === 400) {
+        setUpdatedSettings({ ...current, scopeReady: false, reconnectRequired: true });
+      } else if (status === 401) {
+        setError("Your StoryBoard session ended. Refresh Approvals to sign in again.");
+      } else if (status === 403) {
+        setError("Ask an owner of this band to turn on reply checks.");
+      } else if (status === 429) {
+        setError("Wait a minute, then refresh Approvals before trying again.");
+      } else if (status === 503) {
+        setError("Refresh Approvals to check whether reply checks are available. Check Gmail for replies for now.");
+      } else {
+        setError("StoryBoard couldn’t confirm whether reply checks turned on. Refresh Approvals to check before trying again.");
+      }
     } finally {
       setBusy(false);
     }
@@ -45,14 +58,14 @@ export function ReplyCheckOptIn({ artistId, settings }: { artistId: string; sett
       {enabled ? (
         <p className="text-sm" role="status">Reply checks are on for this band. <a className="underline" href="/booking-inbox">Open Booking inbox</a></p>
       ) : null}
-      {!settings.deploymentEnabled ? (
+      {!current.deploymentEnabled ? (
         <p className="text-sm">Ask the person who runs StoryBoard to enable reply checks. Check Gmail for replies for now.</p>
       ) : null}
-      {settings.deploymentEnabled && !settings.scopeReady ? (
+      {current.deploymentEnabled && !current.scopeReady ? (
         <>
-          <p className="text-sm">Grant Gmail read access, then reopen Approvals to turn on reply checks.</p>
+          <p className="text-sm">Give StoryBoard permission to read Gmail, then return to Approvals and choose Turn on reply checks.</p>
           <a className="sb-btn-primary inline-flex min-h-11 items-center" href={gmailUrl}>
-            {settings.reconnectRequired ? "Reconnect Gmail" : "Connect Gmail"}
+            {current.reconnectRequired ? "Reconnect Gmail" : "Connect Gmail"}
           </a>
         </>
       ) : null}

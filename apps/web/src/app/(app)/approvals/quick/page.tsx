@@ -11,7 +11,7 @@ export default async function QuickApprovalsPage() {
     if (!access) throw new Error("Band access unavailable");
     queue = await serverApiFetch<ApprovalWorkQueue>("/approvals/work-queue", { cache: "no-store", artistId: access.artistId });
   } catch {
-    loadError = "The queue could not be loaded. Its status is unknown; refresh after the API is available.";
+    loadError = "StoryBoard couldn’t load the approval queue. Refresh this page to try again.";
   }
   return (
     <div className="space-y-6">
