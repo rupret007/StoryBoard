@@ -26,14 +26,15 @@ export const REPLY_EVAL_FLOORS = Object.freeze({
 
 // Harder set (32 fixtures in hard-fixtures.mjs). First-run baseline 2026-12-06
 // D1: kind 17/32, dates 30/32, fee 31/32, redirect 32/32, bounce 32/32,
-// overall 88.75%. Raised 2026-12-06 after merging origin/main (#244 take-back)
-// into this branch: kind 29/32, dates 32/32, overall 97.5%. Closed hard-sarc-03
-// (stacked never/except) plus hard-sarc-05 / hard-sarc-06 (take-back) and
-// hard-instr-05 on top of #237, #240, #241. Frozen fixtures were not edited.
-// Later PRs may only raise these.
+// overall 88.75%. Raised 2026-12-06: kind 29/32, dates 32/32, fee 32/32,
+// overall 98.125% after combining this branch (kind 29/32, dates 32/32;
+// hard-sarc-03 stacked never/except) with main after #249 (kind 29/32,
+// dates 32/32, fee 32/32; hard-sarc-02 joke fee mocked against the room,
+// plus #243 hard-instr-05 and #244 hard-sarc-05 / hard-sarc-06). Frozen
+// fixtures were not edited. Later PRs may only raise these.
 const HARD_KIND = 29 / 32;
 const HARD_DATES = 32 / 32;
-const HARD_FEE = 31 / 32;
+const HARD_FEE = 32 / 32;
 
 export const REPLY_EVAL_HARD_FLOORS = Object.freeze({
   overall: (HARD_KIND + HARD_DATES + HARD_FEE + 2) / 5,
