@@ -15,17 +15,33 @@ const shows = [{ id: "e1", title: "Example Hall show", type: "gig" }, { id: "r1"
 
 function load(requests, respond) {
   let component;
+  let effect;
+  let cleanup;
   const module = loadWebModule("../src/app/(app)/operations/settlement-sheet-card.tsx", {
     imports: {
       "@storyboard/shared": shared,
       "@storyboard/ui": { SurfaceCard: "section" },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
-      react: { useState: (initial) => component.useState(initial) }
+      react: { useState: (initial) => component.useState(initial), useEffect: (callback) => { effect = callback; } }
     },
     globals: { Intl }
   });
   component = mountComponent(module.SettlementSheetCard);
-  return { component, module };
+  return {
+    component,
+    module,
+    async loadSheet(props, id = "e1") {
+      input(component.render(props), "Show").props.onChange({ target: { value: id } });
+      return this.runLoadEffect(props);
+    },
+    async runLoadEffect(props) {
+      component.render(props);
+      cleanup?.();
+      cleanup = effect();
+      await new Promise(setImmediate);
+      return component.render(props);
+    }
+  };
 }
 
 const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
@@ -35,17 +51,17 @@ const input = (tree, label) => elements(elements(tree).find(({ type, props }) =>
 
 test("choosing a show loads its sheet, previews the deal, and saves the terms as a draft", async () => {
   const requests = [];
-  const { component } = load(requests, async (_path, init) => init?.method === "PUT"
+  const card = load(requests, async (_path, init) => init?.method === "PUT"
     ? sheet({ termsSource: "saved", terms: init.json.deal, settlement: { id: "s1", status: "draft" } })
     : sheet());
-  const props = { artistId: "test-band", canManage: true, shows };
+  const { component } = card;
+  let saves = 0;
+  const props = { artistId: "test-band", canManage: true, shows, settlements: [], onSaved: () => { saves++; } };
   let tree = component.render(props);
   const options = elements(tree).filter(({ type }) => type === "option").map(({ props: p }) => p.value);
   assert.deepEqual(options, ["", "e1"], "only gigs are offered");
   assert.match(text(tree), /Nothing is paid or sent\./);
-  input(tree, "Show").props.onChange({ target: { value: "e1" } });
-  await new Promise(setImmediate);
-  tree = component.render(props);
+  tree = await card.loadSheet(props);
   assert.match(text(tree), /Filled in from the accepted deal/);
   assert.equal(input(tree, "Guarantee").props.value, "400.00");
   assert.match(text(tree), /asked for a\s+\$100\.00\s+deposit/);
@@ -75,15 +91,15 @@ test("choosing a show loads its sheet, previews the deal, and saves the terms as
   tree = component.render(props);
   assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /saved as a draft\.\s+Nothing was paid or sent\./);
   assert.match(text(tree), /Example One\s+·\s+50\s+%\s+\$187\.50/);
+  assert.equal(saves, 1);
 });
 
 test("bad figures are refused before any save, and a finalized or read-only sheet has no save button", async () => {
   const requests = [];
-  const { component, module } = load(requests, async () => sheet({ terms: null, termsSource: null, splits: [], splitsReason: "No active member has a default split yet. Choose the splits on this sheet." }));
-  const props = { artistId: "test-band", canManage: true, shows };
-  input(component.render(props), "Show").props.onChange({ target: { value: "e1" } });
-  await new Promise(setImmediate);
-  let tree = component.render(props);
+  const card = load(requests, async () => sheet({ terms: null, termsSource: null, splits: [], splitsReason: "No active member has a default split yet. Choose the splits on this sheet." }));
+  const { component, module } = card;
+  const props = { artistId: "test-band", canManage: true, shows, settlements: [], onSaved() {} };
+  let tree = await card.loadSheet(props);
   assert.match(text(tree), /No deal terms on file/);
   assert.match(text(tree), /No active member has a default split yet/);
   elements(tree).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
@@ -97,16 +113,32 @@ test("bad figures are refused before any save, and a finalized or read-only shee
   assert.equal(module.percentToBasisPoints("1.234").ok, false);
   assert.equal(module.dealFromFields({ type: "guarantee", guarantee: "12.345", doorGross: "", doorCosts: "", share: "", deposit: "" }).ok, false);
 
-  const locked = load([], async () => sheet({ settlement: { id: "s1", status: "finalized" } })).component;
-  input(locked.render(props), "Show").props.onChange({ target: { value: "e1" } });
-  await new Promise(setImmediate);
-  tree = locked.render(props);
+  const locked = load([], async () => sheet({ settlement: { id: "s1", status: "finalized" } }));
+  tree = await locked.loadSheet(props);
   assert.match(text(tree), /This settlement is\s+finalized\s+\./);
+  assert.match(text(tree), /Finalized gross\s+\$400\.00/);
+  assert.match(text(tree), /Finalized net\s+\$375\.00/);
+  assert.doesNotMatch(text(tree), /Still to collect tonight/);
   assert.equal(elements(tree).some(({ type, props: p }) => type === "button" && p.type === "submit"), false);
 
-  const viewer = load([], async () => sheet()).component;
+  const viewer = load([], async () => sheet());
   const viewerProps = { ...props, canManage: false };
-  input(viewer.render(viewerProps), "Show").props.onChange({ target: { value: "e1" } });
-  await new Promise(setImmediate);
-  assert.equal(elements(viewer.render(viewerProps)).some(({ type, props: p }) => type === "button" && p.type === "submit"), false);
+  tree = await viewer.loadSheet(viewerProps);
+  assert.equal(elements(tree).some(({ type, props: p }) => type === "button" && p.type === "submit"), false);
+});
+
+test("finalization hides the loaded draft and reloads the selected show's recorded figures", async () => {
+  let status = "draft";
+  const requests = [];
+  const card = load(requests, async () => sheet({ settlement: { id: "s1", status } }));
+  const props = { artistId: "test-band", canManage: true, shows, settlements: [], onSaved() {} };
+  await card.loadSheet(props);
+  status = "finalized";
+  const updated = { ...props, settlements: [{ status, event: { id: "e1" } }] };
+  assert.doesNotMatch(text(card.component.render(updated)), /Save settlement sheet/);
+  assert.match(text(await card.runLoadEffect(updated)), /Finalized net/);
+  assert.deepEqual(sent(requests), [
+    ["test-band", "/settlement-sheets/e1", "GET", null],
+    ["test-band", "/settlement-sheets/e1", "GET", null]
+  ]);
 });

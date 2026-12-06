@@ -1,7 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 import { buildE2eEnvironment } from "../../scripts/e2e-environment.mjs";
+import { requireTestDatabaseUrl } from "../../scripts/test-database.mjs";
 
 const root = "../..";
+const testEnvironment = { ...process.env, DATABASE_URL: requireTestDatabaseUrl() };
 const normalizeUrl = (value: string) => value.replace(/\/$/, "");
 const webUrl = normalizeUrl(process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000");
 const apiUrl = normalizeUrl(process.env.E2E_API_URL ?? "http://127.0.0.1:4000");
@@ -35,7 +37,7 @@ export default defineConfig({
       cwd: root,
       url: `${apiUrl}/health`,
       env: buildE2eEnvironment({
-        ...process.env,
+        ...testEnvironment,
         NODE_ENV: "development",
         AUTH_DEV_BYPASS: "true",
         API_PORT: apiPort,
@@ -50,7 +52,7 @@ export default defineConfig({
       command: `pnpm --filter @storyboard/web exec next start --port ${webPort}`,
       cwd: root,
       url: webUrl,
-      env: buildE2eEnvironment({ ...process.env, NODE_ENV: "production" }),
+      env: buildE2eEnvironment({ ...testEnvironment, NODE_ENV: "production" }),
       reuseExistingServer: false
     }
   ]
