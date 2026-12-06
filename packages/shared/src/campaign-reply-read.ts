@@ -204,6 +204,24 @@ function tentativeNamedDates(text: string, receivedAt: Date | string) {
   return maybe;
 }
 
+/** A named date that is only that day or so / -ish / thereabouts is not an offered night. */
+const OR_SO_AFTER = /^(?:\s*(?:-?\s*ish\b|or\s+so\b|or\s+thereabouts\b))/i;
+
+function orSoNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  const markIfFuzzy = (match: RegExpMatchArray) => {
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    if (!OR_SO_AFTER.test(after)) return;
+    const first = campaignReplyDates(match[0], receivedAt)[0];
+    if (first) windowed.add(first);
+  };
+  for (const match of [...text.matchAll(NAMED_DATE)]) markIfFuzzy(match);
+  for (const match of [...text.matchAll(DAY_MONTH)]) markIfFuzzy(match);
+  for (const match of [...text.matchAll(NUMERIC_DATE)]) markIfFuzzy(match);
+  for (const match of [...text.matchAll(ISO_DATE)]) markIfFuzzy(match);
+  return windowed;
+}
+
 /** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
 export function campaignReplyFee(text: string): number | null {
   // A named fee mocked against the room (an N-cap room) with a standalone
@@ -345,7 +363,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
 
   const dates = campaignReplyDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !maybeNights.has(day));
+  const orSoNights = orSoNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !maybeNights.has(day) && !orSoNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
