@@ -102,7 +102,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
-  if (!questions.length && !unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
+  if (!unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
     for (const line of [authored, authoredSubject && subject.trim()].join("\n").split("\n")) {
       const clause = affirmative.exec(line.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[!.]+\?/g, "?"))?.[1];
       if (!clause) continue;

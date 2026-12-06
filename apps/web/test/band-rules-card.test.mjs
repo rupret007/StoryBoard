@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { EMPTY_BAND_RULES, WEEKDAY_NAMES, bookingCopyLintViolations } from "@storyboard/shared";
+import { EMPTY_BAND_RULES, WEEKDAY_NAMES, bandRulesPatchSchema, bookingCopyLintViolations } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const view = (patch = {}, rules = {}) => ({
@@ -12,7 +12,7 @@ function load(requests, respond = async () => view()) {
   let component;
   const { BandRulesCard } = loadWebModule("../src/app/(app)/band/band-rules-card.tsx", {
     imports: {
-      "@storyboard/shared": { WEEKDAY_NAMES },
+      "@storyboard/shared": { WEEKDAY_NAMES, bandRulesPatchSchema },
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       react: { useState: (initial) => component.useState(initial) }
@@ -92,7 +92,7 @@ test("an owner must save edits before approving the version shown on screen", ()
 test("members save but cannot approve; viewers only read; bad numbers and failures are honest", async () => {
   const requests = [];
   const pending = view({ configured: true, updatedAt: "2026-12-03T20:00:00.000Z", facts: ["Fee floor: $400.00"] }, { feeFloorMinor: 40000 });
-  const member = load(requests, async () => { throw new Error("Use neutral wording (covers)"); });
+  const member = load(requests, async () => { throw new Error("RULE_SAVE_UNAVAILABLE"); });
   const props = { artistId: "test-band", canManage: true, isOwner: false, initial: pending };
   assert.equal(button(member.render(props), "Approve these rules"), undefined);
   input(member.render(props), "Longest drive").props.onChange({ target: { value: "ninety" } });
@@ -102,14 +102,18 @@ test("members save but cannot approve; viewers only read; bad numbers and failur
   input(member.render(props), "Longest drive").props.onChange({ target: { value: "90" } });
   elements(member.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
   await new Promise(setImmediate);
-  assert.match(text(elements(member.render(props)).find(({ props: p }) => p?.role === "alert")), /Use neutral wording/);
+  const copy = text(elements(member.render(props)).find(({ props: p }) => p?.role === "alert"));
+  assert.match(copy, /Copy your edits, then refresh/);
+  assert.doesNotMatch(copy, /RULE_SAVE_UNAVAILABLE/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.equal(input(member.render(props), "Longest drive").props.value, "90");
 
   const viewer = load([]).render({ artistId: "test-band", canManage: false, isOwner: false, initial: pending });
   assert.equal(elements(viewer).find(({ type }) => type === "button"), undefined);
   assert.equal(input(viewer, "Fee floor").props.disabled, true);
   assert.match(text(viewer), /read-only access/);
   assert.match(text(viewer), /Fee floor: \$400\.00/);
-  assert.match(text(load([]).render({ artistId: "test-band", canManage: true, isOwner: true, initial: null })), /missing rules are not the same as no rules/);
+  assert.match(text(load([]).render({ artistId: "test-band", canManage: true, isOwner: true, initial: null })), /couldn’t load the booking rules. Refresh/);
 });
 
 test("the band page loads rules on their own and copy stays neutral", () => {
@@ -118,4 +122,36 @@ test("the band page loads rules on their own and copy stays neutral", () => {
   assert.match(page, /<BandRulesCard key=\{`rules-\$\{access\.artistId\}`\} artistId=\{access\.artistId\} canManage=\{access\.canManage\} isOwner=\{access\.isOwner\} initial=\{bandRules\} \/>/);
   const all = text(load([]).render({ artistId: "test-band", canManage: true, isOwner: true, initial: view() }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
+});
+
+test("rule validation names the field to fix and keeps the edit on screen", async () => {
+  const requests = [];
+  const component = load(requests);
+  const props = { artistId: "example-band", canManage: true, isOwner: true, initial: view() };
+  input(component.render(props), "Merch cut").props.onChange({ target: { value: "145" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  const tree = component.render(props);
+  const copy = text(elements(tree).find(({ props: p }) => p?.role === "alert"));
+  assert.match(copy, /Enter a merch cut from 0 to 100 percent/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.equal(input(tree, "Merch cut").props.value, "145");
+  assert.deepEqual(requests, []);
+});
+
+test("stale sign-off points the owner back to the saved rules without exposing API details", async () => {
+  const requests = [];
+  const component = load(requests, async () => {
+    throw Object.assign(new Error("400 STALE_VERSION"), { status: 400 });
+  });
+  const props = { artistId: "example-band", canManage: true, isOwner: true,
+    initial: view({ configured: true, updatedAt: "2026-12-06T09:00:00.000Z" }, { feeFloorMinor: 40000 }) };
+  button(component.render(props), "Approve these rules").props.onClick();
+  await new Promise(setImmediate);
+  const tree = component.render(props);
+  const copy = text(elements(tree).find(({ props: p }) => p?.role === "alert"));
+  assert.match(copy, /Refresh.*review.*saved rules/i);
+  assert.doesNotMatch(copy, /400|STALE_VERSION/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.match(text(tree), /Waiting for owner approval/);
 });

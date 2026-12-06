@@ -1,6 +1,6 @@
 "use client";
 
-import { WEEKDAY_NAMES } from "@storyboard/shared";
+import { bandRulesPatchSchema, WEEKDAY_NAMES } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -35,8 +35,29 @@ function wholeOrNull(text: string): number | null | undefined {
   return Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
-function errorText(cause: unknown, fallback: string) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : fallback;
+const RULE_INPUT_HELP: Partial<Record<keyof Rules, string>> = {
+  currency: "Enter a three-letter currency code such as USD.",
+  feeFloorMinor: "Enter a smaller fee floor in the selected currency.",
+  maxDriveMinutes: "Enter a drive limit from 0 to 2,880 minutes.",
+  setLengthMinutes: "Enter a set length from 1 to 600 minutes.",
+  backlineNotes: "Use neutral wording in Backline notes and keep the note to 2,000 characters or fewer.",
+  merchCutPercent: "Enter a merch cut from 0 to 100 percent.",
+  showsPerMonthGoal: "Enter a monthly show goal from 0 to 60.",
+  regions: "Enter up to 20 different regions separated by commas. Keep each name to 100 characters or fewer.",
+  playbook: "Use neutral wording in the answers. Keep each topic to 200 characters or fewer and each answer to 4,000 or fewer."
+};
+
+function rulesError(cause: unknown, action: "save" | "approve") {
+  const status = cause && typeof cause === "object" && "status" in cause ? cause.status : undefined;
+  if (status === 401) return "Sign in to StoryBoard again, then reopen your band’s booking rules.";
+  if (status === 403) {
+    return action === "approve" ? "Ask an owner of this band to approve the rules."
+      : "Ask an owner or member of this band to save the rules.";
+  }
+  if (status === 429) return "Wait a minute, then check the saved rules before trying again.";
+  return action === "approve"
+    ? "StoryBoard couldn’t confirm approval. Refresh this page and review the saved rules before approving again."
+    : "StoryBoard couldn’t confirm the save. Copy your edits, then refresh this page to check the saved rules.";
 }
 
 /** The band's booking rules. Starts empty; nothing is filled in for the band. */
@@ -53,12 +74,16 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
     return (
       <SurfaceCard>
         <h2 className="text-lg font-semibold">Booking rules</h2>
-        <p role="alert" className="mt-2 text-sm text-amber-100">Booking rules could not be loaded. Refresh to try again; missing rules are not the same as no rules.</p>
+        <p role="alert" className="mt-2 text-sm text-amber-100">StoryBoard couldn’t load the booking rules. Refresh this page to try again.</p>
       </SurfaceCard>
     );
   }
 
-  const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const set = (patch: Partial<Draft>) => {
+    setDraft({ ...draft, ...patch });
+    setMessage(null);
+    setError(null);
+  };
   const hasUnsavedChanges = JSON.stringify(draft) !== JSON.stringify(toDraft(view.rules));
 
   async function save() {
@@ -69,6 +94,11 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
       setError("Use plain numbers, like 400 for the fee floor or 90 for minutes. Leave a box empty if it is not set.");
       return;
     }
+    const playbook = draft.playbook.map(({ topic, answer }) => ({ topic: topic.trim(), answer: answer.trim() }));
+    if (playbook.some(({ topic, answer }) => Boolean(topic) !== Boolean(answer))) {
+      setError("Fill in both the topic and the answer, or remove the unfinished answer before saving.");
+      return;
+    }
     const json = {
       currency: draft.currency.trim().toUpperCase() || "USD",
       feeFloorMinor: fee === null ? null : Math.round(fee * 100),
@@ -76,18 +106,24 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
       preferredNights: [...draft.nights].sort((a, b) => a - b),
       backlineNotes: draft.backline.trim() || null,
       regions: draft.regions.split(",").map((region) => region.trim()).filter(Boolean),
-      playbook: draft.playbook.map((entry) => ({ topic: entry.topic.trim(), answer: entry.answer.trim() })).filter((entry) => entry.topic && entry.answer)
+      playbook: playbook.filter(({ topic }) => topic)
     };
+    const parsed = bandRulesPatchSchema.safeParse(json);
+    if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path[0] as keyof Rules | undefined;
+      setError((field && RULE_INPUT_HELP[field]) || "Review the booking rules and correct the entries before saving.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const saved = await scopedApiFetch(artistId)<BandRulesView>("/band-rules", { method: "PATCH", json });
+      const saved = await scopedApiFetch(artistId)<BandRulesView>("/band-rules", { method: "PATCH", json: parsed.data });
       setView(saved);
       setDraft(toDraft(saved.rules));
       setMessage(isOwner ? "Saved. Approve the rules when they look right." : "Saved. An owner needs to approve the changes.");
     } catch (cause) {
-      setError(errorText(cause, "The rules could not be saved. Try again."));
+      setError(rulesError(cause, "save"));
     } finally {
       setBusy(false);
     }
@@ -103,7 +139,7 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
       setView(approved);
       setMessage("Booking rules approved. StoryBoard will use this saved version to check offers.");
     } catch (cause) {
-      setError(errorText(cause, "The rules could not be approved. Reload and try again."));
+      setError(rulesError(cause, "approve"));
     } finally {
       setBusy(false);
     }
