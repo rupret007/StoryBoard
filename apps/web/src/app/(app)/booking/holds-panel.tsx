@@ -106,12 +106,18 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
                 {hold.conflicts.length ? (
                   <p className="mt-1 text-amber-100">Also that day: {hold.conflicts.map((item) => item.label).join("; ")}</p>
                 ) : null}
-                <p className="mt-2 font-medium">{hold.nextStep}</p>
+                <p className="mt-2 font-medium">{hold.state === "expired"
+                  ? "Check that the venue still agrees to the date and terms before recording the show."
+                  : "Record the show once the venue agrees to the date and terms."}</p>
                 {canManage ? (
-                  <button type="button" className="sb-btn-secondary mt-2 min-h-11" disabled={busy !== null} onClick={() => void release(hold)}>
-                    {busy === hold.id ? "Releasing…" : "Release"}
-                  </button>
-                ) : null}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <a href={`/booking?opportunity=${encodeURIComponent(hold.id)}#opportunity-${encodeURIComponent(hold.id)}`}
+                      className="sb-btn-primary min-h-11">Review and confirm show</a>
+                    <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => void release(hold)}>
+                      {busy === hold.id ? "Releasing…" : "Release"}
+                    </button>
+                  </div>
+                ) : <p className="mt-1 text-[var(--text-secondary)]">An owner or member can record the show.</p>}
               </li>
             ))}
           </ol>

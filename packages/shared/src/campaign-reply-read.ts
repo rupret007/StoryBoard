@@ -122,6 +122,8 @@ const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?
 const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
 const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
+/** A named night that does not work, is taken, or is already booked is not an offered date. */
+const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|is taken|already taken|already booked)\b/i;
 /** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
 const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
 /** A night already held for someone else is not an offered date for us. */
@@ -210,6 +212,16 @@ function bookingClauses(text: string) {
     .flatMap((part) => part.split(/\s*(?:,\s+|\s+)(?:but|however|instead)\b\s*/i))
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+/** Named nights marked taken / not available / does not work in their own clause. */
+function unavailableNamedDates(text: string, receivedAt: Date | string) {
+  const taken = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_UNAVAILABLE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) taken.add(day);
+  }
+  return taken;
 }
 
 /** Named nights marked only as a maybe / still-to-check in their own clause. */
@@ -364,7 +376,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const dates = campaignReplyDates(text, message.receivedAt);
   const aroundNights = aroundWindowNamedDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !aroundNights.has(day) && !maybeNights.has(day));
+  const takenNights = unavailableNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !aroundNights.has(day) && !maybeNights.has(day) && !takenNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });

@@ -1,18 +1,24 @@
 import type { ApprovalsService } from "../approvals/approvals.service";
 import type { RequestOperator } from "../auth/request-operator";
-import type { BookingAgentAction, Prisma } from "../generated/prisma/client";
+import type { BookingAgentAction, BookingProspect, Prisma } from "../generated/prisma/client";
 import type { GmailDraft } from "../integrations/adapters/adapter.types";
 
 export async function requestFirstPitchApproval(tx: Prisma.TransactionClient, approvals: ApprovalsService,
-  action: BookingAgentAction, prospectId: string, contactId: string, message: GmailDraft, day: string, actor?: RequestOperator) {
+  action: BookingAgentAction, prospect: Pick<BookingProspect, "id" | "opportunityId">,
+  contactId: string, message: GmailDraft, day: string, actor?: RequestOperator) {
   const { artistId } = action;
   const name = `Agent batch ${day}`;
+  const opportunity = prospect.opportunityId ? await tx.bookingOpportunity.findFirst({
+    where: { id: prospect.opportunityId, artistId }, select: { id: true }
+  }) : null;
   // One recipient per approval gives the reviewer a separate decision for each pitch.
   const campaign = await tx.bookingCampaign.create({
     data: {
       artistId, name, status: "active", deliveryMode: "draft_only",
       subjectTemplate: message.subject, bodyTemplate: action.body,
-      recipients: { create: { prospectId, contactId, status: "approval_requested" } }
+      recipients: { create: {
+        prospectId: prospect.id, contactId, opportunityId: opportunity?.id ?? null, status: "approval_requested"
+      } }
     },
     include: { recipients: { select: { id: true } } }
   });
