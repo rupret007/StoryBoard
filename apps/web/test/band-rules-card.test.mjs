@@ -71,6 +71,22 @@ test("saving sends whole numbers in cents and minutes, then waits for an owner",
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests).at(-1), ["test-band", "/band-rules/approve", "POST", { updatedAt: savedAt }]);
   assert.match(text(component.render(props)), /Approved by an owner/);
+  assert.match(text(component.render(props)), /Booking rules approved\. StoryBoard will use this saved version to check offers/);
+});
+
+test("an owner must save edits before approving the version shown on screen", () => {
+  const requests = [];
+  const pending = view({ configured: true, updatedAt: "2026-12-03T20:00:00.000Z" }, { feeFloorMinor: 40000 });
+  const component = load(requests);
+  const props = { artistId: "test-band", canManage: true, isOwner: true, initial: pending };
+  let tree = component.render(props);
+  assert.equal(button(tree, "Approve these rules").props.disabled, false);
+  input(tree, "Fee floor").props.onChange({ target: { value: "450" } });
+  tree = component.render(props);
+  assert.equal(button(tree, "Approve these rules").props.disabled, true);
+  assert.match(text(tree), /Save your changes before approving the rules/);
+  button(tree, "Approve these rules").props.onClick();
+  assert.deepEqual(requests, []);
 });
 
 test("members save but cannot approve; viewers only read; bad numbers and failures are honest", async () => {

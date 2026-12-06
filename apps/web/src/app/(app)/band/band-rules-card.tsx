@@ -59,6 +59,7 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
   }
 
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
+  const hasUnsavedChanges = JSON.stringify(draft) !== JSON.stringify(toDraft(view.rules));
 
   async function save() {
     if (!draft) return;
@@ -93,14 +94,14 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
   }
 
   async function approve() {
-    if (!view?.updatedAt) return;
+    if (!view?.updatedAt || hasUnsavedChanges) return;
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const approved = await scopedApiFetch(artistId)<BandRulesView>("/band-rules/approve", { method: "POST", json: { updatedAt: view.updatedAt } });
       setView(approved);
-      setMessage("Approved. These rules now show on offers.");
+      setMessage("Booking rules approved. StoryBoard will use this saved version to check offers.");
     } catch (cause) {
       setError(errorText(cause, "The rules could not be approved. Reload and try again."));
     } finally {
@@ -165,7 +166,10 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <button type="submit" className="sb-btn-primary min-h-11" disabled={busy}>{busy ? "Saving…" : "Save rules"}</button>
               {isOwner && view.configured && !view.approved ? (
-                <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => void approve()}>Approve these rules</button>
+                <button type="button" className="sb-btn-secondary min-h-11" disabled={busy || hasUnsavedChanges} onClick={() => void approve()}>Approve these rules</button>
+              ) : null}
+              {isOwner && view.configured && !view.approved && hasUnsavedChanges ? (
+                <p className="w-full text-[var(--text-secondary)]">Save your changes before approving the rules.</p>
               ) : null}
             </div>
           ) : (
