@@ -107,6 +107,21 @@ test("Spanish vacation or away wording is out of office", () => {
   );
 });
 
+test("stacked never then except that lands on not is not a yes", () => {
+  // New wording, not the hard-set Not booking? Us? Never. Except we are, for you, definitely not.
+  assert.equal(
+    classify("", "Hold a night? Us? Never. Except we would, for this routing, definitely not.", "2026-12-05").kind,
+    "unknown"
+  );
+  assert.equal(
+    classify("", "Skip the date? Please. Never. Except we are, for this band, actually not.", "2026-12-05").kind,
+    "unknown"
+  );
+  // A real yes is still a yes. Rhetorical questions without the stack still ask.
+  assert.equal(classify("", "Yes, we'd love to have you!", "2026-12-05").kind, "yes");
+  assert.equal(classify("", "Who else is on the bill?", "2026-12-05").kind, "needs_info");
+});
+
 for (const [name, subject, body, expected] of cases) {
   test(`reply classifier: ${name}`, () => {
     const result = classify(subject, body, "2027-01-04");
