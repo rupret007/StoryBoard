@@ -163,6 +163,30 @@ test("reader catches short-form yes, soft not-booking, request-to-hear and mid-b
   assert.equal(auto.kind, "auto_reply");
 });
 
+test("auto-reply wording plus away or return wording reads as out of office", () => {
+  const leave = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Automatic response: Taking leave",
+    body: "I'm on annual leave this week and will write back when I'm back.",
+    receivedAt: DEC
+  });
+  assert.equal(leave.kind, "out_of_office");
+  const holiday = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Thanks for writing",
+    body: "This is an automatic reply. We're on holiday until next week.",
+    receivedAt: DEC
+  });
+  assert.equal(holiday.kind, "out_of_office");
+  const received = readCampaignReply({
+    fromEmail: "box@cedar-room.example.test",
+    subject: "Automatic reply: Received",
+    body: "This is an automatic response. A coordinator will read submissions in order.",
+    receivedAt: DEC
+  });
+  assert.equal(received.kind, "auto_reply");
+});
+
 test("a dates question is answered only with the open nights given, two or three of them, in order", async () => {
   const facts = { signerName: "Sam", openDates: ["2027-01-22", "2027-01-15", "2027-01-29", "2027-02-05", "2027-01-15"] };
   const answer = read("Sounds fun. What dates are you looking at?\n\nThanks,\nDana", { facts });
