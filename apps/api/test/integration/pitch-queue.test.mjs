@@ -47,17 +47,21 @@ const approval = (artistId, id, day, options = {}) => client.approvalRequest.cre
 } });
 const venue = (artistId, name, facts) => client.venue.create({ data: { artistId, name, city: "Example City", ...facts } });
 
-async function pitch(artistId, name, day, venues, status = "pending") {
-  const campaign = await client.bookingCampaign.create({ data: { artistId, name, subjectTemplate: message.subject, bodyTemplate: message.body } });
+async function pitch(artistId, name, day, venues, { status = "pending", deliveryMode = "draft_only" } = {}) {
+  const campaign = await client.bookingCampaign.create({ data: { artistId, name, deliveryMode, subjectTemplate: message.subject, bodyTemplate: message.body } });
   const recipients = [];
   for (const room of venues) {
     const prospect = await client.bookingProspect.create({ data: { artistId, venueId: room.id, kind: "venue", name: room.name, city: room.city } });
     recipients.push(await client.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id } }));
   }
-  const row = await approval(artistId, name, day, { status, payload: {
-    drafts: recipients.map(() => ({ message })),
-    campaign: { campaignId: campaign.id, recipients: recipients.map(({ id }) => ({ recipientId: id, followUpDueAt: date(28).toISOString() })) }
-  } });
+  const row = await approval(artistId, name, day, {
+    status,
+    actionType: deliveryMode === "send_on_execution" ? "outbound_email_send_batch" : "outbound_email_batch",
+    payload: {
+      drafts: recipients.map(() => ({ message })),
+      campaign: { campaignId: campaign.id, deliveryMode, recipients: recipients.map(({ id }) => ({ recipientId: id, followUpDueAt: date(28).toISOString() })) }
+    }
+  });
   await client.bookingCampaign.update({ where: { id: campaign.id }, data: { approvalRequestId: row.id } });
   await client.bookingCampaignDelivery.createMany({ data: recipients.map(({ id }) => ({ artistId, approvalId: row.id, recipientId: id })) });
   return row;
@@ -77,9 +81,9 @@ test("pending pitch approvals keep their queue slots but rank across pages by th
   const reply = await approval(artistId, "Reply to a venue", 2, { payload: { drafts: [{ message: { ...message, threadId: "example-thread" } }], bookingReplyId: "reply-1" } });
   const low = await pitch(artistId, "Low pitch", 3, [weak]);
   const batch = await pitch(artistId, "Three-room pitch", 4, [weak, strong, unknown]);
-  const high = await pitch(artistId, "Best pitch", 5, [strong], "proposed");
+  const high = await pitch(artistId, "Best pitch", 5, [strong], { status: "proposed", deliveryMode: "send_on_execution" });
   const commandPitch = await approval(artistId, "Command pitch", 5, { payload: { proposedInCommand: true, drafts: [{ venueId: strong.id, message }] } });
-  const alreadyApproved = await pitch(artistId, "Already approved", 6, [strong], "approved");
+  const alreadyApproved = await pitch(artistId, "Already approved", 6, [strong], { status: "approved" });
   const mismatched = await pitch(artistId, "Missing linked venue", 7, [foreign]);
   await pitch(otherArtistId, "Outside approval", 1, [foreign]);
 
@@ -90,6 +94,7 @@ test("pending pitch approvals keep their queue slots but rank across pages by th
   assert.deepEqual(second.pendingDecision.map(({ id }) => id), [batch.id, low.id, unscored.id]);
   assert.deepEqual(third.pendingDecision.map(({ id }) => id), [mismatched.id]);
   assert.equal(first.counts.pendingDecision, 7);
+  assert.equal(first.pendingDecision[0].actionType, "outbound_email_send_batch");
   assert.equal(first.pendingDecision[0].pitchFit.score, 100);
   assert.equal(second.pendingDecision[0].pitchFit.score, 50);
   assert.equal(second.pendingDecision[0].pitchFit.scoredVenueCount, 2);
