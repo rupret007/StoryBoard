@@ -17,14 +17,14 @@ export default async function ApprovalsPage() {
     });
   } catch {
     loadError =
-      "StoryBoard could not load the approval queue. Its status is unknown; refresh after the API is available.";
+      "StoryBoard couldn’t load the approval queue. Refresh this page to try again.";
   }
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Approval center"
-        description="Decide what may proceed, run approved work deliberately, and preserve append-only evidence when a provider outcome must be checked."
+        description="Review requests, approve what should go ahead, and check the results."
       />
       <p className="text-sm"><Link href="/approvals/quick" className="underline">Quick approvals (phone view)</Link></p>
       <ApprovalsClient key={access?.artistId} artistId={access?.artistId ?? null} initialQueue={queue} loadError={loadError} />
