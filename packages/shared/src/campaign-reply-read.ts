@@ -717,7 +717,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (offeredDates.length && !HELD_ELSEWHERE.test(text) && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
+  } else if (offeredDates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else {
