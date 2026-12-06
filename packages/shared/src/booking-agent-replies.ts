@@ -8,7 +8,7 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
 const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b|^\s*no[.!]?\s*$/i;
-const affirmative = /(?:^|[.!]\s*)((?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) (?:book|do)(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) (?:confirmed|in)|(?:booking |show )?confirmed)(?: (?:for|on) (?:\d{4}-\d{2}-\d{2}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}))?)(?:[.!](?![!?])|$)/i;
+const affirmative = /(?:^|[.!]\s*)((?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) (?:book|do)(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) (?:confirmed|in)|(?:booking |show )?confirmed)(?: (?:for|on) (?:\d{4}-\d{2}-\d{2}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?))?)(?:[.!](?![!?])|$)/i;
 const dateOffer = /\b(?:we (?:can|could) (?:offer|do|host)|we have|are you (?:free|available)|how about|would .+ work|does .+ work|can you (?:do|play))\b/i;
 const counter = /\b(?:counter[ -]?offer|instead|(?:shorter|longer|different) (?:set|slot)|if you (?:can|could)|we (?:can|could) (?:offer|do) .*(?:opening|support|slot))\b/i;
 const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -149,7 +149,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
     /^(?:please\s+|(?:can|could|would|will) you\b|(?:what|where|when|who|how)\b|(?:send|share|tell)\b)/i.test(clause));
   const { extractedDates, hasDate, unresolvedDate } = dateEvidence(text, referenceDate);
   const evidence = [header, content].join("\n");
-  const mentionsMoneyOrContract = requiresHumanEscalation(evidence);
+  const mentionsMoneyOrContract = requiresHumanEscalation([header, raw].join("\n"));
   function result(kind: BookingAgentReplyKind, confidence = 0.95, affirmativeLine?: string) {
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
