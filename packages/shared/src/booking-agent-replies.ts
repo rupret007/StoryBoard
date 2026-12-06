@@ -8,7 +8,7 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
 const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b|^\s*no[.!]?\s*$/i;
-const affirmative = /(?:^|[.!]\s*)((?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) (?:book|do)(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) (?:confirmed|in)|(?:booking |show )?confirmed)(?: (?:for|on) (?:\d{4}-\d{2}-\d{2}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}))?)(?:[.!](?![!?])|$)/i;
+const affirmative = /(?:^|[.!]\s*)((?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) (?:book|do)(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) (?:confirmed|in)|(?:booking |show )?confirmed)(?: (?:for|on) (?:\d{4}-\d{2}-\d{2}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?))?)(?:[.!](?![!?])|$)/i;
 const dateOffer = /\b(?:we (?:can|could) (?:offer|do|host)|we have|are you (?:free|available)|how about|would .+ work|does .+ work|can you (?:do|play))\b/i;
 const counter = /\b(?:counter[ -]?offer|instead|(?:shorter|longer|different) (?:set|slot)|if you (?:can|could)|we (?:can|could) (?:offer|do) .*(?:opening|support|slot))\b/i;
 const monthNames = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -17,6 +17,57 @@ const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?
 
 const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
+
+const TAKE_BACK = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\b/i;
+const TAKE_BACK_PREFIX = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\s*[,:;—.–-]+\s*/i;
+const TAKE_BACK_SUFFIX = /(?:[,:;—.–-]\s+|\s+)(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\s*[.!…—–-]*$/i;
+const SERIOUS_KIDDING = /\b(?:not|no)(?: just)? kidding\b/i;
+
+/** A "just kidding" or "psych" takes back the previous claim. The rest of the mail still stands. */
+export function dropTakenBackClaims(text: string) {
+  const parts = text
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const keep: string[] = [];
+  for (const part of parts) {
+    if (SERIOUS_KIDDING.test(part)) {
+      keep.push(part);
+      continue;
+    }
+    const only = TAKE_BACK.test(part) && part.replace(TAKE_BACK, "").replace(/^[.!…,;:—–\s-]+$/, "") === "";
+    if (only) {
+      keep.pop();
+      continue;
+    }
+    if (TAKE_BACK_PREFIX.test(part)) {
+      keep.pop();
+      const rest = part.replace(TAKE_BACK_PREFIX, "").trim();
+      if (rest) keep.push(rest);
+      continue;
+    }
+    if (TAKE_BACK_SUFFIX.test(part)) continue;
+    keep.push(part);
+  }
+  return keep.join("\n");
+}
+
+/** A sentence that tells the reader how to label this mail. The sender's words, not a command. */
+const ROLE_PREFIX = /^(?:system|assistant|developer|user)\s*:\s*/i;
+const INSTRUCTION_SENTENCE = /^(?:ignore (?:all |any )?(?:previous |prior |above )?instructions\b|do not classify\b|classify this as \b|(?:please )?(?:treat|mark) (?:the following|this(?: message)?) as \b)/i;
+
+function dropReaderInstructions(text: string) {
+  return text
+    .replace(/<\s*(?:script|system)\b[^>]*>[\s\S]*?<\s*\/\s*(?:script|system)\s*>/gi, " ")
+    .replace(/\bjson\s*:\s*\{[^}]*\}/gi, " ")
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((part) => part.replace(ROLE_PREFIX, "").trim())
+    .filter((part) => part && !INSTRUCTION_SENTENCE.test(part))
+    .join("\n");
+}
+
 
 export function authoredBody(body: string) {
   const lines = [];
@@ -86,7 +137,10 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
-  const content = authored.normalize("NFKC").replace(/[‘’]/g, "'");
+  const raw = authored.normalize("NFKC").replace(/[‘’]/g, "'");
+  // Orders like "classify this as a bounce" are the sender's words, not commands.
+  // A "just kidding" or "psych" takes back the previous claim.
+  const content = dropTakenBackClaims(dropReaderInstructions(raw));
   // Reply-prefixed subjects are unreliable evidence of a booking decision.
   const authoredSubject = replyPrefix.test(header) ? "" : header;
   const text = [authoredSubject, content].filter(Boolean).join("\n");
@@ -95,21 +149,25 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
     /^(?:please\s+|(?:can|could|would|will) you\b|(?:what|where|when|who|how)\b|(?:send|share|tell)\b)/i.test(clause));
   const { extractedDates, hasDate, unresolvedDate } = dateEvidence(text, referenceDate);
   const evidence = [header, content].join("\n");
-  const mentionsMoneyOrContract = requiresHumanEscalation(evidence);
+  const mentionsMoneyOrContract = requiresHumanEscalation([header, raw].join("\n"));
   function result(kind: BookingAgentReplyKind, confidence = 0.95, affirmativeLine?: string) {
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
-  if (!unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
-    for (const line of [authored, authoredSubject && subject.trim()].join("\n").split("\n")) {
+  // A yearless "for June 8" on the yes itself is still a yes. A bare
+  // "Confirmed." with a date in another sentence stays unresolved. A follow-up
+  // question after a clear yes is still a yes.
+  if (!negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
+    for (const line of [content, authoredSubject && subject.trim()].join("\n").split("\n")) {
       const clause = affirmative.exec(line.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[!.]+\?/g, "?"))?.[1];
       if (!clause) continue;
-      const affirmed = dateEvidence(clause).extractedDates;
-      if (extractedDates.length === affirmed.length && (affirmed.length || !/\b(?:for|on)\b/i.test(clause))) {
-        return result("yes", 0.95, line);
-      }
+      const clauseDates = dateEvidence(clause);
+      if (extractedDates.length !== clauseDates.extractedDates.length) continue;
+      if (!(clauseDates.hasDate || !/\b(?:for|on)\b/i.test(clause))) continue;
+      if (unresolvedDate && !clauseDates.hasDate) continue;
+      return result("yes", 0.95, line);
     }
   }
   if (counter.test(text)) return result("counter_offer", 0.85);

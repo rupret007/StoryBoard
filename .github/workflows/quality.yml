@@ -82,7 +82,8 @@ jobs:
         run: docker compose -f docker-compose.app.yml up --build --wait
       - name: Verify API readiness and local development login
         run: |
-          curl --fail --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:4000/ready
+          curl --fail --retry 12 --retry-all-errors --retry-delay 1 http://127.0.0.1:4000/ready |
+            jq -e '.queueCounts | [.waiting, .active, .delayed, .failed, .completed] | all(type == "number" and . >= 0)'
           curl --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/ --output landing.html
           grep -q 'href="http://localhost:4000/auth/dev/login"' landing.html
           ! grep -q 'href="http://api:4000/auth/' landing.html

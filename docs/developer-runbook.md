@@ -216,9 +216,15 @@ curl -s http://localhost:4000/meta | head
 ```
 
 `/health` only confirms that the HTTP process is responding. `/ready` is a
-safe, unauthenticated dependency probe: it checks Postgres and Redis and
-returns `503` until either is ready. Its response contains only boolean
-database/Redis/worker state; it never returns URLs, credentials, or queue data.
+public dependency probe that returns `503` if either Postgres or Redis is
+unavailable. Alongside the database, Redis, and worker flags, `queueCounts`
+reports whole-queue totals by job state. It contains counts only, with no job
+IDs or payloads. A failed or timed-out count read returns `null` for
+`queueCounts` and preserves the dependency status. A `503` also returns
+`queueCounts: null`.
+
+The API uses plain text Nest logs with ANSI color disabled when
+`NODE_ENV=production`.
 
 **Tasks API semantics:**
 
@@ -266,6 +272,18 @@ denies the request. The key is the socket address because `trustProxy` is off,
 so forwarded headers cannot choose the bucket. Behind a reverse proxy, all
 subscribers share the proxy's bucket. Add per-client limiting at that ingress,
 or enable `trustProxy` for that proxy only after a security review.
+
+### Sign-in and integration request limits
+
+The API allows 30 requests per minute for each registered `/auth` and
+`/integrations` route per socket address. `/auth/me` and `/integrations/status`
+each allow 300 per minute for routine app reads. When enabled in development,
+Dev login also allows 300 per minute for local browser workflows. A limit
+returns `429` with `Retry-After` in seconds. The fixed windows live in memory
+on each API process.
+The limiter takes the address directly from the socket, so clients behind the
+same proxy or NAT share that address's per-route limits. CORS preflight and
+the Stripe, Telegram, and Grok Bot delivery routes are exempt.
 
 ## Commands (`POST /commands/execute`)
 
@@ -1532,10 +1550,10 @@ Hosted Quality on the pull-request or `main` tip is the authority for the
 current Chromium, integration, and Compose-smoke counts. Locally, Prisma ships
 42 forward migrations. The read-only relationship diagnostic reports no
 violations (and logs non-fatal skips when optional tables are missing from
-older database snapshots). The rebuilt Compose bundle is verified in CI
-container-smoke, not by this runbook paragraph. The database and browser suites emit a non-fatal
-`pg@8.14.1` concurrent-`client.query()` deprecation warning; remove its source
-before a future `pg@9` upgrade without weakening transaction ownership.
+older database snapshots). CI container-smoke verifies the rebuilt Compose
+bundle. The API runs statements one at a time on each Prisma transaction's
+PostgreSQL connection. Keep the integration regression when evaluating the
+[upstream adapter fix](https://github.com/prisma/orm/pull/29979).
 
 Optional after infra and `.env` are up:
 
