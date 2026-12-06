@@ -1,5 +1,6 @@
 import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
+import { ApprovalReplyChecks } from "./approval-reply-checks";
 import { ApprovalsClient } from "./approvals-client";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue } from "@/lib/types";
@@ -27,7 +28,10 @@ export default async function ApprovalsPage() {
         description="Review requests, approve what should go ahead, and check the results."
       />
       <p className="text-sm"><Link href="/approvals/quick" className="underline">Quick approvals (phone view)</Link></p>
-      <ApprovalsClient key={access?.artistId} artistId={access?.artistId ?? null} initialQueue={queue} loadError={loadError} />
+      <ApprovalsClient
+        key={access?.artistId} artistId={access?.artistId ?? null} initialQueue={queue} loadError={loadError}
+        replyChecks={access?.isOwner ? <ApprovalReplyChecks artistId={access.artistId} /> : null}
+      />
     </div>
   );
 }
