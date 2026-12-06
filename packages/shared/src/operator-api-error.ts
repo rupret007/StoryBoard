@@ -39,3 +39,25 @@ function messageFromUnknown(value: unknown): string | null {
   if (typeof record.error === "string" && record.error.trim()) return record.error.trim();
   return null;
 }
+
+/** Show a recovery step for an action without printing transport or database errors. */
+export function operatorActionErrorMessage(
+  cause: unknown,
+  fallback: string,
+  recognized: readonly (readonly [string | RegExp, string])[] = []
+): string {
+  if (!cause || typeof cause !== "object") return fallback;
+  const message = "message" in cause ? cause.message : null;
+  if (typeof message === "string") {
+    const match = recognized.find(([pattern]) =>
+      typeof pattern === "string" ? pattern === message : pattern.test(message)
+    );
+    if (match) return match[1];
+  }
+
+  const status = "status" in cause ? cause.status : null;
+  if (status === 401) return "Your session expired. Sign in again, then return to this page.";
+  if (status === 403) return "Your account lacks access to this action. Ask a band owner to check your access.";
+  if (status === 429) return "Too many requests at once. Wait a moment, then try again.";
+  return fallback;
+}

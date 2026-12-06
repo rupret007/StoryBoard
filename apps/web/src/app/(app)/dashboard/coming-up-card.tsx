@@ -82,7 +82,7 @@ export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
               <Link href="/tasks" className={row}>{week.myOpenTasks} open {week.myOpenTasks === 1 ? "task" : "tasks"} for you</Link>
             ) : null}
           </div>
-        ) : <p className="mt-2 text-sm text-[var(--text-muted)]">Couldn't load what's coming up.</p>}
+        ) : <p role="alert" className="mt-2 text-sm text-[var(--text-muted)]">{"Couldn't load what's coming up. Open the calendar to check your schedule."}</p>}
       </SurfaceCard>
     </section>
   );
