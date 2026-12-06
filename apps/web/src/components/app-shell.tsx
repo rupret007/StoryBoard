@@ -60,7 +60,7 @@ export function AppShell({
           <div data-app-chrome data-testid="workspace-status-strips" className="border-t border-[var(--border)] px-6 py-4 md:px-10 lg:px-12">
             <div className="mx-auto flex max-w-6xl flex-col gap-3">
               <WorkflowNotificationsStrip artistId={artistId} />
-              <IntegrationStatusStrip artistId={artistId} />
+              <IntegrationStatusStrip artistId={artistId} canConnectGoogle={showTeamLink === true} />
             </div>
           </div>
         ) : null}

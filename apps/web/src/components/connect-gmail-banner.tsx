@@ -62,7 +62,7 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
           {reconnect ? (
             <>
               <strong>Reconnect Gmail for {artistName}</strong>{" "}
-              <span className="text-[var(--text-secondary)]">Google signed StoryBoard out of this mailbox. Reconnect to resume sending pitches and checking replies.</span>
+              <span className="text-[var(--text-secondary)]">Google signed StoryBoard out of this mailbox. Reconnect to send pitches again. Allow Gmail read access if you use reply checks.</span>
             </>
           ) : (
             <>

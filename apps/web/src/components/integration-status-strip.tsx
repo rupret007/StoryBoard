@@ -5,20 +5,23 @@ import { Link2, Loader2 } from "lucide-react";
 import { apiBaseUrl, apiFetch } from "@/lib/api";
 
 type StatusResponse = {
-  artistId: string;
   providers: Record<string, string>;
   googleConnection: {
     status: string;
-    scopes: string[];
-    accountLabel: string | null;
     hasEncryptedSecrets: boolean;
+    reconnectRequired?: boolean;
   };
-  envHints: Record<string, boolean>;
 };
 
-export function IntegrationStatusStrip({ artistId }: { artistId: string }) {
+function providerStatus(mode: string | undefined) {
+  if (mode === "real") return "connected";
+  if (mode === "mock") return "test mode";
+  return "unavailable";
+}
+
+export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistId: string; canConnectGoogle: boolean }) {
   const [data, setData] = useState<StatusResponse | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,9 +34,9 @@ export function IntegrationStatusStrip({ artistId }: { artistId: string }) {
         if (!cancelled) {
           setData(res);
         }
-      } catch (e) {
+      } catch {
         if (!cancelled) {
-          setErr(e instanceof Error ? e.message : String(e));
+          setUnavailable(true);
         }
       }
     })();
@@ -44,10 +47,10 @@ export function IntegrationStatusStrip({ artistId }: { artistId: string }) {
 
   const connectHref = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
 
-  if (err) {
+  if (unavailable) {
     return (
-      <p className="text-[11px] text-[var(--text-muted)]">
-        Integrations status unavailable.
+      <p role="status" className="text-[11px] text-[var(--text-muted)]">
+        StoryBoard couldn’t check connected services. Refresh this page to check again.
       </p>
     );
   }
@@ -62,8 +65,8 @@ export function IntegrationStatusStrip({ artistId }: { artistId: string }) {
   }
 
   const gc = data.googleConnection;
-  const gConnected =
-    gc.status === "active" && gc.hasEncryptedSecrets;
+  const reconnect = gc.reconnectRequired || gc.status === "reconnect_required";
+  const gConnected = !reconnect && gc.status === "active" && gc.hasEncryptedSecrets;
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-lg)] border border-cyan-500/15 bg-[var(--surface-1)]/80 px-3 py-2 text-[11px] text-[var(--text-secondary)]">
@@ -71,21 +74,22 @@ export function IntegrationStatusStrip({ artistId }: { artistId: string }) {
         <Link2 className="h-3 w-3 text-[var(--accent)]" />
         Integrations
       </span>
-      <span className="font-mono text-[var(--text-muted)]">
-        gmail:{data.providers["gmail"]} · cal:{data.providers["calendar"]} ·
-        drive:{data.providers["drive"]}
+      <span className="text-[var(--text-muted)]">
+        Gmail {providerStatus(data.providers["gmail"])} · Calendar {providerStatus(data.providers["calendar"])} · Drive {providerStatus(data.providers["drive"])}
       </span>
       <span className="text-[var(--text-muted)]">
-        Google: {gConnected ? "connected" : "not connected"}
-        {gConnected && gc.scopes.length ? ` · ${gc.scopes.length} scopes` : ""}
+        {reconnect ? "Google connection expired" : gConnected ? "Google account connected" : "Google account needed"}
       </span>
-      {!gConnected ? (
+      {!gConnected && canConnectGoogle ? (
         <a
           href={connectHref}
           className="rounded-md border border-cyan-500/30 px-2 py-0.5 font-medium text-cyan-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
-          Connect Google
+          {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
         </a>
+      ) : null}
+      {!gConnected && !canConnectGoogle ? (
+        <span>{reconnect ? "Ask a band owner to reconnect Gmail." : "Ask a band owner to connect Gmail."}</span>
       ) : null}
     </div>
   );
