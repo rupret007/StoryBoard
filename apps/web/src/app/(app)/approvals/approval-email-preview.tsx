@@ -1,6 +1,14 @@
 import { approvalAge, approvalEmailPreviews } from "@storyboard/shared";
 import type { ApprovalLifecycleItem } from "@/lib/types";
 
+export function campaignRetryHref(approval: ApprovalLifecycleItem): string | null {
+  const summary = approval.deliverySummary;
+  if (!approval.campaignId || !approval.executionAttemptedAt || approval.actionType !== "outbound_email_send_batch" ||
+      approval.lifecycleStage !== "failed_needs_reconciliation" || !summary || summary.failed === 0 ||
+      summary.total !== summary.sent + summary.failed) return null;
+  return `/booking-campaigns#campaign-${encodeURIComponent(approval.campaignId)}`;
+}
+
 export function ApprovalPitchFit({ fit }: { fit: NonNullable<ApprovalLifecycleItem["pitchFit"]> }) {
   const score = fit.score === null ? null : fit.venueCount > 1
     ? `Average venue fit ${fit.score}/100 (${fit.scoredVenueCount} of ${fit.venueCount} venues scored)`

@@ -95,7 +95,7 @@ export class RealGmailAdapter implements GmailAdapter {
     const raw = Buffer.from(rfc822(input), "utf8").toString("base64url");
     const res = await gmail.users.messages.send(
       { userId: "me", requestBody: { raw, ...(input.threadId ? { threadId: input.threadId } : {}) } },
-      { timeout: GOOGLE_REQUEST_TIMEOUT_MS }
+      { timeout: GOOGLE_REQUEST_TIMEOUT_MS, retry: false }
     );
     return {
       messageId: res.data.id ?? "unknown",
