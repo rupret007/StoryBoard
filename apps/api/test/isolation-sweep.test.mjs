@@ -663,12 +663,14 @@ test("audit export accepts inclusive UTC days and ISO timestamps and rejects inv
   });
   assert.deepEqual((await read({ format: "json", from: "2030-06-03T01:00:00+01:00" })).events, [rows[3]]);
   assert.deepEqual((await read({ format: "json", to: "2030-06-02T00:00Z" })).events, [rows[1], rows[0]]);
+  assert.deepEqual((await read({ format: "json", to: "2030-06-01T19:00-05:00" })).events, [rows[1], rows[0]]);
   for (const query of [{ format: "tsv" }, { from: "2030-02-30" }, { to: "2030-06-02T00:00" },
+    { to: "2030-06-02T00:00+24:00" }, { to: "2030-02-30T00:00Z" },
     { from: "2030-06-03", to: day.to }, { from: [day.from, day.from] }]) {
     await assert.rejects(() => read(query), status(400));
   }
-  assert.equal(writes.length, 3);
-  assert.equal(queries.length, 3);
+  assert.equal(writes.length, 4);
+  assert.equal(queries.length, 4);
 });
 
 test("audit export caps only the requested band's rows and reports truncation in both formats", async () => {
