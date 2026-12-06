@@ -87,7 +87,9 @@ const NAME_LINE = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2}$/;
 
 const WRONG_CONTACT = /\b(?:(?:i|we) (?:don'?t|do not|no longer) (?:handle|do|book|run) (?:the )?(?:booking|bookings|shows|music|talent)|(?:i'?m|i am) not the (?:right|best) (?:person|contact)|wrong (?:person|contact|email|address)|(?:no longer|not) (?:with|at|working (?:at|for|with)) (?:the|this)|(?:booking|bookings|talent|music|shows) (?:is|are) (?:handled|done|run) by|(?:please )?(?:reach out to|email|contact|write to|send (?:it|that|this|your (?:info|stuff)) to) [\w.+-]+@|forward(?:ed|ing)? (?:this|your (?:email|note|message)) to)\b/i;
 const NOT_BOOKING = /\b(?:not (?:booking|doing|hosting) (?:any )?(?:live )?(?:music|shows|bands|anything(?: new)?|right now|at (?:the|this) (?:moment|time)|currently|this (?:year|season))|(?:we'?re|we are) (?:all |fully |completely )?booked(?: up)?|no (?:openings|availability|open dates)|(?:don'?t|do not) (?:have|do) (?:live )?(?:music|bands)|not a (?:good )?fit|(?:going to|have to|will|we'?ll|gonna) pass|not (?:looking|taking) (?:for )?(?:new )?(?:bands|acts|submissions))\b/i;
+const NOT_BOOKING_I18N = /\b(?:n[aã]o estamos(?: a)? contrat(?:ar|ando)|no estamos contratando)\b/i;
 const LATER = /\b(?:(?:try|check|reach out|circle back|ask) (?:us )?(?:again )?(?:in|next|later|after)|(?:in|for) (?:the )?(?:spring|summer|fall|autumn|new year|next year)|later (?:this|in the) year|(?:after|in) (?:feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?))\b/i;
+const FORWARD_POINTER = /^(?:(?:please\s+)?see(?:\s+(?:the\s+)?(?:below|above|attached|forward(?:ed)?(?:\s+message)?))?|fyi|for your information|fw[dy]?|passing this along)[.!]*$/i;
 const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?:footage|clips?)|spotify|bandcamp|youtube|instagram|socials|website|recordings?|demo|samples?|hear (?:you|some|what))\b/i;
 const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
 const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
@@ -162,6 +164,31 @@ export function campaignReplyFee(text: string): number | null {
     if (minor > 0) amounts.push({ minor, paid: FEE_CONTEXT.test(near) });
   }
   return (amounts.find((amount) => amount.paid) ?? amounts[0])?.minor ?? null;
+}
+
+function firstMatchIndex(pattern: RegExp, value: string) {
+  const match = pattern.exec(value);
+  return match ? match.index : -1;
+}
+
+/** Own-words that only point at quoted mail, with no booking decision of their own. */
+function isForwardPointer(own: string) {
+  const line = own.normalize("NFKC").replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  return FORWARD_POINTER.test(line);
+}
+
+/** Among date, terms, and links asks, the first one in their own words wins. */
+function firstAsk(text: string, questions: readonly string[]): CampaignReplyKind | null {
+  const sendOrAsk = questions.length > 0 || /\b(?:send|share|(?:love|want|like|need) to (?:hear|see|get|check))\b/i.test(text);
+  const candidates: Array<[number, CampaignReplyKind]> = [];
+  const datesAt = firstMatchIndex(ASKS_DATES, text);
+  if (datesAt >= 0) candidates.push([datesAt, "asks_dates"]);
+  const termsAt = questions.length && ASKS_TERMS.test(text) ? firstMatchIndex(ASKS_TERMS, text) : -1;
+  if (termsAt >= 0) candidates.push([termsAt, "asks_terms"]);
+  const linksAt = sendOrAsk && ASKS_LINKS.test(text) ? firstMatchIndex(ASKS_LINKS, text) : -1;
+  if (linksAt >= 0) candidates.push([linksAt, "asks_links"]);
+  candidates.sort((a, b) => a[0] - b[0]);
+  return candidates[0]?.[1] ?? null;
 }
 
 /** The text up to the quoted pitch: the venue's own words plus their signature. */
@@ -271,13 +298,16 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (automated.kind !== "human") {
     kind = automated.kind === "out_of_office" ? "out_of_office" : "auto_reply"; confidence = 0.9;
     evidence.push(kind === "out_of_office" ? "Reads as an out-of-office message." : "Marked as an automatic message.");
+  } else if (quoted.trim() && isForwardPointer(own)) {
+    kind = "unclear"; confidence = 0.25;
+    evidence.push("Only points at quoted mail; no own booking decision.");
   } else if (classified.kind === "opt_out") {
     kind = "opt_out"; confidence = 1;
     evidence.push("Asks not to be contacted.");
   } else if (WRONG_CONTACT.test(text)) {
     kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
     evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");
-  } else if (classified.kind === "no" || NOT_BOOKING.test(text)) {
+  } else if (classified.kind === "no" || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
   } else if (fee !== null || door) {
@@ -289,24 +319,27 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || /\b(?:open|available|free|works?|hold|pencil)\b/i.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
-  } else if (ASKS_DATES.test(text)) {
-    kind = "asks_dates"; confidence = 0.85;
-    evidence.push("Asks which dates you want.");
-  } else if (questions.length && ASKS_TERMS.test(text)) {
-    kind = "asks_terms"; confidence = 0.8;
-    evidence.push("Asks about pay, draw or tech.");
-  } else if ((questions.length || /\b(?:send|share|(?:love|want|like|need) to (?:hear|see|get|check))\b/i.test(text)) && ASKS_LINKS.test(text)) {
-    kind = "asks_links"; confidence = 0.85;
-    evidence.push("Asks for music, video or a press kit.");
-  } else if (INTERESTED.test(text)) {
-    kind = "interested"; confidence = 0.75;
-    evidence.push("Sounds interested.");
-  } else if (questions.length) {
-    kind = "question"; confidence = 0.7;
-    evidence.push("Asks a question.");
   } else {
-    kind = "unclear"; confidence = 0.25;
-    evidence.push("No clear booking signal in the wording.");
+    const ask = firstAsk(text, questions);
+    if (ask === "asks_dates") {
+      kind = "asks_dates"; confidence = 0.85;
+      evidence.push("Asks which dates you want.");
+    } else if (ask === "asks_terms") {
+      kind = "asks_terms"; confidence = 0.8;
+      evidence.push("Asks about pay, draw or tech.");
+    } else if (ask === "asks_links") {
+      kind = "asks_links"; confidence = 0.85;
+      evidence.push("Asks for music, video or a press kit.");
+    } else if (INTERESTED.test(text)) {
+      kind = "interested"; confidence = 0.75;
+      evidence.push("Sounds interested.");
+    } else if (questions.length) {
+      kind = "question"; confidence = 0.7;
+      evidence.push("Asks a question.");
+    } else {
+      kind = "unclear"; confidence = 0.25;
+      evidence.push("No clear booking signal in the wording.");
+    }
   }
 
   // Money changes a yes or a date into something a person must look at.
