@@ -194,11 +194,14 @@ export class ApprovalsController {
     @Param("id") id: string,
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
-    @Headers("x-artist-id") artistHeader?: string
+    @Headers("x-artist-id") artistHeader?: string,
+    @Body() body?: { send?: boolean }
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.present(operator.id, artistId, await this.approvals.approve(artistId, id, operator.email, operator.id));
+    return this.present(operator.id, artistId, await this.approvals.approve(
+      artistId, id, operator.email, operator.id, { send: body?.send === true }
+    ));
   }
 
   @Post(":id/reject")

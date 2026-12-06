@@ -117,3 +117,57 @@ test("pending pitch approvals keep their queue slots but rank across pages by th
   assert.equal(providerReads, 0);
   assert.equal(await client.approvalRequest.count({ where: { artistId, status: { in: ["pending", "proposed"] } } }), 7);
 });
+
+test("January campaign drafts can be explicitly approved to send, and concurrent execution sends once", async () => {
+  const artistId = await band();
+  const otherArtistId = await band();
+  const hall = await venue(artistId, "Example January Room", {});
+  const contact = await client.contact.create({
+    data: { artistId, venueId: hall.id, fullName: "Example Booking Desk", email: message.to }
+  });
+  const pending = await pitch(artistId, "January in Oklahoma City", 5, [hall]);
+  await client.bookingCampaignRecipient.updateMany({
+    where: { campaignId: pending.payload.campaign.campaignId },
+    data: { contactId: contact.id, status: "approval_requested" }
+  });
+  const draftOnly = await pitch(artistId, "January draft only", 5, [hall]);
+  const untracked = await approval(artistId, "Untracked mail", 5);
+  const sent = [];
+  const approvals = new ApprovalsService({ client }, { log: async () => {} }, {
+    resolveForArtist: async () => ({
+      ...mockAdapters,
+      gmail: {
+        mode: "mock",
+        draftMessage: async () => assert.fail("No Gmail draft should be created"),
+        sendMessage: async (email) => {
+          sent.push(email.to);
+          return { messageId: "example-message", threadId: "example-thread", preview: "" };
+        }
+      }
+    })
+  }, { enqueueApprovalNotify: async () => {} });
+  assert.equal((await approvals.workQueue(artistId, true)).capabilities.canExecute, true);
+  await assert.rejects(() => approvals.executeApproved(artistId, pending.id, "operator@example.test"), /Only approved/);
+  await assert.rejects(() => approvals.approve(otherArtistId, pending.id, "operator@example.test", null, { send: true }), /Approval not found/);
+  await assert.rejects(() => approvals.approve(artistId, untracked.id, "operator@example.test", null, { send: true }), /campaign pitch/);
+  await assert.rejects(() => approvals.approve(artistId, draftOnly.id, "operator@example.test", null, { send: true }), /campaign or a recipient has changed/);
+  const ordinary = await approvals.approve(artistId, draftOnly.id, "operator@example.test");
+  assert.equal(ordinary.actionType, "outbound_email_batch");
+  const approved = await approvals.approve(artistId, pending.id, "operator@example.test", null, { send: true });
+  assert.equal(approved.actionType, "outbound_email_send_batch");
+  assert.equal(approved.status, "approved");
+  assert.deepEqual(approved.payload.drafts, pending.payload.drafts);
+  assert.deepEqual(sent, []);
+  const results = await Promise.allSettled([
+    approvals.executeApproved(artistId, pending.id, "operator@example.test"),
+    approvals.executeApproved(artistId, pending.id, "operator@example.test")
+  ]);
+  assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+  assert.deepEqual(sent, [message.to]);
+  const [delivery] = await client.bookingCampaignDelivery.findMany({ where: { approvalId: pending.id } });
+  assert.equal(delivery.status, "sent");
+  assert.equal(delivery.providerThreadId, "example-thread");
+  const audits = await client.auditEvent.findMany({ where: { artistId, aggregateId: pending.id, action: "approval.approved" } });
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].metadata.actionType, "outbound_email_send_batch");
+});

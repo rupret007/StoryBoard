@@ -13,9 +13,10 @@ import {
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { scopedApiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
+import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -33,13 +34,17 @@ type ReconciliationSubmission = {
 };
 
 export function ApprovalsClient({
+  artistId,
   initialQueue,
   loadError
 }: {
+  artistId: string | null;
   initialQueue: ApprovalWorkQueue | null;
   loadError: string | null;
 }) {
   const router = useRouter();
+  const apiFetch = scopedApiFetch(artistId);
+  const sends = usePitchSends(apiFetch, () => router.refresh());
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -75,12 +80,7 @@ export function ApprovalsClient({
     );
   }
 
-  /**
-   * Approve, then run, from one tap. Two separate requests, so the audit trail
-   * records both. If the run fails the approval stays approved and waiting
-   * under "ready to execute"; nothing is retried.
-   */
-  async function approveAndRun(approval: ApprovalLifecycleItem) {
+  async function approveAndDraft(approval: ApprovalLifecycleItem) {
     setBusyId(approval.id);
     setActionError(null);
     setNotice(null);
@@ -93,7 +93,7 @@ export function ApprovalsClient({
     }
     try {
       await apiFetch(`/approvals/${approval.id}/execute`, { method: "POST", json: {} });
-      setNotice(`Approved and run: ${approval.title}. Review the recorded result before treating the email as delivered.`);
+      setNotice("Gmail drafts are ready. Nothing was sent.");
     } catch (error) {
       const reason = error instanceof Error ? error.message : "The run failed.";
       setActionError(`Approved, but it did not run: ${reason} It is waiting under "Approved — ready to execute".`);
@@ -174,12 +174,20 @@ export function ApprovalsClient({
 
   const queue = initialQueue;
   const oneStepFor = (approval: ApprovalLifecycleItem) =>
-    approvalOneStep(approval.actionType, approvalEmailPreviews(approval.payload));
+    approval.actionType === "outbound_email_batch"
+      ? approvalOneStep(approval.actionType, approvalEmailPreviews(approval.payload))
+      : null;
+  const canSend = Boolean(artistId && queue.capabilities.canDecide && queue.capabilities.canExecute);
+  const pending = queue.pendingDecision.filter(({ id }) =>
+    !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
+  const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
+  const busy = sends.sending || busyId !== null;
   const hasActiveWork = queue.counts.attentionTotal > 0;
 
   return (
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
+      <PitchSendResults sends={sends} canExecute={queue.capabilities.canExecute} disabled={busy} />
 
       <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
         {actionError ? (
@@ -254,7 +262,7 @@ export function ApprovalsClient({
         </section>
       ) : null}
 
-      {queue.pendingDecision.length > 0 ? (
+      {pending.length > 0 ? (
         <section id="pending-decisions" className="scroll-mt-6 space-y-4" aria-labelledby="pending-decisions-heading">
           <div>
             <h2 id="pending-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200">
@@ -262,10 +270,11 @@ export function ApprovalsClient({
               Pending decisions
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              Review the exact request before deciding. Approval authorizes a later execution step; it does not call a provider by itself.
+              Review each request. For pitches, send one at a time or select several to send together.
             </p>
           </div>
-          {queue.pendingDecision.map((approval) => (
+          <SendSelection sends={sends} approvals={sendChoices} disabled={busy} />
+          {pending.map((approval) => (
             <ApprovalCard
               key={approval.id}
               approval={approval}
@@ -289,7 +298,7 @@ export function ApprovalsClient({
                       </label>
                       <button
                         type="button"
-                        disabled={busyId === approval.id || !approval.capabilities.canReject}
+                        disabled={busy || !approval.capabilities.canReject}
                         onClick={() => void reject(approval.id)}
                         className="min-h-11 rounded-lg bg-red-500/15 px-4 py-2.5 text-sm font-semibold text-red-200 ring-1 ring-red-500/25 hover:bg-red-500/25 disabled:opacity-50"
                       >
@@ -297,7 +306,7 @@ export function ApprovalsClient({
                       </button>
                       <button
                         type="button"
-                        disabled={busyId === approval.id}
+                        disabled={busy}
                         onClick={() => {
                           setRejectId(null);
                           setReason("");
@@ -309,12 +318,20 @@ export function ApprovalsClient({
                     </>
                   ) : (
                     <>
+                      {sendChoices.includes(approval) ? (
+                        <>
+                          <button type="button" className="sb-btn-primary min-h-11" disabled={busy}
+                            onClick={() => void sends.send([approval])}>Approve and send</button>
+                          <p className="text-xs leading-relaxed text-[var(--text-muted)]">{pitchSendChoice(approval)?.effect}</p>
+                          <SendCheckbox sends={sends} approval={approval} disabled={busy} />
+                        </>
+                      ) : null}
                       {approval.capabilities.canApprove && queue.capabilities.canExecute && oneStepFor(approval) ? (
                         <>
                           <button
                             type="button"
-                            disabled={busyId === approval.id}
-                            onClick={() => void approveAndRun(approval)}
+                            disabled={busy}
+                            onClick={() => void approveAndDraft(approval)}
                             className="min-h-11 rounded-lg bg-emerald-500/25 px-4 py-2.5 text-sm font-semibold text-emerald-100 ring-1 ring-emerald-400/50 hover:bg-emerald-500/35 disabled:opacity-50"
                           >
                             {busyId === approval.id ? "Working…" : oneStepFor(approval)!.label}
@@ -325,17 +342,17 @@ export function ApprovalsClient({
                       {approval.capabilities.canApprove ? (
                         <button
                           type="button"
-                          disabled={busyId === approval.id}
+                          disabled={busy}
                           onClick={() => void approve(approval.id)}
                           className="min-h-11 rounded-lg bg-emerald-500/15 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-50"
                         >
-                          {queue.capabilities.canExecute && oneStepFor(approval) ? "Approve only" : "Approve"}
+                          {sendChoices.includes(approval) || (queue.capabilities.canExecute && oneStepFor(approval)) ? "Approve only" : "Approve"}
                         </button>
                       ) : null}
                       {approval.capabilities.canReject ? (
                         <button
                           type="button"
-                          disabled={busyId === approval.id}
+                          disabled={busy}
                           onClick={() => setRejectId(approval.id)}
                           className="sb-btn-secondary min-h-11"
                         >
@@ -376,15 +393,17 @@ export function ApprovalsClient({
                 <div className="flex shrink-0 flex-col gap-2 lg:w-48 lg:items-stretch">
                   <button
                     type="button"
-                    disabled={busyId === approval.id}
-                    onClick={() => void executeApproval(approval.id, false)}
+                    disabled={busy}
+                    onClick={() => void (approval.actionType === "outbound_email_send_batch"
+                      ? sends.send([approval], true)
+                      : executeApproval(approval.id, false))}
                     className="min-h-11 rounded-lg bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 ring-1 ring-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-50"
                   >
                     Execute
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === approval.id}
+                    disabled={busy}
                     onClick={() => void executeApproval(approval.id, true)}
                     className="sb-btn-secondary min-h-11 text-xs"
                   >

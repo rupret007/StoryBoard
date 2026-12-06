@@ -7,15 +7,21 @@ const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview
 
 function load(requests, refreshes, respond = async () => ({})) {
   let component;
+  const react = {
+    useState: (initial) => component.useState(initial),
+    useRef: (value) => component.useState({ current: value })[0]
+  };
+  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {
     imports: {
       "@storyboard/shared": shared,
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
-      "@/lib/api": { apiFetch: async (path, init) => { requests.push({ path, init }); return respond(path); } },
+      "@/lib/api": { scopedApiFetch: (artistId) => async (path, init) => { requests.push({ path, init, artistId }); return respond(path); } },
       "../approval-email-preview": preview,
-      react: { useState: (initial) => component.useState(initial) }
+      "../pitch-sends": pitchSends,
+      react
     }
   });
   component = mountComponent(QuickQueue);
@@ -40,7 +46,7 @@ test("each waiting item gets one-tap approve and set-aside; deciding records onl
   let tree = component.render(props);
   const all = text(tree);
   assert.match(all, /2 waiting on you/);
-  assert.match(all, /Nothing is sent from this screen/);
+  assert.match(all, /Approve records your decision/);
   assert.match(all, /Re: a1/);
   assert.equal(all.includes("booker@example.com"), false);
   assert.equal(buttons(tree, "Approve").length, 2);
@@ -110,4 +116,58 @@ test("voice flags on a draft are shown before deciding", () => {
   assert.match(text(tree), /Reads machine-written:\s+as_an_ai/);
   const stored = load([], []).render({ queue: queue({ pendingDecision: [item("a2", { payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: [{ code: "dash", message: "Use a comma or period instead of a long dash.", excerpt: "x" }] } })] }), loadError: null });
   assert.match(text(stored), /Reads machine-written:\s+Use a comma or period instead of a long dash\./, "stored lint objects show their message");
+});
+
+test("selected January pitches send in order after one deliberate tap and keep one result per row", async () => {
+  const requests = [];
+  const pendingDecision = Array.from({ length: 28 }, (_, at) => {
+    const id = `pitch-${at + 1}`;
+    return item(id, {
+      title: `January pitch ${at + 1}`,
+      campaignId: id,
+      capabilities: { canApprove: true, canReject: true },
+      payload: {
+        drafts: [{ message: { to: `${id}@example.test`, subject: "January in Oklahoma City", body: "Is there a Friday opening?" } }],
+        campaign: { campaignId: id, recipients: [{ recipientId: id }], deliveryMode: "draft_only" }
+      }
+    });
+  });
+  const component = load(requests, [], async (path) => {
+    const draft = pendingDecision.find(({ id }) => path.split("/")[2] === id);
+    if (!path.endsWith("/execute")) return draft;
+    const sent = draft.id === "pitch-1";
+    return { status: sent ? "executed" : "failed", payload: {
+      ...draft.payload, executionResult: { gmailMode: "mock", sent: [{ recipientId: draft.id, status: sent ? "sent" : "unknown" }] }
+    } };
+  });
+  const props = { queue: queue({ pendingDecision }), loadError: null, artistId: "test-band" };
+  const initial = component.render(props);
+  assert.equal(buttons(initial, "Approve and send").length, 28);
+  const checkbox = (label) => {
+    const control = elements(component.render(props)).find(({ type, props }) => typeof type === "function" && type.name === "SendCheckbox" && props.approval.title === label);
+    return elements(control.type(control.props)).find(({ type }) => type === "input");
+  };
+  assert.match(text(initial), /pitch-1@example\.test.*January in Oklahoma City.*Is there a Friday opening/);
+  checkbox("January pitch 1").props.onChange();
+  assert.equal(checkbox("January pitch 1").props.checked, true);
+  checkbox("January pitch 3").props.onChange();
+  assert.equal(checkbox("January pitch 3").props.checked, true);
+  assert.deepEqual(requests, []);
+  const selection = elements(component.render(props)).find(({ type }) => typeof type === "function" && type.name === "SendSelection");
+  assert.deepEqual([...selection.props.sends.selected], ["pitch-1", "pitch-3"]);
+  const send = selection.type(selection.props);
+  assert.equal(send.type, "button");
+  assert.equal(text(send), "Approve and send 2 selected");
+  send.props.onClick();
+  send.props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests.map(({ path }) => path), [
+    "/approvals/pitch-1/approve", "/approvals/pitch-1/execute",
+    "/approvals/pitch-3/approve", "/approvals/pitch-3/execute"
+  ]);
+  assert.ok(requests.every(({ artistId }) => artistId === "test-band"));
+  const remaining = pendingDecision.filter(({ id }) => !["pitch-1", "pitch-3"].includes(id));
+  const after = text(component.render({ ...props, queue: queue({ pendingDecision: remaining }) }));
+  assert.match(after, /January pitch 1.*pitch-1@example\.test.*Test send recorded/);
+  assert.match(after, /January pitch 3.*pitch-3@example\.test.*Could not confirm send/);
 });
