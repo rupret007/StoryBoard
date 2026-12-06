@@ -41,6 +41,45 @@ test("auto-reply wording without away or return wording stays auto-reply", () =>
   );
 });
 
+test("a closed calendar or zero nights is a no, even after a yes", () => {
+  // New wording, not the hard-set brick wall through 2029 / Fridays / Zero, in fact text.
+  assert.equal(
+    classify("", "We'd love to have you. That's why our calendar is packed through 2028.", "2026-12-05").kind,
+    "no"
+  );
+  assert.equal(
+    classify("", "Please, take all our Saturdays. We have so many. None, in fact.", "2026-12-05").kind,
+    "no"
+  );
+  // A yes without a closed calendar stays a yes. "Oh sure" is not a no.
+  assert.equal(classify("", "We'd love to have you!", "2026-12-05").kind, "yes");
+  assert.notEqual(classify("", "We'd love to have you. How about June 8?", "2026-12-05").kind, "no");
+  assert.notEqual(classify("", "Oh sure, we'd LOVE to have you.", "2026-12-05").kind, "no");
+  assert.notEqual(classify("", "Looking at the calendar — would Friday June 8 work?", "2026-12-05").kind, "no");
+});
+
+test("a real fee or a named offered date is not a no just because the calendar is packed", () => {
+  // New wording, not the hard-set brick wall through 2029 text. Karen's example plus packed-first.
+  assert.notEqual(
+    classify("", "We can do a $400 guarantee for June 8. Our calendar is packed through August.", "2026-12-05").kind,
+    "no"
+  );
+  assert.notEqual(
+    classify("", "Our calendar is packed through August. We can do a $400 guarantee for June 8.", "2026-12-05").kind,
+    "no"
+  );
+  assert.notEqual(
+    classify("", "How about June 8? We have that night open. Our calendar is packed through August.", "2026-12-05").kind,
+    "no"
+  );
+  // Closed calendar with no fee and no named offered date is still a no.
+  assert.equal(
+    classify("", "We'd love to have you. That's why our calendar is packed through 2028.", "2026-12-05").kind,
+    "no"
+  );
+  assert.equal(classify("", "We'll pass.", "2026-12-05").kind, "no");
+});
+
 test("just kidding or psych takes back the previous claim, and a later named night still stands", () => {
   // New wording, not the hard-set March 12 / March 19 / Unsubscribe me text.
   assert.equal(
@@ -105,6 +144,21 @@ test("Spanish vacation or away wording is out of office", () => {
     automatedReplyText("Re: Pitch", "Thanks, a Friday in March could work for us."),
     null
   );
+});
+
+test("stacked never then except that lands on not is not a yes", () => {
+  // New wording, not the hard-set Not booking? Us? Never. Except we are, for you, definitely not.
+  assert.equal(
+    classify("", "Hold a night? Us? Never. Except we would, for this routing, definitely not.", "2026-12-05").kind,
+    "unknown"
+  );
+  assert.equal(
+    classify("", "Skip the date? Please. Never. Except we are, for this band, actually not.", "2026-12-05").kind,
+    "unknown"
+  );
+  // A real yes is still a yes. Rhetorical questions without the stack still ask.
+  assert.equal(classify("", "Yes, we'd love to have you!", "2026-12-05").kind, "yes");
+  assert.equal(classify("", "Who else is on the bill?", "2026-12-05").kind, "needs_info");
 });
 
 for (const [name, subject, body, expected] of cases) {

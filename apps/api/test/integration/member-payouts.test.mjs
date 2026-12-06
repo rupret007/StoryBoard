@@ -39,7 +39,7 @@ const status = (error) => error?.getStatus?.();
 const NOW = new Date("2026-12-03T18:00:00.000Z");
 
 async function operator(artistId, role) {
-  const row = await client.operator.create({ data: { email: `${role}-${randomUUID().slice(0, 8)}@example.com` } });
+  const row = await client.operator.create({ data: { email: `${role}-${randomUUID().slice(0, 8)}@example.test` } });
   created.operators.push(row.id);
   await client.artistMembership.create({ data: { artistId, operatorId: row.id, role } });
   return { id: row.id, email: row.email, name: null };
@@ -123,4 +123,39 @@ test("refusals: drafts, future or pre-finalize dates, zero shares, viewers and a
   await assert.rejects(controller.record(ctx.finalized.id, ctx.one.id, { paidOn: "2026-12-02", method: "cash" }, viewer, {}, artistId), (error) => status(error) === 403);
   await assert.rejects(controller.record(ctx.finalized.id, ctx.one.id, { paidOn: "2026-12-02", method: "cash", amountMinor: 1 }, ctx.owner, {}, artistId), (error) => status(error) === 400);
   assert.equal(await client.memberSplit.count({ where: { settlementId: ctx.finalized.id, paidAt: { not: null } } }), 0, "nothing above recorded a payout");
+});
+
+test("payout calendar bounds match the band, and the show date follows its recorded timezone", async () => {
+  const ctx = await band("calendar");
+  const artistId = ctx.artist.id;
+  const now = new Date("2026-11-21T02:00:00.000Z");
+  await client.bandEvent.update({
+    where: { id: ctx.finalized.eventId },
+    data: { startsAt: new Date("2026-11-20T06:30:00.000Z"), timezone: "America/Los_Angeles" }
+  });
+  await client.settlement.update({ where: { id: ctx.finalized.id }, data: { finalizedAt: now } });
+  const list = await payouts.list(artistId, now);
+  assert.equal(list.today, "2026-11-20");
+  assert.equal(list.owed[0].showDate, "2026-11-19");
+  assert.equal(list.owed[0].finalizedOn, "2026-11-20");
+  const result = await payouts.record(artistId, ctx.finalized.id, ctx.one.id, { paidOn: list.today, method: "cash" }, ctx.actor, now);
+  assert.equal(result.today, list.today);
+  assert.equal(result.paid[0].paidOn, "2026-11-20");
+});
+
+test("payout recording and undo roll back when their audit write fails", async () => {
+  const ctx = await band("audit");
+  const artistId = ctx.artist.id;
+  const read = () => client.memberSplit.findUniqueOrThrow({
+    where: { settlementId_bandMemberId: { settlementId: ctx.finalized.id, bandMemberId: ctx.one.id } }
+  });
+  const failing = new payoutsMod.MemberPayoutsService(prisma, { log: async () => { throw new Error("Fixture audit unavailable"); } });
+  const input = { paidOn: "2026-12-02", method: "cash", note: "Example payout record" };
+  await assert.rejects(failing.record(artistId, ctx.finalized.id, ctx.one.id, input, ctx.actor, NOW), /Fixture audit unavailable/);
+  assert.equal((await read()).paidAt, null, "the failed record leaves the share owed");
+
+  await payouts.record(artistId, ctx.finalized.id, ctx.one.id, input, ctx.actor, NOW);
+  const recorded = await read();
+  await assert.rejects(failing.undo(artistId, ctx.finalized.id, ctx.one.id, ctx.actor), /Fixture audit unavailable/);
+  assert.deepEqual(await read(), recorded, "the failed undo leaves the payout on record");
 });

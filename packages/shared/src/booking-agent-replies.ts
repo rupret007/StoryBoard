@@ -8,6 +8,9 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
 const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b|^\s*no[.!]?\s*$/i;
+/** Packed/closed calendar or "zero, in fact". A real fee or a named offered date beats this. */
+const CLOSED_CALENDAR = /(?:(?:the |our |my )?calendar is (?:a brick wall|packed|closed|full|blocked)|(?:zero|none), in fact)/i;
+const OPEN_NIGHT = /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b/i;
 const affirmative = /(?:^|[.!]\s*)((?:yes,?\s+)?(?:we(?:'d| would) love to have you|(?:let's|let us) (?:book|do)(?: it| the show| you)?|(?:the show|you(?:'re| are)|we(?:'re| are)) (?:confirmed|in)|(?:booking |show )?confirmed)(?: (?:for|on) (?:\d{4}-\d{2}-\d{2}|[a-z]+ \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?))?)(?:[.!](?![!?])|$)/i;
 const dateOffer = /\b(?:we (?:can|could) (?:offer|do|host)|we have|are you (?:free|available)|how about|would .+ work|does .+ work|can you (?:do|play))\b/i;
 const counter = /\b(?:counter[ -]?offer|instead|(?:shorter|longer|different) (?:set|slot)|if you (?:can|could)|we (?:can|could) (?:offer|do) .*(?:opening|support|slot))\b/i;
@@ -17,6 +20,18 @@ const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?
 
 const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
+/** A sentence that is only "never", not "never book Mondays" or "never been more sure". */
+const STANDALONE_NEVER = /(?:^|[.!?]\s+)never[.!]+/i;
+/** An except-clause that then lands on intensified not: "except … definitely not". */
+const EXCEPT_THEN_INTENSIFIED_NOT = /\bexcept\b[\s\S]{0,80}\b(?:definitely|actually|absolutely) not\b/i;
+
+/**
+ * Stacked never + except that unravels into not, with no usable night or fee.
+ * A real exception that names a night still stands.
+ */
+export function stackedNeverExcept(text: string) {
+  return STANDALONE_NEVER.test(text) && EXCEPT_THEN_INTENSIFIED_NOT.test(text);
+}
 
 const TAKE_BACK = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\b/i;
 const TAKE_BACK_PREFIX = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\s*[,:;—.–-]+\s*/i;
@@ -156,6 +171,11 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
+  // Closed calendar is a pass unless the same note names a real fee or an offered night.
+  const closedCalendar = CLOSED_CALENDAR.test(content) || CLOSED_CALENDAR.test(text);
+  const offerBeatsClosed = mentionsMoneyOrContract || (hasDate && (dateOffer.test(text) || OPEN_NIGHT.test(text)));
+  if (closedCalendar && !offerBeatsClosed) return result("no");
+  if (stackedNeverExcept(text) && !hasDate && !mentionsMoneyOrContract) return result("unknown", 0.25);
   // A yearless "for June 8" on the yes itself is still a yes. A bare
   // "Confirmed." with a date in another sentence stays unresolved. A follow-up
   // question after a clear yes is still a yes.

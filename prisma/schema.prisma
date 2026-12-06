@@ -1596,6 +1596,7 @@ model BookingReply {
   intent                BookingReplyIntent?
   summary               String?
   proposedDate          DateTime?
+  proposedDates         Json?
   proposedFeeMinor      Int?
   proposedCurrency      String?
   proposedVenue         String?

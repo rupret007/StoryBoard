@@ -8,7 +8,7 @@
  *
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
-import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims } from "./booking-agent-replies";
+import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, stackedNeverExcept } from "./booking-agent-replies";
 import { detectAutomated } from "./reply-signals";
 
 export const CAMPAIGN_REPLY_READ_VERSION = "booking-reply-rules-v1";
@@ -100,6 +100,10 @@ const NUMERIC_DATE = /(?<![\d/$.])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const MONEY = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?(?!\s?%)|\b(\d{2,5})\s?(?:dollars|bucks)\b/gi;
 const FEE_CONTEXT = /\b(?:guarantee[ds]?|pay(?:s|ing)?|offer(?:ing)?|flat|fee|budget|we (?:can|could) do|for the night|plus)\b/i;
+/** A room size they point at while mocking the fee: "this 60-cap room". */
+const ROOM_CAP = /\b\d{1,4}\s*-?\s*cap(?:acity)?\b/i;
+/** Standalone dismissive sentence. "Come on down Friday" is not this. */
+const MOCK_FEE = /(?:^|[.!?]\s+)(?:come on|yeah right|as if)[.!]+(?:\s|$)/i;
 const DOOR = /\b(?:door (?:deal|split|money)|(?:\d{2,3}\s?\/\s?\d{2,3}|\d{2,3}\s?%)\s*(?:split|of (?:the )?door|of (?:the )?(?:ticket|bar)|door)|split (?:the )?door|percent(?:age)? of (?:the )?door|ticket split)\b[^.\n]*/i;
 const PHONE = /(?<![\w])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?![\w])/g;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -108,6 +112,9 @@ const NAME_LINE = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2}$/;
 
 const WRONG_CONTACT = /\b(?:(?:i|we) (?:don'?t|do not|no longer) (?:handle|do|book|run) (?:the )?(?:booking|bookings|shows|music|talent)|(?:i'?m|i am) not the (?:right|best) (?:person|contact)|wrong (?:person|contact|email|address)|(?:no longer|not) (?:with|at|working (?:at|for|with)) (?:the|this)|(?:booking|bookings|talent|music|shows) (?:is|are) (?:handled|done|run) by|(?:please )?(?:reach out to|email|contact|write to|send (?:it|that|this|your (?:info|stuff)) to) [\w.+-]+@|forward(?:ed|ing)? (?:this|your (?:email|note|message)) to)\b/i;
 const NOT_BOOKING = /\b(?:not (?:booking|doing|hosting) (?:any )?(?:live )?(?:music|shows|bands|anything(?: new)?|right now|at (?:the|this) (?:moment|time)|currently|this (?:year|season))|(?:we'?re|we are) (?:all |fully |completely )?booked(?: up)?|no (?:openings|availability|open dates)|(?:we|i) (?:don'?t|do not) book\b|(?:don'?t|do not) (?:have|do) (?:live )?(?:music|bands)|not a (?:good )?fit|(?:going to|have to|will|we'?ll|gonna) pass|not (?:looking|taking) (?:for )?(?:new )?(?:bands|acts|submissions))\b/i;
+/** Packed/closed calendar or "zero, in fact". A real fee or a named offered date beats this. */
+const CLOSED_CALENDAR = /(?:(?:the |our |my )?calendar is (?:a brick wall|packed|closed|full|blocked)|(?:zero|none), in fact)/i;
+const OFFERED_NIGHT = /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b/i;
 const NOT_BOOKING_I18N = /\b(?:n[aã]o estamos(?: a)? contrat(?:ar|ando)|no estamos contratando)\b/i;
 const LATER = /\b(?:(?:try|check|reach out|circle back|ask) (?:us )?(?:again )?(?:in|next|later|after)|(?:in|for) (?:the )?(?:spring|summer|fall|autumn|new year|next year)|later (?:this|in the) year|(?:after|in) (?:feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?))\b/i;
 const FORWARD_POINTER = /^(?:(?:please\s+)?see(?:\s+(?:the\s+)?(?:below|above|attached|forward(?:ed)?(?:\s+message)?))?|fyi|for your information|fw[dy]?|passing this along)[.!]*$/i;
@@ -115,6 +122,10 @@ const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?
 const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
 const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
+/** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
+const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
+/** A night already held for someone else is not an offered date for us. */
+const HELD_ELSEWHERE = /\b(?:(?:already )?on hold|already have a hold|a hold with)\b[^.\n]{0,60}\b(?:another|someone else|a different)\b/i;
 
 const LABEL: Record<CampaignReplyKind, string> = {
   said_yes: "Said yes", offered_date: "Offered a date", offer: "Made an offer", interested: "Interested",
@@ -174,8 +185,31 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
   return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, value]) => value))];
 }
 
+function bookingClauses(text: string) {
+  return text
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .flatMap((part) => part.split(/\s*(?:,\s+|\s+)(?:but|however|instead)\b\s*/i))
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Named nights marked only as a maybe / still-to-check in their own clause. */
+function tentativeNamedDates(text: string, receivedAt: Date | string) {
+  const maybe = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_TENTATIVE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) maybe.add(day);
+  }
+  return maybe;
+}
+
 /** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
 export function campaignReplyFee(text: string): number | null {
+  // A named fee mocked against the room (an N-cap room) with a standalone
+  // "come on" / "yeah right" / "as if" is not an offer. A real guarantee
+  // without that mock, including a large number, still is.
+  if (ROOM_CAP.test(text) && MOCK_FEE.test(text)) return null;
   const amounts: Array<{ minor: number; paid: boolean }> = [];
   for (const match of text.matchAll(MONEY)) {
     const whole = match[1] ?? match[3];
@@ -258,8 +292,9 @@ const INTENT: Record<CampaignReplyKind, CampaignReplyReadIntent> = {
   wrong_contact: "unknown", out_of_office: "out_of_office", auto_reply: "out_of_office", bounce: "unknown", unclear: "unknown"
 };
 
-function nextAction(kind: CampaignReplyKind, read: Pick<CampaignReplyRead, "dates" | "proposedFeeMinor" | "materialConditions" | "redirectEmail" | "suggestedReply">, later: boolean) {
-  const date = read.dates[0] ? dayText(read.dates[0]) : null;
+function nextAction(kind: CampaignReplyKind, read: Pick<CampaignReplyRead, "dates" | "proposedDate" | "proposedFeeMinor" | "materialConditions" | "redirectEmail" | "suggestedReply">, later: boolean) {
+  const hold = read.proposedDate?.slice(0, 10);
+  const date = hold ? dayText(hold) : read.dates[0] ? dayText(read.dates[0]) : null;
   switch (kind) {
     case "said_yes": return `They said yes${date ? ` for ${date}` : ""}. Check both bands' calendars, then confirm date, pay, set length and load-in before anything is booked.`;
     case "offered_date": return `They offered ${date ?? "a date"}. Check both bands' calendars and the band rules, then answer.`;
@@ -309,6 +344,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const otherEmail = (own.match(EMAIL) ?? []).map((value) => value.toLowerCase()).find((value) => value !== from && !quotedEmails.has(value)) ?? null;
 
   const dates = campaignReplyDates(text, message.receivedAt);
+  const maybeNights = tentativeNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !maybeNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
@@ -333,7 +370,13 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (WRONG_CONTACT.test(text)) {
     kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
     evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");
+  } else if (stackedNeverExcept(text) && dates.length === 0 && fee === null && !door) {
+    kind = "unclear"; confidence = 0.25;
+    evidence.push("Stacked never and except, with no usable night or fee.");
   } else if (classified.kind === "no" || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
+    kind = "not_booking"; confidence = 0.9;
+    evidence.push("Says they are not booking this.");
+  } else if (CLOSED_CALENDAR.test(text) && fee === null && !door && !(dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || classified.kind === "yes" || OFFERED_NIGHT.test(text)))) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
   } else if (fee !== null || door) {
@@ -342,7 +385,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b/i.test(text))) {
+  } else if (offeredDates.length && !HELD_ELSEWHERE.test(text) && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else {
@@ -404,10 +447,11 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
     }
   }
 
+  const holdNight = kind === "offered_date" ? offeredDates[0] ?? dates[0] : dates[0];
   const read = {
     kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
     intent: INTENT[kind], confidence, dates,
-    proposedDate: dates[0] ? `${dates[0]}T12:00:00.000Z` : null,
+    proposedDate: holdNight ? `${holdNight}T12:00:00.000Z` : null,
     proposedFeeMinor: fee, proposedCurrency: fee !== null ? "USD" : null,
     materialConditions: door ? clip(door, 500) : null,
     questions, contactName, contactPhone: phone, redirectEmail: kind === "wrong_contact" ? otherEmail : null,
@@ -415,7 +459,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   };
   return {
     ...read,
-    summary: `${LABEL[kind]}.${dates[0] ? ` Date: ${dayText(dates[0])}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
+    summary: `${LABEL[kind]}.${holdNight ? ` Date: ${dayText(holdNight)}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
     recommendedNextAction: nextAction(kind, read, later),
     evidence: evidence.slice(0, 5).map((line) => clip(line, 500))
   };

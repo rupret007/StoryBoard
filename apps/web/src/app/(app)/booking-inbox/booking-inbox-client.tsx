@@ -84,6 +84,11 @@ export function BookingInboxClient({
         message = "Reply draft is waiting in Approvals.";
       } else if (path === "prepare-confirmation") {
         message = "Booking confirmation is waiting in Approvals. StoryBoard will not pitch or send from here.";
+      } else if (path === "place-hold") {
+        const date = (json as { date?: string } | undefined)?.date;
+        message = date
+          ? `Date held on ${new Date(`${date}T12:00:00.000Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}. Nothing was sent and no calendar was changed.`
+          : "Date held. Nothing was sent and no calendar was changed.";
       }
       setNotice(message);
     } catch (error) {
@@ -254,7 +259,13 @@ function ReplyCard({
         {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
       </p>
 
-      <ReplyReadFacts reply={{ ...reply, contactName: reply.recipient.contact?.fullName ?? null }} id={reply.id} />
+      <ReplyReadFacts
+        reply={{ ...reply, contactName: reply.recipient.contact?.fullName ?? null }}
+        id={reply.id}
+        canHold={canManage && hasOpportunity}
+        busy={busy}
+        onHold={(date, expiresOn) => void onAction(reply.id, "place-hold", { date, expiresOn })}
+      />
 
       <p className="mt-3 text-sm font-medium text-[var(--text-primary)]" data-testid={`booking-reply-next-${reply.id}`}>
         Next: {next.nextAction}

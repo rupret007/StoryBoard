@@ -235,6 +235,8 @@ export type BookingReply = {
   intent?: "interested" | "offer" | "needs_info" | "decline" | "out_of_office" | "unknown" | null;
   summary?: string | null;
   proposedDate?: string | null;
+  /** Every date the reader read from the reply, as YYYY-MM-DD in the order written. */
+  proposedDates?: string[] | null;
   proposedFeeMinor?: number | null;
   proposedCurrency?: string | null;
   proposedVenue?: string | null;

@@ -104,6 +104,28 @@ export const REPLY_EVAL_HARD_FIXTURES = Object.freeze([
     },
     expected: expected("asks_links")
   },
+  {
+    id: "hard-multi-08-fee-beats-packed",
+    note: "A real guarantee and a named night beat packed-calendar wording.",
+    message: {
+      fromEmail: "booker@augustrush.example.test",
+      subject: "Re: Pitch",
+      body: "We can do a $400 guarantee for June 8. Our calendar is packed through August.",
+      receivedAt: RECEIVED_AT
+    },
+    expected: expected("offer", { dates: ["2027-06-08"], proposedFeeMinor: 40000 })
+  },
+  {
+    id: "hard-multi-09-packed-then-guarantee",
+    note: "Packed calendar first, then a real guarantee and named night, is still an offer.",
+    message: {
+      fromEmail: "shows@latewindow.example.test",
+      subject: "Re: Routing",
+      body: "Our calendar is packed through August. We can do a $400 guarantee for June 8.",
+      receivedAt: RECEIVED_AT
+    },
+    expected: expected("offer", { dates: ["2027-06-08"], proposedFeeMinor: 40000 })
+  },
 
   // --- forwarded threads (6) ---
   {
