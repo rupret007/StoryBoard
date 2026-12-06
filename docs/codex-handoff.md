@@ -368,10 +368,10 @@ With Postgres up: `pnpm db:migrate` after schema changes; always `pnpm db:genera
    commit those files, do not fetch them over the network, do not invent a
    fourth live band, and do not auto-pitch Travis (he books). StoryLiner and
    WebJam stay out of this repo.
-2. **Database client warning:** Trace the concurrent-`client.query()`
-   deprecation emitted by `pg@8.14.1` during integration/browser execution and
-   remove it before considering `pg@9`; do not change transaction semantics to
-   silence the warning.
+2. **Database client maintenance.** The API serializes queries per Prisma
+   transaction to prevent overlapping calls on the same pg connection. Use
+   the transaction query regression to evaluate removal when the installed
+   Prisma adapter handles this itself.
 3. **Product validation:** Run scheduled/on-demand Manager briefs, plan health,
    conversation, show advance, reviewed event-logistics approvals, and manual
    deal/settlement workflows with real original and cover bands. Confirm the
