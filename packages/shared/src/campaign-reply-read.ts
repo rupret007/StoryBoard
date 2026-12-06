@@ -54,6 +54,13 @@ export type CampaignReplyRead = {
   summary: string;
   /** Every date the reply names, as YYYY-MM-DD, in the order written. */
   dates: string[];
+  /**
+   * The subset of `dates` the reader treats as holdable: taken, maybe, and
+   * held-elsewhere nights are filtered out. The booking inbox's one-tap hold
+   * picker uses this list, so a named night the venue already ruled out is
+   * never offered as a direct hold.
+   */
+  offeredDates: string[];
   /** The first named date, at noon UTC so it shows as the same day in US time zones. */
   proposedDate: string | null;
   proposedFeeMinor: number | null;
@@ -498,6 +505,21 @@ function unavailableNamedDates(text: string, receivedAt: Date | string) {
   return taken;
 }
 
+/**
+ * Named nights that are already on hold for another band, in the same clause
+ * as the hold wording (`HELD_ELSEWHERE`). That wording used to only steer the
+ * reply's kind; the night itself still reached the picker, so "June 8 is
+ * already on hold for another band" offered a hold button for June 8.
+ */
+function heldElsewhereNamedDates(text: string, receivedAt: Date | string) {
+  const held = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!HELD_ELSEWHERE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) held.add(day);
+  }
+  return held;
+}
+
 /** Named nights marked only as a maybe / still-to-check in their own clause. */
 function tentativeNamedDates(text: string, receivedAt: Date | string) {
   const maybe = new Set<string>();
@@ -668,6 +690,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const dates = campaignReplyDates(text, message.receivedAt);
   const occupiedNights = occupiedNamedDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
+  const heldNights = heldElsewhereNamedDates(text, message.receivedAt);
   const takenNights = unavailableNamedDates(text, message.receivedAt);
   const aroundNights = aroundWindowNamedDates(text, message.receivedAt);
   const orSoNights = orSoNamedDates(text, message.receivedAt);
@@ -683,7 +706,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const dayToDayNights = dayToDayWindowNamedDates(text, message.receivedAt);
   const hyphenNights = hyphenRangeNamedDates(text, message.receivedAt);
   const throughNights = throughRangeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !upToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day));
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !upToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day) && !heldNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
@@ -785,10 +808,11 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
     }
   }
 
-  const holdNight = kind === "offered_date" ? offeredDates[0] ?? dates[0] : dates[0];
+  // A night already on hold for another band is never the night to hold.
+  const holdNight = kind === "offered_date" ? offeredDates[0] ?? dates.find((day) => !heldNights.has(day)) : dates.find((day) => !heldNights.has(day));
   const read = {
     kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
-    intent: INTENT[kind], confidence, dates,
+    intent: INTENT[kind], confidence, dates, offeredDates,
     proposedDate: holdNight ? `${holdNight}T12:00:00.000Z` : null,
     proposedFeeMinor: fee, proposedCurrency: fee !== null ? "USD" : null,
     materialConditions: door ? clip(door, 500) : null,

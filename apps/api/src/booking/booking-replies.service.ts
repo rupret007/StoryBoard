@@ -87,8 +87,12 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
     read,
     data: {
       intent: read.intent as BookingReplyIntent, summary: contact ? `${read.summary} ${contact}.` : read.summary,
-      proposedDate: read.proposedDate ? new Date(read.proposedDate) : null,
-      proposedDates: read.dates.length ? ([...read.dates] as Prisma.InputJsonValue) : Prisma.JsonNull,
+      // The booking inbox's one-tap hold uses proposedDate / proposedDates;
+      // store only the reader's holdable nights so a taken or maybe night is
+      // never offered as a direct hold. `read.dates` still carries every
+      // named date for evidence and the summary.
+      proposedDate: read.offeredDates[0] ? new Date(`${read.offeredDates[0]}T12:00:00.000Z`) : null,
+      proposedDates: read.offeredDates.length ? ([...read.offeredDates] as Prisma.InputJsonValue) : Prisma.JsonNull,
       proposedFeeMinor: read.proposedFeeMinor, proposedCurrency: read.proposedCurrency,
       proposedVenue: null, materialConditions: read.materialConditions, questions: read.questions, recommendedNextAction: read.recommendedNextAction,
       suggestedReplySubject: read.suggestedReply?.subject ?? null, suggestedReplyBody: read.suggestedReply?.body ?? null,
@@ -216,12 +220,18 @@ export class BookingRepliesService {
     if (!settings.deploymentEnabled || !settings.scopeReady) throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
     const adapters = await this.registry.resolveForArtist(artistId);
     if (adapters.gmail.mode !== "real") throw new ServiceUnavailableException("Gmail reply synchronization requires a real Gmail connection");
-    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true } } }, orderBy: { updatedAt: "desc" }, take: 50 });
+    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
     let created = 0;
     let failed = 0;
     // With the model off, each reply is read by rules as it arrives, so it never lands unread as "unclear".
     const facts = this.modelReads(settings) ? null : await this.replyFacts(artistId);
     for (const delivery of deliveries) {
+      // Legacy agent-campaign recipients were queued before opportunityId was wired in, so
+      // delivery.recipient.opportunityId can be null even when the prospect is linked. Only
+      // fall back to the prospect's opportunity when that booking belongs to this band: a
+      // prospect can point at another band's booking, and a reply must never own it.
+      const prospectOpportunity = delivery.recipient.prospect?.opportunity ?? null;
+      const resolvedOpportunityId = delivery.recipient.opportunityId ?? (prospectOpportunity && prospectOpportunity.artistId === artistId ? prospectOpportunity.id : null);
       try {
         const messages = await adapters.gmail.getTrackedThread(delivery.providerThreadId!);
         for (const message of messages.filter((item) => !item.isFromUser && item.messageId !== delivery.providerMessageId)) {
@@ -234,14 +244,14 @@ export class BookingRepliesService {
             if (openDates.length) rules = rulesReplyAnalysis(message, { ...facts, openDates });
           }
           const replyId = await this.prisma.client.$transaction(async (tx) => {
-            const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: delivery.recipient.opportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
+            const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
             await tx.bookingCampaignRecipient.updateMany({ where: { id: delivery.recipientId, status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] } }, data: { status: BookingCampaignRecipientStatus.replied } });
             const members = await tx.artistMembership.findMany({ where: { artistId }, select: { operatorId: true } });
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId, ...(rules ? { read: "rules", kind: rules.read.kind, intent: rules.read.intent, confidence: rules.read.confidence } : {}) } } });
             // A bounce or an automatic message is not a conversation, so the booking stays where it is.
             if (!rules || !AUTOMATED_KINDS.has(rules.read.kind)) {
-              await applyStageSignal(tx, artistId, delivery.recipient.opportunityId, rules?.read.intent === "offer" ? "offer_received" : "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
+              await applyStageSignal(tx, artistId, resolvedOpportunityId, rules?.read.intent === "offer" ? "offer_received" : "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
             const blocked = rules?.read.bounce === "hard" ? delivery.recipient.contact?.email : rules?.read.kind === "opt_out" ? message.fromEmail : null;

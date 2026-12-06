@@ -23,7 +23,10 @@ function serviceFixture({
   openAiEnabled = false,
   campaign = null,
   heldDates = [],
-  knownContact = null
+  knownContact = null,
+  recipientOpportunityId = "opp-a",
+  prospectOpportunityId = null,
+  prospectOpportunityArtistId = "artist-a"
 } = {}) {
   const state = {
     replies: [],
@@ -65,9 +68,9 @@ function serviceFixture({
           recipient: {
             campaignId: "campaign-a",
             prospectId: "prospect-a",
-            opportunityId: "opp-a",
+            opportunityId: recipientOpportunityId,
             contact: { email: "buyer@example.test" },
-            prospect: { id: "prospect-a", name: "A Buyer" }
+            prospect: { id: "prospect-a", name: "A Buyer", opportunityId: prospectOpportunityId, opportunity: prospectOpportunityId ? { id: prospectOpportunityId, artistId: prospectOpportunityArtistId } : null }
           }
         }
       ]
@@ -259,6 +262,92 @@ test("tracked-thread sync stores only external replies and is idempotent", async
   assert.equal(state.recipientStatus, "replied");
   assert.equal(state.audits[0].action, "booking_reply.detected");
   assert.equal((await service.sync("artist-a")).created, 0);
+});
+
+test("tracked-thread sync falls back to the prospect's opportunity when the recipient was queued without one", async () => {
+  // Legacy first-pitch recipients were queued before opportunityId was wired in,
+  // so delivery.recipient.opportunityId is null even when the prospect is linked
+  // to an opportunity. The reply must still own that opportunity so Jeff can
+  // one-tap a hold / apply terms without being told to "link an opportunity".
+  const messages = [
+    {
+      messageId: "reply-legacy",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      subject: "Re: show",
+      snippet: "How about June 8? We have that night open.",
+      bodyText: "How about June 8? We have that night open.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    recipientOpportunityId: null,
+    prospectOpportunityId: "opp-a"
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].opportunityId, "opp-a");
+  // The stage signal must use the resolved opportunity, so the reply moves the
+  // opportunity forward instead of being dropped for a null id.
+  const stage = state.audits.find((row) => row.action === "booking.stage_changed");
+  assert.ok(stage, "stage signal fired");
+  assert.equal(stage.aggregateId, "opp-a");
+});
+
+test("tracked-thread sync never links a prospect's opportunity that belongs to another band", async () => {
+  // The prospect points at artist-b's booking. The reply is artist-a's, so it
+  // must stay unlinked: no hold, terms or confirmation can ever run against
+  // another band's booking, and its stage must not move.
+  const messages = [
+    {
+      messageId: "reply-crossband",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      subject: "Re: show",
+      snippet: "How about June 8? We have that night open.",
+      bodyText: "How about June 8? We have that night open.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    existingOpportunity: { id: "opp-b", artistId: "artist-b", stage: "outreach" },
+    recipientOpportunityId: null,
+    prospectOpportunityId: "opp-b",
+    prospectOpportunityArtistId: "artist-b"
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].artistId, "artist-a");
+  assert.equal(state.replies[0].opportunityId, null, "another band's booking is never linked");
+  assert.equal(state.audits.find((row) => row.action === "booking.stage_changed"), undefined, "no stage signal reaches the other band's booking");
+  assert.equal(state.opportunities[0].stage, "outreach", "the other band's booking stays where it was");
+});
+
+test("tracked-thread sync leaves the reply's opportunity null when neither the recipient nor the prospect is linked", async () => {
+  const messages = [
+    {
+      messageId: "reply-nolink",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      snippet: "Thanks.",
+      bodyText: "Thanks.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    recipientOpportunityId: null,
+    prospectOpportunityId: null
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].opportunityId, null);
 });
 
 test("tracked-thread sync isolates provider failures", async () => {
@@ -537,6 +626,73 @@ test("with the model off, sync reads each reply by rules on arrival", async () =
   assert.equal(detected.metadata.kind, "offered_date");
   // Reading never sends or queues anything.
   assert.equal(state.approvals.length, 0);
+});
+
+test("rules read stores only the nights the reader treats as holdable, not every named date", async () => {
+  // A taken night plus an offered night: the picker must see only the offered one.
+  const mixed = serviceFixture({
+    threadMessages: venueReply("Sadly Jan 15 doesn't work, but Jan 22 is open.\n\nThanks,\nDana")
+  });
+  await mixed.service.sync("artist-a", "owner", "operator-a");
+  const [mixedReply] = mixed.state.replies;
+  assert.deepEqual(mixedReply.proposedDates, ["2027-01-22"], "only the offered night reaches the picker");
+  assert.equal(mixedReply.proposedDate.toISOString(), "2027-01-22T12:00:00.000Z");
+
+  // A maybe night is not holdable either: two named dates, one maybe, one open.
+  const maybeMixed = serviceFixture({
+    threadMessages: venueReply("Jan 15 might work. Jan 22 is free.\n\nThanks,\nDana")
+  });
+  await maybeMixed.service.sync("artist-a", "owner", "operator-a");
+  const [maybeReply] = maybeMixed.state.replies;
+  assert.deepEqual(maybeReply.proposedDates, ["2027-01-22"]);
+  assert.equal(maybeReply.proposedDate.toISOString(), "2027-01-22T12:00:00.000Z");
+
+  // All named dates filtered: picker falls back to nothing, not to a taken day.
+  const allTaken = serviceFixture({
+    threadMessages: venueReply("Sadly Jan 15 is taken and Jan 22 is already booked.\n\nThanks,\nDana")
+  });
+  await allTaken.service.sync("artist-a", "owner", "operator-a");
+  const [takenReply] = allTaken.state.replies;
+  assert.equal(takenReply.proposedDate, null, "a reply with no holdable night stores no proposedDate");
+  // Prisma.JsonNull serializes to a SQL null; store nothing the picker could render.
+  assert.ok(
+    !Array.isArray(takenReply.proposedDates) || takenReply.proposedDates.length === 0,
+    "a reply with no holdable night stores no offered dates"
+  );
+});
+
+test("a night already on hold for another band is not stored for the picker and the hold endpoint refuses it", async () => {
+  const holdCalls = [];
+  const holds = { place: async (artistId, opportunityId, input) => { holdCalls.push({ artistId, opportunityId, input }); return { held: true }; } };
+  const hold = (date) => ({ date, expiresOn: "2027-01-01" });
+
+  // Karen's example: a yes whose only named night is held elsewhere.
+  const yes = serviceFixture({ threadMessages: venueReply("Sounds great. June 8 is already on hold for another band.\n\nThanks,\nDana") });
+  yes.service.holds = holds;
+  await yes.service.sync("artist-a", "owner", "operator-a");
+  const [yesReply] = yes.state.replies;
+  assert.equal(yesReply.proposedDate, null, "no hold night is stored");
+  assert.ok(!Array.isArray(yesReply.proposedDates) || yesReply.proposedDates.length === 0, "no offered dates are stored");
+  await assert.rejects(
+    () => yes.service.placeHold("artist-a", yesReply.id, hold("2027-06-08"), "owner", "operator-a"),
+    /didn't offer a date/
+  );
+
+  // The held night next to an open one: only the open night is offered and holdable.
+  const mixed = serviceFixture({ threadMessages: venueReply("Sounds good. June 8 is on hold for someone else, but June 15 is open.\n\nThanks,\nDana") });
+  mixed.service.holds = holds;
+  await mixed.service.sync("artist-a", "owner", "operator-a");
+  const [mixedReply] = mixed.state.replies;
+  assert.deepEqual(mixedReply.proposedDates, ["2027-06-15"]);
+  assert.equal(mixedReply.proposedDate.toISOString(), "2027-06-15T12:00:00.000Z");
+  await assert.rejects(
+    () => mixed.service.placeHold("artist-a", mixedReply.id, hold("2027-06-08"), "owner", "operator-a"),
+    /Pick one of the dates the venue offered/
+  );
+  assert.equal(holdCalls.length, 0, "the holds service is never reached for a held-elsewhere night");
+  await mixed.service.placeHold("artist-a", mixedReply.id, hold("2027-06-15"), "owner", "operator-a");
+  assert.equal(holdCalls.length, 1);
+  assert.equal(holdCalls[0].input.date, "2027-06-15");
 });
 
 test("an offer read by rules stores the fee and moves the booking to offer", async () => {
