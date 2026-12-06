@@ -1,0 +1,120 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+const load = async (path) => {
+  const module = await import(`../../dist/${path}.js`);
+  return module.default ?? module;
+};
+const [{ createPrismaClient }, { ApprovalsService }, { BookingCampaignsService }, { BookingProfilesService }] = await Promise.all([
+  load("lib/prisma"), load("approvals/approvals.service"), load("booking/booking-campaigns.service"), load("booking/booking-profiles.service")
+]);
+const client = createPrismaClient();
+const prisma = { client };
+const audit = { log: async () => {} };
+const artists = [];
+const actor = "operator@example.test";
+
+after(async () => {
+  try {
+    await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
+    await client.artist.deleteMany({ where: { id: { in: artists } } });
+  } finally {
+    await client.$disconnect();
+  }
+});
+
+async function fixture(sendMessage, emails) {
+  const artist = await client.artist.create({ data: { slug: `pitch-retry-${randomUUID()}`, name: "Example Band" } });
+  const artistId = artist.id;
+  artists.push(artistId);
+  const profiles = new BookingProfilesService(prisma, audit);
+  await profiles.put(artistId, {
+    homeCity: "Oklahoma City", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 300, bookingPitch: "Is there an open January date?"
+  });
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage } }) },
+    { enqueueApprovalNotify: async () => {} });
+  const campaigns = new BookingCampaignsService(prisma, audit, profiles, approvals);
+  const campaign = await campaigns.create(artistId, {
+    name: "January inquiries", subjectTemplate: "January availability", bodyTemplate: "{{bookingPitch}}", deliveryMode: "send_on_execution"
+  });
+  for (const [index, email] of emails.entries()) {
+    const name = `Example Room ${index + 1}`;
+    const venue = await client.venue.create({ data: { artistId, name, city: "Oklahoma City" } });
+    const contact = await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Example Booking Desk", email } });
+    const prospect = await client.bookingProspect.create({
+      data: { artistId, name, city: "Oklahoma City", kind: "venue", status: "qualified", venueId: venue.id, contactId: contact.id }
+    });
+    await campaigns.addRecipient(artistId, campaign.id, { prospectId: prospect.id, contactId: contact.id });
+  }
+  const prepare = () => campaigns.prepareApproval(artistId, campaign.id, {}, actor);
+  const inspect = () => campaigns.get(artistId, campaign.id);
+  const approve = (id) => approvals.approve(artistId, id, actor);
+  const execute = (id) => approvals.executeApproved(artistId, id, actor);
+  return { prepare, inspect, approve, execute };
+}
+
+test("a declined Gmail write can be prepared again without sending the successful recipient twice", async () => {
+  const attempts = [];
+  const rejected = "rejected@example.test";
+  const accepted = "accepted@example.test";
+  const { prepare, inspect, approve, execute } = await fixture(async (input) => {
+    attempts.push(input.to);
+    if (input.to === rejected && attempts.filter((to) => to === rejected).length === 1) {
+      throw Object.assign(new Error("Gmail rejected the request"), { response: { status: 403, data: { error: { code: 403 } } } });
+    }
+    return { messageId: `example-message-${attempts.length}`, threadId: `example-thread-${attempts.length}`, preview: "" };
+  }, [accepted, rejected]);
+  const first = await prepare();
+  const saved = first.approval.payload.drafts.find(({ message }) => message.to === rejected);
+  saved.message.headers = { "List-Unsubscribe": "<https://example.test/unsubscribe>" };
+  await client.approvalRequest.update({
+    where: { id: first.approval.id },
+    data: { payload: { ...first.approval.payload, bookingAgentCompliance: true } }
+  });
+  await approve(first.approval.id);
+  const partial = await execute(first.approval.id);
+  assert.equal(partial.status, "failed");
+  assert.deepEqual(partial.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "sent"]);
+  const campaign = await inspect();
+  assert.equal(campaign.approvalState.lifecycleStage, "send_rejected");
+  assert.equal(campaign.approvalState.canPrepareReplacement, true);
+  const [one, two] = await Promise.all([prepare(), prepare()]);
+  assert.notEqual(one.approval.id, first.approval.id);
+  assert.equal(one.approval.id, two.approval.id);
+  const replacement = one.reused ? two : one;
+  assert.deepEqual(replacement.previews.map(({ to }) => to), [rejected]);
+  assert.deepEqual(replacement.approval.payload.drafts, [saved]);
+  assert.equal(replacement.approval.payload.bookingAgentCompliance, true);
+  assert.equal(replacement.approval.status, "pending");
+  assert.deepEqual([...attempts].sort(), [accepted, rejected]);
+  await assert.rejects(() => execute(first.approval.id), /previously failed/);
+  await assert.rejects(() => execute(replacement.approval.id), /Only approved/);
+  await approve(replacement.approval.id);
+  assert.equal((await execute(replacement.approval.id)).status, "executed");
+  assert.deepEqual([...attempts].sort(), [accepted, rejected, rejected]);
+});
+
+test("a dropped connection leaves the original pitch unconfirmed and blocks an unchecked repeat", async () => {
+  let sends = 0;
+  const { prepare, inspect, approve, execute } = await fixture(async ({ to }) => {
+    sends++;
+    if (to === "rejected@example.test") {
+      throw Object.assign(new Error("Gmail rejected the request"), { response: { status: 403, data: { error: { code: 403 } } } });
+    }
+    throw new Error("Connection dropped before Gmail responded");
+  }, ["uncertain@example.test", "rejected@example.test"]);
+  const first = await prepare();
+  await approve(first.approval.id);
+  const failed = await execute(first.approval.id);
+  assert.deepEqual(failed.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "unknown"]);
+  const campaign = await inspect();
+  assert.equal(campaign.approvalState.lifecycleStage, "failed_needs_reconciliation");
+  assert.equal(campaign.approvalState.canPrepareReplacement, false);
+  assert.equal((await prepare()).approval.id, first.approval.id);
+  await assert.rejects(() => execute(first.approval.id), /previously failed/);
+  assert.equal(sends, 2);
+});

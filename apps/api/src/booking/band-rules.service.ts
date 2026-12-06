@@ -82,13 +82,14 @@ export class BandRulesService {
     const row = await this.prisma.client.$transaction(async (tx) => {
       const current = await tx.bandBookingRules.findUnique({ where: { artistId } });
       if (!current) throw new BadRequestException("Set the rules before approving them.");
-      if (current.approvedAt) return current;
       if (current.updatedAt.toISOString() !== expectedUpdatedAt) {
         throw new BadRequestException("The rules changed after you reviewed them. Reload and review again.");
       }
+      if (current.approvedAt) return current;
       const changed = await tx.bandBookingRules.updateMany({
         where: { artistId, updatedAt: current.updatedAt, approvedAt: null },
-        data: { approvedAt: new Date(), approvedByOperatorId: actor.actorOperatorId }
+        // Approval records the reviewed version without changing the rules' edit timestamp.
+        data: { approvedAt: new Date(), approvedByOperatorId: actor.actorOperatorId, updatedAt: current.updatedAt }
       });
       if (changed.count !== 1) throw new BadRequestException("The rules changed after you reviewed them. Reload and review again.");
       await tx.auditEvent.create({

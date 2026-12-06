@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { VenueTarget, VenueTargetList } from "@storyboard/shared";
+import { operatorActionErrorMessage, type VenueTarget, type VenueTargetList } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 
 export type VenueTargetsResponse = VenueTargetList & {
@@ -9,11 +9,6 @@ export type VenueTargetsResponse = VenueTargetList & {
   truncated: boolean;
   rules: { configured: boolean; approved: boolean; maxDriveMinutes: number | null; regions: string[] };
 };
-
-function messageOf(cause: unknown) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message
-    ? cause.message : "That did not save. Try again.";
-}
 
 const venueHref = (venueId: string) => `/venues?venue=${encodeURIComponent(venueId)}`;
 
@@ -61,7 +56,9 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
     let live = true;
     scopedApiFetch(artistId)<VenueTargetsResponse>("/venue-targets")
       .then((loaded) => { if (live) { setData(loaded); setLoadError(""); } })
-      .catch((cause: unknown) => { if (live) setLoadError(messageOf(cause)); });
+      .catch((cause: unknown) => {
+        if (live) setLoadError(operatorActionErrorMessage(cause, "Could not load suggested venues. Reload the page to try again."));
+      });
     return () => { live = false; };
   }, [artistId]);
 
@@ -74,7 +71,12 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
         `/venue-targets/${encodeURIComponent(venueId)}/contact-task`, { method: "POST" });
       setTasked((current) => ({ ...current, [venueId]: result.created ? "Task added. Nothing was sent." : "Already on your tasks. Nothing was sent." }));
     } catch (cause) {
-      setError(messageOf(cause));
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether the task was added. Open Tasks and check for it before trying again.", [
+          ["Venue not found", "Reload the page and choose a venue from the updated list."],
+          [/ is marked do not contact\. Nothing was created\.$/, "This venue is marked do not contact. Nothing was created. Choose another venue."],
+          [/ has a booking email\. Pitch it from the list instead\.$/, "This venue now has a booking email. Reload the page to find it in the email list."]
+        ]));
     } finally {
       setBusy("");
     }
@@ -92,8 +94,8 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
           Ranked by fit, how warm the room is, and when you last talked. Do-not-contact venues and anyone contacted in the last 30 days are left out. Nothing is sent from this list.
         </p>
         {!data.rules.configured
-          ? <p className="text-xs text-slate-400">No band rules set yet, so drive time and regions are not checked.</p>
-          : !data.rules.approved ? <p className="text-xs text-amber-200">Band rules are not approved yet; checks use them anyway.</p> : null}
+          ? <p className="text-xs text-slate-400">Ask a band owner to add rules in Band to check drive time and regions.</p>
+          : !data.rules.approved ? <p className="text-xs text-amber-200">These suggestions use draft rules. Ask a band owner to review them in Band.</p> : null}
       </div>
       {data.pitch.length
         ? <ol className="space-y-2">{data.pitch.map((target, index) => targetRow(target, index + 1))}</ol>

@@ -3,6 +3,7 @@
 import { Badge } from "@storyboard/ui";
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  operatorActionErrorMessage,
   VENUE_RELATIONSHIP_TIER_LABELS,
   VENUE_RELATIONSHIP_TIERS,
   VENUE_TOUCH_KIND_LABELS,
@@ -26,11 +27,6 @@ const TIMELINE_LABELS: Record<string, string> = {
   ...VENUE_TOUCH_KIND_LABELS, pitch_sent: "Email sent", reply: "Reply", show: "Show", upcoming_show: "Upcoming show"
 };
 const REBOOK_LABELS: Record<VenueRebookAnswer, string> = { yes: "Would play again", maybe: "Maybe again", no: "Would not play again" };
-
-function messageOf(cause: unknown) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message
-    ? cause.message : "That did not save. Try again.";
-}
 
 /**
  * This band's history with one venue: how warm it is, who our person there
@@ -60,7 +56,9 @@ export function VenueRelationshipCard({ venueId, artistId, canManage, today }: {
     let live = true;
     scopedApiFetch(artistId)<VenueRelationshipDetail>(path)
       .then((loaded) => { if (live) { setDetail(loaded); setLoadError(""); } })
-      .catch((cause: unknown) => { if (live) setLoadError(messageOf(cause)); });
+      .catch((cause: unknown) => {
+        if (live) setLoadError(operatorActionErrorMessage(cause, "Could not load venue history. Close and reopen this venue to try again."));
+      });
     return () => { live = false; };
   }, [artistId, path]);
 
@@ -74,7 +72,14 @@ export function VenueRelationshipCard({ venueId, artistId, canManage, today }: {
       setFeedback(done);
       return true;
     } catch (cause) {
-      setError(messageOf(cause));
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether the change was saved. Reopen the venue and check its history before trying again.", [
+          ["Choose one of this venue's contacts.", "Reopen the venue and choose a contact from its current list."],
+          ["That date has not happened yet.", "That date has not happened yet. Choose today or an earlier date."],
+          ["Choose a show this band played at this venue.", "Choose a show your band played at this venue."],
+          ["Record how the show went after it happens.", "Come back after the show to record how it went."],
+          ["How this show went is already recorded.", "Reopen the venue and read the show note in History."]
+        ]));
       return false;
     } finally {
       setBusy(false);
@@ -91,7 +96,7 @@ export function VenueRelationshipCard({ venueId, artistId, canManage, today }: {
     if (!artistId) return;
     const text = summary.trim();
     if (!text) { setError("Write what happened."); return; }
-    if (occurredOn > today) { setError("That date has not happened yet."); return; }
+    if (occurredOn > today) { setError("That date has not happened yet. Choose today or an earlier date."); return; }
     const ok = await send(() => scopedApiFetch(artistId)<VenueRelationshipDetail>(`${path}/touches`, {
       method: "POST", json: { kind, occurredOn, summary: text }
     }), "Added to this venue's history. Nothing was sent.");
@@ -221,7 +226,7 @@ export function VenueRelationshipCard({ venueId, artistId, canManage, today }: {
         <ol className="space-y-1 text-xs" aria-label="History">
           {detail.timeline.map((item, index) => (
             <li key={`${item.on}-${item.kind}-${index}`}>
-              <span className="text-[var(--text-muted)]">{item.on} · {TIMELINE_LABELS[item.kind] ?? item.kind}:</span> {item.text}
+              <span className="text-[var(--text-muted)]">{item.on} · {TIMELINE_LABELS[item.kind] ?? "Activity"}:</span> {item.text}
             </li>
           ))}
         </ol>

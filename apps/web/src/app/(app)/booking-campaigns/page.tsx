@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader } from "@storyboard/ui";
+import { PageHeader, SurfaceCard } from "@storyboard/ui";
 import { pitchTemplateKinds, type BookingTemplateValues } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
@@ -91,14 +91,14 @@ export default async function BookingCampaignsPage({ searchParams }: {
       (result) => result.status === "rejected"
     );
     loadError = !campaignsLoaded
-      ? "Pitch campaigns could not be loaded. Campaign creation and changes are disabled until you refresh."
+      ? "Pitch campaigns could not be loaded. Refresh the page before making changes."
       : firstRunPitch && !pitchTemplates
       ? "Your pitch template could not be loaded. Refresh to try again."
       : supportingDataLoadFailed
-      ? "Some campaign data could not be loaded. Refresh before making changes that depend on missing prospects, contacts, or market sprints."
+      ? "Some leads, contacts, or market lists could not be loaded. Refresh the page before making changes."
       : null;
   } catch {
-    loadError = "Your campaign permissions could not be verified. Changes are disabled until you refresh.";
+    loadError = "Could not check your access to pitch campaigns. Refresh the page, then ask a band owner to check your access if the problem continues.";
   }
   return (
     <div className="space-y-8">
@@ -112,7 +112,14 @@ export default async function BookingCampaignsPage({ searchParams }: {
       {showCampaignTools ? <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} /> : null}
       {showCampaignTools ? <TripRoutesCard trips={tripRoutes} loadError={tripLoadError} /> : null}
       {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
-      {followUps ? <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} /> : null}
+      {showCampaignTools && (followUps ? (
+        <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} />
+      ) : (
+        <SurfaceCard>
+          <h2 className="text-lg font-semibold">Follow-ups</h2>
+          <p role="alert" className="text-sm text-rose-200">Follow-ups could not be loaded. Refresh the page to see which venues are due.</p>
+        </SurfaceCard>
+      ))}
       {showCampaignTools ? <OutcomeLearningCard key={`outcomes-${artistId ?? "unverified"}`} artistId={artistId} /> : null}
       <BookingCampaignsClient
         key={`${artistId ?? "unavailable"}:${typeof source === "string" ? source : "campaigns"}`}

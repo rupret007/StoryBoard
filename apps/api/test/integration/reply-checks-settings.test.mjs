@@ -1,0 +1,123 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const load = async (path) => {
+  const module = await import(`../../dist/${path}.js`);
+  return module.default ?? module;
+};
+const [{ createPrismaClient }, { BookingRepliesService }, { BookingRepliesController },
+  { MembershipService }, { RolePolicyService }, { GMAIL_READONLY_SCOPE }, { ApprovalsService }, { BandRulesService }] = await Promise.all([
+  load("lib/prisma"), load("booking/booking-replies.service"), load("booking/booking-replies.controller"),
+  load("auth/membership.service"), load("auth/role-policy.service"), load("integrations/google-oauth.constants"),
+  load("approvals/approvals.service"), load("booking/band-rules.service")
+]);
+const client = createPrismaClient();
+const prisma = { client };
+const artists = [];
+const operators = [];
+const request = { storyboardSession: null };
+const audit = { log: async (event) => client.auditEvent.create({ data: event }) };
+const service = new BookingRepliesService(
+  prisma,
+  { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" },
+  { resolveForArtist: () => assert.fail("Activating reply checks should not open Gmail") },
+  audit,
+  null
+);
+const controller = new BookingRepliesController(service, new MembershipService(prisma), new RolePolicyService(prisma));
+
+after(async () => {
+  try {
+    await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
+    await client.artist.deleteMany({ where: { id: { in: artists } } });
+    await client.operator.deleteMany({ where: { id: { in: operators } } });
+  } finally {
+    await client.$disconnect();
+  }
+});
+
+async function band() {
+  const artist = await client.artist.create({ data: { slug: `reply-checks-${randomUUID()}`, name: "Example Band" } });
+  artists.push(artist.id);
+  return artist.id;
+}
+
+async function operator(artistId, role) {
+  const person = await client.operator.create({ data: { email: `${role}-${randomUUID()}@example.test` } });
+  operators.push(person.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: person.id, role } });
+  return person;
+}
+
+test("this band's first recorded pitch enables the prompt; only its owner can opt in", async () => {
+  const artistId = await band();
+  const siblingId = await band();
+  const owner = await operator(artistId, "owner");
+  const member = await operator(artistId, "member");
+  await client.artistMembership.create({ data: { artistId: siblingId, operatorId: owner.id, role: "owner" } });
+
+  const rules = new BandRulesService(prisma);
+  const actor = { actorLabel: owner.email, actorOperatorId: owner.id };
+  const proposedRules = await rules.update(artistId, { preferredNights: [5, 6] }, actor);
+  assert.equal((await rules.approve(artistId, proposedRules.updatedAt, actor)).approved, true);
+
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, kind: "venue", name: "Example Hall", city: "Oklahoma City" }
+  });
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId, name: "January test", subjectTemplate: "January availability", bodyTemplate: "Is there an open date?" }
+  });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId: campaign.id, prospectId: prospect.id, status: "approval_requested" }
+  });
+  const approval = await client.approvalRequest.create({
+    data: {
+      artistId, title: "January pitch", actionType: "outbound_email_send_batch", status: "pending",
+      payload: {
+        drafts: [{ message: { to: "booker@example.test", subject: "January availability", body: "Is there an open date?" } }],
+        campaign: { campaignId: campaign.id, recipients: [{ recipientId: recipient.id, followUpDueAt: "2027-01-10T12:00:00Z" }] }
+      }
+    }
+  });
+  await client.bookingCampaignDelivery.create({ data: { artistId, approvalId: approval.id, recipientId: recipient.id } });
+  assert.equal((await controller.settings(owner, request, artistId, "1")).hasSentPitch, false);
+
+  let messagesSent = 0;
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({
+    gmail: {
+      mode: "mock",
+      sendMessage: async (message) => {
+        assert.equal(message.to, "booker@example.test");
+        messagesSent++;
+        return { messageId: "example-message", threadId: "example-thread", preview: "" };
+      }
+    }
+  }) }, { enqueueApprovalNotify: async () => {} });
+  await approvals.approve(artistId, approval.id, owner.email, owner.id);
+  assert.equal(messagesSent, 0);
+  assert.equal((await controller.settings(owner, request, artistId, "1")).hasSentPitch, false);
+  assert.equal((await approvals.executeApproved(artistId, approval.id, owner.email, { actorOperatorId: owner.id })).status, "executed");
+  assert.equal(messagesSent, 1);
+  assert.equal((await controller.settings(owner, request, siblingId, "1")).hasSentPitch, false);
+  let view = await controller.settings(owner, request, artistId, "1");
+  assert.equal(view.hasSentPitch, true);
+  assert.equal(view.syncEnabled, false);
+  assert.equal(view.scopeReady, false);
+  assert.equal((await controller.settings(owner, request, artistId)).hasSentPitch, undefined);
+  await assert.rejects(controller.updateSettings({ syncEnabled: true }, owner, request, artistId), /grant Gmail read access/);
+  await client.integrationConnection.create({
+    data: { artistId, provider: "google", status: "active", scopes: [GMAIL_READONLY_SCOPE] }
+  });
+
+  await assert.rejects(controller.updateSettings({ syncEnabled: true }, member, request, artistId), /Owner only/);
+  view = await controller.updateSettings({ syncEnabled: true }, owner, request, artistId);
+  assert.equal(view.syncEnabled, true);
+  assert.equal(view.aiAnalysisEnabled, false);
+  assert.equal((await controller.settings(owner, request, siblingId, "1")).syncEnabled, false);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "booking_reply.settings_updated", actorOperatorId: owner.id } }), 1);
+});

@@ -72,7 +72,7 @@ async function setup(deliveryMode = "send_on_execution") {
 }
 
 /** A venue that already got its first pitch `daysAgo` days ago. */
-async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status = "sent", email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com` } = {}) {
+async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status = "sent", email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com`, followUpAfterDays = 7 } = {}) {
   const artistId = ctx.artist.id;
   const contact = await client.contact.create({ data: { artistId, fullName: `${name} Booker`, email } });
   const opportunity = await client.bookingOpportunity.create({ data: { artistId, title: `${name} pitch`, stage } });
@@ -80,10 +80,11 @@ async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status
     data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id, opportunityId: opportunity.id }
   });
   const sentAt = new Date(Date.now() - daysAgo * DAY);
-  const task = await client.task.create({ data: { artistId, opportunityId: opportunity.id, title: `Follow up with ${name}`, ownerLabel: "Booking campaign", dueAt: new Date(sentAt.getTime() + 7 * DAY) } });
+  const dueAt = new Date(sentAt.getTime() + followUpAfterDays * DAY);
+  const task = await client.task.create({ data: { artistId, opportunityId: opportunity.id, title: `Follow up with ${name}`, ownerLabel: "Booking campaign", dueAt } });
   const recipient = await client.bookingCampaignRecipient.create({
     data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status,
-      followUpDueAt: new Date(sentAt.getTime() + 7 * DAY), followUpTaskId: task.id }
+      followUpDueAt: dueAt, followUpTaskId: task.id }
   });
   const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
   await client.bookingCampaignDelivery.create({
@@ -96,6 +97,48 @@ async function approveAndExecute(ctx, approvalId) {
   await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
   return ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
 }
+
+test("an owner cadence of 3 then 5 days still prepares drafts only, caps at two, and still stops on reply", async () => {
+  const ctx = await setup("draft_only");
+  const artistId = ctx.artist.id;
+  await client.artist.update({ where: { id: artistId }, data: { followUpFirstDays: 3, followUpSecondDays: 5 } });
+  const due = await pitchedVenue(ctx, "Example Hall", { daysAgo: 4, status: "drafted", stage: "target", followUpAfterDays: 3 });
+  const early = await pitchedVenue(ctx, "Example Room", { daysAgo: 1, status: "drafted", stage: "target", followUpAfterDays: 3 });
+
+  const byId = (rows) => new Map(rows.map((row) => [row.recipientId, row]));
+  let rows = byId(await ctx.followUps.list(artistId));
+  assert.deepEqual([rows.get(due.recipient.id).due, rows.get(due.recipient.id).step], [true, 1]);
+  assert.equal(rows.get(early.recipient.id).reason, "not_due");
+
+  const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(prepared.prepared, 1);
+  assert.equal(ctx.gmail.sent.length, 0, "preparing never sends");
+  const executed = await approveAndExecute(ctx, prepared.approvals[0].approval.id);
+  assert.equal(executed.status, "executed");
+  assert.equal(ctx.gmail.sent.length, 0);
+  assert.equal(ctx.gmail.drafted.length, 1);
+
+  let recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: due.recipient.id } });
+  assert.equal(recipient.followUpCount, 1);
+  assert.ok(Math.abs(recipient.followUpDueAt.getTime() - (recipient.lastFollowUpAt.getTime() + 5 * DAY)) < 1000,
+    "second follow-up uses the band's 5-day spacing");
+
+  rows = byId(await ctx.followUps.list(artistId, new Date(Date.now() + 6 * DAY)));
+  assert.deepEqual([rows.get(due.recipient.id).due, rows.get(due.recipient.id).step], [true, 2]);
+  const second = await ctx.followUps.prepare(artistId, { recipientIds: [due.recipient.id] }, ctx.operator.email, ctx.operator.id, new Date(Date.now() + 6 * DAY));
+  await approveAndExecute(ctx, second.approvals[0].approval.id);
+  recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: due.recipient.id } });
+  assert.equal(recipient.followUpCount, 2);
+  assert.equal(recipient.followUpDueAt, null);
+  rows = byId(await ctx.followUps.list(artistId, new Date(Date.now() + 90 * DAY)));
+  assert.equal(rows.get(due.recipient.id).reason, "sequence_complete");
+
+  const replied = await pitchedVenue(ctx, "Example Club", { daysAgo: 4, status: "replied", stage: "target" });
+  assert.equal((await ctx.followUps.list(artistId)).find((row) => row.recipientId === replied.recipient.id), undefined);
+  await client.bookingOptOut.create({ data: { artistId, kind: "email", value: "example-bar@example.com", source: "bounce" } });
+  const bounced = await pitchedVenue(ctx, "Example Bar", { daysAgo: 4, status: "drafted", stage: "target", email: "example-bar@example.com" });
+  assert.equal(byId(await ctx.followUps.list(artistId)).get(bounced.recipient.id).reason, "opted_out");
+});
 
 test("day-7 and day-14 follow-ups land in Approvals, send only on execution, then stop", async () => {
   const ctx = await setup();

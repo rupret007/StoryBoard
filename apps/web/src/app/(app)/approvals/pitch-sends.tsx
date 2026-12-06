@@ -1,0 +1,192 @@
+"use client";
+
+import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
+import { useRef, useState } from "react";
+import type { apiFetch } from "@/lib/api";
+import type { ApprovalLifecycleItem, ApprovalRequest } from "@/lib/types";
+
+const SEND_EMAIL = "outbound_email_send_batch";
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function recipientIds(payload: unknown) {
+  const fields = record(payload);
+  const campaign = record(fields.campaign ?? fields.followUp);
+  return Array.isArray(campaign.recipients) ? campaign.recipients.map((recipient) => record(recipient).recipientId) : [];
+}
+
+export function pitchSendChoice(approval: ApprovalLifecycleItem) {
+  const payload = record(approval.payload);
+  const isCampaignDraft = approval.actionType === "outbound_email_batch" &&
+    approval.campaignId && record(payload.campaign).campaignId === approval.campaignId &&
+    !payload.followUp && !payload.bookingReplyId;
+  if (approval.actionType !== SEND_EMAIL && !isCampaignDraft) return null;
+  const emails = approvalEmailPreviews(approval.payload);
+  if (emails.length > 25 || !emails.every(({ to, subject, body }) => to && subject && body)) return null;
+  return approvalOneStep(SEND_EMAIL, emails);
+}
+
+type SendResult = {
+  approval: ApprovalLifecycleItem;
+  messages: { to: string | null; subject: string | null; text: string }[];
+  retry: boolean;
+  nextStep: string | null;
+  review?: "needs-reconciliation" | "execution-in-progress";
+};
+
+function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null): SendResult {
+  const execution = record(record(receipt?.payload).executionResult);
+  const byRecipient = new Map((Array.isArray(execution.sent) ? execution.sent : []).map((entry) => {
+    const result = record(entry);
+    return [result.recipientId, result.status];
+  }));
+  const ids = recipientIds(approval.payload);
+  const retry = receipt?.status === "approved" && receipt.executionAttemptedAt === null;
+  const messages = approvalEmailPreviews(approval.payload).map(({ to, subject }, index) => {
+    const status = byRecipient.get(ids[index]);
+    let text = "Could not confirm send";
+    if (status === "failed" || retry) text = "Send failed";
+    if (status === "sent" && execution.gmailMode === "real") text = "Sent";
+    if (status === "sent" && execution.gmailMode === "mock") text = "Test send recorded";
+    return { to, subject, text };
+  });
+  const allSent = messages.length > 0 && messages.every(({ text }) => text === "Sent" || text === "Test send recorded");
+  const review = receipt?.status === "failed" ? "needs-reconciliation"
+    : receipt?.status === "approved" && receipt.executionAttemptedAt ? "execution-in-progress"
+    : undefined;
+  return {
+    approval, messages, retry, ...(review ? { review } : {}),
+    nextStep: allSent ? null
+      : retry ? "Check Gmail is connected for this band, then try this approved send again."
+      : "Check Gmail before sending again. Refresh Approvals to see the recorded status."
+  };
+}
+
+export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [sending, setSending] = useState(false);
+  const [results, setResults] = useState<SendResult[]>([]);
+  const locked = useRef(false);
+
+  function toggleSelection(id: string) {
+    setSelected((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]);
+  }
+
+  async function send(approvals: ApprovalLifecycleItem[], alreadyApproved = false) {
+    if (locked.current || !approvals.length) return;
+    locked.current = true;
+    setSending(true);
+    setSelected((ids) => ids.filter((id) => !approvals.some((approval) => approval.id === id)));
+    let refreshedAfterSend = false;
+    try {
+      for (let index = 0; index < approvals.length; index += 1) {
+        const approval = approvals[index]!;
+        const path = `/approvals/${encodeURIComponent(approval.id)}`;
+        let result: SendResult | null = null;
+        if (!alreadyApproved) {
+          try {
+            await fetchBand(`${path}/approve`, {
+              method: "POST",
+              ...(approval.actionType === SEND_EMAIL ? {} : { json: { send: true } })
+            });
+          } catch {
+            result = {
+              approval,
+              messages: [],
+              retry: false,
+              nextStep: "Could not confirm your approval. Refresh the queue to see its status before trying again."
+            };
+          }
+        }
+        if (!result) {
+          let receipt: ApprovalRequest | null;
+          try {
+            receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, { method: "POST", json: {} });
+          } catch {
+            receipt = await fetchBand<ApprovalRequest>(path, { cache: "no-store" }).catch(() => null);
+          }
+          result = reviewResult(approval, receipt);
+        }
+        const completed = result;
+        setResults((rows) => [...rows.filter((row) => row.approval.id !== approval.id), completed]);
+        if (!refreshedAfterSend && index < approvals.length - 1 &&
+            completed.messages.some(({ text }) => text === "Sent" || text === "Test send recorded")) {
+          refreshedAfterSend = true;
+          refresh();
+        }
+      }
+    } finally {
+      locked.current = false;
+      setSending(false);
+      refresh();
+    }
+  }
+
+  return { selected, toggleSelection, sending, results, send };
+}
+
+type PitchSends = ReturnType<typeof usePitchSends>;
+
+export function SendSelection({ sends, approvals, disabled }: {
+  sends: PitchSends; approvals: ApprovalLifecycleItem[]; disabled: boolean;
+}) {
+  const selected = approvals.filter(({ id }) => sends.selected.includes(id));
+  if (!selected.length) return null;
+  return (
+    <button type="button" className="sb-btn-primary sticky top-2 z-10 min-h-11" disabled={disabled}
+      onClick={() => void sends.send(selected)}>
+      {`Approve and send ${selected.length} selected`}
+    </button>
+  );
+}
+
+export function SendCheckbox({ sends, approval, disabled }: {
+  sends: PitchSends; approval: ApprovalLifecycleItem; disabled: boolean;
+}) {
+  return (
+    <label className="flex min-h-11 items-center gap-2 text-sm">
+      <input type="checkbox" aria-label={`Select ${approval.title} (${approvalEmailPreviews(approval.payload)[0]?.to})`}
+        checked={sends.selected.includes(approval.id)} disabled={disabled}
+        onChange={() => sends.toggleSelection(approval.id)} />
+      Select to send together
+    </label>
+  );
+}
+
+export function PitchSendResults({ sends, canExecute, disabled }: {
+  sends: PitchSends; canExecute: boolean; disabled: boolean;
+}) {
+  if (!sends.sending && !sends.results.length) return null;
+  return (
+    <section aria-labelledby="pitch-send-results" className="space-y-2">
+      <h2 id="pitch-send-results" className="font-semibold">Send results</h2>
+      <div aria-live="polite">
+        {sends.sending ? <p role="status">Sending approved emails…</p> : null}
+        <ul className="space-y-2">
+          {sends.results.map(({ approval, messages, retry, nextStep, review }) => (
+            <li key={approval.id} className="rounded-lg border border-[var(--border)] p-3">
+              <p className="font-semibold">{nextStep ? approval.title : `Approved and run: ${approval.title}.`}</p>
+              {messages.length ? (
+                <ul className="space-y-1 text-sm">
+                  {messages.map(({ to, subject, text }, index) => (
+                    <li key={index} className="wrap-anywhere">
+                      {to} · {subject} <strong>{text}</strong>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {nextStep ? <p className="mt-1 text-sm text-[var(--text-secondary)]">{nextStep}</p> : null}
+              {review ? <a className="underline" href={`/approvals#${review}`}>Review in Approvals</a> : null}
+              {retry && canExecute ? (
+                <button type="button" className="sb-btn-secondary mt-2 min-h-11" disabled={disabled}
+                  onClick={() => void sends.send([approval], true)}>Retry approved send</button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

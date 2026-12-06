@@ -5,21 +5,22 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
-import { ApprovalPitchFit } from "../approval-email-preview";
+import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
+import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
 
 function errorText(cause: unknown) {
   return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message
     ? cause.message : "That did not work. Nothing changed. Try again.";
 }
 
-/**
- * Phone-first list of what is waiting on a decision. Approve and Not this one
- * record a decision only; nothing runs or sends from here.
- */
-export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | null; loadError: string | null }) {
+export function QuickQueue({ artistId, queue, loadError }: {
+  artistId: string | null; queue: ApprovalWorkQueue | null; loadError: string | null;
+}) {
   const router = useRouter();
+  const apiFetch = scopedApiFetch(artistId);
+  const sends = usePitchSends(apiFetch, () => router.refresh());
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, "approved" | "rejected">>({});
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,11 @@ export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | nu
     return <p role="alert" className="text-sm text-amber-100">{loadError ?? "The queue could not be loaded. Refresh to try again."}</p>;
   }
   const canDecide = queue.capabilities.canDecide;
-  const items = queue.pendingDecision.map((item) => ({ ...quickApprovalView(item), pitchFit: item.pitchFit }));
+  const canSend = Boolean(artistId && canDecide && queue.capabilities.canExecute);
+  const pending = queue.pendingDecision.filter(({ id }) =>
+    !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
+  const sendChoices = canSend ? pending.filter((item) => !done[item.id] && item.capabilities.canApprove && pitchSendChoice(item)) : [];
+  const disabled = busy !== null || sends.sending;
 
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
@@ -46,12 +51,19 @@ export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | nu
 
   return (
     <section aria-labelledby="quick-heading" data-testid="quick-queue" className="mx-auto max-w-xl space-y-3">
-      <h2 id="quick-heading" className="text-lg font-semibold">{items.length ? `${items.length} waiting on you` : "Nothing waiting on you"}</h2>
-      <p className="text-sm text-[var(--text-secondary)]">Approving records your decision. Nothing is sent from this screen; approved work runs as its own step in Approvals.</p>
+      <h2 id="quick-heading" className="text-lg font-semibold">{pending.length ? `${pending.length} waiting on you` : "Nothing waiting on you"}</h2>
+      <p className="text-sm text-[var(--text-secondary)]">
+        {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open the full Approval center to run approved work."}
+      </p>
+      <PitchSendResults sends={sends} canExecute={queue.capabilities.canExecute} disabled={disabled} />
+      <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
       {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">Your role can read the queue but not decide.</p> : null}
       <ol className="space-y-3">
-        {items.map((item) => {
+        {pending.map((approval) => {
+          const item = quickApprovalView(approval);
           const decided = done[item.id];
+          const sendChoice = pitchSendChoice(approval);
+          const canSendThis = !decided && sendChoices.includes(approval);
           return (
             <li key={item.id}>
               <SurfaceCard>
@@ -60,20 +72,32 @@ export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | nu
                   {item.count > 1 ? <span className="text-[var(--text-secondary)]">{`${item.count} items`}</span> : null}
                 </div>
                 <p className="mt-2 font-semibold wrap-anywhere">{item.title}</p>
-                {item.pitchFit ? <ApprovalPitchFit fit={item.pitchFit} /> : null}
-                {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
-                {item.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.excerpt}</p> : null}
+                {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
+                {sendChoice ? <ApprovalEmailPreview payload={approval.payload} id={approval.id} /> : (
+                  <>
+                    {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
+                    {item.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.excerpt}</p> : null}
+                  </>
+                )}
                 {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">Reads machine-written: {item.voiceFlags.join(" ")} Edit before approving.</p> : null}
                 {decided ? (
                   <p role="status" className="mt-3 text-sm font-semibold">{decided === "approved" ? "Approved. Nothing was sent." : "Set aside. Nothing was sent."}</p>
                 ) : (
                   <div className="mt-3 grid grid-cols-2 gap-2">
+                    {canSendThis ? (
+                      <div className="col-span-2 space-y-2">
+                        <button type="button" className="sb-btn-primary min-h-12 w-full" disabled={disabled}
+                          onClick={() => void sends.send([approval])}>Approve and send</button>
+                        <p className="text-xs text-[var(--text-secondary)]">{sendChoice?.effect}</p>
+                        <SendCheckbox sends={sends} approval={approval} disabled={disabled} />
+                      </div>
+                    ) : null}
                     {canDecide ? (
                       <>
-                        <button type="button" className="sb-btn-primary min-h-12" disabled={busy !== null} onClick={() => void decide(item.id, "approve")}>
-                          {busy === item.id ? "Saving…" : "Approve"}
+                        <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled} onClick={() => void decide(item.id, "approve")}>
+                          {busy === item.id ? "Saving…" : canSendThis ? "Approve only" : "Approve"}
                         </button>
-                        <button type="button" className="sb-btn-secondary min-h-12" disabled={busy !== null} onClick={() => void decide(item.id, "reject")}>
+                        <button type="button" className="sb-btn-secondary min-h-12" disabled={disabled} onClick={() => void decide(item.id, "reject")}>
                           Not this one
                         </button>
                       </>

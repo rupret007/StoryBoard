@@ -38,7 +38,13 @@ export function automatedReplyText(subject: string, body: string, legacySubject 
   const subjectSignal = match && (legacySubject || match.index === 0) ? match[0] : "";
   const autoResponse = /(?:^|[.!]\s+)this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content);
   const away = /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(content);
-  if (away || (subjectSignal && !/^auto/i.test(subjectSignal))) return "out_of_office";
+  const autoWording = autoResponse || Boolean(subjectSignal && /^auto/i.test(subjectSignal));
+  // Auto-reply labels still read as out of office when the same message says
+  // the person is away or will answer on return. Vacation, leave, holiday, and
+  // "on my return" / "when I'm back" are the same class of evidence.
+  const awayOrReturn = /\b(?:out of (?:the )?office|away from (?:the |my )?(?:office|desk|email)|on (?:annual )?leave\b|on (?:vacation|holiday|pto)\b|(?:i(?:'m| am)|we(?:'re| are)) (?:currently )?away\b|(?:upon|on) (?:my |our )?return\b|when i(?:'m| am)? (?:back|return)\b|i(?:'ll| will) be back\b)/i
+    .test(`${header}\n${content}`);
+  if (away || (subjectSignal && !/^auto/i.test(subjectSignal)) || (autoWording && awayOrReturn)) return "out_of_office";
   if (autoResponse || subjectSignal) return "auto_reply";
   return null;
 }

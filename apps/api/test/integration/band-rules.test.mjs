@@ -24,9 +24,9 @@ after(async () => {
 
 async function band(label) {
   const suffix = randomUUID().slice(0, 8);
-  const artist = await client.artist.create({ data: { name: "Stalemate", slug: `example-rules-${label}-${suffix}` } });
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `example-rules-${label}-${suffix}` } });
   created.artists.push(artist.id);
-  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.com` } });
+  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.test` } });
   created.operators.push(operator.id);
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   return { artist, actor: { actorLabel: operator.email, actorOperatorId: operator.id } };
@@ -78,4 +78,8 @@ test("rules start empty, every change needs owner approval again, and bands neve
   assert.equal(otherView.configured, false);
   assert.equal((await service.check(other.artist.id, { feeMinor: 1, currency: "USD", date: null })).checks[0].status, "unset");
   assert.equal(await client.bandBookingRules.count({ where: { artistId: other.artist.id } }), 0);
+  const latest = await service.approve(artistId, changed.updatedAt, ctx.actor);
+  assert.equal(latest.approved, true);
+  await assert.rejects(service.approve(artistId, saved.updatedAt, ctx.actor), /changed after you reviewed/);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "band_rules.approved" } }), 2);
 });
