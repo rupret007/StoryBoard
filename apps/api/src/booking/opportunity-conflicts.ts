@@ -2,7 +2,7 @@ import { isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
-import { sharedMemberBusy } from "./shared-member-busy";
+import { sharedMemberBusy, sharedMemberTravelBusy } from "./shared-member-busy";
 
 type ConflictDB = Pick<PrismaClient, "bandEvent" | "bookingOpportunity" | "managerSettings" |
   "memberUnavailability" | "memberUnavailabilityRule"> & Partial<Pick<PrismaClient, "artistMembership" | "bandMember" | "artistBookingProfile">>;
@@ -82,10 +82,13 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
   const travel = await travelNeighbors(db, artistId, inputs, bandZone);
   // People who play in both bands: the other band's shows, holds and time off count too, as a generic "Busy (other band)".
   const otherBands = await sharedMemberBusy(db, artistId, dates);
+  // Travel-day flag for sibling bands' adjacent out-of-town shows; the sibling band's city/venue/title never leaves sharedMemberTravelBusy.
+  const otherBandsTravel = await sharedMemberTravelBusy(db, artistId, travel.inputsWithCity, travel.homeCity);
   return inputs.map(({ date, excludeOpportunityId, excludeEventId }): Conflict[] => {
     const matches = byDate.get(date)!;
     return [
       ...otherBands.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: "/calendar" })),
+      ...otherBandsTravel.filter((busy) => busy.date === date).map(({ kind, label }) => ({ kind, label, href: "/calendar" })),
       ...matches.shows.filter((show) => show.id !== excludeEventId && (!excludeOpportunityId || show.opportunityId !== excludeOpportunityId))
         .map((show) => ({ kind: "show" as const, label: show.title, href: `/operations/events/${show.id}` })),
       ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ stage, title }) => ({
@@ -93,19 +96,29 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
         label: `${title} (${stage})`, href: "/booking"
       })),
       ...matches.away.map((name) => ({ kind: "time_off" as const, label: `${name} away`, href: "/calendar" })),
-      ...travel(date, excludeOpportunityId, excludeEventId)
+      ...travel.conflictsFor(date, excludeOpportunityId, excludeEventId)
     ];
   });
 }
 
+type TravelNeighbors = {
+  /** Band home city, or null when it isn't configured (travel can't be judged). */
+  homeCity: string | null;
+  /** The same inputs resolved to a plain `{ date, city }` list for cross-band travel checks. */
+  inputsWithCity: readonly { date: string; city: string | null }[];
+  /** Own-band travel conflicts for one input, keyed by date and the exclude args. */
+  conflictsFor: (date: string, excludeOpportunityId?: string, excludeEventId?: string) => Conflict[];
+};
+
 /**
  * Travel-day buffer for this band: an out-of-town date the night before or
  * after a show or hold in a different out-of-town city. Needs the band's home
- * city and both cities; with any of them missing it says nothing.
+ * city and both cities; with any of them missing it says nothing. Also
+ * resolves each input's city once so the cross-band travel check can reuse it.
  */
-async function travelNeighbors(db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string) {
-  const none = () => [] as Conflict[];
-  if (!db.artistBookingProfile) return none;
+async function travelNeighbors(db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string): Promise<TravelNeighbors> {
+  const noOwnBand = { conflictsFor: () => [] as Conflict[] };
+  if (!db.artistBookingProfile) return { homeCity: null, inputsWithCity: [], ...noOwnBand };
   const lookup = inputs.filter((row) => row.city === undefined && row.excludeOpportunityId).map((row) => row.excludeOpportunityId!);
   const [profile, own] = await Promise.all([
     db.artistBookingProfile.findUnique({ where: { artistId }, select: { homeCity: true } }),
@@ -115,8 +128,9 @@ async function travelNeighbors(db: ConflictDB, artistId: string, inputs: Conflic
   ]);
   const ownCity = new Map(own.map((row) => [row.id, row.venue?.city ?? null]));
   const cityFor = (row: ConflictDate) => row.city !== undefined ? row.city : (row.excludeOpportunityId ? ownCity.get(row.excludeOpportunityId) ?? null : null);
+  const inputsWithCity = inputs.map((row) => ({ date: row.date, city: cityFor(row) }));
   const homeCity = profile?.homeCity?.trim() || null;
-  if (!homeCity || !inputs.some((row) => cityFor(row))) return none;
+  if (!homeCity || !inputs.some((row) => cityFor(row))) return { homeCity, inputsWithCity, ...noOwnBand };
   const windows = [...new Set(inputs.map((row) => row.date))].map((date) => {
     const start = new Date(date);
     return { start, from: new Date(+start - 2 * dayMs), to: new Date(+start + 3 * dayMs) };
@@ -140,10 +154,11 @@ async function travelNeighbors(db: ConflictDB, artistId: string, inputs: Conflic
     }),
     ...holds.filter((row) => row.targetDate).map((row) => ({ date: dateOnly(row.targetDate!), city: row.venue?.city ?? null, opportunityId: row.id, eventId: null }))
   ];
-  return (date: string, excludeOpportunityId?: string, excludeEventId?: string): Conflict[] => {
+  const conflictsFor = (date: string, excludeOpportunityId?: string, excludeEventId?: string): Conflict[] => {
     const input = inputs.find((row) => row.date === date && row.excludeOpportunityId === excludeOpportunityId && row.excludeEventId === excludeEventId);
     const city = input ? cityFor(input) : null;
     const booked = neighbors.filter((row) => (!excludeOpportunityId || row.opportunityId !== excludeOpportunityId) && (!excludeEventId || row.eventId !== excludeEventId));
     return travelBufferProblems({ date, city }, booked, homeCity).map(({ label }) => ({ kind: "travel" as const, label, href: "/calendar" }));
   };
+  return { homeCity, inputsWithCity, conflictsFor };
 }
