@@ -113,10 +113,10 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
-    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}`} artistId={artistId} canManage={canManage} shows={initialEvents} />}
+    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}`} artistId={artistId} canManage={canManage} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
-    {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} today={new Date().toLocaleDateString("en-CA")} />}
+    {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => router.refresh()} />}
   </div>;
 }
 

@@ -9,8 +9,9 @@ import {
   type SettlementDealType
 } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import type { Settlement } from "@/lib/types";
 
 type Show = { id: string; title: string; type: string };
 
@@ -90,36 +91,38 @@ export function dealFromFields(fields: Fields): { ok: true; deal: SettlementDeal
 }
 
 /** Show-night settlement sheet: deal terms in, band gross, net and member shares out. Records only. */
-export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: string | null; canManage: boolean; shows: Show[] }) {
+export function SettlementSheetCard({ artistId, canManage, shows, settlements, onSaved }: { artistId: string; canManage: boolean; shows: Show[]; settlements: Settlement[]; onSaved: () => void }) {
   const [eventId, setEventId] = useState("");
-  const [sheet, setSheet] = useState<SettlementSheet | null>(null);
+  const [loaded, setLoaded] = useState<SettlementSheet | null>(null);
+  const [revision, setRevision] = useState(0);
   const [fields, setFields] = useState<Fields>(fieldsFrom(null));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const gigs = shows.filter((show) => show.type === "gig");
+  const finalized = settlements.some((row) => row.event.id === eventId && row.status === "finalized");
+  const sheet = loaded?.event.id === eventId && (!finalized || loaded.settlement?.status === "finalized") ? loaded : null;
 
-  async function load(id: string) {
-    setEventId(id);
-    setSheet(null);
+  useEffect(() => {
+    if (!eventId) return;
+    let cancelled = false;
     setMessage("");
     setError("");
-    if (!id || !artistId) return;
-    setBusy(true);
-    try {
-      const loaded = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(id)}`);
-      setSheet(loaded);
-      setFields(fieldsFrom(loaded.terms));
-    } catch (cause) {
-      setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "The sheet could not be loaded. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
+    scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(eventId)}`, { cache: "no-store" })
+      .then((next) => {
+        if (cancelled) return;
+        setLoaded(next);
+        setFields(fieldsFrom(next.terms));
+      })
+      .catch(() => {
+        if (!cancelled) setError("The sheet could not be loaded.");
+      });
+    return () => { cancelled = true; };
+  }, [artistId, eventId, finalized, revision]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!artistId || !sheet || busy) return;
+    if (!sheet || !editable || busy) return;
     const parsed = dealFromFields(fields);
     if (!parsed.ok) {
       setError(parsed.message);
@@ -132,9 +135,10 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
       const saved = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(sheet.event.id)}`, {
         method: "PUT", json: { currency: sheet.currency, deal: parsed.deal }
       });
-      setSheet(saved);
+      setLoaded(saved);
       setFields(fieldsFrom(saved.terms));
       setMessage("Settlement sheet saved as a draft. Nothing was paid or sent.");
+      onSaved();
     } catch (cause) {
       setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "The sheet did not save. Try again.");
     } finally {
@@ -144,9 +148,10 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
 
   const money = settlementMoney(sheet?.currency ?? "USD");
   const draft = sheet ? dealFromFields(fields) : null;
-  const preview = draft?.ok ? settlementDealGross(draft.deal) : null;
   const locked = sheet?.settlement && sheet.settlement.status !== "draft" && sheet.settlement.status !== "ready";
-  const editable = canManage && Boolean(artistId) && !locked;
+  const readFinalized = sheet?.settlement?.status === "finalized";
+  const preview = !locked && draft?.ok ? settlementDealGross(draft.deal) : null;
+  const editable = canManage && !locked;
   const set = (key: keyof Fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
 
   return (
@@ -156,7 +161,12 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
         <p className="mt-1 text-xs text-[var(--text-muted)]">Work the band&apos;s pay out from the deal terms, take off this show&apos;s expenses, and split the rest. This records the numbers only. Nothing is paid or sent.</p>
         <label className="mt-3 block text-sm">
           <span className="sb-label">Show</span>
-          <select className="sb-select mt-1.5" value={eventId} disabled={busy} onChange={(event) => void load(event.target.value)}>
+          <select className="sb-select mt-1.5" value={eventId} disabled={busy} onChange={(event) => {
+            setLoaded(null);
+            setMessage("");
+            setError("");
+            setEventId(event.target.value);
+          }}>
             <option value="">Choose a show</option>
             {gigs.map((show) => <option key={show.id} value={show.id}>{show.title}</option>)}
           </select>
@@ -166,9 +176,9 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
           <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
             {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
             {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show&apos;s guarantee. Check it against the night.</p> : null}
-            {sheet.termsSource === null ? <p className="text-xs text-[var(--text-muted)]">No deal terms on file. Enter them from the deal.</p> : null}
+            {sheet.termsSource === null && !locked ? <p className="text-xs text-[var(--text-muted)]">No deal terms on file. Enter them from the deal.</p> : null}
             {locked ? <p role="status" className="text-xs">This settlement is {sheet.settlement?.status}. Its sheet can no longer change.</p> : null}
-            <fieldset disabled={!editable || busy} className="grid gap-3 sm:grid-cols-2">
+            {(!locked || sheet.terms) ? <fieldset disabled={!editable || busy} className="grid gap-3 sm:grid-cols-2">
               <label className="block sm:col-span-2">
                 <span className="sb-label">Deal</span>
                 <select className="sb-select mt-1.5" value={fields.type} onChange={(event) => setFields((current) => ({ ...current, type: event.target.value as SettlementDealType }))}>
@@ -191,8 +201,8 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
               ) : null}
               <label className="block"><span className="sb-label">Deposit already received ({sheet.currency})</span>
                 <input className="sb-input mt-1.5" inputMode="decimal" value={fields.deposit} onChange={set("deposit")} /></label>
-            </fieldset>
-            {sheet.agreedDepositMinor != null ? <p className="text-xs text-[var(--text-muted)]">The deal asked for a {money(sheet.agreedDepositMinor)} deposit. Enter it above only once it has arrived.</p> : null}
+            </fieldset> : null}
+            {!locked && sheet.agreedDepositMinor != null ? <p className="text-xs text-[var(--text-muted)]">The deal asked for a {money(sheet.agreedDepositMinor)} deposit. Enter it above only once it has arrived.</p> : null}
             {preview?.ok ? (
               <dl className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-subtle)] p-3" data-testid="settlement-sheet-preview">
                 {usesDoor(fields.type) ? <><dt>Door after costs</dt><dd>{money(preview.doorNetMinor)}</dd><dt>Band share of door</dt><dd>{money(preview.doorShareMinor)}</dd></> : null}
@@ -202,9 +212,10 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
               </dl>
             ) : null}
             <dl className="grid grid-cols-2 gap-1">
+              {readFinalized && sheet.grossMinor != null ? <><dt>Finalized gross</dt><dd>{money(sheet.grossMinor)}</dd></> : null}
               <dt>Merch included</dt><dd>{money(sheet.merchAppliedMinor)}</dd>
               <dt>Show expenses</dt><dd>{money(sheet.expenseMinor)}</dd>
-              {sheet.netMinor != null ? <><dt>Saved net to split</dt><dd>{money(sheet.netMinor)}</dd></> : null}
+              {sheet.netMinor != null ? <><dt>{readFinalized ? "Finalized net" : "Saved net to split"}</dt><dd>{money(sheet.netMinor)}</dd></> : null}
             </dl>
             {sheet.otherCurrencyExpenses ? <p className="text-xs text-amber-100">{sheet.otherCurrencyExpenses} expense(s) in another currency are not counted here.</p> : null}
             {sheet.grossEditedByHand ? <p className="text-xs text-amber-100">The settlement gross was changed by hand after this sheet was saved. Saving the sheet again replaces it.</p> : null}
@@ -220,9 +231,9 @@ export function SettlementSheetCard({ artistId, canManage, shows }: { artistId: 
             ) : <p className="text-xs text-[var(--text-muted)]">{sheet.splitsReason ?? "No member splits yet."}</p>}
             {editable ? <button type="submit" className="sb-btn-primary min-h-11" disabled={busy}>{busy ? "Saving…" : "Save settlement sheet"}</button> : null}
           </form>
-        ) : null}
+        ) : eventId && !error ? <p role="status" className="mt-3 text-sm">Loading settlement sheet…</p> : null}
         {message ? <p role="status" className="mt-3 text-sm">{message}</p> : null}
-        {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error}</p> : null}
+        {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error} {!sheet ? <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reload sheet</button> : null}</p> : null}
       </section>
     </SurfaceCard>
   );
