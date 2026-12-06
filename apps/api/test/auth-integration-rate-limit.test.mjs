@@ -7,6 +7,7 @@ import rateLimit from "../dist/auth/auth-integration-rate-limit.js";
 const origin = "https://app.example.test";
 const signIn = "/auth/operator/google/start";
 const signInCallback = "/auth/operator/google/callback";
+const devLogin = "/auth/dev/login";
 const connect = "/integrations/google/authorize";
 const status = "/integrations/status";
 const session = "/auth/me";
@@ -16,18 +17,18 @@ const webhooks = [
   "/integrations/grokbot/callback"
 ];
 
-async function setup(t) {
+async function setup(t, { devLoginEnabled = false } = {}) {
   const api = new FastifyAdapter().getInstance();
   t.after(() => api.close());
   const calls = new Map();
   let now = 0;
   await api.register(cors, { origin, credentials: true });
-  rateLimit.attachAuthIntegrationRateLimit(api, () => now);
+  rateLimit.attachAuthIntegrationRateLimit(api, { now: () => now, devLoginEnabled });
   const serve = (path) => () => {
     calls.set(path, (calls.get(path) ?? 0) + 1);
     return { ok: true };
   };
-  for (const path of [signIn, signInCallback, connect, status, session, "/auth/google/callback", "/health", "/authentication"]) {
+  for (const path of [signIn, signInCallback, devLogin, connect, status, session, "/auth/google/callback", "/health", "/authentication"]) {
     api.get(path, serve(path));
   }
   for (const path of webhooks) api.post(path, serve(path));
@@ -76,6 +77,22 @@ test("routine session and integration reads have their own larger budgets", asyn
   }
   assert.equal((await request(signIn)).statusCode, 200);
   assert.equal((await request(connect)).statusCode, 200);
+});
+
+test("only enabled Dev login has a larger budget for local browser workflows", async (t) => {
+  const standard = await setup(t);
+  const development = await setup(t, { devLoginEnabled: true });
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await standard.request(devLogin)).statusCode, 200);
+    assert.equal((await development.request(signIn)).statusCode, 200);
+  }
+  assert.equal((await standard.request(devLogin)).statusCode, 429);
+  assert.equal((await development.request(signIn)).statusCode, 429);
+  for (let i = 0; i < 300; i++) {
+    assert.equal((await development.request(`${devLogin}?invite=fictional`)).statusCode, 200);
+  }
+  assert.equal((await development.request(devLogin)).statusCode, 429);
+  assert.equal(development.calls.get(devLogin), 300);
 });
 
 test("provider webhooks, health, route siblings and CORS preflight stay outside these budgets", async (t) => {

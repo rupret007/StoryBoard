@@ -271,8 +271,10 @@ or enable `trustProxy` for that proxy only after a security review.
 
 The API allows 30 requests per minute for each registered `/auth` and
 `/integrations` route per socket address. `/auth/me` and `/integrations/status`
-each allow 300 per minute for routine app reads. A limit returns `429` with
-`Retry-After` in seconds. The fixed windows live in memory on each API process.
+each allow 300 per minute for routine app reads. When enabled in development,
+Dev login also allows 300 per minute for local browser workflows. A limit
+returns `429` with `Retry-After` in seconds. The fixed windows live in memory
+on each API process.
 The limiter takes the address directly from the socket, so clients behind the
 same proxy or NAT share that address's per-route limits. CORS preflight and
 the Stripe, Telegram, and Grok Bot delivery routes are exempt.

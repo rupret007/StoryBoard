@@ -10,10 +10,13 @@ const providerWebhooks = new Set([
   GROKBOT_CALLBACK_PATH
 ]);
 
-export function attachAuthIntegrationRateLimit(fastify: FastifyInstance, now = Date.now): void {
-  const options = { windowMs: 60_000, maxKeys: 10_000, now };
-  const actions = new FixedWindowRateLimiter({ ...options, limit: 30 });
-  const reads = new FixedWindowRateLimiter({ ...options, limit: 300 });
+export function attachAuthIntegrationRateLimit(
+  fastify: FastifyInstance,
+  options: { devLoginEnabled?: boolean; now?: () => number } = {}
+): void {
+  const windowOptions = { windowMs: 60_000, maxKeys: 10_000, now: options.now ?? Date.now };
+  const standard = new FixedWindowRateLimiter({ ...windowOptions, limit: 30 });
+  const highVolume = new FixedWindowRateLimiter({ ...windowOptions, limit: 300 });
 
   fastify.addHook("onRequest", async (request, reply) => {
     const route = request.routeOptions.url;
@@ -25,7 +28,8 @@ export function attachAuthIntegrationRateLimit(fastify: FastifyInstance, now = D
     // Use the matched route and socket peer so query strings and forwarding headers cannot vary the bucket.
     const address = request.raw.socket.remoteAddress;
     const key = address ? `${route} ${address}` : undefined;
-    const limiter = frequentReads.has(route) ? reads : actions;
+    const isEnabledDevLogin = options.devLoginEnabled && route === "/auth/dev/login";
+    const limiter = frequentReads.has(route) || isEnabledDevLogin ? highVolume : standard;
     if (limiter.allow(key)) return;
 
     return reply

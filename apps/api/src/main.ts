@@ -36,7 +36,10 @@ async function bootstrap() {
   });
 
   const fastify = app.getHttpAdapter().getInstance();
-  attachAuthIntegrationRateLimit(fastify);
+  attachAuthIntegrationRateLimit(fastify, {
+    devLoginEnabled: config.get<string>("NODE_ENV") === "development" &&
+      config.get<boolean>("AUTH_DEV_BYPASS") === true
+  });
   attachStripeWebhookRawBody(fastify);
   attachGrokBotRawBody(fastify);
 
