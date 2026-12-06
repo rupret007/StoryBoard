@@ -3482,3 +3482,76 @@ test("a named night that is a rental is not an offered date", () => {
   assert.equal(bounce.kind, "bounce");
 });
 
+test("a named night that is a party is not an offered date", () => {
+  // New wording, not fixture-tuned. A party night is not ours to hold.
+  const party = read("June 8 is a party.");
+  assert.equal(party.kind, "unclear");
+  assert.deepEqual(party.dates, ["2027-06-08"]);
+  assert.deepEqual(party.offeredDates, []);
+  const alsoParty = read("August 21 is a party.");
+  assert.equal(alsoParty.kind, "unclear");
+  assert.deepEqual(alsoParty.dates, ["2027-08-21"]);
+  assert.deepEqual(alsoParty.offeredDates, []);
+  const areParties = read("June 8 and August 21 are parties.");
+  assert.equal(areParties.kind, "unclear");
+  assert.deepEqual(areParties.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(areParties.offeredDates, []);
+  const alreadyParty = read("June 8 is already a party.");
+  assert.equal(alreadyParty.kind, "unclear");
+  assert.deepEqual(alreadyParty.dates, ["2027-06-08"]);
+  assert.deepEqual(alreadyParty.offeredDates, []);
+  const partyNight = read("June 8 is a party night.");
+  assert.equal(partyNight.kind, "unclear");
+  assert.deepEqual(partyNight.dates, ["2027-06-08"]);
+  assert.deepEqual(partyNight.offeredDates, []);
+  const partyEvent = read("June 8 is a party event.");
+  assert.equal(partyEvent.kind, "unclear");
+  assert.deepEqual(partyEvent.dates, ["2027-06-08"]);
+  assert.deepEqual(partyEvent.offeredDates, []);
+  // A later named night that is open still is an offered date.
+  const later = read("June 8 is a party. August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(later.offeredDates, ["2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("June 8 is a party, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(butOpen.offeredDates, ["2027-08-21"]);
+  // Asking whether a night works, naming an open night, saying it is not a party, or keeping a party for us still is an offer.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  const notParty = read("June 8 is not a party. That night is open.");
+  assert.equal(notParty.kind, "offered_date");
+  assert.equal(notParty.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(notParty.offeredDates, ["2027-06-08"]);
+  const partyForYou = read("June 8 is a party for you. That night is open.");
+  assert.equal(partyForYou.kind, "offered_date");
+  assert.equal(partyForYou.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(partyForYou.offeredDates, ["2027-06-08"]);
+  // Interest plus a party night is interest, not a holdable date.
+  const interest = read("Sounds great. June 8 is a party.");
+  assert.equal(interest.kind, "interested");
+  assert.deepEqual(interest.dates, ["2027-06-08"]);
+  assert.deepEqual(interest.offeredDates, []);
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
+
