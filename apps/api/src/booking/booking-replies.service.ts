@@ -216,16 +216,18 @@ export class BookingRepliesService {
     if (!settings.deploymentEnabled || !settings.scopeReady) throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
     const adapters = await this.registry.resolveForArtist(artistId);
     if (adapters.gmail.mode !== "real") throw new ServiceUnavailableException("Gmail reply synchronization requires a real Gmail connection");
-    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, prospect: { select: { opportunityId: true } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
+    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
     let created = 0;
     let failed = 0;
     // With the model off, each reply is read by rules as it arrives, so it never lands unread as "unclear".
     const facts = this.modelReads(settings) ? null : await this.replyFacts(artistId);
     for (const delivery of deliveries) {
       // Legacy agent-campaign recipients were queued before opportunityId was wired in, so
-      // delivery.recipient.opportunityId can be null even when the prospect is linked. The
-      // prospect join is tenant-safe because prospect.artistId is the same as this delivery's.
-      const resolvedOpportunityId = delivery.recipient.opportunityId ?? delivery.recipient.prospect?.opportunityId ?? null;
+      // delivery.recipient.opportunityId can be null even when the prospect is linked. Only
+      // fall back to the prospect's opportunity when that booking belongs to this band: a
+      // prospect can point at another band's booking, and a reply must never own it.
+      const prospectOpportunity = delivery.recipient.prospect?.opportunity ?? null;
+      const resolvedOpportunityId = delivery.recipient.opportunityId ?? (prospectOpportunity && prospectOpportunity.artistId === artistId ? prospectOpportunity.id : null);
       try {
         const messages = await adapters.gmail.getTrackedThread(delivery.providerThreadId!);
         for (const message of messages.filter((item) => !item.isFromUser && item.messageId !== delivery.providerMessageId)) {
