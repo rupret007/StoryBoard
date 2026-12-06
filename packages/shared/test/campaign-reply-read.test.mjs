@@ -643,6 +643,23 @@ test("a named night they already have a show on is not an offered date", () => {
   // A later named night that is open still is an offered date.
   // Keep the period off "June 8." so "8. August" is not also read as a day-month date.
   const later = read("June 8 we already have a show. August 21 is open.");
+
+test("a named date that is only around that day is not an offered night", () => {
+  // New wording, not fixture-tuned. An around/near window is not a night to hold.
+  const around = read("How about around June 8? We have that week open.");
+  assert.notEqual(around.kind, "offered_date");
+  assert.notEqual(around.kind, "offer");
+  assert.deepEqual(around.dates, ["2027-06-08"]);
+  const near = read("Near August 21 is open.");
+  assert.notEqual(near.kind, "offered_date");
+  assert.deepEqual(near.dates, ["2027-08-21"]);
+  const circa = read("We're free circa June 8.");
+  assert.notEqual(circa.kind, "offered_date");
+  assert.deepEqual(circa.dates, ["2027-06-08"]);
+  const interest = read("We're interested. Around June 8 is open.");
+  assert.equal(interest.kind, "interested");
+  // A later named night that is actually open still is an offered date.
+  const later = read("How about around June 8? August 21 is open.");
   assert.equal(later.kind, "offered_date");
   assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
   assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
@@ -662,6 +679,20 @@ test("a named night they already have a show on is not an offered date", () => {
   const ask = read("Would Friday June 8 work?");
   assert.equal(ask.kind, "offered_date");
   assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+
+  const butOpen = read("Around June 8 is open, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  // A real named night, would-Friday-work, around-8pm, and which-works still are offers.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const clock = read("How about June 8 around 8pm? We have that night open.");
+  assert.equal(clock.kind, "offered_date");
+  assert.equal(clock.proposedDate, "2027-06-08T12:00:00.000Z");
   const which = read("We can host you on June 8 or August 21. Let me know which works.");
   assert.equal(which.kind, "offered_date");
   assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
@@ -670,6 +701,8 @@ test("a named night they already have a show on is not an offered date", () => {
   const interest = read("Sounds great. We already have a show June 8.");
   assert.equal(interest.kind, "interested");
   assert.deepEqual(interest.dates, ["2027-06-08"]);
+
+
   // A real pass, money, and a real mailer-daemon bounce still win.
   assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
   assert.equal(read("We can do a $400 guarantee.").kind, "offer");
