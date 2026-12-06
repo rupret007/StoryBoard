@@ -1,5 +1,5 @@
 import {
-  bookingCapacityMismatch, bookingMarketMatches, isBookingOptedOut, isDuplicateFirstPitch, renderBookingPitchText, splitPitchTemplate,
+  bookingCapacityMismatch, bookingMarketMatches, isBookingOptedOut, isDuplicateFirstPitch, renderBookingPitch, splitPitchTemplate,
   starterPitchTemplates, type BookingOptOut
 } from "@storyboard/shared";
 import type { ArtistBookingProfile, Prisma } from "../generated/prisma/client";
@@ -63,13 +63,7 @@ export function composePitch(artistName: string, profile: ArtistBookingProfile |
     prospectName: prospect.name, market: [prospect.city, prospect.region, prospect.country].filter(Boolean).join(", "),
     bookingPitch: profile?.bookingPitch ?? "", pressKitUrl: profile?.pressKitUrl ?? "", ...facts
   };
-  const render = (text: string) => {
-    const template = splitPitchTemplate(kind, text);
-    return {
-      subject: renderBookingPitchText(template.subjectTemplate, values),
-      body: renderBookingPitchText(template.bodyTemplate, values)
-    };
-  };
+  const render = (text: string) => renderBookingPitch(splitPitchTemplate(kind, text), values, kind);
   if (saved !== undefined) {
     try {
       const message = render(saved);

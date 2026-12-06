@@ -52,6 +52,8 @@ test("holds show their state, dates and what else is on that day; release says n
   assert.match(all, /Held/);
   assert.match(all, /Also that day:\s+Another show/);
   assert.match(all, /Last day:\s+2027-02-01/);
+  assert.ok(elements(tree).some(({ type, props }) => type === "section" && props.id === "holds"));
+  assert.deepEqual(elements(tree).filter(({ type }) => type === "li").map(({ props }) => props.id), ["hold-o9", "hold-o1"]);
   elements(tree).filter(({ type, props: p }) => type === "button" && text({ type, props: p }) === "Release")[0].props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests), [["test-band", "/booking/opportunities/o9/release-hold", "POST", {}]]);
