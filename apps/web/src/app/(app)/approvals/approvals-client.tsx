@@ -22,7 +22,6 @@ import type {
   ApprovalReconciliationOutcome,
   ApprovalWorkQueue
 } from "@/lib/types";
-import { campaignRetryHref } from "./campaign-send-retry";
 
 type ReconciliationSubmission = {
   outcome: ApprovalReconciliationOutcome;
@@ -465,6 +464,14 @@ function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
       </p>
     </div>
   );
+}
+
+export function campaignRetryHref(approval: ApprovalLifecycleItem): string | null {
+  const summary = approval.deliverySummary;
+  if (!approval.campaignId || !approval.executionAttemptedAt || approval.actionType !== "outbound_email_send_batch" ||
+      approval.lifecycleStage !== "failed_needs_reconciliation" || !summary || summary.failed === 0 ||
+      summary.total !== summary.sent + summary.failed) return null;
+  return `/booking-campaigns#campaign-${encodeURIComponent(approval.campaignId)}`;
 }
 
 function ReconciliationCard({
