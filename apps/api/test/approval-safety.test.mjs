@@ -24,7 +24,11 @@ function fakeHarness({
   membershipRole = "owner",
   failSuccessAudit = false,
   driveExecution = null,
-  social = undefined
+  social = undefined,
+  contactRows = [],
+  prospectRows = [],
+  optOutRows = [],
+  venueRows = [{ id: "venue-1", artistId: "artist-1" }]
 } = {}) {
   const approvals = new Map(approval ? [[approval.id, approval]] : []);
   const events = new Map(event ? [[event.id, event]] : []);
@@ -203,6 +207,21 @@ function fakeHarness({
     bookingOpportunity: bookingOpportunityDelegate,
     bookingReply: bookingReplyDelegate,
     managerRecommendation: managerRecommendationDelegate,
+    contact: {
+      findFirst: async ({ where }) => contactRows.find((row) => row.artistId === where.artistId && row.email?.toLowerCase() === where.email.equals.toLowerCase()) ?? null,
+      create: async ({ data }) => { const row = { id: `contact-${contactRows.length + 1}`, ...data }; contactRows.push(row); return { id: row.id }; }
+    },
+    bookingProspect: {
+      findFirst: async ({ where }) => prospectRows.find((row) => row.id === where.id && row.artistId === where.artistId) ?? null,
+      updateMany: async ({ where, data }) => {
+        const row = prospectRows.find((item) => item.id === where.id && item.artistId === where.artistId);
+        if (!row) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      }
+    },
+    bookingOptOut: { findMany: async ({ where }) => optOutRows.filter((row) => row.artistId === where.artistId) },
+    venue: { findFirst: async ({ where }) => venueRows.find((row) => row.id === where.id && row.artistId === where.artistId) ?? null },
     $transaction: async (callback) => callback(client)
   };
   const adapters = {
@@ -715,4 +734,53 @@ test("an audit failure after event finalization never reverses executed provider
   assert.ok(harness.auditEvents.some((row) => row.action === "approval.execution.started"));
   assert.ok(harness.auditEvents.some((row) => row.action === "event.calendar_linked"));
   assert.equal(harness.notifications.some((row) => row.event === "failed"), false);
+});
+
+const contactPayload = (overrides = {}) => ({
+  bookingReplyId: "reply-1", prospectId: "prospect-1", venueId: null, email: "talent@example-hall.test", fullName: null,
+  reason: "Their reply said this address handles booking.", ...overrides
+});
+
+test("an approved new venue contact is added and becomes the prospect's pitch contact; nothing is sent", async () => {
+  const contactRows = [];
+  const prospectRows = [{ id: "prospect-1", artistId: "artist-1", venueId: "venue-1", contactId: "old-contact" }];
+  const approval = approvalRow({ status: "approved", actionType: "venue_contact_add", payload: contactPayload() });
+  const harness = fakeHarness({ approval, contactRows, prospectRows });
+  const result = await harness.service.executeApproved("artist-1", approval.id, "owner@test.invalid");
+  assert.equal(result.status, "executed");
+  assert.equal(contactRows.length, 1);
+  assert.equal(contactRows[0].email, "talent@example-hall.test");
+  assert.equal(contactRows[0].fullName, "talent@example-hall.test");
+  assert.equal(contactRows[0].venueId, "venue-1");
+  assert.equal(prospectRows[0].contactId, contactRows[0].id);
+  assert.equal(result.payload.executionResult.created, true);
+  assert.equal(result.payload.executionResult.prospectUpdated, true);
+  assert.ok(harness.auditEvents.some((row) => row.action === "venue_contact.added_from_reply"));
+  assert.equal(harness.providerCalls.calendar + harness.providerCalls.drive, 0);
+});
+
+test("an existing contact with that address is reused, not duplicated", async () => {
+  const contactRows = [{ id: "contact-7", artistId: "artist-1", email: "Talent@Example-Hall.test" }];
+  const prospectRows = [{ id: "prospect-1", artistId: "artist-1", venueId: null, contactId: null }];
+  const approval = approvalRow({ status: "approved", actionType: "venue_contact_add", payload: contactPayload() });
+  const result = await fakeHarness({ approval, contactRows, prospectRows }).service.executeApproved("artist-1", approval.id, "owner@test.invalid");
+  assert.equal(result.status, "executed");
+  assert.equal(contactRows.length, 1);
+  assert.equal(prospectRows[0].contactId, "contact-7");
+  assert.equal(result.payload.executionResult.created, false);
+});
+
+test("a blocked address fails the run and adds nothing; a pending one cannot run at all", async () => {
+  const contactRows = [];
+  const prospectRows = [{ id: "prospect-1", artistId: "artist-1", venueId: null, contactId: "old-contact" }];
+  const approval = approvalRow({ status: "approved", actionType: "venue_contact_add", payload: contactPayload() });
+  const blocked = await fakeHarness({ approval, contactRows, prospectRows, optOutRows: [{ artistId: "artist-1", kind: "domain", value: "example-hall.test" }] })
+    .service.executeApproved("artist-1", approval.id, "owner@test.invalid");
+  assert.equal(blocked.status, "failed");
+  assert.match(blocked.payload.executionError, /do-not-contact/);
+  assert.equal(contactRows.length, 0);
+  assert.equal(prospectRows[0].contactId, "old-contact");
+  const pending = approvalRow({ status: "pending", actionType: "venue_contact_add", payload: contactPayload() });
+  await assert.rejects(fakeHarness({ approval: pending, contactRows, prospectRows }).service.executeApproved("artist-1", pending.id, "owner@test.invalid"));
+  assert.equal(contactRows.length, 0);
 });

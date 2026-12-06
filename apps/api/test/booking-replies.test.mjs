@@ -22,7 +22,8 @@ function serviceFixture({
   settings = null,
   openAiEnabled = false,
   campaign = null,
-  heldDates = []
+  heldDates = [],
+  knownContact = null
 } = {}) {
   const state = {
     replies: [],
@@ -63,6 +64,7 @@ function serviceFixture({
           providerThreadId: "thread-a",
           recipient: {
             campaignId: "campaign-a",
+            prospectId: "prospect-a",
             opportunityId: "opp-a",
             contact: { email: "buyer@example.test" },
             prospect: { id: "prospect-a", name: "A Buyer" }
@@ -134,7 +136,10 @@ function serviceFixture({
     memberUnavailability: { findMany: async () => [] },
     memberUnavailabilityRule: { findMany: async () => [] },
     managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) },
+    contact: { findFirst: async () => knownContact },
+    bookingProspect: { findFirst: async () => ({ id: "prospect-a", name: "A Buyer", venueId: "venue-a" }) },
     bookingOptOut: {
+      findMany: async () => state.optOuts.map(({ kind, value }) => ({ kind, value })),
       upsert: async ({ where, create }) => {
         const key = where.artistId_kind_value;
         const found = state.optOuts.find((row) => row.artistId === key.artistId && row.kind === key.kind && row.value === key.value);
@@ -664,4 +669,30 @@ test("with fewer than two open nights, no dates answer is drafted", async () => 
   await service.sync("artist-a");
   assert.equal(state.replies[0].suggestedReplyBody, null);
   assert.match(state.replies[0].recommendedNextAction, /two or three open nights/);
+});
+
+test("a reply pointing to another address proposes that contact as a pending approval and adds nothing", async () => {
+  const { service, state } = serviceFixture({ threadMessages: venueReply("I don't handle booking anymore, please reach out to Talent@Example-Hall.test.") });
+  await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(state.replies[0].intent, "unknown");
+  assert.equal(state.approvals.length, 1);
+  const [approval] = state.approvals;
+  assert.equal(approval.actionType, "venue_contact_add");
+  assert.equal(approval.status, "pending");
+  assert.equal(approval.sourceKey, `venue_contact_add:${state.replies[0].id}`);
+  assert.deepEqual(approval.payload, {
+    bookingReplyId: state.replies[0].id, prospectId: "prospect-a", venueId: "venue-a", email: "talent@example-hall.test", fullName: null,
+    reason: "Their reply said this address handles booking."
+  });
+  assert.match(approval.title, /Add talent@example-hall\.test as the booking contact for A Buyer/);
+});
+
+test("a redirect to a blocked or already-known address proposes nothing", async () => {
+  const blocked = serviceFixture({ threadMessages: venueReply("Wrong person, please email talent@example-hall.test") });
+  blocked.state.optOuts.push({ artistId: "artist-a", kind: "domain", value: "example-hall.test", source: "manual" });
+  await blocked.service.sync("artist-a");
+  assert.equal(blocked.state.approvals.length, 0);
+  const known = serviceFixture({ knownContact: { id: "contact-x" }, threadMessages: venueReply("Wrong person, please email talent@example-hall.test") });
+  await known.service.sync("artist-a");
+  assert.equal(known.state.approvals.length, 0);
 });

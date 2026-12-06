@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { ConfigService } from "@nestjs/config";
 import OpenAI from "openai";
 import { z } from "zod";
-import { CAMPAIGN_REPLY_READ_VERSION, defaultPreferredShowDays, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
+import { CAMPAIGN_REPLY_READ_VERSION, defaultPreferredShowDays, isBookingOptedOut, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
 import {
   ApprovalStatus,
   BookingCampaignRecipientStatus,
@@ -114,6 +114,32 @@ export class BookingRepliesService {
     }
   }
 
+  /**
+   * A reply that says "write to X instead" proposes X as the venue's contact.
+   * It is only a pending approval; the contact is added when someone approves
+   * and runs it. A blocked address, or one this band already has, is not proposed.
+   */
+  private async proposeRedirectContact(artistId: string, replyId: string, recipient: { prospectId: string; opportunityId: string | null }, email: string, actorLabel: string, actorOperatorId: string | null) {
+    const db = this.prisma.client;
+    const value = email.trim().toLowerCase();
+    const [optOuts, known, prospect] = await Promise.all([
+      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
+      db.contact.findFirst({ where: { artistId, email: { equals: value, mode: "insensitive" } }, select: { id: true } }),
+      db.bookingProspect.findFirst({ where: { id: recipient.prospectId, artistId }, select: { id: true, name: true, venueId: true } })
+    ]);
+    if (isBookingOptedOut(value, optOuts) || known || !prospect) return;
+    await this.approvals.create(artistId, {
+      title: `Add ${value} as the booking contact for ${prospect.name}`,
+      actionType: "venue_contact_add",
+      payload: { bookingReplyId: replyId, prospectId: prospect.id, venueId: prospect.venueId ?? null, email: value, fullName: null, reason: "Their reply said this address handles booking." },
+      opportunityId: recipient.opportunityId,
+      sourceKey: `venue_contact_add:${replyId}`,
+      proposedBy: actorLabel,
+      status: ApprovalStatus.pending,
+      actorOperatorId
+    });
+  }
+
   /** True when replies wait for a model read instead of being read by rules on arrival. */
   private modelReads(settings: { aiAnalysisEnabled: boolean }) {
     return settings.aiAnalysisEnabled && Boolean(this.config.get<boolean>("OPENAI_ENABLED"));
@@ -162,7 +188,7 @@ export class BookingRepliesService {
             const openDates = await this.replyOpenDates(artistId, delivery.recipient.campaignId, new Date());
             if (openDates.length) rules = rulesReplyAnalysis(message, { ...facts, openDates });
           }
-          await this.prisma.client.$transaction(async (tx) => {
+          const replyId = await this.prisma.client.$transaction(async (tx) => {
             const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: delivery.recipient.opportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
             await tx.bookingCampaignRecipient.updateMany({ where: { id: delivery.recipientId, status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] } }, data: { status: BookingCampaignRecipientStatus.replied } });
             const members = await tx.artistMembership.findMany({ where: { artistId }, select: { operatorId: true } });
@@ -185,7 +211,12 @@ export class BookingRepliesService {
               });
               await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked", actorLabel, actorOperatorId, metadata: { bookingReplyId: reply.id, source } } });
             }
+            return reply.id;
           });
+          if (rules?.read.kind === "wrong_contact" && rules.read.redirectEmail) {
+            // Best effort: the reply is already stored with its next step even if the proposal fails.
+            try { await this.proposeRedirectContact(artistId, replyId, delivery.recipient, rules.read.redirectEmail, actorLabel, actorOperatorId); } catch { /* the next step still names the address */ }
+          }
           created += 1;
         }
       } catch { failed += 1; }

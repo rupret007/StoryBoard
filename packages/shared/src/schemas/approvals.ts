@@ -73,6 +73,21 @@ export const bookingReplyConfirmPayloadSchema = z.object({
   opportunityId: z.string().min(1)
 }).strict();
 
+/**
+ * A venue reply said someone else books. Approving adds that address as a
+ * venue contact and makes it the pitch contact for the prospect. Nothing is
+ * sent; the contact exists only after the approval runs.
+ */
+export const venueContactAddPayloadSchema = z.object({
+  bookingReplyId: z.string().min(1),
+  prospectId: z.string().min(1).nullable(),
+  venueId: z.string().min(1).nullable(),
+  email: z.string().trim().toLowerCase().email().max(320),
+  fullName: z.string().trim().min(1).max(200).nullable(),
+  reason: z.string().max(500)
+}).strict();
+export type VenueContactAddPayload = z.infer<typeof venueContactAddPayloadSchema>;
+
 export type OutboundEmailBatchPayload = z.infer<
   typeof outboundEmailBatchPayloadSchema
 >;
