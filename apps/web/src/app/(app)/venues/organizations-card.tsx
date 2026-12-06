@@ -54,7 +54,7 @@ export function OrganizationsCard({ artistId, canManage, organizations, venues, 
       router.refresh();
     } catch (cause) {
       setError(operatorActionErrorMessage(cause, fallback, [
-        ["This band already has an organization with that name.", "A group already has that name. Open it below or choose a different name."],
+        ["This band already has an organization with that name.", "This band already has an organization with that name. Open it below or enter another name."],
         ["Organization not found", "Reload the page and choose a group from the updated list."],
         ["Pick venues from this band's list.", "Reload the page and select rooms from the updated venue list."]
       ]));
