@@ -307,6 +307,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByLabel(`Preview & request approval for ${campaignName}`).click();
   await expect(page.getByText("Personalized email preview")).toBeVisible();
   await expect(page.getByText(/execution creates Gmail drafts only/i)).toBeVisible();
+  await expect(page.getByText(/If Approvals offers Approve and send, choosing it changes the batch to send email/i)).toBeVisible();
   await expect(page.getByText(`morgan-${suffix}@example.test`, { exact: true })).toBeVisible();
 });
 
@@ -1527,9 +1528,10 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   expect(failed.executionAttemptedAt).toBeTruthy();
 
   await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { name: "Provider work needs reconciliation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Approval results to check" })).toBeVisible();
   await expect(page.getByText(/StoryBoard will not retry this work automatically/i)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Review safely" })).toHaveAttribute("href", "/approvals#needs-reconciliation");
+  await expect(page.getByRole("link", { name: "Check in Approvals" })).toHaveAttribute("href", "/approvals#needs-reconciliation");
+  await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toBeVisible();
 
   await page.goto("/approvals");
   await expect(page.getByRole("heading", { name: "Needs reconciliation" })).toBeVisible();
@@ -1572,7 +1574,8 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   await expect(reconciledCard.getByRole("button", { name: /Execute|Dry run|Retry|Record provider check/i })).toHaveCount(0);
 
   await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { name: "Provider work needs reconciliation" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Approval results to check" })).toHaveCount(0);
+  await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toHaveCount(0);
 
   const reconciledQueue = await artistApi<{
     needsReconciliation: Array<{ id: string }>;

@@ -163,8 +163,8 @@ export class ManagerTodayService {
       candidates.push({
         kind: "reconcile_approvals",
         key: "reconcile_approvals",
-        title: `Check ${plural(attention.needsReconciliation, "send")} that did not finish`,
-        detail: "Something failed or never confirmed. Check it before anything is retried.",
+        title: `Check ${plural(attention.needsReconciliation, "approval result")}`,
+        detail: "Open Approvals to check what happened before preparing a new request.",
         href: "/approvals#needs-reconciliation",
         count: attention.needsReconciliation
       });

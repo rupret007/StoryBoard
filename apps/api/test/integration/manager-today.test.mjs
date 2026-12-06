@@ -41,7 +41,7 @@ async function band(label) {
   const suffix = randomUUID().slice(0, 8);
   const artist = await client.artist.create({ data: { name: `Example ${label}`, slug: `example-today-${label}-${suffix}` } });
   created.artists.push(artist.id);
-  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.com` } });
+  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.test` } });
   created.operators.push(operator.id);
   await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
   const sent = [];
@@ -171,6 +171,26 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
 
   const otherList = await other.today.today(other.artist.id);
   assert.deepEqual(otherList.items.map((item) => item.kind).sort(), ["offer_waiting", "overdue_tasks"]);
+});
+
+test("Today tells the operator where to check an unresolved Calendar approval", async () => {
+  const ctx = await band("calendar-check");
+  const { artist, sent } = ctx;
+  await client.approvalRequest.create({
+    data: {
+      artistId: artist.id, title: "Example Calendar approval", status: "failed",
+      actionType: "calendar_hold_batch", payload: {}, executionAttemptedAt: new Date()
+    }
+  });
+
+  const result = (await ctx.today.today(artist.id)).items.find(({ kind }) => kind === "reconcile_approvals");
+  assert.equal(result?.count, 1);
+  assert.equal(result?.title, "Check 1 approval result");
+  assert.match(result.detail, /Open Approvals to check what happened before preparing a new request/);
+  assert.equal(result.href, "/approvals#needs-reconciliation");
+  assert.equal(result.action, undefined);
+  assert.deepEqual(bookingCopyLintViolations(`${result.title} ${result.detail}`), []);
+  assert.deepEqual(sent, []);
 });
 
 test("after a gig, Today asks to wrap up, then settle, then finalize, and never creates anything", async () => {
