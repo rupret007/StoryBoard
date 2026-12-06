@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
-import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, quickApprovalView } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -38,10 +38,11 @@ const [
   load("integrations/google-oauth.constants")
 ]);
 
-const day = (daysAhead) => new Date(Date.now() + daysAhead * 86_400_000).toISOString().slice(0, 10);
+const dayMs = 86_400_000;
+const day = (daysAhead) => new Date(Date.now() + daysAhead * dayMs).toISOString().slice(0, 10);
 const showDay = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", dateStyle: "long" });
 
-async function bookingDayApp(client, artistId, mailbox, sessionSecret) {
+async function bookingDayApp(client, artistId, mailbox, sessionSecret, sendMessage) {
   const prisma = { client };
   const audit = new AuditService(prisma);
   const config = {
@@ -59,7 +60,7 @@ async function bookingDayApp(client, artistId, mailbox, sessionSecret) {
       // still run entirely inside the simulated mailbox.
       return { ...mockAdapters, gmail: {
         id: "gmail", mode: "real",
-        sendMessage: mailbox.sendMessage.bind(mailbox),
+        sendMessage,
         draftMessage: mailbox.draftMessage.bind(mailbox),
         getTrackedThread: mailbox.getTrackedThread.bind(mailbox)
       } };
@@ -126,7 +127,17 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
 
   const mailbox = new SimulatedMailbox();
   const sessionSecret = randomUUID();
-  app = await bookingDayApp(client, artistId, mailbox, sessionSecret);
+  const rejectedRoom = { name: "Example Velvet Kite Room", email: "kite-room@example.test" };
+  const sendAttempts = [];
+  app = await bookingDayApp(client, artistId, mailbox, sessionSecret, async (message) => {
+    sendAttempts.push(message.to);
+    if (message.to === rejectedRoom.email) {
+      throw Object.assign(new Error("Gmail rejected the request"), {
+        response: { status: 403, data: { error: { code: 403 } } }
+      });
+    }
+    return mailbox.sendMessage(message);
+  });
   await app.init();
   const cookieFor = (operatorId) => `${SESSION_COOKIE_NAME}=${signSessionPayload({
     v: 1, operatorId, currentArtistId: artistId, iat: Date.now(), exp: Date.now() + 300_000
@@ -145,21 +156,34 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
   const approved = await request("POST", "/band-rules/approve", { updatedAt: rules.updatedAt });
   assert.equal(approved.approved, true);
 
-  async function preparePitch(rooms) {
-    const campaign = await request("POST", "/booking-campaigns", {
-      name: `Example pitch for ${rooms[0].name}`, deliveryMode: "send_on_execution",
+  const campaignsPath = "/booking-campaigns";
+  const followUpsPath = `${campaignsPath}/follow-ups`;
+  assert.deepEqual(await request("GET", `${followUpsPath}/cadence`), { firstDays: 7, secondDays: 14 });
+  async function preparePitch(rooms, deliveryMode) {
+    const campaign = await request("POST", campaignsPath, {
+      name: `Example pitch for ${rooms[0].name}`, deliveryMode,
       subjectTemplate: "Booking inquiry for {{prospectName}}",
       bodyTemplate: "Hi, do you have an opening for {{artistName}}? {{bookingPitch}}"
     });
+    assert.equal(campaign.defaultFollowUpDays, 7);
     for (const { name, email, opportunityId, venueId } of rooms) {
       const contact = await client.contact.create({ data: { artistId, fullName: "Example Booker", email, venueId } });
       const prospect = await client.bookingProspect.create({ data: {
         artistId, kind: "venue", status: "qualified", name, city, contactId: contact.id, venueId
       } });
-      await request("POST", `/booking-campaigns/${campaign.id}/recipients`, { prospectId: prospect.id, opportunityId });
+      await request("POST", `${campaignsPath}/${campaign.id}/recipients`, { prospectId: prospect.id, opportunityId });
     }
-    const { approval } = await request("POST", `/booking-campaigns/${campaign.id}/prepare-approval`, {});
-    return approval.id;
+    const campaignPath = `${campaignsPath}/${campaign.id}`;
+    const preparePath = `${campaignPath}/prepare-approval`;
+    const preparedAfter = Date.now();
+    const { approval, previews } = await request("POST", preparePath, {});
+    const preparedBefore = Date.now();
+    for (const preview of previews) {
+      const dueAt = Date.parse(preview.followUpDueAt);
+      assert.ok(dueAt >= preparedAfter + 7 * dayMs && dueAt <= preparedBefore + 7 * dayMs,
+        "The first follow-up defaults to seven days after preparing the pitch");
+    }
+    return { id: approval.id, campaignPath, preparePath, previews };
   }
 
   const venue = await client.venue.create({ data: { artistId, name: "Example Folded Moon Room", city } });
@@ -169,46 +193,96 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
     { name: "Example Paper Lantern Room", email: "lantern-room@example.test" },
     { name: "Example Painted Window Room", email: "window-room@example.test" }
   ];
-  const pitchGroups = [[mainRoom], otherRooms];
-  const pitchIds = [];
-  for (const rooms of pitchGroups) pitchIds.push(await preparePitch(rooms));
+  const successfulRooms = [mainRoom, ...otherRooms];
+  const batchRooms = [...otherRooms, rejectedRoom];
+  const messages = () => [...successfulRooms, rejectedRoom].flatMap(({ email }) => mailbox.messagesFor(email));
+  const originalSends = successfulRooms.map(({ email }) => [email, "send"]);
+  const recordedSends = () => messages().map(({ to, kind }) => [to, kind]);
+  const quickPitch = await preparePitch([mainRoom], "draft_only");
+  const batchPitch = await preparePitch(batchRooms, "send_on_execution");
+  const queuePath = "/approvals/work-queue";
+  const settings = "/booking-replies/settings";
+  const promptSettings = () => request("GET", `${settings}?includeSendStatus=1`);
+  assert.equal((await request("GET", queuePath)).counts.pendingDecision, 2);
+  assert.equal((await promptSettings()).hasSentPitch, false);
+  assert.deepEqual(messages(), []);
+  assert.deepEqual(sendAttempts, []);
 
-  const queue = await request("GET", "/approvals/work-queue");
-  assert.equal(queue.counts.pendingDecision, pitchIds.length);
-  const allRooms = pitchGroups.flat();
-  const sends = () => allRooms.flatMap(({ email }) => mailbox.messagesFor(email));
-  assert.deepEqual(sends(), []);
-
-  for (const [index, id] of pitchIds.entries()) {
+  async function approveAndSend({ id }, rooms, { cookie = ownerCookie, decision } = {}) {
+    const queue = await request("GET", queuePath, undefined, { cookie });
+    assert.equal(queue.capabilities.canExecute, true);
     const item = queue.pendingDecision.find((pitch) => pitch.id === id);
     assert.ok(item?.capabilities.canApprove);
     const previews = approvalEmailPreviews(item.payload);
-    const expected = pitchGroups[index].map(({ name, email }) => ({
+    const expected = rooms.map(({ name, email }) => ({
       to: email, subject: `Booking inquiry for ${name}`,
       body: `Hi, do you have an opening for ${bandName}? We play an original rock set.`
     }));
     assert.deepEqual(previews.sort((a, b) => a.to.localeCompare(b.to)), expected.sort((a, b) => a.to.localeCompare(b.to)));
-    assert.equal(approvalOneStep(item.actionType, previews)?.label, "Approve and send");
+    if (decision) {
+      assert.equal(item.actionType, "outbound_email_batch");
+      assert.equal(item.campaignId, item.payload.campaign.campaignId);
+      assert.equal(quickApprovalView(item).subject, expected[0].subject);
+    } else {
+      assert.equal(approvalOneStep(item.actionType, previews)?.label, "Approve and send");
+    }
 
-    // These are the two requests made by the Approval Center's reviewed button.
-    const count = sends().length;
-    await request("POST", `/approvals/${id}/execute`, {}, { status: 400 });
-    assert.equal((await request("POST", `/approvals/${id}/approve`)).status, "approved");
-    assert.equal(sends().length, count, "Recording the decision alone sends nothing");
-    const result = await request("POST", `/approvals/${id}/execute`, {});
-    assert.equal(result.status, "executed");
-    assert.deepEqual(result.payload.executionResult.sent.map(({ status }) => status), previews.map(() => "sent"));
-    await request("POST", `/approvals/${id}/execute`, {}, { status: 400 });
+    const count = sendAttempts.length;
+    const { hasSentPitch } = await promptSettings();
+    await request("POST", `/approvals/${id}/execute`, {}, { cookie, status: 400 });
+    const approvedPitch = await request("POST", `/approvals/${id}/approve`, decision, { cookie });
+    assert.equal(approvedPitch.status, "approved");
+    assert.equal(approvedPitch.actionType, "outbound_email_send_batch");
+    assert.deepEqual(approvedPitch.payload.drafts, item.payload.drafts);
+    assert.equal(sendAttempts.length, count, "Recording the decision alone sends nothing");
+    assert.equal((await promptSettings()).hasSentPitch, hasSentPitch);
+    const result = await request("POST", `/approvals/${id}/execute`, {}, { cookie });
+    await request("POST", `/approvals/${id}/execute`, {}, { cookie, status: 400 });
+    return result;
   }
-  assert.deepEqual(sends().map(({ to, kind }) => [to, kind]), allRooms.map(({ email }) => [email, "send"]));
-  assert.equal((await request("GET", "/approvals/work-queue")).counts.pendingDecision, 0);
 
-  const settings = "/booking-replies/settings";
-  assert.equal((await request("GET", settings)).syncEnabled, false);
+  // Quick Approvals explicitly chooses Send for a saved campaign draft.
+  const firstSend = await approveAndSend(quickPitch, [mainRoom], { cookie: memberCookie, decision: { send: true } });
+  assert.equal(firstSend.status, "executed");
+  assert.deepEqual(firstSend.payload.executionResult.sent.map(({ status }) => status), ["sent"]);
+  assert.deepEqual(recordedSends(), [[mainRoom.email, "send"]]);
+  const prompt = await promptSettings();
+  assert.equal(prompt.hasSentPitch, true);
+  assert.equal(prompt.deploymentEnabled, true);
+  assert.equal(prompt.scopeReady, true);
+  assert.equal(prompt.syncEnabled, false, "Sending a pitch leaves reply checks off until the owner opts in");
+
   await request("PATCH", settings, { syncEnabled: true }, { status: 403, cookie: memberCookie });
   const enabled = await request("PATCH", settings, { syncEnabled: true });
   assert.equal(enabled.syncEnabled, true);
   assert.equal(enabled.aiAnalysisEnabled, false);
+
+  // The Approval Center approves a campaign that was already prepared to send.
+  const partial = await approveAndSend(batchPitch, batchRooms);
+  const rejectedPreview = batchPitch.previews.find(({ to }) => to === rejectedRoom.email);
+  assert.equal(partial.status, "failed");
+  assert.deepEqual(
+    new Map(partial.payload.executionResult.sent.map(({ recipientId, status }) => [recipientId, status])),
+    new Map(batchPitch.previews.map(({ recipientId, to }) => [recipientId, to === rejectedRoom.email ? "failed" : "sent"]))
+  );
+  assert.deepEqual(recordedSends(), originalSends);
+  const expectedAttempts = [mainRoom.email, ...batchRooms.map(({ email }) => email)].sort();
+  assert.deepEqual([...sendAttempts].sort(), expectedAttempts);
+  assert.equal((await request("GET", queuePath)).counts.pendingDecision, 0);
+
+  const rejectedCampaign = await request("GET", batchPitch.campaignPath);
+  assert.equal(rejectedCampaign.approvalState.lifecycleStage, "send_rejected");
+  assert.equal(rejectedCampaign.approvalState.canPrepareReplacement, true);
+  const replacement = await request("POST", batchPitch.preparePath, {});
+  assert.notEqual(replacement.approval.id, batchPitch.id);
+  assert.equal(replacement.approval.status, "pending");
+  assert.equal(replacement.approval.actionType, "outbound_email_send_batch");
+  assert.deepEqual(replacement.previews, [rejectedPreview]);
+  assert.deepEqual((await request("GET", queuePath)).pendingDecision.map(({ id }) => id), [replacement.approval.id]);
+  const replay = await request("POST", batchPitch.preparePath, {});
+  assert.equal(replay.approval.id, replacement.approval.id);
+  await request("POST", `/approvals/${replacement.approval.id}/execute`, {}, { status: 400 });
+  assert.deepEqual([...sendAttempts].sort(), expectedAttempts, "Preparing a replacement makes no provider attempt");
 
   const offeredDay = day(33);
   const offeredAt = `${offeredDay}T12:00:00.000Z`;
@@ -267,6 +341,37 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
   assert.equal(confirmed.startsAt, offeredAt);
   assert.equal(confirmed.guaranteeMinor, 50_000);
   assert.equal(confirmed.currency, "USD");
-  assert.deepEqual(sends().map(({ to, kind }) => [to, kind]), allRooms.map(({ email }) => [email, "send"]));
+  assert.deepEqual(recordedSends(), originalSends);
+
+  // Move one recipient's due date into the past to exercise the first scheduled follow-up.
+  const { recipientId, followUpDueAt } = batchPitch.previews.find(({ to }) => to === otherRooms[0].email);
+  const followUpForRecipient = async () => (await request("GET", followUpsPath)).find((row) => row.recipientId === recipientId);
+  const upcoming = await followUpForRecipient();
+  assert.equal(upcoming.followUpDueAt, followUpDueAt);
+  assert.equal(upcoming.due, false);
+  await request("PATCH", `${batchPitch.campaignPath}/recipients/${recipientId}`, {
+    followUpDueAt: `${day(-1)}T12:00:00.000Z`
+  });
+  assert.equal((await followUpForRecipient()).step, 1);
+  const followUp = await request("POST", `${followUpsPath}/prepare`, { recipientIds: [recipientId] });
+  assert.equal(followUp.prepared, 1);
+  const [{ approval: followUpApproval, step }] = followUp.approvals;
+  assert.equal(step, 1);
+  assert.equal(followUpApproval.status, "pending");
+  assert.deepEqual([...sendAttempts].sort(), expectedAttempts);
+  await request("POST", `/approvals/${followUpApproval.id}/approve`);
+  assert.deepEqual([...sendAttempts].sort(), expectedAttempts);
+  assert.equal((await request("POST", `/approvals/${followUpApproval.id}/execute`, {})).status, "executed");
+  const [originalPitch, followUpMessage] = mailbox.messagesFor(otherRooms[0].email);
+  assert.equal(followUpMessage.threadId, originalPitch.threadId);
+  const delivery = await client.bookingCampaignDelivery.findUniqueOrThrow({
+    where: { approvalId_recipientId: { approvalId: followUpApproval.id, recipientId } }
+  });
+  const next = await followUpForRecipient();
+  assert.equal(next.followUpCount, 1);
+  assert.equal(Date.parse(next.followUpDueAt), delivery.sentAt.getTime() + 14 * dayMs);
+  assert.equal(next.due, false);
+  assert.deepEqual([...sendAttempts].sort(), [...expectedAttempts, otherRooms[0].email].sort());
+  assert.deepEqual(mailbox.messagesFor(rejectedRoom.email), []);
   assert.equal(mailbox.realProviderCalls, 0);
 });
