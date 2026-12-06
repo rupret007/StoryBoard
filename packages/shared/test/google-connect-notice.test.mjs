@@ -4,32 +4,46 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const { googleConnectNotice } = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
+const { bookingCopyLintViolations, googleConnectNotice } = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 
 test("a successful connect says so and that nothing was sent", () => {
   const notice = googleConnectNotice({ connected: "1" });
   assert.equal(notice.tone, "success");
   assert.equal(notice.title, "Gmail connected");
   assert.match(notice.detail, /Nothing was sent/);
-  assert.match(notice.detail, /approve each one/);
+  assert.match(notice.detail, /Approve and send/);
 });
 
 test("every callback failure code reads as plain English and never echoes the code", () => {
-  const codes = ["access_denied", "not_authorized", "session_mismatch", "invalid_state", "missing_code_or_state",
-    "token_exchange_failed", "no_refresh_token_retry_with_consent", "oauth_not_configured", "encryption_not_configured"];
-  for (const code of codes) {
+  const nextSteps = {
+    access_denied: /choose Connect Gmail or Reconnect Gmail/i,
+    not_authorized: /Ask an owner/,
+    session_mismatch: /Sign in again/,
+    band_unavailable: /Open the band/,
+    invalid_state: /choose Connect Gmail or Reconnect Gmail/i,
+    missing_code_or_state: /choose Connect Gmail or Reconnect Gmail/i,
+    token_exchange_failed: /choose Connect Gmail or Reconnect Gmail/i,
+    no_refresh_token_retry_with_consent: /connect Gmail again/,
+    oauth_not_configured: /Ask the person who runs StoryBoard/,
+    encryption_not_configured: /Ask the person who runs StoryBoard/
+  };
+  for (const [code, nextStep] of Object.entries(nextSteps)) {
     const notice = googleConnectNotice({ error: code });
     assert.equal(notice.tone, "error", code);
     assert.ok(!`${notice.title} ${notice.detail}`.includes(code), code);
     assert.ok(!/_/.test(`${notice.title} ${notice.detail}`), `${code}: no machine words`);
+    assert.match(notice.detail, nextStep);
+    assert.deepEqual(bookingCopyLintViolations(`${notice.title} ${notice.detail}`), []);
   }
   assert.match(googleConnectNotice({ error: "not_authorized" }).title, /Only an owner/);
-  assert.match(googleConnectNotice({ error: "access_denied" }).detail, /cancelled\. Nothing changed\./);
+  assert.match(googleConnectNotice({ error: "access_denied" }).title, /cancelled/);
 });
 
 test("unknown or hostile codes get a generic message; an error wins over success; nothing shows otherwise", () => {
   const odd = googleConnectNotice({ error: "<script>alert(1)</script>" });
-  assert.deepEqual(odd, { tone: "error", title: "Gmail was not connected", detail: "Something went wrong with the Google sign-in. Tap Connect Gmail again." });
+  assert.equal(odd.tone, "error");
+  assert.match(odd.detail, /choose Connect Gmail or Reconnect Gmail/i);
+  assert.doesNotMatch(odd.detail, /script|alert\(1\)/);
   assert.equal(googleConnectNotice({ error: "toString" }).title, "Gmail was not connected");
   assert.equal(googleConnectNotice({ connected: "1", error: "access_denied" }).tone, "error");
   assert.equal(googleConnectNotice({}), null);

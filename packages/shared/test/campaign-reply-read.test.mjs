@@ -146,6 +146,20 @@ test("a confident rules read routes to a suggested step, and evidence stays shor
   assert.equal(shared.CAMPAIGN_REPLY_READ_VERSION, "booking-reply-rules-v1");
 });
 
+test("a clear yes plus a follow-up question is still a yes", () => {
+  // New wording: a booking yes is not demoted by a later draw or bill question.
+  assert.equal(read("Yes, we'd love to have you. What's the typical draw on a weeknight?").kind, "said_yes");
+  assert.equal(read("We're in. Who else is on the bill that night?").kind, "said_yes");
+  // Opt-out still wins over a yes-shaped line. A draw question with no yes stays a terms ask.
+  assert.equal(read("Yes, we'd love to have you. Please take us off the list.").kind, "opt_out");
+  assert.equal(read("What's the typical draw on a weeknight?").kind, "asks_terms");
+});
+
+test("we or I do not book reads as a pass", () => {
+  assert.equal(read("We do not book touring acts this year.").kind, "not_booking");
+  assert.equal(read("I don't book outside bands anymore.").kind, "not_booking");
+});
+
 test("reader catches short-form yes, soft not-booking, request-to-hear and mid-body auto-response", () => {
   // Enthusiastic yes with no date and no money is a plain yes.
   assert.equal(read("Yes! Let's do it. Pumped to make this happen.").kind, "said_yes");
@@ -238,4 +252,80 @@ test("a dates question is answered only with the open nights given, two or three
   assert.equal(read("What dates?", { facts: { signerName: "Sam", openDates: ["2027-01-15"] } }).suggestedReply, null);
   assert.equal(read("What dates are you looking at, and what's your fee?", { facts }).suggestedReply, null);
   assert.equal(read("What dates are you looking at?", { facts: { openDates: facts.openDates } }).suggestedReply, null);
+});
+
+test("French or German day-month dates are read, and frei or libre means the night is open", () => {
+  assert.deepEqual(campaignReplyDates("On peut le 8 avril, 400 dollars.", DEC), ["2027-04-08"]);
+  assert.deepEqual(campaignReplyDates("Wir haben am 22. Juni frei.", DEC), ["2027-06-22"]);
+  assert.deepEqual(campaignReplyDates("Le 3 février 2027 marche.", DEC), ["2027-02-03"]);
+  assert.deepEqual(campaignReplyDates("am 9. Oktober", DEC), ["2027-10-09"]);
+  assert.deepEqual(campaignReplyDates("8 April is open", DEC), ["2027-04-08"]);
+  // English "may" after a number is the verb, not the month.
+  assert.deepEqual(campaignReplyDates("15 may work for us next year.", DEC), []);
+  const french = read("Oui, on peut le 8 avril, 400 dollars.");
+  assert.equal(french.kind, "offer");
+  assert.deepEqual(french.dates, ["2027-04-08"]);
+  assert.equal(french.proposedFeeMinor, 40000);
+  const german = read("Danke, wir haben am 22. Juni frei.");
+  assert.equal(german.kind, "offered_date");
+  assert.deepEqual(german.dates, ["2027-06-22"]);
+  const libre = read("Le 4 juillet est libre.");
+  assert.equal(libre.kind, "offered_date");
+  assert.deepEqual(libre.dates, ["2027-07-04"]);
+});
+
+test("Spanish vacation or away wording reads as out of office", () => {
+  const vacation = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Automatic reply",
+    body: "Estoy de vacaciones hasta el lunes. Escribiré a mi regreso.",
+    receivedAt: DEC
+  });
+  assert.equal(vacation.kind, "out_of_office");
+  const away = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Re: Available Friday",
+    body: "Thanks — estoy fuera hasta el miércoles.",
+    receivedAt: DEC
+  });
+  assert.equal(away.kind, "out_of_office");
+  const english = readCampaignReply({
+    fromEmail: "booker@cedar-room.example.test",
+    subject: "Re: Routing",
+    body: "Thanks — I am out of the office until Wednesday.",
+    receivedAt: DEC
+  });
+  assert.equal(english.kind, "out_of_office");
+});
+
+test("own words that only point at quoted mail are not a booking decision", () => {
+  const seeBelow = read(
+    "Please see below.\n\n-----Original Message-----\nFrom: events@cedar-room.example.test\nThanks, but we're not booking live music right now."
+  );
+  assert.equal(seeBelow.kind, "unclear");
+  const fyi = read(
+    "See below.\n\nBegin forwarded message:\nFrom: shows@cedar-room.example.test\nYes, we'd love to have you. Let's find a night."
+  );
+  assert.equal(fyi.kind, "unclear");
+  // A pointer plus their own pass is still a pass. A pointer plus a redirect is still a redirect.
+  assert.equal(
+    read("Please see below. We're fully booked through spring.").kind,
+    "not_booking"
+  );
+  const redirect = read(
+    "Passing this along. I don't handle booking anymore, please reach out to talent@cedar-room.example.test.\n\nBegin forwarded message:\nHi, we'd love a Friday."
+  );
+  assert.equal(redirect.kind, "wrong_contact");
+  assert.equal(redirect.redirectEmail, "talent@cedar-room.example.test");
+});
+
+test("a press-kit ask before a dates question is a links ask", () => {
+  assert.equal(read("Please send the press kit. What nights are you thinking?").kind, "asks_links");
+  assert.equal(read("What nights are you thinking? Please send the press kit.").kind, "asks_dates");
+  assert.equal(read("Sounds fun. What dates are you looking at?").kind, "asks_dates");
+});
+
+test("Portuguese or Spanish not-hiring-bands wording is a pass", () => {
+  assert.equal(read("Não estamos a contratar bandas neste momento.").kind, "not_booking");
+  assert.equal(read("No estamos contratando grupos ahora.").kind, "not_booking");
 });

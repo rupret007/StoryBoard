@@ -68,6 +68,21 @@ test("a band cadence of two positive day counts is valid and used for due dates"
   assert.equal(shared.followUpDecision({ ...base, followUpCount: 2 }, now).reason, "sequence_complete");
 });
 
+test("follow-up labels and summary use the band cadence, not hardcoded 7 and 14", () => {
+  assert.equal(shared.followUpCadenceStepLabel(1), "Day-7 follow-up");
+  assert.equal(shared.followUpCadenceStepLabel(2), "Last follow-up (day 14)");
+  assert.equal(shared.followUpCadenceStepLabel(1, { firstDays: 3, secondDays: 5 }), "Day-3 follow-up");
+  assert.equal(shared.followUpCadenceStepLabel(2, { firstDays: 3, secondDays: 5 }), "Last follow-up (day 5)");
+  assert.equal(shared.followUpCadenceStepLabel(1, { firstDays: 1, secondDays: 90 }), "Day-1 follow-up");
+  assert.match(shared.followUpCadenceSummary(), /7 days after a pitch/);
+  assert.match(shared.followUpCadenceSummary(), /14 days later/);
+  assert.match(shared.followUpCadenceSummary({ firstDays: 3, secondDays: 5 }), /3 days after a pitch/);
+  assert.match(shared.followUpCadenceSummary({ firstDays: 3, secondDays: 5 }), /5 days later/);
+  assert.match(shared.followUpCadenceSummary({ firstDays: 1, secondDays: 1 }), /1 day after a pitch/);
+  assert.match(shared.followUpCadenceSummary({ firstDays: 1, secondDays: 1 }), /1 day later/);
+  assert.equal(shared.followUpCadenceStepLabel(1, { firstDays: 0, secondDays: 14 }), "Day-7 follow-up");
+});
+
 test("cadence rejects empty, extra, non-integer, out-of-range, and more than two follow-ups", () => {
   const parse = (value) => shared.bookingFollowUpCadencePatchSchema.safeParse(value);
   for (const value of [
