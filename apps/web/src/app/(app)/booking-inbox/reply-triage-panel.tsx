@@ -122,7 +122,7 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
             ) : (
               <ol className="mt-4 space-y-3">
                 {triage.needsYou.map((item) => (
-                  <li key={`${item.source}:${item.id}`} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                  <li key={`${item.source}:${item.id}`} id={`triage-${item.source}-${item.id}`} className="scroll-mt-6 rounded-lg border border-[var(--border-subtle)] p-3">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <Badge variant="warning">{CATEGORY_LABELS[item.category] ?? item.category}</Badge>
                       <span className="font-semibold wrap-anywhere">{item.from}</span>
