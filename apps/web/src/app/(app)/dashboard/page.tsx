@@ -173,14 +173,14 @@ export default async function DashboardPage() {
             <div className="flex gap-3">
               <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
               <div>
-                <h2 className="font-semibold text-red-100">Provider work needs reconciliation</h2>
+                <h2 className="font-semibold text-red-100">Approval results to check</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. StoryBoard will not retry this work automatically. Open Approvals to see what happened before you start the work again.
+                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. StoryBoard will not retry this work automatically.
                 </p>
               </div>
             </div>
             <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary min-h-11 shrink-0 border-red-500/30">
-              Review safely
+              Check in Approvals
               <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>
