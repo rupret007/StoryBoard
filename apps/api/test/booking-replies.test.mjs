@@ -23,7 +23,9 @@ function serviceFixture({
   openAiEnabled = false,
   campaign = null,
   heldDates = [],
-  knownContact = null
+  knownContact = null,
+  recipientOpportunityId = "opp-a",
+  prospectOpportunityId = null
 } = {}) {
   const state = {
     replies: [],
@@ -65,9 +67,9 @@ function serviceFixture({
           recipient: {
             campaignId: "campaign-a",
             prospectId: "prospect-a",
-            opportunityId: "opp-a",
+            opportunityId: recipientOpportunityId,
             contact: { email: "buyer@example.test" },
-            prospect: { id: "prospect-a", name: "A Buyer" }
+            prospect: { id: "prospect-a", name: "A Buyer", opportunityId: prospectOpportunityId }
           }
         }
       ]
@@ -259,6 +261,61 @@ test("tracked-thread sync stores only external replies and is idempotent", async
   assert.equal(state.recipientStatus, "replied");
   assert.equal(state.audits[0].action, "booking_reply.detected");
   assert.equal((await service.sync("artist-a")).created, 0);
+});
+
+test("tracked-thread sync falls back to the prospect's opportunity when the recipient was queued without one", async () => {
+  // Legacy first-pitch recipients were queued before opportunityId was wired in,
+  // so delivery.recipient.opportunityId is null even when the prospect is linked
+  // to an opportunity. The reply must still own that opportunity so Jeff can
+  // one-tap a hold / apply terms without being told to "link an opportunity".
+  const messages = [
+    {
+      messageId: "reply-legacy",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      subject: "Re: show",
+      snippet: "How about June 8? We have that night open.",
+      bodyText: "How about June 8? We have that night open.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+    recipientOpportunityId: null,
+    prospectOpportunityId: "opp-a"
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].opportunityId, "opp-a");
+  // The stage signal must use the resolved opportunity, so the reply moves the
+  // opportunity forward instead of being dropped for a null id.
+  const stage = state.audits.find((row) => row.action === "booking.stage_changed");
+  assert.ok(stage, "stage signal fired");
+  assert.equal(stage.aggregateId, "opp-a");
+});
+
+test("tracked-thread sync leaves the reply's opportunity null when neither the recipient nor the prospect is linked", async () => {
+  const messages = [
+    {
+      messageId: "reply-nolink",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      snippet: "Thanks.",
+      bodyText: "Thanks.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    recipientOpportunityId: null,
+    prospectOpportunityId: null
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].opportunityId, null);
 });
 
 test("tracked-thread sync isolates provider failures", async () => {
