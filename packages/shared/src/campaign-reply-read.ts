@@ -124,6 +124,8 @@ const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
 /** A named night they already have a show, wedding, private event, or another act on is not offered. */
 const NIGHT_ALREADY_HAS = /\b(?:already have (?:a |an )?(?:show|gig|wedding|private (?:event|party)|conflict)|have (?:a |an )?(?:show|gig|wedding|private (?:event|party)|conflict)|have another (?:band|act|show|gig)|another (?:band|act) (?:is |that night|on |playing))\b/i;
+/** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
+const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
 /** A night already held for someone else is not an offered date for us. */
 const HELD_ELSEWHERE = /\b(?:(?:already )?on hold|already have a hold|a hold with)\b[^.\n]{0,60}\b(?:another|someone else|a different)\b/i;
 
@@ -203,6 +205,14 @@ function occupiedNamedDates(text: string, receivedAt: Date | string) {
     for (const day of campaignReplyDates(clause, receivedAt)) taken.add(day);
   }
   return taken;
+/** Named nights marked only as a maybe / still-to-check in their own clause. */
+function tentativeNamedDates(text: string, receivedAt: Date | string) {
+  const maybe = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_TENTATIVE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) maybe.add(day);
+  }
+  return maybe;
 }
 
 /** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
@@ -346,7 +356,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
 
   const dates = campaignReplyDates(text, message.receivedAt);
   const occupiedNights = occupiedNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day));
+  const maybeNights = tentativeNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
@@ -460,7 +471,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   };
   return {
     ...read,
-    summary: `${LABEL[kind]}.${dates[0] ? ` Date: ${dayText(dates[0])}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
+    summary: `${LABEL[kind]}.${holdNight ? ` Date: ${dayText(holdNight)}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
     recommendedNextAction: nextAction(kind, read, later),
     evidence: evidence.slice(0, 5).map((line) => clip(line, 500))
   };
