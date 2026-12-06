@@ -5,7 +5,7 @@ import { Building2, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { APP_NAV_LABELS, formatVenueGenres, isSafeHttpUrl, parseVenueGenres, type VenueResearch } from "@storyboard/shared";
+import { APP_NAV_LABELS, formatVenueGenres, isSafeHttpUrl, operatorActionErrorMessage, parseVenueGenres, type VenueResearch } from "@storyboard/shared";
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueDoNotContact } from "./venue-do-not-contact";
@@ -112,7 +112,9 @@ export function VenuesClient({
       setPackDetail(detail);
     } catch (err) {
       setPackDetail(null);
-      setPackError(err instanceof Error ? err.message : "Could not load venue pack");
+      setPackError(operatorActionErrorMessage(err, "Could not load this venue. Choose Retry to try again.", [
+        ["Venue not found", "This venue is no longer on your list. Reload the page and choose another venue."]
+      ]));
     } finally {
       setPackLoading(false);
     }
@@ -148,7 +150,8 @@ export function VenuesClient({
       setFitScore("");
       router.refresh();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not create venue");
+      setFormError(operatorActionErrorMessage(err,
+        "Could not check whether the venue was saved. Refresh the page and check your venue list before adding it again."));
     } finally {
       setBusy(false);
     }
@@ -167,12 +170,13 @@ export function VenuesClient({
       setVenueOpportunityId(opp.id);
       setActionNotice(
         opp.created
-          ? `Opportunity recorded: ${opp.title}. Your team handles outreach. StoryBoard will not pitch or send.`
-          : `Open opportunity already on file: ${opp.title}. Linked prospect actions will use this deal.`
+          ? `Booking started for ${opp.title}.`
+          : `A booking is already open for ${opp.title}.`
       );
       router.refresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not create opportunity");
+      setActionError(operatorActionErrorMessage(err,
+        "Could not check whether the booking was started. Open Booking and look for this venue before trying again."));
     } finally {
       setActionBusy(null);
     }
@@ -202,7 +206,11 @@ export function VenuesClient({
       );
       router.refresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not create prospect");
+      setActionError(operatorActionErrorMessage(err,
+        "Could not check whether the lead was added. Open Find shows and look for this venue before trying again.", [
+          [/^Add a booking contact email or a safe apply URL on this venue /, "Add a booking email or a website application link to this venue, then try again."],
+          ["Booking opportunity not found", "Refresh the page and open the venue again to use its current booking record."]
+        ]));
     } finally {
       setActionBusy(null);
     }
@@ -220,8 +228,11 @@ export function VenuesClient({
       ) : null}
       {accessState === "read_only" ? (
         <p role="status" className="text-sm text-[var(--text-muted)]">
-          You have read-only access. An owner or member can add venues or start booking records.
+          You can view venues. Ask a band member or owner to add a venue or start a booking.
         </p>
+      ) : null}
+      {hasProfile === null ? (
+        <p role="status" className="text-sm">Could not check your booking profile. Refresh the page to see which venues fit your band.</p>
       ) : null}
       {hasProfile === false ? (
         <p className="text-sm"><Link href="/band#booking-profile" className="inline-flex min-h-11 items-center underline">
@@ -311,7 +322,7 @@ export function VenuesClient({
                 <option value="fit" disabled={research === null}>Best fits first</option>
                 <option value="original">Recently updated</option>
               </select>
-              {research === null ? <p role="status" className="mt-2 text-xs">Venue rankings are unavailable.</p> : null}
+              {research === null ? <p role="status" className="mt-2 text-xs">Venue rankings could not be loaded. Refresh the page or browse recently updated venues.</p> : null}
               {ranked && initialVenues.length > research.length ? (
                 <p className="mt-2 text-xs text-[var(--text-muted)]">Showing the top {research.length}. Choose Recently updated to see all venues.</p>
               ) : null}
@@ -386,7 +397,7 @@ function VenueTable({
     return (
       <SurfaceCard>
         <p className="text-sm text-[var(--text-muted)]">
-          Venue list unavailable until reload succeeds. StoryBoard is not showing an empty workspace.
+          Could not load the venue list. Reload the page to see your venues.
         </p>
       </SurfaceCard>
     );
@@ -507,7 +518,9 @@ function VenueRow({
       });
       onSaved();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Could not save venue");
+      setSaveError(operatorActionErrorMessage(err, "Could not save the venue. Check the fields and choose Save again.", [
+        ["Venue not found", "This venue is no longer on your list. Refresh the page."]
+      ]));
     } finally {
       setBusy(false);
     }
@@ -767,7 +780,7 @@ function VenuePackPanel({
               </a>
             ) : (
               <span className="text-[var(--text-muted)]">
-                {pack.applyUrl ? "— Not a safe link" : "—"}
+                {pack.applyUrl ? "This link could not be opened safely. Check the application address on the venue’s website or use its booking email." : "No application link saved."}
               </span>
             )}
           </dd>
@@ -792,10 +805,10 @@ function VenuePackPanel({
 
       {pack.webApplicationFirst ? (
         <p className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-muted)]">
-          Primary outreach for this room is a web application.{" "}
+          This venue takes booking requests through a web form.{" "}
           {safeApplyUrl
-            ? "StoryBoard can track the submit step in a task."
-            : "Add a safe apply URL to track the submit step in a task."}{" "}
+            ? "You can track the application in Tasks."
+            : "Find the application link on the venue’s website before you start."}{" "}
           Someone on your team must review Gmail drafts before anything sends.
         </p>
       ) : null}
