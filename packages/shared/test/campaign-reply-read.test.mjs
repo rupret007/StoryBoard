@@ -577,3 +577,54 @@ test("stacked never then except that lands on not is not a decision", () => {
   assert.equal(bounced.kind, "bounce");
   assert.equal(bounced.bounce, "hard");
 });
+
+test("a named night that is out or a no is not an offered date", () => {
+  // New wording, not fixture-tuned. A night they already ruled out is not ours to hold.
+  const isOut = read("June 8 is out.");
+  assert.equal(isOut.kind, "unclear");
+  assert.deepEqual(isOut.dates, ["2027-06-08"]);
+  const aNo = read("August 21 is a no.");
+  assert.equal(aNo.kind, "unclear");
+  assert.deepEqual(aNo.dates, ["2027-08-21"]);
+  const forUs = read("June 8 is out for us.");
+  assert.equal(forUs.kind, "unclear");
+  const question = read("August 21 is out of the question.");
+  assert.equal(question.kind, "unclear");
+  // A later named night that is open still is an offered date.
+  const later = read("June 8 is out. August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("June 8 is a no, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  // Asking whether a night works, naming an open night, or "check it out" still is an offer.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const checkOut = read("Check June 8 out. That night is open.");
+  assert.equal(checkOut.kind, "offered_date");
+  assert.equal(checkOut.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  // Interest plus a ruled-out night is interest, not a holdable date.
+  const interest = read("Sounds great. June 8 is out.");
+  assert.equal(interest.kind, "interested");
+  assert.deepEqual(interest.dates, ["2027-06-08"]);
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
