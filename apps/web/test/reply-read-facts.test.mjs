@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWebModule } from "./component-harness.mjs";
 
-const { ReplyReadFacts, replyDayLabel, replyMoneyLabel } = loadWebModule("../src/app/(app)/booking-inbox/reply-read-facts.tsx", {
+const { ReplyReadFacts, replyDayLabel, replyMoneyLabel, replyOfferedDates } = loadWebModule("../src/app/(app)/booking-inbox/reply-read-facts.tsx", {
   imports: { "react/jsx-runtime": undefined }
 });
 
@@ -18,7 +18,7 @@ function words(node) {
   if (!node || typeof node !== "object") return "";
   return words(node.props?.children);
 }
-const render = (reply) => words(expand(ReplyReadFacts({ reply, id: "r1" })));
+const render = (reply, props = {}) => words(expand(ReplyReadFacts({ reply, id: "r1", ...props })));
 
 test("a rules read shows who read it, the facts, the questions and why", () => {
   const all = render({
@@ -69,3 +69,53 @@ test("labels read the stored day in UTC and money in plain dollars", () => {
   assert.equal(replyMoneyLabel(20000, "CAD"), "200 CAD");
   assert.equal(replyMoneyLabel(null, "USD"), null);
 });
+
+test("replyOfferedDates prefers the stored list and falls back to the single proposedDate; bad shapes drop out", () => {
+  const dates = (reply) => [...replyOfferedDates(reply)];
+  assert.deepEqual(dates({ proposedDates: ["2027-01-15", "2027-01-15", "2027-01-22"], proposedDate: "2027-01-15T12:00:00.000Z" }), ["2027-01-15", "2027-01-22"]);
+  assert.deepEqual(dates({ proposedDates: null, proposedDate: "2027-01-15T12:00:00.000Z" }), ["2027-01-15"]);
+  assert.deepEqual(dates({ proposedDates: ["not-a-date", 42, "2027-01-22"], proposedDate: null }), ["2027-01-22"]);
+  assert.deepEqual(dates({ proposedDates: null, proposedDate: null }), []);
+});
+
+test("every offered date gets a Hold button when the reply has a linked booking and the viewer can mutate", () => {
+  const onHold = (...args) => calls.push(args);
+  const calls = [];
+  // holdExpiresOn is passed explicitly so the expiry does not shift with today's date.
+  const held = { canHold: true, onHold, busy: null, holdExpiresOn: "2027-01-10" };
+  const reply = {
+    analysisMode: "rules", intent: "offer", summary: "Offered dates.",
+    proposedDates: ["2027-01-15", "2027-01-22", "2027-02-05"],
+    proposedDate: "2027-01-15T12:00:00.000Z"
+  };
+  const all = render(reply, held);
+  assert.match(all, /Dates Friday, January 15, 2027; Friday, January 22, 2027; Friday, February 5, 2027/);
+  assert.match(all, /Proposed holds, one per offered date/);
+  assert.match(all, /Hold Friday, January 15, 2027/);
+  assert.match(all, /Hold Friday, January 22, 2027/);
+  assert.match(all, /Hold Friday, February 5, 2027/);
+  assert.doesNotMatch(all, /Nothing is held yet\./);
+
+  // Without a linked opportunity (canHold false) the "Nothing is held yet" guidance stays.
+  const guarded = render({
+    analysisMode: "rules", intent: "offer", summary: "Offered dates.",
+    proposedDates: ["2027-01-15", "2027-01-22"]
+  });
+  assert.match(guarded, /Nothing is held yet\./);
+  assert.doesNotMatch(guarded, /Hold Friday, January 15, 2027/);
+
+  // Clicking the second date offers 2027-01-22 and the passed-in expiry.
+  const tree = expand(ReplyReadFacts({ reply, id: "r4", ...held }));
+  const buttons = collectButtons(tree);
+  assert.equal(buttons.length, 3);
+  buttons[1].props.onClick();
+  assert.deepEqual(calls, [["2027-01-22", "2027-01-10"]]);
+});
+
+function collectButtons(node, out = []) {
+  if (Array.isArray(node)) { for (const item of node) collectButtons(item, out); return out; }
+  if (!node || typeof node !== "object") return out;
+  if (node.type === "button") out.push(node);
+  collectButtons(node.props?.children, out);
+  return out;
+}
