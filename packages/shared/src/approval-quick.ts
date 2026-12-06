@@ -67,12 +67,10 @@ export function quickApprovalView(item: QuickApprovalInput): QuickApprovalView {
   const count = drafts.length || items.length || 1;
   // Stored flags are lintReplyVoice objects ({ code, message }); older payloads may hold bare codes.
   const voiceFlags = (Array.isArray(payload?.voiceFlags) ? payload.voiceFlags : []).flatMap((flag) => {
+    if (typeof flag === "string") return flag ? [flag] : [];
     const entry = record(flag);
-    const message = text(entry?.message);
-    if (message) return [message];
-    const code = text(flag) ?? text(entry?.code);
-    if (code === "as_an_ai" || code === "assistant_voice") return ["This draft has wording that sounds automated."];
-    return code ? ["Review the tone of this draft."] : [];
+    const label = typeof entry?.message === "string" && entry.message ? entry.message : typeof entry?.code === "string" && entry.code ? entry.code : null;
+    return label ? [label] : [];
   });
 
   let editHref = "/approvals";
