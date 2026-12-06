@@ -301,11 +301,10 @@ function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
   return windowed;
 }
 
-/** A named date range written with a hyphen or en-dash between two named days is a window, not those nights. */
-const RANGE_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
-const RANGE_DASH = /^\s*[\u2013\u2014-]\s*/;
+/** A named date range written as one named day through / thru another is a window, not those nights. */
+const THROUGH_RANGE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
 
-function hyphenRangeNamedDates(text: string, receivedAt: Date | string) {
+function throughRangeNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
   const tokens: Array<{ index: number; token: string }> = [];
   for (const pattern of [ISO_DATE, NAMED_DATE, DAY_MONTH, NUMERIC_DATE]) {
@@ -313,10 +312,10 @@ function hyphenRangeNamedDates(text: string, receivedAt: Date | string) {
   }
   for (const { index, token } of tokens) {
     const after = text.slice(index + token.length);
-    const dash = RANGE_DASH.exec(after);
-    if (!dash) continue;
-    const rest = after.slice(dash[0].length);
-    const secondToken = RANGE_DATE_START.exec(rest)?.[0];
+    const through = /^\s+(?:through|thru)\s+/i.exec(after);
+    if (!through) continue;
+    const rest = after.slice(through[0].length);
+    const secondToken = THROUGH_RANGE_START.exec(rest)?.[0];
     if (!secondToken) continue;
     const first = campaignReplyDates(token, receivedAt)[0];
     const second = campaignReplyDates(secondToken, receivedAt)[0];
@@ -556,8 +555,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const untilNights = untilThroughWindowNamedDates(text, message.receivedAt);
   const betweenNights = betweenWindowNamedDates(text, message.receivedAt);
   const fromToNights = fromToWindowNamedDates(text, message.receivedAt);
-  const hyphenNights = hyphenRangeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !hyphenNights.has(day));
+  const throughNights = throughRangeNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !throughNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
