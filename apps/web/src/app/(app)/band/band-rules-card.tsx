@@ -37,14 +37,14 @@ function wholeOrNull(text: string): number | null | undefined {
 
 const RULE_INPUT_HELP: Partial<Record<keyof Rules, string>> = {
   currency: "Enter a three-letter currency code such as USD.",
-  feeFloorMinor: "Enter a smaller fee floor in dollars and cents.",
-  maxDriveMinutes: "Enter a longest drive from 0 to 2,880 minutes.",
+  feeFloorMinor: "Enter a smaller fee floor in the selected currency.",
+  maxDriveMinutes: "Enter a drive limit from 0 to 2,880 minutes.",
   setLengthMinutes: "Enter a set length from 1 to 600 minutes.",
-  backlineNotes: "Use neutral wording in Backline notes and keep the note under 2,000 characters.",
+  backlineNotes: "Use neutral wording in Backline notes and keep the note to 2,000 characters or fewer.",
   merchCutPercent: "Enter a merch cut from 0 to 100 percent.",
   showsPerMonthGoal: "Enter a monthly show goal from 0 to 60.",
   regions: "Enter up to 20 different regions separated by commas. Keep each name to 100 characters or fewer.",
-  playbook: "Use neutral wording in the answers. Keep each topic under 200 characters and each answer under 4,000."
+  playbook: "Use neutral wording in the answers. Keep each topic to 200 characters or fewer and each answer to 4,000 or fewer."
 };
 
 function rulesError(cause: unknown, action: "save" | "approve") {
