@@ -77,6 +77,11 @@ test("Google authorize redirect uses HTTP 302 to the Google consent URL", async 
   assert.equal(url.searchParams.get("response_type"), "code");
   assert.equal(url.searchParams.get("access_type"), "offline");
   assert.equal(url.searchParams.get("prompt"), "consent");
+  const scopes = (url.searchParams.get("scope") ?? "").split(" ");
+  assert.equal(scopes[0], "openid");
+  assert.ok(scopes.includes("email"));
+  assert.ok(!scopes.includes("profile"));
+  assert.ok(!scopes.includes("https://www.googleapis.com/auth/gmail.readonly"));
   assert.ok((url.searchParams.get("state") ?? "").length > 0);
   assert.match(url.searchParams.get("scope") ?? "", /gmail\.compose/);
 });

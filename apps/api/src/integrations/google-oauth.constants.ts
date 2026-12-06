@@ -3,6 +3,8 @@ export const GOOGLE_CONNECTION_PROVIDER = "google" as const;
 
 /** Scopes requested during StoryBoard Google connect (phase 2B). */
 export const GOOGLE_OAUTH_SCOPES = [
+  "openid",
+  "email",
   "https://www.googleapis.com/auth/gmail.compose",
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/drive.file"
