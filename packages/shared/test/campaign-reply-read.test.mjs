@@ -201,6 +201,48 @@ test("auto-reply wording plus away or return wording reads as out of office", ()
   assert.equal(received.kind, "auto_reply");
 });
 
+test("a named fee mocked against the room is not an offer", () => {
+  // New wording, not the hard-set $10,000 / 80-cap / Come on text.
+  const mocked = read("Sure, $8,000 guarantee. In this 60-cap room. Come on.");
+  assert.equal(mocked.kind, "unclear");
+  assert.equal(mocked.proposedFeeMinor, null);
+  const right = read("Yeah, $5,000. In a 40-cap room. Yeah right.");
+  assert.equal(right.kind, "unclear");
+  assert.equal(right.proposedFeeMinor, null);
+  const asIf = read("$7,000 guarantee. As if. This 50-cap room.");
+  assert.equal(asIf.kind, "unclear");
+  assert.equal(asIf.proposedFeeMinor, null);
+  // A real guarantee without that mock still is an offer, including a large number
+  // and including "come on down Friday". Enthusiastic "come on" without a room is not a joke.
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  assert.equal(read("We can do a $400 guarantee.").proposedFeeMinor, 40000);
+  const large = read("We can do an $8,000 guarantee.");
+  assert.equal(large.kind, "offer");
+  assert.equal(large.proposedFeeMinor, 800000);
+  const down = read("Come on down Friday. We can do a $400 guarantee.");
+  assert.equal(down.kind, "offer");
+  assert.equal(down.proposedFeeMinor, 40000);
+  const named = read("Yeah, $400 guarantee, totally. How about June 8? We have that night open.");
+  assert.equal(named.kind, "offer");
+  assert.equal(named.proposedFeeMinor, 40000);
+  assert.deepEqual(named.dates, ["2027-06-08"]);
+  const cheer = read("We can do a $400 guarantee. Come on!");
+  assert.equal(cheer.kind, "offer");
+  assert.equal(cheer.proposedFeeMinor, 40000);
+  // Real fully-booked, a pass, money, and a real bounce still win.
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("How about June 8 with a $400 guarantee? We have that night open.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. Sure, $8,000 guarantee. In this 60-cap room. Come on.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
+
 test("just kidding or psych takes back the previous claim, and a later named night still stands", () => {
   // New wording, not the hard-set March 12 / March 19 / Unsubscribe me text.
   const jokeList = read("Please take me off your list. Just kidding. How about June 8? We have that night open.");
@@ -392,4 +434,39 @@ test("a named night already on hold for someone else is not an offered date", ()
     receivedAt: DEC
   });
   assert.equal(bounce.kind, "bounce");
+});
+
+test("stacked never then except that lands on not is not a decision", () => {
+  // New wording, not the hard-set "Not booking? Us? Never. Except we are, for you, definitely not."
+  assert.equal(read("Hold a night? Us? Never. Except we would, for this routing, definitely not.").kind, "unclear");
+  assert.equal(read("Skip the date? Please. Never. Except we are, for this band, actually not.").kind, "unclear");
+  assert.equal(read("A Friday? Us? Never. Except we would, absolutely not.").kind, "unclear");
+  // A real exception that names a night is still that night. A real yes is still a yes.
+  const named = read("We never book Mondays, except June 8 is open.");
+  assert.notEqual(named.kind, "unclear");
+  assert.deepEqual(named.dates, ["2027-06-08"]);
+  assert.equal(read("Yes, we'd love to have you!").kind, "said_yes");
+  const sure = read("Never been more sure. How about June 8? We have that night open.");
+  assert.notEqual(sure.kind, "unclear");
+  assert.deepEqual(sure.dates, ["2027-06-08"]);
+  const exceptYou = read("Except for you, June 8 is open.");
+  assert.notEqual(exceptYou.kind, "unclear");
+  assert.deepEqual(exceptYou.dates, ["2027-06-08"]);
+  // A standalone never without the except-not, or a question with no stack, is not this rule.
+  const laterNight = read("Hold a night? Never. How about June 8? We have that night open.");
+  assert.notEqual(laterNight.kind, "unclear");
+  assert.deepEqual(laterNight.dates, ["2027-06-08"]);
+  assert.equal(read("What dates are you looking at?").kind, "asks_dates");
+  // Real fully-booked, a pass, money, and a real bounce still win.
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("How about June 8 with a $400 guarantee? We have that night open.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. Hold a night? Us? Never. Except we would, for this routing, definitely not.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
 });
