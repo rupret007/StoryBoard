@@ -199,20 +199,38 @@ const AROUND_WINDOW = /\b(?:around|near|circa)\s+/gi;
 function aroundWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
   for (const match of text.matchAll(AROUND_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length, at + match[0].length + 40);
+    const first = campaignReplyDates(rest, receivedAt)[0];
+    if (!first) continue;
+    // The window date must start right after the phrase, not a later named night or a clock time.
+    if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
+      windowed.add(first);
+    }
+  }
+  return windowed;
+}
+
 /** A named date that is only after / before / from / starting that day is a window, not that night. */
 const DATE_BOUND_WINDOW = /\b(?:after|before|from|starting)\s+/gi;
-
-}
-}
 
 function dateBoundWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
   for (const match of text.matchAll(DATE_BOUND_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length, at + match[0].length + 40);
+    const first = campaignReplyDates(rest, receivedAt)[0];
+    if (!first) continue;
+    // The window date must start right after the phrase, not a later named night or a clock time.
+    if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
+      windowed.add(first);
+    }
+  }
+  return windowed;
+}
+
 /** A named date that is only until / till / through that day is a window, not that night. */
 const UNTIL_THROUGH_WINDOW = /\b(?:until|till|through|thru)\s+/gi;
-
-}
-}
 
 function untilThroughWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
@@ -225,12 +243,13 @@ function untilThroughWindowNamedDates(text: string, receivedAt: Date | string) {
     if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
       windowed.add(first);
     }
+  }
+  return windowed;
+}
+
 /** A named date that is only between two named days is a window, not those nights. */
 const BETWEEN_WINDOW = /\bbetween\s+/gi;
 const BETWEEN_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
-
-}
-}
 
 function betweenWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
@@ -238,12 +257,26 @@ function betweenWindowNamedDates(text: string, receivedAt: Date | string) {
     const at = match.index ?? 0;
     const rest = text.slice(at + match[0].length).trimStart();
     const firstToken = BETWEEN_DATE_START.exec(rest)?.[0];
+    if (!firstToken) continue;
+    const first = campaignReplyDates(firstToken, receivedAt)[0];
+    if (!first) continue;
+    const afterFirst = rest.slice(firstToken.length);
+    const andMatch = /^\s*(?:and|&)\s+/i.exec(afterFirst);
+    if (!andMatch) continue;
+    const afterAnd = afterFirst.slice(andMatch[0].length);
+    const secondToken = BETWEEN_DATE_START.exec(afterAnd)?.[0];
+    if (!secondToken) continue;
+    const second = campaignReplyDates(secondToken, receivedAt)[0];
+    if (!second) continue;
+    windowed.add(first);
+    windowed.add(second);
+  }
+  return windowed;
+}
+
 /** A named date that is only from one named day to another is a window, not those nights. */
 const FROM_TO_WINDOW = /\bfrom\s+/gi;
 const FROM_TO_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
-
-}
-}
 
 function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
@@ -255,10 +288,6 @@ function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
     const first = campaignReplyDates(firstToken, receivedAt)[0];
     if (!first) continue;
     const afterFirst = rest.slice(firstToken.length);
-    const andMatch = /^\s*(?:and|&)\s+/i.exec(afterFirst);
-    if (!andMatch) continue;
-    const afterAnd = afterFirst.slice(andMatch[0].length);
-    const secondToken = BETWEEN_DATE_START.exec(afterAnd)?.[0];
     const toMatch = /^\s+to\s+/i.exec(afterFirst);
     if (!toMatch) continue;
     const afterTo = afterFirst.slice(toMatch[0].length);
@@ -297,10 +326,12 @@ function rejectedNamedDates(text: string, receivedAt: Date | string) {
   const rejected = new Set<string>();
   for (const clause of bookingClauses(text)) {
     if (!NIGHT_REJECTED.test(clause)) continue;
-/** Named nights they can't do / can't make / can't play in their own clause. */
-}
+    for (const day of campaignReplyDates(clause, receivedAt)) rejected.add(day);
+  }
+  return rejected;
 }
 
+/** Named nights they can't do / can't make / can't play in their own clause. */
 function cantDoNamedDates(text: string, receivedAt: Date | string) {
   const rejected = new Set<string>();
   for (const clause of bookingClauses(text)) {
@@ -496,7 +527,10 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const rejectedNights = rejectedNamedDates(text, message.receivedAt);
   const cantDoNights = cantDoNamedDates(text, message.receivedAt);
   const boundNights = dateBoundWindowNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day));
+  const untilNights = untilThroughWindowNamedDates(text, message.receivedAt);
+  const betweenNights = betweenWindowNamedDates(text, message.receivedAt);
+  const fromToNights = fromToWindowNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
