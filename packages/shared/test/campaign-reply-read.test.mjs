@@ -259,6 +259,26 @@ test("a dates question is answered only with the open nights given, two or three
   assert.equal(read("What dates are you looking at?", { facts: { openDates: facts.openDates } }).suggestedReply, null);
 });
 
+test("French or German day-month dates are read, and frei or libre means the night is open", () => {
+  assert.deepEqual(campaignReplyDates("On peut le 8 avril, 400 dollars.", DEC), ["2027-04-08"]);
+  assert.deepEqual(campaignReplyDates("Wir haben am 22. Juni frei.", DEC), ["2027-06-22"]);
+  assert.deepEqual(campaignReplyDates("Le 3 février 2027 marche.", DEC), ["2027-02-03"]);
+  assert.deepEqual(campaignReplyDates("am 9. Oktober", DEC), ["2027-10-09"]);
+  assert.deepEqual(campaignReplyDates("8 April is open", DEC), ["2027-04-08"]);
+  // English "may" after a number is the verb, not the month.
+  assert.deepEqual(campaignReplyDates("15 may work for us next year.", DEC), []);
+  const french = read("Oui, on peut le 8 avril, 400 dollars.");
+  assert.equal(french.kind, "offer");
+  assert.deepEqual(french.dates, ["2027-04-08"]);
+  assert.equal(french.proposedFeeMinor, 40000);
+  const german = read("Danke, wir haben am 22. Juni frei.");
+  assert.equal(german.kind, "offered_date");
+  assert.deepEqual(german.dates, ["2027-06-22"]);
+  const libre = read("Le 4 juillet est libre.");
+  assert.equal(libre.kind, "offered_date");
+  assert.deepEqual(libre.dates, ["2027-07-04"]);
+});
+
 test("Spanish vacation or away wording reads as out of office", () => {
   const vacation = readCampaignReply({
     fromEmail: "booker@cedar-room.example.test",
