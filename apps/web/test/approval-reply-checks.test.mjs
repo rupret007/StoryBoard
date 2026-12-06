@@ -32,37 +32,61 @@ function loadComponent(requests, respond = async () => ({ ...initial, syncEnable
   return (settings = initial) => component.render({ artistId: "test-band", settings });
 }
 
-async function renderLayout(access, settings) {
+async function renderPage(route, access, settings) {
   const reads = [];
   const ReplyCheckOptIn = () => null;
-  const { default: Layout } = loadWebModule("../src/app/(app)/approvals/layout.tsx", {
+  const api = {
+    serverBandAccess: async () => access,
+    serverApiFetch: async (path, options) => {
+      reads.push([path, options.artistId, options.cache]);
+      if (path === "/approvals/work-queue") return {};
+      if (settings instanceof Error) throw settings;
+      return settings;
+    }
+  };
+  const replyChecks = loadWebModule("../src/app/(app)/approvals/approval-reply-checks.tsx", {
     imports: {
-      "@/lib/api-server": {
-        serverBandAccess: async () => access,
-        serverApiFetch: async (path, options) => {
-          reads.push([path, options.artistId]);
-          return settings;
-        }
-      },
+      "@/lib/api-server": api,
       "./reply-check-opt-in": { ReplyCheckOptIn }
     }
   });
-  const tree = await Layout({ children: "Approval queue" });
-  assert.match(text(tree), /Approval queue/);
-  return { reads, prompt: elements(tree).find(({ type }) => type === ReplyCheckOptIn) };
+  const Queue = () => null;
+  const { default: Page } = loadWebModule(`../src/app/(app)/approvals/${route}`, {
+    imports: {
+      "@/lib/api-server": api,
+      "@storyboard/ui": { PageHeader: "header" },
+      "next/link": { default: "a" },
+      "./approvals-client": { ApprovalsClient: Queue },
+      "./quick-queue": { QuickQueue: Queue },
+      "./approval-reply-checks": replyChecks,
+      "../approval-reply-checks": replyChecks
+    }
+  });
+  const tree = await Page();
+  const slot = elements(tree).find(({ type }) => type === Queue).props.replyChecks;
+  const prompt = slot ? await slot.type(slot.props) : null;
+  return { reads, prompt, optIn: prompt?.type === ReplyCheckOptIn ? prompt : null };
 }
 
 test("both approval routes share one owner prompt once this band's first pitch is sent", async () => {
   const owner = { artistId: "test-band", isOwner: true };
-  const before = await renderLayout(owner, { ...initial, hasSentPitch: false });
-  assert.equal(before.prompt, undefined);
-  const after = await renderLayout(owner, initial);
-  assert.deepEqual(after.reads, [["/booking-replies/settings?includeSendStatus=1", "test-band"]]);
-  assert.equal(after.prompt.props.artistId, "test-band");
-  assert.equal((await renderLayout(owner, { ...initial, syncEnabled: true })).prompt, undefined);
-  const member = await renderLayout({ artistId: "test-band", isOwner: false }, initial);
-  assert.deepEqual(member.reads, []);
-  assert.equal(member.prompt, undefined);
+  const queueRead = ["/approvals/work-queue", "test-band", "no-store"];
+  for (const route of ["page.tsx", "quick/page.tsx"]) {
+    const before = await renderPage(route, owner, { ...initial, hasSentPitch: false });
+    assert.equal(before.prompt, null);
+    const after = await renderPage(route, owner, initial);
+    assert.deepEqual(after.reads, [
+      queueRead, ["/booking-replies/settings?includeSendStatus=1", "test-band", "no-store"]
+    ]);
+    assert.equal(after.optIn.props.artistId, "test-band");
+    assert.equal((await renderPage(route, owner, { ...initial, syncEnabled: true })).prompt, null);
+    const member = await renderPage(route, { artistId: "test-band", isOwner: false }, initial);
+    assert.deepEqual(member.reads, [queueRead]);
+    assert.equal(member.prompt, null);
+    const failed = await renderPage(route, owner, new Error("Settings unavailable"));
+    assert.equal(failed.prompt.props.role, "alert");
+    assert.match(text(failed.prompt), /Reply settings could not load/);
+  }
 });
 
 test("turning on reply checks names the threads it reads and changes only this band's reply setting", async () => {

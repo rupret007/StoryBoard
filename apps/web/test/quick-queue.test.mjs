@@ -184,7 +184,11 @@ test("selected January pitches send in order after one deliberate tap and keep o
   ]);
   assert.ok(requests.every(({ artistId }) => artistId === "test-band"));
   const remaining = pendingDecision.filter(({ id }) => !["pitch-1", "pitch-3"].includes(id));
-  const after = text(component.render({ ...props, queue: queue({ pendingDecision: remaining }) }));
+  const replyChecks = { type: "button", props: { children: "Turn on reply checks" } };
+  const refreshed = component.render({ ...props, queue: queue({ pendingDecision: remaining }), replyChecks });
+  const after = text(refreshed);
   assert.match(after, /January pitch 1.*pitch-1@example\.test.*Test send recorded/);
   assert.match(after, /January pitch 3.*pitch-3@example\.test.*Could not confirm send/);
+  const sendResults = elements(refreshed).find(({ type }) => typeof type === "function" && type.name === "PitchSendResults");
+  assert.equal(buttons(sendResults.type(sendResults.props), "Turn on reply checks").length, 1);
 });
