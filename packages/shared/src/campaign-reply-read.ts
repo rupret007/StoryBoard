@@ -208,6 +208,15 @@ const DATE_BOUND_WINDOW = /\b(?:after|before|from|starting)\s+/gi;
 function dateBoundWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
   for (const match of text.matchAll(DATE_BOUND_WINDOW)) {
+/** A named date that is only until / till / through that day is a window, not that night. */
+const UNTIL_THROUGH_WINDOW = /\b(?:until|till|through|thru)\s+/gi;
+
+}
+}
+
+function untilThroughWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(UNTIL_THROUGH_WINDOW)) {
     const at = match.index ?? 0;
     const rest = text.slice(at + match[0].length, at + match[0].length + 40);
     const first = campaignReplyDates(rest, receivedAt)[0];
