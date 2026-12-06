@@ -124,6 +124,8 @@ const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
 /** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
 const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
+/** A night already held for someone else is not an offered date for us. */
+const HELD_ELSEWHERE = /\b(?:(?:already )?on hold|already have a hold|a hold with)\b[^.\n]{0,60}\b(?:another|someone else|a different)\b/i;
 
 const LABEL: Record<CampaignReplyKind, string> = {
   said_yes: "Said yes", offered_date: "Offered a date", offer: "Made an offer", interested: "Interested",
@@ -383,7 +385,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (offeredDates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
+  } else if (offeredDates.length && !HELD_ELSEWHERE.test(text) && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else {
