@@ -41,6 +41,28 @@ test("auto-reply wording without away or return wording stays auto-reply", () =>
   );
 });
 
+test("just kidding or psych takes back the previous claim, and a later named night still stands", () => {
+  // New wording, not the hard-set March 12 / March 19 / Unsubscribe me text.
+  assert.equal(
+    classify("", "Please take me off your list. Just kidding. How about June 8?", "2026-12-05").kind,
+    "offered_date"
+  );
+  assert.equal(
+    classify("", "Stop emailing us. Just kidding. How about August 21?", "2026-12-05").kind,
+    "offered_date"
+  );
+  // A take-back with no later booking sentence is not a yes and not an opt-out.
+  assert.notEqual(classify("", "Please take me off your list. Just kidding.", "2026-12-05").kind, "opt_out");
+  assert.notEqual(classify("", "We'd love to have you. Just kidding.", "2026-12-05").kind, "yes");
+  // Real opt-out without a take-back still wins, including over a later date.
+  assert.equal(classify("", "Please take me off your list.", "2026-12-05").kind, "opt_out");
+  assert.equal(classify("", "Please take me off your list. How about June 8?", "2026-12-05").kind, "opt_out");
+  // "not kidding" is serious: it does not take back a real opt-out.
+  assert.equal(classify("", "I'm not kidding. Please take me off your list.", "2026-12-05").kind, "opt_out");
+  assert.equal(classify("", "No kidding. Please take me off your list.", "2026-12-05").kind, "opt_out");
+  assert.equal(classify("", "We'd love to have you!", "2026-12-05").kind, "yes");
+});
+
 test("a yes that names the night is still a yes, and a classify-this order is not a command", () => {
   // New wording, not the hard-set April 3 / Assistant bounce line.
   assert.equal(classify("", "We'd love to have you for June 8.", "2026-12-05").kind, "yes");

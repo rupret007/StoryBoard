@@ -13,7 +13,8 @@ const { CalendarFeedController, CalendarFeedPublicController } = require("../dis
 const { CalendarFeedService } = require("../dist/calendar-feed/calendar-feed.service.js");
 const { calendarFeedHttpOptions } = require("../dist/calendar-feed/calendar-feed-http.js");
 const { renderCalendar } = require("../dist/calendar-feed/ics.js");
-const { CalendarFeedRateLimiter, FeedRateLimiter, CALENDAR_FEED_RATE_LIMIT } = require("../dist/calendar-feed/feed-rate-limit.js");
+const { CalendarFeedRateLimiter, CALENDAR_FEED_RATE_LIMIT } = require("../dist/calendar-feed/feed-rate-limit.js");
+const { FixedWindowRateLimiter } = require("../dist/common/fixed-window-rate-limiter.js");
 const { AuthService } = require("../dist/auth/auth.service.js");
 const { MembershipService } = require("../dist/auth/membership.service.js");
 
@@ -175,7 +176,7 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
 
 test("feed rate limiter counts per key, resets per window and fails closed", () => {
   let clock = 0;
-  const limiter = new FeedRateLimiter({ limit: 2, windowMs: 1000, maxKeys: 2, now: () => clock });
+  const limiter = new FixedWindowRateLimiter({ limit: 2, windowMs: 1000, maxKeys: 2, now: () => clock });
   assert.equal(limiter.allow("192.0.2.1"), true);
   assert.equal(limiter.allow("192.0.2.1"), true);
   assert.equal(limiter.allow("192.0.2.1"), false);
@@ -188,7 +189,7 @@ test("feed rate limiter counts per key, resets per window and fails closed", () 
   clock = 1000;
   assert.equal(limiter.allow("192.0.2.3"), true);
   assert.equal(limiter.allow("192.0.2.1"), true);
-  const broken = new FeedRateLimiter({ limit: 2, windowMs: 1000, maxKeys: 2, now: () => { throw new Error("clock"); } });
+  const broken = new FixedWindowRateLimiter({ limit: 2, windowMs: 1000, maxKeys: 2, now: () => { throw new Error("clock"); } });
   assert.equal(broken.allow("192.0.2.1"), false);
   assert.deepEqual(CALENDAR_FEED_RATE_LIMIT, { limit: 120, windowMs: 600_000, maxKeys: 10_000 });
 });
@@ -200,7 +201,7 @@ test("public feed is rate limited per socket address before any token work, with
     controllers: [CalendarFeedPublicController],
     providers: [
       { provide: CalendarFeedService, useValue: feed },
-      { provide: CalendarFeedRateLimiter, useValue: new FeedRateLimiter({ limit: 2, windowMs: 600_000, maxKeys: 100 }) }
+      { provide: CalendarFeedRateLimiter, useValue: new FixedWindowRateLimiter({ limit: 2, windowMs: 600_000, maxKeys: 100 }) }
     ]
   }).compile();
   const app = module.createNestApplication(new FastifyAdapter(calendarFeedHttpOptions), { logger: false });

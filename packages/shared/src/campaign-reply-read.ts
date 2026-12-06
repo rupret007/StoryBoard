@@ -8,7 +8,7 @@
  *
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
-import { authoredBody, classifyBookingAgentReply, stackedNeverExcept } from "./booking-agent-replies";
+import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, stackedNeverExcept } from "./booking-agent-replies";
 import { detectAutomated } from "./reply-signals";
 
 export const CAMPAIGN_REPLY_READ_VERSION = "booking-reply-rules-v1";
@@ -298,8 +298,8 @@ function linksAnswer(text: string, facts: CampaignReplyFacts) {
 export function readCampaignReply(message: CampaignReplyMessage & { fromName?: string | null }, facts: CampaignReplyFacts = {}): CampaignReplyRead {
   const subject = message.subject ?? "";
   const { own, quoted } = ownPart(message.body ?? "");
-  const authored = authoredBody(message.body ?? "").normalize("NFKC").replace(/[‘’]/g, "'");
-  const text = authored || own.normalize("NFKC").replace(/[‘’]/g, "'");
+  const authored = dropTakenBackClaims(authoredBody(message.body ?? "").normalize("NFKC").replace(/[‘’]/g, "'"));
+  const text = authored || dropTakenBackClaims(own.normalize("NFKC").replace(/[‘’]/g, "'"));
   const evidence: string[] = [];
 
   const quotedPhones = new Set([...quoted.matchAll(PHONE)].map((match) => digits(match[0])));
