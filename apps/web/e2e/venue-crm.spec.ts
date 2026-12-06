@@ -24,11 +24,32 @@ test("records a venue's programming months and then confirms the pitch with a ch
   await page.goto("/venues");
   await page.getByRole("button", { name: "View Example Hall pack" }).click();
   const month = new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(new Date());
-  await page.getByRole("button", { name: month, exact: true }).click();
+  const programmingMonth = page.getByRole("button", { name: month, exact: true });
+  await programmingMonth.click();
+  await expect(programmingMonth).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Next contact", { exact: true }).fill("2020-01-01");
-  await page.getByRole("button", { name: "Save venue schedule" }).click();
+
+  // Keep the background refresh pending after the real PATCH has succeeded.
+  let releaseRefresh!: () => void;
+  const refreshReleased = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  await page.route("**/venues?**", async (route) => {
+    if (route.request().headers().rsc === "1") await refreshReleased;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "Save venue schedule" }).click();
+    await expect(page.getByText("Venue schedule saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Books now", { exact: true })).toBeVisible();
+    const dueFilter = page.getByRole("button", { name: "Due to contact" });
+    await dueFilter.click();
+    await expect(dueFilter).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Contact due · 2020-01-01")).toBeVisible();
+  } finally {
+    releaseRefresh();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await page.reload();
   await expect(page.getByText("Books now", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Due to contact" }).click();
   await expect(page.getByText("Contact due · 2020-01-01")).toBeVisible();
 
   await page.goto(`/booking?opportunity=${pitch.id}`);

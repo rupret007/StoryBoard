@@ -9,7 +9,7 @@ import { APP_NAV_LABELS, formatVenueGenres, isSafeHttpUrl, operatorActionErrorMe
 import { scopedApiFetch } from "@/lib/api";
 import type { Contact, Venue } from "@/lib/types";
 import { VenueDoNotContact } from "./venue-do-not-contact";
-import { VenueSchedule, VenueSeasonChip } from "./venue-schedule";
+import { VenueSchedule, VenueSeasonChip, type SavedVenueSchedule } from "./venue-schedule";
 import { VenueImportCard } from "./venue-import-card";
 import { VenueRelationshipCard } from "./venue-relationship-card";
 import { AskGrokBot } from "@/components/ask-grok-bot";
@@ -75,6 +75,7 @@ export function VenuesClient({
   const [sort, setSort] = useState<"fit" | "original">(hasProfile && research ? "fit" : "original");
   const [filter, setFilter] = useState("");
   const [dueOnly, setDueOnly] = useState(false);
+  const [savedSchedules, setSavedSchedules] = useState<Record<string, SavedVenueSchedule>>({});
   const [selectedId, setSelectedId] = useState<string | null>(focusedVenueId ?? null);
   const [packDetail, setPackDetail] = useState<VenuePackDetail | null>(null);
   const [packLoading, setPackLoading] = useState(false);
@@ -85,12 +86,16 @@ export function VenuesClient({
 
   const filteredVenues = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    const matches = initialVenues.filter((v) => {
+    const venues = initialVenues.map((venue) => {
+      const saved = savedSchedules[venue.id];
+      return saved && saved.updatedAt > (venue.updatedAt ?? "") ? { ...venue, ...saved } : venue;
+    });
+    const matches = venues.filter((v) => {
       const hay = `${v.name} ${v.city} ${v.region ?? ""} ${v.notes ?? ""}`.toLowerCase();
       return hay.includes(q) && (!dueOnly || v.contactDue);
     });
     return dueOnly ? matches.sort((a, b) => (a.nextContactAt ?? "").localeCompare(b.nextContactAt ?? "")) : matches;
-  }, [filter, dueOnly, initialVenues]);
+  }, [filter, dueOnly, initialVenues, savedSchedules]);
 
   const researchById = useMemo(() => new Map(research?.map((row) => [row.id, row])), [research]);
   const ranked = sort === "fit" && research !== null;
@@ -344,7 +349,13 @@ export function VenuesClient({
           artistId={artistId}
           selectedId={selectedId}
           detail={packDetail}
-          onScheduleSaved={() => router.refresh()}
+          onScheduleSaved={(saved) => {
+            setSavedSchedules((current) => (current[saved.id]?.updatedAt ?? "") > saved.updatedAt
+              ? current
+              : { ...current, [saved.id]: saved });
+            router.refresh();
+          }}
+          onDoNotContactSaved={() => router.refresh()}
           loading={packLoading}
           error={packError}
           actionBusy={actionBusy}
@@ -661,6 +672,7 @@ function VenuePackPanel({
   selectedId,
   detail,
   onScheduleSaved,
+  onDoNotContactSaved,
   loading,
   error,
   actionBusy,
@@ -674,7 +686,8 @@ function VenuePackPanel({
   artistId: string | null;
   selectedId: string | null;
   detail: VenuePackDetail | null;
-  onScheduleSaved: () => void;
+  onScheduleSaved: (saved: SavedVenueSchedule) => void;
+  onDoNotContactSaved: () => void;
   loading: boolean;
   error: string;
   actionBusy: "opportunity" | "prospect" | null;
@@ -760,7 +773,7 @@ function VenuePackPanel({
       <VenueRelationshipCard key={`rel-${venue.id}`} venueId={venue.id} artistId={artistId} canManage={canManage}
         today={new Date().toLocaleDateString("en-CA")} />
 
-      <VenueDoNotContact key={`dnc-${venue.id}`} venue={venue} artistId={artistId} canManage={canManage} onSaved={onScheduleSaved} />
+      <VenueDoNotContact key={`dnc-${venue.id}`} venue={venue} artistId={artistId} canManage={canManage} onSaved={onDoNotContactSaved} />
 
       <dl className="space-y-2 text-sm">
         <div>
