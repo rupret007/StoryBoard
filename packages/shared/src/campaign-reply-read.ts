@@ -201,6 +201,8 @@ function weekWindowNamedDates(text: string, receivedAt: Date | string) {
     }
   }
   return windowed;
+}
+
 function bookingClauses(text: string) {
   return text
     .split(/\n+/)
