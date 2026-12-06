@@ -207,7 +207,7 @@ export type BookingCampaign = {
   approvalState?: {
     approvalId: string;
     status: string;
-    lifecycleStage: ApprovalLifecycleStage | null;
+    lifecycleStage: ApprovalLifecycleStage | "send_rejected" | null;
     canPrepareReplacement: boolean;
     requiresRepair: boolean;
   } | null;

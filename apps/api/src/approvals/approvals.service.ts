@@ -1,4 +1,4 @@
-import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired } from "./gmail-provider-guard";
+import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired, isConfirmedGmailRejection } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
@@ -2194,7 +2194,12 @@ export class ApprovalsService {
             const sent = await adapters.gmail.sendMessage(outbound.drafts[index]!.message);
             results.push({ recipientId, status: "sent", messageId: sent.messageId, ...(sent.threadId ? { threadId: sent.threadId } : {}) });
           } catch (error) {
-            results.push({ recipientId, status: "unknown", error: error instanceof Error ? error.message : String(error) });
+            const rejected = isConfirmedGmailRejection(error);
+            results.push({
+              recipientId,
+              status: rejected ? "failed" : "unknown",
+              error: rejected ? "Gmail rejected this email." : "Gmail did not confirm this email was sent."
+            });
           }
         }
         const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };

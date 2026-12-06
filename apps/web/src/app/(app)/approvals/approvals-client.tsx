@@ -485,6 +485,14 @@ function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
   );
 }
 
+export function campaignRetryHref(approval: ApprovalLifecycleItem): string | null {
+  const summary = approval.deliverySummary;
+  if (!approval.campaignId || !approval.executionAttemptedAt || approval.actionType !== "outbound_email_send_batch" ||
+      approval.lifecycleStage !== "failed_needs_reconciliation" || !summary || summary.failed === 0 ||
+      summary.total !== summary.sent + summary.failed) return null;
+  return `/booking-campaigns#campaign-${encodeURIComponent(approval.campaignId)}`;
+}
+
 function ReconciliationCard({
   approval,
   canReconcile,
@@ -500,6 +508,7 @@ function ReconciliationCard({
   ) => Promise<boolean>;
 }) {
   const unknown = approval.lifecycleStage === "execution_unknown";
+  const retryHref = campaignRetryHref(approval);
   const [outcome, setOutcome] =
     useState<ApprovalReconciliationOutcome>("still_unknown");
   const [checkedLocation, setCheckedLocation] = useState("");
@@ -564,13 +573,19 @@ function ReconciliationCard({
       <div className="w-full max-w-md space-y-3 lg:w-[25rem]">
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-xs text-[var(--text-secondary)]">
           <p className="font-semibold text-[var(--text-primary)]">
-            {unknown ? "Do not execute this request again" : "This request cannot run again"}
+            {retryHref ? "Prepare a new approval for the rejected emails" : unknown ? "Do not execute this request again" : "This request cannot run again"}
           </p>
           <p className="mt-1 leading-relaxed">
-            {unknown
+            {retryHref ? "Check Gmail and the failed addresses. Then open the campaign to prepare a new approval."
+              : unknown
               ? "A one-shot execution claim was recorded without a final result. Verify the provider and Activity history before anyone prepares replacement work."
               : "Review the saved failure and provider evidence. Record what was checked before deciding whether separate replacement work is safe."}
           </p>
+          {retryHref ? (
+            <a className="sb-btn-secondary mt-2 min-h-11" href={retryHref}>
+              Open campaign to prepare retry
+            </a>
+          ) : null}
         </div>
         {canReconcile ? (
           <form
