@@ -4,11 +4,12 @@ import * as shared from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx");
-function load(requests, refreshes, respond = async () => ({})) {
+function load(requests, refreshes, respond = async () => ({}), { effects = [], document } = {}) {
   let component;
   const react = {
     useState: (initial) => component.useState(initial),
-    useRef: (value) => component.useState({ current: value })[0]
+    useRef: (value) => component.useState({ current: value })[0],
+    useEffect: (effect) => effects.push(effect)
   };
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {
@@ -21,7 +22,8 @@ function load(requests, refreshes, respond = async () => ({})) {
       "../approval-email-preview": preview,
       "../pitch-sends": pitchSends,
       react
-    }
+    },
+    globals: { document }
   });
   component = mountComponent(QuickQueue);
   return component;
@@ -191,4 +193,67 @@ test("selected January pitches send in order after one deliberate tap and keep o
   assert.match(after, /January pitch 3.*pitch-3@example\.test.*Could not confirm send/);
   const sendResults = elements(refreshed).find(({ type }) => typeof type === "function" && type.name === "PitchSendResults");
   assert.equal(buttons(sendResults.type(sendResults.props), "Turn on reply checks").length, 1);
+});
+
+test("a reviewed phone send moves focus to its delivery result", async () => {
+  const requests = [];
+  const refreshes = [];
+  const effects = [];
+  const focused = [];
+  let renderedResults;
+  const document = {
+    getElementById(id) {
+      const target = elements(renderedResults).find(({ props }) => props?.id === id && props.tabIndex === -1);
+      return target ? { focus: () => focused.push(text(target)) } : null;
+    }
+  };
+  const pitch = item("pitch", {
+    title: "January pitch",
+    campaignId: "example-campaign",
+    payload: {
+      drafts: [
+        { message: { to: "friday@example.test", subject: "January Friday", body: "Is there a Friday opening?" } },
+        { message: { to: "saturday@example.test", subject: "January Saturday", body: "Is there a Saturday opening?" } }
+      ],
+      campaign: {
+        campaignId: "example-campaign",
+        recipients: [{ recipientId: "friday" }, { recipientId: "saturday" }],
+        deliveryMode: "draft_only"
+      }
+    }
+  });
+  const component = load(requests, refreshes, async (path) => path.endsWith("/approve") ? { status: "approved" } : {
+    status: "failed",
+    payload: { executionResult: { gmailMode: "mock", sent: [
+      { recipientId: "saturday", status: "unknown" },
+      { recipientId: "friday", status: "sent" }
+    ] } }
+  }, { effects, document });
+  const props = { artistId: "example-band", queue: queue({ pendingDecision: [pitch] }), loadError: null };
+  const render = (nextProps) => {
+    const tree = component.render(nextProps);
+    const results = elements(tree).find(({ type }) => typeof type === "function" && type.name === "PitchSendResults");
+    renderedResults = results.type(results.props);
+    for (const effect of effects.splice(0)) effect();
+    return tree;
+  };
+  const initial = render(props);
+  assert.match(text(initial), /friday@example\.test.*January Friday.*Is there a Friday opening/);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(focused, []);
+  buttons(initial, "Approve and send")[0].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [
+    { artistId: "example-band", path: "/approvals/pitch/approve", init: { method: "POST", json: { send: true } } },
+    { artistId: "example-band", path: "/approvals/pitch/execute", init: { method: "POST", json: {} } }
+  ]);
+  assert.equal(refreshes.length, 1);
+  const refreshed = render({ ...props, queue: queue({ pendingDecision: [] }) });
+  const after = text(refreshed);
+  assert.match(after, /friday@example\.test.*January Friday.*Test send recorded/);
+  assert.match(after, /saturday@example\.test.*January Saturday.*Could not confirm send/);
+  assert.match(after, /Check Gmail before sending again/);
+  assert.equal(buttons(refreshed, "Approve and send").length, 0);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(focused, ["January pitch"]);
 });
