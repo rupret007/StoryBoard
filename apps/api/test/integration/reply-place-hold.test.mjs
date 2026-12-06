@@ -237,7 +237,7 @@ test("direct-hold-from-reply: a reply with no offered dates cannot be held from 
     providerMessageId: `test-msg-${randomUUID()}`, providerThreadId: `test-thread-${randomUUID()}`,
     fromEmail: contact.email, subject: "Re: Booking inquiry",
     snippet: `We are around ${mentioned}, but nothing is offered yet.`,
-    summary: "No date offered.", intent: "unclear", analysisMode: "rules", analyzedAt: new Date(),
+    summary: "No date offered.", intent: "unknown", analysisMode: "rules", analyzedAt: new Date(),
     proposedDate: null,
     proposedDates: [],
     receivedAt: new Date()
