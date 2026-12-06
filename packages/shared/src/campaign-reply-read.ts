@@ -238,6 +238,19 @@ function betweenWindowNamedDates(text: string, receivedAt: Date | string) {
     const at = match.index ?? 0;
     const rest = text.slice(at + match[0].length).trimStart();
     const firstToken = BETWEEN_DATE_START.exec(rest)?.[0];
+/** A named date that is only from one named day to another is a window, not those nights. */
+const FROM_TO_WINDOW = /\bfrom\s+/gi;
+const FROM_TO_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
+
+}
+}
+
+function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(FROM_TO_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length).trimStart();
+    const firstToken = FROM_TO_DATE_START.exec(rest)?.[0];
     if (!firstToken) continue;
     const first = campaignReplyDates(firstToken, receivedAt)[0];
     if (!first) continue;
@@ -246,6 +259,10 @@ function betweenWindowNamedDates(text: string, receivedAt: Date | string) {
     if (!andMatch) continue;
     const afterAnd = afterFirst.slice(andMatch[0].length);
     const secondToken = BETWEEN_DATE_START.exec(afterAnd)?.[0];
+    const toMatch = /^\s+to\s+/i.exec(afterFirst);
+    if (!toMatch) continue;
+    const afterTo = afterFirst.slice(toMatch[0].length);
+    const secondToken = FROM_TO_DATE_START.exec(afterTo)?.[0];
     if (!secondToken) continue;
     const second = campaignReplyDates(secondToken, receivedAt)[0];
     if (!second) continue;
