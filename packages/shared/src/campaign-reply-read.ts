@@ -122,6 +122,8 @@ const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?
 const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
 const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
+/** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
+const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
 /** A night already held for someone else is not an offered date for us. */
 const HELD_ELSEWHERE = /\b(?:(?:already )?on hold|already have a hold|a hold with)\b[^.\n]{0,60}\b(?:another|someone else|a different)\b/i;
 
@@ -199,6 +201,23 @@ function weekWindowNamedDates(text: string, receivedAt: Date | string) {
     }
   }
   return windowed;
+function bookingClauses(text: string) {
+  return text
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .flatMap((part) => part.split(/\s*(?:,\s+|\s+)(?:but|however|instead)\b\s*/i))
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** Named nights marked only as a maybe / still-to-check in their own clause. */
+function tentativeNamedDates(text: string, receivedAt: Date | string) {
+  const maybe = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_TENTATIVE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) maybe.add(day);
+  }
+  return maybe;
 }
 
 /** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
@@ -342,7 +361,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
 
   const dates = campaignReplyDates(text, message.receivedAt);
   const weekNights = weekWindowNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !weekNights.has(day));
+  const maybeNights = tentativeNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !weekNights.has(day) && !maybeNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
