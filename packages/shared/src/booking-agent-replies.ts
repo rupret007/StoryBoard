@@ -17,6 +17,18 @@ const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?
 
 const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
+/** A sentence that is only "never", not "never book Mondays" or "never been more sure". */
+const STANDALONE_NEVER = /(?:^|[.!?]\s+)never[.!]+/i;
+/** An except-clause that then lands on intensified not: "except … definitely not". */
+const EXCEPT_THEN_INTENSIFIED_NOT = /\bexcept\b[\s\S]{0,80}\b(?:definitely|actually|absolutely) not\b/i;
+
+/**
+ * Stacked never + except that unravels into not, with no usable night or fee.
+ * A real exception that names a night still stands.
+ */
+export function stackedNeverExcept(text: string) {
+  return STANDALONE_NEVER.test(text) && EXCEPT_THEN_INTENSIFIED_NOT.test(text);
+}
 
 const TAKE_BACK = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\b/i;
 const TAKE_BACK_PREFIX = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\s*[,:;—.–-]+\s*/i;
@@ -156,6 +168,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
+  if (stackedNeverExcept(text) && !hasDate && !mentionsMoneyOrContract) return result("unknown", 0.25);
   // A yearless "for June 8" on the yes itself is still a yes. A bare
   // "Confirmed." with a date in another sentence stays unresolved. A follow-up
   // question after a clear yes is still a yes.
