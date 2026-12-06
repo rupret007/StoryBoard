@@ -122,6 +122,14 @@ const ASKS_LINKS = /\b(?:epk|press kit|links?|music|songs|tracks|videos?|live (?
 const ASKS_DATES = /\b(?:what|which) (?:dates?|nights?|days?|weekends?)\b|\b(?:dates?|nights?) (?:are|were|do) you (?:looking|thinking|have|want)|\bwhen (?:are|were|would) you (?:looking|thinking|available|free|wanting)|\bavailability\b|\bopen dates\b/i;
 const ASKS_TERMS = /\b(?:what (?:do|would) you (?:charge|need|ask|want)|(?:your|the) (?:fee|rate|rates|guarantee|price|asking)|how much|(?:what are|what's) your (?:terms|rates?|fee|deal)|(?:what kind of|how big a|how many (?:people|fans|folks|tickets)|expected|typical|your) (?:draw|crowd)|do you draw|tech rider|rider|sound (?:person|engineer|guy)|do you (?:bring|have) (?:your own )?(?:pa|sound|backline))\b/i;
 const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we would|would) (?:love|like) to (?:have|host|book|get)|(?:we'?re|we are|i'?m|i am) interested|could be a (?:good )?fit|seem(?:s)? like a (?:good )?fit|let'?s (?:talk|chat|find a date)|happy to have you|open to (?:it|having you))\b/i;
+/** A named night they already have a show, wedding, private event, or another act on is not offered. */
+const NIGHT_ALREADY_HAS = /\b(?:already have (?:a |an )?(?:show|gig|wedding|private (?:event|party)|conflict)|have (?:a |an )?(?:show|gig|wedding|private (?:event|party)|conflict)|have another (?:band|act|show|gig)|another (?:band|act) (?:is |that night|on |playing))\b/i;
+/** A named night that is out / a no is not an offered date. */
+const NIGHT_REJECTED = /\b(?:is out|is a no)\b/i;
+/** A named night they can't do / cannot do / can't make / can't play is not an offered date. */
+const NIGHT_CANT_DO = /\b(?:can'?t|cannot|can not) (?:do|make|play)\b/i;
+/** A named night that does not work, is taken, or is already booked is not an offered date. */
+const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|is taken|already taken|already booked)\b/i;
 /** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
 const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
 /** A night already held for someone else is not an offered date for us. */
@@ -185,6 +193,114 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
   return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, value]) => value))];
 }
 
+/** A named date that is only around / near / circa that day is not an offered night. */
+const AROUND_WINDOW = /\b(?:around|near|circa)\s+/gi;
+
+function aroundWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(AROUND_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length, at + match[0].length + 40);
+    const first = campaignReplyDates(rest, receivedAt)[0];
+    if (!first) continue;
+    // The window date must start right after the phrase, not a later named night or a clock time.
+    if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
+      windowed.add(first);
+    }
+  }
+  return windowed;
+}
+
+/** A named date that is only after / before / from / starting that day is a window, not that night. */
+const DATE_BOUND_WINDOW = /\b(?:after|before|from|starting)\s+/gi;
+
+function dateBoundWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(DATE_BOUND_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length, at + match[0].length + 40);
+    const first = campaignReplyDates(rest, receivedAt)[0];
+    if (!first) continue;
+    // The window date must start right after the phrase, not a later named night or a clock time.
+    if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
+      windowed.add(first);
+    }
+  }
+  return windowed;
+}
+
+/** A named date that is only until / till / through that day is a window, not that night. */
+const UNTIL_THROUGH_WINDOW = /\b(?:until|till|through|thru)\s+/gi;
+
+function untilThroughWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(UNTIL_THROUGH_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length, at + match[0].length + 40);
+    const first = campaignReplyDates(rest, receivedAt)[0];
+    if (!first) continue;
+    // The window date must start right after the phrase, not a later named night or a clock time.
+    if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
+      windowed.add(first);
+    }
+  }
+  return windowed;
+}
+
+/** A named date that is only between two named days is a window, not those nights. */
+const BETWEEN_WINDOW = /\bbetween\s+/gi;
+const BETWEEN_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
+
+function betweenWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(BETWEEN_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length).trimStart();
+    const firstToken = BETWEEN_DATE_START.exec(rest)?.[0];
+    if (!firstToken) continue;
+    const first = campaignReplyDates(firstToken, receivedAt)[0];
+    if (!first) continue;
+    const afterFirst = rest.slice(firstToken.length);
+    const andMatch = /^\s*(?:and|&)\s+/i.exec(afterFirst);
+    if (!andMatch) continue;
+    const afterAnd = afterFirst.slice(andMatch[0].length);
+    const secondToken = BETWEEN_DATE_START.exec(afterAnd)?.[0];
+    if (!secondToken) continue;
+    const second = campaignReplyDates(secondToken, receivedAt)[0];
+    if (!second) continue;
+    windowed.add(first);
+    windowed.add(second);
+  }
+  return windowed;
+}
+
+/** A named date that is only from one named day to another is a window, not those nights. */
+const FROM_TO_WINDOW = /\bfrom\s+/gi;
+const FROM_TO_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
+
+function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(FROM_TO_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length).trimStart();
+    const firstToken = FROM_TO_DATE_START.exec(rest)?.[0];
+    if (!firstToken) continue;
+    const first = campaignReplyDates(firstToken, receivedAt)[0];
+    if (!first) continue;
+    const afterFirst = rest.slice(firstToken.length);
+    const toMatch = /^\s+to\s+/i.exec(afterFirst);
+    if (!toMatch) continue;
+    const afterTo = afterFirst.slice(toMatch[0].length);
+    const secondToken = FROM_TO_DATE_START.exec(afterTo)?.[0];
+    if (!secondToken) continue;
+    const second = campaignReplyDates(secondToken, receivedAt)[0];
+    if (!second) continue;
+    windowed.add(first);
+    windowed.add(second);
+  }
+  return windowed;
+}
+
 /** A named date that is only the week of / weekend of / week starting that day is not an offered night. */
 const WEEK_WINDOW = /\b(?:the\s+)?(?:week(?:end)?\s+(?:of|starting))\s+/gi;
 
@@ -212,6 +328,47 @@ function bookingClauses(text: string) {
     .filter(Boolean);
 }
 
+/** Named nights they already have a show / wedding / private event / another act on. */
+function occupiedNamedDates(text: string, receivedAt: Date | string) {
+  const taken = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_ALREADY_HAS.test(clause)) continue;
+    if (/\b(?:don'?t|do not|doesn'?t|does not)\b/i.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) taken.add(day);
+  }
+  return taken;
+}
+
+/** Named nights marked out / a no in their own clause. */
+function rejectedNamedDates(text: string, receivedAt: Date | string) {
+  const rejected = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_REJECTED.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) rejected.add(day);
+  }
+  return rejected;
+}
+
+/** Named nights they can't do / can't make / can't play in their own clause. */
+function cantDoNamedDates(text: string, receivedAt: Date | string) {
+  const rejected = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_CANT_DO.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) rejected.add(day);
+  }
+  return rejected;
+}
+
+/** Named nights marked taken / not available / does not work in their own clause. */
+function unavailableNamedDates(text: string, receivedAt: Date | string) {
+  const taken = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_UNAVAILABLE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) taken.add(day);
+  }
+  return taken;
+}
+
 /** Named nights marked only as a maybe / still-to-check in their own clause. */
 function tentativeNamedDates(text: string, receivedAt: Date | string) {
   const maybe = new Set<string>();
@@ -220,6 +377,24 @@ function tentativeNamedDates(text: string, receivedAt: Date | string) {
     for (const day of campaignReplyDates(clause, receivedAt)) maybe.add(day);
   }
   return maybe;
+}
+
+/** A named date that is only that day or so / -ish / thereabouts is not an offered night. */
+const OR_SO_AFTER = /^(?:\s*(?:-?\s*ish\b|or\s+so\b|or\s+thereabouts\b))/i;
+
+function orSoNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  const markIfFuzzy = (match: RegExpMatchArray) => {
+    const after = text.slice((match.index ?? 0) + match[0].length);
+    if (!OR_SO_AFTER.test(after)) return;
+    const first = campaignReplyDates(match[0], receivedAt)[0];
+    if (first) windowed.add(first);
+  };
+  for (const match of [...text.matchAll(NAMED_DATE)]) markIfFuzzy(match);
+  for (const match of [...text.matchAll(DAY_MONTH)]) markIfFuzzy(match);
+  for (const match of [...text.matchAll(NUMERIC_DATE)]) markIfFuzzy(match);
+  for (const match of [...text.matchAll(ISO_DATE)]) markIfFuzzy(match);
+  return windowed;
 }
 
 /** The fee the reply names, in cents. Prefers an amount next to pay words; ignores ticket and cover prices. */
@@ -362,9 +537,19 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const otherEmail = (own.match(EMAIL) ?? []).map((value) => value.toLowerCase()).find((value) => value !== from && !quotedEmails.has(value)) ?? null;
 
   const dates = campaignReplyDates(text, message.receivedAt);
-  const weekNights = weekWindowNamedDates(text, message.receivedAt);
+  const occupiedNights = occupiedNamedDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !weekNights.has(day) && !maybeNights.has(day));
+  const takenNights = unavailableNamedDates(text, message.receivedAt);
+  const aroundNights = aroundWindowNamedDates(text, message.receivedAt);
+  const orSoNights = orSoNamedDates(text, message.receivedAt);
+  const rejectedNights = rejectedNamedDates(text, message.receivedAt);
+  const cantDoNights = cantDoNamedDates(text, message.receivedAt);
+  const boundNights = dateBoundWindowNamedDates(text, message.receivedAt);
+  const untilNights = untilThroughWindowNamedDates(text, message.receivedAt);
+  const betweenNights = betweenWindowNamedDates(text, message.receivedAt);
+  const fromToNights = fromToWindowNamedDates(text, message.receivedAt);
+  const weekNights = weekWindowNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !weekNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
@@ -395,7 +580,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "no" || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
-  } else if (CLOSED_CALENDAR.test(text) && fee === null && !door && !(offeredDates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || classified.kind === "yes" || OFFERED_NIGHT.test(text)))) {
+  } else if (CLOSED_CALENDAR.test(text) && fee === null && !door && !(dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || classified.kind === "yes" || OFFERED_NIGHT.test(text)))) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
   } else if (fee !== null || door) {

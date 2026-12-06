@@ -1,6 +1,7 @@
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue } from "@/lib/types";
+import { ApprovalReplyChecks } from "../approval-reply-checks";
 import { QuickQueue } from "./quick-queue";
 
 export default async function QuickApprovalsPage() {
@@ -16,7 +17,10 @@ export default async function QuickApprovalsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Quick approvals" description="What is waiting on you, sized for a phone." />
-      <QuickQueue key={access?.artistId} artistId={access?.artistId ?? null} queue={queue} loadError={loadError} />
+      <QuickQueue
+        key={access?.artistId} artistId={access?.artistId ?? null} queue={queue} loadError={loadError}
+        replyChecks={access?.isOwner ? <ApprovalReplyChecks artistId={access.artistId} /> : null}
+      />
     </div>
   );
 }

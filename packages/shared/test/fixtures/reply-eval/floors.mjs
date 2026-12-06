@@ -31,6 +31,11 @@ export const REPLY_EVAL_FLOORS = Object.freeze({
 // plus #246 closed calendar / hard-sarc-01 and hard-sarc-04, packed-calendar
 // fee/date fixtures hard-multi-08 and hard-multi-09, and earlier #249/#250)
 // with this branch's week-of rule. Frozen fixtures were not edited. Later
+// overall 100% after combining origin/main 49bb934 (#259 maybe-night, plus
+// #257 held-elsewhere, #246 closed calendar / hard-sarc-01 and hard-sarc-04,
+// packed-calendar fee/date fixtures hard-multi-08 and hard-multi-09, and
+// earlier #249/#250) with this branch's night-taken rule. Night-taken is
+// not in the 34 harder fixtures. Frozen fixtures were not edited. Later
 // PRs may only raise these.
 const HARD_KIND = 34 / 34;
 const HARD_DATES = 34 / 34;
