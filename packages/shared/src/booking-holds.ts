@@ -66,7 +66,7 @@ export function holdNextStep(state: HoldState, expiresOn: string | null, today: 
   return "Held. Confirm with Booked it when the venue says yes, or release it.";
 }
 
-export type HoldConflict = { kind: "show" | "hold" | "offer" | "time_off"; label: string };
+export type HoldConflict = { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string };
 
 /** Conflicts that stop a hold until a person says to go ahead. Other offers on the day are shown, not blocking. */
 export function blockingHoldConflicts(conflicts: HoldConflict[]) {
