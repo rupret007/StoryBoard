@@ -126,6 +126,8 @@ const INTERESTED = /\b(?:sounds? (?:great|good|cool|awesome|fun)|(?:we'?d|we wou
 const NIGHT_ALREADY_HAS = /\b(?:already have (?:a |an )?(?:show|gig|wedding|private (?:event|party)|conflict)|have (?:a |an )?(?:show|gig|wedding|private (?:event|party)|conflict)|have another (?:band|act|show|gig)|another (?:band|act) (?:is |that night|on |playing))\b/i;
 /** A named night that is out / a no is not an offered date. */
 const NIGHT_REJECTED = /\b(?:is out|is a no)\b/i;
+/** A named night they can't do / cannot do / can't make / can't play is not an offered date. */
+const NIGHT_CANT_DO = /\b(?:can'?t|cannot|can not) (?:do|make|play)\b/i;
 /** A named night that does not work, is taken, or is already booked is not an offered date. */
 const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|is taken|already taken|already booked)\b/i;
 /** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
@@ -234,6 +236,14 @@ function rejectedNamedDates(text: string, receivedAt: Date | string) {
   const rejected = new Set<string>();
   for (const clause of bookingClauses(text)) {
     if (!NIGHT_REJECTED.test(clause)) continue;
+/** Named nights they can't do / can't make / can't play in their own clause. */
+}
+}
+
+function cantDoNamedDates(text: string, receivedAt: Date | string) {
+  const rejected = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!NIGHT_CANT_DO.test(clause)) continue;
     for (const day of campaignReplyDates(clause, receivedAt)) rejected.add(day);
   }
   return rejected;
@@ -423,7 +433,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const aroundNights = aroundWindowNamedDates(text, message.receivedAt);
   const orSoNights = orSoNamedDates(text, message.receivedAt);
   const rejectedNights = rejectedNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day));
+  const cantDoNights = cantDoNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
