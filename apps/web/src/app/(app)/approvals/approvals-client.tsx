@@ -37,11 +37,13 @@ type ReconciliationSubmission = {
 export function ApprovalsClient({
   artistId,
   initialQueue,
-  loadError
+  loadError,
+  replyChecks
 }: {
   artistId: string | null;
   initialQueue: ApprovalWorkQueue | null;
   loadError: string | null;
+  replyChecks: ReactNode;
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
@@ -157,27 +159,36 @@ export function ApprovalsClient({
     );
   }
 
+  const busy = sends.sending || busyId !== null;
+  const sendResults = (
+    <PitchSendResults sends={sends} canExecute={initialQueue?.capabilities.canExecute ?? false} disabled={busy}
+      replyChecks={replyChecks} />
+  );
+
   if (!initialQueue) {
     return (
-      <SurfaceCard
-        elevated
-        className="border-red-500/30 bg-red-500/5"
-      >
-        <div className="flex gap-3" role="alert">
-          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
-          <div>
-            <h2 className="font-semibold text-red-100">
-              Approval status unavailable
-            </h2>
-            <p className="mt-1 text-sm text-red-200/85">
-              {loadError ?? "The approval queue could not be loaded."}
-            </p>
-            <p className="mt-2 text-xs text-[var(--text-muted)]">
-              Check the connected service before repeating any work.
-            </p>
+      <div className="space-y-4">
+        {sendResults}
+        <SurfaceCard
+          elevated
+          className="border-red-500/30 bg-red-500/5"
+        >
+          <div className="flex gap-3" role="alert">
+            <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
+            <div>
+              <h2 className="font-semibold text-red-100">
+                Approval status unavailable
+              </h2>
+              <p className="mt-1 text-sm text-red-200/85">
+                {loadError ?? "The approval queue could not be loaded."}
+              </p>
+              <p className="mt-2 text-xs text-[var(--text-muted)]">
+                Check the connected service before repeating any work.
+              </p>
+            </div>
           </div>
-        </div>
-      </SurfaceCard>
+        </SurfaceCard>
+      </div>
     );
   }
 
@@ -190,13 +201,12 @@ export function ApprovalsClient({
   const pending = queue.pendingDecision.filter(({ id }) =>
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => item.capabilities.canApprove && pitchSendChoice(item)) : [];
-  const busy = sends.sending || busyId !== null;
   const hasActiveWork = queue.counts.attentionTotal > 0;
 
   return (
     <div className="space-y-10">
       <ApprovalQueueSummary queue={queue} />
-      <PitchSendResults sends={sends} canExecute={queue.capabilities.canExecute} disabled={busy} />
+      {sendResults}
 
       <div className="sticky top-2 z-10 space-y-2" aria-live="polite" aria-atomic="true">
         {actionError ? (

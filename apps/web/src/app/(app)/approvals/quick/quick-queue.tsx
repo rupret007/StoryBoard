@@ -4,7 +4,7 @@ import { operatorActionErrorMessage, quickApprovalView, UNCONFIRMED_APPROVAL_DEC
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
@@ -15,8 +15,8 @@ function voiceFlagCopy(flag: string) {
   return /^[a-z][a-z0-9_]*$/i.test(flag) ? "Review the tone of this draft." : flag;
 }
 
-export function QuickQueue({ artistId, queue, loadError }: {
-  artistId: string | null; queue: ApprovalWorkQueue | null; loadError: string | null;
+export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
+  artistId: string | null; queue: ApprovalWorkQueue | null; loadError: string | null; replyChecks: ReactNode;
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
@@ -32,15 +32,25 @@ export function QuickQueue({ artistId, queue, loadError }: {
   const [done, setDone] = useState<Record<string, "approved" | "rejected">>({});
   const [error, setError] = useState<string | null>(null);
 
+  const disabled = busy !== null || sends.sending;
+  const sendResults = (
+    <PitchSendResults sends={sends} canExecute={queue?.capabilities.canExecute ?? false} disabled={disabled}
+      replyChecks={replyChecks} />
+  );
+
   if (loadError || !queue) {
-    return <p role="alert" className="text-sm text-amber-100">{loadError ?? "The queue could not be loaded. Refresh to try again."}</p>;
+    return (
+      <div className="mx-auto max-w-xl space-y-3">
+        {sendResults}
+        <p role="alert" className="text-sm text-amber-100">{loadError ?? "The queue could not be loaded. Refresh to try again."}</p>
+      </div>
+    );
   }
   const canDecide = queue.capabilities.canDecide;
   const canSend = Boolean(artistId && canDecide && queue.capabilities.canExecute);
   const pending = queue.pendingDecision.filter(({ id }) =>
     !sends.results.some((row) => row.approval.id === id && row.messages.length > 0));
   const sendChoices = canSend ? pending.filter((item) => !done[item.id] && item.capabilities.canApprove && pitchSendChoice(item)) : [];
-  const disabled = busy !== null || sends.sending;
 
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
@@ -62,7 +72,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
       <p className="text-sm text-[var(--text-secondary)]">
         {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open the full Approval center to run approved work."}
       </p>
-      <PitchSendResults sends={sends} canExecute={queue.capabilities.canExecute} disabled={disabled} />
+      {sendResults}
       <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
       {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">Your role can read the queue but not decide.</p> : null}
       <ol className="space-y-3">

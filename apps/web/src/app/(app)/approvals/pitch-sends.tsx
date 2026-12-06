@@ -1,7 +1,7 @@
 "use client";
 
 import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage } from "@storyboard/shared";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { apiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalRequest } from "@/lib/types";
 
@@ -155,10 +155,10 @@ export function SendCheckbox({ sends, approval, disabled }: {
   );
 }
 
-export function PitchSendResults({ sends, canExecute, disabled }: {
-  sends: PitchSends; canExecute: boolean; disabled: boolean;
+export function PitchSendResults({ sends, canExecute, disabled, replyChecks }: {
+  sends: PitchSends; canExecute: boolean; disabled: boolean; replyChecks: ReactNode;
 }) {
-  if (!sends.sending && !sends.results.length) return null;
+  if (!sends.sending && !sends.results.length) return replyChecks ?? null;
   return (
     <section aria-labelledby="pitch-send-results" className="space-y-2">
       <h2 id="pitch-send-results" className="font-semibold">Send results</h2>
@@ -189,6 +189,7 @@ export function PitchSendResults({ sends, canExecute, disabled }: {
           ))}
         </ul>
       </div>
+      {replyChecks}
     </section>
   );
 }
