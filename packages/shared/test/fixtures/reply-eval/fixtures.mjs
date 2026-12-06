@@ -1,8 +1,11 @@
 // Frozen booking-reply eval fixtures.
 //
-// Authored before reading the reader's classification rules, to keep the eval
-// honest: reader changes are judged against a fixed human reading, not tuned to
-// a known regex. Only add new fixtures here (PR must call them out); never edit
+// Authored before reading the reader's classification rules. The reader's
+// public output shape (fields: kind, dates, fee, redirect, bounce) was known
+// when the expected values were written, but the regex bodies were not read.
+// Treat the per-field accuracies above `kind` as a soft, not a tight, ceiling.
+// Reader changes are judged against a fixed human reading, not tuned to a
+// known regex. Only add new fixtures here (PR must call them out); never edit
 // an existing one to raise a score.
 //
 // Everything is fictional. example.test addresses only; no real people, venues,
