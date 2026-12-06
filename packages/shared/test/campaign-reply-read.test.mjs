@@ -2975,3 +2975,80 @@ test("a named night that is blacked out is not an offered date", () => {
   assert.equal(bounce.kind, "bounce");
 });
 
+test("a named night that is a buyout is not an offered date", () => {
+  // New wording, not fixture-tuned. A buyout night is not ours to hold.
+  const buyout = read("June 8 is a buyout.");
+  assert.equal(buyout.kind, "unclear");
+  assert.deepEqual(buyout.dates, ["2027-06-08"]);
+  assert.deepEqual(buyout.offeredDates, []);
+  const alsoBuyout = read("August 21 is a buyout.");
+  assert.equal(alsoBuyout.kind, "unclear");
+  assert.deepEqual(alsoBuyout.dates, ["2027-08-21"]);
+  assert.deepEqual(alsoBuyout.offeredDates, []);
+  const areBuyouts = read("June 8 and August 21 are buyouts.");
+  assert.equal(areBuyouts.kind, "unclear");
+  assert.deepEqual(areBuyouts.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(areBuyouts.offeredDates, []);
+  const alreadyBuyout = read("June 8 is already a buyout.");
+  assert.equal(alreadyBuyout.kind, "unclear");
+  assert.deepEqual(alreadyBuyout.dates, ["2027-06-08"]);
+  assert.deepEqual(alreadyBuyout.offeredDates, []);
+  const buyoutNight = read("June 8 is a buyout night.");
+  assert.equal(buyoutNight.kind, "unclear");
+  assert.deepEqual(buyoutNight.dates, ["2027-06-08"]);
+  assert.deepEqual(buyoutNight.offeredDates, []);
+  const boughtOut = read("June 8 is bought out.");
+  assert.equal(boughtOut.kind, "unclear");
+  assert.deepEqual(boughtOut.dates, ["2027-06-08"]);
+  assert.deepEqual(boughtOut.offeredDates, []);
+  const hyphenBought = read("June 8 is bought-out.");
+  assert.equal(hyphenBought.kind, "unclear");
+  assert.deepEqual(hyphenBought.dates, ["2027-06-08"]);
+  assert.deepEqual(hyphenBought.offeredDates, []);
+  // A later named night that is open still is an offered date.
+  const later = read("June 8 is a buyout. August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(later.offeredDates, ["2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("June 8 is a buyout, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(butOpen.offeredDates, ["2027-08-21"]);
+  // Asking whether a night works, naming an open night, saying it is not a buyout, or keeping a buyout for us still is an offer.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  const notBuyout = read("June 8 is not a buyout. That night is open.");
+  assert.equal(notBuyout.kind, "offered_date");
+  assert.equal(notBuyout.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(notBuyout.offeredDates, ["2027-06-08"]);
+  const buyoutForYou = read("June 8 is a buyout for you. That night is open.");
+  assert.equal(buyoutForYou.kind, "offered_date");
+  assert.equal(buyoutForYou.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(buyoutForYou.offeredDates, ["2027-06-08"]);
+  // Interest plus a buyout night is interest, not a holdable date.
+  const interest = read("Sounds great. June 8 is a buyout.");
+  assert.equal(interest.kind, "interested");
+  assert.deepEqual(interest.dates, ["2027-06-08"]);
+  assert.deepEqual(interest.offeredDates, []);
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
+
