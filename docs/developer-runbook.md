@@ -1496,8 +1496,11 @@ STORYBOARD_TEST_DATABASE_URL='postgresql://storyboard:storyboard@localhost:5432/
   pnpm test:integration
 ```
 
-The command refuses to fall back to `DATABASE_URL`, runs `prisma generate` and
-`prisma migrate deploy` against that explicit test database, and then verifies
+Leave `DATABASE_URL` unset in the shell or set it to the same test URL. Clear any
+inherited PostgreSQL connection overrides such as `PGHOST`, `PGDATABASE`, or
+`PGOPTIONS`, and unset `DOTENV_CONFIG_OVERRIDE`. The test guard names the
+conflicting variable without printing its value. The command runs `prisma generate`
+and `prisma migrate deploy` against the explicit test database, and then verifies
 tenant links (including custom event schedule ownership and event-bound
 approval ownership), role enforcement, Telegram registration binding, Manager
 follow-through task/approval/reconciliation lifecycle, current memory visibility
@@ -1534,9 +1537,9 @@ Both the root runner and direct Playwright server startup use
 discovery credentials and disables OpenAI, reply sync, advisor automation, and
 the queue worker, overriding inherited shell values and preventing `.env`
 fallback. `pnpm test:e2e-env` checks this boundary using synthetic credentials;
-these checks do not validate live providers. Direct Playwright still requires
-prepared test data and current builds; use the root runner for database guards
-and setup.
+these checks do not validate live providers. Direct Playwright uses the same
+database guard and requires prepared test data and current builds. The root
+runner migrates, resets, and seeds the test database before it starts Playwright.
 
 ```bash
 pnpm --filter @storyboard/web exec playwright install chromium
