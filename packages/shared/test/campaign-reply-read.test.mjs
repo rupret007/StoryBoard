@@ -146,6 +146,23 @@ test("a confident rules read routes to a suggested step, and evidence stays shor
   assert.equal(shared.CAMPAIGN_REPLY_READ_VERSION, "booking-reply-rules-v1");
 });
 
+test("reader catches short-form yes, soft not-booking, request-to-hear and mid-body auto-response", () => {
+  // Enthusiastic yes with no date and no money is a plain yes.
+  assert.equal(read("Yes! Let's do it. Pumped to make this happen.").kind, "said_yes");
+  // Not booking with a soft qualifier is still not_booking.
+  assert.equal(read("We're not booking anything new this year, sorry.").kind, "not_booking");
+  // "I'd love to hear your demo" is a music ask even without send/share or a question mark.
+  assert.equal(read("I'd really love to hear your demo before we go further.").kind, "asks_links");
+  // A second-sentence "this is an auto-response" still reads as an auto reply.
+  const auto = readCampaignReply({
+    fromEmail: "box@example-hall.test",
+    subject: "We got your note",
+    body: "Hi there! This is an automatic response from our studio. A person will reply when we can.",
+    receivedAt: DEC
+  });
+  assert.equal(auto.kind, "auto_reply");
+});
+
 test("a dates question is answered only with the open nights given, two or three of them, in order", async () => {
   const facts = { signerName: "Sam", openDates: ["2027-01-22", "2027-01-15", "2027-01-29", "2027-02-05", "2027-01-15"] };
   const answer = read("Sounds fun. What dates are you looking at?\n\nThanks,\nDana", { facts });

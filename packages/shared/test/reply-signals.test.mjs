@@ -20,6 +20,7 @@ test("reply signals distinguish delivery reports, auto replies and human message
     [{ subject: "Out of office: Example Hall" }, "out_of_office"],
     [{ body: "I am currently out of the office until next week." }, "out_of_office"],
     [{ body: "This is an automatic response." }, "auto_reply"],
+    [{ body: "Hi there! This is an automatic response from our studio." }, "auto_reply"],
     [{ body: "I was out of office yesterday and can review this today." }, "human"],
     [{ subject: "Re: Undeliverable", body: "Try again.\n> 550 5.1.1 User unknown" }, "human"],
     [{ body: "The old error was 550 5.1.1 User unknown." }, "human"]
