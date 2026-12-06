@@ -41,6 +41,26 @@ test("auto-reply wording without away or return wording stays auto-reply", () =>
   );
 });
 
+test("Spanish vacation or away wording is out of office", () => {
+  // New wording, not the hard-set Spanish vacation lines.
+  assert.equal(
+    automatedReplyText("Automatic reply", "Estoy de vacaciones hasta el lunes. Escribiré a mi regreso."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Re: Available Friday", "Thanks — estoy fuera hasta el miércoles."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Re: Routing", "Thanks — I am out of the office until Wednesday."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Re: Pitch", "Thanks, a Friday in March could work for us."),
+    null
+  );
+});
+
 for (const [name, subject, body, expected] of cases) {
   test(`reply classifier: ${name}`, () => {
     const result = classify(subject, body, "2027-01-04");
