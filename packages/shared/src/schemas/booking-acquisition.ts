@@ -323,7 +323,7 @@ function tidyPitchText(text: string): string {
     .trim();
 }
 
-const emptyPressKitLine = /^[ \t]*(?:Press kit|EPK):[ \t]*$/gim;
+const emptyPressKitLine = /^[ \t]*(?:Press kit|EPK):[ \t]*[.!?]?[ \t]*$/gim;
 
 export function renderBookingPitch(
   { subjectTemplate, bodyTemplate }: { subjectTemplate: string; bodyTemplate: string },
@@ -348,8 +348,9 @@ export function renderBookingPitch(
   // Match the whole URL so a link to a different page on the same site stays intact.
   const linkStart = String.raw`(?<![^\s<>"'(\[:])`;
   const linkEnd = String.raw`(?=[.,;:!?]*(?:$|[\s<>"')\]}]))`;
-  const label = String.raw`(?:^[ \t]*(?:Press kit|EPK|Live video):[ \t]*(?=${escapedUrl}[ \t]*$))?`;
-  const link = new RegExp(label + linkStart + escapedUrl + linkEnd, "gm");
+  const linkOnlyLine = String.raw`^[ \t]*(?:(?:Press kit|EPK|Live video):[ \t]*)?${escapedUrl}[.!?]?[ \t]*$`;
+  const inlineLink = linkStart + escapedUrl + linkEnd;
+  const link = new RegExp(linkOnlyLine + "|" + inlineLink, "gm");
   let included = false;
   const keepFirst = (match: string) => {
     if (included) return "";

@@ -3528,13 +3528,14 @@ test("database integration: new agent pitch approvals offer real open nights and
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals);
   const campaign = await campaigns.create(artistId, {
     name: "Example Pitch", subjectTemplate: "Booking — {{artistName}}",
-    bodyTemplate: "{{bandFacts}}\n\n{{openDates}}\n\n{{liveVideoUrl}}"
+    bodyTemplate: "{{bandFacts}}\n\n{{openDates}}\n\nEPK: {{pressKitUrl}}.\n{{liveVideoUrl}}"
   });
   await campaigns.addRecipient(artistId, campaign.id, { prospectId: prospect.id });
   const prepared = await campaigns.prepareApproval(artistId, campaign.id, {}, "Example Operator");
   assert.equal(prepared.approval.actionType, "outbound_email_batch");
   assert.match(prepared.previews[0].body, /typically draw around 150 people/);
   assert.match(prepared.previews[0].body, /Open dates we can offer/);
+  assert.doesNotMatch(prepared.previews[0].body, /EPK:|{{pressKitUrl}}/);
   await profiles.put(artistId, { preferredShowDays: [], typicalDraw: 200 });
   const reused = await campaigns.prepareApproval(artistId, campaign.id, {}, "Example Operator");
   assert.equal(reused.reused, true);

@@ -382,9 +382,12 @@ test("saved first-pitch copy keeps one press kit and drops an empty press-kit li
   const withoutLink = composeFirstPitch("Test Band", { ...profile, pressKitUrl: null, liveVideoUrl: null }, lead, saved);
   assert.equal(withoutLink.body, "Hi Example Booker.\n\nThanks!");
 
-  const literal = `Hi {{contactName}}. See ${url}.\n\nPress kit: {{pressKitUrl}}`;
+  const literal = `Hi {{contactName}}. See ${url}.\n\nPress kit: {{pressKitUrl}}.\n{{pressKitUrl}}.`;
   assert.equal(composeFirstPitch("Test Band", { ...profile, pressKitUrl: url }, lead, literal).body,
     `Hi Example Booker. See ${url}.`);
+  const punctuated = "Hi {{contactName}}.\n\nEPK: {{pressKitUrl}}.\n\nThanks!";
+  assert.equal(composeFirstPitch("Test Band", { ...profile, pressKitUrl: null }, lead, punctuated).body,
+    "Hi Example Booker.\n\nThanks!");
   const otherUrl = "https://example.test/press/archive";
   const relatedLink = composeFirstPitch("Test Band", { ...profile, pressKitUrl: "https://example.test/press" },
     lead, `Hi {{contactName}}. See ${otherUrl}.`);
