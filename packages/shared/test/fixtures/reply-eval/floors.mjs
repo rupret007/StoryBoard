@@ -26,8 +26,11 @@ export const REPLY_EVAL_FLOORS = Object.freeze({
 
 // Harder set (32 fixtures in hard-fixtures.mjs). First-run baseline 2026-12-06
 // D1: kind 17/32, dates 30/32, fee 31/32, redirect 32/32, bounce 32/32,
-// overall 88.75%. Later PRs may only raise these.
-const HARD_KIND = 17 / 32;
+// overall 88.75%. Raised 2026-12-06: kind 19/32, overall 90.0%. Closed
+// hard-sarc-01 and hard-sarc-04 (a closed calendar or zero nights is a pass
+// even after a yes; "oh sure" without that contradiction is not a pass).
+// Frozen fixtures were not edited. Later PRs may only raise these.
+const HARD_KIND = 19 / 32;
 const HARD_DATES = 30 / 32;
 const HARD_FEE = 31 / 32;
 

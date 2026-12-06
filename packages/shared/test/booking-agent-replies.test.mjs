@@ -39,6 +39,23 @@ test("auto-reply wording without away or return wording stays auto-reply", () =>
   );
 });
 
+test("a closed calendar or zero nights is a no, even after a yes", () => {
+  // New wording, not the hard-set brick wall through 2029 / Fridays / Zero, in fact text.
+  assert.equal(
+    classify("", "We'd love to have you. That's why our calendar is packed through 2028.", "2026-12-05").kind,
+    "no"
+  );
+  assert.equal(
+    classify("", "Please, take all our Saturdays. We have so many. None, in fact.", "2026-12-05").kind,
+    "no"
+  );
+  // A yes without a closed calendar stays a yes. "Oh sure" is not a no.
+  assert.equal(classify("", "We'd love to have you!", "2026-12-05").kind, "yes");
+  assert.notEqual(classify("", "We'd love to have you. How about June 8?", "2026-12-05").kind, "no");
+  assert.notEqual(classify("", "Oh sure, we'd LOVE to have you.", "2026-12-05").kind, "no");
+  assert.notEqual(classify("", "Looking at the calendar — would Friday June 8 work?", "2026-12-05").kind, "no");
+});
+
 for (const [name, subject, body, expected] of cases) {
   test(`reply classifier: ${name}`, () => {
     const result = classify(subject, body, "2027-01-04");

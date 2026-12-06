@@ -187,6 +187,33 @@ test("auto-reply wording plus away or return wording reads as out of office", ()
   assert.equal(received.kind, "auto_reply");
 });
 
+test("a closed calendar or zero nights is a pass, even after a yes", () => {
+  // New wording, not the hard-set brick wall through 2029 / Fridays / Zero, in fact text.
+  assert.equal(read("We'd love to have you. That's why our calendar is packed through 2028.").kind, "not_booking");
+  assert.equal(read("Oh sure, we'd LOVE to have you. The calendar is a brick wall until next winter.").kind, "not_booking");
+  assert.equal(read("Please, take all our Saturdays. We have so many. None, in fact.").kind, "not_booking");
+  // A yes that names an open night is still that night, not a pass. "Oh sure" without a closed calendar is not a pass.
+  const named = read("We'd love to have you. How about June 8? We have that night open.");
+  assert.notEqual(named.kind, "not_booking");
+  assert.deepEqual(named.dates, ["2027-06-08"]);
+  assert.equal(read("We'd love to have you!").kind, "said_yes");
+  assert.notEqual(read("We'd love to have you. The calendar is open August 21.").kind, "not_booking");
+  assert.notEqual(read("Oh sure, we'd LOVE to have you.").kind, "not_booking");
+  assert.notEqual(read("Looking at the calendar — would Friday June 8 work?").kind, "not_booking");
+  // Real fully-booked, a pass, money, and a real bounce still win.
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("How about June 8 with a $400 guarantee? We have that night open.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. Our calendar is packed through 2028.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
+
 test("a dates question is answered only with the open nights given, two or three of them, in order", async () => {
   const facts = { signerName: "Sam", openDates: ["2027-01-22", "2027-01-15", "2027-01-29", "2027-02-05", "2027-01-15"] };
   const answer = read("Sounds fun. What dates are you looking at?\n\nThanks,\nDana", { facts });
