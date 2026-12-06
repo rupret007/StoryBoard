@@ -81,7 +81,8 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
     setSelected((ids) => ids.filter((id) => !approvals.some((approval) => approval.id === id)));
     let refreshedAfterSend = false;
     try {
-      for (const [index, approval] of approvals.entries()) {
+      for (let index = 0; index < approvals.length; index += 1) {
+        const approval = approvals[index]!;
         const path = `/approvals/${encodeURIComponent(approval.id)}`;
         let result: SendResult | null = null;
         if (!alreadyApproved) {
