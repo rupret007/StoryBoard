@@ -96,7 +96,7 @@ test("the owner gets a clear next step when Gmail needs read access or replies a
   assert.deepEqual(requests, []);
 });
 
-test("a failed settings write leaves the owner a way to try again", async () => {
+test("an unconfirmed settings write tells the owner to check before trying again", async () => {
   let attempts = 0;
   const requests = [];
   const render = loadComponent(requests, async () => {
@@ -106,9 +106,49 @@ test("a failed settings write leaves the owner a way to try again", async () => 
   button(render()).props.onClick();
   await settle();
   const after = render();
-  assert.match(text(after), /couldn't turn on reply checks.*Try again/);
+  assert.match(text(after), /couldn’t confirm whether reply checks turned on.*Refresh Approvals/);
   button(after).props.onClick();
   await settle();
   assert.equal(requests.length, 2);
   assert.match(text(render()), /Reply checks are on for this band/);
+});
+
+test("Gmail read permission lost after loading gives the owner a reconnect action", async () => {
+  const requests = [];
+  const render = loadComponent(requests, async () => {
+    throw Object.assign(new Error("400 GMAIL_SCOPE_MISSING"), { status: 400 });
+  });
+  button(render()).props.onClick();
+  await settle();
+  const tree = render();
+  const link = elements(tree).find(({ type }) => type === "a");
+  assert.equal(text(link), "Reconnect Gmail");
+  assert.match(link.props.href, /authorize\?artistId=test-band$/);
+  assert.equal(button(tree), undefined);
+  const copy = text(tree);
+  assert.match(copy, /Give StoryBoard permission to read Gmail, then return to Approvals/);
+  assert.doesNotMatch(copy, /400|GMAIL_SCOPE_MISSING/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.equal(requests.length, 1);
+});
+
+test("a rejected reply-settings write tells the owner what to do next", async () => {
+  for (const [status, nextStep] of [
+    [401, /Refresh Approvals to sign in again/],
+    [403, /Ask an owner of this band/],
+    [503, /Refresh Approvals to check whether reply checks are available/]
+  ]) {
+    const requests = [];
+    const render = loadComponent(requests, async () => {
+      throw Object.assign(new Error("REPLY_SETTINGS_WRITE_FAILED"), { status });
+    });
+    button(render()).props.onClick();
+    await settle();
+    const alert = elements(render()).find(({ props }) => props?.role === "alert");
+    const copy = text(alert);
+    assert.match(copy, nextStep);
+    assert.doesNotMatch(copy, /REPLY_SETTINGS_WRITE_FAILED/);
+    assert.deepEqual(bookingCopyLintViolations(copy), []);
+    assert.equal(requests.length, 1);
+  }
 });

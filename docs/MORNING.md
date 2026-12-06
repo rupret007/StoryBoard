@@ -24,14 +24,13 @@ display the general inbox.
 1. Sign in as an owner of the band you are booking for.
 2. Tap **Reconnect Gmail** on the amber banner. That opens the per-band Google
    authorize route (`/integrations/google/authorize`).
-3. Complete Google consent. Allow every box. If this deployment tracks
-   campaign replies, Google also asks for **read-only Gmail**
-   (`gmail.readonly`) so StoryBoard can check threads it created.
-4. StoryBoard returns with **Gmail connected**. Nothing was sent. Pitches and
-   replies still wait for you to approve each one.
+3. Allow Gmail sending during Google consent. If you use reply checks, allow
+   **read-only Gmail** (`gmail.readonly`) so StoryBoard can check threads it created.
+4. StoryBoard returns with **Gmail connected**. Nothing was sent. To send a
+   pitch, open **Approvals**, review the email, and choose **Approve and send**.
 5. If the result says Google did not give lasting access, remove StoryBoard
-   from that Google account's third-party access page, then reconnect and
-   allow every box.
+   from that Google account's third-party access page. Then reconnect and grant
+   the Gmail permissions you need.
 
 Stored tokens are replaced, not deleted, so a reconnect picks up the same
 band. A cancelled Google sign-in leaves the previous connection unchanged.
@@ -40,8 +39,9 @@ band. A cancelled Google sign-in leaves the previous connection unchanged.
 
 1. Open **Booking replies**.
 2. If this deployment has reply tracking on, an owner can enable **Periodic
-   reply checks**. That checkbox stays off until the read-only Gmail
-   permission is present.
+   reply checks**. If checks are still off after a pitch has been sent,
+   an owner can choose **Turn on reply checks** from Approvals. Both controls
+   require Gmail read access.
 3. Tap **Check for replies**. StoryBoard looks only at campaign threads it
    created.
 4. The Morning booking inbox then lists replies that need you, pending

@@ -65,6 +65,16 @@ export function authoredBody(body: string) {
   return lines.join("\n");
 }
 
+const LEADING_GREETING = /^(?:(?:hi|hello|hey|hola)(?:\s+\w+){0,2}[\s,!.]+|(?:thanks|thank you)(?:\s+for(?:\s+\w+){1,4})?[\s,;:!.…—–-]+)/i;
+
+/** Own-words away/vacation, including after a short thanks/greeting. */
+function awayNotice(content: string) {
+  const stripped = content.replace(LEADING_GREETING, "").trim();
+  return /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(stripped)
+    || /^\s*(?:estoy|estamos) (?:de vacaciones|fuera(?: de (?:la )?(?:oficina|correo))?)\b/i.test(stripped)
+    || /\b(?:escribir[eé]|responder[eé]|contestar[eé])\b[^.\n]{0,40}\ba mi regreso\b/i.test(content);
+}
+
 export function automatedReplyText(subject: string, body: string, legacySubject = false) {
   const normalize = (text: string) => text.normalize("NFKC").replace(/[‘’]/g, "'");
   const header = normalize(subject.trim());
@@ -72,12 +82,13 @@ export function automatedReplyText(subject: string, body: string, legacySubject 
   const match = outOfOffice.exec(header);
   const subjectSignal = match && (legacySubject || match.index === 0) ? match[0] : "";
   const autoResponse = /(?:^|[.!]\s+)this is an? (?:auto(?:matic)?[- ]?(?:reply|response))/i.test(content);
-  const away = /^\s*(?:i(?:'m| am| will be) |we(?:'re| are| will be) )?(?:currently )?(?:out of (?:the )?office|away from (?:the |my )?office)\b/i.test(content);
+  const away = awayNotice(content);
   const autoWording = autoResponse || Boolean(subjectSignal && /^auto/i.test(subjectSignal));
   // Auto-reply labels still read as out of office when the same message says
   // the person is away or will answer on return. Vacation, leave, holiday, and
-  // "on my return" / "when I'm back" are the same class of evidence.
-  const awayOrReturn = /\b(?:out of (?:the )?office|away from (?:the |my )?(?:office|desk|email)|on (?:annual )?leave\b|on (?:vacation|holiday|pto)\b|(?:i(?:'m| am)|we(?:'re| are)) (?:currently )?away\b|(?:upon|on) (?:my |our )?return\b|when i(?:'m| am)? (?:back|return)\b|i(?:'ll| will) be back\b)/i
+  // "on my return" / "when I'm back" are the same class of evidence. Spanish
+  // vacation/away/return wording is the same class.
+  const awayOrReturn = /\b(?:out of (?:the )?office|away from (?:the |my )?(?:office|desk|email)|on (?:annual )?leave\b|on (?:vacation|holiday|pto)\b|(?:i(?:'m| am)|we(?:'re| are)) (?:currently )?away\b|(?:upon|on) (?:my |our )?return\b|when i(?:'m| am)? (?:back|return)\b|i(?:'ll| will) be back\b|estoy de vacaciones|estamos de vacaciones|estoy fuera\b|estamos fuera\b|fuera de (?:la )?oficina|a mi regreso)\b/i
     .test(`${header}\n${content}`);
   if (away || (subjectSignal && !/^auto/i.test(subjectSignal)) || (autoWording && awayOrReturn)) return "out_of_office";
   if (autoResponse || subjectSignal) return "auto_reply";
@@ -126,7 +137,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   if (optOut.test(evidence)) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
-  if (!questions.length && !unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
+  if (!unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
     for (const line of [content, authoredSubject && subject.trim()].join("\n").split("\n")) {
       const clause = affirmative.exec(line.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[!.]+\?/g, "?"))?.[1];
       if (!clause) continue;
