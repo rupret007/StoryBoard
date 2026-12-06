@@ -14,6 +14,8 @@ const cases = [
   ["quoted pitch does not make a yes", "Re: Test Band", "Who else is on the bill?\n\nOn Mon, Test Band wrote:\n> Confirmed for your room?", "needs_info"],
   ["enthusiastic yes without date or money", "", "Yes! Let's do it.", "yes"],
   ["we're in as a short affirmative", "", "We're in. Excited to host.", "yes"],
+  ["yes plus a follow-up question is still yes", "", "Yes, we'd love to have you. What's the typical draw on a weeknight?", "yes"],
+  ["we're in plus a bill question is still yes", "", "We're in. Who else is on the bill that night?", "yes"],
   ["unclear", "", "Hmm.", "unknown"]
 ];
 
@@ -36,6 +38,26 @@ test("auto-reply wording without away or return wording stays auto-reply", () =>
   assert.equal(
     automatedReplyText("Automatic reply: Received", "This is an automatic response. A coordinator will read submissions in order."),
     "auto_reply"
+  );
+});
+
+test("Spanish vacation or away wording is out of office", () => {
+  // New wording, not the hard-set Spanish vacation lines.
+  assert.equal(
+    automatedReplyText("Automatic reply", "Estoy de vacaciones hasta el lunes. Escribiré a mi regreso."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Re: Available Friday", "Thanks — estoy fuera hasta el miércoles."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Re: Routing", "Thanks — I am out of the office until Wednesday."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Re: Pitch", "Thanks, a Friday in March could work for us."),
+    null
   );
 });
 

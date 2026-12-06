@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PageHeader, SurfaceCard } from "@storyboard/ui";
-import { pitchTemplateKinds, type BookingTemplateValues } from "@storyboard/shared";
+import { parseBookingFollowUpCadence, pitchTemplateKinds, type BookingFollowUpCadence, type BookingTemplateValues } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
@@ -20,6 +20,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
   const showCampaignTools = !firstRunPitch && !firstRunTemplate;
   let campaigns: BookingCampaign[] = [];
   let followUps: FollowUpRow[] | null = null;
+  let cadence = parseBookingFollowUpCadence({});
   let canManage = false;
   let prospects: BookingProspect[] = [];
   let contacts: Contact[] = [];
@@ -42,7 +43,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
     accessState = access.accessState;
     canManage = access.canManage;
     const readOptions = { cache: "no-store", artistId } as const;
-    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult, followUpRows] =
+    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult, followUpRows, cadenceResult] =
     await Promise.allSettled([
       firstRunTemplate ? [] : serverApiFetch<BookingCampaign[]>("/booking-campaigns", readOptions),
       showCampaignTools ? serverApiFetch<BookingProspect[]>("/booking-prospects", readOptions) : [],
@@ -52,7 +53,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
       access.canManage ? Promise.all(pitchTemplateKinds.map((kind) =>
         serverApiFetch<DocumentTemplate[]>(`/document-templates?kind=${kind}`, readOptions)
       )) : [],
-      showCampaignTools ? serverApiFetch<FollowUpRow[]>("/booking-campaigns/follow-ups", readOptions) : null
+      showCampaignTools ? serverApiFetch<FollowUpRow[]>("/booking-campaigns/follow-ups", readOptions) : null,
+      showCampaignTools ? serverApiFetch<BookingFollowUpCadence>("/booking-campaigns/follow-ups/cadence", readOptions) : parseBookingFollowUpCadence({})
     ]);
     if (showCampaignTools) {
       try {
@@ -67,6 +69,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
       }
     }
     if (followUpRows.status === "fulfilled") followUps = followUpRows.value;
+    if (cadenceResult.status === "fulfilled") cadence = parseBookingFollowUpCadence(cadenceResult.value);
     campaignsLoaded = campaignRows.status === "fulfilled";
     if (campaignRows.status === "fulfilled") campaigns = campaignRows.value;
     if (prospectRows.status === "fulfilled") prospects = prospectRows.value;
@@ -113,7 +116,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
       {showCampaignTools ? <TripRoutesCard trips={tripRoutes} loadError={tripLoadError} /> : null}
       {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
       {showCampaignTools && (followUps ? (
-        <FollowUpsPanel artistId={artistId} canManage={canManage} rows={followUps} />
+        <FollowUpsPanel artistId={artistId} canManage={canManage} isOwner={isOwner} rows={followUps} cadence={cadence} />
       ) : (
         <SurfaceCard>
           <h2 className="text-lg font-semibold">Follow-ups</h2>
