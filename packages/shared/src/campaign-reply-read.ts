@@ -187,8 +187,8 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
   return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, value]) => value))];
 }
 
-/** A named date that is only up to that day is a window, not that night. */
-const UP_TO_WINDOW = /\bup\s+to\s+/gi;
+/** A named date that is only up to or by that day is a window, not that night. */
+const UP_TO_WINDOW = /\bup\s+to\s+|(?<!\b(?:come|stop|drop|swing|stand)\s+)\bby\s+/gi;
 
 function upToWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
