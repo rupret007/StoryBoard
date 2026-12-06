@@ -47,6 +47,8 @@ test("needs-you replies from both sources show with counts, labels and the mailb
   assert.match(all, /Offer/);
   assert.match(all, /Said yes/);
   assert.match(all, /3 days waiting/);
+  assert.deepEqual(elements(tree).filter(({ type }) => type === "li").map(({ props }) => props.id),
+    ["triage-campaign-r1", "triage-agent-a1"]);
   assert.deepEqual(elements(tree).filter(({ type }) => type === "a").map(({ props: p }) => p.href), ["/booking-inbox#reply-r1", "/booking-agent?tab=replies"]);
   const buttons = elements(tree).filter(({ type }) => type === "button");
   assert.deepEqual(buttons.map((button) => text(button)), ["Prepare an answer for approval", "Start a deal"],
