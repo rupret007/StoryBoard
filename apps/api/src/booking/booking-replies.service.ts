@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CAMPAIGN_REPLY_READ_VERSION, defaultPreferredShowDays, isBookingOptedOut, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
 import {
   ApprovalStatus,
+  BookingCampaignDeliveryStatus,
   BookingCampaignRecipientStatus,
   BookingOptOutKind,
   BookingOptOutSource,
@@ -73,12 +74,29 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
 export class BookingRepliesService {
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService, private readonly approvals: ApprovalsService) {}
 
-  async settings(artistId: string) {
+  async settings(artistId: string, includeSendStatus = false) {
     const settings = await this.prisma.client.artistBookingReplySettings.findUnique({ where: { artistId } });
     const connection = await this.prisma.client.integrationConnection.findUnique({ where: { artistId_provider: { artistId, provider: "google" } }, select: { status: true, scopes: true } });
     const deploymentEnabled = this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED") ?? false;
     const scopeReady = connection?.status === "active" && connection.scopes.includes(GMAIL_READONLY_SCOPE);
-    return { syncEnabled: settings?.syncEnabled ?? false, aiAnalysisEnabled: settings?.aiAnalysisEnabled ?? false, lastSyncedAt: settings?.lastSyncedAt ?? null, lastSyncError: settings?.lastSyncError ?? null, deploymentEnabled, scopeReady, reconnectRequired: deploymentEnabled && (connection?.status === GOOGLE_RECONNECT_REQUIRED_STATUS || (connection?.status === "active" && !scopeReady)) };
+    const sent = includeSendStatus ? await this.prisma.client.bookingCampaignDelivery.findFirst({
+      where: {
+        artistId,
+        status: BookingCampaignDeliveryStatus.sent,
+        approval: { artistId, actionType: "outbound_email_send_batch" }
+      },
+      select: { id: true }
+    }) : null;
+    return {
+      syncEnabled: settings?.syncEnabled ?? false,
+      aiAnalysisEnabled: settings?.aiAnalysisEnabled ?? false,
+      lastSyncedAt: settings?.lastSyncedAt ?? null,
+      lastSyncError: settings?.lastSyncError ?? null,
+      deploymentEnabled,
+      scopeReady,
+      reconnectRequired: deploymentEnabled && (connection?.status === GOOGLE_RECONNECT_REQUIRED_STATUS || (connection?.status === "active" && !scopeReady)),
+      ...(includeSendStatus ? { hasSentPitch: Boolean(sent) } : {})
+    };
   }
 
   /** Saved facts a rules answer may use: links from the booking profile and who signs. */
