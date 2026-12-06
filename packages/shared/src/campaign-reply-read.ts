@@ -384,7 +384,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const boundNights = dayToDayWindowNamedDates(text, message.receivedAt);
   const takenNights = unavailableNamedDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !boundNights.has(day) && !takenNights.has(day) && !maybeNights.has(day));
+  const dayToDayNights = dayToDayWindowNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !boundNights.has(day) && !takenNights.has(day) && !maybeNights.has(day) && !dayToDayNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
