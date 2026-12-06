@@ -84,7 +84,7 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
 
   return (
     <SurfaceCard>
-      <section aria-labelledby="holds-heading" data-testid="holds">
+      <section id="holds" aria-labelledby="holds-heading" data-testid="holds">
         <div className="flex items-center gap-2">
           <CalendarClock className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
           <h2 id="holds-heading" className="text-lg font-semibold">Holds</h2>
@@ -96,7 +96,7 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
         ) : (
           <ol className="mt-4 space-y-3">
             {holds.holds.map((hold) => (
-              <li key={hold.id} className="rounded-lg border border-[var(--border-subtle)] p-3 text-sm">
+              <li key={hold.id} id={`hold-${hold.id}`} className="scroll-mt-6 rounded-lg border border-[var(--border-subtle)] p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={STATE[hold.state].variant}>{STATE[hold.state].label}</Badge>
                   <span className="font-semibold wrap-anywhere">{hold.title}</span>
