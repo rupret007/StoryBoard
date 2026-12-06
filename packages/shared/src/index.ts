@@ -64,6 +64,7 @@ export * from "./reply-intent";
 export * from "./campaign-reply-read";
 export * from "./band-rules";
 export * from "./booking-holds";
+export * from "./travel-buffer";
 export * from "./venue-do-not-contact";
 export * from "./deal-flow";
 export * from "./grokbot-handoff";

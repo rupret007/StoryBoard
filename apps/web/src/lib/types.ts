@@ -244,6 +244,10 @@ export type BookingReply = {
   suggestedReplySubject?: string | null;
   suggestedReplyBody?: string | null;
   confidence?: number | null;
+  /** "rules", "openai" or "logged"; null before anything read it. */
+  analysisMode?: string | null;
+  /** Short reasons for the read. */
+  evidence?: string[] | null;
   analyzedAt?: string | null;
   termsAppliedAt?: string | null;
   recipient: BookingCampaignRecipient & { campaign: BookingCampaign };

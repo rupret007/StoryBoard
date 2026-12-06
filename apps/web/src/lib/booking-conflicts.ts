@@ -1,5 +1,5 @@
 export type BookingConflict = {
-  kind: "show" | "hold" | "offer" | "time_off";
+  kind: "show" | "hold" | "offer" | "time_off" | "travel";
   label: string;
   href: string;
 };
