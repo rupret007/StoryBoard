@@ -15,7 +15,8 @@ import {
   bookingCampaignPatchSchema,
   bookingCampaignPrepareApprovalSchema,
   bookingCampaignRecipientCreateSchema,
-  bookingCampaignRecipientPatchSchema
+  bookingCampaignRecipientPatchSchema,
+  bookingFollowUpCadencePatchSchema
 } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -67,6 +68,34 @@ export class BookingCampaignsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     return this.followUps.list(await this.artistId(operator.id, req, artistHeader));
+  }
+
+  /** Band follow-up spacing. Defaults to 7 then 14 days. Read-only for every member. */
+  @Get("follow-ups/cadence")
+  async followUpCadence(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    return this.followUps.cadence(await this.artistId(operator.id, req, artistHeader));
+  }
+
+  /** Owner-only. Still at most two follow-ups; nothing is sent. */
+  @Patch("follow-ups/cadence")
+  async updateFollowUpCadence(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertOwner(operator.id, artistId);
+    const parsed = bookingFollowUpCadencePatchSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.followUps.updateCadence(artistId, parsed.data, {
+      actorLabel: operator.email,
+      actorOperatorId: operator.id
+    });
   }
 
   /** Prepares follow-up approvals. Nothing is sent or drafted until a person approves and executes. */

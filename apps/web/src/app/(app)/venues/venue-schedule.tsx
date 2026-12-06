@@ -1,7 +1,7 @@
 // Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
 "use client";
 
-import { describeTaskDueDate, programmingMonthNames } from "@storyboard/shared";
+import { describeTaskDueDate, operatorActionErrorMessage, programmingMonthNames } from "@storyboard/shared";
 import { Badge } from "@storyboard/ui";
 import { useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -18,6 +18,7 @@ export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
   const [months, setMonths] = useState(venue.programmingMonths ?? []);
   const [date, setDate] = useState(venue.nextContactAt?.slice(0, 10) ?? "");
   const [feedback, setFeedback] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [busy, setBusy] = useState(false);
   const suggestedDay = describeTaskDueDate(suggestion);
   const savedDay = describeTaskDueDate(venue.nextContactAt);
@@ -28,6 +29,7 @@ export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setFeedback("");
+    setSaveError("");
     try {
       await scopedApiFetch(artistId)(`/venues/${venue.id}`, {
         method: "PATCH", json: {
@@ -39,7 +41,7 @@ export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
       setFeedback("Venue schedule saved.");
       onSaved();
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : "Could not save venue schedule.");
+      setSaveError(operatorActionErrorMessage(error, "Could not check whether the schedule was saved. Reopen the venue to check the saved dates before trying again."));
     } finally {
       setBusy(false);
     }
@@ -71,6 +73,7 @@ export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
       <textarea id="venue-next-contact-note" name="nextContactNote" maxLength={500} className="sb-input min-h-11" defaultValue={venue.nextContactNote ?? ""} />
       <button className="sb-btn-primary min-h-11" disabled={busy}>Save venue schedule</button>
       {feedback ? <p role="status" className="text-sm">{feedback}</p> : null}
+      {saveError ? <p role="alert" className="text-sm text-rose-200">{saveError}</p> : null}
     </form>
   ) : (
     <div id="venue-schedule" className="space-y-2 text-sm">

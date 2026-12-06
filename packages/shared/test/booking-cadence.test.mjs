@@ -53,8 +53,31 @@ test("the execute-time stop list is the same list minus pending and due-date che
 
 test("cadence is 7 days to the first follow-up and 14 more to the last", () => {
   assert.deepEqual([...shared.BOOKING_FOLLOW_UP_CADENCE_DAYS], [7, 14]);
+  assert.equal(shared.BOOKING_MAX_FOLLOW_UPS, 2);
   assert.equal(shared.nextFollowUpDueAt(1, now).toISOString(), "2030-03-24T15:00:00.000Z");
   assert.equal(shared.nextFollowUpDueAt(2, now), null);
+});
+
+test("a band cadence of two positive day counts is valid and used for due dates", () => {
+  const parse = (value) => shared.bookingFollowUpCadencePatchSchema.safeParse(value);
+  assert.deepEqual(parse({ firstDays: 7, secondDays: 14 }).data, { firstDays: 7, secondDays: 14 });
+  assert.deepEqual(parse({ firstDays: 1, secondDays: 90 }).data, { firstDays: 1, secondDays: 90 });
+  assert.deepEqual(shared.bookingFollowUpCadenceDays({ firstDays: 3, secondDays: 5 }), [3, 5]);
+  assert.equal(shared.nextFollowUpDueAt(1, now, [3, 5]).toISOString(), "2030-03-15T15:00:00.000Z");
+  assert.equal(shared.nextFollowUpDueAt(2, now, [3, 5]), null);
+  assert.equal(shared.followUpDecision({ ...base, followUpCount: 2 }, now).reason, "sequence_complete");
+});
+
+test("cadence rejects empty, extra, non-integer, out-of-range, and more than two follow-ups", () => {
+  const parse = (value) => shared.bookingFollowUpCadencePatchSchema.safeParse(value);
+  for (const value of [
+    {}, { firstDays: 7 }, { secondDays: 14 }, { firstDays: 7, secondDays: 14, thirdDays: 21 },
+    { firstDays: 0, secondDays: 14 }, { firstDays: 7, secondDays: 0 }, { firstDays: -1, secondDays: 14 },
+    { firstDays: 7.5, secondDays: 14 }, { firstDays: "7", secondDays: 14 }, { firstDays: 7, secondDays: 91 },
+    { firstDays: 1, secondDays: 14, extra: 1 }
+  ]) {
+    assert.equal(parse(value).success, false, JSON.stringify(value));
+  }
 });
 
 test("automatic stage moves only go forward and stop at offer", () => {

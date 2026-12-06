@@ -23,7 +23,11 @@ test("reply signals distinguish delivery reports, auto replies and human message
     [{ body: "Hi there! This is an automatic response from our studio." }, "auto_reply"],
     [{ body: "I was out of office yesterday and can review this today." }, "human"],
     [{ subject: "Re: Undeliverable", body: "Try again.\n> 550 5.1.1 User unknown" }, "human"],
-    [{ body: "The old error was 550 5.1.1 User unknown." }, "human"]
+    [{ body: "The old error was 550 5.1.1 User unknown." }, "human"],
+    [{ subject: "Automatic response: Taking leave", body: "I'm on annual leave this week and will write back when I'm back." }, "out_of_office"],
+    [{ subject: "Auto-reply from the desk", body: "Currently away from email. I'll reply on my return." }, "out_of_office"],
+    [{ subject: "Thanks for writing", body: "This is an automatic reply. We're on holiday until next week." }, "out_of_office"],
+    [{ subject: "Automatic reply: Received", body: "This is an automatic response. A coordinator will read submissions in order." }, "auto_reply"]
   ]) {
     const result = detectAutomated({ fromEmail: "booking@example.com", subject: "", body: "", ...input });
     assert.equal(result.kind, expected, JSON.stringify(input));

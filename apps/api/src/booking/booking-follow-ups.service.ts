@@ -3,11 +3,14 @@ import { BadRequestException, ConflictException, Injectable } from "@nestjs/comm
 import {
   BOOKING_FINAL_FOLLOW_UP_TEMPLATE,
   BOOKING_FOLLOW_UP_BATCH_LIMIT,
+  bookingFollowUpCadencePatchSchema,
   followUpDecision,
+  parseBookingFollowUpCadence,
   isBookingOptedOut,
   renderBookingPitchText,
   splitPitchTemplate,
   starterPitchTemplates,
+  type BookingFollowUpCadence,
   type FollowUpStopReason
 } from "@storyboard/shared";
 import {
@@ -99,6 +102,58 @@ export class BookingFollowUpsService {
       unconfirmedFollowUp,
       opportunityStage: row.opportunity?.stage ?? null
     }, now);
+  }
+
+  async cadence(artistId: string): Promise<BookingFollowUpCadence> {
+    const artist = await this.prisma.client.artist.findUnique({
+      where: { id: artistId },
+      select: { followUpFirstDays: true, followUpSecondDays: true }
+    });
+    return parseBookingFollowUpCadence({
+      firstDays: artist?.followUpFirstDays,
+      secondDays: artist?.followUpSecondDays
+    });
+  }
+
+  /** Owner-only. Changes spacing for later follow-ups; already stored due dates stay put. Nothing is sent. */
+  async updateCadence(
+    artistId: string,
+    patch: BookingFollowUpCadence,
+    actor: { actorLabel: string; actorOperatorId: string }
+  ): Promise<BookingFollowUpCadence> {
+    const parsed = bookingFollowUpCadencePatchSchema.parse(patch);
+    return this.prisma.client.$transaction(async (tx) => {
+      const current = await tx.artist.findUnique({
+        where: { id: artistId },
+        select: { id: true, followUpFirstDays: true, followUpSecondDays: true }
+      });
+      if (!current) throw new BadRequestException("Band not found");
+      const before = parseBookingFollowUpCadence({
+        firstDays: current.followUpFirstDays,
+        secondDays: current.followUpSecondDays
+      });
+      const saved = await tx.artist.update({
+        where: { id: artistId },
+        data: { followUpFirstDays: parsed.firstDays, followUpSecondDays: parsed.secondDays },
+        select: { followUpFirstDays: true, followUpSecondDays: true }
+      });
+      const after = parseBookingFollowUpCadence({
+        firstDays: saved.followUpFirstDays,
+        secondDays: saved.followUpSecondDays
+      });
+      await tx.auditEvent.create({
+        data: {
+          artistId,
+          aggregateType: "Artist",
+          aggregateId: artistId,
+          action: "booking_campaign.follow_up_cadence_changed",
+          actorLabel: actor.actorLabel,
+          actorOperatorId: actor.actorOperatorId,
+          metadata: { before, after }
+        }
+      });
+      return after;
+    });
   }
 
   /** Every pitched recipient with its follow-up state; nothing is written. */

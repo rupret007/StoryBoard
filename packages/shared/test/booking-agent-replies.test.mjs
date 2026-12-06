@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyBookingAgentReply as classify } from "../dist/index.js";
+import { automatedReplyText, classifyBookingAgentReply as classify } from "../dist/index.js";
 
 const cases = [
   ["opt-out wins over yes", "Re: Test Band", "Yes, let's book it. Also please unsubscribe me.", "opt_out"],
@@ -16,6 +16,28 @@ const cases = [
   ["we're in as a short affirmative", "", "We're in. Excited to host.", "yes"],
   ["unclear", "", "Hmm.", "unknown"]
 ];
+
+test("auto-reply wording plus away or return wording is out of office", () => {
+  assert.equal(
+    automatedReplyText("Automatic response: Taking leave", "I'm on annual leave this week and will write back when I'm back."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Auto-reply from the desk", "Currently away from email. I'll reply on my return."),
+    "out_of_office"
+  );
+  assert.equal(
+    automatedReplyText("Thanks for writing", "This is an automatic reply. We're on holiday until next week."),
+    "out_of_office"
+  );
+});
+
+test("auto-reply wording without away or return wording stays auto-reply", () => {
+  assert.equal(
+    automatedReplyText("Automatic reply: Received", "This is an automatic response. A coordinator will read submissions in order."),
+    "auto_reply"
+  );
+});
 
 for (const [name, subject, body, expected] of cases) {
   test(`reply classifier: ${name}`, () => {
