@@ -336,6 +336,12 @@ export type ApprovalReconciliation = {
 
 export type ApprovalLifecycleItem = ApprovalRequest & {
   lifecycleStage: ApprovalLifecycleStage;
+  pitchFit?: {
+    score: number | null;
+    venueCount: number;
+    scoredVenueCount: number;
+    reasons: string[];
+  };
   sourceKey: string | null;
   opportunityId: string | null;
   eventId: string | null;

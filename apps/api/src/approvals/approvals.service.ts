@@ -64,6 +64,7 @@ import {
   socialPostBatchApprovalIsSimulated,
   type ApprovalReconciliationInput
 } from "./approval-reconciliation";
+import { rankPendingPitches } from "./pitch-queue";
 
 type OutboundDraftPayload = {
   venueId?: string;
@@ -1331,7 +1332,7 @@ export class ApprovalsService {
             canExecute: completeCounts.readyToExecute > 0,
             canReconcile: completeCounts.needsReconciliation > 0
           };
-    const rows = await this.prisma.client.approvalRequest.findMany({
+    const queueQuery = {
       where: {
         artistId,
         status: { in: [...APPROVAL_LIFECYCLE_RELEVANT_STATUSES] },
@@ -1366,11 +1367,10 @@ export class ApprovalsService {
           }
         }
       },
-      orderBy: { createdAt: "asc" },
-      skip: queryWindow.skip,
-      take: queryWindow.take
-    });
-    const items = rows.flatMap((row) => {
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+    } satisfies Prisma.ApprovalRequestFindManyArgs;
+    const rows = await this.prisma.client.approvalRequest.findMany({ ...queueQuery, ...queryWindow });
+    const projectRows = (results: typeof rows) => results.flatMap((row) => {
       const item = projectApprovalLifecycleItem(
         row,
         row.actionType === "social_post_batch"
@@ -1387,13 +1387,20 @@ export class ApprovalsService {
       needsReconciliation,
       reconciled,
       approvedNotExecutable
-    } = partitionApprovalLifecycle(items, observedAt);
+    } = partitionApprovalLifecycle(projectRows(rows), observedAt);
+    const rankedPending = await rankPendingPitches(this.prisma.client, artistId, pendingDecision, observedAt, async (ids) => {
+      const replacements = await this.prisma.client.approvalRequest.findMany({
+        ...queueQuery,
+        where: { ...queueQuery.where, id: { in: ids }, status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] } }
+      });
+      return projectRows(replacements);
+    });
     return {
       policyVersion: APPROVAL_LIFECYCLE_POLICY_VERSION,
       observedAt: observedAt.toISOString(),
       capabilities,
       counts: completeCounts,
-      pendingDecision,
+      pendingDecision: rankedPending,
       readyToExecute,
       executionInProgress,
       needsReconciliation,
