@@ -572,6 +572,40 @@ test("rules read stores only the nights the reader treats as holdable, not every
   );
 });
 
+test("a night already on hold for another band is not stored for the picker and the hold endpoint refuses it", async () => {
+  const holdCalls = [];
+  const holds = { place: async (artistId, opportunityId, input) => { holdCalls.push({ artistId, opportunityId, input }); return { held: true }; } };
+  const hold = (date) => ({ date, expiresOn: "2027-01-01" });
+
+  // Karen's example: a yes whose only named night is held elsewhere.
+  const yes = serviceFixture({ threadMessages: venueReply("Sounds great. June 8 is already on hold for another band.\n\nThanks,\nDana") });
+  yes.service.holds = holds;
+  await yes.service.sync("artist-a", "owner", "operator-a");
+  const [yesReply] = yes.state.replies;
+  assert.equal(yesReply.proposedDate, null, "no hold night is stored");
+  assert.ok(!Array.isArray(yesReply.proposedDates) || yesReply.proposedDates.length === 0, "no offered dates are stored");
+  await assert.rejects(
+    () => yes.service.placeHold("artist-a", yesReply.id, hold("2027-06-08"), "owner", "operator-a"),
+    /didn't offer a date/
+  );
+
+  // The held night next to an open one: only the open night is offered and holdable.
+  const mixed = serviceFixture({ threadMessages: venueReply("Sounds good. June 8 is on hold for someone else, but June 15 is open.\n\nThanks,\nDana") });
+  mixed.service.holds = holds;
+  await mixed.service.sync("artist-a", "owner", "operator-a");
+  const [mixedReply] = mixed.state.replies;
+  assert.deepEqual(mixedReply.proposedDates, ["2027-06-15"]);
+  assert.equal(mixedReply.proposedDate.toISOString(), "2027-06-15T12:00:00.000Z");
+  await assert.rejects(
+    () => mixed.service.placeHold("artist-a", mixedReply.id, hold("2027-06-08"), "owner", "operator-a"),
+    /Pick one of the dates the venue offered/
+  );
+  assert.equal(holdCalls.length, 0, "the holds service is never reached for a held-elsewhere night");
+  await mixed.service.placeHold("artist-a", mixedReply.id, hold("2027-06-15"), "owner", "operator-a");
+  assert.equal(holdCalls.length, 1);
+  assert.equal(holdCalls[0].input.date, "2027-06-15");
+});
+
 test("an offer read by rules stores the fee and moves the booking to offer", async () => {
   const { service, state } = serviceFixture({
     existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },

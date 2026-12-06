@@ -358,6 +358,21 @@ function unavailableNamedDates(text: string, receivedAt: Date | string) {
   return taken;
 }
 
+/**
+ * Named nights that are already on hold for another band, in the same clause
+ * as the hold wording (`HELD_ELSEWHERE`). That wording used to only steer the
+ * reply's kind; the night itself still reached the picker, so "June 8 is
+ * already on hold for another band" offered a hold button for June 8.
+ */
+function heldElsewhereNamedDates(text: string, receivedAt: Date | string) {
+  const held = new Set<string>();
+  for (const clause of bookingClauses(text)) {
+    if (!HELD_ELSEWHERE.test(clause)) continue;
+    for (const day of campaignReplyDates(clause, receivedAt)) held.add(day);
+  }
+  return held;
+}
+
 /** Named nights marked only as a maybe / still-to-check in their own clause. */
 function tentativeNamedDates(text: string, receivedAt: Date | string) {
   const maybe = new Set<string>();
@@ -528,6 +543,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const dates = campaignReplyDates(text, message.receivedAt);
   const occupiedNights = occupiedNamedDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
+  const heldNights = heldElsewhereNamedDates(text, message.receivedAt);
   const takenNights = unavailableNamedDates(text, message.receivedAt);
   const aroundNights = aroundWindowNamedDates(text, message.receivedAt);
   const orSoNights = orSoNamedDates(text, message.receivedAt);
@@ -537,7 +553,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const untilNights = untilThroughWindowNamedDates(text, message.receivedAt);
   const betweenNights = betweenWindowNamedDates(text, message.receivedAt);
   const fromToNights = fromToWindowNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day));
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !heldNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
@@ -639,7 +655,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
     }
   }
 
-  const holdNight = kind === "offered_date" ? offeredDates[0] ?? dates[0] : dates[0];
+  // A night already on hold for another band is never the night to hold.
+  const holdNight = kind === "offered_date" ? offeredDates[0] ?? dates.find((day) => !heldNights.has(day)) : dates.find((day) => !heldNights.has(day));
   const read = {
     kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
     intent: INTENT[kind], confidence, dates, offeredDates,
