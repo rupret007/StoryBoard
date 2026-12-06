@@ -397,7 +397,10 @@ export class BookingRepliesService {
       throw new BadRequestException("Link an opportunity before holding a date from this reply");
     }
     const offered = replyOfferedDates(reply);
-    if (offered.length && !offered.includes(input.date)) {
+    if (!offered.length) {
+      throw new BadRequestException("This reply didn't offer a date — pick one from your calendar instead.");
+    }
+    if (!offered.includes(input.date)) {
       throw new BadRequestException("Pick one of the dates the venue offered, or hold from the booking page.");
     }
     const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId });

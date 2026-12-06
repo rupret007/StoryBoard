@@ -182,3 +182,83 @@ test("direct-hold-from-reply: offered dates are persisted and a one-tap hold cre
   // Keep the test hermetic: no real provider was ever reached.
   assert.equal(mailbox.realProviderCalls, 0);
 });
+
+test("direct-hold-from-reply: a reply with no offered dates cannot be held from a date in the body", async (t) => {
+  const client = createPrismaClient();
+  const artistId = `test-reply-hold-none-${randomUUID()}`;
+  const operatorIds = [];
+  let app;
+  t.after(async () => {
+    try {
+      await app?.close();
+      await client.bookingReply.deleteMany({ where: { artistId } });
+      await client.bookingCampaign.deleteMany({ where: { artistId } });
+      await client.artist.deleteMany({ where: { id: artistId } });
+      await client.operator.deleteMany({ where: { id: { in: operatorIds } } });
+    } finally {
+      await client.$disconnect();
+    }
+  });
+
+  await client.artist.create({ data: { id: artistId, slug: artistId, name: "Example Reply Hold Band" } });
+  const owner = await client.operator.create({ data: { email: `owner-${artistId}@example.test` } });
+  operatorIds.push(owner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: owner.id, role: "owner" } });
+  await client.artistBookingProfile.create({ data: {
+    artistId, homeCity: "Oklahoma City", genres: ["Rock"], targetCapacityMin: 100, targetCapacityMax: 300,
+    bookingPitch: "Original rock set."
+  } });
+  await client.integrationConnection.create({ data: {
+    artistId, provider: "google", accountLabel: "band@example.test",
+    scopes: [GMAIL_SCOPE, GMAIL_READONLY_SCOPE], status: "active"
+  } });
+  await client.artistBookingReplySettings.create({ data: { artistId, syncEnabled: true } });
+
+  const venue = await client.venue.create({ data: { artistId, name: "Example Folded Moon Room", city: "Oklahoma City" } });
+  const opportunity = await client.bookingOpportunity.create({ data: {
+    artistId, venueId: venue.id, title: `Show at ${venue.name}`, stage: "conversation"
+  } });
+  const campaign = await client.bookingCampaign.create({ data: {
+    artistId, name: "Example OKC pitch",
+    subjectTemplate: "Booking inquiry", bodyTemplate: "Hi"
+  } });
+  const contact = await client.contact.create({ data: { artistId, fullName: "Example Booker", email: "moon-room@example.test", venueId: venue.id } });
+  const prospect = await client.bookingProspect.create({ data: {
+    artistId, kind: "venue", status: "qualified", name: venue.name, city: "Oklahoma City", contactId: contact.id, venueId: venue.id
+  } });
+  const recipient = await client.bookingCampaignRecipient.create({ data: {
+    campaignId: campaign.id, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status: "sent"
+  } });
+
+  // The body names a calendar day, but the reader stored no offered dates.
+  const mentioned = dayISO(21);
+  const reply = await client.bookingReply.create({ data: {
+    artistId, recipientId: recipient.id, opportunityId: opportunity.id,
+    providerMessageId: `test-msg-${randomUUID()}`, providerThreadId: `test-thread-${randomUUID()}`,
+    fromEmail: contact.email, subject: "Re: Booking inquiry",
+    snippet: `We are around ${mentioned}, but nothing is offered yet.`,
+    summary: "No date offered.", intent: "unclear", analysisMode: "rules", analyzedAt: new Date(),
+    proposedDate: null,
+    proposedDates: [],
+    receivedAt: new Date()
+  } });
+
+  const sessionSecret = randomUUID();
+  const mailbox = new SimulatedMailbox();
+  app = await buildApp(client, artistId, mailbox, sessionSecret);
+  await app.init();
+  const cookie = `${SESSION_COOKIE_NAME}=${signSessionPayload({
+    v: 1, operatorId: owner.id, currentArtistId: artistId, iat: Date.now(), exp: Date.now() + 300_000
+  }, sessionSecret)}`;
+
+  const expiresOn = dayISO(10);
+  const rejected = await app.inject({
+    method: "POST", url: `/booking-replies/${reply.id}/place-hold`,
+    headers: { cookie }, payload: { date: mentioned, expiresOn }
+  });
+  assert.equal(rejected.statusCode, 400);
+  assert.match(JSON.parse(rejected.body).message ?? "", /didn't offer a date/i);
+  const still = await client.bookingOpportunity.findUnique({ where: { id: opportunity.id } });
+  assert.equal(still.stage, "conversation");
+  assert.equal(mailbox.realProviderCalls, 0);
+});
