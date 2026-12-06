@@ -4,6 +4,7 @@ import * as shared from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx");
+const errorCopy = loadWebModule("../src/app/(app)/approvals/approval-action-error.ts");
 
 function load(requests, refreshes, respond = async () => ({})) {
   let component;
@@ -11,7 +12,7 @@ function load(requests, refreshes, respond = async () => ({})) {
     useState: (initial) => component.useState(initial),
     useRef: (value) => component.useState({ current: value })[0]
   };
-  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
+  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react, "./approval-action-error": errorCopy } });
   const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {
     imports: {
       "@storyboard/shared": shared,
@@ -20,6 +21,7 @@ function load(requests, refreshes, respond = async () => ({})) {
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (artistId) => async (path, init) => { requests.push({ path, init, artistId }); return respond(path); } },
       "../approval-email-preview": preview,
+      "../approval-action-error": errorCopy,
       "../pitch-sends": pitchSends,
       react
     }
@@ -34,6 +36,7 @@ const text = (tree) => elements(tree).flatMap(({ type, props }) => typeof type =
 const buttons = (tree, label) => elements(tree).filter(({ type, props }) => type === "button" && text({ type, props }) === label);
 const item = (id, patch = {}) => ({
   id, title: `Draft reply ${id}`, status: "pending", actionType: "outbound_email_batch", campaignId: null, opportunityId: null, eventId: null,
+  capabilities: { canApprove: true, canReject: true },
   payload: { drafts: [{ message: { to: "booker@example.com", subject: `Re: ${id}`, body: "Hi Sam, Saturday works. Jess" } }], bookingReplyId: "r1" }, ...patch
 });
 const queue = (patch = {}) => ({ capabilities: { canDecide: true, canExecute: true, canReconcile: true }, pendingDecision: [item("a1"), item("a2")], ...patch });
@@ -74,14 +77,14 @@ test("a viewer sees the queue and edit links but no decision buttons", () => {
   assert.equal(elements(tree).filter(({ type, props }) => type === "a" && props.href === "/booking-inbox").length, 2);
 });
 
-test("a failed decision says nothing changed and keeps the buttons", async () => {
+test("a failed decision points to the saved status and keeps the buttons", async () => {
   const requests = [];
   const component = load(requests, [], async () => { throw new Error("This approval changed. Reload and try again."); });
   const props = { queue: queue({ pendingDecision: [item("a1")] }), loadError: null };
   buttons(component.render(props), "Approve")[0].props.onClick();
   await new Promise(setImmediate);
   const tree = component.render(props);
-  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "alert")), /This approval changed/);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "alert")), /Refresh Approvals to check whether your decision was saved/);
   assert.equal(buttons(tree, "Approve").length, 1);
 });
 
@@ -113,9 +116,26 @@ test("pitch approvals show their fit reasons in queue order and leave other appr
 
 test("voice flags on a draft are shown before deciding", () => {
   const tree = load([], []).render({ queue: queue({ pendingDecision: [item("a1", { payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: ["as_an_ai"] } })] }), loadError: null });
-  assert.match(text(tree), /Reads machine-written:\s+as_an_ai/);
+  assert.match(text(tree), /This draft has wording that sounds automated/);
+  assert.doesNotMatch(text(tree), /as_an_ai/);
   const stored = load([], []).render({ queue: queue({ pendingDecision: [item("a2", { payload: { drafts: [{ message: { subject: "Re", body: "x" } }], voiceFlags: [{ code: "dash", message: "Use a comma or period instead of a long dash.", excerpt: "x" }] } })] }), loadError: null });
-  assert.match(text(stored), /Reads machine-written:\s+Use a comma or period instead of a long dash\./, "stored lint objects show their message");
+  assert.match(text(stored), /Use a comma or period instead of a long dash\./, "stored lint objects show their message");
+});
+
+test("the phone queue tells a signed-out user to sign in before trying again", async () => {
+  const requests = [];
+  const component = load(requests, [], async () => {
+    throw Object.assign(new Error("401 SESSION_EXPIRED"), { status: 401 });
+  });
+  const props = { artistId: "example-band", queue: queue(), loadError: null };
+  buttons(component.render(props), "Approve")[0].props.onClick();
+  await new Promise(setImmediate);
+  const alert = elements(component.render(props)).find(({ props: p }) => p?.role === "alert");
+  const copy = text(alert);
+  assert.match(copy, /Sign in to StoryBoard again/);
+  assert.doesNotMatch(copy, /401|SESSION_EXPIRED/);
+  assert.deepEqual(shared.bookingCopyLintViolations(copy), []);
+  assert.deepEqual(requests.map(({ path }) => path), ["/approvals/a1/approve"]);
 });
 
 test("selected January pitches send in order after one deliberate tap and keep one result per row", async () => {

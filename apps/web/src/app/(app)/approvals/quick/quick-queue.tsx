@@ -7,13 +7,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
+import { approvalActionError } from "../approval-action-error";
 import { ApprovalEmailPreview, ApprovalPitchFit } from "../approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "../pitch-sends";
-
-function errorText(cause: unknown) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message
-    ? cause.message : "That did not work. Nothing changed. Try again.";
-}
 
 export function QuickQueue({ artistId, queue, loadError }: {
   artistId: string | null; queue: ApprovalWorkQueue | null; loadError: string | null;
@@ -43,7 +39,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {
-      setError(errorText(cause));
+      setError(approvalActionError(cause));
     } finally {
       setBusy(null);
     }
@@ -79,7 +75,7 @@ export function QuickQueue({ artistId, queue, loadError }: {
                     {item.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.excerpt}</p> : null}
                   </>
                 )}
-                {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">Reads machine-written: {item.voiceFlags.join(" ")} Edit before approving.</p> : null}
+                {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">{item.voiceFlags.join(" ")} Edit the draft before approving.</p> : null}
                 {decided ? (
                   <p role="status" className="mt-3 text-sm font-semibold">{decided === "approved" ? "Approved. Nothing was sent." : "Set aside. Nothing was sent."}</p>
                 ) : (

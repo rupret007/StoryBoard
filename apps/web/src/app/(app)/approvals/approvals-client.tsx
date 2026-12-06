@@ -15,12 +15,14 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep } from "@storyboard/shared";
+import { approvalActionError } from "./approval-action-error";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
   ApprovalReconciliationOutcome,
+  ApprovalRequest,
   ApprovalWorkQueue
 } from "@/lib/types";
 
@@ -54,7 +56,8 @@ export function ApprovalsClient({
   async function runAction(
     id: string,
     successMessage: string,
-    action: () => Promise<unknown>
+    action: () => Promise<unknown>,
+    failureMessage?: string
   ): Promise<boolean> {
     setBusyId(id);
     setActionError(null);
@@ -65,9 +68,7 @@ export function ApprovalsClient({
       router.refresh();
       return true;
     } catch (error) {
-      setActionError(
-        error instanceof Error ? error.message : "The approval action failed."
-      );
+      setActionError(approvalActionError(error, failureMessage));
       return false;
     } finally {
       setBusyId(null);
@@ -75,7 +76,7 @@ export function ApprovalsClient({
   }
 
   async function approve(id: string) {
-    await runAction(id, "Approval recorded. It is now ready for its separate execution step when supported.", () =>
+    await runAction(id, "Approval saved.", () =>
       apiFetch(`/approvals/${id}/approve`, { method: "POST" })
     );
   }
@@ -87,16 +88,21 @@ export function ApprovalsClient({
     try {
       await apiFetch(`/approvals/${approval.id}/approve`, { method: "POST" });
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "The approval action failed.");
+      setActionError(approvalActionError(error));
       setBusyId(null);
       return;
     }
     try {
-      await apiFetch(`/approvals/${approval.id}/execute`, { method: "POST", json: {} });
-      setNotice("Gmail drafts are ready. Nothing was sent.");
+      const result = await apiFetch<ApprovalRequest>(`/approvals/${approval.id}/execute`, { method: "POST", json: {} });
+      if (result.status !== "executed") {
+        setActionError("Approval saved. Check the result in Approvals and check Gmail before trying again.");
+        return;
+      }
+      const payload = isRecord(result.payload) ? result.payload : null;
+      const gmail = isRecord(payload?.executionResult) ? payload.executionResult.gmailMode : null;
+      setNotice(gmail === "mock" ? "Test drafts recorded." : "Draft result saved. Check Gmail Drafts for the messages.");
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "The run failed.";
-      setActionError(`Approved, but it did not run: ${reason} It is waiting under "Approved — ready to execute".`);
+      setActionError(approvalActionError(error, "Approval saved. Refresh Approvals and check Gmail before trying again. An item that is ready to execute can still be reviewed there."));
     } finally {
       setBusyId(null);
       router.refresh();
@@ -104,7 +110,7 @@ export function ApprovalsClient({
   }
 
   async function reject(id: string) {
-    const succeeded = await runAction(id, "Rejection recorded. No provider work was authorized.", () =>
+    const succeeded = await runAction(id, "Set aside.", () =>
       apiFetch(`/approvals/${id}/reject`, {
         method: "POST",
         json: { reason: reason.trim() || undefined }
@@ -120,13 +126,16 @@ export function ApprovalsClient({
     await runAction(
       id,
       dryRun
-        ? "Dry-run preview recorded. No provider was called and the approval remains ready."
-        : "Execution attempt finished. Review the recorded result before treating outside work as complete.",
+        ? "Preview saved. Review it before running this approval."
+        : "Result saved. Review it in Approvals.",
       () =>
         apiFetch(`/approvals/${id}/execute`, {
           method: "POST",
           json: dryRun ? { dryRun: true } : {}
-        })
+        }),
+      dryRun
+        ? "StoryBoard couldn’t show the preview. Refresh Approvals, then try the preview again."
+        : "StoryBoard couldn’t confirm the result. Refresh Approvals and check the service involved before trying again."
     );
   }
 
@@ -136,15 +145,16 @@ export function ApprovalsClient({
   ) {
     const successMessage =
       submission.outcome === "still_unknown"
-        ? "The provider check was recorded. The request remains quarantined because its outcome is still unknown."
+        ? "Your check was saved. Keep this request on hold until you can confirm what happened."
         : submission.outcome === "external_effect_observed"
-          ? "The observed external effect was recorded. This closes the quarantine without claiming the provider action succeeded."
-          : "The provider check found no external effect. A separate, newly reviewed request may now be prepared when the workflow supports it.";
+          ? "Your check was saved. Review what you found before linking it to StoryBoard or making changes."
+          : "Your check was saved. If you still need the work, prepare a new request for approval.";
     return runAction(id, successMessage, () =>
       apiFetch(`/approvals/${id}/reconciliations`, {
         method: "POST",
         json: submission
-      })
+      }),
+      "StoryBoard couldn’t confirm your check was saved. Open Approvals in another tab to check. If it’s missing, submit this form again with the same details."
     );
   }
 
@@ -164,7 +174,7 @@ export function ApprovalsClient({
               {loadError ?? "The approval queue could not be loaded."}
             </p>
             <p className="mt-2 text-xs text-[var(--text-muted)]">
-              Do not assume that provider work is clear or safe to repeat while this status is unavailable.
+              Check the connected service before repeating any work.
             </p>
           </div>
         </div>
@@ -208,7 +218,7 @@ export function ApprovalsClient({
       {!hasActiveWork ? (
         <EmptyState
           title="No approval work needs attention"
-          description="There are no decisions waiting, no approved provider actions ready to run, and no uncertain or failed attempts requiring review."
+          description="You’re caught up."
           icon={<ShieldCheck className="h-6 w-6" />}
         />
       ) : null}
@@ -221,7 +231,7 @@ export function ApprovalsClient({
               Execution in progress
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
-              These one-shot provider calls are still inside their execution lease. Wait for a final result; StoryBoard will not offer reconciliation or a replacement while the original request may still be running.
+              The first attempt may still be running. Refresh Approvals to check for a result before preparing a new request.
             </p>
           </div>
           {queue.executionInProgress.map((approval) => (
@@ -244,7 +254,7 @@ export function ApprovalsClient({
               Needs reconciliation
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
-              These requests are quarantined. Inspect the saved evidence and the provider before preparing replacement work. StoryBoard will not retry them.
+              Check the saved result and the affected service before preparing a new request.
             </p>
           </div>
           {queue.needsReconciliation.map((approval) => (
@@ -378,7 +388,7 @@ export function ApprovalsClient({
               Approved — ready to execute
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
-              Execution is a separate human action. Dry run previews without calling providers; Execute may create Gmail drafts, send explicitly approved email, create Calendar holds, or create Drive folders.
+              Choose Dry run to preview the work. Choose Execute when you want StoryBoard to carry out the approved action.
             </p>
           </div>
           {queue.readyToExecute.map((approval) => (
@@ -426,7 +436,7 @@ export function ApprovalsClient({
               Approved decisions — no execution step
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              These records capture a reviewed decision, but their action type does not run through a provider. There is nothing to execute here.
+              These decisions are complete.
             </p>
           </div>
           {queue.approvedNotExecutable.map((approval) => (
@@ -448,7 +458,7 @@ export function ApprovalsClient({
               Reconciled provider checks
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
-              These immutable receipts record what a person observed. They do not rewrite the original approval or turn a manual observation into proof of provider success.
+              These checks record what someone found in the affected service. The original approvals are kept for reference.
             </p>
           </div>
           {queue.reconciled.map((approval) => (
@@ -568,8 +578,8 @@ function ReconciliationCard({
           </p>
           <p className="mt-1 leading-relaxed">
             {unknown
-              ? "A one-shot execution claim was recorded without a final result. Verify the provider and Activity history before anyone prepares replacement work."
-              : "Review the saved failure and provider evidence. Record what was checked before deciding whether separate replacement work is safe."}
+              ? "StoryBoard couldn’t confirm what happened. Check the service and Activity before preparing a new request."
+              : "Check the affected service and record what you find before preparing a new request."}
           </p>
         </div>
         {canReconcile ? (
@@ -585,7 +595,7 @@ function ReconciliationCard({
                 Record a provider check
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                This adds an immutable receipt. It never edits the original approval or claims more than you observed.
+                Record what you found when you checked the service.
               </p>
             </div>
             <label className="block">
@@ -600,7 +610,7 @@ function ReconciliationCard({
                   )
                 }
               >
-                <option value="still_unknown">Still unknown — keep quarantined</option>
+                <option value="still_unknown">Still unsure what happened</option>
                 <option value="external_effect_observed">External effect observed</option>
                 <option value="no_external_effect_observed">No external effect found</option>
               </select>
@@ -664,7 +674,7 @@ function ReconciliationCard({
               {busy ? "Recording check…" : "Record provider check"}
             </button>
             <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-              If the connection drops after submission, submitting the unchanged form again reuses the same receipt key.
+              If your connection drops, keep this form open. Submitting it again with the same details reuses your first check.
             </p>
           </form>
         ) : (
@@ -711,8 +721,8 @@ function ResolvedReconciliationCard({
         </p>
         <p className="mt-1 leading-relaxed">
           {externalEffect
-            ? "Someone observed an outside object. The receipt does not prove the original request succeeded or link that object to StoryBoard, so no duplicate will be prepared automatically."
-            : "Someone checked the provider and found no outside effect. The original request remains immutable and non-executable; a separate newly reviewed approval may now be prepared."}
+            ? "Check that what was found matches the request before linking it to StoryBoard or making changes."
+            : "Someone checked the affected service and found no result. If you still need the work, prepare a new request for approval."}
         </p>
       </div>
     </ApprovalCard>
@@ -784,8 +794,8 @@ function DeliverySummary({ approval }: { approval: ApprovalLifecycleItem }) {
   const payload = isRecord(approval.payload) ? approval.payload : null;
   const chips: string[] = [];
   if (payload?.dryRunPreview != null) chips.push("dry-run preview saved");
-  if (payload?.executionResult != null) chips.push("provider result saved");
-  if (payload?.executionError != null) chips.push(`error: ${shortText(payload.executionError)}`);
+  if (payload?.executionResult != null) chips.push("Result saved");
+  if (payload?.executionError != null) chips.push("Work needs review. Check the result before trying again.");
   if (summary?.total) {
     for (const key of ["sent", "drafted", "failed", "unknown", "sending", "pending"] as const) {
       if (summary[key] > 0) chips.push(`${summary[key]} ${key}`);
@@ -872,7 +882,7 @@ function PayloadPreview({ payload, title }: { payload: unknown; title: string })
 }
 
 function ReadOnlyNote() {
-  return <p className="max-w-48 text-xs leading-relaxed text-[var(--text-muted)]">Read-only access. An owner or member must make this transition.</p>;
+  return <p className="max-w-48 text-xs leading-relaxed text-[var(--text-muted)]">Ask a band owner or member to take this action.</p>;
 }
 
 function reconciliationEvidence(value: unknown) {
@@ -905,11 +915,6 @@ function reconciliationOutcomeVariant(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function shortText(value: unknown) {
-  const text = String(value);
-  return text.length > 96 ? `${text.slice(0, 96)}…` : text;
 }
 
 function friendlyLabel(value: string) {
