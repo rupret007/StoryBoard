@@ -199,6 +199,7 @@ export function BookingCampaignsClient({
         "Could not check whether the approval was prepared. Open Approvals to see if it is there before trying again.", [
           bookingProfileError,
           ["Choose one or more ready recipients with an email address", "Link a booking email to at least one venue in the draft, then try again."],
+          ["The saved recipient changed. Check the venue's email address and prepare a new campaign for it.", "The saved email address could not be verified. Check the venue's email address and prepare a new campaign for that venue."],
           [/(?:is|are) marked do not contact\. Nothing was prepared\.$/, "The draft includes a venue marked Do not contact. Check the venue list and prepare a separate draft for venues you can contact."],
           [/^(?:One recipient has|\d+ recipients have) opted out of booking email\. Nothing was prepared\.$/, "A recipient opted out. Prepare a separate draft with recipients who can receive booking email."]
         ]));
@@ -333,10 +334,56 @@ function CampaignCard({
     : qualifiedProspects.filter((prospect) => !campaign.recipients.some((recipient) => recipient.prospect.id === prospect.id));
   const canPrepareInitial = canManage && campaign.status === "draft" && campaign.recipients.some((recipient) => recipient.status === "ready");
   const canPrepareReplacement = canManage && Boolean(campaign.approvalState?.canPrepareReplacement);
+  const sendRejected = campaign.approvalState?.lifecycleStage === "send_rejected";
+  const replacementLabel = sendRejected ? "Prepare new approval" : "Prepare replacement approval";
   const requiresRepair = Boolean(campaign.approvalState?.requiresRepair);
   const executionInProgress = campaign.approvalState?.lifecycleStage === "execution_in_progress";
   const unresolvedProviderOutcome = campaign.approvalState?.lifecycleStage === "execution_unknown" || campaign.approvalState?.lifecycleStage === "failed_needs_reconciliation";
-  return <article aria-labelledby={headingId}><SurfaceCard><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><h2 id={headingId} className="text-base font-semibold text-[var(--text-primary)]">{campaign.name}</h2><Badge variant={campaign.status === "draft" ? "accent" : campaign.status === "active" ? "warning" : "neutral"}>{campaignStatusLabels[campaign.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{campaign.recipients.length}/25 recipients · {campaign.deliveryMode === "send_on_execution" ? "Send when you choose Execute" : "Create drafts when you choose Execute"} · follow up after {campaign.defaultFollowUpDays} days</p></div>{canPrepareInitial || canPrepareReplacement ? <button aria-label={canPrepareReplacement ? `Prepare replacement approval for ${campaign.name}` : `Preview & request approval for ${campaign.name}`} type="button" className="sb-btn-primary" disabled={busy === `prepare-${campaign.id}`} onClick={() => void onPrepare(campaign.id)}><MailCheck className="h-4 w-4" />{canPrepareReplacement ? "Prepare replacement approval" : "Preview & request approval"}</button> : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a> : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}</div>{requiresRepair ? <div role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100"><p>Something was already done for this batch. Check Gmail for sent messages or drafts. Add a task for any follow-up or booking record you need to update.</p><a className="sb-btn-secondary mt-2 w-fit" href="/tasks">Track manual follow-up</a></div> : executionInProgress ? <p role="status" className="mt-3 rounded-lg border border-blue-500/25 bg-blue-500/10 p-3 text-xs text-blue-100">Gmail may still be working on this batch. Wait and check its result in Approvals.</p> : unresolvedProviderOutcome ? <p role="status" className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-xs text-red-100">The result for this batch is unknown. Check Gmail and record what happened in Approvals before preparing another request.</p> : canPrepareReplacement ? <p role="status" className="mt-3 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-3 text-xs text-cyan-100">The previous request is closed. Review a new approval before carrying out the replacement.</p> : null}{canManage && campaign.status === "draft" && campaign.recipients.length >= 25 ? <p role="status" className="mt-3 text-xs text-[var(--text-muted)]">This campaign is full. Start another draft to add more venues.</p> : null}{canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}<div className="mt-4 space-y-2">{campaign.recipients.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a venue you marked as qualified in Find shows. Link a booking email before requesting approval.</p> : null}</div></SurfaceCard></article>;
+  return (
+    <article aria-labelledby={headingId}>
+      <SurfaceCard>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 id={headingId} className="text-base font-semibold text-[var(--text-primary)]">{campaign.name}</h2>
+              <Badge variant={campaign.status === "draft" ? "accent" : campaign.status === "active" ? "warning" : "neutral"}>{campaignStatusLabels[campaign.status] ?? "Status unavailable"}</Badge>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{campaign.recipients.length}/25 recipients · {campaign.deliveryMode === "send_on_execution" ? "Send when you choose Execute" : "Create drafts when you choose Execute"} · follow up after {campaign.defaultFollowUpDays} days</p>
+          </div>
+          {canPrepareInitial || canPrepareReplacement ? (
+            <button aria-label={canPrepareReplacement ? `${replacementLabel} for ${campaign.name}` : `Preview & request approval for ${campaign.name}`} type="button" className="sb-btn-primary" disabled={busy === `prepare-${campaign.id}`} onClick={() => void onPrepare(campaign.id)}>
+              <MailCheck className="h-4 w-4" />{canPrepareReplacement ? replacementLabel : "Preview & request approval"}
+            </button>
+          ) : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a>
+            : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}
+        </div>
+        {requiresRepair ? (
+          <div role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+            <p>Something was already done for this batch. Check Gmail for sent messages or drafts. Add a task for any follow-up or booking record you need to update.</p>
+            <a className="sb-btn-secondary mt-2 w-fit" href="/tasks">Track manual follow-up</a>
+          </div>
+        ) : executionInProgress ? (
+          <p role="status" className="mt-3 rounded-lg border border-blue-500/25 bg-blue-500/10 p-3 text-xs text-blue-100">Gmail may still be working on this batch. Wait and check its result in Approvals.</p>
+        ) : unresolvedProviderOutcome ? (
+          <p role="status" className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-xs text-red-100">The result for this batch is unknown. Check Gmail and record what happened in Approvals before preparing another request.</p>
+        ) : sendRejected ? (
+          <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+            Gmail rejected one or more emails in this batch.{" "}
+            {canPrepareReplacement
+              ? "Choose Prepare new approval to preview only the rejected emails. Sending requires a separate approval and send action."
+              : accessState === "read_only"
+                ? "Ask a band owner or member to prepare a new approval for the rejected emails."
+                : "Refresh the campaign to check whether you can prepare a new approval."}
+          </p>
+        ) : canPrepareReplacement ? (
+          <p role="status" className="mt-3 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-3 text-xs text-cyan-100">The previous request is closed. Choose Prepare replacement approval to review a new request.</p>
+        ) : null}
+        {canManage && campaign.status === "draft" && campaign.recipients.length >= 25 ? <p role="status" className="mt-3 text-xs text-[var(--text-muted)]">This campaign is full. Start another draft to add more venues.</p> : null}
+        {canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}
+        <div className="mt-4 space-y-2">{campaign.recipients.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a venue you marked as qualified in Find shows. Link a booking email before requesting approval.</p> : null}</div>
+      </SurfaceCard>
+    </article>
+  );
 }
 
 function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage, onUpdate }: { artistId: string | null; campaign: BookingCampaign; recipient: BookingCampaignRecipient; contacts: Contact[]; busy: string | null; canManage: boolean; onUpdate: (campaignId: string, recipientId: string, json: Record<string, unknown>) => Promise<void> }) {
