@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm run build && node --test test/**/*.test.mjs"
+    "test": "pnpm run build && node --test test/**/*.test.mjs",
+    "eval:replies": "pnpm run build && node eval/replies.mjs"
   },
   "dependencies": {
     "zod": "4.3.6"

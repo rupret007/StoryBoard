@@ -1,0 +1,119 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const load = async (path) => {
+  const module = await import(`../../dist/${path}.js`);
+  return module.default ?? module;
+};
+const [{ createPrismaClient }, { ApprovalsService }, { mockAdapters }] = await Promise.all([
+  load("lib/prisma"), load("approvals/approvals.service"), load("integrations/adapters/mock/mock-adapters")
+]);
+const client = createPrismaClient();
+const artists = [];
+let providerReads = 0;
+const service = new ApprovalsService({ client }, null, {
+  resolveForArtist: async () => {
+    providerReads++;
+    return mockAdapters;
+  }
+}, null);
+
+after(async () => {
+  try {
+    await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
+    await client.artist.deleteMany({ where: { id: { in: artists } } });
+  } finally {
+    await client.$disconnect();
+  }
+});
+
+async function band() {
+  const id = `pitch-queue-${randomUUID()}`;
+  await client.artist.create({ data: { id, slug: id, name: "Example Band" } });
+  artists.push(id);
+  return id;
+}
+
+const date = (day) => new Date(`2026-12-${String(day).padStart(2, "0")}T12:00:00Z`);
+const message = { to: "booker@example.test", subject: "Booking inquiry", body: "Is the room open in May?" };
+const approval = (artistId, id, day, options = {}) => client.approvalRequest.create({ data: {
+  id: `${artistId}-${id}`, artistId, title: id, status: "pending", actionType: "outbound_email_batch",
+  createdAt: date(day), payload: { drafts: [{ message }] }, ...options
+} });
+const venue = (artistId, name, facts) => client.venue.create({ data: { artistId, name, city: "Example City", ...facts } });
+
+async function pitch(artistId, name, day, venues, { status = "pending", deliveryMode = "draft_only" } = {}) {
+  const campaign = await client.bookingCampaign.create({ data: { artistId, name, deliveryMode, subjectTemplate: message.subject, bodyTemplate: message.body } });
+  const recipients = [];
+  for (const room of venues) {
+    const prospect = await client.bookingProspect.create({ data: { artistId, venueId: room.id, kind: "venue", name: room.name, city: room.city } });
+    recipients.push(await client.bookingCampaignRecipient.create({ data: { campaignId: campaign.id, prospectId: prospect.id } }));
+  }
+  const row = await approval(artistId, name, day, {
+    status,
+    actionType: deliveryMode === "send_on_execution" ? "outbound_email_send_batch" : "outbound_email_batch",
+    payload: {
+      drafts: recipients.map(() => ({ message })),
+      campaign: { campaignId: campaign.id, deliveryMode, recipients: recipients.map(({ id }) => ({ recipientId: id, followUpDueAt: date(28).toISOString() })) }
+    }
+  });
+  await client.bookingCampaign.update({ where: { id: campaign.id }, data: { approvalRequestId: row.id } });
+  await client.bookingCampaignDelivery.createMany({ data: recipients.map(({ id }) => ({ artistId, approvalId: row.id, recipientId: id })) });
+  return row;
+}
+
+test("pending pitch approvals keep their queue slots but rank across pages by the existing venue fit score", async () => {
+  const artistId = await band();
+  const otherArtistId = await band();
+  await client.artistBookingProfile.create({ data: { artistId, targetCapacityMin: 100, targetCapacityMax: 300, typicalDraw: 100, genres: ["Rock"] } });
+  await client.bandBookingRules.create({ data: { artistId, maxDriveMinutes: 120 } });
+  const strong = await venue(artistId, "Example Hall", { capacity: 200, genres: ["Rock"], driveMinutesFromBase: 40 });
+  const weak = await venue(artistId, "Example Arena", { capacity: 2000, genres: ["Jazz"], driveMinutesFromBase: 400 });
+  const unknown = await venue(artistId, "Example Room", {});
+  const foreign = await venue(otherArtistId, "Outside Workspace", { capacity: 100, genres: ["Rock"] });
+
+  const unscored = await pitch(artistId, "Unknown pitch", 1, [unknown]);
+  const reply = await approval(artistId, "Reply to a venue", 2, { payload: { drafts: [{ message: { ...message, threadId: "example-thread" } }], bookingReplyId: "reply-1" } });
+  const low = await pitch(artistId, "Low pitch", 3, [weak]);
+  const batch = await pitch(artistId, "Three-room pitch", 4, [weak, strong, unknown]);
+  const high = await pitch(artistId, "Best pitch", 5, [strong], { status: "proposed", deliveryMode: "send_on_execution" });
+  const commandPitch = await approval(artistId, "Command pitch", 5, { payload: { proposedInCommand: true, drafts: [{ venueId: strong.id, message }] } });
+  const alreadyApproved = await pitch(artistId, "Already approved", 6, [strong], { status: "approved" });
+  const mismatched = await pitch(artistId, "Missing linked venue", 7, [foreign]);
+  await pitch(otherArtistId, "Outside approval", 1, [foreign]);
+
+  const first = await service.workQueue(artistId, true, { limit: 3 }, true);
+  const second = await service.workQueue(artistId, true, { limit: 3, offset: 3 }, true);
+  const third = await service.workQueue(artistId, false, { limit: 3, offset: 6 });
+  assert.deepEqual(first.pendingDecision.map(({ id }) => id), [high.id, reply.id, commandPitch.id]);
+  assert.deepEqual(second.pendingDecision.map(({ id }) => id), [batch.id, low.id, unscored.id]);
+  assert.deepEqual(third.pendingDecision.map(({ id }) => id), [mismatched.id]);
+  assert.equal(first.counts.pendingDecision, 7);
+  assert.equal(first.pendingDecision[0].actionType, "outbound_email_send_batch");
+  assert.equal(first.pendingDecision[0].pitchFit.score, 100);
+  assert.equal(second.pendingDecision[0].pitchFit.score, 50);
+  assert.equal(second.pendingDecision[0].pitchFit.scoredVenueCount, 2);
+  assert.equal(second.pendingDecision[0].pitchFit.venueCount, 3);
+  assert.equal(second.pendingDecision[1].pitchFit.score, 0);
+  assert.equal(second.pendingDecision[2].pitchFit.score, null);
+  assert.ok(first.pendingDecision[0].pitchFit.reasons.includes("Capacity 200 fits your 100–300 target"));
+  assert.ok(second.pendingDecision[0].pitchFit.reasons.some((reason) => reason.includes("Example Hall")));
+  assert.equal(first.pendingDecision[1].pitchFit, undefined);
+  assert.equal(third.readyToExecute[0].id, alreadyApproved.id);
+  assert.equal(third.readyToExecute[0].pitchFit, undefined);
+  assert.equal(third.pendingDecision[0].capabilities.canApprove, false);
+  assert.ok(third.pendingDecision[0].pitchFit.reasons.every((reason) => !reason.includes(foreign.name)));
+  for (const item of [...first.pendingDecision, ...second.pendingDecision, ...third.pendingDecision].filter((item) => item.id !== reply.id)) {
+    assert.ok(item.pitchFit.reasons.length >= 1 && item.pitchFit.reasons.length <= 3);
+  }
+
+  const again = await service.workQueue(artistId, true, { limit: 3 }, true);
+  assert.deepEqual(again.pendingDecision.map(({ id, pitchFit }) => [id, pitchFit]), first.pendingDecision.map(({ id, pitchFit }) => [id, pitchFit]));
+  assert.equal(providerReads, 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: { in: ["pending", "proposed"] } } }), 7);
+});

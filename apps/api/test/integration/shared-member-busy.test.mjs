@@ -78,4 +78,77 @@ test("a band whose owner owns no other band gets no cross-band check", async () 
   const owner = await operator();
   const solo = await band("Solo Band", owner, ["Pat Example"]);
   assert.deepEqual(await busyMod.sharedMemberBusy(client, solo.id, ["2027-01-15"]), []);
+  assert.deepEqual(await busyMod.sharedMemberTravelBusy(client, solo.id, [{ date: "2027-01-15", city: "Dallas" }], "Austin"), []);
+});
+
+test("cross-band travel flags adjacent out-of-town sibling shows and leaks only date and label", async () => {
+  const owner = await operator();
+  const otherOwner = await operator();
+  const mine = await band("Example Three", owner, ["Pat Example", "Lee Example"]);
+  const other = await band("Example Four", owner, ["Pat Example", "Different Person"]);
+  // A band whose owner only views this account must never surface here.
+  const viewed = await band("Viewed Band Two", otherOwner, ["Pat Example"], [[owner, "viewer"]]);
+  await client.artistBookingProfile.create({ data: { artistId: mine.id, homeCity: "Austin" } });
+
+  const houstonVenue = await client.venue.create({ data: { artistId: other.id, name: "Example Houston Hall", city: "Houston" } });
+  const dallasVenue = await client.venue.create({ data: { artistId: other.id, name: "Example Dallas Hall", city: "Dallas" } });
+  const homeVenue = await client.venue.create({ data: { artistId: other.id, name: "Example Austin Hall", city: "Austin" } });
+  const viewedVenue = await client.venue.create({ data: { artistId: viewed.id, name: "Viewed Secret Hall", city: "Oklahoma City" } });
+  // Sibling-band bookings in different cities on candidate neighbor dates.
+  await client.bandEvent.create({ data: { artistId: other.id, type: "gig", status: "confirmed", title: "Example Four at Houston",
+    venueId: houstonVenue.id, startsAt: new Date("2027-05-11T02:00:00Z") } });
+  await client.bookingOpportunity.create({ data: { artistId: other.id, title: "Example Four Dallas hold", stage: "hold",
+    venueId: dallasVenue.id, targetDate: new Date("2027-05-13T00:00:00Z") } });
+  // A sibling offer never blocks and never flags travel either.
+  await client.bookingOpportunity.create({ data: { artistId: other.id, title: "Example Four Dallas offer", stage: "offer",
+    venueId: dallasVenue.id, targetDate: new Date("2027-05-17T00:00:00Z") } });
+  // Same city as the candidate (Houston) → travelBufferProblems returns nothing.
+  await client.bandEvent.create({ data: { artistId: other.id, type: "gig", status: "confirmed", title: "Example Four at Houston Two",
+    venueId: houstonVenue.id, startsAt: new Date("2027-05-19T02:00:00Z") } });
+  // Home-city sibling show never counts: it is not a travel day for anyone.
+  await client.bandEvent.create({ data: { artistId: other.id, type: "gig", status: "confirmed", title: "Example Four at Home",
+    venueId: homeVenue.id, startsAt: new Date("2027-05-22T02:00:00Z") } });
+  // A viewed band's out-of-town show must never surface under cross-band travel.
+  await client.bandEvent.create({ data: { artistId: viewed.id, type: "gig", status: "confirmed", title: "Viewed OKC secret",
+    venueId: viewedVenue.id, startsAt: new Date("2027-06-02T02:00:00Z") } });
+
+  // The Houston bandEvent at 02:00 UTC lands on local date 2027-05-10 under America/Chicago (UTC-5 in May).
+  const inputs = [
+    { date: "2027-05-09", city: "Dallas" }, // night before sibling's Houston show → flagged
+    { date: "2027-05-11", city: "San Antonio" }, // night after sibling's Houston show → flagged (and night before nothing)
+    { date: "2027-05-12", city: "San Antonio" }, // night before sibling's Dallas hold → flagged
+    { date: "2027-05-14", city: "San Antonio" }, // night after sibling's Dallas hold → flagged
+    { date: "2027-05-10", city: "Houston" }, // same date as sibling's Houston show, same city → not flagged
+    { date: "2027-05-21", city: "San Antonio" }, // adjacent to sibling's Austin (home) show → not flagged
+    { date: "2027-05-16", city: "San Antonio" }, // adjacent to a sibling offer only → not flagged
+    { date: "2027-06-03", city: "Dallas" } // adjacent to a viewed-band show → not flagged
+  ];
+  const travel = await busyMod.sharedMemberTravelBusy(client, mine.id, inputs, "Austin");
+  assert.deepEqual(travel.map(({ date }) => date), ["2027-05-09", "2027-05-11", "2027-05-12", "2027-05-14"]);
+  assert.ok(travel.every((row) => row.kind === "travel" && row.label === "Travel day (other band out of town)"),
+    "one generic travel line per candidate date");
+  const travelJson = JSON.stringify(travel);
+  assert.doesNotMatch(travelJson, /Houston|Dallas|Oklahoma|Example Four|Viewed|secret|OKC|Hall/i, "no sibling city, venue, band name or title");
+
+  // Full conflict feed through opportunityDatesConflicts: cross-band travel appears alongside own-band conflicts, same redacted label.
+  const conflicts = await conflictsMod.opportunityDatesConflicts(client, mine.id,
+    [{ date: "2027-05-09", city: "Dallas" }, { date: "2027-05-10", city: "Houston" }, { date: "2027-06-03", city: "Dallas" }]);
+  assert.deepEqual(conflicts.map((list) => list.map(({ label }) => label)),
+    [["Travel day (other band out of town)"], ["Busy (other band)"], []]);
+  const conflictsJson = JSON.stringify(conflicts);
+  assert.doesNotMatch(conflictsJson, /Houston|Dallas|Oklahoma|Example Four|Viewed|secret|OKC|Hall/i, "no sibling detail leaks through the conflict list");
+});
+
+test("cross-band travel says nothing without a home city or without a candidate city", async () => {
+  const owner = await operator();
+  const mine = await band("Example Five", owner, ["Pat Example"]);
+  const other = await band("Example Six", owner, ["Pat Example"]);
+  const houstonVenue = await client.venue.create({ data: { artistId: other.id, name: "Example Houston Hall", city: "Houston" } });
+  await client.bandEvent.create({ data: { artistId: other.id, type: "gig", status: "confirmed", title: "Example Six at Houston",
+    venueId: houstonVenue.id, startsAt: new Date("2027-07-11T02:00:00Z") } });
+  // No home city → says nothing, even with a known candidate city.
+  assert.deepEqual(await busyMod.sharedMemberTravelBusy(client, mine.id, [{ date: "2027-07-10", city: "Dallas" }], null), []);
+  // Home city set but candidate city missing → no travel line, since nothing is known about the night.
+  await client.artistBookingProfile.create({ data: { artistId: mine.id, homeCity: "Austin" } });
+  assert.deepEqual(await busyMod.sharedMemberTravelBusy(client, mine.id, [{ date: "2027-07-10", city: null }], "Austin"), []);
 });

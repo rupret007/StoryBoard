@@ -12,6 +12,8 @@ const cases = [
   ["decline", "", "Thanks, but we're not interested.", "no"],
   ["out of office", "Automatic reply: Away", "I am out of the office until Monday.", "out_of_office"],
   ["quoted pitch does not make a yes", "Re: Test Band", "Who else is on the bill?\n\nOn Mon, Test Band wrote:\n> Confirmed for your room?", "needs_info"],
+  ["enthusiastic yes without date or money", "", "Yes! Let's do it.", "yes"],
+  ["we're in as a short affirmative", "", "We're in. Excited to host.", "yes"],
   ["unclear", "", "Hmm.", "unknown"]
 ];
 

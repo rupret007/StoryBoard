@@ -3,6 +3,8 @@ import test from "node:test";
 import * as shared from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
+const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx");
+
 function load(requests, refreshes, respond = async () => ({})) {
   let component;
   const { QuickQueue } = loadWebModule("../src/app/(app)/approvals/quick/quick-queue.tsx", {
@@ -12,6 +14,7 @@ function load(requests, refreshes, respond = async () => ({})) {
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { apiFetch: async (path, init) => { requests.push({ path, init }); return respond(path); } },
+      "../approval-email-preview": preview,
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -19,7 +22,9 @@ function load(requests, refreshes, respond = async () => ({})) {
   return component;
 }
 
-const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const text = (tree) => elements(tree).flatMap(({ type, props }) => typeof type === "function"
+  ? [text(type(props))]
+  : [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
 const buttons = (tree, label) => elements(tree).filter(({ type, props }) => type === "button" && text({ type, props }) === label);
 const item = (id, patch = {}) => ({
   id, title: `Draft reply ${id}`, status: "pending", actionType: "outbound_email_batch", campaignId: null, opportunityId: null, eventId: null,
@@ -77,6 +82,27 @@ test("a failed decision says nothing changed and keeps the buttons", async () =>
 test("an empty or unavailable queue is said plainly", () => {
   assert.match(text(load([], []).render({ queue: queue({ pendingDecision: [] }), loadError: null })), /Nothing waiting on you/);
   assert.match(text(load([], []).render({ queue: null, loadError: "The queue could not be loaded." })), /could not be loaded/);
+});
+
+test("pitch approvals show their fit reasons in queue order and leave other approvals alone", () => {
+  const requests = [];
+  const payload = { drafts: [{ message: { to: "booker@example.test", subject: "Booking inquiry", body: "Is the room open in May?" } }] };
+  const pendingDecision = [
+    item("best", { title: "Pitch to Example Hall", payload, pitchFit: { score: 100, scoredVenueCount: 1, venueCount: 1, reasons: ["Capacity 200 fits your 100–300 target", "Shared genre: rock"] } }),
+    item("reply", { payload: { ...payload, bookingReplyId: "example-reply" } }),
+    item("batch", { title: "Three-room pitch", payload, pitchFit: { score: 50, scoredVenueCount: 2, venueCount: 3, reasons: ["Example Hall fits your target"] } }),
+    item("unknown", { title: "Pitch to Example Room", payload, pitchFit: { score: null, scoredVenueCount: 0, venueCount: 1, reasons: ["Too little information to score the venue"] } })
+  ];
+  const tree = load(requests, []).render({ queue: queue({ pendingDecision }), loadError: null });
+  const rows = elements(tree).filter(({ type }) => type === "li").map(text);
+  assert.equal(rows.length, 4);
+  assert.match(rows[0], /Pitch to Example Hall.*Venue fit 100\/100.*Capacity 200 fits your 100–300 target.*Shared genre: rock/);
+  assert.match(rows[1], /Draft reply reply/);
+  assert.doesNotMatch(rows[1], /Venue fit/i);
+  assert.match(rows[2], /Three-room pitch.*Average venue fit 50\/100 \(2 of 3 venues scored\)/);
+  assert.match(rows[3], /Pitch to Example Room.*Too little information to score the venue/);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(shared.bookingCopyLintViolations(rows.join("\n")), []);
 });
 
 test("voice flags on a draft are shown before deciding", () => {

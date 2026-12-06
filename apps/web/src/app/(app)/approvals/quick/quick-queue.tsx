@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
+import { ApprovalPitchFit } from "../approval-email-preview";
 
 function errorText(cause: unknown) {
   return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message
@@ -27,7 +28,7 @@ export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | nu
     return <p role="alert" className="text-sm text-amber-100">{loadError ?? "The queue could not be loaded. Refresh to try again."}</p>;
   }
   const canDecide = queue.capabilities.canDecide;
-  const items = queue.pendingDecision.map((item) => quickApprovalView(item));
+  const items = queue.pendingDecision.map((item) => ({ ...quickApprovalView(item), pitchFit: item.pitchFit }));
 
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
@@ -59,6 +60,7 @@ export function QuickQueue({ queue, loadError }: { queue: ApprovalWorkQueue | nu
                   {item.count > 1 ? <span className="text-[var(--text-secondary)]">{`${item.count} items`}</span> : null}
                 </div>
                 <p className="mt-2 font-semibold wrap-anywhere">{item.title}</p>
+                {item.pitchFit ? <ApprovalPitchFit fit={item.pitchFit} /> : null}
                 {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
                 {item.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.excerpt}</p> : null}
                 {item.voiceFlags.length ? <p className="mt-1 text-sm text-amber-100">Reads machine-written: {item.voiceFlags.join(" ")} Edit before approving.</p> : null}
