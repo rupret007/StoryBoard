@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ForbiddenException } from "@nestjs/common";
+import { google } from "googleapis";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -44,23 +45,33 @@ function replyCapture() {
   };
 }
 
+const ownerAccess = {
+  membership: { assertMembership: async () => undefined },
+  roles: { assertOwner: async () => undefined }
+};
+const googleClientId = "example-integration-client";
+const encryptionKey = "test-integration-secret";
+
 function makeController({ membership, roles, upserts }) {
   return new callbackMod.GoogleOAuthCallbackController(
     config({
       WEB_URL: "https://app.example.test",
-      SESSION_SECRET: "callback-test-session-secret"
+      SESSION_SECRET: "callback-test-session-secret",
+      GOOGLE_CLIENT_ID: googleClientId,
+      GOOGLE_CLIENT_SECRET: "example-integration-client-secret",
+      GOOGLE_REDIRECT_URI: "https://api.example.test/auth/google/callback"
     }),
     {
       client: {
         integrationConnection: {
-          upsert: async () => {
-            upserts.push("upsert");
+          upsert: async (args) => {
+            upserts.push(args);
             return { id: "connection-a" };
           }
         }
       }
     },
-    new secretBoxMod.SecretBox("test-integration-secret"),
+    new secretBoxMod.SecretBox(encryptionKey),
     {
       operatorFromRequestCookies: async () => ({
         id: "operator-a",
@@ -76,7 +87,10 @@ function makeController({ membership, roles, upserts }) {
   );
 }
 
-test("Google integration callback re-checks current owner membership before storing tokens", async () => {
+test("Google integration callback re-checks current owner membership before storing tokens", async (t) => {
+  const exchange = t.mock.method(google.auth.OAuth2.prototype, "getToken", async () => {
+    throw new Error("Unexpected token exchange");
+  });
   const upserts = [];
   const controller = makeController({
     membership: {
@@ -100,9 +114,13 @@ test("Google integration callback re-checks current owner membership before stor
   assert.equal(reply.statusCode, 302);
   assert.match(reply.redirects[0] ?? "", /googleError=not_authorized/);
   assert.deepEqual(upserts, []);
+  assert.equal(exchange.mock.callCount(), 0);
 });
 
-test("Google integration callback refuses a demoted member before token exchange", async () => {
+test("Google integration callback refuses a demoted member before token exchange", async (t) => {
+  const exchange = t.mock.method(google.auth.OAuth2.prototype, "getToken", async () => {
+    throw new Error("Unexpected token exchange");
+  });
   const upserts = [];
   const controller = makeController({
     membership: {
@@ -124,4 +142,65 @@ test("Google integration callback refuses a demoted member before token exchange
   assert.equal(reply.statusCode, 302);
   assert.match(reply.redirects[0] ?? "", /googleError=not_authorized/);
   assert.deepEqual(upserts, []);
+  assert.equal(exchange.mock.callCount(), 0);
+});
+
+const grantedScopes = "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.compose";
+
+async function connectAsOwner(t, { profile, idToken = "example-id-token", verificationError } = {}) {
+  const oauth = google.auth.OAuth2.prototype;
+  t.mock.method(oauth, "getToken", async () => ({
+    tokens: { refresh_token: "example-refresh-token", id_token: idToken, scope: grantedScopes }
+  }));
+  const verify = t.mock.method(oauth, "verifyIdToken", async () => {
+    if (verificationError) throw verificationError;
+    return { getPayload: () => profile };
+  });
+  const upserts = [];
+  const controller = makeController({ ...ownerAccess, upserts });
+  const state = oauthStateMod.signOAuthState(
+    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a" },
+    "callback-test-session-secret"
+  );
+  const reply = replyCapture();
+  await controller.callback("auth-code", state, undefined, {}, reply);
+  assert.equal(reply.statusCode, 302);
+  assert.deepEqual(reply.redirects, ["https://app.example.test/?googleConnected=1"]);
+  assert.equal(upserts.length, 1);
+  if (idToken) {
+    assert.equal(verify.mock.callCount(), 1);
+    assert.deepEqual(verify.mock.calls[0].arguments, [{ idToken, audience: googleClientId }]);
+  } else {
+    assert.equal(verify.mock.callCount(), 0);
+  }
+  return upserts[0];
+}
+
+test("the callback saves the authorized account label with the new connection or its replacement", async (t) => {
+  const upsert = await connectAsOwner(t, {
+    profile: { email: " booking@example.test ", email_verified: true }
+  });
+  assert.deepEqual(upsert.where.artistId_provider, { artistId: "artist-a", provider: "google" });
+  for (const row of [upsert.create, upsert.update]) {
+    assert.equal(row.accountLabel, "booking@example.test");
+    assert.equal(row.status, "active");
+    assert.deepEqual(row.scopes, grantedScopes.split(" "));
+    const secrets = new secretBoxMod.SecretBox(encryptionKey).decryptJson(row.encryptedSecrets.blob);
+    assert.deepEqual(secrets, { v: 1, refreshToken: "example-refresh-token" });
+  }
+});
+
+test("the callback clears an old account label when the new account email cannot be verified", async (t) => {
+  for (const [description, options] of [
+    ["Google did not return an ID token", { idToken: null }],
+    ["ID token verification failed", { verificationError: new Error("Verification unavailable") }],
+    ["Google did not verify the email", { profile: { email: "booking@example.test", email_verified: false } }],
+    ["Google returned no usable email", { profile: { email: " ", email_verified: true } }]
+  ]) {
+    await t.test(description, async (subtest) => {
+      const upsert = await connectAsOwner(subtest, options);
+      assert.equal(upsert.create.accountLabel, null);
+      assert.equal(upsert.update.accountLabel, null);
+    });
+  }
 });

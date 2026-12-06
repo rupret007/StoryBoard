@@ -1,6 +1,13 @@
 "use client";
 
-import { operatorActionErrorMessage } from "@storyboard/shared";
+import {
+  bookingFollowUpCadencePatchSchema,
+  followUpCadenceStepLabel,
+  followUpCadenceSummary,
+  operatorActionErrorMessage,
+  parseBookingFollowUpCadence,
+  type BookingFollowUpCadence
+} from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { MailCheck } from "lucide-react";
 import Link from "next/link";
@@ -20,13 +27,22 @@ export type FollowUpRow = {
   reason: string | null;
 };
 
-const stepLabel = (step: number | null) => (step === 1 ? "Day-7 follow-up" : "Last follow-up (day 14)");
-
-export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string | null; canManage: boolean; rows: FollowUpRow[] }) {
+export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cadence }: {
+  artistId: string | null;
+  canManage: boolean;
+  isOwner?: boolean;
+  rows: FollowUpRow[];
+  cadence?: BookingFollowUpCadence | null;
+}) {
   const router = useRouter();
+  const resolved = parseBookingFollowUpCadence(cadence ?? {});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [firstDays, setFirstDays] = useState(String(resolved.firstDays));
+  const [secondDays, setSecondDays] = useState(String(resolved.secondDays));
+  const [saved, setSaved] = useState(resolved);
+  const [showApprovalsLink, setShowApprovalsLink] = useState(false);
   const due = rows.filter((row) => row.due);
   const waiting = rows.filter((row) => row.reason === "approval_pending").length;
   const done = rows.filter((row) => row.reason === "sequence_complete").length;
@@ -35,16 +51,48 @@ export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string
     setBusy(true);
     setError(null);
     setMessage(null);
+    setShowApprovalsLink(false);
     try {
       const result = await scopedApiFetch(canManage ? artistId : null)<{ prepared: number; approvals: unknown[] }>(
         "/booking-campaigns/follow-ups/prepare", { method: "POST", json: {} });
       setMessage(`${result.prepared} follow-up(s) are waiting in Approvals. Nothing was sent.`);
+      setShowApprovalsLink(true);
       router.refresh();
     } catch (cause) {
       setError(operatorActionErrorMessage(cause,
         "Could not check whether follow-ups were prepared. Look in Approvals before trying again.", [
           ["Choose recipients whose follow-up is due", "Refresh the page to see which follow-ups are still due."]
         ]));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCadence(event: { preventDefault(): void }) {
+    event.preventDefault();
+    const parsed = bookingFollowUpCadencePatchSchema.safeParse({
+      firstDays: Number(firstDays),
+      secondDays: Number(secondDays)
+    });
+    if (!parsed.success) {
+      setError("Use whole days from 1 to 90 for both follow-ups.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    setShowApprovalsLink(false);
+    try {
+      const next = await scopedApiFetch(artistId)<BookingFollowUpCadence>(
+        "/booking-campaigns/follow-ups/cadence", { method: "PATCH", json: parsed.data });
+      setSaved(next);
+      setFirstDays(String(next.firstDays));
+      setSecondDays(String(next.secondDays));
+      setMessage("Saved. Follow-ups already waiting keep their dates. Nothing was sent.");
+      router.refresh();
+    } catch (cause) {
+      setError(operatorActionErrorMessage(cause,
+        "Could not save follow-up cadence. Refresh the page and try again."));
     } finally {
       setBusy(false);
     }
@@ -57,7 +105,7 @@ export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string
           <div>
             <h2 id="follow-ups-heading" className="text-lg font-semibold">Follow-ups</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              One follow-up 7 days after a pitch, one last note 14 days later, then StoryBoard stops. A reply, a decline, an opt-out or a do-not-contact venue stops it sooner. Each batch waits in Approvals for you.
+              {followUpCadenceSummary(saved)} A reply, a decline, an opt-out or a do-not-contact venue stops it sooner. Each batch waits in Approvals for you.
             </p>
           </div>
           {canManage && due.length ? (
@@ -67,6 +115,22 @@ export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string
             </button>
           ) : null}
         </div>
+        {isOwner ? (
+          <form data-testid="follow-up-cadence" className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(event) => void saveCadence(event)}>
+            <label className="block text-sm">
+              <span className="sb-label">First follow-up (days after the pitch)</span>
+              <input className="sb-input mt-1.5" type="number" min={1} max={90} step={1} value={firstDays}
+                onChange={(event) => setFirstDays(event.target.value)} />
+            </label>
+            <label className="block text-sm">
+              <span className="sb-label">Last follow-up (days after the first)</span>
+              <input className="sb-input mt-1.5" type="number" min={1} max={90} step={1} value={secondDays}
+                onChange={(event) => setSecondDays(event.target.value)} />
+            </label>
+            <button type="submit" className="sb-btn-secondary" disabled={busy}>Save cadence</button>
+            <p className="sm:col-span-3 text-sm text-[var(--text-secondary)]">Still at most two follow-ups. Already stored due dates stay put. Nothing is sent.</p>
+          </form>
+        ) : null}
         <p className="mt-3 text-sm">
           <Badge variant={due.length ? "warning" : "neutral"}>{due.length} due</Badge>{" "}
           <Badge variant="neutral">{waiting} waiting in Approvals</Badge>{" "}
@@ -75,12 +139,12 @@ export function FollowUpsPanel({ artistId, canManage, rows }: { artistId: string
         {due.length ? (
           <ul className="mt-3 space-y-1 text-sm">
             {due.slice(0, 10).map((row) => (
-              <li key={row.recipientId}>{row.prospectName} — {stepLabel(row.step)} · {row.campaignName}</li>
+              <li key={row.recipientId}>{row.prospectName} — {followUpCadenceStepLabel(row.step, saved)} · {row.campaignName}</li>
             ))}
             {due.length > 10 ? <li>and {due.length - 10} more</li> : null}
           </ul>
         ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No follow-ups are due today.</p>}
-        {message ? <p role="status" className="mt-3 text-sm font-semibold">{message} <Link href="/approvals" className="underline">Open Approvals</Link></p> : null}
+        {message ? <p role="status" className="mt-3 text-sm font-semibold">{message}{showApprovalsLink ? <> <Link href="/approvals" className="underline">Open Approvals</Link></> : null}</p> : null}
         {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
       </section>
     </SurfaceCard>

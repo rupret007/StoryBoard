@@ -90,6 +90,21 @@ export class GoogleOAuthCallbackController {
     if (!refreshToken?.trim()) {
       return failRedirect("no_refresh_token_retry_with_consent");
     }
+    let accountLabel: string | null = null;
+    if (tokens.id_token) {
+      try {
+        const ticket = await oauth2.verifyIdToken({
+          idToken: tokens.id_token,
+          audience: clientId.trim()
+        });
+        const claims = ticket.getPayload();
+        if (claims?.email_verified === true) {
+          accountLabel = claims.email?.trim() || null;
+        }
+      } catch {
+        // Keep the connection usable when an optional account label cannot be verified.
+      }
+    }
     const scopes =
       typeof tokens.scope === "string"
         ? tokens.scope.split(" ").filter(Boolean)
@@ -112,11 +127,13 @@ export class GoogleOAuthCallbackController {
       create: {
         artistId: st.artistId,
         provider: GOOGLE_CONNECTION_PROVIDER,
+        accountLabel,
         status: "active",
         scopes,
         encryptedSecrets: { blob }
       },
       update: {
+        accountLabel,
         status: "active",
         scopes,
         encryptedSecrets: { blob },
