@@ -149,6 +149,47 @@ test("if execution fails before claiming the send, reread before offering a manu
   assert.match(words(render(component, queue([]))), /Test send recorded/);
 });
 
+for (const [refusal, reason] of [
+  ["Example Hall is marked do not contact. Nothing was sent.", /a venue marked Do not contact/i],
+  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i]
+]) {
+  test(`an unclaimed pitch blocked by a contact rule explains the refusal: ${refusal}`, async () => {
+    const { component, calls } = load({ respond: async (path) => {
+      if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
+      return { status: "approved", executionAttemptedAt: null };
+    } });
+    button(render(component, queue([approval()])), "Approve and send").props.onClick();
+    await settle();
+
+    const after = render(component, queue([]));
+    const copy = words(after);
+    assert.match(copy, reason);
+    assert.match(copy, /booker@example\.test.*Not sent.*Nothing was sent/);
+    assert.match(copy, /Review the recipients before preparing a new pitch/);
+    assert.doesNotMatch(copy, /Check Gmail|try this approved send again/);
+    assert.equal(button(after, "Retry approved send"), undefined);
+    assert.deepEqual(bookingCopyLintViolations(copy), []);
+    assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
+  });
+}
+
+test("the saved send outcome takes precedence over an execute refusal", async () => {
+  const { component } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) {
+      throw Object.assign(new Error("One recipient has opted out of booking email. Nothing was sent."), { status: 400 });
+    }
+    return {
+      status: "executed",
+      payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
+    };
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+  const copy = words(render(component, queue([])));
+  assert.match(copy, /Test send recorded/);
+  assert.doesNotMatch(copy, /opted out|Nothing was sent/);
+});
+
 test("other kinds of approval, and people who cannot execute, keep plain Approve", () => {
   const hold = approval({ actionType: "calendar_hold_batch", payload: { holds: [{ title: "Hold", start: "2027-01-09T19:00:00-06:00" }] } });
   const { component } = load();
