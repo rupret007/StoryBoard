@@ -201,6 +201,64 @@ test("auto-reply wording plus away or return wording reads as out of office", ()
   assert.equal(received.kind, "auto_reply");
 });
 
+test("a closed calendar or zero nights is a pass, even after a yes", () => {
+  // New wording, not the hard-set brick wall through 2029 / Fridays / Zero, in fact text.
+  assert.equal(read("We'd love to have you. That's why our calendar is packed through 2028.").kind, "not_booking");
+  assert.equal(read("Oh sure, we'd LOVE to have you. The calendar is a brick wall until next winter.").kind, "not_booking");
+  assert.equal(read("Please, take all our Saturdays. We have so many. None, in fact.").kind, "not_booking");
+  // A yes that names an open night is still that night, not a pass. "Oh sure" without a closed calendar is not a pass.
+  const named = read("We'd love to have you. How about June 8? We have that night open.");
+  assert.notEqual(named.kind, "not_booking");
+  assert.deepEqual(named.dates, ["2027-06-08"]);
+  assert.equal(read("We'd love to have you!").kind, "said_yes");
+  assert.notEqual(read("We'd love to have you. The calendar is open August 21.").kind, "not_booking");
+  assert.notEqual(read("Oh sure, we'd LOVE to have you.").kind, "not_booking");
+  assert.notEqual(read("Looking at the calendar — would Friday June 8 work?").kind, "not_booking");
+  // Real fully-booked, a pass, money, and a real bounce still win.
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("How about June 8 with a $400 guarantee? We have that night open.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. Our calendar is packed through 2028.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
+
+test("a real fee or a named offered date beats closed-calendar wording", () => {
+  // New wording, not the hard-set brick wall through 2029 text. Karen's example plus packed-first.
+  const feeFirst = read("We can do a $400 guarantee for June 8. Our calendar is packed through August.");
+  assert.equal(feeFirst.kind, "offer");
+  assert.equal(feeFirst.proposedFeeMinor, 40000);
+  assert.deepEqual(feeFirst.dates, ["2027-06-08"]);
+  const packedFirst = read("Our calendar is packed through August. We can do a $400 guarantee for June 8.");
+  assert.equal(packedFirst.kind, "offer");
+  assert.equal(packedFirst.proposedFeeMinor, 40000);
+  assert.deepEqual(packedFirst.dates, ["2027-06-08"]);
+  const openNight = read("How about June 8? We have that night open. Our calendar is packed through August.");
+  assert.equal(openNight.kind, "offered_date");
+  assert.deepEqual(openNight.dates, ["2027-06-08"]);
+  // Closed calendar with no fee and no named offered date is still a pass.
+  assert.equal(read("We'd love to have you. That's why our calendar is packed through 2028.").kind, "not_booking");
+  // A real pass, a real not-booking with a hypothetical fee, money without a packed calendar, and a bounce still win.
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  const hypothetical = read("We're not booking anything new this year. If you pushed we could do $300 for August 21, but we won't.");
+  assert.equal(hypothetical.kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. How about June 8? Our calendar is packed through August.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
+
 test("a named fee mocked against the room is not an offer", () => {
   // New wording, not the hard-set $10,000 / 80-cap / Come on text.
   const mocked = read("Sure, $8,000 guarantee. In this 60-cap room. Come on.");

@@ -34,7 +34,7 @@ after(async () => {
 });
 
 async function operator(artistId, role) {
-  const row = await client.operator.create({ data: { email: `${role}-${randomUUID().slice(0, 8)}@example.com` } });
+  const row = await client.operator.create({ data: { email: `${role}-${randomUUID().slice(0, 8)}@example.test` } });
   created.operators.push(row.id);
   await client.artistMembership.create({ data: { artistId, operatorId: row.id, role } });
   return { id: row.id, email: row.email, name: null };
@@ -137,4 +137,43 @@ test("refusals: expenses over the deal, wrong currency, bad splits, finalized, v
   await assert.rejects(controller.get(ctx.event.id, other.owner, {}, other.artist.id), (error) => status(error) === 404);
   await assert.rejects(controller.save(ctx.event.id, { deal: { type: "guarantee", guaranteeMinor: 1 } }, other.owner, {}, other.artist.id), (error) => status(error) === 404);
   await assert.rejects(controller.save(ctx.event.id, { deal: { type: "guarantee" } }, ctx.owner, {}, artistId), (error) => status(error) === 400, "terms are validated at the edge");
+});
+
+test("finalized sheets show the recorded totals and shares even when deal terms or member defaults differ", async () => {
+  const ctx = await band("finalized");
+  const artistId = ctx.artist.id;
+  const eventId = ctx.event.id;
+  const legacy = await client.settlement.create({ data: {
+    artistId, eventId, status: "finalized", finalizedAt: new Date(), grossMinor: 16000, expenseMinor: 500, netMinor: 15500
+  } });
+  await client.dealOffer.create({ data: { artistId, eventId, title: "Example offer", status: "accepted", offerAmountMinor: 18000 } });
+  const withoutSplits = await sheets.sheet(artistId, eventId);
+  assert.equal(withoutSplits.termsSource, null);
+  assert.deepEqual([withoutSplits.grossMinor, withoutSplits.expenseMinor, withoutSplits.netMinor], [16000, 500, 15500]);
+  assert.deepEqual(withoutSplits.splits, [], "do not assign default shares to a finalized settlement");
+
+  await client.settlement.update({ where: { id: legacy.id }, data: {
+    dealType: "guarantee", guaranteeMinor: 12000,
+    splits: { create: [{ bandMemberId: ctx.members[0].id, basisPoints: 10000, amountMinor: 15500 }] }
+  } });
+  const fromSavedTerms = await sheets.sheet(artistId, eventId);
+  assert.equal(fromSavedTerms.terms.guaranteeMinor, 12000);
+  assert.deepEqual([fromSavedTerms.grossMinor, fromSavedTerms.netMinor], [16000, 15500]);
+  assert.deepEqual(fromSavedTerms.splits.map((split) => [split.bandMemberId, split.amountMinor]), [[ctx.members[0].id, 15500]]);
+});
+
+test("a settlement sheet write rolls back its numbers and splits when audit fails", async () => {
+  const ctx = await band("audit");
+  const artistId = ctx.artist.id;
+  const eventId = ctx.event.id;
+  const failing = new sheetMod.SettlementSheetService(prisma, { log: async () => { throw new Error("Fixture audit unavailable"); } });
+  const deal = { type: "guarantee", guaranteeMinor: 20000 };
+  const read = () => client.settlement.findUnique({ where: { eventId }, include: { splits: { orderBy: { id: "asc" } } } });
+  await assert.rejects(failing.save(artistId, eventId, { deal }, ctx.actor), /Fixture audit unavailable/);
+  assert.equal(await read(), null);
+
+  await sheets.save(artistId, eventId, { deal }, ctx.actor);
+  const before = await read();
+  await assert.rejects(failing.save(artistId, eventId, { deal: { ...deal, guaranteeMinor: 30000 } }, ctx.actor), /Fixture audit unavailable/);
+  assert.deepEqual(await read(), before);
 });

@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { buildE2eEnvironment } from "../e2e-environment.mjs";
+import { requireTestDatabaseUrl } from "../test-database.mjs";
 
 const runner = new URL("../run-e2e.mjs", import.meta.url).href;
 const playwrightConfig = new URL("../../apps/web/playwright.config.ts", import.meta.url).href;
+const testDatabaseUrl = "postgresql://test:test@127.0.0.1/storyboard_test";
+const leakedDatabaseUrl = "postgresql://fixture:synthetic-password@db.example.test/storyboard";
 const providerCredentials = [
   "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_OAUTH_REFRESH_TOKEN",
   "GOOGLE_CALENDAR_DEFAULT_ID", "GOOGLE_DRIVE_ROOT_FOLDER_ID",
@@ -42,55 +45,120 @@ function assertMockEnvironment(env) {
 // Execute the real runner, intercepting all child commands before they can
 // touch a database, build artifacts, or launch a browser. Explicit URLs also
 // prevent port probes. Each case gets its own process/environment.
-function childCalls(tz, inherited = {}) {
+function runBrowserHarness(tz, inherited = {}) {
   const env = {
-    ...process.env,
     ...inherited,
-    STORYBOARD_TEST_DATABASE_URL: "postgresql://test:test@127.0.0.1/storyboard_test",
+    STORYBOARD_TEST_DATABASE_URL: testDatabaseUrl,
     E2E_WEB_URL: "http://127.0.0.1:3000",
     E2E_API_URL: "http://127.0.0.1:4000"
   };
   if (tz === undefined) delete env.TZ;
   else env.TZ = tz;
-  const result = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+  return spawnSync(process.execPath, ["--input-type=module", "--eval", `
     import childProcess from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
     const calls = [];
     childProcess.execFileSync = (command, args, options) => {
-      calls.push({ command, args, tz: options.env.TZ,
+      calls.push({ command, args, tz: options.env.TZ, databaseUrl: options.env.DATABASE_URL,
         providers: Object.fromEntries(${JSON.stringify(providerKeys)}.map(key => [key, options.env[key]])) });
     };
     syncBuiltinESMExports();
     await import(${JSON.stringify(runner)});
     console.log(JSON.stringify(calls));
   `], { env, encoding: "utf8", timeout: 10_000 });
+}
+
+function childCalls(tz, inherited) {
+  const result = runBrowserHarness(tz, inherited);
   assert.equal(result.status, 0, result.stderr || result.error?.message);
   return JSON.parse(result.stdout);
 }
 
+test("a test database must be explicit even when DATABASE_URL names a test database", () => {
+  assert.throws(() => requireTestDatabaseUrl({ DATABASE_URL: testDatabaseUrl }), /STORYBOARD_TEST_DATABASE_URL is required/);
+  assert.equal(requireTestDatabaseUrl({
+    STORYBOARD_TEST_DATABASE_URL: testDatabaseUrl,
+    DATABASE_URL: testDatabaseUrl
+  }), testDatabaseUrl);
+});
+
+test("the database helper refuses leaked connection settings without exposing their values", () => {
+  for (const [key, value] of Object.entries({
+    DATABASE_URL: leakedDatabaseUrl,
+    PGHOST: "db.example.test",
+    PGPORT: "25432",
+    PGDATABASE: "synthetic-db",
+    PGPASSWORD: "synthetic-password",
+    PGSERVICE: "synthetic-service",
+    PGOPTIONS: "synthetic-options",
+    DOTENV_CONFIG_OVERRIDE: "synthetic-override"
+  })) {
+    assert.throws(() => requireTestDatabaseUrl({
+      STORYBOARD_TEST_DATABASE_URL: testDatabaseUrl,
+      [key]: value
+    }), ({ message }) => message.includes(`Unset ${key}`) && !message.includes(value));
+  }
+});
+
+test("the database helper requires a PostgreSQL URL with a valid test database name", () => {
+  for (const value of ["https://db.example.test/storyboard_test", "postgresql://db.example.test/storyboard%test"]) {
+    assert.throws(() => requireTestDatabaseUrl({ STORYBOARD_TEST_DATABASE_URL: value }), /valid PostgreSQL URL/);
+  }
+  assert.throws(() => requireTestDatabaseUrl({ STORYBOARD_TEST_DATABASE_URL: leakedDatabaseUrl }), /containing 'test'/);
+});
+
+test("the browser runner rejects a conflicting DATABASE_URL before running any child commands", () => {
+  const result = runBrowserHarness(undefined, { DATABASE_URL: leakedDatabaseUrl });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unset DATABASE_URL/);
+  assert.ok(!result.stderr.includes(leakedDatabaseUrl));
+  assert.equal(result.stdout, "");
+});
+
 test("every e2e runner child overrides inherited live provider credentials", () => {
   const calls = childCalls(undefined, liveEnvironment);
   assert.equal(calls.length, 5);
-  for (const call of calls) assertMockEnvironment(call.providers);
+  for (const call of calls) {
+    assertMockEnvironment(call.providers);
+    assert.equal(call.databaseUrl, testDatabaseUrl);
+  }
 });
 
-test("direct Playwright startup overrides inherited providers for both servers", () => {
-  const result = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "--eval", `
+function readBrowserConfig(inherited = {}) {
+  return spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "--eval", `
     const { default: config } = await import(${JSON.stringify(playwrightConfig)});
     console.log(JSON.stringify(config.webServer.map(server => ({
       providers: Object.fromEntries(${JSON.stringify(providerKeys)}.map(key => [key, server.env[key]])),
+      databaseUrl: server.env.DATABASE_URL,
       nodeEnv: server.env.NODE_ENV,
       reuseExistingServer: server.reuseExistingServer
     }))));
-  `], { env: { ...process.env, ...liveEnvironment }, encoding: "utf8", timeout: 10_000 });
+  `], { env: {
+    ...liveEnvironment,
+    STORYBOARD_TEST_DATABASE_URL: testDatabaseUrl,
+    ...inherited
+  }, encoding: "utf8", timeout: 10_000 });
+}
+
+test("direct Playwright startup overrides inherited providers and uses the explicit test database", () => {
+  const result = readBrowserConfig();
   assert.equal(result.status, 0, result.stderr || result.error?.message);
   const servers = JSON.parse(result.stdout);
   assert.equal(servers.length, 2);
   assert.deepEqual(servers.map(server => server.nodeEnv), ["development", "production"]);
   for (const server of servers) {
     assertMockEnvironment(server.providers);
+    assert.equal(server.databaseUrl, testDatabaseUrl);
     assert.equal(server.reuseExistingServer, false);
   }
+});
+
+test("direct Playwright startup rejects a conflicting DATABASE_URL before configuring its servers", () => {
+  const result = readBrowserConfig({ DATABASE_URL: leakedDatabaseUrl });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unset DATABASE_URL/);
+  assert.ok(!result.stderr.includes(leakedDatabaseUrl));
+  assert.equal(result.stdout, "");
 });
 
 test("builder preserves harness settings without mutating the inherited environment", () => {

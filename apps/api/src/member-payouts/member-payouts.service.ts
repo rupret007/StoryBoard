@@ -3,6 +3,7 @@ import { bandToday, isValidIanaTimeZone, memberPayoutDateProblem, type MemberPay
 import type { Prisma } from "../generated/prisma/client";
 import { SettlementStatus } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
+import { eventLocalDate } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
 
 type Db = Prisma.TransactionClient;
@@ -32,9 +33,9 @@ export class MemberPayoutsService {
   }
 
   /** What each member is still owed from finalized shows, and recent payouts. */
-  async list(artistId: string) {
+  async list(artistId: string, now = new Date()) {
     const db = this.prisma.client as unknown as Db;
-    const splits = await db.memberSplit.findMany({
+    const [zone, splits] = await Promise.all([this.bandZone(db, artistId), db.memberSplit.findMany({
       where: {
         amountMinor: { gt: 0 },
         bandMember: { artistId },
@@ -43,17 +44,17 @@ export class MemberPayoutsService {
       select: {
         settlementId: true, bandMemberId: true, amountMinor: true, paidAt: true, paidMethod: true, paidNote: true,
         bandMember: { select: { name: true } },
-        settlement: { select: { currency: true, finalizedAt: true, event: { select: { id: true, title: true, startsAt: true } } } }
+        settlement: { select: { currency: true, finalizedAt: true, event: { select: { title: true, startsAt: true, timezone: true } } } }
       },
       orderBy: [{ settlement: { finalizedAt: "asc" } }, { id: "asc" }]
-    });
+    })]);
     const row = (split: (typeof splits)[number]) => ({
       settlementId: split.settlementId,
       bandMemberId: split.bandMemberId,
       memberName: split.bandMember.name,
       show: split.settlement.event.title,
-      showDate: split.settlement.event.startsAt ? day(split.settlement.event.startsAt) : null,
-      finalizedOn: split.settlement.finalizedAt ? day(split.settlement.finalizedAt) : null,
+      showDate: eventLocalDate(split.settlement.event),
+      finalizedOn: split.settlement.finalizedAt ? bandToday(split.settlement.finalizedAt, zone) : null,
       currency: split.settlement.currency.toUpperCase(),
       amountMinor: split.amountMinor,
       paidOn: split.paidAt ? day(split.paidAt) : null,
@@ -71,7 +72,12 @@ export class MemberPayoutsService {
       total.owedMinor += item.amountMinor;
       totals.set(key, total);
     }
-    return { owed, paid, owedByMember: [...totals.values()].sort((a, b) => a.memberName.localeCompare(b.memberName) || a.currency.localeCompare(b.currency)) };
+    return {
+      today: bandToday(now, zone),
+      owed,
+      paid,
+      owedByMember: [...totals.values()].sort((a, b) => a.memberName.localeCompare(b.memberName) || a.currency.localeCompare(b.currency))
+    };
   }
 
   private async lockSplit(tx: Db, artistId: string, settlementId: string, bandMemberId: string) {
@@ -103,7 +109,7 @@ export class MemberPayoutsService {
 
   /** Record that a member was paid their share of a finalized settlement. */
   async record(artistId: string, settlementId: string, bandMemberId: string, input: MemberPayoutRecordInput, actor: Actor, now = new Date()) {
-    const split = await this.serializable(async (tx) => {
+    await this.serializable(async (tx) => {
       const row = await this.lockSplit(tx, artistId, settlementId, bandMemberId);
       if (row.settlement.status !== SettlementStatus.finalized || !row.settlement.finalizedAt) {
         throw new BadRequestException("Finalize the settlement first. Draft numbers can still change.");
@@ -113,31 +119,30 @@ export class MemberPayoutsService {
       const zone = await this.bandZone(tx, artistId);
       const problem = memberPayoutDateProblem(input.paidOn, bandToday(now, zone), bandToday(row.settlement.finalizedAt, zone));
       if (problem) throw new BadRequestException(problem);
-      return tx.memberSplit.update({
+      const split = await tx.memberSplit.update({
         where: { id: row.id },
         data: { paidAt: new Date(`${input.paidOn}T12:00:00.000Z`), paidMethod: input.method, paidNote: input.note ?? null, paidByOperatorId: actor.actorOperatorId }
       });
+      await this.audit.log({
+        artistId, aggregateType: "MemberSplit", aggregateId: split.id, action: "member_payout.recorded",
+        actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+        metadata: { settlementId, bandMemberId, amountMinor: split.amountMinor, paidOn: input.paidOn, method: input.method }
+      }, tx);
     });
-    await this.audit.log({
-      artistId, aggregateType: "MemberSplit", aggregateId: split.id, action: "member_payout.recorded",
-      actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-      metadata: { settlementId, bandMemberId, amountMinor: split.amountMinor, paidOn: input.paidOn, method: input.method }
-    });
-    return this.list(artistId);
+    return this.list(artistId, now);
   }
 
   /** Owner-only: take back a payout recorded by mistake. */
   async undo(artistId: string, settlementId: string, bandMemberId: string, actor: Actor) {
-    const split = await this.serializable(async (tx) => {
+    await this.serializable(async (tx) => {
       const row = await this.lockSplit(tx, artistId, settlementId, bandMemberId);
       if (!row.paidAt) throw new BadRequestException(`${row.bandMember.name} is not recorded as paid for this show.`);
-      const updated = await tx.memberSplit.update({ where: { id: row.id }, data: { paidAt: null, paidMethod: null, paidNote: null, paidByOperatorId: null } });
-      return { ...updated, previousPaidOn: day(row.paidAt) };
-    });
-    await this.audit.log({
-      artistId, aggregateType: "MemberSplit", aggregateId: split.id, action: "member_payout.undone",
-      actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-      metadata: { settlementId, bandMemberId, amountMinor: split.amountMinor, previousPaidOn: split.previousPaidOn }
+      await tx.memberSplit.update({ where: { id: row.id }, data: { paidAt: null, paidMethod: null, paidNote: null, paidByOperatorId: null } });
+      await this.audit.log({
+        artistId, aggregateType: "MemberSplit", aggregateId: row.id, action: "member_payout.undone",
+        actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+        metadata: { settlementId, bandMemberId, amountMinor: row.amountMinor, previousPaidOn: day(row.paidAt) }
+      }, tx);
     });
     return this.list(artistId);
   }
