@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { FastifyAdapter } from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -79,4 +83,54 @@ test("Google authorize redirect uses HTTP 302 to the Google consent URL", async 
   assert.equal(url.searchParams.get("prompt"), "consent");
   assert.ok((url.searchParams.get("state") ?? "").length > 0);
   assert.match(url.searchParams.get("scope") ?? "", /gmail\.compose/);
+});
+
+test("browser Gmail connect failures return to StoryBoard and API callers keep their status", async (t) => {
+  const { SessionAuthGuard } = await load("auth/session-auth.guard.js");
+  const { MembershipService } = await load("auth/membership.service.js");
+  const { RolePolicyService } = await load("auth/role-policy.service.js");
+  const { PrismaService } = await load("prisma/prisma.service.js");
+  const { SecretBox } = await load("integrations/crypto/secret-box.js");
+  const configValues = { WEB_URL: "https://app.example.test" };
+  const module = await Test.createTestingModule({
+    controllers: [IntegrationsGoogleLinkController],
+    providers: [
+      { provide: ConfigService, useValue: config(configValues) },
+      { provide: PrismaService, useValue: { client: { artist: { findUnique: async () => ({ id: "band-a" }) } } } },
+      { provide: SecretBox, useValue: { configured: () => false } },
+      { provide: MembershipService, useValue: { assertMembership: async () => {} } },
+      { provide: RolePolicyService, useValue: { assertOwner: async (id) => {
+        if (id !== "owner") throw new ForbiddenException("Owner only");
+      } } }
+    ]
+  }).overrideGuard(SessionAuthGuard).useValue({
+    canActivate(context) {
+      const request = context.switchToHttp().getRequest();
+      const id = request.headers["x-test-operator"];
+      if (!id) throw new UnauthorizedException("Sign in required");
+      request.storyboardOperator = { id };
+      return true;
+    }
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter(), { logger: false });
+  t.after(() => app.close());
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+
+  const url = "/integrations/google/authorize?artistId=band-a";
+  const navigate = (id, path = url) => app.inject({
+    method: "GET", url: path, headers: { accept: "text/html", ...(id ? { "x-test-operator": id } : {}) }
+  });
+  for (const [id, path, code] of [
+    [null, url, "session_mismatch"],
+    ["member", url, "not_authorized"],
+    ["owner", "/integrations/google/authorize", "band_unavailable"],
+    ["owner", url, "oauth_not_configured"]
+  ]) {
+    const response = await navigate(id, path);
+    assert.equal(response.statusCode, 302, code);
+    assert.equal(response.headers.location, `https://app.example.test/?googleError=${code}`);
+  }
+  const json = await app.inject({ method: "GET", url, headers: { accept: "application/json", "x-test-operator": "owner" } });
+  assert.equal(json.statusCode, 503);
 });
