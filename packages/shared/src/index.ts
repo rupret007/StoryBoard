@@ -62,6 +62,7 @@ export * from "./today-feedback";
 export * from "./reply-triage";
 export * from "./reply-intent";
 export * from "./campaign-reply-read";
+export * from "./reply-eval-scorer";
 export * from "./band-rules";
 export * from "./booking-holds";
 export * from "./travel-buffer";
