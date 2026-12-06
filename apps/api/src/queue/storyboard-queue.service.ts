@@ -22,14 +22,16 @@ const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const ONE_DAY_MS = 86400000;
 const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
+const JOB_COUNTS_TIMEOUT_MS = 1000;
 
 @Injectable()
 export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(StoryboardQueueService.name);
   private connection?: Redis;
   private worker?: Worker;
+  private pendingJobCounts: Promise<Record<string, number> | null> | undefined;
   bookingAgentRunner?: (artistId: string) => Promise<unknown>;
-  /** Present when worker is enabled */
+  /** Present after module initialization, including with the worker disabled. */
   queue?: Queue;
 
   constructor(
@@ -253,6 +255,23 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       workerEnabled: this.config.get<string>("ENABLE_QUEUE_WORKER") !== "false",
       workerRunning: Boolean(this.worker)
     };
+  }
+
+  async jobCounts() {
+    const queue = this.queue;
+    if (!queue || this.connection?.status !== "ready") return null;
+
+    // Redis may keep a command pending during reconnect. Share the result with
+    // later polls until the command settles, even after the response deadline.
+    this.pendingJobCounts ??= new Promise((resolve) => {
+      const timeout = setTimeout(() => resolve(null), JOB_COUNTS_TIMEOUT_MS);
+      void queue.getJobCounts().catch(() => null).then((counts) => {
+        clearTimeout(timeout);
+        this.pendingJobCounts = undefined;
+        resolve(counts);
+      });
+    });
+    return this.pendingJobCounts;
   }
 
   async onModuleDestroy() {
