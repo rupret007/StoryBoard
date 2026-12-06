@@ -87,8 +87,12 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
     read,
     data: {
       intent: read.intent as BookingReplyIntent, summary: contact ? `${read.summary} ${contact}.` : read.summary,
-      proposedDate: read.proposedDate ? new Date(read.proposedDate) : null,
-      proposedDates: read.dates.length ? ([...read.dates] as Prisma.InputJsonValue) : Prisma.JsonNull,
+      // The booking inbox's one-tap hold uses proposedDate / proposedDates;
+      // store only the reader's holdable nights so a taken or maybe night is
+      // never offered as a direct hold. `read.dates` still carries every
+      // named date for evidence and the summary.
+      proposedDate: read.offeredDates[0] ? new Date(`${read.offeredDates[0]}T12:00:00.000Z`) : null,
+      proposedDates: read.offeredDates.length ? ([...read.offeredDates] as Prisma.InputJsonValue) : Prisma.JsonNull,
       proposedFeeMinor: read.proposedFeeMinor, proposedCurrency: read.proposedCurrency,
       proposedVenue: null, materialConditions: read.materialConditions, questions: read.questions, recommendedNextAction: read.recommendedNextAction,
       suggestedReplySubject: read.suggestedReply?.subject ?? null, suggestedReplyBody: read.suggestedReply?.body ?? null,

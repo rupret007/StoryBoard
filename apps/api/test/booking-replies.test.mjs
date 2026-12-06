@@ -539,6 +539,39 @@ test("with the model off, sync reads each reply by rules on arrival", async () =
   assert.equal(state.approvals.length, 0);
 });
 
+test("rules read stores only the nights the reader treats as holdable, not every named date", async () => {
+  // A taken night plus an offered night: the picker must see only the offered one.
+  const mixed = serviceFixture({
+    threadMessages: venueReply("Sadly Jan 15 doesn't work, but Jan 22 is open.\n\nThanks,\nDana")
+  });
+  await mixed.service.sync("artist-a", "owner", "operator-a");
+  const [mixedReply] = mixed.state.replies;
+  assert.deepEqual(mixedReply.proposedDates, ["2027-01-22"], "only the offered night reaches the picker");
+  assert.equal(mixedReply.proposedDate.toISOString(), "2027-01-22T12:00:00.000Z");
+
+  // A maybe night is not holdable either: two named dates, one maybe, one open.
+  const maybeMixed = serviceFixture({
+    threadMessages: venueReply("Jan 15 might work. Jan 22 is free.\n\nThanks,\nDana")
+  });
+  await maybeMixed.service.sync("artist-a", "owner", "operator-a");
+  const [maybeReply] = maybeMixed.state.replies;
+  assert.deepEqual(maybeReply.proposedDates, ["2027-01-22"]);
+  assert.equal(maybeReply.proposedDate.toISOString(), "2027-01-22T12:00:00.000Z");
+
+  // All named dates filtered: picker falls back to nothing, not to a taken day.
+  const allTaken = serviceFixture({
+    threadMessages: venueReply("Sadly Jan 15 is taken and Jan 22 is already booked.\n\nThanks,\nDana")
+  });
+  await allTaken.service.sync("artist-a", "owner", "operator-a");
+  const [takenReply] = allTaken.state.replies;
+  assert.equal(takenReply.proposedDate, null, "a reply with no holdable night stores no proposedDate");
+  // Prisma.JsonNull serializes to a SQL null; store nothing the picker could render.
+  assert.ok(
+    !Array.isArray(takenReply.proposedDates) || takenReply.proposedDates.length === 0,
+    "a reply with no holdable night stores no offered dates"
+  );
+});
+
 test("an offer read by rules stores the fee and moves the booking to offer", async () => {
   const { service, state } = serviceFixture({
     existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },

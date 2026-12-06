@@ -54,6 +54,13 @@ export type CampaignReplyRead = {
   summary: string;
   /** Every date the reply names, as YYYY-MM-DD, in the order written. */
   dates: string[];
+  /**
+   * The subset of `dates` the reader treats as holdable: taken, maybe, and
+   * held-elsewhere nights are filtered out. The booking inbox's one-tap hold
+   * picker uses this list, so a named night the venue already ruled out is
+   * never offered as a direct hold.
+   */
+  offeredDates: string[];
   /** The first named date, at noon UTC so it shows as the same day in US time zones. */
   proposedDate: string | null;
   proposedFeeMinor: number | null;
@@ -463,7 +470,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const holdNight = kind === "offered_date" ? offeredDates[0] ?? dates[0] : dates[0];
   const read = {
     kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
-    intent: INTENT[kind], confidence, dates,
+    intent: INTENT[kind], confidence, dates, offeredDates,
     proposedDate: holdNight ? `${holdNight}T12:00:00.000Z` : null,
     proposedFeeMinor: fee, proposedCurrency: fee !== null ? "USD" : null,
     materialConditions: door ? clip(door, 500) : null,

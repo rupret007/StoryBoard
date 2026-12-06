@@ -621,3 +621,25 @@ test("stacked never then except that lands on not is not a decision", () => {
   assert.equal(bounced.kind, "bounce");
   assert.equal(bounced.bounce, "hard");
 });
+
+test("offeredDates exposes the nights the reader treats as holdable, filtering taken and maybe", () => {
+  // Fresh wording, not fixture-tuned. The picker uses this list, not `dates`,
+  // so a one-tap hold never offers a night the venue already ruled out.
+  const mixed = read("June 8 doesn't work, but August 21 is open.");
+  assert.deepEqual(mixed.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(mixed.offeredDates, ["2027-08-21"]);
+
+  const maybeMixed = read("June 8 might work. August 21 is free.");
+  assert.deepEqual(maybeMixed.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(maybeMixed.offeredDates, ["2027-08-21"]);
+
+  const allTaken = read("Sadly June 8 is taken and August 21 is already booked.");
+  assert.deepEqual(allTaken.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(allTaken.offeredDates, []);
+
+  const twoOpen = read("We can host you on June 8 or August 21. Let us know which works.");
+  assert.deepEqual(twoOpen.offeredDates, ["2027-06-08", "2027-08-21"]);
+
+  // No named dates in the reply → no offered dates either.
+  assert.deepEqual(read("Thanks, we'll be in touch.").offeredDates, []);
+});
