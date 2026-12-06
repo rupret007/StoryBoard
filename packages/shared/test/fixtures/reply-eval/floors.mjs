@@ -26,12 +26,12 @@ export const REPLY_EVAL_FLOORS = Object.freeze({
 
 // Harder set (32 fixtures in hard-fixtures.mjs). First-run baseline 2026-12-06
 // D1: kind 17/32, dates 30/32, fee 31/32, redirect 32/32, bounce 32/32,
-// overall 88.75%. Raised 2026-12-06: kind 27/32, dates 32/32, overall 96.25%
-// after combining main after #243 (kind 26/32, dates 32/32; hard-instr-05
-// classify-this / yes that names the night, on top of #237, #240, #241) with
-// this branch's take-back (kind 27/32; hard-sarc-05, hard-sarc-06). Frozen
-// fixtures were not edited. Later PRs may only raise these.
-const HARD_KIND = 27 / 32;
+// overall 88.75%. Raised 2026-12-06: kind 28/32, dates 32/32, overall 96.875%
+// after measuring origin/main 7ef1e5d (take-back plus #237/#240/#241/#243) with
+// this branch's maybe-night rule. Frozen fixtures were not edited. Remaining
+// kind misses are hard-sarc-01 through 04 (owned by other drafts). Later PRs
+// may only raise these.
+const HARD_KIND = 28 / 32;
 const HARD_DATES = 32 / 32;
 const HARD_FEE = 31 / 32;
 
