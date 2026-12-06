@@ -23,7 +23,7 @@ const { RolePolicyService } = load("auth/role-policy.service");
 const { approvalActionIsExecutable } = load("approvals/approval-lifecycle");
 const { AuditService } = load("audit/audit.service");
 const { classifyBookingAgentReply, answerBookingAgentReply, evaluateBookingAgentDates, inferLikelyOpenDates,
-  defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
+  bookingCopyLintViolations, defaultBookingAgentSettings: defaults } = require("@storyboard/shared");
 
 const artistId = "example-band";
 const actor = { id: "example-owner", email: "owner@example.com", name: null };
@@ -344,7 +344,7 @@ test("autonomy matrix prepares mock drafts, individual draft-only approvals, or 
     for (const id of ["first", "second"]) {
       const messages = f.mailbox.messagesFor(`${id}@example.com`);
       assert.deepEqual(messages.map(({ kind, to, subject, body }) => ({ kind, to, subject, body })), kind ? [{
-        kind, to: `${id}@example.com`, subject: `Hello Example Hall ${id}`, body: "Hi Example Booker, Test Band plays Example Rock."
+        kind, to: `${id}@example.com`, subject: `Hello Example Hall ${id}`, body: `Hi Example Booker, Test Band plays Example Rock.\n\nPress kit: ${profile.pressKitUrl}`
       }] : []);
     }
     assert.equal(f.mailbox.realProviderCalls, 0);
@@ -355,6 +355,40 @@ test("autonomy matrix prepares mock drafts, individual draft-only approvals, or 
     assert.equal(f.audit[0].action, "tick_planned");
     assert.equal(f.audit[0].metadata.claimed, 2);
   }
+});
+
+test("an agent first pitch adds the profile press kit to the pending approval without contacting the buyer", async () => {
+  const lead = prospect("first", {
+    contact: { id: "contact-first", artistId, email: "buyer@example.test", fullName: "Example Booker" }
+  });
+  const f = fixture({ autonomyLevel: "approve_each" }, [lead]);
+  const { actions: [action] } = await f.agent.tick(artistId, { now });
+  assert.equal(action.status, "approval_requested");
+  assert.equal(f.approvals.length, 1);
+  const { message } = f.approvals[0].payload.drafts[0];
+  assert.match(message.body, /Hi Example Booker, Test Band plays Example Rock\./);
+  assert.equal(message.body.split(profile.pressKitUrl).length - 1, 1);
+  assert.deepEqual(bookingCopyLintViolations(message.body), []);
+  assert.deepEqual(f.mailbox.messagesFor(lead.contact.email), []);
+  assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+test("saved first-pitch copy keeps one press kit and drops an empty press-kit line", () => {
+  const url = "https://example.test/press?band=example&view=live";
+  const lead = prospect("first");
+  const saved = "Subject: Booking inquiry\n\nHi {{contactName}}.\n\nPress kit: {{pressKitUrl}}\n{{pressKitUrl}}\n{{liveVideoUrl}}\n\nThanks!";
+  const withLink = composeFirstPitch("Test Band", { ...profile, pressKitUrl: url, liveVideoUrl: url }, lead, saved);
+  assert.equal(withLink.body, `Hi Example Booker.\n\nPress kit: ${url}\n\nThanks!`);
+  const withoutLink = composeFirstPitch("Test Band", { ...profile, pressKitUrl: null, liveVideoUrl: null }, lead, saved);
+  assert.equal(withoutLink.body, "Hi Example Booker.\n\nThanks!");
+
+  const literal = `Hi {{contactName}}. See ${url}.\n\nPress kit: {{pressKitUrl}}`;
+  assert.equal(composeFirstPitch("Test Band", { ...profile, pressKitUrl: url }, lead, literal).body,
+    `Hi Example Booker. See ${url}.`);
+  const otherUrl = "https://example.test/press/archive";
+  const relatedLink = composeFirstPitch("Test Band", { ...profile, pressKitUrl: "https://example.test/press" },
+    lead, `Hi {{contactName}}. See ${otherUrl}.`);
+  assert.equal(relatedLink.body, `Hi Example Booker. See ${otherUrl}.\n\nPress kit: https://example.test/press`);
 });
 
 test("outreach includes compliance in mock delivery and in the approval message", async () => {

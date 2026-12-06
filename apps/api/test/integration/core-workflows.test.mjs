@@ -1118,7 +1118,7 @@ test("database integration: prospect conversion and approved campaign drafts sta
   const campaign = await campaigns.create(artistA.id, {
     name: "Austin fall rooms",
     subjectTemplate: "Booking inquiry — {{artistName}}",
-    bodyTemplate: "Hi {{contactName}}, {{bookingPitch}} {{pressKitUrl}}",
+    bodyTemplate: "Hi {{contactName}}, {{bookingPitch}}",
     defaultFollowUpDays: 7,
     deliveryMode: "send_on_execution",
     marketSprintId: sprint.id
@@ -1136,6 +1136,9 @@ test("database integration: prospect conversion and approved campaign drafts sta
   );
   assert.equal(prepared.previews.length, 1);
   assert.equal(prepared.previews[0].to, "morgan@example.test");
+  assert.equal(prepared.approval.status, "pending");
+  assert.equal(prepared.previews[0].body, "Hi Morgan Promoter, A concise, energetic live show.\n\nPress kit: https://example.test/epk");
+  assert.equal(prepared.approval.payload.drafts[0].message.body, prepared.previews[0].body);
   await approvals.approve(artistA.id, prepared.approval.id, operator.email, operator.id);
   const executed = await approvals.executeApproved(
     artistA.id,

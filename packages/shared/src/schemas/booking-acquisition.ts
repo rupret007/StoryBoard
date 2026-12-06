@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sanitizeOperatorHref } from "../operator-href";
 
 export const bookingProspectKinds = [
   "venue",
@@ -312,10 +313,52 @@ export function renderBookingTemplate(
 }
 
 export function renderBookingPitchText(template: string, values: BookingTemplateValues): string {
-  return renderBookingTemplate(template, values)
+  return tidyPitchText(renderBookingTemplate(template, values));
+}
+
+function tidyPitchText(text: string): string {
+  return text
     .replaceAll(/[ \t]+(?=\r?$)/gm, "")
     .replaceAll(/(?:\r?\n){3,}/g, "\n\n")
     .trim();
+}
+
+const emptyPressKitLine = /^[ \t]*(?:Press kit|EPK):[ \t]*$/gim;
+
+export function renderBookingPitch(
+  { subjectTemplate, bodyTemplate }: { subjectTemplate: string; bodyTemplate: string },
+  values: BookingTemplateValues,
+  kind: PitchTemplateKind = "pitch_first"
+) {
+  if (kind !== "pitch_first") {
+    return {
+      subject: renderBookingPitchText(subjectTemplate, values),
+      body: renderBookingPitchText(bodyTemplate, values)
+    };
+  }
+
+  const pressKitUrl = sanitizeOperatorHref(values.pressKitUrl) ?? "";
+  const pitchValues = { ...values, pressKitUrl };
+  const subject = renderBookingPitchText(subjectTemplate, pitchValues);
+  const body = renderBookingPitchText(bodyTemplate, pitchValues);
+  if (!pressKitUrl) return { subject, body: tidyPitchText(body.replaceAll(emptyPressKitLine, "")) };
+  if (!body) return { subject, body };
+
+  const escapedUrl = pressKitUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Match the whole URL so a link to a different page on the same site stays intact.
+  const linkStart = String.raw`(?<![^\s<>"'(\[:])`;
+  const linkEnd = String.raw`(?=[.,;:!?]*(?:$|[\s<>"')\]}]))`;
+  const label = String.raw`(?:^[ \t]*(?:Press kit|EPK|Live video):[ \t]*(?=${escapedUrl}[ \t]*$))?`;
+  const link = new RegExp(label + linkStart + escapedUrl + linkEnd, "gm");
+  let included = false;
+  const keepFirst = (match: string) => {
+    if (included) return "";
+    included = true;
+    return match;
+  };
+  const subjectOnce = tidyPitchText(subject.replaceAll(link, keepFirst));
+  const bodyOnce = tidyPitchText(body.replaceAll(link, keepFirst));
+  return { subject: subjectOnce, body: included ? bodyOnce : body + "\n\nPress kit: " + pressKitUrl };
 }
 
 const openDateFormatter = new Intl.DateTimeFormat("en-US", {
