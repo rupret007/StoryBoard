@@ -58,6 +58,28 @@ test("a closed calendar or zero nights is a no, even after a yes", () => {
   assert.notEqual(classify("", "Looking at the calendar — would Friday June 8 work?", "2026-12-05").kind, "no");
 });
 
+test("a real fee or a named offered date is not a no just because the calendar is packed", () => {
+  // New wording, not the hard-set brick wall through 2029 text. Karen's example plus packed-first.
+  assert.notEqual(
+    classify("", "We can do a $400 guarantee for June 8. Our calendar is packed through August.", "2026-12-05").kind,
+    "no"
+  );
+  assert.notEqual(
+    classify("", "Our calendar is packed through August. We can do a $400 guarantee for June 8.", "2026-12-05").kind,
+    "no"
+  );
+  assert.notEqual(
+    classify("", "How about June 8? We have that night open. Our calendar is packed through August.", "2026-12-05").kind,
+    "no"
+  );
+  // Closed calendar with no fee and no named offered date is still a no.
+  assert.equal(
+    classify("", "We'd love to have you. That's why our calendar is packed through 2028.", "2026-12-05").kind,
+    "no"
+  );
+  assert.equal(classify("", "We'll pass.", "2026-12-05").kind, "no");
+});
+
 test("just kidding or psych takes back the previous claim, and a later named night still stands", () => {
   // New wording, not the hard-set March 12 / March 19 / Unsubscribe me text.
   assert.equal(

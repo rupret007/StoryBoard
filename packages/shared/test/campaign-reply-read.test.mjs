@@ -228,6 +228,37 @@ test("a closed calendar or zero nights is a pass, even after a yes", () => {
   assert.equal(bounced.bounce, "hard");
 });
 
+test("a real fee or a named offered date beats closed-calendar wording", () => {
+  // New wording, not the hard-set brick wall through 2029 text. Karen's example plus packed-first.
+  const feeFirst = read("We can do a $400 guarantee for June 8. Our calendar is packed through August.");
+  assert.equal(feeFirst.kind, "offer");
+  assert.equal(feeFirst.proposedFeeMinor, 40000);
+  assert.deepEqual(feeFirst.dates, ["2027-06-08"]);
+  const packedFirst = read("Our calendar is packed through August. We can do a $400 guarantee for June 8.");
+  assert.equal(packedFirst.kind, "offer");
+  assert.equal(packedFirst.proposedFeeMinor, 40000);
+  assert.deepEqual(packedFirst.dates, ["2027-06-08"]);
+  const openNight = read("How about June 8? We have that night open. Our calendar is packed through August.");
+  assert.equal(openNight.kind, "offered_date");
+  assert.deepEqual(openNight.dates, ["2027-06-08"]);
+  // Closed calendar with no fee and no named offered date is still a pass.
+  assert.equal(read("We'd love to have you. That's why our calendar is packed through 2028.").kind, "not_booking");
+  // A real pass, a real not-booking with a hypothetical fee, money without a packed calendar, and a bounce still win.
+  assert.equal(read("We'll pass.").kind, "not_booking");
+  assert.equal(read("We're fully booked.").kind, "not_booking");
+  const hypothetical = read("We're not booking anything new this year. If you pushed we could do $300 for August 21, but we won't.");
+  assert.equal(hypothetical.kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounced = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown. How about June 8? Our calendar is packed through August.",
+    receivedAt: DEC
+  });
+  assert.equal(bounced.kind, "bounce");
+  assert.equal(bounced.bounce, "hard");
+});
+
 test("a named fee mocked against the room is not an offer", () => {
   // New wording, not the hard-set $10,000 / 80-cap / Come on text.
   const mocked = read("Sure, $8,000 guarantee. In this 60-cap room. Come on.");

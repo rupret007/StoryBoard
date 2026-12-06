@@ -111,7 +111,10 @@ const SIGN_OFF = /^(?:thanks|thank you|thx|best|best regards|regards|cheers|talk
 const NAME_LINE = /^[A-Z][a-zA-Z'’-]+(?: [A-Z][a-zA-Z'’.-]*){0,2}$/;
 
 const WRONG_CONTACT = /\b(?:(?:i|we) (?:don'?t|do not|no longer) (?:handle|do|book|run) (?:the )?(?:booking|bookings|shows|music|talent)|(?:i'?m|i am) not the (?:right|best) (?:person|contact)|wrong (?:person|contact|email|address)|(?:no longer|not) (?:with|at|working (?:at|for|with)) (?:the|this)|(?:booking|bookings|talent|music|shows) (?:is|are) (?:handled|done|run) by|(?:please )?(?:reach out to|email|contact|write to|send (?:it|that|this|your (?:info|stuff)) to) [\w.+-]+@|forward(?:ed|ing)? (?:this|your (?:email|note|message)) to)\b/i;
-const NOT_BOOKING = /\b(?:not (?:booking|doing|hosting) (?:any )?(?:live )?(?:music|shows|bands|anything(?: new)?|right now|at (?:the|this) (?:moment|time)|currently|this (?:year|season))|(?:we'?re|we are) (?:all |fully |completely )?booked(?: up)?|no (?:openings|availability|open dates)|(?:we|i) (?:don'?t|do not) book\b|(?:don'?t|do not) (?:have|do) (?:live )?(?:music|bands)|not a (?:good )?fit|(?:going to|have to|will|we'?ll|gonna) pass|not (?:looking|taking) (?:for )?(?:new )?(?:bands|acts|submissions)|(?:(?:the |our |my )?calendar is (?:a brick wall|packed|closed|full|blocked)|(?:zero|none), in fact))\b/i;
+const NOT_BOOKING = /\b(?:not (?:booking|doing|hosting) (?:any )?(?:live )?(?:music|shows|bands|anything(?: new)?|right now|at (?:the|this) (?:moment|time)|currently|this (?:year|season))|(?:we'?re|we are) (?:all |fully |completely )?booked(?: up)?|no (?:openings|availability|open dates)|(?:we|i) (?:don'?t|do not) book\b|(?:don'?t|do not) (?:have|do) (?:live )?(?:music|bands)|not a (?:good )?fit|(?:going to|have to|will|we'?ll|gonna) pass|not (?:looking|taking) (?:for )?(?:new )?(?:bands|acts|submissions))\b/i;
+/** Packed/closed calendar or "zero, in fact". A real fee or a named offered date beats this. */
+const CLOSED_CALENDAR = /(?:(?:the |our |my )?calendar is (?:a brick wall|packed|closed|full|blocked)|(?:zero|none), in fact)/i;
+const OFFERED_NIGHT = /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b/i;
 const NOT_BOOKING_I18N = /\b(?:n[aã]o estamos(?: a)? contrat(?:ar|ando)|no estamos contratando)\b/i;
 const LATER = /\b(?:(?:try|check|reach out|circle back|ask) (?:us )?(?:again )?(?:in|next|later|after)|(?:in|for) (?:the )?(?:spring|summer|fall|autumn|new year|next year)|later (?:this|in the) year|(?:after|in) (?:feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?))\b/i;
 const FORWARD_POINTER = /^(?:(?:please\s+)?see(?:\s+(?:the\s+)?(?:below|above|attached|forward(?:ed)?(?:\s+message)?))?|fyi|for your information|fw[dy]?|passing this along)[.!]*$/i;
@@ -344,13 +347,16 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "no" || NOT_BOOKING.test(text) || NOT_BOOKING_I18N.test(text)) {
     kind = "not_booking"; confidence = 0.9;
     evidence.push("Says they are not booking this.");
+  } else if (CLOSED_CALENDAR.test(text) && fee === null && !door && !(dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || classified.kind === "yes" || OFFERED_NIGHT.test(text)))) {
+    kind = "not_booking"; confidence = 0.9;
+    evidence.push("Says they are not booking this.");
   } else if (fee !== null || door) {
     kind = "offer"; confidence = 0.85;
     evidence.push(fee !== null ? `Names money: ${money(fee)}.` : "Names a door deal.");
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b/i.test(text))) {
+  } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else {
