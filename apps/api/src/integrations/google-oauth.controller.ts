@@ -1,14 +1,19 @@
 import {
+  type ArgumentsHost,
   BadRequestException,
+  Catch,
   Controller,
   Get,
+  HttpException,
   Query,
   Res,
   ServiceUnavailableException,
+  UseFilters,
   UseGuards
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { FastifyReply } from "fastify";
+import { BaseExceptionFilter, HttpAdapterHost } from "@nestjs/core";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
@@ -18,6 +23,34 @@ import { PrismaService } from "../prisma/prisma.service";
 import { SecretBox } from "./crypto/secret-box";
 import { GMAIL_READONLY_SCOPE, GOOGLE_OAUTH_SCOPES } from "./google-oauth.constants";
 import { signOAuthState } from "./oauth-state";
+
+const browserConnectErrors: Record<number, string> = {
+  400: "band_unavailable",
+  401: "session_mismatch",
+  403: "not_authorized",
+  404: "band_unavailable",
+  503: "oauth_not_configured"
+};
+
+@Catch(HttpException)
+class GoogleAuthorizeBrowserFilter extends BaseExceptionFilter {
+  constructor(adapter: HttpAdapterHost, private readonly config: ConfigService) {
+    super(adapter.httpAdapter);
+  }
+
+  override catch(error: HttpException, host: ArgumentsHost) {
+    const http = host.switchToHttp();
+    const request = http.getRequest<FastifyRequest>();
+    const reason = browserConnectErrors[error.getStatus()];
+    if (reason && request.headers.accept?.split(",").some((media) => media.split(";")[0]?.trim() === "text/html")) {
+      const url = new URL("/", this.config.getOrThrow<string>("WEB_URL"));
+      url.searchParams.set("googleError", reason);
+      http.getResponse<FastifyReply>().code(302).redirect(url.toString());
+      return;
+    }
+    super.catch(error, host);
+  }
+}
 
 @Controller("integrations")
 @UseGuards(SessionAuthGuard)
@@ -31,6 +64,7 @@ export class IntegrationsGoogleLinkController {
   ) {}
 
   @Get("google/authorize")
+  @UseFilters(GoogleAuthorizeBrowserFilter)
   async authorize(
     @Query("artistId") artistId: string | undefined,
     @CurrentOperator() operator: RequestOperator,
@@ -40,6 +74,8 @@ export class IntegrationsGoogleLinkController {
       throw new BadRequestException("artistId is required");
     }
     const id = artistId.trim();
+    await this.membership.assertMembership(operator.id, id);
+    await this.roles.assertOwner(operator.id, id);
     const clientId = this.config.get<string | undefined>("GOOGLE_CLIENT_ID");
     const clientSecret = this.config.get<string | undefined>(
       "GOOGLE_CLIENT_SECRET"
@@ -57,8 +93,6 @@ export class IntegrationsGoogleLinkController {
         "INTEGRATION_SECRETS_ENCRYPTION_KEY must be set to connect Google"
       );
     }
-    await this.membership.assertMembership(operator.id, id);
-    await this.roles.assertOwner(operator.id, id);
     const artistRow = await this.prisma.client.artist.findUnique({
       where: { id }
     });
