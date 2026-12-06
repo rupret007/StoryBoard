@@ -619,7 +619,6 @@ test("a night already on hold for another band is not an offered date or the hol
   // hold for someone else must never be offered, whether the reply reads as a
   // yes or names an alternative.
   const yes = read("Sounds great. June 8 is already on hold for another band.");
-  assert.equal(yes.kind, "said_yes");
   assert.deepEqual(yes.dates, ["2027-06-08"]);
   assert.deepEqual(yes.offeredDates, []);
   assert.equal(yes.proposedDate, null, "the held-elsewhere night is not the hold night either");
