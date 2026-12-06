@@ -41,6 +41,7 @@ const PER_KIND = 3;
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const daysBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / DAY_MS));
 const startOfUtcDay = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+const holdDateLabel = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 
 export type ManagerTodayResponse = ManagerTodayList & { hidden: TodayHiddenItem[]; generatedAt: string };
 
@@ -86,7 +87,7 @@ export class ManagerTodayService {
   async candidates(artistId: string, now = new Date()): Promise<ManagerTodayCandidate[]> {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
-    const holdUntil = new Date(now.getTime() + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS);
+    const holdWindow = { gte: startOfUtcDay(now), lte: new Date(now.getTime() + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
     const [attention, venueReplies, offerReplies, agentReplies, offers, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions] =
       await Promise.all([
         this.intelligence.getApprovalAttention(artistId),
@@ -108,9 +109,9 @@ export class ManagerTodayService {
           take: PER_KIND
         }),
         db.bookingOpportunity.findMany({
-          where: { artistId, stage: BookingStage.hold, targetDate: { gte: startOfUtcDay(now), lte: holdUntil } },
-          select: { id: true, title: true, targetDate: true, venue: { select: { name: true } } },
-          orderBy: [{ targetDate: "asc" }, { id: "asc" }],
+          where: { artistId, stage: BookingStage.hold, OR: [{ holdExpiresOn: holdWindow }, { targetDate: holdWindow }] },
+          select: { id: true, title: true, targetDate: true, holdExpiresOn: true, venue: { select: { name: true } } },
+          orderBy: [{ holdExpiresOn: { sort: "asc", nulls: "last" } }, { targetDate: "asc" }, { id: "asc" }],
           take: PER_KIND
         }),
         db.bookingCampaign.findMany({
@@ -242,13 +243,21 @@ export class ManagerTodayService {
       if (candidate) candidates.push(candidate);
     }
     for (const hold of holds) {
-      const daysLeft = hold.targetDate ? daysBetween(now, hold.targetDate) : MANAGER_TODAY_HOLD_WINDOW_DAYS;
+      const deadline = hold.holdExpiresOn ?? hold.targetDate;
+      const daysLeft = deadline ? daysBetween(startOfUtcDay(now), deadline) : MANAGER_TODAY_HOLD_WINDOW_DAYS;
+      const detail = [
+        hold.venue ? `${hold.venue.name}.` : null,
+        hold.targetDate ? `Show date ${holdDateLabel.format(hold.targetDate)}.` : null,
+        hold.holdExpiresOn ? `Hold deadline ${holdDateLabel.format(hold.holdExpiresOn)}.` : null,
+        "Record the show once the venue agrees to the date and terms."
+      ].filter(Boolean).join(" ");
+      const id = encodeURIComponent(hold.id);
       candidates.push({
         kind: "hold_expiring",
         key: `hold_expiring:${hold.id}`,
-        title: `Confirm or release the hold: ${hold.title}`,
-        detail: `${hold.venue?.name ? `${hold.venue.name}. ` : ""}The date is ${daysLeft === 0 ? "today" : `in ${plural(daysLeft, "day")}`}.`,
-        href: "/booking",
+        title: `Show on hold: ${hold.title}`,
+        detail,
+        href: `/booking?opportunity=${id}#opportunity-${id}`,
         urgency: 9 - Math.min(9, Math.floor(daysLeft / 4))
       });
     }

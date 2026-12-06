@@ -1,6 +1,6 @@
 "use client";
 
-import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction } from "@storyboard/shared";
+import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction, bookingReplySyncNotice } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -38,11 +38,12 @@ export function BookingInboxClient({
     setBusy("sync");
     setNotice(null);
     try {
-      const result = await apiFetch<{ created: number }>("/booking-replies/sync", {
-        method: "POST"
-      });
+      const result = await apiFetch<{ checkedThreads: number; created: number; failed: number }>(
+        "/booking-replies/sync",
+        { method: "POST" }
+      );
       await reload();
-      setNotice(`${result.created} new repl${result.created === 1 ? "y" : "ies"} found.`);
+      setNotice(bookingReplySyncNotice(result));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Reply sync failed");
     } finally {

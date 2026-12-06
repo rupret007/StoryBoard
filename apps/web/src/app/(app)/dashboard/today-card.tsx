@@ -158,7 +158,7 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
                       </button>
                     ) : null}
                     <Link href={item.href} className="sb-btn-secondary inline-flex min-h-11 items-center gap-2">
-                      Open
+                      {item.kind === "hold_expiring" ? (today.canPrepare ? "Review and confirm show" : "View held booking") : "Open"}
                       <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </Link>
                     {today.canPrepare ? (

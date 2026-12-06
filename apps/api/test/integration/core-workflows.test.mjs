@@ -3482,7 +3482,7 @@ test("database integration: rehearsal suggestions skip weekly time off and booke
   assert.equal(await client.bandEvent.count({ where: { artistId: artist.id } }), 1);
 });
 
-test("database integration: new agent pitch approvals offer real open nights and EPK facts", async () => {
+test("database integration: new agent pitch approvals keep the linked opportunity, open nights, and EPK facts", async () => {
   const { BookingAgentService } = await load("booking-agent/booking-agent.service.js");
   const { SimulatedMailbox } = await load("booking-agent/simulated-mailbox.js");
   const artist = await client.artist.create({ data: { name: "Test Band", slug: "test-pitch-open-nights" } });
@@ -3491,7 +3491,7 @@ test("database integration: new agent pitch approvals offer real open nights and
   const { profile } = await profiles.put(artistId, {
     homeCity: "Example City", genres: ["indie rock"], preferredShowDays: [4, 5, 6], typicalDraw: 150,
     bookingPitch: "We'd love to play your room.", targetCapacityMin: 100, targetCapacityMax: 250,
-    liveVideoUrl: "https://example.com/live"
+    liveVideoUrl: "https://example.test/live"
   });
   assert.deepEqual(profile.preferredShowDays, [4, 5, 6]);
   assert.equal(profile.typicalDraw, 150);
@@ -3506,9 +3506,13 @@ test("database integration: new agent pitch approvals offer real open nights and
   await client.bandEvent.create({ data: {
     artistId, type: "gig", title: "Example Show", startsAt: new Date("2026-12-12T02:00:00Z")
   } });
-  const contact = await client.contact.create({ data: { artistId, fullName: "Example Booker", email: "booker@example.com" } });
+  const contact = await client.contact.create({ data: { artistId, fullName: "Example Booker", email: "booker@example.test" } });
+  const opportunity = await client.bookingOpportunity.create({
+    data: { artistId, title: "Example Hall booking", stage: "outreach" }
+  });
   const prospect = await client.bookingProspect.create({ data: {
-    artistId, kind: "venue", status: "qualified", name: "Example Hall", city: "Example City", contactId: contact.id
+    artistId, kind: "venue", status: "qualified", name: "Example Hall", city: "Example City",
+    contactId: contact.id, opportunityId: opportunity.id
   } });
   const approvals = new approvalsMod.ApprovalsService(prisma, audit,
     { resolveForArtist: async () => mockAdaptersMod.mockAdapters }, { enqueueApprovalNotify: async () => undefined });
@@ -3518,12 +3522,17 @@ test("database integration: new agent pitch approvals offer real open nights and
   assert.deepEqual(actions.map(({ status }) => status), ["approval_requested"]);
   const approval = await client.approvalRequest.findFirstOrThrow({ where: { artistId, status: "pending" } });
   assert.equal(approval.actionType, "outbound_email_batch");
+  const { recipientId } = approval.payload.campaign.recipients[0];
+  assert.equal(actions[0].recipientId, recipientId);
+  const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipientId } });
+  assert.equal(recipient.opportunityId, opportunity.id);
+  assert.equal(recipient.status, "approval_requested");
   const { body } = approval.payload.drafts[0].message;
   assert.match(body, /Open dates we can offer: Thu, Dec 10; Thu, Dec 17; Fri, Dec 18/);
   assert.doesNotMatch(body, /Fri, Dec 11|Sat, Dec 12|Sat, Dec 19/);
   assert.match(body, /We play indie rock, are based in Example City, and typically draw around 150 people\./);
-  assert.match(body, /https:\/\/example\.com\/live/);
-  assert.deepEqual(mailbox.messagesFor("booker@example.com"), []);
+  assert.match(body, /https:\/\/example\.test\/live/);
+  assert.deepEqual(mailbox.messagesFor(contact.email), []);
 
   const campaigns = new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals);
   const campaign = await campaigns.create(artistId, {

@@ -68,6 +68,22 @@ test("viewers see the list without prepare buttons; overflow is counted, not hid
   assert.match(text(tree), /4\s+more\s+things are\s+waiting/);
 });
 
+test("a held show opens its own booking for review without preparing or sending anything", () => {
+  const requests = [];
+  const href = "/booking?opportunity=example-hold#opportunity-example-hold";
+  const items = [item({ kind: "hold_expiring", key: "hold_expiring:example-hold", href,
+    title: "Show on hold: Example Hall", detail: "Record the show once the venue agrees to the date and terms." })];
+  for (const canPrepare of [true, false]) {
+    const tree = load(requests, []).render({ today: today({ canPrepare, items }), loadError: false });
+    const links = elements(tree).filter(({ type }) => type === "a");
+    assert.equal(links.length, 1);
+    assert.equal(links[0].props.href, href);
+    assert.match(text(links[0]), canPrepare ? /Review and confirm show/ : /View held booking/);
+    assert.equal(elements(tree).find(({ type }) => type === "button"), undefined);
+  }
+  assert.deepEqual(requests, []);
+});
+
 test("a failed load never looks like an empty day", () => {
   const component = load([], []);
   const failed = component.render({ today: null, loadError: true });
