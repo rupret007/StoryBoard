@@ -2,7 +2,7 @@ import { venueResearch } from "./venue-research";
 import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { isBookingOptedOut, programmingWindow, type VenueDoNotContactInput, suggestNextContact, venueImportRowSchema, type VenueImportInput, type VenueImportResult } from "@storyboard/shared";
-import { Prisma } from "../generated/prisma/client";
+import { Prisma, type Venue } from "../generated/prisma/client";
 import { AuditSeverity } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -33,6 +33,17 @@ function venueFields(data: VenuePatchInput) {
   } as Omit<Prisma.VenueUncheckedCreateInput, "artistId" | "name" | "city"> & { name?: string; city?: string };
 }
 
+function venueScheduleStatus(
+  venue: Pick<Venue, "programmingMonths" | "doNotContact" | "nextContactAt">,
+  now: Date,
+  zone: string
+) {
+  return {
+    window: programmingWindow(venue.programmingMonths ?? [], now, zone),
+    contactDue: !venue.doNotContact && venue.nextContactAt != null && venue.nextContactAt <= now
+  };
+}
+
 @Injectable()
 export class VenuesService {
   constructor(
@@ -45,10 +56,7 @@ export class VenuesService {
     const venues = await db.venue.findMany({ where: { artistId }, orderBy: { updatedAt: "desc" } });
     const zone = venues.some((venue) => venue.programmingMonths?.length) ? await venueTimeZone(db, artistId) : "UTC";
     const now = new Date();
-    return venues.map((venue) => ({
-      ...venue, window: programmingWindow(venue.programmingMonths ?? [], now, zone),
-      contactDue: !venue.doNotContact && venue.nextContactAt != null && venue.nextContactAt <= now
-    }));
+    return venues.map((venue) => ({ ...venue, ...venueScheduleStatus(venue, now, zone) }));
   }
 
   async suggestContact(artistId: string, venue: { id: string; programmingMonths: number[]; doNotContact?: boolean }, bookingEmail: string | null) {
@@ -247,7 +255,10 @@ export class VenuesService {
     actorOperatorId?: string | null
   ) {
     await this.get(artistId, id);
-    const venue = await this.prisma.client.venue.update({
+    const db = this.prisma.client;
+    const updatesSchedule = data.programmingMonths !== undefined || data.nextContactAt !== undefined;
+    const zone = updatesSchedule ? await venueTimeZone(db, artistId) : "UTC";
+    const venue = await db.venue.update({
       where: { id, artistId },
       data: venueFields(data)
     });
@@ -261,6 +272,6 @@ export class VenuesService {
       actorOperatorId: actorOperatorId ?? null,
       metadata: data as Record<string, unknown>
     });
-    return venue;
+    return updatesSchedule ? { ...venue, ...venueScheduleStatus(venue, new Date(), zone) } : venue;
   }
 }

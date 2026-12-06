@@ -12,8 +12,10 @@ export function VenueSeasonChip({ window }: { window: Venue["window"] }) {
   return window?.nextOpenMonth ? <Badge variant="neutral">Books from {programmingMonthNames[window.nextOpenMonth - 1]}</Badge> : null;
 }
 
+export type SavedVenueSchedule = Required<Pick<Venue, "id" | "window" | "contactDue" | "nextContactAt" | "updatedAt">>;
+
 export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
-  venue: Venue; artistId: string | null; suggestion?: string | null; onSaved: () => void;
+  venue: Venue; artistId: string | null; suggestion?: string | null; onSaved: (saved: SavedVenueSchedule) => void;
 }) {
   const [months, setMonths] = useState(venue.programmingMonths ?? []);
   const [date, setDate] = useState(venue.nextContactAt?.slice(0, 10) ?? "");
@@ -31,7 +33,7 @@ export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
     setFeedback("");
     setSaveError("");
     try {
-      await scopedApiFetch(artistId)(`/venues/${venue.id}`, {
+      const saved = await scopedApiFetch(artistId)<SavedVenueSchedule>(`/venues/${venue.id}`, {
         method: "PATCH", json: {
           programmingMonths: months, seasonNotes: form.get("seasonNotes") || null,
           nextContactAt: date ? `${date}T00:00:00.000Z` : null,
@@ -39,7 +41,8 @@ export function VenueSchedule({ venue, artistId, suggestion, onSaved }: {
         }
       });
       setFeedback("Venue schedule saved.");
-      onSaved();
+      const { id, window, contactDue, nextContactAt, updatedAt } = saved;
+      onSaved({ id, window, contactDue, nextContactAt, updatedAt });
     } catch (error) {
       setSaveError(operatorActionErrorMessage(error, "Could not check whether the schedule was saved. Reopen the venue to check the saved dates before trying again."));
     } finally {

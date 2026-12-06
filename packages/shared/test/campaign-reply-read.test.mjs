@@ -463,6 +463,50 @@ test("Portuguese or Spanish not-hiring-bands wording is a pass", () => {
   assert.equal(read("No estamos contratando grupos ahora.").kind, "not_booking");
 });
 
+test("a named night that does not work is not an offered date", () => {
+  // New wording, not fixture-tuned. A taken night is not ours to hold.
+  const noWork = read("June 8 doesn't work.");
+  assert.equal(noWork.kind, "unclear");
+  assert.deepEqual(noWork.dates, ["2027-06-08"]);
+  assert.equal(noWork.proposedDate, "2027-06-08T12:00:00.000Z");
+  const notOpen = read("August 21 is not available.");
+  assert.equal(notOpen.kind, "unclear");
+  assert.deepEqual(notOpen.dates, ["2027-08-21"]);
+  const taken = read("June 8 is taken.");
+  assert.equal(taken.kind, "unclear");
+  const booked = read("August 21 is already booked.");
+  assert.equal(booked.kind, "unclear");
+  // A later named night that is open still is an offered date.
+  const later = read("June 8 doesn't work. August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("June 8 is taken, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  // Asking whether a night works, or which of two open nights works, still is an offer.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
+
 test("a named night that only might work is not an offered date", () => {
   // New wording, not fixture-tuned. A maybe night is not ours to hold.
   const might = read("June 8 might work.");
