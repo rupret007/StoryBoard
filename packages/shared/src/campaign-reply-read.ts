@@ -185,6 +185,33 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
   return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, value]) => value))];
 }
 
+/** A named date that is only from one named day to another is a window, not those nights. */
+const FROM_TO_WINDOW = /\bfrom\s+/gi;
+const FROM_TO_DATE_START = /^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu;
+
+function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(FROM_TO_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length).trimStart();
+    const firstToken = FROM_TO_DATE_START.exec(rest)?.[0];
+    if (!firstToken) continue;
+    const first = campaignReplyDates(firstToken, receivedAt)[0];
+    if (!first) continue;
+    const afterFirst = rest.slice(firstToken.length);
+    const toMatch = /^\s+to\s+/i.exec(afterFirst);
+    if (!toMatch) continue;
+    const afterTo = afterFirst.slice(toMatch[0].length);
+    const secondToken = FROM_TO_DATE_START.exec(afterTo)?.[0];
+    if (!secondToken) continue;
+    const second = campaignReplyDates(secondToken, receivedAt)[0];
+    if (!second) continue;
+    windowed.add(first);
+    windowed.add(second);
+  }
+  return windowed;
+}
+
 function bookingClauses(text: string) {
   return text
     .split(/\n+/)
@@ -344,8 +371,9 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const otherEmail = (own.match(EMAIL) ?? []).map((value) => value.toLowerCase()).find((value) => value !== from && !quotedEmails.has(value)) ?? null;
 
   const dates = campaignReplyDates(text, message.receivedAt);
+  const boundNights = fromToWindowNamedDates(text, message.receivedAt);
   const maybeNights = tentativeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !maybeNights.has(day));
+  const offeredDates = dates.filter((day) => !boundNights.has(day) && !maybeNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
