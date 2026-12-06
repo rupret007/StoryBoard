@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bookingCopyLintViolations } from "@storyboard/shared";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(join(root, "src", file), "utf8");
@@ -20,13 +22,69 @@ test("app layout shows the connect gmail banner to owners only, above page conte
   assert.ok(layout.indexOf("<ConnectGmailBanner") < layout.indexOf("{children}"));
 });
 
-test("an expired or revoked Google grant shows a Reconnect prompt that says nothing was sent", () => {
+test("an expired or revoked Google grant shows a Reconnect prompt", () => {
   const banner = read("components/connect-gmail-banner.tsx");
   assert.match(banner, /conn\.reconnectRequired \|\| conn\.status === "reconnect_required"\) return "reconnect"/);
   assert.match(banner, /Reconnect Gmail for \{artistName\}/);
-  assert.match(banner, /Google signed StoryBoard out of this mailbox/);
-  assert.match(banner, /Nothing was sent\./);
+  assert.match(banner, /Reconnect to send pitches again. Allow Gmail read access if you use reply checks/);
   assert.match(banner, /\{reconnect \? "Reconnect Gmail" : "Connect Gmail"\}/);
+});
+
+test("a failed Gmail status check tells the owner to refresh and never shows a raw error", async () => {
+  let component;
+  let check;
+  const { ConnectGmailBanner } = loadWebModule("../src/components/connect-gmail-banner.tsx", {
+    imports: {
+      "@/lib/api": { apiFetch: async () => { throw new Error("503 STATUS_LOOKUP_FAILED"); } },
+      "lucide-react": { Mail: () => null },
+      react: { useState: (initial) => component.useState(initial), useEffect: (effect) => { check = effect; } }
+    }
+  });
+  component = mountComponent(ConnectGmailBanner);
+  const props = { artistId: "band-a", artistName: "Example Band" };
+  assert.equal(component.render(props), null);
+  check();
+  await new Promise(setImmediate);
+  const tree = component.render(props);
+  const alerts = elements(tree).filter(({ props: nodeProps }) => nodeProps?.role === "alert");
+  assert.equal(alerts.length, 1);
+  const copy = alerts[0].props.children;
+  assert.match(copy, /couldn’t check Gmail.*Refresh/);
+  assert.doesNotMatch(copy, /503|STATUS_LOOKUP_FAILED/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.equal(elements(tree).some(({ type }) => type === "a"), false);
+});
+
+test("the footer directs owners to reconnect and gives members a next step without a connect link", async () => {
+  let component;
+  let check;
+  const { IntegrationStatusStrip } = loadWebModule("../src/components/integration-status-strip.tsx", {
+    imports: {
+      "@/lib/api": {
+        apiBaseUrl: () => "https://api.example.test",
+        apiFetch: async () => ({
+          providers: { gmail: "mock", calendar: "mock", drive: "mock" },
+          googleConnection: { status: "reconnect_required", hasEncryptedSecrets: true, scopes: [] }
+        })
+      },
+      "lucide-react": { Link2: () => null, Loader2: () => null },
+      react: { useState: (initial) => component.useState(initial), useEffect: (effect) => { check = effect; } }
+    }
+  });
+  component = mountComponent(IntegrationStatusStrip);
+  const props = { artistId: "example-band", canConnectGoogle: true };
+  component.render(props);
+  check();
+  await new Promise(setImmediate);
+  const owner = elements(component.render(props)).find(({ type }) => type === "a");
+  assert.equal(owner.props.children, "Reconnect Gmail");
+  assert.match(owner.props.href, /\/authorize\?artistId=example-band$/);
+  const member = elements(component.render({ ...props, canConnectGoogle: false }));
+  assert.equal(member.some(({ type }) => type === "a"), false);
+  const copy = member.flatMap(({ props: nodeProps }) => [nodeProps?.children].flat().filter((child) => typeof child === "string")).join(" ");
+  assert.match(copy, /Ask a band owner to reconnect Gmail/);
+  assert.doesNotMatch(copy, /reconnect_required|gmail:/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
 });
 
 test("the connect result notice shows once after Google returns, then clears the query", () => {

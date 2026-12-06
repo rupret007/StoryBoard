@@ -31,7 +31,7 @@ test("the pinned desktop dock holds only the command bar", () => {
 test("workflow and integration strips scroll with the page, before the dock", () => {
   const strips = block(shell, "workspace-status-strips");
   assert.match(strips, /<WorkflowNotificationsStrip artistId=\{artistId\} \/>/);
-  assert.match(strips, /<IntegrationStatusStrip artistId=\{artistId\} \/>/);
+  assert.match(strips, /<IntegrationStatusStrip artistId=\{artistId\} canConnectGoogle=\{showTeamLink === true\} \/>/);
   assert.doesNotMatch(strips, /sticky|fixed/);
   assert.ok(shell.indexOf('data-testid="workspace-status-strips"') < shell.indexOf('data-testid="workspace-command-panel"'));
   assert.ok(shell.indexOf("</main>") < shell.indexOf('data-testid="workspace-status-strips"'));
