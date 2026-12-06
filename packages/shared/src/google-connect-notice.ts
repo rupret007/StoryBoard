@@ -6,32 +6,39 @@
  */
 export type GoogleConnectNotice = { tone: "success" | "error"; title: string; detail: string };
 
+const TRY_AGAIN = "Choose Connect Gmail or Reconnect Gmail to try again.";
+const SETUP_NEEDED = {
+  title: "Gmail connection is unavailable",
+  detail: "Ask the person who runs StoryBoard to finish setting up Gmail, then try again."
+};
+
 const ERRORS: Record<string, { title: string; detail: string }> = {
-  access_denied: { title: "Gmail was not connected", detail: "The Google sign-in was cancelled. Nothing changed." },
-  not_authorized: { title: "Only an owner can connect Gmail", detail: "Ask an owner of this band to connect it. Nothing changed." },
-  session_mismatch: { title: "Gmail was not connected", detail: "You were signed in as someone else when Google came back. Sign in again, then connect Gmail." },
-  invalid_state: { title: "That sign-in link expired", detail: "Google sign-in links last a few minutes. Tap Connect Gmail again." },
-  missing_code_or_state: { title: "Gmail was not connected", detail: "Google did not finish the sign-in. Tap Connect Gmail again." },
-  token_exchange_failed: { title: "Gmail was not connected", detail: "Google did not finish the sign-in. Tap Connect Gmail again." },
+  access_denied: { title: "Gmail connection cancelled", detail: TRY_AGAIN },
+  not_authorized: { title: "Only an owner can connect Gmail", detail: "Ask an owner of this band to connect Gmail." },
+  session_mismatch: { title: "Sign in to connect Gmail", detail: "Sign in again with the StoryBoard account that owns this band, then connect Gmail." },
+  band_unavailable: { title: "Band unavailable", detail: "Open the band you want to use in StoryBoard, then connect Gmail." },
+  invalid_state: { title: "That Gmail sign-in link expired", detail: TRY_AGAIN },
+  missing_code_or_state: { title: "Google couldn’t finish signing in", detail: TRY_AGAIN },
+  token_exchange_failed: { title: "Google couldn’t finish signing in", detail: TRY_AGAIN },
   no_refresh_token_retry_with_consent: {
     title: "Google did not give lasting access",
-    detail: "Remove StoryBoard from your Google account's third-party access page, then connect Gmail again and allow every box."
+    detail: "Remove StoryBoard from your Google account’s third-party access page, then connect Gmail again and allow the Gmail permissions you need."
   },
-  oauth_not_configured: { title: "Google sign-in is not set up here yet", detail: "This server is missing its Google sign-in settings. Nothing changed." },
-  encryption_not_configured: { title: "Google sign-in is not set up here yet", detail: "This server cannot store a Google connection safely yet. Nothing changed." }
+  oauth_not_configured: SETUP_NEEDED,
+  encryption_not_configured: SETUP_NEEDED
 };
 
 export function googleConnectNotice(params: { connected?: string | null; error?: string | null }): GoogleConnectNotice | null {
   const error = params.error?.trim();
   if (error) {
     const known = Object.prototype.hasOwnProperty.call(ERRORS, error) ? ERRORS[error]! : null;
-    return { tone: "error", ...(known ?? { title: "Gmail was not connected", detail: "Something went wrong with the Google sign-in. Tap Connect Gmail again." }) };
+    return { tone: "error", ...(known ?? { title: "Gmail was not connected", detail: TRY_AGAIN }) };
   }
   if (params.connected === "1") {
     return {
       tone: "success",
       title: "Gmail connected",
-      detail: "Nothing was sent. Pitches and replies still wait for you to approve each one."
+      detail: "Nothing was sent. To send a pitch, open Approvals, review the email, then choose Approve and send."
     };
   }
   return null;

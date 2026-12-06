@@ -29,6 +29,22 @@ export function parseBookingFollowUpCadence(value: unknown): BookingFollowUpCade
   return parsed.success ? parsed.data : { firstDays: BOOKING_FOLLOW_UP_CADENCE_DAYS[0], secondDays: BOOKING_FOLLOW_UP_CADENCE_DAYS[1] };
 }
 
+function dayWord(days: number): string {
+  return days === 1 ? "day" : "days";
+}
+
+/** Operator-facing label for a due follow-up step, using the band's saved days. */
+export function followUpCadenceStepLabel(step: number | null, cadence?: unknown): string {
+  const { firstDays, secondDays } = parseBookingFollowUpCadence(cadence);
+  return step === 1 ? `Day-${firstDays} follow-up` : `Last follow-up (day ${secondDays})`;
+}
+
+/** Operator-facing summary of the two-step sequence. Invalid cadence falls back to 7 then 14. */
+export function followUpCadenceSummary(cadence?: unknown): string {
+  const { firstDays, secondDays } = parseBookingFollowUpCadence(cadence);
+  return `One follow-up ${firstDays} ${dayWord(firstDays)} after a pitch, one last note ${secondDays} ${dayWord(secondDays)} later, then StoryBoard stops.`;
+}
+
 /** Matches the campaign approval batch limit. */
 export const BOOKING_FOLLOW_UP_BATCH_LIMIT = 25;
 

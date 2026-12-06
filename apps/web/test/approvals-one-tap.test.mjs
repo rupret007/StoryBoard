@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations } from "@storyboard/shared";
+import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
@@ -21,7 +21,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep },
+      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -193,7 +193,58 @@ test("a campaign batch reports the saved outcome beside each recipient", async (
 });
 
 test("the new button copy passes the booking copy lint", () => {
-  for (const text of ["Approve and send", "Approve only", "Approve and make drafts", "Approved and run: Pitch.", "Approved, but it did not run: reason. It is waiting under the ready to execute list."]) {
+  for (const text of ["Approve and send", "Approve only", "Approve and make drafts", "Approved and run: Pitch.", "Approval saved. Refresh Approvals and check Gmail before trying again."]) {
     assert.deepEqual(bookingCopyLintViolations(text), []);
   }
+});
+
+test("approval decision failures explain recovery without showing transport details", async () => {
+  const props = queue([approval()]);
+  for (const [status, nextStep] of [
+    [401, /sign in again/i],
+    [403, /Ask a band owner/],
+    [429, /Wait a moment/],
+    [undefined, /Refresh Approvals to check whether your decision was saved/]
+  ]) {
+    const { component, calls } = load({ respond: async () => {
+      throw Object.assign(new Error("APPROVAL_WRITE_FAILED"), { status });
+    } });
+    button(render(component, props), "Approve only").props.onClick();
+    await settle();
+    const alert = all(render(component, props)).find((node) => node.props.role === "alert");
+    const copy = words(alert);
+    assert.match(copy, nextStep);
+    assert.doesNotMatch(copy, /APPROVAL_WRITE_FAILED/);
+    assert.deepEqual(bookingCopyLintViolations(copy), []);
+    assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+  }
+});
+
+test("an HTTP success with a failed draft result directs the user to check Gmail", async () => {
+  const draft = approval({ actionType: "outbound_email_batch" });
+  const { component, calls } = load({ respond: async (path) => path.endsWith("/execute")
+    ? { status: "failed", payload: { executionError: "TEST_DRAFT_ERROR" } }
+    : { status: "approved" } });
+  button(render(component, queue([draft])), "Approve and make drafts").props.onClick();
+  await settle();
+  const alert = all(render(component, queue([draft]))).find((node) => node.props.role === "alert");
+  const copy = words(alert);
+  assert.match(copy, /Approval saved. Check the result in Approvals and check Gmail before trying again/);
+  assert.doesNotMatch(words(render(component, queue([draft]))), /TEST_DRAFT_ERROR|drafts are ready/i);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
+});
+
+test("an expired session during Approve and send explains how to sign in without executing", async () => {
+  const { component, calls } = load({ respond: async () => {
+    throw Object.assign(new Error("401 SESSION_EXPIRED"), { status: 401 });
+  } });
+  const props = queue([approval()]);
+  button(render(component, props), "Approve and send").props.onClick();
+  await settle();
+  const copy = words(render(component, props));
+  assert.match(copy, /sign in again/i);
+  assert.doesNotMatch(copy, /401|SESSION_EXPIRED/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
 });
