@@ -7,14 +7,17 @@ import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
 import "./auth/request-operator";
 import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
+import { apiLogger } from "./config/api-logger";
 import { attachStripeWebhookRawBody } from "./integrations/stripe-webhook-raw-body";
 import { attachGrokBotRawBody } from "./grokbot/grokbot-raw-body";
 import { SocialMediaUploadAdapter } from "./social/social-media-upload-adapter";
 
 async function bootstrap() {
+  const logger = apiLogger();
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new SocialMediaUploadAdapter(calendarFeedHttpOptions)
+    new SocialMediaUploadAdapter(calendarFeedHttpOptions),
+    logger ? { logger } : undefined
   );
 
   const config = app.get(ConfigService);
