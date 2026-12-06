@@ -2,7 +2,7 @@
 
 import { SurfaceCard } from "@storyboard/ui";
 import {
-  bookingTemplateVariables, renderBookingPitchText, splitPitchTemplate, starterPitchTemplates,
+  bookingTemplateVariables, renderBookingPitch, splitPitchTemplate, starterPitchTemplates,
   templateVariableErrors, type BookingTemplateValues, type PitchTemplateKind
 } from "@storyboard/shared";
 import { useRouter } from "next/navigation";
@@ -127,6 +127,7 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
   const [editing, setEditing] = useState(editingNew);
   const { subjectTemplate, bodyTemplate } = pitch;
   const errors = [...new Set([...templateVariableErrors(subjectTemplate), ...templateVariableErrors(bodyTemplate)])];
+  const preview = !errors.length && previewValues ? renderBookingPitch(pitch, previewValues, kind) : null;
 
   return (
     <div className="space-y-3">
@@ -143,11 +144,11 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
           <button type="submit" className="sb-btn-secondary" disabled={errors.length > 0}>Save template</button>
         </fieldset>
       </form> : isOwner ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit as new version</button> : null}
-      {errors.length ? <p role="alert" className="text-sm text-rose-100">{errors.join(" ")}</p> : previewValues ? (
+      {errors.length ? <p role="alert" className="text-sm text-rose-100">{errors.join(" ")}</p> : preview ? (
         <div className="rounded-lg bg-[var(--surface-0)] p-3 text-sm [overflow-wrap:anywhere]">
           <h3 className="sb-label">Preview</h3>
-          <p className="mt-1 font-medium">{renderBookingPitchText(subjectTemplate, previewValues)}</p>
-          <p className="mt-2 whitespace-pre-wrap">{renderBookingPitchText(bodyTemplate, previewValues)}</p>
+          <p className="mt-1 font-medium">{preview.subject}</p>
+          <p className="mt-2 whitespace-pre-wrap">{preview.body}</p>
         </div>
       ) : <p className="text-sm text-[var(--text-muted)]">Booking profile unavailable. Refresh to preview the template.</p>}
     </div>

@@ -1,20 +1,22 @@
 import { APP_NAV_LABELS } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import type { BookingReply, BookingReplySettings } from "@/lib/types";
+import type { ApprovalWorkQueue, BookingReply, BookingReplySettings } from "@/lib/types";
+import type { HoldList } from "../booking/holds-panel";
 import { BookingInboxClient } from "./booking-inbox-client";
 import { DealFlowPanel, type DealFlowItem } from "./deal-flow-panel";
 import { BookingNextActionsCard, type BookingNextActionsView } from "./booking-next-actions-card";
 import { LogReplyCard } from "./log-reply-card";
+import { MorningBookingInbox } from "./morning-booking-inbox";
 import { QuietVenuesCard, type QuietVenuesView } from "./quiet-venues-card";
 import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
 import { ReplyVoiceCard, type ReplyVoiceView } from "./reply-voice-card";
 
-const unavailable: BookingReplySettings = { syncEnabled: false, aiAnalysisEnabled: false, deploymentEnabled: false, scopeReady: false, reconnectRequired: false };
-
 export default async function BookingInboxPage() {
-  let replies: BookingReply[] = [];
-  let settings = unavailable;
+  let replies: BookingReply[] | null = null;
+  let settings: BookingReplySettings | null = null;
+  let approvals: ApprovalWorkQueue | null = null;
+  let holds: HoldList | null = null;
   let artistId: string | null = null;
   let canManage = false;
   let isOwner = false;
@@ -34,15 +36,19 @@ export default async function BookingInboxPage() {
     artistId = access.artistId;
     canManage = access.canManage;
     isOwner = access.isOwner;
-    [replies, settings] = await Promise.all([
-      serverApiFetch<BookingReply[]>("/booking-replies", { cache: "no-store", artistId }),
-      serverApiFetch<BookingReplySettings>("/booking-replies/settings", { cache: "no-store", artistId })
+    const options = { cache: "no-store", artistId } as const;
+    const inboxReads = Promise.all([
+      serverApiFetch<ApprovalWorkQueue>("/approvals/work-queue", options).catch(() => null),
+      serverApiFetch<HoldList>("/booking/holds", options).catch(() => null),
+      serverApiFetch<BookingReply[]>("/booking-replies", options).catch(() => null),
+      serverApiFetch<BookingReplySettings>("/booking-replies/settings", options).catch(() => null)
     ]);
     try {
       triage = await serverApiFetch<ReplyTriage>("/reply-triage", { cache: "no-store", artistId });
     } catch {
       triageLoadError = true;
     }
+    [approvals, holds, replies, settings] = await inboxReads;
     try {
       deals = await serverApiFetch<DealFlowItem[]>("/deal-flow", { cache: "no-store", artistId });
     } catch {
@@ -70,13 +76,18 @@ export default async function BookingInboxPage() {
     <div className="space-y-8">
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
+        <MorningBookingInbox triage={triage} approvals={approvals} holds={holds} />
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
         <BookingNextActionsCard view={nextActions} loadError={nextActionsLoadError} />
         <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
         <QuietVenuesCard key={`quiet-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} view={quiet} loadError={quietLoadError} />
         <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
-        <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
+        {replies && settings ? (
+          <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
+        ) : (
+          <p role="alert" className="text-sm text-rose-200">Tracked replies and settings could not be loaded. Reload to try again.</p>
+        )}
       </>)}
     </div>
   );
