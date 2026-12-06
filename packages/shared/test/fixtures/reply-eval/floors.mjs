@@ -24,17 +24,16 @@ export const REPLY_EVAL_FLOORS = Object.freeze({
   })
 });
 
-// Harder set (32 fixtures in hard-fixtures.mjs). First-run baseline 2026-12-06
+// Harder set (34 fixtures in hard-fixtures.mjs). First-run baseline 2026-12-06
 // D1: kind 17/32, dates 30/32, fee 31/32, redirect 32/32, bounce 32/32,
-// overall 88.75%. Raised 2026-12-06: kind 30/32, dates 32/32, fee 32/32,
-// overall 98.75% after combining this branch (held-elsewhere) with main after
-// #250 (hard-sarc-03 stacked never/except, plus #249 joke fee, #243
-// hard-instr-05 and #244 hard-sarc-05 / hard-sarc-06). Frozen fixtures were
-// not edited. Remaining kind misses are hard-sarc-01 and hard-sarc-04 (owned
-// by #246). Later PRs may only raise these.
-const HARD_KIND = 30 / 32;
-const HARD_DATES = 32 / 32;
-const HARD_FEE = 32 / 32;
+// overall 88.75%. Raised 2026-12-06: kind 34/34, dates 34/34, fee 34/34,
+// overall 100% after combining origin/main ff42a85 (#246 closed calendar /
+// hard-sarc-01 and hard-sarc-04, plus packed-calendar fee/date fixtures
+// hard-multi-08 and hard-multi-09, and earlier #249/#250) with this branch's
+// reader rule. Frozen fixtures were not edited. Later PRs may only raise these.
+const HARD_KIND = 34 / 34;
+const HARD_DATES = 34 / 34;
+const HARD_FEE = 34 / 34;
 
 export const REPLY_EVAL_HARD_FLOORS = Object.freeze({
   overall: (HARD_KIND + HARD_DATES + HARD_FEE + 2) / 5,

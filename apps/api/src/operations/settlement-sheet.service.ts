@@ -57,6 +57,7 @@ export class SettlementSheetService {
       })
     ]);
     const currency = (settlement?.currency ?? deal?.currency ?? event.currency ?? "USD").toUpperCase();
+    const finalized = settlement?.status === SettlementStatus.finalized ? settlement : null;
 
     let terms: SettlementDeal | null = null;
     let termsSource: "saved" | "deal" | "show" | null = null;
@@ -70,30 +71,34 @@ export class SettlementSheetService {
         depositReceivedMinor: settlement.depositReceivedMinor
       };
       termsSource = "saved";
-    } else if (deal?.offerAmountMinor != null && deal.currency.toUpperCase() === currency) {
+    } else if (!finalized && deal?.offerAmountMinor != null && deal.currency.toUpperCase() === currency) {
       terms = { type: "guarantee", guaranteeMinor: deal.offerAmountMinor, depositReceivedMinor: null };
       termsSource = "deal";
-    } else if (event.guaranteeMinor != null) {
+    } else if (!finalized && event.guaranteeMinor != null) {
       terms = { type: "guarantee", guaranteeMinor: event.guaranteeMinor, depositReceivedMinor: null };
       termsSource = "show";
     }
 
     const counted = expenses.filter((row) => row.currency.toUpperCase() === currency);
-    const expenseMinor = counted.reduce((sum, row) => sum + row.amountMinor, 0);
+    const expenseMinor = finalized?.expenseMinor ?? counted.reduce((sum, row) => sum + row.amountMinor, 0);
     const merchAppliedMinor = settlement?.merchAppliedMinor ?? 0;
     const result = terms ? settlementDealGross(terms) : null;
-    const grossMinor = result?.ok ? result.dealGrossMinor + merchAppliedMinor : null;
-    const netMinor = grossMinor == null ? null : grossMinor - expenseMinor;
+    const computedGross = result?.ok ? result.dealGrossMinor + merchAppliedMinor : null;
+    const grossMinor = finalized?.grossMinor ?? computedGross;
+    const netMinor = finalized?.netMinor ?? (grossMinor == null ? null : grossMinor - expenseMinor);
 
-    const defaults = defaultMemberSplits(members);
-    const specs = settlement?.splits.length
-      ? settlement.splits.map(({ bandMemberId, basisPoints }) => ({ bandMemberId, basisPoints }))
-      : defaults.ok ? defaults.splits : [];
+    const defaults = finalized ? null : defaultMemberSplits(members);
+    const savedSplits = settlement?.splits ?? [];
+    const specs = savedSplits.length
+      ? savedSplits.map(({ bandMemberId, basisPoints }) => ({ bandMemberId, basisPoints }))
+      : defaults?.ok ? defaults.splits : [];
+    const amounts = finalized
+      ? savedSplits.map(({ bandMemberId, basisPoints, amountMinor }) => ({ bandMemberId, basisPoints, amountMinor }))
+      : netMinor != null && netMinor >= 0
+        ? allocateSettlementSplits(netMinor, specs)
+        : specs.map((spec) => ({ ...spec, amountMinor: null }));
     const names = new Map(members.map((member) => [member.id, member.name]));
-    const splits = (netMinor != null && netMinor >= 0
-      ? allocateSettlementSplits(netMinor, specs)
-      : specs.map((spec) => ({ ...spec, amountMinor: null as number | null })))
-      .map((split) => ({ ...split, name: names.get(split.bandMemberId) ?? "Former member" }));
+    const splits = amounts.map((split) => ({ ...split, name: names.get(split.bandMemberId) ?? "Former member" }));
 
     return {
       event: { id: event.id, title: event.title, type: event.type, startsAt: event.startsAt?.toISOString() ?? null },
@@ -113,10 +118,10 @@ export class SettlementSheetService {
       grossMinor,
       netMinor,
       /** A saved settlement whose gross was edited by hand since this sheet was saved. */
-      grossEditedByHand: Boolean(settlement?.dealType && grossMinor != null && settlement.grossMinor !== grossMinor),
+      grossEditedByHand: Boolean(!finalized && settlement?.dealType && computedGross != null && settlement.grossMinor !== computedGross),
       splits,
-      splitsSource: settlement?.splits.length ? "saved" as const : defaults.ok ? "defaults" as const : null,
-      splitsReason: settlement?.splits.length || defaults.ok ? null : defaults.reason,
+      splitsSource: savedSplits.length ? "saved" as const : defaults?.ok ? "defaults" as const : null,
+      splitsReason: savedSplits.length || defaults?.ok ? null : defaults?.reason ?? null,
       members: members.filter((member) => member.active).map(({ id, name, defaultSplitBasisPoints }) => ({ id, name, defaultSplitBasisPoints }))
     };
   }
@@ -125,12 +130,14 @@ export class SettlementSheetService {
   async save(artistId: string, eventId: string, input: SettlementSheetSaveInput, actor: Actor) {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const saved = await this.prisma.client.$transaction(async (tx) => this.saveWithin(tx as unknown as Db, artistId, eventId, input), { isolationLevel: "Serializable" });
-        await this.audit.log({
-          artistId, aggregateType: "Settlement", aggregateId: saved.id, action: saved.created ? "settlement.sheet_created" : "settlement.sheet_saved",
-          actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-          metadata: { eventId, dealType: input.deal.type, grossMinor: saved.grossMinor, expenseMinor: saved.expenseMinor, netMinor: saved.netMinor }
-        });
+        await this.prisma.client.$transaction(async (tx) => {
+          const saved = await this.saveWithin(tx as unknown as Db, artistId, eventId, input);
+          await this.audit.log({
+            artistId, aggregateType: "Settlement", aggregateId: saved.id, action: saved.created ? "settlement.sheet_created" : "settlement.sheet_saved",
+            actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+            metadata: { eventId, dealType: input.deal.type, grossMinor: saved.grossMinor, expenseMinor: saved.expenseMinor, netMinor: saved.netMinor }
+          }, tx);
+        }, { isolationLevel: "Serializable" });
         return this.sheet(artistId, eventId);
       } catch (error) {
         const code = prismaErrorCode(error);
