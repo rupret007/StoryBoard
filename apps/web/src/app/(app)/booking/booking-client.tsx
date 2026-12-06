@@ -259,6 +259,7 @@ export function BookingClient({
                       dateConflicts={dateConflicts[o.id]}
                       artistId={artistId}
                       canManage={canManage}
+                      reviewHold={o.stage === "hold" && o.id === focusedOpportunityId}
                       onSaved={(saved, notice) => {
                         setOpportunities((rows) => rows.map((row) => row.id === saved.id ? saved : row));
                         setChosenStage(saved.stage as (typeof STAGES)[number]);
@@ -284,6 +285,7 @@ function OppCard({
   dateConflicts,
   artistId,
   canManage,
+  reviewHold,
   onSaved
 }: {
   opportunity: BookingOpportunity;
@@ -291,6 +293,7 @@ function OppCard({
   dateConflicts: BookingDateConflicts | undefined;
   artistId: string | null;
   canManage: boolean;
+  reviewHold: boolean;
   onSaved: (saved: BookingOpportunity, notice?: string) => void;
 }) {
   const next = bookingStageNextAction(o.stage);
@@ -333,11 +336,13 @@ function OppCard({
         </p>
       ) : null}
       <p className="mt-2 text-xs text-[var(--text-secondary)]" data-testid={`booking-next-action-${o.id}`}>
-        Next: {next.nextAction}
+        Next: {o.stage !== "hold" ? next.nextAction : canManage
+          ? "Once the venue agrees to the date and terms, record the confirmed show here."
+          : "An owner or member can record the show once the venue agrees to the date and terms."}
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {canManage && artistId && !["confirmed", "closed", "played", "declined"].includes(o.stage)
-          ? <BookedForm opportunity={o} artistId={artistId} onSaved={onSaved} /> : null}
+          ? <BookedForm key={reviewHold ? "review-hold" : "booking"} opportunity={o} artistId={artistId} onSaved={onSaved} defaultOpen={reviewHold} /> : null}
         {o.event && o.tasks?.length ? (
           <section aria-label="Show checklist" className="space-y-2 text-sm">
             <h4 className="font-medium">Show checklist</h4>
@@ -349,9 +354,9 @@ function OppCard({
           </section>
         ) : null}
         <BookingStageEditor opportunity={o} artistId={artistId} canManage={canManage} onSaved={onSaved} dateConflicts={dateConflicts} />
-        <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
+        {o.stage !== "hold" ? <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
           Open next workspace
-        </a>
+        </a> : null}
         <AskGrokBot
           artistId={artistId}
           defaultKind="negotiate"
