@@ -1329,7 +1329,7 @@ export class ApprovalsService {
         ? operatorCapabilities
         : {
             canDecide: completeCounts.pendingDecision > 0,
-            canExecute: completeCounts.readyToExecute > 0,
+            canExecute: completeCounts.readyToExecute > 0 || completeCounts.pendingDecision > 0,
             canReconcile: completeCounts.needsReconciliation > 0
           };
     const queueQuery = {
@@ -1746,23 +1746,29 @@ export class ApprovalsService {
     artistId: string,
     id: string,
     actorLabel: string,
-    actorOperatorId?: string | null
+    actorOperatorId?: string | null,
+    options?: { send: boolean }
   ) {
     const approvalRow = await this.get(artistId, id);
     const updated = await this.prisma.client.$transaction(async (tx) => {
       if (approvalRow.actionType === "social_post_batch") {
         await assertSocialOwner(tx, artistId, actorOperatorId);
       }
+      const sendFields = options?.send
+        ? await this.reviewedCampaignSend(tx, artistId, approvalRow)
+        : {};
       const changed = await tx.approvalRequest.updateMany({
         where: {
           id,
           artistId,
-          status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }
+          status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] },
+          ...(options?.send ? { updatedAt: approvalRow.updatedAt } : {})
         },
         data: {
           status: ApprovalStatus.approved,
           approvedBy: actorLabel,
-          approvedAt: new Date()
+          approvedAt: new Date(),
+          ...sendFields
         }
       });
       if (changed.count !== 1) {
@@ -1778,7 +1784,7 @@ export class ApprovalsService {
           action: "approval.approved",
           actorLabel,
           actorOperatorId: actorOperatorId ?? null,
-          metadata: { actionType: approvalRow.actionType, ...(approvalRow.actionType === "social_post_batch" ? { ownerApproved: true } : {}) }
+          metadata: { actionType: row.actionType, ...(row.actionType === "social_post_batch" ? { ownerApproved: true } : {}) }
         }
       });
       await this.reconcileApprovalRecommendation(
@@ -1792,6 +1798,41 @@ export class ApprovalsService {
     });
     this.notifyApproval(artistId, id, "approved");
     return updated;
+  }
+
+  /** An explicit send decision on the saved campaign message, including older draft-only pitches. */
+  private async reviewedCampaignSend(tx: Prisma.TransactionClient, artistId: string, approval: ApprovalRequest) {
+    const payload = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
+    const campaign = payload.success ? payload.data.campaign : undefined;
+    if (approval.actionType !== "outbound_email_batch" || !payload.success || !campaign || payload.data.bookingReplyId ||
+        campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
+      throw new BadRequestException("Only a pending campaign pitch can be approved to send here. Open Approvals to review the saved request.");
+    }
+    const deliveries = await tx.bookingCampaignDelivery.findMany({
+      where: {
+        artistId, approvalId: approval.id, status: "pending",
+        recipientId: { in: campaign.recipients.map(({ recipientId }) => recipientId) },
+        recipient: {
+          campaign: { id: campaign.campaignId, artistId, approvalRequestId: approval.id },
+          prospect: { artistId },
+          status: "approval_requested"
+        }
+      },
+      select: { recipientId: true, recipient: { select: { contact: { select: { artistId: true, email: true } } } } }
+    });
+    const contacts = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient.contact]));
+    const addressesMatch = campaign.recipients.every(({ recipientId }, index) => {
+      const contact = contacts.get(recipientId);
+      return contact?.artistId === artistId &&
+        contact.email?.trim().toLowerCase() === payload.data.drafts[index]?.message.to.trim().toLowerCase();
+    });
+    if (contacts.size !== campaign.recipients.length || !addressesMatch) {
+      throw new BadRequestException("The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending.");
+    }
+    return {
+      actionType: "outbound_email_send_batch",
+      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
+    };
   }
 
   async reject(

@@ -7,20 +7,32 @@ const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
 });
 
-function load({ respond = async () => ({}) } = {}) {
+function load({ respond = async (path) => path.endsWith("/execute") ? {
+  status: "executed", payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
+} : {} } = {}) {
   const calls = [];
   const refreshes = [];
   let component;
   const icon = () => null;
+  const react = {
+    useState: (initial) => component.useState(initial),
+    useRef: (value) => component.useState({ current: value })[0]
+  };
+  const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
       "@storyboard/shared": { approvalEmailPreviews, approvalOneStep },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
-      "@/lib/api": { apiFetch: async (path, init) => { calls.push([path, init]); return respond(path, init); } },
+      "@/lib/api": { scopedApiFetch: (artistId) => async (path, init) => {
+        assert.equal(artistId, "example-band");
+        calls.push([path, init]);
+        return respond(path, init);
+      } },
       "./approval-email-preview": preview,
-      react: { useState: (initial) => component.useState(initial), useRef: (value) => ({ current: value }) }
+      "./pitch-sends": pitchSends,
+      react
     },
     // Share this realm's Error so `error instanceof Error` sees the errors thrown here.
     globals: { Error }
@@ -52,7 +64,10 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const approval = (patch = {}) => ({
   id: "a1", title: "Pitch to Example Hall", status: "pending", actionType: "outbound_email_send_batch", lifecycleStage: "pending_decision",
-  createdAt: "2026-12-05T17:00:00.000Z", payload: { drafts: [{ message: { to: "booker@example.com", subject: "Booking", body: "Hello" } }] },
+  createdAt: "2026-12-05T17:00:00.000Z", payload: {
+    drafts: [{ message: { to: "booker@example.test", subject: "Booking", body: "Hello" } }],
+    campaign: { campaignId: "example-campaign", recipients: [{ recipientId: "recipient-a1" }] }
+  },
   reconciliations: [], deliverySummary: null, eventId: null, campaignId: null, opportunityId: null, managerRecommendationId: null,
   capabilities: { canApprove: true, canReject: true, canExecute: false, canReconcile: false, canRetry: false }, ...patch
 });
@@ -62,17 +77,17 @@ const queue = (pending, capabilities = {}) => ({
   capabilities: { canDecide: true, canExecute: true, canReconcile: true, ...capabilities },
   pendingDecision: pending, readyToExecute: [], executionInProgress: [], needsReconciliation: [], reconciled: [], approvedNotExecutable: []
 });
-const render = (component, q) => expand(component.render({ initialQueue: q, loadError: null }));
+const render = (component, q) => expand(component.render({ artistId: "example-band", initialQueue: q, loadError: null }));
 
 test("an email pitch has one tap that approves and then runs, as two separate requests in order", async () => {
   const { component, calls, refreshes } = load();
   const tree = render(component, queue([approval()]));
-  assert.match(words(tree), /Sends 1 email to booker@example\.com as soon as you tap\./);
+  assert.match(words(tree), /Sends 1 email to booker@example\.test as soon as you tap\./);
   button(tree, "Approve and send").props.onClick();
   await settle();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
   assert.equal(refreshes.length, 1);
-  assert.match(words(render(component, queue([approval()]))), /Approved and run: Pitch to Example Hall\./);
+  assert.match(words(render(component, queue([]))), /Pitch to Example Hall.*Test send recorded/);
 });
 
 test("Approve only still approves and does not run", async () => {
@@ -89,19 +104,31 @@ test("if the approval fails, nothing runs", async () => {
   button(tree, "Approve and send").props.onClick();
   await settle();
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
-  assert.match(words(render(component, queue([approval()]))), /Approval is not pending/);
+  assert.match(words(render(component, queue([approval()]))), /Could not confirm your approval\. Refresh the queue/);
 });
 
-test("if the run fails after approving, it says so and points at the ready-to-execute list", async () => {
-  const { component, calls, refreshes } = load({ respond: async (path) => { if (path.endsWith("/execute")) throw new Error("Gmail refused the message."); return {}; } });
+test("if execution fails before claiming the send, reread before offering a manual retry", async () => {
+  let attempts = 0;
+  const { component, calls, refreshes } = load({ respond: async (path) => {
+    if (path.endsWith("/execute") && ++attempts === 1) throw new Error("Gmail refused the message.");
+    if (path.endsWith("/execute")) return {
+      status: "executed", payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
+    };
+    return { status: "approved", executionAttemptedAt: null };
+  } });
   const tree = render(component, queue([approval()]));
   button(tree, "Approve and send").props.onClick();
   await settle();
-  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
-  const after = words(render(component, queue([approval()])));
-  assert.match(after, /Approved, but it did not run: Gmail refused the message\./);
-  assert.match(after, /ready to execute/);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
+  const after = render(component, queue([]));
+  assert.match(words(after), /Send failed/);
+  assert.match(words(after), /try this approved send again/);
   assert.equal(refreshes.length, 1);
+  button(after, "Retry approved send").props.onClick();
+  await settle();
+  assert.equal(calls.at(-1)[0], "/approvals/a1/execute");
+  assert.equal(calls.filter(([path]) => path.endsWith("/approve")).length, 1);
+  assert.match(words(render(component, queue([]))), /Test send recorded/);
 });
 
 test("other kinds of approval, and people who cannot execute, keep plain Approve", () => {
@@ -113,6 +140,56 @@ test("other kinds of approval, and people who cannot execute, keep plain Approve
   const readOnlyExecute = render(component, queue([approval()], { canExecute: false }));
   assert.ok(button(readOnlyExecute, "Approve"));
   assert.equal(button(readOnlyExecute, "Approve and send"), undefined);
+});
+
+test("an existing campaign draft offers an explicit send and reports only recorded delivery", async () => {
+  const draft = approval({
+    title: "January Oklahoma City pitch",
+    actionType: "outbound_email_batch",
+    campaignId: "example-campaign",
+    payload: {
+      drafts: [{ message: { to: "venue@example.test", subject: "January in Oklahoma City", body: "Is there a Friday opening?" } }],
+      campaign: { campaignId: "example-campaign", recipients: [{ recipientId: "r1" }], deliveryMode: "draft_only" }
+    }
+  });
+  const { component, calls } = load({ respond: async (path) => path.endsWith("/execute") ? {
+    status: "failed",
+    payload: { ...draft.payload, executionResult: { gmailMode: "mock", sent: [{ recipientId: "r1", status: "unknown" }] } }
+  } : draft });
+  const tree = render(component, queue([draft]));
+  assert.deepEqual(calls, []);
+  assert.ok(button(tree, "Approve and make drafts"));
+  button(tree, "Approve and send").props.onClick();
+  await settle();
+  assert.equal(calls[0][1].json.send, true);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
+  const after = words(render(component, queue([])));
+  assert.match(after, /January Oklahoma City pitch.*venue@example\.test.*Could not confirm send/);
+  assert.match(after, /Check Gmail before sending again/);
+  assert.doesNotMatch(after, /Approved and run/);
+  assert.equal(button(render(component, queue([])), "Retry approved send"), undefined);
+});
+
+test("a campaign batch reports the saved outcome beside each recipient", async () => {
+  const batch = approval({
+    payload: {
+      drafts: [
+        { message: { to: "first@example.test", subject: "January Friday", body: "One date" } },
+        { message: { to: "second@example.test", subject: "January Saturday", body: "Another date" } }
+      ],
+      campaign: { recipients: [{ recipientId: "r1" }, { recipientId: "r2" }] }
+    }
+  });
+  const { component } = load({ respond: async () => ({ status: "failed", payload: {
+    executionResult: { gmailMode: "real", sent: [{ recipientId: "r2", status: "failed" }, { recipientId: "r1", status: "sent" }] }
+  } }) });
+  const tree = render(component, queue([batch]));
+  assert.match(words(tree), /Sends 2 emails as soon as you tap/);
+  assert.match(words(tree), /second@example\.test.*January Saturday.*Another date/);
+  button(tree, "Approve and send").props.onClick();
+  await settle();
+  const after = words(render(component, queue([])));
+  assert.match(after, /first@example\.test.*January Friday.*Sent.*second@example\.test.*January Saturday.*Send failed/);
 });
 
 test("the new button copy passes the booking copy lint", () => {
