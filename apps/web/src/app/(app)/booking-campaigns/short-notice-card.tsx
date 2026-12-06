@@ -1,5 +1,6 @@
 "use client";
 
+import { operatorActionErrorMessage } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -14,10 +15,6 @@ type Preview = {
 };
 
 const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-
-function reasonOf(cause: unknown, fallback: string) {
-  return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : fallback;
-}
 
 /**
  * Pitch open nights this weekend or in the next few weeks to one market. It
@@ -45,7 +42,7 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
       setPreview(result);
       setPicked(Object.fromEntries(result.venues.map((venue) => [venue.prospectId, !venue.inOpenPitch])));
     } catch (cause) {
-      setError(reasonOf(cause, "Open nights could not be loaded. Try again."));
+      setError(operatorActionErrorMessage(cause, "Could not find open nights. Choose Find open nights to try again."));
     } finally {
       setBusy(false);
     }
@@ -61,7 +58,11 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
       setPreview(null);
       router.refresh();
     } catch (cause) {
-      setError(reasonOf(cause, "The campaign could not be made. Nothing was sent. Try again."));
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether the draft was saved. Refresh the page and check Pitch campaigns before making another draft.", [
+          ["No open nights in that window. Check the calendar or pick more weeks.", "Check the calendar or pick more weeks to find an open night."],
+          [/^Pick .+ venues with a booking email that are not marked do not contact\.$/, "Choose Find open nights again and pick venues from the updated list."]
+        ]));
     } finally {
       setBusy(false);
     }
@@ -95,7 +96,7 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
         {preview ? (
           <div className="mt-3 space-y-2 text-sm">
             <p>{preview.dates.length ? `Open nights: ${preview.dates.map(dayText).join(", ")}. Follow-ups after ${preview.followUpDays} day${preview.followUpDays === 1 ? "" : "s"}.` : "No open nights in that window. Check the calendar or look further out."}</p>
-            {city && preview.venues.length === 0 ? <p>No venues in {city} with a booking email.</p> : null}
+            {city && preview.venues.length === 0 ? <p>No venues in {city} have a booking email. Pick another city or add a booking contact in Venues.</p> : null}
             {preview.venues.length ? (
               <ul className="space-y-1" aria-label="Venues to pitch">
                 {preview.venues.map((venue) => (

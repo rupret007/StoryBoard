@@ -34,7 +34,7 @@ export default async function DashboardPage() {
   let tasksLoadError = false;
   let summaryLoadError = false;
   let insightsLoadError = false;
-  let error: string | null = null;
+  let dashboardLoadError = false;
   try {
     const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult] =
       await Promise.allSettled([
@@ -60,12 +60,12 @@ export default async function DashboardPage() {
     if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
     if (todayResult.status === "fulfilled") today = todayResult.value;
     else todayLoadError = true;
-  } catch (e) {
-    error = e instanceof Error ? e.message : "Could not reach the API.";
+  } catch {
+    dashboardLoadError = true;
   }
 
   const commandCenterUnavailable =
-    Boolean(error) ||
+    dashboardLoadError ||
     (statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError);
   const setupCard = setupStatus?.role === "owner" ? <GetStartedCard status={setupStatus} /> : null;
 
@@ -83,7 +83,7 @@ export default async function DashboardPage() {
       <div className="space-y-6" data-testid="dashboard-api-unavailable">
         <PageHeader
           title="Command center"
-          description="Connect the API to see live operational data."
+          description="See your bookings, follow-ups, and work that needs your attention."
         />
         {setupCard}
         <ComingUpCard week={bandWeek} />
@@ -91,24 +91,13 @@ export default async function DashboardPage() {
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
             <div>
-              <p className="font-semibold text-amber-100">API unavailable</p>
-              <p role="alert" className="mt-1 text-sm text-amber-200/85">
-                {error ?? "Could not reach the API."}
-              </p>
-              <p className="mt-3 text-sm text-[var(--text-secondary)]">
-                Start the API with{" "}
-                <code className="rounded-md bg-[var(--surface-0)] px-1.5 py-0.5 text-xs">
-                  pnpm dev:api
-                </code>{" "}
-                and confirm{" "}
-                <code className="rounded-md bg-[var(--surface-0)] px-1.5 py-0.5 text-xs">
-                  API_URL
-                </code>{" "}
-                matches this app.
+              <p role="alert" className="text-sm text-amber-100">
+                The dashboard could not be loaded. Refresh the page. If it still won&apos;t load, open Booking or Tasks from the menu.
               </p>
             </div>
           </div>
         </SurfaceCard>
+        <TodayCard today={today} loadError={todayLoadError} />
       </div>
     );
   }
@@ -119,13 +108,13 @@ export default async function DashboardPage() {
         { label: "Venues", value: stats.venues, href: "/venues" },
         { label: "Contacts", value: stats.contacts, href: "/contacts" },
         { label: "Potential bookings", value: stats.bookingOpportunities, href: "/booking" },
-        { label: "Active pipeline", value: stats.activeOpportunities, href: "/booking" },
+        { label: "Open bookings", value: stats.activeOpportunities, href: "/booking" },
         { label: "Tasks", value: stats.tasks, href: "/tasks" },
         { label: "Overdue", value: stats.overdueTasks, href: "/tasks" },
         { label: "Approval decisions", value: approvalAttention.pendingDecision, href: "/approvals#pending-decisions" },
-        { label: "Ready to execute", value: approvalAttention.readyToExecute, href: "/approvals#ready-to-execute" },
-        { label: "Execution in progress", value: approvalAttention.executionInProgress, href: "/approvals#execution-in-progress" },
-        { label: "Needs reconciliation", value: approvalAttention.needsReconciliation, href: "/approvals#needs-reconciliation" }
+        { label: "Ready to carry out", value: approvalAttention.readyToExecute, href: "/approvals#ready-to-execute" },
+        { label: "Work in progress", value: approvalAttention.executionInProgress, href: "/approvals#execution-in-progress" },
+        { label: "Results to check", value: approvalAttention.needsReconciliation, href: "/approvals#needs-reconciliation" }
       ]
     : [];
   return (
@@ -186,7 +175,7 @@ export default async function DashboardPage() {
               <div>
                 <h2 className="font-semibold text-red-100">Provider work needs reconciliation</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} failed or unresolved one-shot execution {approvalAttention.needsReconciliation === 1 ? "claim requires" : "claims require"} human review. StoryBoard will not retry this work automatically.
+                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to see what happened before you start the work again.
                 </p>
               </div>
             </div>
@@ -230,9 +219,7 @@ export default async function DashboardPage() {
               </span>
             </p>
             <p className="mt-2 text-xs text-[var(--text-muted)]">
-              Deterministic score: starts at 100, subtracts impact for overdue
-              tasks, stale follow-ups, pending approvals, and early-stage backlog.
-              See docs/architecture.md for factors.
+              Overdue tasks, late follow-ups, approvals waiting for review, and early bookings lower the score.
             </p>
             {insights.bookingHealth.factors.length > 0 ? (
               <ul className="mt-4 space-y-2 border-t border-[var(--border)] pt-4 text-sm text-[var(--text-secondary)]">
@@ -283,7 +270,7 @@ export default async function DashboardPage() {
                                 : "neutral"
                           }
                         >
-                          {a.severity}
+                          {a.severity === "high" ? "Urgent" : a.severity === "med" ? "Soon" : "When you can"}
                         </Badge>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -393,7 +380,7 @@ export default async function DashboardPage() {
               </Link>
               <span className="text-[var(--text-muted)]">
                 {approvalAttention
-                  ? ` — ${approvalAttention.pendingDecision} decide · ${approvalAttention.readyToExecute} execute · ${approvalAttention.needsReconciliation} reconcile`
+                  ? ` — ${approvalAttention.pendingDecision} to review · ${approvalAttention.readyToExecute} ready · ${approvalAttention.needsReconciliation} to check`
                   : statsLoadError
                     ? " — approval counts unavailable"
                     : ""}

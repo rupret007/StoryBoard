@@ -8,7 +8,7 @@ import { scopedApiFetch } from "@/lib/api";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import {
   bookingTemplateVariables, campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite,
-  describeTaskDueDate, PITCH_DRAFT_SAFETY_COPY, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
+  describeTaskDueDate, operatorActionErrorMessage, PITCH_DRAFT_SAFETY_COPY, splitPitchTemplate, starterPitchTemplates, type BookingTemplateValues
 } from "@storyboard/shared";
 import { PitchTemplates } from "./pitch-templates";
 import type {
@@ -33,9 +33,27 @@ type PreparedCampaign = {
   previews: Preview[];
 };
 
-function messageFrom(error: unknown) {
-  return error instanceof Error ? error.message : "Something went wrong. Please try again.";
-}
+const campaignStatusLabels: Record<BookingCampaign["status"], string> = {
+  draft: "Draft",
+  active: "In progress",
+  closed: "Closed"
+};
+
+const recipientStatusLabels: Record<BookingCampaignRecipient["status"], string> = {
+  needs_contact: "Needs a booking email",
+  ready: "Ready for review",
+  approval_requested: "Waiting for approval",
+  drafted: "Draft created",
+  sent: "Sent",
+  replied: "Replied",
+  declined: "Declined",
+  booked: "Booked"
+};
+
+const bookingProfileError = [
+  /^Complete the booking profile before continuing: /,
+  "Open Band and complete your booking profile, then return to Pitch campaigns."
+] as const;
 
 export function BookingCampaignsClient({
   artistId,
@@ -107,7 +125,7 @@ export function BookingCampaignsClient({
     if (busy || (firstRunPitch && firstDraftSaved)) return;
     if (!canManage) {
       setError(
-        "Campaign creation is disabled until the campaign list and your workspace permissions are available."
+        "Could not check your access or load campaigns. Refresh the page before creating a draft."
       );
       return;
     }
@@ -132,7 +150,11 @@ export function BookingCampaignsClient({
       setAnnouncement(`Campaign created: ${form.name}.`);
       router.refresh();
     } catch (caught) {
-      setError(messageFrom(caught));
+      setError(operatorActionErrorMessage(caught,
+        "Could not check whether the campaign was saved. Refresh the page and look for it before creating another.", [
+          bookingProfileError,
+          ["Booking market sprint not found", "Refresh the page and choose a market list again."]
+        ]));
     } finally {
       setBusy(null);
     }
@@ -148,7 +170,12 @@ export function BookingCampaignsClient({
       });
       router.refresh();
     } catch (caught) {
-      setError(messageFrom(caught));
+      setError(operatorActionErrorMessage(caught,
+        "Could not add that venue. Refresh the campaign, then choose a venue from the updated list.", [
+          bookingProfileError,
+          ["A campaign may contain at most 25 recipients", "This campaign is full. Start another draft for additional venues."],
+          ["Recipients can only be changed while a campaign is an unprepared draft", "This campaign is already further along. Open its approval or add the venue to a different draft."]
+        ]));
     } finally {
       setBusy(null);
     }
@@ -168,7 +195,13 @@ export function BookingCampaignsClient({
       setPreviewDeliveryMode(result.approval.actionType === "outbound_email_send_batch" ? "send_on_execution" : "draft_only");
       router.refresh();
     } catch (caught) {
-      setError(messageFrom(caught));
+      setError(operatorActionErrorMessage(caught,
+        "Could not check whether the approval was prepared. Open Approvals to see if it is there before trying again.", [
+          bookingProfileError,
+          ["Choose one or more ready recipients with an email address", "Link a booking email to at least one venue in the draft, then try again."],
+          [/(?:is|are) marked do not contact\. Nothing was prepared\.$/, "The draft includes a venue marked Do not contact. Check the venue list and prepare a separate draft for venues you can contact."],
+          [/^(?:One recipient has|\d+ recipients have) opted out of booking email\. Nothing was prepared\.$/, "A recipient opted out. Prepare a separate draft with recipients who can receive booking email."]
+        ]));
     } finally {
       setBusy(null);
     }
@@ -188,7 +221,10 @@ export function BookingCampaignsClient({
       });
       router.refresh();
     } catch (caught) {
-      setError(messageFrom(caught));
+      setError(operatorActionErrorMessage(caught,
+        "Could not check whether the recipient change was saved. Refresh the campaign before trying again.", [
+          ["Recipient links cannot change after an approval batch has been prepared", "This campaign already has an approval. Review it in Approvals before making a separate draft."]
+        ]));
     } finally {
       setBusy(null);
     }
@@ -241,7 +277,7 @@ export function BookingCampaignsClient({
             <div>
               <label className="sb-label" htmlFor="campaign-delivery">Delivery after approval</label>
               <select id="campaign-delivery" aria-describedby="campaign-delivery-help" className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select>
-              <p id="campaign-delivery-help" className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Both modes require approval and a separate Execute action; an approval batch can contain at most 25 recipients.</p>
+              <p id="campaign-delivery-help" className="mt-1 block text-xs text-[var(--text-muted)]">Drafts are the safe default. Approve the batch, then choose Execute. A batch can contain up to 25 recipients.</p>
             </div>
           )}
           {!firstRunPitch && <label className="block"><span className="sb-label">Market sprint</span><select className="sb-select mt-1.5" value={form.marketSprintId} onChange={(event) => setForm({ ...form, marketSprintId: event.target.value })}><option value="">Unassigned</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>}
@@ -251,14 +287,14 @@ export function BookingCampaignsClient({
             <button className="sb-btn-primary" disabled={busy === "create"} type="submit"><Plus className="h-4 w-4" />{firstRunPitch ? "Create pitch draft" : "Create campaign"}</button>
           </div>
         </form>
-      </SurfaceCard> : !campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Campaign creation is disabled because the current campaign list could not be loaded. Refresh before making changes.</p></SurfaceCard> : accessState === "read_only" ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">You have read-only access. An owner or member can create campaigns, link recipients, and prepare approvals.</p></SurfaceCard> : <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Campaign changes are unavailable until StoryBoard can load the required data and verify your workspace role.</p></SurfaceCard>}
+      </SurfaceCard> : !campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Refresh the page to load campaigns before creating a draft.</p></SurfaceCard> : accessState === "read_only" ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">You can view campaigns. Ask a band member or owner to make changes or prepare an approval.</p></SurfaceCard> : <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Refresh the page to load campaigns and check your band access.</p></SurfaceCard>}
 
       {!firstRunPitch && <>
       {templates}
 
       {previews.length > 0 ? <SurfaceCard><div className="flex items-center gap-2"><MailCheck className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Personalized email preview</h2></div><p className="mt-1 text-xs text-[var(--text-muted)]">{previewDeliveryMode === "send_on_execution" ? "These messages are pending approval. They send only after a person approves the batch and separately chooses Execute." : "These messages are pending approval. Execution creates Gmail drafts only; it never sends them."}</p><div className="mt-4 space-y-3">{previews.map((preview) => <div key={preview.recipientId} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><p className="text-xs text-[var(--text-muted)]">To: {preview.to}</p><p className="mt-1 font-medium text-[var(--text-primary)]">{preview.subject}</p><pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-[var(--text-secondary)]">{preview.body}</pre><p className="mt-2 text-xs text-[var(--text-muted)]">Follow up: {(() => { const due = describeTaskDueDate(preview.followUpDueAt); return due ? `${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : "date unavailable"; })()}</p></div>)}</div><a className="sb-btn-secondary mt-4" href="/approvals"><CheckCircle2 className="h-4 w-4" />Open approval center</a></SurfaceCard> : null}
 
-      {!campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Pitch campaigns could not be loaded. Refresh the page; StoryBoard is not treating the missing response as an empty workspace.</p></SurfaceCard> : initialCampaigns.length === 0 ? <EmptyState title="No pitch campaigns yet" description={canManage ? "Start with one pitch. Pick a template in the form above and save your draft." : "An owner or member can write the first pitch draft."} icon={<Send className="h-6 w-6" />} action={canManage ? <a href="#new-campaign" className="sb-btn-secondary">Write a draft</a> : null} /> : <div className="space-y-5">{initialCampaigns.map((campaign) => <CampaignCard key={campaign.id} artistId={artistId} campaign={campaign} qualifiedProspects={qualifiedProspects} contacts={contacts} busy={busy} accessState={canManage ? "manage" : accessState === "read_only" ? "read_only" : "unavailable"} onAdd={addRecipient} onPrepare={prepare} onUpdateRecipient={updateRecipient} />)}</div>}
+      {!campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Pitch campaigns could not be loaded. Refresh the page to see your campaigns.</p></SurfaceCard> : initialCampaigns.length === 0 ? <EmptyState title="No pitch campaigns yet" description={canManage ? "Start with one pitch. Pick a template in the form above and save your draft." : "An owner or member can write the first pitch draft."} icon={<Send className="h-6 w-6" />} action={canManage ? <a href="#new-campaign" className="sb-btn-secondary">Write a draft</a> : null} /> : <div className="space-y-5">{initialCampaigns.map((campaign) => <CampaignCard key={campaign.id} artistId={artistId} campaign={campaign} qualifiedProspects={qualifiedProspects} contacts={contacts} busy={busy} accessState={canManage ? "manage" : accessState === "read_only" ? "read_only" : "unavailable"} onAdd={addRecipient} onPrepare={prepare} onUpdateRecipient={updateRecipient} />)}</div>}
       </>}
     </div>
   );
@@ -300,7 +336,7 @@ function CampaignCard({
   const requiresRepair = Boolean(campaign.approvalState?.requiresRepair);
   const executionInProgress = campaign.approvalState?.lifecycleStage === "execution_in_progress";
   const unresolvedProviderOutcome = campaign.approvalState?.lifecycleStage === "execution_unknown" || campaign.approvalState?.lifecycleStage === "failed_needs_reconciliation";
-  return <article aria-labelledby={headingId}><SurfaceCard><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><h2 id={headingId} className="text-base font-semibold text-[var(--text-primary)]">{campaign.name}</h2><Badge variant={campaign.status === "draft" ? "accent" : campaign.status === "active" ? "warning" : "neutral"}>{campaign.status}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{campaign.recipients.length}/25 recipients · {campaign.deliveryMode === "send_on_execution" ? "send after approval + execution" : "create drafts after approval + execution"} · follow up after {campaign.defaultFollowUpDays} days</p></div>{canPrepareInitial || canPrepareReplacement ? <button aria-label={canPrepareReplacement ? `Prepare replacement approval for ${campaign.name}` : `Preview & request approval for ${campaign.name}`} type="button" className="sb-btn-primary" disabled={busy === `prepare-${campaign.id}`} onClick={() => void onPrepare(campaign.id)}><MailCheck className="h-4 w-4" />{canPrepareReplacement ? "Prepare replacement approval" : "Preview & request approval"}</button> : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a> : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}</div>{requiresRepair ? <div role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100"><p>An external effect was observed for this batch. Check the provider, then record a task for any verified follow-up or CRM correction. This campaign stays locked because StoryBoard cannot safely identify affected recipients or link provider objects here.</p><a className="sb-btn-secondary mt-2 w-fit" href="/tasks">Track manual follow-up</a></div> : executionInProgress ? <p role="status" className="mt-3 rounded-lg border border-blue-500/25 bg-blue-500/10 p-3 text-xs text-blue-100">This provider request is still inside its execution lease. Wait for its final result; StoryBoard will not reconcile or replace it while the original call may still be running.</p> : unresolvedProviderOutcome ? <p role="status" className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-xs text-red-100">This provider outcome is still unresolved. Reconcile it in the Approval Center before preparing any separate replacement.</p> : canPrepareReplacement ? <p role="status" className="mt-3 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-3 text-xs text-cyan-100">The previous request is closed. This creates a separate approval with a fresh review; it never retries the original.</p> : null}{canManage && campaign.status === "draft" && campaign.recipients.length >= 25 ? <p role="status" className="mt-3 text-xs text-[var(--text-muted)]">This campaign has reached the 25-recipient approval-batch limit.</p> : null}{canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}<div className="mt-4 space-y-2">{campaign.recipients.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a qualified prospect. Recipients without an email stay in “needs contact” until a buyer or promoter is linked.</p> : null}</div></SurfaceCard></article>;
+  return <article aria-labelledby={headingId}><SurfaceCard><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><h2 id={headingId} className="text-base font-semibold text-[var(--text-primary)]">{campaign.name}</h2><Badge variant={campaign.status === "draft" ? "accent" : campaign.status === "active" ? "warning" : "neutral"}>{campaignStatusLabels[campaign.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{campaign.recipients.length}/25 recipients · {campaign.deliveryMode === "send_on_execution" ? "Send when you choose Execute" : "Create drafts when you choose Execute"} · follow up after {campaign.defaultFollowUpDays} days</p></div>{canPrepareInitial || canPrepareReplacement ? <button aria-label={canPrepareReplacement ? `Prepare replacement approval for ${campaign.name}` : `Preview & request approval for ${campaign.name}`} type="button" className="sb-btn-primary" disabled={busy === `prepare-${campaign.id}`} onClick={() => void onPrepare(campaign.id)}><MailCheck className="h-4 w-4" />{canPrepareReplacement ? "Prepare replacement approval" : "Preview & request approval"}</button> : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a> : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}</div>{requiresRepair ? <div role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100"><p>Something was already done for this batch. Check Gmail for sent messages or drafts. Add a task for any follow-up or booking record you need to update.</p><a className="sb-btn-secondary mt-2 w-fit" href="/tasks">Track manual follow-up</a></div> : executionInProgress ? <p role="status" className="mt-3 rounded-lg border border-blue-500/25 bg-blue-500/10 p-3 text-xs text-blue-100">Gmail may still be working on this batch. Wait and check its result in Approvals.</p> : unresolvedProviderOutcome ? <p role="status" className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-xs text-red-100">The result for this batch is unknown. Check Gmail and record what happened in Approvals before preparing another request.</p> : canPrepareReplacement ? <p role="status" className="mt-3 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-3 text-xs text-cyan-100">The previous request is closed. Review a new approval before carrying out the replacement.</p> : null}{canManage && campaign.status === "draft" && campaign.recipients.length >= 25 ? <p role="status" className="mt-3 text-xs text-[var(--text-muted)]">This campaign is full. Start another draft to add more venues.</p> : null}{canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}<div className="mt-4 space-y-2">{campaign.recipients.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a venue you marked as qualified in Find shows. Link a booking email before requesting approval.</p> : null}</div></SurfaceCard></article>;
 }
 
 function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage, onUpdate }: { artistId: string | null; campaign: BookingCampaign; recipient: BookingCampaignRecipient; contacts: Contact[]; busy: string | null; canManage: boolean; onUpdate: (campaignId: string, recipientId: string, json: Record<string, unknown>) => Promise<void> }) {
@@ -310,5 +346,5 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
   }, [recipient.followUpDueAt]);
   const headingId = `campaign-recipient-${recipient.id}`;
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");
-  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{recipient.status.replace("_", " ")}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No contact email yet."}</p></div><div className="flex flex-wrap items-center gap-2">{canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 py-2 text-xs" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {due.label}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button><button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button></> : null}</div></article>;
+  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{recipientStatusLabels[recipient.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">{canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 py-2 text-xs" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {due.label}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button><button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button></> : null}</div></article>;
 }

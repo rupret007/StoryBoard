@@ -1,5 +1,6 @@
 "use client";
 
+import { operatorActionErrorMessage } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { ArrowRight, ListChecks } from "lucide-react";
 import Link from "next/link";
@@ -85,8 +86,10 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
       setApprovalsLink(true);
       router.refresh();
     } catch (cause) {
-      const reason = cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" ? cause.message : "";
-      setError(reason || "That could not be prepared. Nothing was sent. Try again.");
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether the request was prepared. Open Approvals to see if it is there before trying again.", [
+          ["That campaign is no longer waiting to be prepared. Refresh Today.", "That campaign is no longer waiting to be prepared. Refresh Today to see what needs your attention."]
+        ]));
     } finally {
       setBusyKey(null);
     }
@@ -103,8 +106,11 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
       setMessage(done);
       setApprovalsLink(false);
     } catch (cause) {
-      const reason = cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" ? cause.message : "";
-      setError(reason || "That did not save. Try again.");
+      setError(operatorActionErrorMessage(cause,
+        "Could not check whether your change was saved. Refresh Today before trying again.", [
+          ["That item is no longer on Today. Refresh Today.", "That item is no longer on Today. Refresh the page to see the latest list."],
+          ["Failed sends and replies always show on Today. Snooze it instead.", "Choose Snooze to hide a reply or failed send for a few days."]
+        ]));
     } finally {
       setBusyKey(null);
     }
@@ -134,7 +140,7 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
         ) : (
           <>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Most important first. Preparing only puts work in Approvals; nothing sends until you approve it.
+              Most important first. Prepare adds requests to Approvals, where you can review them.
             </p>
             <ol className="mt-4 space-y-3">
               {today.items.map((item) => (
