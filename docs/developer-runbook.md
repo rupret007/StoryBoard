@@ -273,6 +273,18 @@ so forwarded headers cannot choose the bucket. Behind a reverse proxy, all
 subscribers share the proxy's bucket. Add per-client limiting at that ingress,
 or enable `trustProxy` for that proxy only after a security review.
 
+### Sign-in and integration request limits
+
+The API allows 30 requests per minute for each registered `/auth` and
+`/integrations` route per socket address. `/auth/me` and `/integrations/status`
+each allow 300 per minute for routine app reads. When enabled in development,
+Dev login also allows 300 per minute for local browser workflows. A limit
+returns `429` with `Retry-After` in seconds. The fixed windows live in memory
+on each API process.
+The limiter takes the address directly from the socket, so clients behind the
+same proxy or NAT share that address's per-route limits. CORS preflight and
+the Stripe, Telegram, and Grok Bot delivery routes are exempt.
+
 ## Commands (`POST /commands/execute`)
 
 The body is JSON validated with Zod. Provide **either** natural language **`text`** or a structured **`intent`** (optional **`payload`**). If **both** are present, **`intent`** takes precedence over substring parsing on **`text`**.
