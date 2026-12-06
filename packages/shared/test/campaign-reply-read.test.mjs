@@ -3194,3 +3194,72 @@ test("a named night that is promised is not an offered date", () => {
   assert.equal(bounce.kind, "bounce");
 });
 
+test("a named night that is a wedding is not an offered date", () => {
+  // New wording, not fixture-tuned. A wedding night is not ours to hold.
+  const wedding = read("June 8 is a wedding.");
+  assert.equal(wedding.kind, "unclear");
+  assert.deepEqual(wedding.dates, ["2027-06-08"]);
+  assert.deepEqual(wedding.offeredDates, []);
+  const alsoWedding = read("August 21 is a wedding.");
+  assert.equal(alsoWedding.kind, "unclear");
+  assert.deepEqual(alsoWedding.dates, ["2027-08-21"]);
+  assert.deepEqual(alsoWedding.offeredDates, []);
+  const areWeddings = read("June 8 and August 21 are weddings.");
+  assert.equal(areWeddings.kind, "unclear");
+  assert.deepEqual(areWeddings.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(areWeddings.offeredDates, []);
+  const alreadyWedding = read("June 8 is already a wedding.");
+  assert.equal(alreadyWedding.kind, "unclear");
+  assert.deepEqual(alreadyWedding.dates, ["2027-06-08"]);
+  assert.deepEqual(alreadyWedding.offeredDates, []);
+  const weddingNight = read("June 8 is a wedding night.");
+  assert.equal(weddingNight.kind, "unclear");
+  assert.deepEqual(weddingNight.dates, ["2027-06-08"]);
+  assert.deepEqual(weddingNight.offeredDates, []);
+  // A later named night that is open still is an offered date.
+  const later = read("June 8 is a wedding. August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.deepEqual(later.offeredDates, ["2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("June 8 is a wedding, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(butOpen.offeredDates, ["2027-08-21"]);
+  // Asking whether a night works, naming an open night, saying it is not a wedding, or keeping a wedding for us still is an offer.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  const notWedding = read("June 8 is not a wedding. That night is open.");
+  assert.equal(notWedding.kind, "offered_date");
+  assert.equal(notWedding.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(notWedding.offeredDates, ["2027-06-08"]);
+  const weddingForYou = read("June 8 is a wedding for you. That night is open.");
+  assert.equal(weddingForYou.kind, "offered_date");
+  assert.equal(weddingForYou.proposedDate, "2027-06-08T12:00:00.000Z");
+  assert.deepEqual(weddingForYou.offeredDates, ["2027-06-08"]);
+  // Interest plus a wedding night is interest, not a holdable date.
+  const interest = read("Sounds great. June 8 is a wedding.");
+  assert.equal(interest.kind, "interested");
+  assert.deepEqual(interest.dates, ["2027-06-08"]);
+  assert.deepEqual(interest.offeredDates, []);
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
+
