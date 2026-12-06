@@ -11,7 +11,7 @@
     "eval:replies": "pnpm run build && node eval/replies.mjs"
   },
   "dependencies": {
-    "zod": "4.3.6"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "25.5.0",

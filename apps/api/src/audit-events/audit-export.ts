@@ -8,7 +8,11 @@ import { projectAuditEventForRead, type AuditEventForRead } from "./audit-event-
 export const AUDIT_EXPORT_LIMIT = 10_000;
 
 const isoDay = z.iso.date();
-const isoInstant = z.iso.datetime({ offset: true });
+// Audit export also accepts timezone-qualified bounds given to the minute.
+const isoInstant = z.union([
+  z.iso.datetime({ offset: true }),
+  z.iso.datetime({ offset: true, precision: -1 })
+]);
 
 function filterDate(input: unknown, name: "from" | "to"): Date | undefined {
   if (input === undefined) return undefined;
