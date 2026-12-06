@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
 
 /**
  * Replies that came outside Gmail (a call, a text, an Instagram message, a
@@ -82,7 +83,13 @@ export function readLoggedReplyDate(text: string, today: string): string | null 
     if (match[1]?.trim() === "next" && ahead === 0) ahead = 7;
     found.push({ index: match.index, value: addDays(today, ahead) });
   }
-  const first = found.filter((item) => item.value && item.value >= today).sort((a, b) => a.index - b.index)[0];
+  // Nights the Gmail reader names but does not offer (on hold for another band,
+  // taken, can't do, only a maybe, ...) are not offers here either. A logged
+  // "June 8 is already on hold for another band" must not prefill June 8.
+  const receivedAt = `${today}T12:00:00.000Z`;
+  const offered = new Set(readCampaignReply({ fromEmail: "", subject: "", body: text, receivedAt }).offeredDates);
+  const notOffered = new Set(campaignReplyDates(text, receivedAt).filter((day) => !offered.has(day)));
+  const first = found.filter((item) => item.value && item.value >= today && !notOffered.has(item.value)).sort((a, b) => a.index - b.index)[0];
   return first?.value ?? null;
 }
 
