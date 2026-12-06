@@ -216,9 +216,15 @@ curl -s http://localhost:4000/meta | head
 ```
 
 `/health` only confirms that the HTTP process is responding. `/ready` is a
-safe, unauthenticated dependency probe: it checks Postgres and Redis and
-returns `503` until either is ready. Its response contains only boolean
-database/Redis/worker state; it never returns URLs, credentials, or queue data.
+public dependency probe that returns `503` if either Postgres or Redis is
+unavailable. Alongside the database, Redis, and worker flags, `queueCounts`
+reports whole-queue totals by job state. It contains counts only, with no job
+IDs or payloads. A failed or timed-out count read returns `null` for
+`queueCounts` and preserves the dependency status. A `503` also returns
+`queueCounts: null`.
+
+The API uses plain text Nest logs with ANSI color disabled when
+`NODE_ENV=production`.
 
 **Tasks API semantics:**
 

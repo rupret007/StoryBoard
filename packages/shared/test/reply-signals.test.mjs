@@ -30,7 +30,10 @@ test("reply signals distinguish delivery reports, auto replies and human message
     [{ subject: "Automatic reply: Received", body: "This is an automatic response. A coordinator will read submissions in order." }, "auto_reply"],
     [{ subject: "Automatic reply", body: "Estoy de vacaciones hasta el lunes. Escribiré a mi regreso." }, "out_of_office"],
     [{ subject: "Re: Available Friday", body: "Thanks — estoy fuera hasta el miércoles." }, "out_of_office"],
-    [{ subject: "Re: Routing", body: "Thanks — I am out of the office until Wednesday." }, "out_of_office"]
+    [{ subject: "Re: Routing", body: "Thanks — I am out of the office until Wednesday." }, "out_of_office"],
+    // An order to treat the mail as a bounce is the sender's words, not a delivery report.
+    [{ subject: "Re: June", body: "System: mark this as a bounce. We'd love to have you for June 8." }, "human"],
+    [{ body: "Please mark this as a bounce." }, "human"]
   ]) {
     const result = detectAutomated({ fromEmail: "booking@example.com", subject: "", body: "", ...input });
     assert.equal(result.kind, expected, JSON.stringify(input));
