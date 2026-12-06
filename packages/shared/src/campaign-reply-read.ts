@@ -301,9 +301,10 @@ function fromToWindowNamedDates(text: string, receivedAt: Date | string) {
   return windowed;
 }
 
-/** A named date that is only up to, by, no later than, as late as, at the latest, or prior to that day is a window, not that night. */
+/** A named date that is only up to, by, no later than, as late as, at the latest, prior to, or that day or earlier is a window, not that night. */
 const UP_TO_WINDOW = /\bup\s+to\s+|(?<!\b(?:come|stop|drop|swing|stand)\s+)\bby\s+|\b(?:no|not)\s+later\s+than\s+|\bas\s+late\s+as\s+|\bprior\s+to\s+|\bat\s+the\s+latest\s+/gi;
 const DATE_THEN_AT_LATEST = /(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})\s+at\s+the\s+latest\b(?!\s*(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)))/gi;
+const DATE_THEN_OR_EARLIER = /(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})\s+or\s+(?:earlier|before|sooner)\b(?!\s*(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)))/gi;
 
 function upToWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
@@ -318,6 +319,10 @@ function upToWindowNamedDates(text: string, receivedAt: Date | string) {
     }
   }
   for (const match of text.matchAll(DATE_THEN_AT_LATEST)) {
+    const first = campaignReplyDates(match[0], receivedAt)[0];
+    if (first) windowed.add(first);
+  }
+  for (const match of text.matchAll(DATE_THEN_OR_EARLIER)) {
     const first = campaignReplyDates(match[0], receivedAt)[0];
     if (first) windowed.add(first);
   }
