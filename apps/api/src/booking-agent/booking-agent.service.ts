@@ -254,7 +254,7 @@ export class BookingAgentService {
       if (followUp && (!due || due.idempotencyKey !== action.idempotencyKey)) return block(["follow_up_context_changed"]);
       const prospect = due?.prospect ?? await tx.bookingProspect.findFirst({
         where: { ...qualifiedPitchProspect(artistId), id: action.prospectId ?? "" },
-        select: { id: true, venueId: true, contact: { select: { id: true, email: true } } }
+        select: { id: true, venueId: true, opportunityId: true, contact: { select: { id: true, email: true } } }
       });
       const contact = prospect?.contact;
       if (!prospect || (!followUp && (prospect.venueId ?? prospect.id) !== action.venueKey) ||
@@ -277,7 +277,7 @@ export class BookingAgentService {
       if (day !== localDay(startedAt, settings.timeZone) || day !== localDay(action.createdAt, settings.timeZone) ||
         decision.action !== action.decision) return block(["tick_context_changed", ...decision.reasons]);
       if (decision.action === "request_approval") {
-        const recipientId = await requestFirstPitchApproval(tx, this.approvals, action, prospect.id, contact.id, message, day, actor);
+        const recipientId = await requestFirstPitchApproval(tx, this.approvals, action, prospect, contact.id, message, day, actor);
         return save({ status: "approval_requested", recipientId });
       }
       // A2 supplies only a mock registry, even if a connected artist has live credentials.
