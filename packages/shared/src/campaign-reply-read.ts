@@ -199,6 +199,15 @@ const AROUND_WINDOW = /\b(?:around|near|circa)\s+/gi;
 function aroundWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
   for (const match of text.matchAll(AROUND_WINDOW)) {
+/** A named date that is only after / before / from / starting that day is a window, not that night. */
+const DATE_BOUND_WINDOW = /\b(?:after|before|from|starting)\s+/gi;
+
+}
+}
+
+function dateBoundWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(DATE_BOUND_WINDOW)) {
     const at = match.index ?? 0;
     const rest = text.slice(at + match[0].length, at + match[0].length + 40);
     const first = campaignReplyDates(rest, receivedAt)[0];
@@ -434,7 +443,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const orSoNights = orSoNamedDates(text, message.receivedAt);
   const rejectedNights = rejectedNamedDates(text, message.receivedAt);
   const cantDoNights = cantDoNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day));
+  const boundNights = dateBoundWindowNamedDates(text, message.receivedAt);
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
