@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { ConfigService } from "@nestjs/config";
 import OpenAI from "openai";
 import { z } from "zod";
-import { CAMPAIGN_REPLY_READ_VERSION, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
+import { CAMPAIGN_REPLY_READ_VERSION, defaultPreferredShowDays, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
 import {
   ApprovalStatus,
   BookingCampaignRecipientStatus,
@@ -20,7 +20,9 @@ import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-he
 import type { GmailThreadMessage } from "../integrations/adapters/adapter.types";
 import { GMAIL_READONLY_SCOPE } from "../integrations/google-oauth.constants";
 import { PrismaService } from "../prisma/prisma.service";
+import { bandRulesFromRow } from "./band-rules.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
+import { campaignOpenDates } from "./open-dates";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 
@@ -90,6 +92,28 @@ export class BookingRepliesService {
     return { pressKitUrl: profile?.pressKitUrl ?? null, liveVideoUrl: profile?.liveVideoUrl ?? null, signerName: voice?.signerName ?? artist?.name ?? null };
   }
 
+  /**
+   * Up to six open nights for one campaign's answer: inside the campaign's date
+   * window, on the approved band rules' nights (else the profile's), and clear
+   * of this band's and the shared members' other band's shows, holds and time
+   * off. Any failure gives no nights, so no dates answer is drafted.
+   */
+  private async replyOpenDates(artistId: string, campaignId: string | null | undefined, now: Date): Promise<string[]> {
+    try {
+      const db = this.prisma.client;
+      const [rulesRow, profile, campaign] = await Promise.all([
+        db.bandBookingRules.findUnique({ where: { artistId } }),
+        db.artistBookingProfile.findUnique({ where: { artistId }, select: { preferredShowDays: true } }),
+        campaignId ? db.bookingCampaign.findFirst({ where: { id: campaignId, artistId }, select: { dateWindowStart: true, dateWindowEnd: true } }) : null
+      ]);
+      const rules = bandRulesFromRow(rulesRow);
+      const weekdays = rulesRow?.approvedAt && rules.preferredNights.length ? rules.preferredNights : profile?.preferredShowDays ?? defaultPreferredShowDays;
+      return await campaignOpenDates(db, artistId, weekdays, now, campaign ?? { dateWindowStart: null, dateWindowEnd: null });
+    } catch {
+      return [];
+    }
+  }
+
   /** True when replies wait for a model read instead of being read by rules on arrival. */
   private modelReads(settings: { aiAnalysisEnabled: boolean }) {
     return settings.aiAnalysisEnabled && Boolean(this.config.get<boolean>("OPENAI_ENABLED"));
@@ -132,7 +156,12 @@ export class BookingRepliesService {
         for (const message of messages.filter((item) => !item.isFromUser && item.messageId !== delivery.providerMessageId)) {
           const exists = await this.prisma.client.bookingReply.findUnique({ where: { artistId_providerMessageId: { artistId, providerMessageId: message.messageId } }, select: { id: true } });
           if (exists) continue;
-          const rules = facts && (message.bodyText || message.snippet) ? rulesReplyAnalysis(message, facts) : null;
+          let rules = facts && (message.bodyText || message.snippet) ? rulesReplyAnalysis(message, facts) : null;
+          // A venue asking for dates gets real open nights in the suggested answer.
+          if (facts && rules && (rules.read.kind === "asks_dates" || rules.read.kind === "interested")) {
+            const openDates = await this.replyOpenDates(artistId, delivery.recipient.campaignId, new Date());
+            if (openDates.length) rules = rulesReplyAnalysis(message, { ...facts, openDates });
+          }
           await this.prisma.client.$transaction(async (tx) => {
             const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: delivery.recipient.opportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
             await tx.bookingCampaignRecipient.updateMany({ where: { id: delivery.recipientId, status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] } }, data: { status: BookingCampaignRecipientStatus.replied } });

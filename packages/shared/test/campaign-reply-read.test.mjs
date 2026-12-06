@@ -145,3 +145,19 @@ test("a confident rules read routes to a suggested step, and evidence stays shor
   assert.ok(result.evidence.every((line) => line.length <= 500));
   assert.equal(shared.CAMPAIGN_REPLY_READ_VERSION, "booking-reply-rules-v1");
 });
+
+test("a dates question is answered only with the open nights given, two or three of them, in order", async () => {
+  const facts = { signerName: "Sam", openDates: ["2027-01-22", "2027-01-15", "2027-01-29", "2027-02-05", "2027-01-15"] };
+  const answer = read("Sounds fun. What dates are you looking at?\n\nThanks,\nDana", { facts });
+  assert.equal(answer.kind, "asks_dates");
+  assert.equal(answer.suggestedReply.body, "Hi Dana,\n\nThanks for getting back to me. We could do Friday, Jan 15, Friday, Jan 22 or Friday, Jan 29. Would any of those work?\n\nThanks,\nSam");
+  assert.deepEqual(lintReplyVoice(answer.suggestedReply.body), []);
+  assert.deepEqual(bookingCopyLintViolations(answer.suggestedReply.body), []);
+  assert.match(answer.recommendedNextAction, /ready to prepare/);
+  const two = read("We'd love to have you sometime. What nights work?", { facts: { signerName: "Sam", openDates: ["2027-01-15", "2027-01-16"] } });
+  assert.match(two.suggestedReply.body, /We could do Friday, Jan 15 or Saturday, Jan 16\./);
+  // One night is not a choice; a money question needs a person; no signer, no answer.
+  assert.equal(read("What dates?", { facts: { signerName: "Sam", openDates: ["2027-01-15"] } }).suggestedReply, null);
+  assert.equal(read("What dates are you looking at, and what's your fee?", { facts }).suggestedReply, null);
+  assert.equal(read("What dates are you looking at?", { facts: { openDates: facts.openDates } }).suggestedReply, null);
+});

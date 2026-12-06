@@ -20,7 +20,9 @@ function serviceFixture({
   createApproval,
   profile = null,
   settings = null,
-  openAiEnabled = false
+  openAiEnabled = false,
+  campaign = null,
+  heldDates = []
 } = {}) {
   const state = {
     replies: [],
@@ -60,6 +62,7 @@ function serviceFixture({
           providerMessageId: "sent-a",
           providerThreadId: "thread-a",
           recipient: {
+            campaignId: "campaign-a",
             opportunityId: "opp-a",
             contact: { email: "buyer@example.test" },
             prospect: { id: "prospect-a", name: "A Buyer" }
@@ -126,6 +129,11 @@ function serviceFixture({
     artistMembership: { findMany: async () => [], findFirst: async () => null },
     artistBookingProfile: { findUnique: async () => profile },
     bandReplyVoice: { findUnique: async () => null },
+    bandBookingRules: { findUnique: async () => null },
+    bookingCampaign: { findFirst: async () => campaign },
+    memberUnavailability: { findMany: async () => [] },
+    memberUnavailabilityRule: { findMany: async () => [] },
+    managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) },
     bookingOptOut: {
       upsert: async ({ where, create }) => {
         const key = where.artistId_kind_value;
@@ -139,6 +147,7 @@ function serviceFixture({
     artist: { findUnique: async () => ({ name: "Example Band" }) },
     workflowNotification: { createMany: async () => ({ count: 0 }) },
     bookingOpportunity: {
+      findMany: async () => heldDates.map((date) => ({ targetDate: new Date(`${date}T00:00:00Z`) })),
       findFirst: async ({ where }) =>
         state.opportunities.find(
           (row) => row.id === where.id && row.artistId === where.artistId
@@ -154,6 +163,7 @@ function serviceFixture({
       }
     },
     bandEvent: {
+      findMany: async () => [],
       findUnique: async () => null
     },
     auditEvent: {
@@ -608,4 +618,50 @@ test("a reply asking not to be contacted blocks the address it came from", async
   await service.sync("artist-a");
   assert.equal(state.replies[0].intent, "decline");
   assert.deepEqual(state.optOuts.map(({ value, source }) => ({ value, source })), [{ value: "owner@example.test", source: "reply" }]);
+});
+
+const isoDay = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const fridaysBetween = (start, end) => {
+  const out = [];
+  for (let day = new Date(`${start}T00:00:00Z`); day <= new Date(`${end}T00:00:00Z`); day.setUTCDate(day.getUTCDate() + 1)) {
+    if (day.getUTCDay() === 5) out.push(day.toISOString().slice(0, 10));
+  }
+  return out;
+};
+
+test("a venue asking for dates gets a stored answer with real open nights, never an approval", async () => {
+  const window = { dateWindowStart: new Date(`${isoDay(20)}T00:00:00Z`), dateWindowEnd: new Date(`${isoDay(48)}T00:00:00Z`) };
+  const fridays = fridaysBetween(isoDay(20), isoDay(48));
+  const { service, state } = serviceFixture({
+    profile: { pressKitUrl: null, liveVideoUrl: null, preferredShowDays: [5] }, campaign: window, heldDates: [fridays[0]],
+    threadMessages: venueReply("Sounds fun. What dates are you looking at?\n\nThanks,\nDana")
+  });
+  await service.sync("artist-a");
+  const [reply] = state.replies;
+  assert.equal(reply.intent, "interested");
+  const body = reply.suggestedReplyBody;
+  assert.match(body, /^Hi Dana,/);
+  assert.match(body, /We could do .+ or .+\. Would any of those work\?/);
+  assert.match(body, /Example Band$/);
+  const offered = fridays.slice(1, 4);
+  for (const day of offered) {
+    const label = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+    assert.ok(body.includes(label), `offers ${label}`);
+  }
+  const held = new Date(`${fridays[0]}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  assert.ok(!body.includes(`${held}.`) && !body.includes(`${held},`) && !body.includes(`${held} or`), "a held night is not offered");
+  assert.match(reply.recommendedNextAction, /open nights/);
+  assert.equal(state.approvals.length, 0);
+});
+
+test("with fewer than two open nights, no dates answer is drafted", async () => {
+  const window = { dateWindowStart: new Date(`${isoDay(20)}T00:00:00Z`), dateWindowEnd: new Date(`${isoDay(27)}T00:00:00Z`) };
+  const fridays = fridaysBetween(isoDay(20), isoDay(27));
+  const { service, state } = serviceFixture({
+    profile: { preferredShowDays: [5] }, campaign: window, heldDates: fridays.slice(0, 1),
+    threadMessages: venueReply("What dates are you looking at?")
+  });
+  await service.sync("artist-a");
+  assert.equal(state.replies[0].suggestedReplyBody, null);
+  assert.match(state.replies[0].recommendedNextAction, /two or three open nights/);
 });

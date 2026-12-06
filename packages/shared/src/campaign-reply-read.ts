@@ -26,7 +26,15 @@ export type CampaignReplyFacts = {
   liveVideoUrl?: string | null;
   /** Who signs the answer; the band name when no member is set. */
   signerName?: string | null;
+  /**
+   * Nights the band can really play, already checked against both bands'
+   * calendars, holds, time off and the preferred nights. Only these are offered.
+   */
+  openDates?: readonly string[] | null;
 };
+
+/** At most this many nights are offered in one answer. */
+export const CAMPAIGN_REPLY_MAX_OFFERED_NIGHTS = 3;
 
 export type CampaignReplyMessage = {
   fromEmail: string;
@@ -188,6 +196,7 @@ export function campaignReplySigner(body: string, fromName?: string | null): str
 
 const clip = (text: string, size = 160) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
 const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const nightText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
 const money = (minor: number) => `$${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 ? 2 : 0 })}`;
 
 const INTENT: Record<CampaignReplyKind, CampaignReplyReadIntent> = {
@@ -202,8 +211,8 @@ function nextAction(kind: CampaignReplyKind, read: Pick<CampaignReplyRead, "date
     case "said_yes": return `They said yes${date ? ` for ${date}` : ""}. Check both bands' calendars, then confirm date, pay, set length and load-in before anything is booked.`;
     case "offered_date": return `They offered ${date ?? "a date"}. Check both bands' calendars and the band rules, then answer.`;
     case "offer": return `They named terms${read.proposedFeeMinor !== null ? ` (${money(read.proposedFeeMinor)})` : read.materialConditions ? " (a door deal)" : ""}. Check them against the fee floor in the band rules, then accept or counter.`;
-    case "interested": return "They're interested. Answer with two or three open nights.";
-    case "asks_dates": return "They want dates. Answer with two or three open nights that fit the band rules.";
+    case "interested": return read.suggestedReply ? "They're interested. An answer with open nights (checked against both bands' calendars) is ready to prepare." : "They're interested. Answer with two or three open nights.";
+    case "asks_dates": return read.suggestedReply ? "They want dates. An answer with open nights (checked against both bands' calendars) is ready to prepare." : "They want dates. Answer with two or three open nights that fit the band rules.";
     case "asks_links": return read.suggestedReply ? "They asked for music or a press kit. An answer with the saved links is ready to prepare." : "They asked for music or a press kit. Add the press kit or live video link to the booking profile, then answer.";
     case "asks_terms": return "They asked about pay, draw or tech. Answer with real numbers only; nothing is filled in for you.";
     case "question": return "They asked a question. Answer it.";
@@ -318,6 +327,21 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
       const first = contactName?.split(" ")[0];
       const original = subject.trim().replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || "Booking";
       suggestedReply = { subject: `Re: ${original}`, body: `${first ? `Hi ${first},` : "Hi,"}\n\nHere you go.\n${lines.join("\n")}\n\nThanks,\n${signer}` };
+    }
+  }
+
+  if (kind === "asks_dates" || kind === "interested") {
+    const signer = facts.signerName?.trim();
+    const nights = [...new Set(facts.openDates ?? [])].filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort().slice(0, CAMPAIGN_REPLY_MAX_OFFERED_NIGHTS);
+    // Only a dates question is answered here; money, draw or tech questions need a person.
+    const others = questions.filter((question) => !ASKS_DATES.test(question) && !INTERESTED.test(question));
+    if (signer && nights.length >= 2 && !others.length && fee === null && !door && !ASKS_TERMS.test(text) && !ASKS_LINKS.test(text)) {
+      const first = contactName?.split(" ")[0];
+      const original = subject.trim().replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || "Booking";
+      const named = nights.map(nightText);
+      const list = named.length === 2 ? `${named[0]} or ${named[1]}` : `${named.slice(0, -1).join(", ")} or ${named.at(-1)}`;
+      suggestedReply = { subject: `Re: ${original}`, body: `${first ? `Hi ${first},` : "Hi,"}\n\nThanks for getting back to me. We could do ${list}. Would any of those work?\n\nThanks,\n${signer}` };
+      evidence.push(`Open nights to offer: ${named.join(", ")}.`);
     }
   }
 
