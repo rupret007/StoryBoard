@@ -632,6 +632,15 @@ test("a night already on hold for another band is not an offered date or the hol
   const other = read("We already have a hold with a different band on June 8. We could do June 22 instead.");
   assert.deepEqual(other.offeredDates, ["2027-06-22"]);
 
+  // Held-elsewhere wording no longer hides the open night: offeredDates has
+  // already dropped the held one, so the open night reads as an offer and gets
+  // its one-tap hold.
+  const mixed = read("June 8 is already on hold for another band, but June 12 is open if you want it.");
+  assert.equal(mixed.kind, "offered_date");
+  assert.deepEqual(mixed.offeredDates, ["2027-06-12"]);
+  assert.equal(mixed.proposedDate, "2027-06-12T12:00:00.000Z");
+  assert.equal(read("June 8 is already on hold for another band.").kind, "unclear", "a held night alone is still not an offer");
+
   // Other nights in a reply with no hold wording are untouched.
   assert.deepEqual(read("We can host you on June 8 or August 21.").offeredDates, ["2027-06-08", "2027-08-21"]);
 });

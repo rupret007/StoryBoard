@@ -63,3 +63,15 @@ test("the input is strict, dates are real, and logged threads are marked", () =>
   assert.equal(isLoggedReplyThread(null), false);
   assert.deepEqual(bookingCopyLintViolations("Phone call Text Instagram Their own email In person"), []);
 });
+
+test("dates: a night on hold for another band, or taken, is not the offered date", () => {
+  const cases = [
+    ["Sounds great. June 8 is already on hold for another band.", null],
+    ["June 8 is already on hold for another band, but June 12 is open if you want it.", "2027-06-12"],
+    ["Dec 12 is taken, but Dec 19 works", "2026-12-19"],
+    ["Can you do Dec 12?", "2026-12-12"]
+  ];
+  for (const [text, expected] of cases) assert.equal(readLoggedReplyDate(text, today), expected, text);
+  const held = readLoggedReply("Sounds great. June 8 is already on hold for another band.", today);
+  assert.equal(held.proposedDate, null);
+});
