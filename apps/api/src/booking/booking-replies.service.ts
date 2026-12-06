@@ -14,8 +14,10 @@ import {
   BookingReplyProcessingStatus,
   BookingStage
 } from "../generated/prisma/enums";
+import { Prisma } from "../generated/prisma/client";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
+import { BookingHoldsService } from "./booking-holds.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-health";
 import type { GmailThreadMessage } from "../integrations/adapters/adapter.types";
@@ -36,6 +38,29 @@ function prismaErrorCode(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && typeof (error as { code: unknown }).code === "string"
     ? (error as { code: string }).code
     : null;
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The dates the reader pulled from the reply, as YYYY-MM-DD, deduplicated
+ * and in the order written. Reads the stored JSON column and falls back to
+ * the single `proposedDate` when a reply predates the column.
+ */
+export function replyOfferedDates(reply: { proposedDates?: unknown; proposedDate?: Date | string | null }): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const list = Array.isArray(reply.proposedDates) ? reply.proposedDates : [];
+  for (const entry of list) {
+    const day = typeof entry === "string" && ISO_DAY.test(entry) ? entry : null;
+    if (day && !seen.has(day)) { seen.add(day); result.push(day); }
+  }
+  if (!result.length && reply.proposedDate) {
+    const iso = reply.proposedDate instanceof Date ? reply.proposedDate.toISOString() : String(reply.proposedDate);
+    const day = iso.slice(0, 10);
+    if (ISO_DAY.test(day)) result.push(day);
+  }
+  return result;
 }
 
 function bookingReplyConfirmSourceKey(replyId: string, opportunityId: string) {
@@ -62,7 +87,9 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
     read,
     data: {
       intent: read.intent as BookingReplyIntent, summary: contact ? `${read.summary} ${contact}.` : read.summary,
-      proposedDate: read.proposedDate ? new Date(read.proposedDate) : null, proposedFeeMinor: read.proposedFeeMinor, proposedCurrency: read.proposedCurrency,
+      proposedDate: read.proposedDate ? new Date(read.proposedDate) : null,
+      proposedDates: read.dates.length ? ([...read.dates] as Prisma.InputJsonValue) : Prisma.JsonNull,
+      proposedFeeMinor: read.proposedFeeMinor, proposedCurrency: read.proposedCurrency,
       proposedVenue: null, materialConditions: read.materialConditions, questions: read.questions, recommendedNextAction: read.recommendedNextAction,
       suggestedReplySubject: read.suggestedReply?.subject ?? null, suggestedReplyBody: read.suggestedReply?.body ?? null,
       confidence: read.confidence, evidence: read.evidence, analysisMode: "rules", analysisModel: null, promptVersion: CAMPAIGN_REPLY_READ_VERSION, analyzedAt: new Date()
@@ -72,7 +99,7 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
 
 @Injectable()
 export class BookingRepliesService {
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService, private readonly approvals: ApprovalsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService, private readonly approvals: ApprovalsService, private readonly holds: BookingHoldsService) {}
 
   async settings(artistId: string, includeSendStatus = false) {
     const settings = await this.prisma.client.artistBookingReplySettings.findUnique({ where: { artistId } });
@@ -282,7 +309,7 @@ export class BookingRepliesService {
       await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
       return row;
     }
-    const row = await this.prisma.client.bookingReply.update({ where: { id }, data: { intent: analysis.intent, summary: analysis.summary, proposedDate: analysis.proposedDate ? new Date(analysis.proposedDate) : null, proposedFeeMinor: analysis.proposedFeeMinor, proposedCurrency: analysis.proposedCurrency, proposedVenue: analysis.proposedVenue, materialConditions: analysis.materialConditions, questions: analysis.questions, recommendedNextAction: analysis.recommendedNextAction, suggestedReplySubject: analysis.suggestedReplySubject, suggestedReplyBody: analysis.suggestedReplyBody, confidence: analysis.confidence, evidence: analysis.evidence, analysisMode: "openai", analysisModel: this.config.get<string>("OPENAI_MODEL") ?? "gpt-5-mini", promptVersion: ANALYSIS_PROMPT_VERSION, analyzedAt: new Date() } });
+    const row = await this.prisma.client.bookingReply.update({ where: { id }, data: { intent: analysis.intent, summary: analysis.summary, proposedDate: analysis.proposedDate ? new Date(analysis.proposedDate) : null, proposedDates: analysis.proposedDate ? ([analysis.proposedDate.slice(0, 10)] as Prisma.InputJsonValue) : Prisma.JsonNull, proposedFeeMinor: analysis.proposedFeeMinor, proposedCurrency: analysis.proposedCurrency, proposedVenue: analysis.proposedVenue, materialConditions: analysis.materialConditions, questions: analysis.questions, recommendedNextAction: analysis.recommendedNextAction, suggestedReplySubject: analysis.suggestedReplySubject, suggestedReplyBody: analysis.suggestedReplyBody, confidence: analysis.confidence, evidence: analysis.evidence, analysisMode: "openai", analysisModel: this.config.get<string>("OPENAI_MODEL") ?? "gpt-5-mini", promptVersion: ANALYSIS_PROMPT_VERSION, analyzedAt: new Date() } });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, promptVersion: ANALYSIS_PROMPT_VERSION } });
     await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
     return row;
@@ -356,6 +383,30 @@ export class BookingRepliesService {
     if (!to) throw new BadRequestException("The campaign recipient has no contact email");
     const approval = await this.approvals.create(artistId, { title: `Draft reply to ${reply.recipient.prospect.name}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to, subject: input.subject, body: input.body, ...(isLoggedReplyThread(reply.providerThreadId) ? {} : { threadId: reply.providerThreadId }) } }], bookingReplyId: id }, opportunityId: reply.opportunityId, proposedBy: actorLabel, status: ApprovalStatus.pending, actorOperatorId });
     return { approval, preview: { to, subject: input.subject, body: input.body } };
+  }
+
+  /**
+   * Place a tentative hold on a date the venue offered, straight from the
+   * reply. No navigation, no re-entry: the operator picks one of the read
+   * dates and confirms the last day. Delegates to the holds service so
+   * conflict detection, audit and task creation are shared.
+   */
+  async placeHold(artistId: string, id: string, input: { date: string; expiresOn: string; acknowledgeConflicts?: boolean | undefined; note?: string | undefined }, actorLabel: string, actorOperatorId: string) {
+    const reply = await this.get(artistId, id);
+    if (!reply.opportunityId) {
+      throw new BadRequestException("Link an opportunity before holding a date from this reply");
+    }
+    const offered = replyOfferedDates(reply);
+    if (offered.length && !offered.includes(input.date)) {
+      throw new BadRequestException("Pick one of the dates the venue offered, or hold from the booking page.");
+    }
+    const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId });
+    await this.audit.log({
+      artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.hold_placed",
+      actorLabel, actorOperatorId,
+      metadata: { opportunityId: reply.opportunityId, date: input.date, expiresOn: input.expiresOn }
+    });
+    return result;
   }
 
   async prepareConfirmation(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
