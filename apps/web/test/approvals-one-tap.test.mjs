@@ -77,7 +77,9 @@ const queue = (pending, capabilities = {}) => ({
   capabilities: { canDecide: true, canExecute: true, canReconcile: true, ...capabilities },
   pendingDecision: pending, readyToExecute: [], executionInProgress: [], needsReconciliation: [], reconciled: [], approvedNotExecutable: []
 });
-const render = (component, q) => expand(component.render({ artistId: "example-band", initialQueue: q, loadError: null }));
+const render = (component, q, replyChecks) => expand(component.render({
+  artistId: "example-band", initialQueue: q, loadError: null, replyChecks
+}));
 
 test("an email pitch has one tap that approves and then runs, as two separate requests in order", async () => {
   const { component, calls, refreshes } = load();
@@ -88,6 +90,22 @@ test("an email pitch has one tap that approves and then runs, as two separate re
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
   assert.equal(refreshes.length, 1);
   assert.match(words(render(component, queue([]))), /Pitch to Example Hall.*Test send recorded/);
+});
+
+test("the owner's reply-check prompt appears beside the recorded send after refresh", async () => {
+  const { component, calls } = load();
+  const before = render(component, queue([approval()]));
+  assert.equal(button(before, "Turn on reply checks"), undefined);
+  button(before, "Approve and send").props.onClick();
+  await settle();
+
+  const replyChecks = { type: "button", props: { children: "Turn on reply checks" } };
+  const after = render(component, queue([]), replyChecks);
+  const results = all(after).find(({ props }) => props["aria-labelledby"] === "pitch-send-results");
+  assert.match(words(results), /Test send recorded/);
+  assert.ok(button(results, "Turn on reply checks"));
+  assert.equal(buttons(after).filter((node) => words(node) === "Turn on reply checks").length, 1);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
 });
 
 test("Approve only still approves and does not run", async () => {
