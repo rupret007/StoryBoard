@@ -12,7 +12,7 @@ type MorningRow = {
   title: string;
   href: string;
   nextStep: string;
-  deadline?: ReactNode;
+  detail?: ReactNode;
 };
 
 function MorningSection({ id, heading, rows, hiddenCount = 0, empty, moreHref, singular, plural }: {
@@ -41,7 +41,7 @@ function MorningSection({ id, heading, rows, hiddenCount = 0, empty, moreHref, s
                 <li key={row.id}>
                   <Link href={row.href} prefetch={false} className="flex min-h-11 flex-col justify-center py-1 text-sm wrap-anywhere">
                     <span className="font-medium text-[var(--accent)] underline">{row.title}</span>
-                    {row.deadline ? <span className="text-[var(--text-secondary)]">{row.deadline}</span> : null}
+                    {row.detail ? <span className="truncate text-[var(--text-secondary)]">{row.detail}</span> : null}
                     <span className="text-[var(--text-secondary)]">{row.nextStep}</span>
                   </Link>
                 </li>
@@ -69,6 +69,7 @@ export function MorningBookingInbox({ triage, approvals, holds }: {
   const replyRows = triage?.needsYou.map((reply) => ({
     id: `${reply.source}:${reply.id}`,
     title: reply.from,
+    detail: reply.subject?.trim(),
     href: `#triage-${reply.source}-${encodeURIComponent(reply.id)}`,
     nextStep: reply.nextStep
   })) ?? null;
@@ -85,7 +86,7 @@ export function MorningBookingInbox({ triage, approvals, holds }: {
       title: hold.title,
       href: `/booking#hold-${encodeURIComponent(hold.id)}`,
       nextStep: "Decide whether to confirm or release.",
-      deadline: hold.expiresOn === holds.today ? "Ends today" : <>Ends <time dateTime={hold.expiresOn}>{hold.expiresOn}</time></>
+      detail: hold.expiresOn === holds.today ? "Ends today" : <>Ends <time dateTime={hold.expiresOn}>{hold.expiresOn}</time></>
     }];
   }) ?? null;
   const hiddenApprovals = approvals ? Math.max(0, approvals.counts.pendingDecision - approvals.pendingDecision.length) : 0;

@@ -135,6 +135,24 @@ test("an unavailable source has its own alert and the other morning rows still l
   assert.doesNotMatch(markup, /No expiring holds\./);
 });
 
+test("subjects distinguish replies from the same venue", async () => {
+  const { markup } = await renderInbox({
+    responses: {
+      "/reply-triage": {
+        needsYou: ["Friday offer", "Saturday offer"].map((subject, index) => ({
+          ...triageReply(`offer-${index}`, "campaign", "Example Hall", "Check the offer terms and decide."),
+          subject
+        })),
+        hiddenCount: 0
+      }
+    }
+  });
+  const replyLinks = markup.match(/<a href="#triage-campaign-offer-[^"]+"[^]*?<\/a>/g) ?? [];
+  assert.equal(replyLinks.length, 2);
+  assert.match(replyLinks[0], /offer-0"[^]*Example Hall[^]*Friday offer/);
+  assert.match(replyLinks[1], /offer-1"[^]*Example Hall[^]*Saturday offer/);
+});
+
 test("verified empty queues have empty states, and missing band access performs no queue reads", async () => {
   const { markup } = await renderInbox({
     responses: {
