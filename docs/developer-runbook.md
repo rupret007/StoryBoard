@@ -1532,10 +1532,10 @@ Hosted Quality on the pull-request or `main` tip is the authority for the
 current Chromium, integration, and Compose-smoke counts. Locally, Prisma ships
 42 forward migrations. The read-only relationship diagnostic reports no
 violations (and logs non-fatal skips when optional tables are missing from
-older database snapshots). The rebuilt Compose bundle is verified in CI
-container-smoke, not by this runbook paragraph. The database and browser suites emit a non-fatal
-`pg@8.14.1` concurrent-`client.query()` deprecation warning; remove its source
-before a future `pg@9` upgrade without weakening transaction ownership.
+older database snapshots). CI container-smoke verifies the rebuilt Compose
+bundle. The API runs statements one at a time on each Prisma transaction's
+PostgreSQL connection. Keep the integration regression when evaluating the
+[upstream adapter fix](https://github.com/prisma/orm/pull/29979).
 
 Optional after infra and `.env` are up:
 
