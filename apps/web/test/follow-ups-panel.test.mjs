@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as shared from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const row = (patch) => ({
@@ -7,15 +8,19 @@ const row = (patch) => ({
   followUpCount: 0, followUpDueAt: "2030-03-10T12:00:00.000Z", due: true, step: 1, reason: null, ...patch
 });
 
-function load(requests, refreshes) {
+function load(requests, refreshes, respond) {
   let component;
   const { FollowUpsPanel } = loadWebModule("../src/app/(app)/booking-campaigns/follow-ups-panel.tsx", {
     imports: {
+      "@storyboard/shared": shared,
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "lucide-react": { MailCheck: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
-      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return { prepared: 2, approvals: [{}] }; } },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => {
+        requests.push({ scope, path, init });
+        return respond ? respond(path, init) : { prepared: 2, approvals: [{}] };
+      } },
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -24,6 +29,9 @@ function load(requests, refreshes) {
 }
 
 const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
+const button = (tree, label) => elements(tree).find(({ type, props }) => type === "button" && text({ type, props }).includes(label));
+const field = (tree, label) => elements(elements(tree).find(({ type, props }) => type === "label" && text({ type, props }).startsWith(label)))
+  .find(({ type }) => type === "input");
 
 test("due follow-ups are listed and prepared for approval, never sent", async () => {
   const requests = [];
@@ -57,4 +65,60 @@ test("read-only members see the list but cannot prepare", () => {
   const empty = component.render({ artistId: "test-band", canManage: true, rows: [row({ due: false, step: null, reason: "not_due" })] });
   assert.equal(elements(empty).find(({ type }) => type === "button"), undefined);
   assert.match(text(empty), /No follow-ups are due today\./);
+});
+
+test("due rows and copy use the band cadence instead of hardcoded 7 and 14", () => {
+  const component = load([], []);
+  const tree = component.render({
+    artistId: "test-band", canManage: true, isOwner: false,
+    cadence: { firstDays: 3, secondDays: 5 },
+    rows: [row(), row({ recipientId: "r2", prospectName: "Example Room", step: 2, followUpCount: 1 })]
+  });
+  const all = text(tree);
+  assert.match(all, /Day-3 follow-up/);
+  assert.match(all, /Last follow-up \(day 5\)/);
+  assert.match(all, /3 days after a pitch/);
+  assert.match(all, /5 days later/);
+  assert.doesNotMatch(all, /Day-7 follow-up/);
+  assert.doesNotMatch(all, /day 14/);
+  assert.equal(button(tree, "Save cadence"), undefined, "members cannot change cadence");
+});
+
+test("owners can save cadence and nothing is sent", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes, async (_path, init) => init?.json ?? { firstDays: 7, secondDays: 14 });
+  const props = {
+    artistId: "test-band", canManage: true, isOwner: true,
+    cadence: { firstDays: 7, secondDays: 14 },
+    rows: [row({ due: false, step: null, reason: "not_due" })]
+  };
+  let tree = component.render(props);
+  assert.match(text(tree), /7 days after a pitch/);
+  field(tree, "First follow-up").props.onChange({ target: { value: "3" } });
+  field(component.render(props), "Last follow-up").props.onChange({ target: { value: "5" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json]), [
+    ["test-band", "/booking-campaigns/follow-ups/cadence", "PATCH", { firstDays: 3, secondDays: 5 }]
+  ]);
+  assert.equal(refreshes.length, 1);
+  tree = component.render(props);
+  assert.match(text(tree), /3 days after a pitch/);
+  assert.match(text(tree), /5 days later/);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /keep their dates\. Nothing was sent\./);
+});
+
+test("invalid cadence is refused without a request", () => {
+  const requests = [];
+  const component = load(requests, []);
+  const props = {
+    artistId: "test-band", canManage: true, isOwner: true,
+    cadence: { firstDays: 7, secondDays: 14 },
+    rows: [row({ due: false, step: null, reason: "not_due" })]
+  };
+  field(component.render(props), "First follow-up").props.onChange({ target: { value: "0" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  assert.equal(requests.length, 0);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "alert")), /1 to 90/);
 });
