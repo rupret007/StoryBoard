@@ -200,6 +200,12 @@ export class BookingCampaignsService {
       throw new BadRequestException("New campaigns must start as drafts");
     }
     if (input.marketSprintId) await this.assertMarketSprint(artistId, input.marketSprintId);
+    const artist = input.defaultFollowUpDays === undefined
+      ? await this.prisma.client.artist.findUnique({
+        where: { id: artistId },
+        select: { followUpFirstDays: true }
+      })
+      : null;
     const campaign = await this.prisma.client.bookingCampaign.create({
       data: {
         artistId,
@@ -211,7 +217,7 @@ export class BookingCampaignsService {
         dateWindowEnd: input.dateWindowEnd ? new Date(input.dateWindowEnd) : null,
         subjectTemplate: input.subjectTemplate,
         bodyTemplate: input.bodyTemplate,
-        defaultFollowUpDays: input.defaultFollowUpDays ?? 7,
+        defaultFollowUpDays: input.defaultFollowUpDays ?? artist?.followUpFirstDays ?? 7,
         deliveryMode: input.deliveryMode ?? BookingCampaignDeliveryMode.draft_only,
         marketSprintId: input.marketSprintId ?? null
       },
