@@ -171,8 +171,7 @@ also runs Playwright and a Compose container smoke on pull requests and `main`.
 - **Two-band pilot** is an engineering candidate. It is not a live URL, real
   Google login, delivered reminder, or field-validated show. See
   [`docs/pilot-evidence.md`](docs/pilot-evidence.md).
-- **49** forward Prisma migrations. One tracked non-fatal `pg@8.14.1`
-  concurrent-query deprecation remains before any `pg@9` upgrade.
+- **49** forward Prisma migrations.
 
 ## Core product principles
 
