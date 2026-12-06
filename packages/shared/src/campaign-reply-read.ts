@@ -187,8 +187,9 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
   return [...new Set(found.sort((a, b) => a[0] - b[0]).map(([, value]) => value))];
 }
 
-/** A named date that is only up to, by, or no later than that day is a window, not that night. */
-const UP_TO_WINDOW = /\bup\s+to\s+|(?<!\b(?:come|stop|drop|swing|stand)\s+)\bby\s+|\b(?:no|not)\s+later\s+than\s+/gi;
+/** A named date that is only up to, by, no later than, as late as, at the latest, or prior to that day is a window, not that night. */
+const UP_TO_WINDOW = /\bup\s+to\s+|(?<!\b(?:come|stop|drop|swing|stand)\s+)\bby\s+|\b(?:no|not)\s+later\s+than\s+|\bas\s+late\s+as\s+|\bprior\s+to\s+|\bat\s+the\s+latest\s+/gi;
+const DATE_THEN_AT_LATEST = /(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})\s+at\s+the\s+latest\b(?!\s*(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)))/gi;
 
 function upToWindowNamedDates(text: string, receivedAt: Date | string) {
   const windowed = new Set<string>();
@@ -201,6 +202,10 @@ function upToWindowNamedDates(text: string, receivedAt: Date | string) {
     if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
       windowed.add(first);
     }
+  }
+  for (const match of text.matchAll(DATE_THEN_AT_LATEST)) {
+    const first = campaignReplyDates(match[0], receivedAt)[0];
+    if (first) windowed.add(first);
   }
   return windowed;
 }

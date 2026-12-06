@@ -801,3 +801,76 @@ test("a named date that is only no later than that day is not an offered night",
   });
   assert.equal(bounce.kind, "bounce");
 });
+
+test("a named date that is only as late as that day is not an offered night", () => {
+  // New wording, not fixture-tuned. An as-late-as / at-the-latest / prior-to window is not a night to hold.
+  const asLate = read("We're free as late as August 21.");
+  assert.notEqual(asLate.kind, "offered_date");
+  assert.notEqual(asLate.kind, "offer");
+  assert.deepEqual(asLate.dates, ["2027-08-21"]);
+  const openBound = read("We're open as late as June 8.");
+  assert.notEqual(openBound.kind, "offered_date");
+  assert.deepEqual(openBound.dates, ["2027-06-08"]);
+  const available = read("Available as late as August 21.");
+  assert.notEqual(available.kind, "offered_date");
+  assert.deepEqual(available.dates, ["2027-08-21"]);
+  const anytime = read("Anytime as late as June 8.");
+  assert.notEqual(anytime.kind, "offered_date");
+  assert.deepEqual(anytime.dates, ["2027-06-08"]);
+  const prior = read("We're free prior to August 21.");
+  assert.notEqual(prior.kind, "offered_date");
+  assert.deepEqual(prior.dates, ["2027-08-21"]);
+  const latest = read("August 21 at the latest.");
+  assert.notEqual(latest.kind, "offered_date");
+  assert.deepEqual(latest.dates, ["2027-08-21"]);
+  const latestBound = read("We're free at the latest August 21.");
+  assert.notEqual(latestBound.kind, "offered_date");
+  assert.deepEqual(latestBound.dates, ["2027-08-21"]);
+  const interest = read("We're interested. As late as August 21 is open.");
+  assert.equal(interest.kind, "interested");
+  // A later named night that is actually open still is an offered date.
+  const later = read("We're free as late as June 8, then August 21 is open.");
+  assert.equal(later.kind, "offered_date");
+  assert.equal(later.proposedDate, "2027-08-21T12:00:00.000Z");
+  assert.deepEqual(later.dates, ["2027-06-08", "2027-08-21"]);
+  assert.match(later.recommendedNextAction, /Aug 21/);
+  const butOpen = read("As late as June 8 is tight, but August 21 is free.");
+  assert.equal(butOpen.kind, "offered_date");
+  assert.equal(butOpen.proposedDate, "2027-08-21T12:00:00.000Z");
+  const priorThen = read("We're free prior to June 8, then August 21 is open.");
+  assert.equal(priorThen.kind, "offered_date");
+  assert.equal(priorThen.proposedDate, "2027-08-21T12:00:00.000Z");
+  // A real named night, would-Friday-work, June-8-at-the-latest-11pm, and which-works still are offers.
+  const ask = read("Would Friday June 8 work?");
+  assert.equal(ask.kind, "offered_date");
+  assert.equal(ask.proposedDate, "2027-06-08T12:00:00.000Z");
+  const open = read("How about June 8? We have that night open.");
+  assert.equal(open.kind, "offered_date");
+  assert.equal(open.proposedDate, "2027-06-08T12:00:00.000Z");
+  const clock = read("June 8 at the latest 11pm is open.");
+  assert.equal(clock.kind, "offered_date");
+  assert.equal(clock.proposedDate, "2027-06-08T12:00:00.000Z");
+  const clockOn = read("At the latest 11pm on June 8 is open.");
+  assert.equal(clockOn.kind, "offered_date");
+  assert.equal(clockOn.proposedDate, "2027-06-08T12:00:00.000Z");
+  const asLateClock = read("June 8 as late as 11pm is open.");
+  assert.equal(asLateClock.kind, "offered_date");
+  assert.equal(asLateClock.proposedDate, "2027-06-08T12:00:00.000Z");
+  const priorClock = read("June 8 prior to 11pm is open.");
+  assert.equal(priorClock.kind, "offered_date");
+  assert.equal(priorClock.proposedDate, "2027-06-08T12:00:00.000Z");
+  const which = read("We can host you on June 8 or August 21. Let me know which works.");
+  assert.equal(which.kind, "offered_date");
+  assert.deepEqual(which.dates, ["2027-06-08", "2027-08-21"]);
+  assert.equal(which.proposedDate, "2027-06-08T12:00:00.000Z");
+  // A real pass, money, and a real mailer-daemon bounce still win.
+  assert.equal(read("Thanks, but we're fully booked.").kind, "not_booking");
+  assert.equal(read("We can do a $400 guarantee.").kind, "offer");
+  const bounce = readCampaignReply({
+    fromEmail: "mailer-daemon@example.test",
+    subject: "Delivery Status Notification (Failure)",
+    body: "Address not found. 550 5.1.1 user unknown",
+    receivedAt: DEC
+  });
+  assert.equal(bounce.kind, "bounce");
+});
