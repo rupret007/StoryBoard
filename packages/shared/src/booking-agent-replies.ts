@@ -18,6 +18,41 @@ const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?
 const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
 
+const TAKE_BACK = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\b/i;
+const TAKE_BACK_PREFIX = /^(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\s*[,:;—.–-]+\s*/i;
+const TAKE_BACK_SUFFIX = /(?:[,:;—.–-]\s+|\s+)(?:(?:i(?:'m| am) )?just kidding|kidding(?: aside)?|psych|jk)\s*[.!…—–-]*$/i;
+const SERIOUS_KIDDING = /\b(?:not|no)(?: just)? kidding\b/i;
+
+/** A "just kidding" or "psych" takes back the previous claim. The rest of the mail still stands. */
+export function dropTakenBackClaims(text: string) {
+  const parts = text
+    .split(/\n+/)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const keep: string[] = [];
+  for (const part of parts) {
+    if (SERIOUS_KIDDING.test(part)) {
+      keep.push(part);
+      continue;
+    }
+    const only = TAKE_BACK.test(part) && part.replace(TAKE_BACK, "").replace(/^[.!…,;:—–\s-]+$/, "") === "";
+    if (only) {
+      keep.pop();
+      continue;
+    }
+    if (TAKE_BACK_PREFIX.test(part)) {
+      keep.pop();
+      const rest = part.replace(TAKE_BACK_PREFIX, "").trim();
+      if (rest) keep.push(rest);
+      continue;
+    }
+    if (TAKE_BACK_SUFFIX.test(part)) continue;
+    keep.push(part);
+  }
+  return keep.join("\n");
+}
+
 export function authoredBody(body: string) {
   const lines = [];
   const source = body.split(/\r?\n/).map((line) => line.trim());
@@ -75,7 +110,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
-  const content = authored.normalize("NFKC").replace(/[‘’]/g, "'");
+  const content = dropTakenBackClaims(authored.normalize("NFKC").replace(/[‘’]/g, "'"));
   // Reply-prefixed subjects are unreliable evidence of a booking decision.
   const authoredSubject = replyPrefix.test(header) ? "" : header;
   const text = [authoredSubject, content].filter(Boolean).join("\n");
@@ -92,7 +127,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
   if (!questions.length && !unresolvedDate && !negative.test(evidence) && !mentionsMoneyOrContract && !dateOffer.test(text)) {
-    for (const line of [authored, authoredSubject && subject.trim()].join("\n").split("\n")) {
+    for (const line of [content, authoredSubject && subject.trim()].join("\n").split("\n")) {
       const clause = affirmative.exec(line.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[!.]+\?/g, "?"))?.[1];
       if (!clause) continue;
       const affirmed = dateEvidence(clause).extractedDates;
