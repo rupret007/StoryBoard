@@ -75,6 +75,27 @@ export type CampaignReplyRead = {
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const NAMED_DATE = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/gi;
+/** Day then month: "8 avril", "22. Juni", "8 April". English "may" is omitted so "15 may work" is not a date. */
+const DAY_MONTH_TOKENS: ReadonlyArray<readonly [string, number]> = [
+  ["janvier", 1], ["januar", 1], ["january", 1],
+  ["février", 2], ["fevrier", 2], ["februar", 2], ["february", 2],
+  ["mars", 3], ["märz", 3], ["maerz", 3], ["marz", 3], ["march", 3],
+  ["avril", 4], ["april", 4],
+  ["mai", 5],
+  ["juin", 6], ["juni", 6], ["june", 6],
+  ["juillet", 7], ["juli", 7], ["july", 7],
+  ["août", 8], ["aout", 8], ["august", 8],
+  ["septembre", 9], ["september", 9],
+  ["octobre", 10], ["oktober", 10], ["october", 10],
+  ["novembre", 11], ["november", 11],
+  ["décembre", 12], ["decembre", 12], ["dezember", 12], ["december", 12]
+];
+const foldMonth = (name: string) => name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+const MONTH_FROM_DAY_NAME = new Map(DAY_MONTH_TOKENS.map(([name, month]) => [foldMonth(name), month]));
+const DAY_MONTH = new RegExp(
+  String.raw`\b(\d{1,2})(?:er|ème)?(?:\.\s*|\s+)(${[...new Set(DAY_MONTH_TOKENS.map(([name]) => name))].sort((a, b) => b.length - a.length).join("|")})(?:\s+(\d{4}))?\b`,
+  "giu"
+);
 const NUMERIC_DATE = /(?<![\d/$.])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d/%])/g;
 const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const MONEY = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?(?!\s?%)|\b(\d{2,5})\s?(?:dollars|bucks)\b/gi;
@@ -137,6 +158,11 @@ export function campaignReplyDates(text: string, receivedAt: Date | string): str
   for (const match of text.matchAll(NAMED_DATE)) {
     const month = MONTHS.indexOf(match[1]!.toLowerCase().slice(0, 3)) + 1;
     add(match.index, match[3] ? Number(match[3]) : null, month, Number(match[2]));
+  }
+  for (const match of text.matchAll(DAY_MONTH)) {
+    const month = MONTH_FROM_DAY_NAME.get(foldMonth(match[2] ?? "")) ?? 0;
+    if (!month) continue;
+    add(match.index ?? 0, match[3] ? Number(match[3]) : null, month, Number(match[1]));
   }
   for (const match of text.matchAll(NUMERIC_DATE)) {
     const yearText = match[3];
@@ -286,7 +312,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "yes") {
     kind = "said_yes"; confidence = 0.9;
     evidence.push("Reads as a yes.");
-  } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || /\b(?:open|available|free|works?|hold|pencil)\b/i.test(text))) {
+  } else if (dates.length && (classified.kind === "offered_date" || classified.kind === "counter_offer" || /\b(?:open|available|free|works?|hold|pencil|frei|libre)\b/i.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
   } else if (ASKS_DATES.test(text)) {
