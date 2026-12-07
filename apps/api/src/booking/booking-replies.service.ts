@@ -72,16 +72,20 @@ function bookingReplyConfirmSourceKey(replyId: string, opportunityId: string) {
   return `booking_reply_confirmation:${replyId}:${opportunityId}:${fingerprint}`;
 }
 
+function readTrackedReply(message: GmailThreadMessage, facts?: CampaignReplyFacts) {
+  return readCampaignReply({
+    fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? "",
+    body: message.bodyText ?? message.snippet ?? "", receivedAt: message.receivedAt, ...(message.headers ? { headers: message.headers } : {})
+  }, facts);
+}
+
 /**
  * The stored fields for a rules read of one reply. Used when the model is off,
  * and as the fail-closed fallback when a model read errors. The suggested
  * answer is only ever stored; it reaches a venue only through an approval.
  */
 export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignReplyFacts) {
-  const read = readCampaignReply({
-    fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? "",
-    body: message.bodyText ?? message.snippet ?? "", receivedAt: message.receivedAt, ...(message.headers ? { headers: message.headers } : {})
-  }, facts);
+  const read = readTrackedReply(message, facts);
   const contact = [read.contactName ? `Signed by ${read.contactName}` : null, read.contactPhone ? `phone in reply ${read.contactPhone}` : null, read.redirectEmail ? `points to ${read.redirectEmail}` : null].filter(Boolean).join("; ");
   return {
     read,
@@ -248,6 +252,8 @@ export class BookingRepliesService {
             const openDates = await this.replyOpenDates(artistId, delivery.recipient.campaignId, new Date());
             if (openDates.length) rules = rulesReplyAnalysis(message, { ...facts, openDates });
           }
+          // Contact rules apply on arrival even when analysis waits for the model.
+          const read = rules?.read ?? readTrackedReply(message);
           const replyId = await this.prisma.client.$transaction(async (tx) => {
             const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
             await tx.bookingCampaignRecipient.updateMany({ where: { id: delivery.recipientId, status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] } }, data: { status: BookingCampaignRecipientStatus.replied } });
@@ -255,14 +261,14 @@ export class BookingRepliesService {
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId, ...(rules ? { read: "rules", kind: rules.read.kind, intent: rules.read.intent, confidence: rules.read.confidence } : {}) } } });
             // A bounce or an automatic message is not a conversation, so the booking stays where it is.
-            if (!rules || !AUTOMATED_KINDS.has(rules.read.kind)) {
+            if (!AUTOMATED_KINDS.has(read.kind)) {
               await applyStageSignal(tx, artistId, resolvedOpportunityId, rules?.read.intent === "offer" ? "offer_received" : "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
-            const blocked = rules?.read.bounce === "hard" ? delivery.recipient.contact?.email : rules?.read.kind === "opt_out" ? message.fromEmail : null;
+            const blocked = read.bounce === "hard" ? delivery.recipient.contact?.email : read.kind === "opt_out" ? message.fromEmail : null;
             const value = blocked?.trim().toLowerCase();
-            if (rules && value) {
-              const source = rules.read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce;
+            if (value) {
+              const source = read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce;
               const entry = { artistId, kind: BookingOptOutKind.email, value };
               const row = await tx.bookingOptOut.upsert({
                 where: { artistId_kind_value: entry },

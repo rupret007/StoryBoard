@@ -770,6 +770,26 @@ test("with the model on, sync leaves the read to the model", async () => {
   assert.equal(state.replies[0].analysisMode, undefined);
 });
 
+for (const [source, message, value] of [
+  ["reply", venueReply("Please remove us from your list.", { fromEmail: "owner@example.test" }), "owner@example.test"],
+  ["bounce", venueReply("Address not found. 550 5.1.1 user unknown", {
+    fromEmail: "mailer-daemon@example.test", subject: "Delivery Status Notification (Failure)"
+  }), "buyer@example.test"]
+]) {
+  test(`sync records an address block from ${source} even when AI analysis is enabled`, async () => {
+    const { service, state } = serviceFixture({
+      openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true },
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+      threadMessages: message
+    });
+    assert.equal((await service.sync("artist-a")).created, 1);
+    assert.deepEqual(state.optOuts.map(({ kind, value, source }) => ({ kind, value, source })), [{ kind: "email", value, source }]);
+    assert.ok(state.audits.some((row) => row.action === "booking_reply.address_blocked" && row.metadata.source === source));
+    assert.equal(state.replies[0].analysisMode, undefined);
+    if (source === "bounce") assert.equal(state.opportunities[0].stage, "outreach");
+  });
+}
+
 test("Analyze fails closed to the rules when the model errors", async () => {
   const messages = venueReply("Thanks, but we're not booking live music right now.");
   const { service, state } = serviceFixture({
