@@ -214,7 +214,8 @@ function serviceFixture({
           mode: "real",
           getTrackedThread: async () => threadMessages
         }
-      })
+      }),
+      artistHasGoogleConnection: async () => true
     },
     { log: async () => undefined },
     createApproval ? { create: createApproval } : approvalStore
@@ -360,11 +361,45 @@ test("tracked-thread sync isolates provider failures", async () => {
           throw new Error("provider down");
         }
       }
-    })
+    }),
+    artistHasGoogleConnection: async () => true
   };
   const result = await fixture.service.sync("artist-a");
   assert.equal(result.created, 0);
   assert.equal(result.failed, 1);
+});
+
+test("tracked-thread sync never reads a deployment-wide Gmail mailbox", async () => {
+  // resolveForArtist falls back to GOOGLE_OAUTH_REFRESH_TOKEN when this band's
+  // secrets do not decrypt. That mailbox is shared; a reply must never be stored
+  // from it. Fail closed with a reconnect message instead.
+  const messages = [
+    {
+      messageId: "reply-env",
+      threadId: "thread-a",
+      fromEmail: "other-band@example.test",
+      subject: "Re: show",
+      snippet: "We can do Friday.",
+      bodyText: "We can do Friday.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({ threadMessages: messages });
+  service.registry = {
+    resolveForArtist: async () => ({
+      gmail: {
+        mode: "real",
+        getTrackedThread: async () => messages
+      }
+    }),
+    artistHasGoogleConnection: async () => false
+  };
+  await assert.rejects(
+    () => service.sync("artist-a", "owner", "operator-a"),
+    (error) => error?.getStatus?.() === 503 && /Gmail reply synchronization/.test(error.message)
+  );
+  assert.equal(state.replies.length, 0, "another mailbox's reply is never stored");
 });
 
 test("apply terms refuses closed opportunities and is idempotent after the first write", async () => {
