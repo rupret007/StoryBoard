@@ -49,18 +49,31 @@ export type BookingOptOut = Pick<z.infer<typeof bookingOptOutSchema>, "kind" | "
 
 const normalize = (value: string) => value.trim().toLowerCase();
 
+/** Local-part before + and host, so plus-aliases of the same mailbox match. */
+function mailboxIdentity(email: string) {
+  const address = normalize(email);
+  const at = address.lastIndexOf("@");
+  if (at < 1) return address;
+  const local = address.slice(0, at);
+  const plus = local.indexOf("+");
+  return `${plus === -1 ? local : local.slice(0, plus)}@${address.slice(at + 1)}`;
+}
+
 export function isBookingOptedOut(email: string, entries: readonly BookingOptOut[]): boolean {
   const address = normalize(email);
   const host = address.split("@")[1];
+  const mailbox = mailboxIdentity(address);
   return entries.some(({ kind, value }) => {
     const key = normalize(value);
-    return kind === "email" ? address === key : host === key || Boolean(host?.endsWith(`.${key}`));
+    return kind === "email"
+      ? address === key || mailbox === mailboxIdentity(key)
+      : host === key || Boolean(host?.endsWith(`.${key}`));
   });
 }
 
 type PitchIdentity = { venueId: string; email: string };
 export function isDuplicateFirstPitch(target: PitchIdentity, history: readonly PitchIdentity[]): boolean {
-  return history.some(({ venueId, email }) => venueId === target.venueId || normalize(email) === normalize(target.email));
+  return history.some(({ venueId, email }) => venueId === target.venueId || mailboxIdentity(email) === mailboxIdentity(target.email));
 }
 
 export function requiresHumanEscalation(text: string): boolean {
