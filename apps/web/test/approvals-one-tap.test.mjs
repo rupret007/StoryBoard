@@ -151,8 +151,7 @@ test("if execution fails before claiming the send, reread before offering a manu
 
 for (const [refusal, reason] of [
   ["Example Hall is marked do not contact. Nothing was sent.", /a venue marked Do not contact/i],
-  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i],
-  ["The campaign or a recipient has changed. Nothing was sent.", /campaign or a recipient has changed/i]
+  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i]
 ]) {
   test(`an unclaimed pitch blocked before sending explains the refusal: ${refusal}`, async () => {
     const { component, calls } = load({ respond: async (path) => {
@@ -177,6 +176,7 @@ for (const [refusal, reason] of [
 for (const [refusal, reason] of [
   ["This booking is closed. Nothing was sent.", /booking is closed/i],
   ["The saved recipient changed. Nothing was sent.", /recipient.*changed/i],
+  ["The campaign or a recipient has changed. Nothing was sent.", /campaign or a recipient has changed.*Open the campaign/i],
   ["The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending.", /open the campaign/i],
   ["These follow-ups are no longer allowed (a venue replied). Nothing was sent.", /follow-up.*review/i],
   ["BAD_REQUEST", /review.*approval/i]
