@@ -86,9 +86,10 @@ type OutboundContext = {
 
 /**
  * Execute-time recheck for every outbound booking email, read in the claim's
- * own transaction before any provider call. A venue marked do not contact, or
- * an address that opted out, after the approval was prepared stops the whole
- * approval; it stays unclaimed and nothing is sent or drafted.
+ * own transaction before any provider call. A venue marked do not contact, an
+ * address that opted out, or a booking that has since closed, after the
+ * approval was prepared stops the whole approval; it stays unclaimed and
+ * nothing is sent or drafted.
  */
 export async function assertOutboundStillContactable(
   tx: Db,
@@ -106,10 +107,26 @@ export async function assertOutboundStillContactable(
     ...(outbound.followUp?.recipients ?? []),
     ...(reply ? [{ recipientId: reply.recipientId }] : [])
   ].map((row) => row.recipientId);
-  const opportunityIds = [approval.opportunityId, reply?.opportunityId].filter(present);
-  const opportunities = opportunityIds.length
-    ? await tx.bookingOpportunity.findMany({ where: { artistId, id: { in: opportunityIds } }, select: { venueId: true } })
+  const recipientRows = recipientIds.length
+    ? await tx.bookingCampaignRecipient.findMany({
+        where: { id: { in: recipientIds }, campaign: { artistId } },
+        select: { opportunityId: true, prospect: { select: { opportunityId: true } } }
+      })
     : [];
+  const opportunityIds = [
+    approval.opportunityId,
+    reply?.opportunityId,
+    ...recipientRows.map((row) => row.opportunityId ?? row.prospect.opportunityId)
+  ].filter(present);
+  const opportunities = opportunityIds.length
+    ? await tx.bookingOpportunity.findMany({
+        where: { artistId, id: { in: opportunityIds } },
+        select: { venueId: true, stage: true }
+      })
+    : [];
+  if (opportunities.some((row) => row.stage === "closed")) {
+    throw new BadRequestException("This booking is closed. Nothing was sent.");
+  }
   const recipientVenues = await recipientVenueIds(tx, artistId, recipientIds);
   const blocked = await doNotContactVenues(tx, artistId, [
     ...outbound.drafts.map((draft) => draft.venueId),

@@ -496,14 +496,28 @@ test("work queue is tenant-scoped, capability-aware, and summarizes mixed delive
       .some((item) => item.id === "other-artist"),
     false
   );
-  const queueQuery = queries.find((entry) => entry.op === "findMany").query;
-  assert.equal(queueQuery.where.artistId, "artist-1");
+  const listQueries = queries.filter((entry) => entry.op === "findMany");
+  assert.ok(listQueries.length >= 2);
+  assert.ok(listQueries.every((entry) => entry.query.where.artistId === "artist-1"));
+  const queueQuery = listQueries[0].query;
   assert.deepEqual(
     [...queueQuery.where.status.in].sort(),
     ["approved", "failed", "pending", "proposed"]
   );
   assert.equal(
+    queueQuery.where.reconciliations.none.outcome.in.length,
+    2
+  );
+  assert.equal(
     queueQuery.include.campaignDeliveries.where.artistId,
+    "artist-1"
+  );
+  assert.deepEqual(
+    [...listQueries[1].query.where.status.in].sort(),
+    ["approved", "failed"]
+  );
+  assert.equal(
+    listQueries[1].query.where.reconciliations.some.artistId,
     "artist-1"
   );
   const countQueries = queries
@@ -764,4 +778,28 @@ test("workQueue restricts social_post_batch item capabilities to false for non-o
     ownerQueue.readyToExecute.find((item) => item.id === "social-ready").capabilities.canExecute,
     true
   );
+});
+
+test("a work-queue page filled with older reconciled rows still lists a newer pending pitch", async () => {
+  const { service } = serviceHarness([
+    row("old-reconciled-a", "failed", {
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      reconciliations: [
+        reconciliation("r1", "no_external_effect_observed", new Date("2026-01-02T00:00:00.000Z"))
+      ]
+    }),
+    row("old-reconciled-b", "failed", {
+      createdAt: new Date("2026-01-02T00:00:00.000Z"),
+      reconciliations: [
+        reconciliation("r2", "external_effect_observed", new Date("2026-01-03T00:00:00.000Z"))
+      ]
+    }),
+    row("new-pitch", "pending", {
+      createdAt: new Date("2026-07-14T12:00:00.000Z")
+    })
+  ]);
+  const result = await service.workQueue("artist-1", true, { limit: 2, offset: 0 });
+  assert.equal(result.counts.pendingDecision, 1);
+  assert.deepEqual(result.pendingDecision.map((item) => item.id), ["new-pitch"]);
+  assert.equal(result.counts.reconciled, 2);
 });

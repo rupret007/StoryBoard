@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { followUpStopReason, isBookingOptedOut, type FollowUpStopReason } from "@storyboard/shared";
+import { followUpDecision, isBookingOptedOut, type FollowUpStopReason } from "@storyboard/shared";
 import { BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
 import { doNotContactRecipients } from "./venue-do-not-contact";
@@ -53,7 +53,7 @@ const REASON_TEXT: Record<FollowUpStopReason | "stale" | "missing", string> = {
   opted_out: "a venue opted out",
   do_not_contact: "a venue is marked do not contact",
   delivery_unconfirmed: "an earlier follow-up may or may not have gone out",
-  not_due: "it is not due",
+  not_due: "a follow-up is not due",
   approval_pending: "another follow-up is pending",
   stale: "another follow-up came first",
   missing: "a venue is no longer in the campaign"
@@ -70,7 +70,8 @@ export async function assertFollowUpStillAllowed(
   artistId: string,
   approvalId: string,
   followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] },
-  messages: { to: string }[]
+  messages: { to: string }[],
+  now: Date
 ) {
   const ids = followUp.recipients.map((row) => row.recipientId);
   if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
@@ -105,7 +106,7 @@ export async function assertFollowUpStillAllowed(
     else if (row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
     else {
       // Both the address on file now and the address this approval would use.
-      reason = followUpStopReason({
+      const decision = followUpDecision({
         status: row.status,
         followUpCount: row.followUpCount,
         followUpDueAt: row.followUpDueAt,
@@ -115,7 +116,8 @@ export async function assertFollowUpStillAllowed(
         pendingFollowUpApproval: false,
         unconfirmedFollowUp: unconfirmedIds.has(recipientId),
         opportunityStage: stages.get(recipientId) ?? null
-      });
+      }, now);
+      if (!decision.due) reason = decision.reason;
     }
     if (reason) blocked.push(REASON_TEXT[reason]);
   });

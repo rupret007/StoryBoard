@@ -1,6 +1,7 @@
 import { travelBufferProblems } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
+import { activeHoldWhere } from "./active-hold-where";
 
 /**
  * Busy dates from the owner's other bands, for the people who play in both.
@@ -72,7 +73,14 @@ async function siblingMemberGraph(db: Db, artistId: string): Promise<SiblingGrap
   return { bands: [...new Set(shared.values())], shared };
 }
 
-export async function sharedMemberBusy(db: Db, artistId: string, dates: readonly string[]): Promise<SharedBusy[]> {
+function activeSiblingBookings(bands: string[], zones: ReadonlyMap<string, string>, now: Date): Prisma.BookingOpportunityWhereInput[] {
+  return [
+    { stage: "confirmed" },
+    ...bands.map((artistId) => ({ artistId, ...activeHoldWhere(now, zones.get(artistId)) }))
+  ];
+}
+
+export async function sharedMemberBusy(db: Db, artistId: string, dates: readonly string[], now = new Date()): Promise<SharedBusy[]> {
   const days = [...new Set(dates)].filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort();
   // Older callers and test doubles without these tables simply get no cross-band check.
   if (!days.length || !db.artistMembership || !db.bandMember || !db.bandEvent || !db.bookingOpportunity || !db.memberUnavailability) return [];
@@ -90,7 +98,7 @@ export async function sharedMemberBusy(db: Db, artistId: string, dates: readonly
       select: { artistId: true, startsAt: true, timezone: true }
     }),
     db.bookingOpportunity.findMany({
-      where: { artistId: { in: bands }, stage: { in: ["hold", "confirmed"] }, targetDate: { gte: first, lt: new Date(+last + DAY_MS) } },
+      where: { artistId: { in: bands }, OR: activeSiblingBookings(bands, zones, now), targetDate: { gte: first, lt: new Date(+last + DAY_MS) } },
       select: { targetDate: true }
     }),
     db.memberUnavailability.findMany({
@@ -133,7 +141,8 @@ export async function sharedMemberTravelBusy(
   db: Db,
   artistId: string,
   inputs: readonly { date: string; city: string | null }[],
-  homeCity: string | null
+  homeCity: string | null,
+  now = new Date()
 ): Promise<SharedTravel[]> {
   const home = homeCity?.trim();
   if (!home) return [];
@@ -155,7 +164,7 @@ export async function sharedMemberTravelBusy(
       select: { artistId: true, startsAt: true, timezone: true, venue: { select: { city: true } } }
     }),
     db.bookingOpportunity.findMany({
-      where: { artistId: { in: bands }, stage: { in: ["hold", "confirmed"] },
+      where: { artistId: { in: bands }, OR: activeSiblingBookings(bands, zones, now),
         targetDate: { gte: new Date(+first - DAY_MS), lt: new Date(+last + 2 * DAY_MS) } },
       select: { targetDate: true, venue: { select: { city: true } } }
     })

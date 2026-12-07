@@ -25,6 +25,7 @@ function serviceFixture({
   heldDates = [],
   knownContact = null,
   recipientOpportunityId = "opp-a",
+  recipientOpportunityArtistId = "artist-a",
   prospectOpportunityId = null,
   prospectOpportunityArtistId = "artist-a"
 } = {}) {
@@ -69,6 +70,7 @@ function serviceFixture({
             campaignId: "campaign-a",
             prospectId: "prospect-a",
             opportunityId: recipientOpportunityId,
+            opportunity: recipientOpportunityId ? { id: recipientOpportunityId, artistId: recipientOpportunityArtistId } : null,
             contact: { email: "buyer@example.test" },
             prospect: { id: "prospect-a", name: "A Buyer", opportunityId: prospectOpportunityId, opportunity: prospectOpportunityId ? { id: prospectOpportunityId, artistId: prospectOpportunityArtistId } : null }
           }
@@ -214,7 +216,8 @@ function serviceFixture({
           mode: "real",
           getTrackedThread: async () => threadMessages
         }
-      })
+      }),
+      artistHasGoogleConnection: async () => true
     },
     { log: async () => undefined },
     createApproval ? { create: createApproval } : approvalStore
@@ -328,6 +331,37 @@ test("tracked-thread sync never links a prospect's opportunity that belongs to a
   assert.equal(state.opportunities[0].stage, "outreach", "the other band's booking stays where it was");
 });
 
+test("tracked-thread sync never links a recipient's opportunity that belongs to another band", async () => {
+  // The campaign recipient itself points at artist-b's booking. Same rule as the
+  // prospect fallback: artist-a's reply must stay unlinked so a hold, terms or
+  // confirmation cannot run against the other band, and its stage must not move.
+  const messages = [
+    {
+      messageId: "reply-recipient-crossband",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      subject: "Re: show",
+      snippet: "How about June 8? We have that night open.",
+      bodyText: "How about June 8? We have that night open.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    existingOpportunity: { id: "opp-b", artistId: "artist-b", stage: "outreach" },
+    recipientOpportunityId: "opp-b",
+    recipientOpportunityArtistId: "artist-b",
+    prospectOpportunityId: null
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].artistId, "artist-a");
+  assert.equal(state.replies[0].opportunityId, null, "another band's booking is never linked");
+  assert.equal(state.audits.find((row) => row.action === "booking.stage_changed"), undefined, "no stage signal reaches the other band's booking");
+  assert.equal(state.opportunities[0].stage, "outreach", "the other band's booking stays where it was");
+});
+
 test("tracked-thread sync leaves the reply's opportunity null when neither the recipient nor the prospect is linked", async () => {
   const messages = [
     {
@@ -360,11 +394,45 @@ test("tracked-thread sync isolates provider failures", async () => {
           throw new Error("provider down");
         }
       }
-    })
+    }),
+    artistHasGoogleConnection: async () => true
   };
   const result = await fixture.service.sync("artist-a");
   assert.equal(result.created, 0);
   assert.equal(result.failed, 1);
+});
+
+test("tracked-thread sync never reads a deployment-wide Gmail mailbox", async () => {
+  // resolveForArtist falls back to GOOGLE_OAUTH_REFRESH_TOKEN when this band's
+  // secrets do not decrypt. That mailbox is shared; a reply must never be stored
+  // from it. Fail closed with a reconnect message instead.
+  const messages = [
+    {
+      messageId: "reply-env",
+      threadId: "thread-a",
+      fromEmail: "other-band@example.test",
+      subject: "Re: show",
+      snippet: "We can do Friday.",
+      bodyText: "We can do Friday.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({ threadMessages: messages });
+  service.registry = {
+    resolveForArtist: async () => ({
+      gmail: {
+        mode: "real",
+        getTrackedThread: async () => messages
+      }
+    }),
+    artistHasGoogleConnection: async () => false
+  };
+  await assert.rejects(
+    () => service.sync("artist-a", "owner", "operator-a"),
+    (error) => error?.getStatus?.() === 503 && /Gmail reply synchronization/.test(error.message)
+  );
+  assert.equal(state.replies.length, 0, "another mailbox's reply is never stored");
 });
 
 test("apply terms refuses closed opportunities and is idempotent after the first write", async () => {
@@ -456,6 +524,37 @@ test("apply terms keeps recorded fee and conditions when analysis fields are nul
   assert.equal(fixture.state.opportunities[0].proposedCurrency, "USD");
   assert.equal(fixture.state.opportunities[0].negotiationConditions, "Deposit due 14 days out");
   assert.equal(fixture.state.opportunities[0].targetDate, "2026-10-01T00:00:00.000Z");
+});
+
+test("applying reply terms keeps the held night or asks the operator to move the hold", async () => {
+  const heldDate = new Date("2027-01-22T12:00:00.000Z");
+  const holdExpiresOn = new Date("2027-01-08T00:00:00.000Z");
+  const fixture = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", targetDate: heldDate, holdExpiresOn }
+  });
+  const offeredFirst = new Date("2027-01-15T12:00:00.000Z");
+  const reply = {
+    id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
+    analyzedAt: new Date(), termsAppliedAt: null,
+    proposedDate: offeredFirst, proposedDates: ["2027-01-15", "2027-01-22"],
+    proposedFeeMinor: 50000, proposedCurrency: "USD"
+  };
+  fixture.state.replies.push(reply);
+  const apply = (id) => fixture.service.applyTerms("artist-a", id, "owner@example.test", "operator-a");
+
+  const result = await apply(reply.id);
+  assert.ok(result.termsAppliedAt);
+  const [opportunity] = fixture.state.opportunities;
+  assert.equal(opportunity.targetDate, heldDate);
+  assert.equal(opportunity.holdExpiresOn, holdExpiresOn);
+  assert.equal(opportunity.proposedFeeMinor, 50000);
+
+  const differentNight = { ...reply, id: "reply-b", termsAppliedAt: null, proposedDates: ["2027-01-15"], proposedFeeMinor: 80000 };
+  fixture.state.replies.push(differentNight);
+  await assert.rejects(apply(differentNight.id), /move or release the hold/i);
+  assert.equal(differentNight.termsAppliedAt, null);
+  assert.equal(opportunity.targetDate, heldDate);
+  assert.equal(opportunity.proposedFeeMinor, 50000);
 });
 
 test("prepare confirmation requires reply linked to an opportunity", async () => {
@@ -734,6 +833,26 @@ test("with the model on, sync leaves the read to the model", async () => {
   assert.equal(state.replies[0].intent, undefined);
   assert.equal(state.replies[0].analysisMode, undefined);
 });
+
+for (const [source, message, value] of [
+  ["reply", venueReply("Please remove us from your list.", { fromEmail: "owner@example.test" }), "owner@example.test"],
+  ["bounce", venueReply("Address not found. 550 5.1.1 user unknown", {
+    fromEmail: "mailer-daemon@example.test", subject: "Delivery Status Notification (Failure)"
+  }), "buyer@example.test"]
+]) {
+  test(`sync records an address block from ${source} even when AI analysis is enabled`, async () => {
+    const { service, state } = serviceFixture({
+      openAiEnabled: true, settings: { id: "settings-a", syncEnabled: true, aiAnalysisEnabled: true },
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
+      threadMessages: message
+    });
+    assert.equal((await service.sync("artist-a")).created, 1);
+    assert.deepEqual(state.optOuts.map(({ kind, value, source }) => ({ kind, value, source })), [{ kind: "email", value, source }]);
+    assert.ok(state.audits.some((row) => row.action === "booking_reply.address_blocked" && row.metadata.source === source));
+    assert.equal(state.replies[0].analysisMode, undefined);
+    if (source === "bounce") assert.equal(state.opportunities[0].stage, "outreach");
+  });
+}
 
 test("Analyze fails closed to the rules when the model errors", async () => {
   const messages = venueReply("Thanks, but we're not booking live music right now.");

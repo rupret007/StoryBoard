@@ -1247,7 +1247,7 @@ test("booking conflict routes scope all candidates to the resolved band", async 
 
   const date = "2032-06-05";
   const day = new Date(date);
-  const [own, foreign] = bandRows("booking", { targetDate: day, stage: "hold", title: "Example Hold" });
+  const [own, foreign] = bandRows("booking", { targetDate: day, stage: "hold", title: "Example Hold", holdExpiresOn: null });
   const undated = { id: "undated", artistId: BAND_A, targetDate: null };
   const events = bandRows("booking-show", { type: "gig", status: "confirmed", timezone: "UTC", startsAt: day, title: "Example Hall show" });
   events.push(

@@ -93,10 +93,8 @@ const CLOSED_OUT = new Set(["declined", "booked"]);
 const MOVED_ON = new Set(["conversation", "offer", "hold", "confirmed", "closed"]);
 
 /**
- * The full stop list, shared by preparing and by executing. Returns why no
- * follow-up may go out for this recipient right now, or null. It deliberately
- * ignores "approval_pending" and "not_due": an approval being executed is
- * itself the pending one, and it was prepared when the follow-up was due.
+ * Stop conditions independent of the clock and approval context. Both
+ * preparation and execution use followUpDecision to check the due date.
  */
 export function followUpStopReason(candidate: FollowUpCandidate): FollowUpStopReason | null {
   if (REPLIED.has(candidate.status)) return "replied";

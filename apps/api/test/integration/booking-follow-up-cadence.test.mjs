@@ -98,7 +98,7 @@ async function approveAndExecute(ctx, approvalId) {
   return ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
 }
 
-test("an owner cadence of 3 then 5 days still prepares drafts only, caps at two, and still stops on reply", async () => {
+test("an owner cadence of 3 then 5 days still prepares drafts only, caps at two, and still stops on reply", async (t) => {
   const ctx = await setup("draft_only");
   const artistId = ctx.artist.id;
   await client.artist.update({ where: { id: artistId }, data: { followUpFirstDays: 3, followUpSecondDays: 5 } });
@@ -123,10 +123,13 @@ test("an owner cadence of 3 then 5 days still prepares drafts only, caps at two,
   assert.ok(Math.abs(recipient.followUpDueAt.getTime() - (recipient.lastFollowUpAt.getTime() + 5 * DAY)) < 1000,
     "second follow-up uses the band's 5-day spacing");
 
-  rows = byId(await ctx.followUps.list(artistId, new Date(Date.now() + 6 * DAY)));
+  const later = new Date(Date.now() + 6 * DAY);
+  rows = byId(await ctx.followUps.list(artistId, later));
   assert.deepEqual([rows.get(due.recipient.id).due, rows.get(due.recipient.id).step], [true, 2]);
-  const second = await ctx.followUps.prepare(artistId, { recipientIds: [due.recipient.id] }, ctx.operator.email, ctx.operator.id, new Date(Date.now() + 6 * DAY));
+  const second = await ctx.followUps.prepare(artistId, { recipientIds: [due.recipient.id] }, ctx.operator.email, ctx.operator.id, later);
+  t.mock.timers.enable({ apis: ["Date"], now: later });
   await approveAndExecute(ctx, second.approvals[0].approval.id);
+  t.mock.timers.reset();
   recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: due.recipient.id } });
   assert.equal(recipient.followUpCount, 2);
   assert.equal(recipient.followUpDueAt, null);
@@ -140,7 +143,7 @@ test("an owner cadence of 3 then 5 days still prepares drafts only, caps at two,
   assert.equal(byId(await ctx.followUps.list(artistId)).get(bounced.recipient.id).reason, "opted_out");
 });
 
-test("day-7 and day-14 follow-ups land in Approvals, send only on execution, then stop", async () => {
+test("day-7 and day-14 follow-ups land in Approvals, send only on execution, then stop", async (t) => {
   const ctx = await setup();
   const artistId = ctx.artist.id;
   const due = await pitchedVenue(ctx, "Example Hall");
@@ -197,7 +200,9 @@ test("day-7 and day-14 follow-ups land in Approvals, send only on execution, the
   const secondApproval = await client.approvalRequest.findUniqueOrThrow({ where: { id: second.approvals[0].approval.id } });
   assert.equal(secondApproval.payload.followUp.step, 2);
   assert.match(secondApproval.payload.drafts[0].message.subject, /One last note — Stalemate/);
+  t.mock.timers.enable({ apis: ["Date"], now: later });
   await approveAndExecute(ctx, secondApproval.id);
+  t.mock.timers.reset();
   recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: due.recipient.id } });
   assert.equal(recipient.followUpCount, 2);
   assert.equal(recipient.followUpDueAt, null);
@@ -225,6 +230,25 @@ test("a reply that arrives after preparing stops the follow-up before anything i
   assert.equal(approval.executionAttemptedAt, null, "the refused execute never claimed the approval");
   assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } })).followUpCount, 0);
   assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: venue.opportunity.id } })).stage, "conversation");
+});
+
+test("rescheduling or clearing an approved follow-up pauses execution until it is due", async () => {
+  const ctx = await setup();
+  const venue = await pitchedVenue(ctx, "Example Room", { email: "booker@example.test" });
+  const approvalId = await preparedAndApproved(ctx, venue);
+  const setDueDate = (followUpDueAt) => ctx.campaigns.patchRecipient(
+    ctx.artist.id, ctx.campaign.id, venue.recipient.id, { followUpDueAt }, ctx.operator.email, ctx.operator.id
+  );
+  await setDueDate(new Date(Date.now() + DAY).toISOString());
+  await assertRefusedUnclaimed(ctx, approvalId, [venue], /not due/);
+
+  await setDueDate(null);
+  await assertRefusedUnclaimed(ctx, approvalId, [venue], /not due/);
+
+  await setDueDate(venue.recipient.followUpDueAt.toISOString());
+  const executed = await ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
+  assert.equal(executed.status, "executed");
+  assert.equal(ctx.gmail.sent.length, 1);
 });
 
 test("draft-only campaigns get follow-up drafts in the pitch thread, not sends", async () => {

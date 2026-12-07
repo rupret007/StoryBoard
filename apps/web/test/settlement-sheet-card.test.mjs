@@ -9,7 +9,7 @@ const sheet = (patch = {}) => ({
   merchAppliedMinor: 0, expenses: [{ id: "x1", description: "Example gas", amountMinor: 2500 }], otherCurrencyExpenses: 0, expenseMinor: 2500,
   grossMinor: 40000, netMinor: 37500, grossEditedByHand: false,
   splits: [{ bandMemberId: "m1", name: "Example One", basisPoints: 5000, amountMinor: 18750 }, { bandMemberId: "m2", name: "Example Two", basisPoints: 5000, amountMinor: 18750 }],
-  splitsReason: null, ...patch
+  splitsReason: null, members: [], ...patch
 });
 const shows = [{ id: "e1", title: "Example Hall show", type: "gig" }, { id: "r1", title: "Example rehearsal", type: "rehearsal" }];
 
@@ -94,6 +94,24 @@ test("choosing a show loads its sheet, previews the deal, and saves the terms as
   assert.equal(saves, 1);
 });
 
+test("a draft sheet shows the saved shares and flags a later expense", async () => {
+  const card = load([], async () => sheet({
+    settlement: { id: "s1", status: "draft" }, termsSource: "saved",
+    grossMinor: 50000, expenseMinor: 0, netMinor: 50000, grossEditedByHand: true,
+    splits: [
+      { bandMemberId: "m1", name: "Example One", basisPoints: 6000, amountMinor: 30000 },
+      { bandMemberId: "m2", name: "Example Two", basisPoints: 4000, amountMinor: 20000 }
+    ]
+  }));
+  const tree = await card.loadSheet({ artistId: "test-band", canManage: true, shows, settlements: [], onSaved() {} });
+  assert.match(text(tree), /Deal pays\s+\$400\.00/);
+  assert.match(text(tree), /Saved gross\s+\$500\.00/);
+  assert.match(text(tree), /Saved show expenses\s+\$0\.00/);
+  assert.match(text(tree), /Saved net to split\s+\$500\.00/);
+  assert.match(text(tree), /Example One\s+·\s+60\s+%\s+\$300\.00/);
+  assert.match(text(tree), /Current show expenses are\s+\$25\.00/);
+});
+
 test("bad figures are refused before any save, and a finalized or read-only sheet has no save button", async () => {
   const requests = [];
   const card = load(requests, async () => sheet({ terms: null, termsSource: null, splits: [], splitsReason: "No active member has a default split yet. Choose the splits on this sheet." }));
@@ -141,4 +159,36 @@ test("finalization hides the loaded draft and reloads the selected show's record
     ["test-band", "/settlement-sheets/e1", "GET", null],
     ["test-band", "/settlement-sheets/e1", "GET", null]
   ]);
+});
+
+test("a sheet with no default shares lets the operator assign and save a split", async () => {
+  const requests = [];
+  const card = load(requests, async (_path, init) => sheet({
+    settlement: { id: "s1", status: "draft" },
+    splits: (init?.json?.splits ?? []).map((split) => ({ ...split, name: split.bandMemberId === "m1" ? "Example One" : "Example Two", amountMinor: 37500 * split.basisPoints / 10000 })),
+    splitsReason: "No active member has a default split yet. Choose the splits on this sheet.",
+    members: [{ id: "m1", name: "Example One" }, { id: "m2", name: "Example Two" }]
+  }));
+  const props = { artistId: "test-band", canManage: true, shows, settlements: [], onSaved() {} };
+  const { component } = card;
+  const submit = () => elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  const tree = await card.loadSheet(props);
+  input(tree, "Example One").props.onChange({ target: { value: "60" } });
+  input(component.render(props), "Example Two").props.onChange({ target: { value: "30" } });
+  submit();
+  assert.match(text(component.render(props)), /Member splits must total 100%/);
+  assert.equal(requests.length, 1);
+
+  input(component.render(props), "Example Two").props.onChange({ target: { value: "40" } });
+  submit();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests)[1][3].splits, [{ bandMemberId: "m1", basisPoints: 6000 }, { bandMemberId: "m2", basisPoints: 4000 }]);
+
+  elements(component.render(props)).find(({ type, props: p }) => type === "button" && p.children === "Edit member shares").props.onClick();
+  assert.equal(input(component.render(props), "Example One").props.value, "60");
+  input(component.render(props), "Example One").props.onChange({ target: { value: "50" } });
+  input(component.render(props), "Example Two").props.onChange({ target: { value: "50" } });
+  submit();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests)[2][3].splits, [{ bandMemberId: "m1", basisPoints: 5000 }, { bandMemberId: "m2", basisPoints: 5000 }]);
 });

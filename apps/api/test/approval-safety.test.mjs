@@ -515,6 +515,45 @@ test("booking reply confirmation execution confirms opportunity and upserts gig 
   assert.equal(harness.auditEvents.some((row) => row.action === "booking.stage_changed"), true);
 });
 
+test("booking reply confirmation preserves the event schedule of an already-confirmed booking", async () => {
+  const opportunity = {
+    id: "opp-1", artistId: "artist-1", stage: "confirmed", title: "Studio Room Fridays",
+    targetDate: new Date("2027-04-02T12:00:00.000Z"), venueId: null
+  };
+  const event = {
+    id: "event-1", artistId: "artist-1", opportunityId: opportunity.id,
+    type: "gig", status: "confirmed", title: "Friday show",
+    startsAt: new Date("2027-04-03T01:00:00.000Z"),
+    endsAt: new Date("2027-04-03T03:00:00.000Z"), timezone: "America/Chicago"
+  };
+  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date() };
+  const approval = approvalRow({
+    status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
+    payload: { replyId: reply.id, opportunityId: opportunity.id }
+  });
+  const harness = fakeHarness({ approval, opportunity, event, reply });
+  const before = { ...event };
+
+  const execute = () => harness.service.executeApproved("artist-1", approval.id, "owner@example.test");
+  const result = await execute();
+  assert.equal(result.status, "executed");
+  assert.equal(result.payload.executionResult.eventId, event.id);
+  assert.equal(result.payload.executionResult.wasAlreadyConfirmed, true);
+  await assert.rejects(execute, /approval already executed/i);
+  assert.equal(harness.events.size, 1);
+  assert.deepEqual(harness.events.get(event.id), before);
+
+  const draftApproval = approvalRow({
+    status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
+    payload: { replyId: reply.id, opportunityId: opportunity.id }
+  });
+  const draft = { ...before, status: "draft" };
+  const draftHarness = fakeHarness({ approval: draftApproval, opportunity, event: draft, reply });
+  const promoted = await draftHarness.service.executeApproved("artist-1", draftApproval.id, "owner@example.test");
+  assert.equal(promoted.status, "executed");
+  assert.deepEqual(draftHarness.events.get(event.id), before);
+});
+
 test("booking reply confirmation execution fails if reply terms were not applied", async () => {
   const opportunity = {
     id: "opp-1",

@@ -357,9 +357,12 @@ export function renderBookingPitch(
     included = true;
     return match;
   };
-  const subjectOnce = tidyPitchText(subject.replaceAll(link, keepFirst));
   const bodyOnce = tidyPitchText(body.replaceAll(link, keepFirst));
-  return { subject: subjectOnce, body: included ? bodyOnce : body + "\n\nPress kit: " + pressKitUrl };
+  const subjectWithoutLink = tidyPitchText(subject.replaceAll(link, ""));
+  return {
+    subject: subjectWithoutLink || (subject ? "Booking inquiry" : ""),
+    body: included ? bodyOnce : body + "\n\nPress kit: " + pressKitUrl
+  };
 }
 
 const openDateFormatter = new Intl.DateTimeFormat("en-US", {

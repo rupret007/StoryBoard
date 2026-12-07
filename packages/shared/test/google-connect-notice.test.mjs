@@ -12,6 +12,7 @@ test("a successful connect says so and that nothing was sent", () => {
   assert.equal(notice.title, "Gmail connected");
   assert.match(notice.detail, /Nothing was sent/);
   assert.match(notice.detail, /Approve and send/);
+  assert.match(notice.detail, /select the band you connected before opening Approvals/i);
 });
 
 test("every callback failure code reads as plain English and never echoes the code", () => {
