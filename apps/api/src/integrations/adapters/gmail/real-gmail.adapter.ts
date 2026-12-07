@@ -140,7 +140,8 @@ export class RealGmailAdapter implements GmailAdapter {
         ...(message.snippet ? { snippet: message.snippet.slice(0, 500) } : {}),
         ...(bodyText(message.payload) ? { bodyText: bodyText(message.payload) } : {}),
         receivedAt: new Date(Number(message.internalDate ?? Date.now())).toISOString(),
-        isFromUser: Boolean(userEmail && fromEmail === userEmail)
+        isFromUser: message.labelIds?.includes("SENT") === true || message.labelIds?.includes("DRAFT") === true ||
+          Boolean(userEmail && fromEmail === userEmail)
       }];
     });
   }
