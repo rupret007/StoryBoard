@@ -77,6 +77,21 @@ test("an approved pitch batch stops before sending when a CRM email changes", as
   assert.equal(saved.status, "approved");
 });
 
+test("an approved campaign pitch stops before sending when its CRM contact is deleted", async () => {
+  const { prepare, inspect, approve, execute } = await fixture(async () => {
+    assert.fail("A pitch with a deleted contact must not reach Gmail");
+  }, ["deleted-booker@example.test"]);
+  const { approval } = await prepare();
+  await approve(approval.id);
+  const [recipient] = (await inspect()).recipients;
+  await client.contact.delete({ where: { id: recipient.contactId } });
+
+  await assert.rejects(execute(approval.id), (error) => error?.getStatus?.() === 400 && /recipient has changed.*Nothing was sent/.test(error.message));
+  const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  assert.equal(saved.executionAttemptedAt, null);
+  assert.equal(saved.status, "approved");
+});
+
 test("a declined Gmail write can be prepared again without sending the successful recipient twice", async () => {
   const attempts = [];
   const rejected = "rejected@example.test";

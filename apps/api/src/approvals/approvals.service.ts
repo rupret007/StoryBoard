@@ -14,7 +14,8 @@ import {
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
-  outboundEmailBatchPayloadSchema
+  outboundEmailBatchPayloadSchema,
+  type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
   ApprovalReconciliationOutcome,
@@ -1829,7 +1830,7 @@ export class ApprovalsService {
     tx: Prisma.TransactionClient,
     artistId: string,
     approval: ApprovalRequest,
-    campaign: { campaignId: string; recipients: { recipientId: string }[] },
+    campaign: NonNullable<OutboundEmailBatchPayload["campaign"]>,
     drafts: { message: { to: string } }[]
   ) {
     const deliveries = await tx.bookingCampaignDelivery.findMany({
@@ -1845,15 +1846,30 @@ export class ApprovalsService {
           status: "approval_requested"
         }
       },
-      select: { recipientId: true, recipient: { select: { contact: { select: { artistId: true, email: true } } } } }
+      select: {
+        recipientId: true,
+        recipient: {
+          select: {
+            campaign: { select: { approvalRequestId: true } },
+            contact: { select: { artistId: true, email: true } }
+          }
+        }
+      }
     });
-    const contacts = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient.contact]));
+    const recipients = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient]));
     const addressesMatch = campaign.recipients.every(({ recipientId }, index) => {
-      const contact = contacts.get(recipientId);
+      const recipient = recipients.get(recipientId);
+      if (!recipient) return false;
+      const { contact } = recipient;
+      // Some saved approvals carry the reviewed address only in the payload.
+      // Campaign preparation records both the delivery mode and the approval link.
+      if (!contact && campaign.deliveryMode === undefined && recipient.campaign.approvalRequestId === null) {
+        return true;
+      }
       return contact?.artistId === artistId &&
         contact.email?.trim().toLowerCase() === drafts[index]?.message.to.trim().toLowerCase();
     });
-    if (drafts.length !== campaign.recipients.length || contacts.size !== campaign.recipients.length || !addressesMatch) {
+    if (drafts.length !== campaign.recipients.length || recipients.size !== campaign.recipients.length || !addressesMatch) {
       throw new BadRequestException("The campaign or a recipient has changed. Nothing was sent.");
     }
   }
