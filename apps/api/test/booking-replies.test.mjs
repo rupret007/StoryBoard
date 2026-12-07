@@ -458,6 +458,37 @@ test("apply terms keeps recorded fee and conditions when analysis fields are nul
   assert.equal(fixture.state.opportunities[0].targetDate, "2026-10-01T00:00:00.000Z");
 });
 
+test("applying reply terms keeps the held night or asks the operator to move the hold", async () => {
+  const heldDate = new Date("2027-01-22T12:00:00.000Z");
+  const holdExpiresOn = new Date("2027-01-08T00:00:00.000Z");
+  const fixture = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", targetDate: heldDate, holdExpiresOn }
+  });
+  const offeredFirst = new Date("2027-01-15T12:00:00.000Z");
+  const reply = {
+    id: "reply-a", artistId: "artist-a", recipientId: "recipient-a", opportunityId: "opp-a",
+    analyzedAt: new Date(), termsAppliedAt: null,
+    proposedDate: offeredFirst, proposedDates: ["2027-01-15", "2027-01-22"],
+    proposedFeeMinor: 50000, proposedCurrency: "USD"
+  };
+  fixture.state.replies.push(reply);
+  const apply = (id) => fixture.service.applyTerms("artist-a", id, "owner@example.test", "operator-a");
+
+  const result = await apply(reply.id);
+  assert.ok(result.termsAppliedAt);
+  const [opportunity] = fixture.state.opportunities;
+  assert.equal(opportunity.targetDate, heldDate);
+  assert.equal(opportunity.holdExpiresOn, holdExpiresOn);
+  assert.equal(opportunity.proposedFeeMinor, 50000);
+
+  const differentNight = { ...reply, id: "reply-b", termsAppliedAt: null, proposedDates: ["2027-01-15"], proposedFeeMinor: 80000 };
+  fixture.state.replies.push(differentNight);
+  await assert.rejects(apply(differentNight.id), /move or release the hold/i);
+  assert.equal(differentNight.termsAppliedAt, null);
+  assert.equal(opportunity.targetDate, heldDate);
+  assert.equal(opportunity.proposedFeeMinor, 50000);
+});
+
 test("prepare confirmation requires reply linked to an opportunity", async () => {
   const fixture = serviceFixture({ existingOpportunity: null });
   fixture.service.approvals = {
