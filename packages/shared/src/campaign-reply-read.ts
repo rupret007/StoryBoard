@@ -135,8 +135,8 @@ const NIGHT_ALREADY_HAS = /\b(?:already have (?:a |an )?(?:show|gig|wedding|priv
 const NIGHT_REJECTED = /\b(?:is out|is a no)\b/i;
 /** A named night they can't do / cannot do / can't make / can't play is not an offered date. */
 const NIGHT_CANT_DO = /\b(?:can'?t|cannot|can not) (?:do|make|play)\b/i;
-/** A named night that does not work, is taken, or is already booked is not an offered date. */
-const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|is taken|already taken|already booked)\b/i;
+/** A named night that does not work, is taken, is booked, is full, is blocked, is unavailable, is sold out, is closed, is spoken for, is reserved (including already reserved), is tied up, is committed, is double-booked, is claimed, is occupied, is busy, is packed, is filled, is dark, is gone, is locked, is held, is on hold, is private, is blacked out, is a buyout, is rented out, is promised, is a wedding, is a corporate, is a festival, is a rental, is a party, is a benefit, or is a fundraiser is not an offered date. */
+const NIGHT_UNAVAILABLE = /\b(?:doesn'?t work|does not work|won'?t work|will not work|isn'?t available|is not available|are not available|aren'?t available|not available|unavailable|is taken|already taken|already booked|is booked|are booked|is fully booked|are fully booked|is full|are full|is blocked|are blocked|(?<!(?:isn'?t|aren'?t|not)\s)sold[-\s]?out|is closed|are closed|(?<!(?:isn'?t|aren'?t|not)\s)spoken[-\s]?for|is (?:already )?reserved|are (?:already )?reserved|is (?:already )?tied[-\s]?up|are (?:already )?tied[-\s]?up|is (?:already )?committed|are (?:already )?committed(?!\s+to)|is (?:already )?double[-\s]?booked|are (?:already )?double[-\s]?booked|is (?:already )?claimed|are (?:already )?claimed|is (?:already )?occupied|are (?:already )?occupied|is (?:already )?busy|are (?:already )?busy|is (?:already )?packed|are (?:already )?packed|is (?:already )?filled|are (?:already )?filled|is (?:already )?dark|are (?:already )?dark|is (?:already )?gone|are (?:already )?gone|is (?:already )?locked(?!\s+in)|are (?:already )?locked(?!\s+in)|is (?:already )?held(?!\s+(?:in|on|at|for\s+(?:you|us)))|are (?:already )?held(?!\s+(?:in|on|at|for\s+(?:you|us)))|is (?:already )?on[-\s]?hold(?!\s+for\s+(?:you|us))|are (?:already )?on[-\s]?hold(?!\s+for\s+(?:you|us))|is (?:already )?(?:a private (?:event|party|show|gig)|private)(?!\s+for\s+(?:you|us))|are (?:already )?(?:a private (?:event|party|show|gig)|private)(?!\s+for\s+(?:you|us))|is (?:already )?(?:blacked[-\s]?out|a blackout)|are (?:already )?(?:blacked[-\s]?out|a blackout)|is (?:already )?(?:a buy[-\s]?out(?:\s+(?:night|event|show|gig))?|bought[-\s]?out)(?!\s+for\s+(?:you|us))|are (?:already )?(?:buy[-\s]?outs?|a buy[-\s]?out(?:\s+(?:night|event|show|gig))?|bought[-\s]?out)(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?rented[-\s]?out(?:\s+(?:night|event|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?rented[-\s]?out(?:\s+(?:night|event|show|gig))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?promised(?:\s+(?:night|event|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?promised(?:\s+(?:night|event|show|gig))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?wedding(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?weddings?(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?corporate(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?corporate(?:s)?(?:\s+(?:nights?|events?|parties|shows?|gigs?))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?festival(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?festivals?(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?rental(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?rentals?(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?part(?:y|ies)(?:\s+(?:night|event|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?part(?:y|ies)(?:\s+(?:nights?|events?|shows?|gigs?))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?benefit(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?benefits?(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|is (?:already )?(?:a )?fundraiser(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us))|are (?:already )?(?:a )?fundraisers?(?:\s+(?:night|event|party|show|gig))?(?!\s+for\s+(?:you|us)))\b/i;
 /** A named night that only might work, is a maybe, or still needs a check is not an offered date. */
 const NIGHT_TENTATIVE = /\b(?:maybe|possibly|tentativ(?:e|ely)|(?:might|may|could) work|might be (?:open|available|free)|may be (?:open|available|free)|could be (?:open|available|free)|let me (?:check|see|look)|i(?:'ll| will) (?:check|see|look)|i need to (?:check|see|look)|have to (?:check|see|look)|(?:we |i )?(?:might|may) have)\b/i;
 /** A night already held for someone else is not an offered date for us. */
@@ -427,6 +427,34 @@ function throughRangeNamedDates(text: string, receivedAt: Date | string) {
   return windowed;
 }
 
+/** A named date that is only up to, by, no later than, as late as, at the latest, prior to, or that day or earlier is a window, not that night. */
+const UP_TO_WINDOW = /\bup\s+to\s+|(?<!\b(?:come|stop|drop|swing|stand)\s+)\bby\s+|\b(?:no|not)\s+later\s+than\s+|\bas\s+late\s+as\s+|\bprior\s+to\s+|\bat\s+the\s+latest\s+/gi;
+const DATE_THEN_AT_LATEST = /(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})\s+at\s+the\s+latest\b(?!\s*(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)))/gi;
+const DATE_THEN_OR_EARLIER = /(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})\s+or\s+(?:earlier|before|sooner)\b(?!\s*(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)))/gi;
+
+function upToWindowNamedDates(text: string, receivedAt: Date | string) {
+  const windowed = new Set<string>();
+  for (const match of text.matchAll(UP_TO_WINDOW)) {
+    const at = match.index ?? 0;
+    const rest = text.slice(at + match[0].length, at + match[0].length + 40);
+    const first = campaignReplyDates(rest, receivedAt)[0];
+    if (!first) continue;
+    // The window date must start right after the phrase, not a later named night or a clock time.
+    if (/^(?:the\s+)?(?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}|[A-Za-zÀ-ÿ.]{3,}\s+\d{1,2}|\d{1,2}(?:\.|\s+)[A-Za-zÀ-ÿ.]{3,})/iu.test(rest.trimStart())) {
+      windowed.add(first);
+    }
+  }
+  for (const match of text.matchAll(DATE_THEN_AT_LATEST)) {
+    const first = campaignReplyDates(match[0], receivedAt)[0];
+    if (first) windowed.add(first);
+  }
+  for (const match of text.matchAll(DATE_THEN_OR_EARLIER)) {
+    const first = campaignReplyDates(match[0], receivedAt)[0];
+    if (first) windowed.add(first);
+  }
+  return windowed;
+}
+
 function bookingClauses(text: string) {
   return text
     .split(/\n+/)
@@ -467,7 +495,7 @@ function cantDoNamedDates(text: string, receivedAt: Date | string) {
   return rejected;
 }
 
-/** Named nights marked taken / not available / does not work in their own clause. */
+/** Named nights marked taken / not available / unavailable / sold out / closed / spoken for / reserved / already reserved / tied up / committed / double-booked / claimed / occupied / busy / packed / filled / dark / gone / locked / held / on hold / private / blacked out / a buyout / rented out / promised / a wedding / a corporate / a festival / a rental / a party / a benefit / a fundraiser / does not work in their own clause. */
 function unavailableNamedDates(text: string, receivedAt: Date | string) {
   const taken = new Set<string>();
   for (const clause of bookingClauses(text)) {
@@ -672,12 +700,13 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const untilNights = untilThroughWindowNamedDates(text, message.receivedAt);
   const betweenNights = betweenWindowNamedDates(text, message.receivedAt);
   const fromToNights = fromToWindowNamedDates(text, message.receivedAt);
+  const upToNights = upToWindowNamedDates(text, message.receivedAt);
   const untilRangeNights = untilRangeNamedDates(text, message.receivedAt);
   const weekNights = weekWindowNamedDates(text, message.receivedAt);
   const dayToDayNights = dayToDayWindowNamedDates(text, message.receivedAt);
   const hyphenNights = hyphenRangeNamedDates(text, message.receivedAt);
   const throughNights = throughRangeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day) && !heldNights.has(day));
+  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && !maybeNights.has(day) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !upToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day) && !heldNights.has(day));
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
