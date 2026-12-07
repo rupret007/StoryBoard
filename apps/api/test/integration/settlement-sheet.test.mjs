@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import cookie from "@fastify/cookie";
+import { FastifyAdapter } from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -185,6 +188,86 @@ test("a positive settlement stays editable until its net is assigned to members"
   assert.equal((await finalize()).id, id);
   assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 1);
   assert.deepEqual((await payouts.list(artistId)).owed.map((row) => row.amountMinor).sort(), [10000, 10001]);
+});
+
+test("a new band without a roster can finalize its settlement after adding show merch", async (t) => {
+  const [
+    { AuthService }, { SESSION_COOKIE_NAME, signSessionPayload }, { SignupPolicyService },
+    { OnboardingController }, { OnboardingService }, { PrismaService },
+    { EventsController, MerchController, SettlementsController }, { MerchService }
+  ] = await Promise.all([
+    load("auth/auth.service.js"), load("auth/session-cookie.js"), load("auth/signup-policy.service.js"),
+    load("memberships/onboarding.controller.js"), load("memberships/onboarding.service.js"), load("prisma/prisma.service.js"),
+    load("operations/operations.controller.js"), load("operations/merch.service.js")
+  ]);
+  const source = await band("merch-source", [10000]);
+  const sessionSecret = randomUUID();
+  const config = { get: () => undefined, getOrThrow: () => sessionSecret };
+  const signupPolicy = new SignupPolicyService(config, prisma);
+  const auth = new AuthService(config, prisma, signupPolicy);
+  const module = await Test.createTestingModule({
+    controllers: [OnboardingController, EventsController, MerchController, SettlementsController],
+    providers: [
+      { provide: AuthService, useValue: auth },
+      { provide: SignupPolicyService, useValue: signupPolicy },
+      { provide: PrismaService, useValue: prisma },
+      { provide: OnboardingService, useValue: new OnboardingService(prisma, audit, auth) },
+      { provide: membershipMod.MembershipService, useValue: new membershipMod.MembershipService(prisma) },
+      { provide: rolesMod.RolePolicyService, useValue: new rolesMod.RolePolicyService(prisma) },
+      { provide: operationsMod.OperationsService, useValue: new operationsMod.OperationsService(prisma, audit, {}) },
+      { provide: MerchService, useValue: new MerchService(prisma, audit) }
+    ]
+  }).compile();
+
+  const app = module.createNestApplication(new FastifyAdapter(), { logger: false });
+  t.after(() => app.close());
+  await app.register(cookie);
+  await app.init();
+  const session = auth.newSessionPayload(source.owner.id, source.artist.id);
+  const workspace = await app.inject({
+    method: "POST", url: "/onboarding/additional-artist",
+    headers: { cookie: `${SESSION_COOKIE_NAME}=${signSessionPayload(session, sessionSecret)}` },
+    payload: { sourceArtistId: source.artist.id, name: `Example Merch Band ${randomUUID()}` }
+  });
+  assert.equal(workspace.statusCode, 201, workspace.body);
+  const { artistId } = workspace.json();
+  created.artists.push(artistId);
+  assert.equal(await client.bandMember.count({ where: { artistId } }), 0);
+
+  const sessionCookie = workspace.cookies.find(({ name }) => name === SESSION_COOKIE_NAME);
+  assert.ok(sessionCookie);
+  const headers = { cookie: `${sessionCookie.name}=${sessionCookie.value}`, "x-artist-id": artistId };
+  async function post(url, payload, statusCode = 201) {
+    const response = await app.inject({ method: "POST", url, headers, payload });
+    assert.equal(response.statusCode, statusCode, `${url}: ${response.body}`);
+    return response.json();
+  }
+
+  const show = await post("/events", {
+    title: "Example Hall Show", type: "gig", status: "confirmed", startsAt: "2030-10-12T17:00:00Z", timezone: "America/Chicago"
+  });
+  const settlement = await post("/settlements", { eventId: show.id, grossMinor: 10000 });
+  assert.deepEqual(settlement.splits, []);
+  const item = await post("/merch/items", { name: "Example Tee", variant: "M", priceMinor: 1500, onHand: 5, lowStockAt: 3 });
+  await post("/merch/sales", { eventId: show.id, itemId: item.id, quantity: 2 });
+
+  const path = `/settlements/${settlement.id}`;
+  const updated = await post(`${path}/merch`, {}, 200);
+  assert.equal(updated.grossMinor, 13000);
+  await post(`${path}/merch`, {}, 409);
+  const finalized = await post(`${path}/finalize`, {});
+  assert.equal(finalized.status, "finalized");
+  assert.equal(finalized.netMinor, 13000);
+  assert.deepEqual(finalized.splits, []);
+  assert.equal(finalized.snapshots.length, 1);
+
+  const response = await app.inject({ method: "GET", url: "/settlements", headers });
+  assert.equal(response.statusCode, 200, response.body);
+  const [recorded] = response.json();
+  assert.equal(recorded.id, settlement.id);
+  assert.equal(recorded.grossMinor, 13000);
+  assert.equal(recorded.merch.grossMinor, 3000);
+  assert.equal(recorded.merch.pendingMinor, 0);
 });
 
 test("a settlement sheet write rolls back its numbers and splits when audit fails", async () => {
