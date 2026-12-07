@@ -3,7 +3,7 @@ import test from "node:test";
 import shared from "../dist/index.js";
 
 const {
-  artistBookingProfileSchema, bookingCampaignCreateSchema, renderBookingPitchText, renderBookingTemplate,
+  artistBookingProfileSchema, bookingCampaignCreateSchema, renderBookingPitch, renderBookingPitchText, renderBookingTemplate,
   splitPitchTemplate, starterPitchTemplates, templateVariableErrors
 } = shared;
 
@@ -20,6 +20,20 @@ test("pitch variables validate for starter and saved templates", () => {
   const template = "Hi {{contactName}},  \r\n\r\n{{bandFacts}}\r\n\r\n{{openDates}}\n{{liveVideoUrl}}\n\nThanks! ";
   assert.equal(renderBookingTemplate(template, values), "Hi Example Booker,  \r\n\r\n\r\n\r\n\n\n\nThanks! ");
   assert.equal(renderBookingPitchText(template, values), "Hi Example Booker,\n\nThanks!");
+});
+
+test("a first-pitch subject cannot take the saved press kit out of the email body", () => {
+  const pressKitUrl = "https://example.test/epk";
+  const values = { contactName: "Example Booker", pressKitUrl };
+  for (const subjectTemplate of ["Booking inquiry {{pressKitUrl}}", "{{pressKitUrl}}"]) {
+    assert.deepEqual(renderBookingPitch({
+      subjectTemplate,
+      bodyTemplate: "Hi {{contactName}}. Do you have an open date?\n\nPress kit: {{pressKitUrl}}"
+    }, values), {
+      subject: "Booking inquiry",
+      body: `Hi Example Booker. Do you have an open date?\n\nPress kit: ${pressKitUrl}`
+    });
+  }
 });
 
 test("show nights and draw accept empty nights and zero draw and reject invalid values", () => {
