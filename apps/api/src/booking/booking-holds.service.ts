@@ -84,7 +84,7 @@ export class BookingHoldsService {
     ]);
     const today = bandToday(now, zone);
     const dated = rows.filter((row) => row.targetDate);
-    const conflicts = await opportunityDatesConflicts(db, artistId, dated.map((row) => ({ date: dateOnly(row.targetDate!), excludeOpportunityId: row.id })));
+    const conflicts = await opportunityDatesConflicts(db, artistId, dated.map((row) => ({ date: dateOnly(row.targetDate!), excludeOpportunityId: row.id })), now);
     const byId = new Map(dated.map((row, index) => [row.id, conflicts[index] ?? []]));
     return {
       today,
@@ -121,7 +121,7 @@ export class BookingHoldsService {
       if (problem) throw new BadRequestException(problem);
       if (input.date < today) throw new BadRequestException("The show date has already passed.");
 
-      const conflicts = await opportunityDateConflicts(tx, artistId, { date: input.date, excludeOpportunityId: id });
+      const conflicts = await opportunityDateConflicts(tx, artistId, { date: input.date, excludeOpportunityId: id }, now);
       const blocking = blockingHoldConflicts(conflicts);
       if (blocking.length && !input.acknowledgeConflicts) throw new ConflictException(holdConflictMessage(blocking));
 

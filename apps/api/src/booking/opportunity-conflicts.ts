@@ -2,6 +2,7 @@ import { isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
+import { activeHoldWhere } from "./active-hold-where";
 import { sharedMemberBusy, sharedMemberTravelBusy } from "./shared-member-busy";
 
 type ConflictDB = Pick<PrismaClient, "bandEvent" | "bookingOpportunity" | "managerSettings" |
@@ -13,12 +14,12 @@ type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventI
 const dayMs = 86_400_000;
 export const opportunityConflictBatchSize = 50;
 
-export async function opportunityDateConflicts(db: ConflictDB, artistId: string, input: ConflictDate) {
-  const [conflicts] = await opportunityDatesConflicts(db, artistId, [input]);
+export async function opportunityDateConflicts(db: ConflictDB, artistId: string, input: ConflictDate, now = new Date()) {
+  const [conflicts] = await opportunityDatesConflicts(db, artistId, [input], now);
   return conflicts!;
 }
 
-export async function opportunityDatesConflicts(db: ConflictDB, artistId: string, inputs: ConflictDate[]) {
+export async function opportunityDatesConflicts(db: ConflictDB, artistId: string, inputs: ConflictDate[], now = new Date()) {
   const dates = [...new Set(inputs.map(({ date }) => date))];
   if (!dates.length) return [];
   // Query only windows around requested days, even when target dates are years apart.
@@ -28,7 +29,11 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
     return { start, next: new Date(+start + dayMs), before: new Date(+start - dayMs), after: new Date(+start + 2 * dayMs) };
   });
   const activeMember = { artistId, active: true };
-  const [shows, opportunities, blocks, ruleRows, settings] = await Promise.all([
+  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  const configuredZone = settings?.timezone?.trim();
+  const bandZone = configuredZone && isValidIanaTimeZone(configuredZone) ? configuredZone : "America/Chicago";
+  const activeHold = activeHoldWhere(now, bandZone);
+  const [shows, opportunities, blocks, ruleRows] = await Promise.all([
     db.bandEvent.findMany({
       where: { artistId, type: "gig", status: { not: "cancelled" }, OR: windows.map(({ before, after }) => ({
         startsAt: { gte: before, lt: after }
@@ -37,9 +42,10 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       orderBy: [{ startsAt: "asc" }, { id: "asc" }]
     }),
     db.bookingOpportunity.findMany({
-      where: { artistId, stage: { in: ["hold", "offer", "confirmed"] }, OR: windows.map(({ start, next }) => ({
-        targetDate: { gte: start, lt: next }
-      })) },
+      where: {
+        artistId, AND: [{ OR: [{ stage: { in: ["offer", "confirmed"] } }, activeHold] }],
+        OR: windows.map(({ start, next }) => ({ targetDate: { gte: start, lt: next } }))
+      },
       select: { id: true, title: true, stage: true, targetDate: true },
       orderBy: [{ targetDate: "asc" }, { id: "asc" }]
     }),
@@ -60,11 +66,8 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       })) },
       select: { id: true, bandMemberId: true, startsOn: true, untilOn: true, frequency: true, weekday: true, dayOfMonth: true, ...timeOffInclude },
       orderBy: { id: "asc" }
-    }),
-    db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })
+    })
   ]);
-  const configuredZone = settings?.timezone?.trim();
-  const bandZone = configuredZone && isValidIanaTimeZone(configuredZone) ? configuredZone : "America/Chicago";
   const datedShows = shows.map((show) => {
     const zone = show.timezone?.trim();
     return { ...show, date: eventLocalDate({ ...show, timezone: zone && isValidIanaTimeZone(zone) ? zone : bandZone }) };
@@ -79,11 +82,11 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       away: [...away.values()]
     }] as const;
   }));
-  const travel = await travelNeighbors(db, artistId, inputs, bandZone);
+  const travel = await travelNeighbors(db, artistId, inputs, bandZone, activeHold);
   // People who play in both bands: the other band's shows, holds and time off count too, as a generic "Busy (other band)".
-  const otherBands = await sharedMemberBusy(db, artistId, dates);
+  const otherBands = await sharedMemberBusy(db, artistId, dates, now);
   // Travel-day flag for sibling bands' adjacent out-of-town shows; the sibling band's city/venue/title never leaves sharedMemberTravelBusy.
-  const otherBandsTravel = await sharedMemberTravelBusy(db, artistId, travel.inputsWithCity, travel.homeCity);
+  const otherBandsTravel = await sharedMemberTravelBusy(db, artistId, travel.inputsWithCity, travel.homeCity, now);
   return inputs.map(({ date, excludeOpportunityId, excludeEventId }): Conflict[] => {
     const matches = byDate.get(date)!;
     return [
@@ -116,7 +119,9 @@ type TravelNeighbors = {
  * city and both cities; with any of them missing it says nothing. Also
  * resolves each input's city once so the cross-band travel check can reuse it.
  */
-async function travelNeighbors(db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string): Promise<TravelNeighbors> {
+async function travelNeighbors(
+  db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string, activeHold: ReturnType<typeof activeHoldWhere>
+): Promise<TravelNeighbors> {
   const noOwnBand = { conflictsFor: () => [] as Conflict[] };
   if (!db.artistBookingProfile) return { homeCity: null, inputsWithCity: [], ...noOwnBand };
   const lookup = inputs.filter((row) => row.city === undefined && row.excludeOpportunityId).map((row) => row.excludeOpportunityId!);
@@ -141,7 +146,10 @@ async function travelNeighbors(db: ConflictDB, artistId: string, inputs: Conflic
       select: { id: true, startsAt: true, timezone: true, opportunityId: true, venue: { select: { city: true } } }
     }),
     db.bookingOpportunity.findMany({
-      where: { artistId, stage: { in: ["hold", "confirmed"] }, OR: windows.map(({ start }) => ({ targetDate: { gte: new Date(+start - dayMs), lt: new Date(+start + 2 * dayMs) } })) },
+      where: {
+        artistId, AND: [{ OR: [{ stage: "confirmed" }, activeHold] }],
+        OR: windows.map(({ start }) => ({ targetDate: { gte: new Date(+start - dayMs), lt: new Date(+start + 2 * dayMs) } }))
+      },
       select: { id: true, targetDate: true, venue: { select: { city: true } } }
     })
   ]);
