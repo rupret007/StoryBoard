@@ -8,7 +8,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdapterRegistryResolver } from "./adapter-registry.resolver";
 import { cred, providerModes } from "./build-registry";
-import { GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "./google-auth-health";
 
 @Controller("integrations")
@@ -63,7 +63,11 @@ export class IntegrationsStatusController {
         scopes: conn?.scopes ?? [],
         accountLabel: conn?.accountLabel ?? null,
         hasEncryptedSecrets: Boolean(conn?.encryptedSecrets),
-        reconnectRequired: conn?.status === GOOGLE_RECONNECT_REQUIRED_STATUS
+        reconnectRequired:
+          conn?.status === GOOGLE_RECONNECT_REQUIRED_STATUS ||
+          (Boolean(this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) &&
+            conn?.status === "active" &&
+            !(conn.scopes ?? []).includes(GMAIL_READONLY_SCOPE))
       },
       envHints: {
         gmail: gmailEnvReady,
