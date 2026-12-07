@@ -63,13 +63,6 @@ export class BookingHoldsService {
     return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId } });
   }
 
-  private async closeHoldTasks(tx: Tx, artistId: string, id: string, keep?: string) {
-    await tx.task.updateMany({
-      where: { artistId, sourceKey: { startsWith: `${HOLD_TASK_PREFIX}${id}:`, ...(keep ? { not: keep } : {}) }, status: { not: TaskStatus.done } },
-      data: { status: TaskStatus.done }
-    });
-  }
-
   /** Read-only: every held date, most urgent first, with what else is on that day. */
   async list(artistId: string, now = new Date()) {
     const db = this.prisma.client;
@@ -130,7 +123,7 @@ export class BookingHoldsService {
         data: { stage: BookingStage.hold, targetDate: new Date(`${input.date}T12:00:00.000Z`), holdExpiresOn: new Date(`${input.expiresOn}T00:00:00.000Z`) }
       });
       const key = holdTaskKey(id, input.expiresOn);
-      await this.closeHoldTasks(tx, artistId, id, key);
+      await closeHoldTasks(tx, artistId, id, key);
       await tx.task.createMany({
         data: [{
           artistId, opportunityId: id, title: `Hold on ${existing.title} ends: confirm or release`,
@@ -158,18 +151,33 @@ export class BookingHoldsService {
     return this.serializable(async (tx) => {
       const existing = await this.lock(tx, artistId, id);
       if (existing.stage !== BookingStage.hold) throw new BadRequestException("This booking is not on hold.");
-      const opportunity = await tx.bookingOpportunity.update({ where: { id }, data: { stage: BookingStage.offer, holdExpiresOn: null } });
-      await this.closeHoldTasks(tx, artistId, id);
-      await tx.auditEvent.create({ data: {
-        artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.stage_changed",
-        actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId, metadata: { from: BookingStage.hold, to: BookingStage.offer }
-      } });
-      await tx.auditEvent.create({ data: {
-        artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.hold_released",
-        actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-        metadata: { date: existing.targetDate ? dateOnly(existing.targetDate) : null }
-      } });
-      return { opportunity };
+      return { opportunity: await releaseBookingHold(tx, artistId, id, actor) };
     });
   }
+}
+
+async function closeHoldTasks(tx: Tx, artistId: string, id: string, keep?: string) {
+  await tx.task.updateMany({
+    where: { artistId, sourceKey: { startsWith: `${HOLD_TASK_PREFIX}${id}:`, ...(keep ? { not: keep } : {}) }, status: { not: TaskStatus.done } },
+    data: { status: TaskStatus.done }
+  });
+}
+
+/** Release a held opportunity inside the caller's transaction. */
+export async function releaseBookingHold(tx: Tx, artistId: string, id: string, actor: Actor) {
+  const opportunity = await tx.bookingOpportunity.update({
+    where: { id, artistId, stage: BookingStage.hold },
+    data: { stage: BookingStage.offer, holdExpiresOn: null }
+  });
+  await closeHoldTasks(tx, artistId, id);
+  await tx.auditEvent.create({ data: {
+    artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.stage_changed",
+    actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId, metadata: { from: BookingStage.hold, to: BookingStage.offer }
+  } });
+  await tx.auditEvent.create({ data: {
+    artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.hold_released",
+    actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+    metadata: { date: opportunity.targetDate ? dateOnly(opportunity.targetDate) : null }
+  } });
+  return opportunity;
 }

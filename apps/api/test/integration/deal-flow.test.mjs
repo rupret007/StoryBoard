@@ -4,19 +4,21 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bookingCopyLintViolations } from "@storyboard/shared";
+import { bookingCopyLintViolations, holdTaskKey } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, approvalsMod, opportunitiesMod, dealFlowMod, mailboxMod, mockMod] = await Promise.all([
+const [prismaMod, auditMod, approvalsMod, opportunitiesMod, dealFlowMod, holdsMod, repliesMod, mailboxMod, mockMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("approvals/approvals.service.js"),
   load("booking/booking-opportunities.service.js"),
   load("booking/deal-flow.service.js"),
+  load("booking/booking-holds.service.js"),
+  load("booking/booking-replies.service.js"),
   load("booking-agent/simulated-mailbox.js"),
   load("integrations/adapters/mock/mock-adapters.js")
 ]);
@@ -24,6 +26,7 @@ const [prismaMod, auditMod, approvalsMod, opportunitiesMod, dealFlowMod, mailbox
 const client = prismaMod.createPrismaClient();
 const prisma = { client };
 const audit = new auditMod.AuditService(prisma);
+const holds = new holdsMod.BookingHoldsService(prisma);
 const created = { artists: [], operators: [] };
 after(async () => {
   await client.bookingCampaign.deleteMany({ where: { artistId: { in: created.artists } } });
@@ -230,6 +233,33 @@ test("passing closes the deal without sending, and a booking-only deal never dra
   assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: handOffer.id } })).stage, "confirmed");
   assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { opportunityId: handOffer.id } })).guaranteeMinor, 30000);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+});
+
+test("passing on a held offer releases the night for another booking by the same band", async () => {
+  const ctx = await band("pass-hold");
+  const artistId = ctx.artist.id;
+  const day = (ahead) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
+  const date = day(21);
+  const expiresOn = day(7);
+  const first = await offerReply(ctx, "Example First Room", { date });
+  const second = await offerReply(ctx, "Example Second Room", { date });
+  const replies = new repliesMod.BookingRepliesService(prisma, null, null, audit, ctx.approvals, holds);
+  const placeHold = (reply) => replies.placeHold(artistId, reply.id, { date, expiresOn }, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  await placeHold(first.reply);
+  const { deal } = await ctx.deals.start(artistId, { replyId: first.reply.id }, ctx.actor);
+  await assert.rejects(placeHold(second.reply), /Example First Room show \(hold\)/);
+
+  const passed = await ctx.deals.pass(artistId, deal.id, ctx.actor);
+  assert.equal(passed.deal.status, "declined");
+  const next = await placeHold(second.reply);
+  assert.equal(next.opportunity.stage, "hold");
+  const released = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: first.opportunity.id } });
+  assert.equal(released.stage, "offer");
+  assert.equal(released.holdExpiresOn, null);
+  const task = await client.task.findFirstOrThrow({ where: { artistId, sourceKey: holdTaskKey(first.opportunity.id, expiresOn) } });
+  assert.equal(task.status, "done");
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: first.opportunity.id, action: "booking.hold_released" } }), 1);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
 
 test("open offers carry a rules check and a same-night comparison; other bands' rules never apply", async () => {
