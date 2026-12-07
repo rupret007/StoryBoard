@@ -36,9 +36,12 @@ type SendResult = {
   review?: "needs-reconciliation" | "execution-in-progress";
 };
 
-function contactRuleRefusal(cause: unknown): string | null {
+function sendRefusal(cause: unknown): string | null {
   const { status, message } = record(cause);
   if (status !== 400 || typeof message !== "string") return null;
+  if (message === "The campaign or a recipient has changed. Nothing was sent.") {
+    return "The campaign or a recipient has changed.";
+  }
   if (/ (?:is|are) marked do not contact\. Nothing was sent\.$/.test(message)) {
     return "This pitch includes a venue marked Do not contact.";
   }
@@ -48,7 +51,11 @@ function contactRuleRefusal(cause: unknown): string | null {
   return null;
 }
 
-function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, contactRefusal: string | null): SendResult {
+function reviewRecipients(refusal: string) {
+  return `${refusal} Nothing was sent. Review the recipients before preparing a new pitch.`;
+}
+
+function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, refusal: string | null): SendResult {
   const execution = record(record(receipt?.payload).executionResult);
   const byRecipient = new Map((Array.isArray(execution.sent) ? execution.sent : []).map((entry) => {
     const result = record(entry);
@@ -56,7 +63,7 @@ function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest 
   }));
   const ids = recipientIds(approval.payload);
   const unclaimed = receipt?.status === "approved" && receipt.executionAttemptedAt === null;
-  const blocked = unclaimed ? contactRefusal : null;
+  const blocked = unclaimed ? refusal : null;
   const retry = unclaimed && !blocked;
   const messages = approvalEmailPreviews(approval.payload).map(({ to, subject }, index) => {
     const status = byRecipient.get(ids[index]);
@@ -71,7 +78,7 @@ function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest 
   const review = receipt?.status === "failed" ? "needs-reconciliation"
     : receipt?.status === "approved" && receipt.executionAttemptedAt ? "execution-in-progress"
     : undefined;
-  const nextStep = blocked ? `${blocked} Nothing was sent. Review the recipients before preparing a new pitch.`
+  const nextStep = blocked ? reviewRecipients(blocked)
     : retry ? "Check Gmail is connected for this band, then try this approved send again."
     : "Check Gmail before sending again. Refresh Approvals to see the recorded status.";
   return {
@@ -108,24 +115,26 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
               ...(approval.actionType === SEND_EMAIL ? {} : { json: { send: true } })
             });
           } catch (cause) {
+            const refusal = sendRefusal(cause);
             result = {
               approval,
               messages: [],
               retry: false,
-              nextStep: operatorActionErrorMessage(cause, "Could not confirm your approval. Refresh the queue to see its status before trying again.")
+              nextStep: refusal ? reviewRecipients(refusal)
+                : operatorActionErrorMessage(cause, "Could not confirm your approval. Refresh the queue to see its status before trying again.")
             };
           }
         }
         if (!result) {
           let receipt: ApprovalRequest | null;
-          let contactRefusal: string | null = null;
+          let refusal: string | null = null;
           try {
             receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, { method: "POST", json: {} });
           } catch (cause) {
-            contactRefusal = contactRuleRefusal(cause);
+            refusal = sendRefusal(cause);
             receipt = await fetchBand<ApprovalRequest>(path, { cache: "no-store" }).catch(() => null);
           }
-          result = reviewResult(approval, receipt, contactRefusal);
+          result = reviewResult(approval, receipt, refusal);
         }
         const completed = result;
         setResults((rows) => [...rows.filter((row) => row.approval.id !== approval.id), completed]);

@@ -1818,12 +1818,29 @@ export class ApprovalsService {
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
       throw new BadRequestException("Only a pending campaign pitch can be approved to send here. Open Approvals to review the saved request.");
     }
+    await this.assertCurrentCampaignSend(tx, artistId, approval, campaign, payload.data.drafts);
+    return {
+      actionType: "outbound_email_send_batch",
+      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
+    };
+  }
+
+  private async assertCurrentCampaignSend(
+    tx: Prisma.TransactionClient,
+    artistId: string,
+    approval: ApprovalRequest,
+    campaign: { campaignId: string; recipients: { recipientId: string }[] },
+    drafts: { message: { to: string } }[]
+  ) {
     const deliveries = await tx.bookingCampaignDelivery.findMany({
       where: {
         artistId, approvalId: approval.id, status: "pending",
         recipientId: { in: campaign.recipients.map(({ recipientId }) => recipientId) },
         recipient: {
-          campaign: { id: campaign.campaignId, artistId, approvalRequestId: approval.id },
+          campaign: {
+            id: campaign.campaignId, artistId,
+            ...(approval.actionType === "outbound_email_batch" ? { approvalRequestId: approval.id } : {})
+          },
           prospect: { artistId },
           status: "approval_requested"
         }
@@ -1834,15 +1851,11 @@ export class ApprovalsService {
     const addressesMatch = campaign.recipients.every(({ recipientId }, index) => {
       const contact = contacts.get(recipientId);
       return contact?.artistId === artistId &&
-        contact.email?.trim().toLowerCase() === payload.data.drafts[index]?.message.to.trim().toLowerCase();
+        contact.email?.trim().toLowerCase() === drafts[index]?.message.to.trim().toLowerCase();
     });
-    if (contacts.size !== campaign.recipients.length || !addressesMatch) {
-      throw new BadRequestException("The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending.");
+    if (drafts.length !== campaign.recipients.length || contacts.size !== campaign.recipients.length || !addressesMatch) {
+      throw new BadRequestException("The campaign or a recipient has changed. Nothing was sent.");
     }
-    return {
-      actionType: "outbound_email_send_batch",
-      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
-    };
   }
 
   async reject(
@@ -2061,6 +2074,9 @@ export class ApprovalsService {
         data: { executionAttemptedAt: now }
       });
       if (changed.count === 1) {
+        if (approvalRow.actionType === "outbound_email_send_batch" && followUpContext?.campaign) {
+          await this.assertCurrentCampaignSend(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
+        }
         await tx.auditEvent.create({
           data: {
             artistId,

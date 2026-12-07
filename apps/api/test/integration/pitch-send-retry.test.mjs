@@ -9,8 +9,8 @@ const load = async (path) => {
   const module = await import(`../../dist/${path}.js`);
   return module.default ?? module;
 };
-const [{ createPrismaClient }, { ApprovalsService }, { BookingCampaignsService }, { BookingProfilesService }] = await Promise.all([
-  load("lib/prisma"), load("approvals/approvals.service"), load("booking/booking-campaigns.service"), load("booking/booking-profiles.service")
+const [{ createPrismaClient }, { ApprovalsService }, { BookingCampaignsService }, { BookingProfilesService }, { ContactsService }] = await Promise.all([
+  load("lib/prisma"), load("approvals/approvals.service"), load("booking/booking-campaigns.service"), load("booking/booking-profiles.service"), load("contacts/contacts.service")
 ]);
 const client = createPrismaClient();
 const prisma = { client };
@@ -38,6 +38,7 @@ async function fixture(sendMessage, emails) {
   const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage } }) },
     { enqueueApprovalNotify: async () => {} });
   const campaigns = new BookingCampaignsService(prisma, audit, profiles, approvals);
+  const contacts = new ContactsService(prisma, audit);
   const campaign = await campaigns.create(artistId, {
     name: "January inquiries", subjectTemplate: "January availability", bodyTemplate: "{{bookingPitch}}", deliveryMode: "send_on_execution"
   });
@@ -54,8 +55,27 @@ async function fixture(sendMessage, emails) {
   const inspect = () => campaigns.get(artistId, campaign.id);
   const approve = (id) => approvals.approve(artistId, id, actor);
   const execute = (id) => approvals.executeApproved(artistId, id, actor);
-  return { prepare, inspect, approve, execute };
+  const updateContact = (id, email) => contacts.update(artistId, id, { email }, actor);
+  return { prepare, inspect, approve, execute, updateContact };
 }
+
+test("an approved pitch batch stops before sending when a CRM email changes", async () => {
+  const attempts = [];
+  const { prepare, inspect, approve, execute, updateContact } = await fixture(async (input) => {
+    attempts.push(input.to);
+    return { messageId: `example-message-${attempts.length}`, preview: "" };
+  }, ["unchanged@example.test", "old-booker@example.test"]);
+  const { approval } = await prepare();
+  await approve(approval.id);
+  const recipient = (await inspect()).recipients.find(({ contact }) => contact.email === "old-booker@example.test");
+  await updateContact(recipient.contactId, "new-booker@example.test");
+
+  await assert.rejects(execute(approval.id), (error) => error?.getStatus?.() === 400 && /recipient has changed.*Nothing was sent/.test(error.message));
+  assert.deepEqual(attempts, []);
+  const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  assert.equal(saved.executionAttemptedAt, null);
+  assert.equal(saved.status, "approved");
+});
 
 test("a declined Gmail write can be prepared again without sending the successful recipient twice", async () => {
   const attempts = [];
