@@ -2044,7 +2044,7 @@ export class ApprovalsService {
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.
       if (followUpContext?.followUp) {
-        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message));
+        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message), now);
       }
       // Every outbound booking email: a venue marked do not contact, or an
       // address that opted out, since this approval was prepared stops it here.
