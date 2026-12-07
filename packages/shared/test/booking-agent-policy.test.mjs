@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import policy from "../dist/booking-agent-policy.js";
 
-const { defaultBookingAgentSettings, evaluateOutboundDecision, requiresHumanEscalation } = policy;
+const { defaultBookingAgentSettings, evaluateOutboundDecision, isBookingOptedOut, isDuplicateFirstPitch, requiresHumanEscalation } = policy;
 const settings = { ...defaultBookingAgentSettings, enabled: true, killSwitchEngaged: false, autonomyLevel: "auto_within_limits" };
 const target = { venueId: "example-hall", email: "booking@example.com" };
 const now = new Date("2030-07-01T14:00:00Z");
@@ -67,4 +67,30 @@ test("escalation catches financial and contractual language", () => {
     assert.equal(requiresHumanEscalation(text), true, text);
   }
   assert.equal(requiresHumanEscalation("Would Test Band play Example Hall on Friday?"), false);
+});
+
+test("plus-addressed aliases of an opted-out mailbox are suppressed", () => {
+  const canonical = [{ kind: "email", value: "booking@example.com" }];
+  const tagged = [{ kind: "email", value: "Booking+Shows@Example.com" }];
+  assert.equal(isBookingOptedOut("booking+shows@example.com", canonical), true);
+  assert.equal(isBookingOptedOut("BOOKING+RAD-DAD@example.com", canonical), true);
+  assert.equal(isBookingOptedOut("booking@example.com", tagged), true);
+  assert.equal(isBookingOptedOut("booking+stalemate@example.com", tagged), true);
+  assert.equal(isBookingOptedOut("bookings@example.com", canonical), false, "a different local part is a different mailbox");
+  assert.equal(isBookingOptedOut("booking@otherexample.com", canonical), false);
+  assert.equal(evaluateOutboundDecision({
+    target: { ...target, email: "booking+shows@example.com" }, now, text: "Test Band would love to play Example Hall.",
+    sentToday: 0, optOuts: canonical, kind: "first_pitch", pitchHistory: [], settings
+  }).action, "block");
+});
+
+test("plus-addressed aliases of an already-pitched mailbox are duplicate first pitches", () => {
+  assert.equal(isDuplicateFirstPitch(
+    { venueId: "example-theater", email: "booking+shows@example.com" },
+    [{ venueId: "example-hall", email: "Booking@Example.com" }]
+  ), true);
+  assert.equal(isDuplicateFirstPitch(
+    { venueId: "example-theater", email: "bookings@example.com" },
+    [{ venueId: "example-hall", email: "booking@example.com" }]
+  ), false);
 });
