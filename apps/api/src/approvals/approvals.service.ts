@@ -14,7 +14,8 @@ import {
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
-  outboundEmailBatchPayloadSchema
+  outboundEmailBatchPayloadSchema,
+  type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
   ApprovalReconciliationOutcome,
@@ -1848,31 +1849,59 @@ export class ApprovalsService {
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
       throw new BadRequestException("Only a pending campaign pitch can be approved to send here. Open Approvals to review the saved request.");
     }
+    await this.assertCurrentCampaignSend(tx, artistId, approval, campaign, payload.data.drafts);
+    return {
+      actionType: "outbound_email_send_batch",
+      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
+    };
+  }
+
+  private async assertCurrentCampaignSend(
+    tx: Prisma.TransactionClient,
+    artistId: string,
+    approval: ApprovalRequest,
+    campaign: NonNullable<OutboundEmailBatchPayload["campaign"]>,
+    drafts: { message: { to: string } }[]
+  ) {
     const deliveries = await tx.bookingCampaignDelivery.findMany({
       where: {
         artistId, approvalId: approval.id, status: "pending",
         recipientId: { in: campaign.recipients.map(({ recipientId }) => recipientId) },
         recipient: {
-          campaign: { id: campaign.campaignId, artistId, approvalRequestId: approval.id },
+          campaign: {
+            id: campaign.campaignId, artistId,
+            ...(approval.actionType === "outbound_email_batch" ? { approvalRequestId: approval.id } : {})
+          },
           prospect: { artistId },
           status: "approval_requested"
         }
       },
-      select: { recipientId: true, recipient: { select: { contact: { select: { artistId: true, email: true } } } } }
+      select: {
+        recipientId: true,
+        recipient: {
+          select: {
+            campaign: { select: { approvalRequestId: true } },
+            contact: { select: { artistId: true, email: true } }
+          }
+        }
+      }
     });
-    const contacts = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient.contact]));
+    const recipients = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient]));
     const addressesMatch = campaign.recipients.every(({ recipientId }, index) => {
-      const contact = contacts.get(recipientId);
+      const recipient = recipients.get(recipientId);
+      if (!recipient) return false;
+      const { contact } = recipient;
+      // Some saved approvals carry the reviewed address only in the payload.
+      // Campaign preparation records both the delivery mode and the approval link.
+      if (!contact && campaign.deliveryMode === undefined && recipient.campaign.approvalRequestId === null) {
+        return true;
+      }
       return contact?.artistId === artistId &&
-        contact.email?.trim().toLowerCase() === payload.data.drafts[index]?.message.to.trim().toLowerCase();
+        contact.email?.trim().toLowerCase() === drafts[index]?.message.to.trim().toLowerCase();
     });
-    if (contacts.size !== campaign.recipients.length || !addressesMatch) {
-      throw new BadRequestException("The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending.");
+    if (drafts.length !== campaign.recipients.length || recipients.size !== campaign.recipients.length || !addressesMatch) {
+      throw new BadRequestException("The campaign or a recipient has changed. Nothing was sent.");
     }
-    return {
-      actionType: "outbound_email_send_batch",
-      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
-    };
   }
 
   async reject(
@@ -2091,6 +2120,9 @@ export class ApprovalsService {
         data: { executionAttemptedAt: now }
       });
       if (changed.count === 1) {
+        if (approvalRow.actionType === "outbound_email_send_batch" && followUpContext?.campaign) {
+          await this.assertCurrentCampaignSend(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
+        }
         await tx.auditEvent.create({
           data: {
             artistId,
