@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
+import { google } from "googleapis";
+import gmailMod from "../dist/integrations/adapters/gmail/real-gmail.adapter.js";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const repliesImport = await import(
@@ -16,6 +18,7 @@ const constants = constantsImport.default ?? constantsImport;
 function serviceFixture({
   scopeReady = true,
   threadMessages = [],
+  getTrackedThread = async () => threadMessages,
   existingOpportunity = null,
   createApproval,
   profile = null,
@@ -214,7 +217,7 @@ function serviceFixture({
       resolveForArtist: async () => ({
         gmail: {
           mode: "real",
-          getTrackedThread: async () => threadMessages
+          getTrackedThread
         }
       }),
       artistHasGoogleConnection: async () => true
@@ -265,6 +268,27 @@ test("tracked-thread sync stores only external replies and is idempotent", async
   assert.equal(state.recipientStatus, "replied");
   assert.equal(state.audits[0].action, "booking_reply.detected");
   assert.equal((await service.sync("artist-a")).created, 0);
+});
+
+test("tracked-thread sync skips Gmail messages sent or drafted from the band's alias", async (t) => {
+  const message = (id, from, labelIds) => ({
+    id, threadId: "thread-a", labelIds, snippet: "June 12 is open.",
+    payload: { headers: [{ name: "From", value: from }] }
+  });
+  t.mock.method(google, "gmail", () => ({ users: {
+    getProfile: async () => ({ data: { emailAddress: "band@example.test" } }),
+    threads: { get: async () => ({ data: { messages: [
+      message("alias-sent", "Band Booking <booking@example.test>", ["SENT"]),
+      message("alias-draft", "Band Booking <booking@example.test>", ["DRAFT"]),
+      message("primary", "band@example.test", []),
+      message("venue", "buyer@example.test", ["INBOX"])
+    ] } }) }
+  } }));
+  const adapter = new gmailMod.RealGmailAdapter("example-client", "example-secret", "example-refresh");
+  const { service, state } = serviceFixture({ getTrackedThread: adapter.getTrackedThread.bind(adapter) });
+
+  await service.sync("artist-a");
+  assert.deepEqual(state.replies.map(({ providerMessageId }) => providerMessageId), ["venue"]);
 });
 
 test("tracked-thread sync falls back to the prospect's opportunity when the recipient was queued without one", async () => {
