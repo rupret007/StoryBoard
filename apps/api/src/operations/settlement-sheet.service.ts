@@ -35,7 +35,7 @@ export class SettlementSheetService {
     return this.prisma.client as unknown as Db;
   }
 
-  /** The sheet for one show: saved terms, or terms filled in from the accepted deal, and what they work out to. */
+  /** Saved settlement figures, with the deal calculation and current expenses for review. */
   async sheet(artistId: string, eventId: string, db: Db = this.db()) {
     const event = await db.bandEvent.findFirst({
       where: { id: eventId, artistId },
@@ -80,23 +80,24 @@ export class SettlementSheetService {
     }
 
     const counted = expenses.filter((row) => row.currency.toUpperCase() === currency);
-    const expenseMinor = finalized?.expenseMinor ?? counted.reduce((sum, row) => sum + row.amountMinor, 0);
+    const expenseMinor = settlement?.expenseMinor ?? counted.reduce((sum, row) => sum + row.amountMinor, 0);
     const merchAppliedMinor = settlement?.merchAppliedMinor ?? 0;
     const result = terms ? settlementDealGross(terms) : null;
     const computedGross = result?.ok ? result.dealGrossMinor + merchAppliedMinor : null;
-    const grossMinor = finalized?.grossMinor ?? computedGross;
-    const netMinor = finalized?.netMinor ?? (grossMinor == null ? null : grossMinor - expenseMinor);
+    const grossMinor = settlement?.grossMinor ?? computedGross;
+    const netMinor = settlement?.netMinor ?? (grossMinor == null ? null : grossMinor - expenseMinor);
 
     const defaults = finalized ? null : defaultMemberSplits(members);
     const savedSplits = settlement?.splits ?? [];
-    const specs = savedSplits.length
-      ? savedSplits.map(({ bandMemberId, basisPoints }) => ({ bandMemberId, basisPoints }))
-      : defaults?.ok ? defaults.splits : [];
-    const amounts = finalized
+    const defaultSpecs = defaults?.ok ? defaults.splits : [];
+    const amounts = settlement
       ? savedSplits.map(({ bandMemberId, basisPoints, amountMinor }) => ({ bandMemberId, basisPoints, amountMinor }))
       : netMinor != null && netMinor >= 0
-        ? allocateSettlementSplits(netMinor, specs)
-        : specs.map((spec) => ({ ...spec, amountMinor: null }));
+        ? allocateSettlementSplits(netMinor, defaultSpecs)
+        : defaultSpecs.map((spec) => ({ ...spec, amountMinor: null }));
+    const defaultSplitReason = settlement && defaults?.ok
+      ? "Save the sheet to apply the current default member splits."
+      : defaults?.ok === false ? defaults.reason : null;
     const names = new Map(members.map((member) => [member.id, member.name]));
     const splits = amounts.map((split) => ({ ...split, name: names.get(split.bandMemberId) ?? "Former member" }));
 
@@ -120,8 +121,8 @@ export class SettlementSheetService {
       /** A saved settlement whose gross was edited by hand since this sheet was saved. */
       grossEditedByHand: Boolean(!finalized && settlement?.dealType && computedGross != null && settlement.grossMinor !== computedGross),
       splits,
-      splitsSource: savedSplits.length ? "saved" as const : defaults?.ok ? "defaults" as const : null,
-      splitsReason: savedSplits.length || defaults?.ok ? null : defaults?.reason ?? null,
+      splitsSource: savedSplits.length ? "saved" as const : !settlement && defaults?.ok ? "defaults" as const : null,
+      splitsReason: savedSplits.length ? null : defaultSplitReason,
       members: members.filter((member) => member.active).map(({ id, name, defaultSplitBasisPoints }) => ({ id, name, defaultSplitBasisPoints }))
     };
   }

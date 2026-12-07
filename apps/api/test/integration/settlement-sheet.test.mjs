@@ -104,6 +104,32 @@ test("the sheet fills in from the accepted deal, then saves a draft settlement f
   assert.equal((await sheets.sheet(artistId, ctx.event.id)).grossEditedByHand, true);
 });
 
+test("a draft sheet reads the saved totals and shares after a gross edit and a later expense", async () => {
+  const ctx = await band("saved-figures", [6000, 4000]);
+  const artistId = ctx.artist.id;
+  const eventId = ctx.event.id;
+  const { OperationsService } = await load("operations/operations.service.js");
+  const operations = new OperationsService(prisma, audit, {});
+  const { settlement } = await sheets.save(artistId, eventId, { deal: { type: "guarantee", guaranteeMinor: 40000 } }, ctx.actor);
+  await operations.patchSettlement(artistId, settlement.id, { grossMinor: 50000 }, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  await operations.createExpense(artistId, {
+    eventId, category: "travel", description: "Example parking", currency: "USD", amountMinor: 2500, incurredAt: "2026-12-06T18:00:00.000Z"
+  }, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+
+  const shown = await sheets.sheet(artistId, eventId);
+  assert.deepEqual([shown.grossMinor, shown.expenseMinor, shown.netMinor], [50000, 0, 50000]);
+  assert.deepEqual(Object.fromEntries(shown.splits.map((split) => [split.bandMemberId, split.amountMinor])), {
+    [ctx.members[0].id]: 30000, [ctx.members[1].id]: 20000
+  });
+  assert.equal(shown.result.dealGrossMinor, 40000);
+  assert.equal(shown.grossEditedByHand, true);
+  assert.deepEqual(shown.expenses.map((expense) => expense.amountMinor), [2500]);
+
+  await operations.finalizeSettlement(artistId, settlement.id, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  const finalized = await sheets.sheet(artistId, eventId);
+  assert.deepEqual([finalized.grossMinor, finalized.expenseMinor, finalized.netMinor], [50000, 2500, 47500]);
+});
+
 test("refusals: expenses over the deal, wrong currency, bad splits, finalized, viewers and another band", async () => {
   const ctx = await band("refuse", [6000, 3000]);
   const artistId = ctx.artist.id;
