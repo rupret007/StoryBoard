@@ -22,16 +22,17 @@ export function gmailBannerState(conn: StatusResponse["googleConnection"]): Gmai
  * connects or reconnects.
  */
 export function ConnectGmailBanner({ artistId, artistName }: { artistId: string; artistName: string }) {
-  const [state, setState] = useState<GmailState | "unavailable" | null>(null);
+  const [result, setResult] = useState<{ artistId: string; state: GmailState | "unavailable" } | null>(null);
+  const state = result?.artistId === artistId ? result.state : null;
 
   useEffect(() => {
     let cancelled = false;
     apiFetch<StatusResponse>(`/integrations/status?artistId=${encodeURIComponent(artistId)}`, { cache: "no-store" })
       .then((res) => {
-        if (!cancelled) setState(gmailBannerState(res.googleConnection));
+        if (!cancelled) setResult({ artistId, state: gmailBannerState(res.googleConnection) });
       })
       .catch(() => {
-        if (!cancelled) setState("unavailable");
+        if (!cancelled) setResult({ artistId, state: "unavailable" });
       });
     return () => {
       cancelled = true;

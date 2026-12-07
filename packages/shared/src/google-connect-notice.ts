@@ -38,7 +38,7 @@ export function googleConnectNotice(params: { connected?: string | null; error?:
     return {
       tone: "success",
       title: "Gmail connected",
-      detail: "Nothing was sent. To send a pitch, open Approvals, review the email, then choose Approve and send."
+      detail: "Nothing was sent. Select the band you connected before opening Approvals. Review the email, then choose Approve and send."
     };
   }
   return null;
