@@ -87,6 +87,49 @@ test("the footer directs owners to reconnect and gives members a next step witho
   assert.deepEqual(bookingCopyLintViolations(copy), []);
 });
 
+for (const [name, modulePath] of [
+  ["ConnectGmailBanner", "connect-gmail-banner"],
+  ["IntegrationStatusStrip", "integration-status-strip"]
+]) {
+  test(`${name} hides the previous band's connection status while the new band's status loads`, async () => {
+    let component;
+    let check;
+    const modules = loadWebModule(`../src/components/${modulePath}.tsx`, {
+      imports: {
+        "@/lib/api": {
+          apiBaseUrl: () => "https://api.example.test",
+          apiFetch: async (path) => ({
+            providers: { gmail: "real" },
+            googleConnection: {
+              status: path.endsWith("band-a") ? "reconnect_required" : "active",
+              hasEncryptedSecrets: true
+            }
+          })
+        },
+        "lucide-react": { Link2: () => null, Loader2: () => null, Mail: () => null },
+        react: { useState: (initial) => component.useState(initial), useEffect: (effect) => { check = effect; } }
+      }
+    });
+    const reconnectLinks = (tree) => elements(tree).filter(({ type, props }) => type === "a" && props.children === "Reconnect Gmail");
+    component = mountComponent(modules[name]);
+    const firstBand = { artistId: "band-a", artistName: "Example Band A", canConnectGoogle: true };
+    const secondBand = { artistId: "band-b", artistName: "Example Band B", canConnectGoogle: true };
+    component.render(firstBand);
+    const cancel = check();
+    await new Promise(setImmediate);
+    assert.equal(reconnectLinks(component.render(firstBand)).length, 1);
+
+    const switching = component.render(secondBand);
+    assert.equal(reconnectLinks(switching).length, 0);
+    cancel();
+    check();
+    await new Promise(setImmediate);
+    const switched = component.render(secondBand);
+    if (name === "ConnectGmailBanner") assert.equal(switched, null);
+    else assert.ok(elements(switched).some(({ props }) => props.children === "Google account connected"));
+  });
+}
+
 test("the connect result notice shows once after Google returns, then clears the query", () => {
   const notice = read("components/google-connect-notice.tsx");
   assert.match(notice, /googleConnectNotice\(\{ connected: url\.searchParams\.get\("googleConnected"\), error: url\.searchParams\.get\("googleError"\) \}\)/);

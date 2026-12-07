@@ -152,3 +152,22 @@ test("cross-band travel says nothing without a home city or without a candidate 
   await client.artistBookingProfile.create({ data: { artistId: mine.id, homeCity: "Austin" } });
   assert.deepEqual(await busyMod.sharedMemberTravelBusy(client, mine.id, [{ date: "2027-07-10", city: null }], "Austin"), []);
 });
+
+test("a sibling hold stops blocking the night and nearby travel at midnight in its own zone", async () => {
+  const owner = await operator();
+  const mine = await band("Example Chicago Band", owner, ["Pat Example"]);
+  const sibling = await band("Example West Coast Band", owner, ["Pat Example"]);
+  await client.managerSettings.update({ where: { artistId: sibling.id }, data: { timezone: "America/Los_Angeles" } });
+  await client.artistBookingProfile.create({ data: { artistId: mine.id, homeCity: "Austin" } });
+  const venue = await client.venue.create({ data: { artistId: sibling.id, name: "Example Room", city: "Houston" } });
+  await client.bookingOpportunity.create({ data: {
+    artistId: sibling.id, venueId: venue.id, title: "Example hold", stage: "hold",
+    targetDate: new Date("2026-11-14T12:00:00Z"), holdExpiresOn: new Date("2026-11-01")
+  } });
+  const inputs = [{ date: "2026-11-14", city: "Dallas" }, { date: "2026-11-15", city: "Dallas" }];
+  const beforeMidnight = await conflictsMod.opportunityDatesConflicts(client, mine.id, inputs, new Date("2026-11-02T07:59:59.999Z"));
+  assert.deepEqual(beforeMidnight.map((conflicts) => conflicts.map(({ label }) => label)),
+    [["Busy (other band)"], ["Travel day (other band out of town)"]]);
+  const atMidnight = await conflictsMod.opportunityDatesConflicts(client, mine.id, inputs, new Date("2026-11-02T08:00:00.000Z"));
+  assert.deepEqual(atMidnight, [[], []]);
+});

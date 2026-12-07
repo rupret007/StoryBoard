@@ -151,9 +151,10 @@ test("if execution fails before claiming the send, reread before offering a manu
 
 for (const [refusal, reason] of [
   ["Example Hall is marked do not contact. Nothing was sent.", /a venue marked Do not contact/i],
-  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i]
+  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i],
+  ["The campaign or a recipient has changed. Nothing was sent.", /campaign or a recipient has changed/i]
 ]) {
-  test(`an unclaimed pitch blocked by a contact rule explains the refusal: ${refusal}`, async () => {
+  test(`an unclaimed pitch blocked before sending explains the refusal: ${refusal}`, async () => {
     const { component, calls } = load({ respond: async (path) => {
       if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
       return { status: "approved", executionAttemptedAt: null };

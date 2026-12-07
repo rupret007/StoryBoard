@@ -25,6 +25,18 @@ test("dates: named, numeric, relative and weekdays, always from today on", () =>
   for (const [text, expected] of cases) assert.equal(readLoggedReplyDate(text, today), expected, text);
 });
 
+test("a weekday prefix qualifies the explicit date in a logged reply", () => {
+  const cases = [
+    ["Friday, January 15 works", "2027-01-15"],
+    ["Fri. 1/15/27 works", "2027-01-15"],
+    ["Friday, January 16 works", null],
+    ["Fri 1/16/27 works", null],
+    ["Saturday, January 15. January 22 works.", "2027-01-22"],
+    ["Friday works. January 16 works too.", "2026-12-04"]
+  ];
+  for (const [text, expected] of cases) assert.equal(readLoggedReply(text, today).proposedDate, expected, text);
+});
+
 test("fees: dollars, thousands and words; splits are left to the person", () => {
   assert.equal(readLoggedReplyFee("We can do $300 guarantee"), 30000);
   assert.equal(readLoggedReplyFee("$1,500 flat"), 150000);

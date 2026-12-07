@@ -73,12 +73,23 @@ export function readLoggedReplyDate(text: string, today: string): string | null 
     const year = match[3] ? Number(match[3].length === 2 ? `20${match[3]}` : match[3]) : undefined;
     found.push({ index: match.index, value: monthDay(today, Number(match[1]), Number(match[2]), year) });
   }
+  const calendarDates = [...found];
   const relative = /\b(tonight|today|tomorrow)\b/g;
   for (const match of lower.matchAll(relative)) found.push({ index: match.index, value: match[1] === "tomorrow" ? addDays(today, 1) : today });
-  const weekday = /\b(next\s+|this\s+)?(sunday|monday|mon|tuesday|tues?|wednesday|wed|thursday|thurs?|thu|friday|fri|saturday)\b/g;
+  const weekday = /\b(next\s+|this\s+)?(sunday|sun|monday|mon|tuesday|tues?|wednesday|wed|thursday|thurs?|thu|friday|fri|saturday|sat)\b/g;
   const todayIndex = new Date(`${today}T12:00:00Z`).getUTCDay();
   for (const match of lower.matchAll(weekday)) {
-    const target = WEEKDAYS.indexOf(match[2]!.slice(0, 3));
+    const name = match[2]!;
+    const target = WEEKDAYS.indexOf(name.slice(0, 3));
+    const end = match.index + match[0].length;
+    const separator = name.endsWith("day") ? /^[ \t]*,?[ \t]*$/ : /^\.?[ \t]*,?[ \t]*$/;
+    const calendarDate = calendarDates.find(({ index }) => index >= end && separator.test(lower.slice(end, index)));
+    // An adjacent month/day and weekday describe the same night.
+    if (calendarDate) {
+      if (calendarDate.value && new Date(`${calendarDate.value}T12:00:00Z`).getUTCDay() !== target) calendarDate.value = null;
+      continue;
+    }
+    if (name === "sat" || name === "sun") continue;
     let ahead = (target - todayIndex + 7) % 7;
     if (match[1]?.trim() === "next" && ahead === 0) ahead = 7;
     found.push({ index: match.index, value: addDays(today, ahead) });

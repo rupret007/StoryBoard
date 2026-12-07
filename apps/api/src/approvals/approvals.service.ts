@@ -14,7 +14,8 @@ import {
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
-  outboundEmailBatchPayloadSchema
+  outboundEmailBatchPayloadSchema,
+  type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
   ApprovalReconciliationOutcome,
@@ -1102,7 +1103,8 @@ export class ApprovalsService {
           startsAt: updatedOpportunity.targetDate,
           locationName: updatedOpportunity.venue?.name ?? null
         },
-        update: {
+        // Operations may have recorded a precise show time after the booking was confirmed.
+        update: previouslyConfirmed ? { status: "confirmed" } : {
           status: "confirmed",
           venueId: updatedOpportunity.venueId,
           title: updatedOpportunity.title,
@@ -1342,13 +1344,30 @@ export class ApprovalsService {
             canExecute: completeCounts.readyToExecute > 0 || completeCounts.pendingDecision > 0,
             canReconcile: completeCounts.needsReconciliation > 0
           };
+    const socialVisibility = excludeSocialPostBatch
+      ? { actionType: { not: "social_post_batch" as const } }
+      : {};
+    const terminalReconciliation = {
+      reconciliations: {
+        some: {
+          outcome: { in: [...APPROVAL_RECONCILIATION_FINAL_OUTCOMES] },
+          artistId
+        }
+      }
+    };
     const queueQuery = {
       where: {
         artistId,
         status: { in: [...APPROVAL_LIFECYCLE_RELEVANT_STATUSES] },
-        ...(excludeSocialPostBatch
-          ? { actionType: { not: "social_post_batch" as const } }
-          : {})
+        ...socialVisibility,
+        // Reconciled receipts stay out of this window so older closed checks
+        // cannot push a still-waiting pitch off the first page.
+        reconciliations: {
+          none: {
+            outcome: { in: [...APPROVAL_RECONCILIATION_FINAL_OUTCOMES] },
+            artistId
+          }
+        }
       },
       include: {
         bookingCampaign: {
@@ -1379,7 +1398,20 @@ export class ApprovalsService {
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }]
     } satisfies Prisma.ApprovalRequestFindManyArgs;
-    const rows = await this.prisma.client.approvalRequest.findMany({ ...queueQuery, ...queryWindow });
+    const [attentionRows, reconciledRows] = await Promise.all([
+      this.prisma.client.approvalRequest.findMany({ ...queueQuery, ...queryWindow }),
+      this.prisma.client.approvalRequest.findMany({
+        ...queueQuery,
+        where: {
+          artistId,
+          status: { in: [ApprovalStatus.approved, ApprovalStatus.failed] },
+          ...socialVisibility,
+          ...terminalReconciliation
+        },
+        ...queryWindow
+      })
+    ]);
+    const rows = [...attentionRows, ...reconciledRows];
     const projectRows = (results: typeof rows) => results.flatMap((row) => {
       const item = projectApprovalLifecycleItem(
         row,
@@ -1818,31 +1850,59 @@ export class ApprovalsService {
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
       throw new BadRequestException("Only a pending campaign pitch can be approved to send here. Open Approvals to review the saved request.");
     }
+    await this.assertCurrentCampaignSend(tx, artistId, approval, campaign, payload.data.drafts);
+    return {
+      actionType: "outbound_email_send_batch",
+      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
+    };
+  }
+
+  private async assertCurrentCampaignSend(
+    tx: Prisma.TransactionClient,
+    artistId: string,
+    approval: ApprovalRequest,
+    campaign: NonNullable<OutboundEmailBatchPayload["campaign"]>,
+    drafts: { message: { to: string } }[]
+  ) {
     const deliveries = await tx.bookingCampaignDelivery.findMany({
       where: {
         artistId, approvalId: approval.id, status: "pending",
         recipientId: { in: campaign.recipients.map(({ recipientId }) => recipientId) },
         recipient: {
-          campaign: { id: campaign.campaignId, artistId, approvalRequestId: approval.id },
+          campaign: {
+            id: campaign.campaignId, artistId,
+            ...(approval.actionType === "outbound_email_batch" ? { approvalRequestId: approval.id } : {})
+          },
           prospect: { artistId },
           status: "approval_requested"
         }
       },
-      select: { recipientId: true, recipient: { select: { contact: { select: { artistId: true, email: true } } } } }
+      select: {
+        recipientId: true,
+        recipient: {
+          select: {
+            campaign: { select: { approvalRequestId: true } },
+            contact: { select: { artistId: true, email: true } }
+          }
+        }
+      }
     });
-    const contacts = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient.contact]));
+    const recipients = new Map(deliveries.map(({ recipientId, recipient }) => [recipientId, recipient]));
     const addressesMatch = campaign.recipients.every(({ recipientId }, index) => {
-      const contact = contacts.get(recipientId);
+      const recipient = recipients.get(recipientId);
+      if (!recipient) return false;
+      const { contact } = recipient;
+      // Some saved approvals carry the reviewed address only in the payload.
+      // Campaign preparation records both the delivery mode and the approval link.
+      if (!contact && campaign.deliveryMode === undefined && recipient.campaign.approvalRequestId === null) {
+        return true;
+      }
       return contact?.artistId === artistId &&
-        contact.email?.trim().toLowerCase() === payload.data.drafts[index]?.message.to.trim().toLowerCase();
+        contact.email?.trim().toLowerCase() === drafts[index]?.message.to.trim().toLowerCase();
     });
-    if (contacts.size !== campaign.recipients.length || !addressesMatch) {
-      throw new BadRequestException("The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending.");
+    if (drafts.length !== campaign.recipients.length || recipients.size !== campaign.recipients.length || !addressesMatch) {
+      throw new BadRequestException("The campaign or a recipient has changed. Nothing was sent.");
     }
-    return {
-      actionType: "outbound_email_send_batch",
-      payload: { ...(approval.payload as object), campaign: { ...campaign, deliveryMode: "send_on_execution" } }
-    };
   }
 
   async reject(
@@ -2044,7 +2104,7 @@ export class ApprovalsService {
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.
       if (followUpContext?.followUp) {
-        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message));
+        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message), now);
       }
       // Every outbound booking email: a venue marked do not contact, or an
       // address that opted out, since this approval was prepared stops it here.
@@ -2061,6 +2121,9 @@ export class ApprovalsService {
         data: { executionAttemptedAt: now }
       });
       if (changed.count === 1) {
+        if (approvalRow.actionType === "outbound_email_send_batch" && followUpContext?.campaign) {
+          await this.assertCurrentCampaignSend(tx, artistId, approvalRow, followUpContext.campaign, followUpContext.drafts);
+        }
         await tx.auditEvent.create({
           data: {
             artistId,

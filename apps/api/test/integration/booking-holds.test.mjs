@@ -153,3 +153,29 @@ test("expired and expiring holds come first; release and Booked it both end a ho
   assert.deepEqual((await holdTasks(artistId, soon.id)).map((task) => task.status), ["done"]);
   assert.deepEqual((await holds.list(artistId)).holds.map((hold) => hold.title), ["Later show"]);
 });
+
+test("a hold stops blocking its night at midnight after its last day in the band's zone", async () => {
+  const ctx = await band("expiry");
+  const artistId = ctx.artist.id;
+  const old = await booking(ctx, "Earlier hold");
+  const next = await booking(ctx, "New hold");
+  const nearby = await booking(ctx, "Adjacent hold");
+  await client.artistBookingProfile.create({ data: { artistId, homeCity: "Home City" } });
+  await client.venue.update({ where: { id: old.venueId }, data: { city: "Far City" } });
+  const beforeMidnight = new Date("2026-11-02T05:59:59.999Z");
+  const midnight = new Date("2026-11-02T06:00:00.000Z");
+  const date = "2026-11-14";
+  const nextHold = { date, expiresOn: "2026-11-07" };
+  const adjacentHold = { ...nextHold, date: "2026-11-13" };
+
+  await holds.place(artistId, old.id, { date, expiresOn: "2026-11-01" }, ctx.actor, beforeMidnight);
+  await assert.rejects(holds.place(artistId, next.id, nextHold, ctx.actor, beforeMidnight), (error) => error.status === 409);
+  await assert.rejects(holds.place(artistId, nearby.id, adjacentHold, ctx.actor, beforeMidnight), /Travel day/);
+
+  const placed = await holds.place(artistId, next.id, nextHold, ctx.actor, midnight);
+  assert.deepEqual(placed.conflicts, []);
+  assert.deepEqual((await holds.place(artistId, nearby.id, adjacentHold, ctx.actor, midnight)).conflicts, []);
+  const listed = (await holds.list(artistId, midnight)).holds;
+  assert.equal(listed.find((hold) => hold.id === old.id).state, "expired");
+  assert.deepEqual(listed.find((hold) => hold.id === next.id).conflicts, []);
+});

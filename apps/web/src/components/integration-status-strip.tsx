@@ -20,8 +20,8 @@ function providerStatus(mode: string | undefined) {
 }
 
 export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistId: string; canConnectGoogle: boolean }) {
-  const [data, setData] = useState<StatusResponse | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  const [result, setResult] = useState<{ artistId: string; data: StatusResponse | null } | null>(null);
+  const data = result?.artistId === artistId ? result.data : undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -32,11 +32,11 @@ export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistI
           { cache: "no-store" }
         );
         if (!cancelled) {
-          setData(res);
+          setResult({ artistId, data: res });
         }
       } catch {
         if (!cancelled) {
-          setUnavailable(true);
+          setResult({ artistId, data: null });
         }
       }
     })();
@@ -47,7 +47,7 @@ export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistI
 
   const connectHref = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
 
-  if (unavailable) {
+  if (data === null) {
     return (
       <p role="status" className="text-[11px] text-[var(--text-muted)]">
         StoryBoard couldn’t check connected services. Refresh this page to check again.
