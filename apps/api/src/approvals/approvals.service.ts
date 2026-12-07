@@ -1102,7 +1102,8 @@ export class ApprovalsService {
           startsAt: updatedOpportunity.targetDate,
           locationName: updatedOpportunity.venue?.name ?? null
         },
-        update: {
+        // Operations may have recorded a precise show time after the booking was confirmed.
+        update: previouslyConfirmed ? {} : {
           status: "confirmed",
           venueId: updatedOpportunity.venueId,
           title: updatedOpportunity.title,
