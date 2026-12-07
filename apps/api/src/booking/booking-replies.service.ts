@@ -22,6 +22,7 @@ import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolv
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-health";
 import type { GmailThreadMessage } from "../integrations/adapters/adapter.types";
 import { GMAIL_READONLY_SCOPE } from "../integrations/google-oauth.constants";
+import { dateOnly } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
@@ -352,6 +353,10 @@ export class BookingRepliesService {
           const opportunity = await tx.bookingOpportunity.findFirst({ where: { id: fresh.opportunityId, artistId } });
           if (!opportunity) throw new NotFoundException("Booking opportunity not found");
           if (opportunity.stage === BookingStage.closed) throw new BadRequestException("Cannot apply terms to a closed opportunity");
+          const heldDate = opportunity.stage === BookingStage.hold ? opportunity.targetDate : null;
+          if (heldDate && fresh.proposedDate && !replyOfferedDates(fresh).includes(dateOnly(heldDate))) {
+            throw new BadRequestException("This reply offers a different date. Move or release the hold before applying terms.");
+          }
           const terms = mergeAppliedBookingTerms(
             {
               targetDate: opportunity.targetDate,
@@ -360,7 +365,7 @@ export class BookingRepliesService {
               negotiationConditions: opportunity.negotiationConditions
             },
             {
-              proposedDate: fresh.proposedDate,
+              proposedDate: heldDate ? null : fresh.proposedDate,
               proposedFeeMinor: fresh.proposedFeeMinor,
               proposedCurrency: fresh.proposedCurrency,
               materialConditions: fresh.materialConditions
