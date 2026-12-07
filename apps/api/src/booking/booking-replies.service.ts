@@ -220,6 +220,11 @@ export class BookingRepliesService {
     if (!settings.deploymentEnabled || !settings.scopeReady) throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
     const adapters = await this.registry.resolveForArtist(artistId);
     if (adapters.gmail.mode !== "real") throw new ServiceUnavailableException("Gmail reply synchronization requires a real Gmail connection");
+    // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also
+    // yields a real adapter. Only this band's Google connection may be read.
+    if (!(await this.registry.artistHasGoogleConnection(artistId))) {
+      throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
+    }
     const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
     let created = 0;
     let failed = 0;
