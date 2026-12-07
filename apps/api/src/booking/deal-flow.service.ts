@@ -26,6 +26,7 @@ import { ApprovalStatus, BookingStage, DealStatus, TaskStatus } from "../generat
 import { ApprovalsService } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
+import { releaseBookingHold } from "./booking-holds.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
 import { applyStageSignal } from "./stage-automation";
 import { assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
@@ -438,6 +439,9 @@ export class DealFlowService {
       const deal = await this.lockDeal(tx, artistId, dealId);
       if (!isOpenDealStatus(deal.status)) throw new BadRequestException(`This deal is already ${deal.status}.`);
       const updated = await tx.dealOffer.update({ where: { id: deal.id }, data: { status: DealStatus.declined } });
+      if (deal.opportunity?.artistId === artistId && deal.opportunity.stage === BookingStage.hold) {
+        await releaseBookingHold(tx, artistId, deal.opportunity.id, actor);
+      }
       await this.writeMemo(tx, deal, { source: "pass", replyId: this.dealContext(deal.memos).replyId, status: updated.status, offer: offerTerms(deal) });
       await this.finishReviewTasks(tx, artistId, deal.id);
       await this.audit(tx, artistId, deal.id, "deal.passed", actor, { opportunityId: deal.opportunityId });
