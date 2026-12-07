@@ -10,13 +10,15 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, sheetMod, controllerMod, membershipMod, rolesMod] = await Promise.all([
+const [prismaMod, auditMod, sheetMod, controllerMod, membershipMod, rolesMod, operationsMod, payoutsMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("operations/settlement-sheet.service.js"),
   load("operations/settlement-sheet.controller.js"),
   load("auth/membership.service.js"),
-  load("auth/role-policy.service.js")
+  load("auth/role-policy.service.js"),
+  load("operations/operations.service.js"),
+  load("member-payouts/member-payouts.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
@@ -160,6 +162,29 @@ test("finalized sheets show the recorded totals and shares even when deal terms 
   assert.equal(fromSavedTerms.terms.guaranteeMinor, 12000);
   assert.deepEqual([fromSavedTerms.grossMinor, fromSavedTerms.netMinor], [16000, 15500]);
   assert.deepEqual(fromSavedTerms.splits.map((split) => [split.bandMemberId, split.amountMinor]), [[ctx.members[0].id, 15500]]);
+});
+
+test("a positive settlement stays editable until its net is assigned to members", async () => {
+  const ctx = await band("unassigned", [null, null]);
+  const artistId = ctx.artist.id;
+  const eventId = ctx.event.id;
+  const operations = new operationsMod.OperationsService(prisma, audit, {});
+  const payouts = new payoutsMod.MemberPayoutsService(prisma, audit);
+  const deal = { type: "guarantee", guaranteeMinor: 20001 };
+  const saved = await sheets.save(artistId, eventId, { deal }, ctx.actor);
+  const id = saved.settlement.id;
+  const finalize = () => operations.finalizeSettlement(artistId, id, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  assert.deepEqual(saved.splits, []);
+  await assert.rejects(finalize, /Assign member splits before finalizing/);
+  assert.equal((await client.settlement.findUniqueOrThrow({ where: { id } })).status, "draft");
+  assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 0);
+
+  const splits = ctx.members.map((member) => ({ bandMemberId: member.id, basisPoints: 5000 }));
+  await sheets.save(artistId, eventId, { deal, splits }, ctx.actor);
+  assert.equal((await finalize()).id, id);
+  assert.equal((await finalize()).id, id);
+  assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 1);
+  assert.deepEqual((await payouts.list(artistId)).owed.map((row) => row.amountMinor).sort(), [10000, 10001]);
 });
 
 test("a settlement sheet write rolls back its numbers and splits when audit fails", async () => {

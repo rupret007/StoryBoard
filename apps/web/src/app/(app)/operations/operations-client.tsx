@@ -447,7 +447,7 @@ function SettlementRow({ settlement, canManage, busy, save }: { settlement: Sett
       {canManage && merchTotals && merchTotals.pendingMinor > 0
         ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={addMerch}>Add merch to gross</button>
         : null}
-      <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save(`/settlements/${id}/finalize`, {})}>Finalize PDF</button>
+      <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save(`/settlements/${id}/finalize`, {}).catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
     </div> : <Badge variant="success">finalized</Badge>}
   </div>;
 }

@@ -1213,6 +1213,9 @@ export class OperationsService {
           const expenseMinor = expenses._sum.amountMinor ?? 0;
           const netMinor = settlement.grossMinor - expenseMinor;
           if (netMinor < 0) throw new BadRequestException("Settlement expenses exceed gross revenue");
+          if (netMinor > 0 && !settlement.splits.length) {
+            throw new BadRequestException("Assign member splits before finalizing. Open the show-night settlement sheet to enter the shares.");
+          }
           const allocated = allocateSettlementSplits(netMinor, settlement.splits.map((split) => ({ bandMemberId: split.bandMemberId, basisPoints: split.basisPoints })));
           const amountByMember = new Map(allocated.map((split) => [split.bandMemberId, split.amountMinor]));
           const splitAmounts = settlement.splits.map((split) => ({ ...split, amountMinor: amountByMember.get(split.bandMemberId) ?? 0 }));

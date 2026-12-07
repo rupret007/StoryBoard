@@ -9,7 +9,7 @@ const sheet = (patch = {}) => ({
   merchAppliedMinor: 0, expenses: [{ id: "x1", description: "Example gas", amountMinor: 2500 }], otherCurrencyExpenses: 0, expenseMinor: 2500,
   grossMinor: 40000, netMinor: 37500, grossEditedByHand: false,
   splits: [{ bandMemberId: "m1", name: "Example One", basisPoints: 5000, amountMinor: 18750 }, { bandMemberId: "m2", name: "Example Two", basisPoints: 5000, amountMinor: 18750 }],
-  splitsReason: null, ...patch
+  splitsReason: null, members: [], ...patch
 });
 const shows = [{ id: "e1", title: "Example Hall show", type: "gig" }, { id: "r1", title: "Example rehearsal", type: "rehearsal" }];
 
@@ -141,4 +141,36 @@ test("finalization hides the loaded draft and reloads the selected show's record
     ["test-band", "/settlement-sheets/e1", "GET", null],
     ["test-band", "/settlement-sheets/e1", "GET", null]
   ]);
+});
+
+test("a sheet with no default shares lets the operator assign and save a split", async () => {
+  const requests = [];
+  const card = load(requests, async (_path, init) => sheet({
+    settlement: { id: "s1", status: "draft" },
+    splits: (init?.json?.splits ?? []).map((split) => ({ ...split, name: split.bandMemberId === "m1" ? "Example One" : "Example Two", amountMinor: 37500 * split.basisPoints / 10000 })),
+    splitsReason: "No active member has a default split yet. Choose the splits on this sheet.",
+    members: [{ id: "m1", name: "Example One" }, { id: "m2", name: "Example Two" }]
+  }));
+  const props = { artistId: "test-band", canManage: true, shows, settlements: [], onSaved() {} };
+  const { component } = card;
+  const submit = () => elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  const tree = await card.loadSheet(props);
+  input(tree, "Example One").props.onChange({ target: { value: "60" } });
+  input(component.render(props), "Example Two").props.onChange({ target: { value: "30" } });
+  submit();
+  assert.match(text(component.render(props)), /Member splits must total 100%/);
+  assert.equal(requests.length, 1);
+
+  input(component.render(props), "Example Two").props.onChange({ target: { value: "40" } });
+  submit();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests)[1][3].splits, [{ bandMemberId: "m1", basisPoints: 6000 }, { bandMemberId: "m2", basisPoints: 4000 }]);
+
+  elements(component.render(props)).find(({ type, props: p }) => type === "button" && p.children === "Edit member shares").props.onClick();
+  assert.equal(input(component.render(props), "Example One").props.value, "60");
+  input(component.render(props), "Example One").props.onChange({ target: { value: "50" } });
+  input(component.render(props), "Example Two").props.onChange({ target: { value: "50" } });
+  submit();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests)[2][3].splits, [{ bandMemberId: "m1", basisPoints: 5000 }, { bandMemberId: "m2", basisPoints: 5000 }]);
 });

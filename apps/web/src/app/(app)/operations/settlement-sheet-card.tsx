@@ -3,6 +3,7 @@
 import {
   SETTLEMENT_DEAL_TYPES,
   SETTLEMENT_DEAL_TYPE_LABELS,
+  SETTLEMENT_SPLIT_BASIS_POINTS,
   parseCurrencyToMinor,
   settlementDealGross,
   type SettlementDeal,
@@ -31,6 +32,7 @@ export type SettlementSheet = {
   grossEditedByHand: boolean;
   splits: { bandMemberId: string; name: string; basisPoints: number; amountMinor: number | null }[];
   splitsReason: string | null;
+  members: { id: string; name: string }[];
 };
 
 type Fields = { type: SettlementDealType; guarantee: string; doorGross: string; doorCosts: string; share: string; deposit: string };
@@ -96,6 +98,7 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
   const [loaded, setLoaded] = useState<SettlementSheet | null>(null);
   const [revision, setRevision] = useState(0);
   const [fields, setFields] = useState<Fields>(fieldsFrom(null));
+  const [memberPercents, setMemberPercents] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -113,6 +116,7 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
         if (cancelled) return;
         setLoaded(next);
         setFields(fieldsFrom(next.terms));
+        setMemberPercents(null);
       })
       .catch(() => {
         if (!cancelled) setError("The sheet could not be loaded.");
@@ -128,15 +132,31 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
       setError(parsed.message);
       return;
     }
+    const splits = [];
+    if (memberPercents && (sheet.splits.length || Object.values(memberPercents).some((value) => value.trim()))) {
+      for (const member of sheet.members) {
+        const share = percentToBasisPoints(memberPercents[member.id] ?? "");
+        if (!share.ok) {
+          setError(`Enter ${member.name}'s share as a percent from 0 to 100 with up to two decimal places.`);
+          return;
+        }
+        if (share.basisPoints) splits.push({ bandMemberId: member.id, basisPoints: share.basisPoints });
+      }
+      if (splits.reduce((sum, split) => sum + split.basisPoints, 0) !== SETTLEMENT_SPLIT_BASIS_POINTS) {
+        setError("Member splits must total 100%.");
+        return;
+      }
+    }
     setBusy(true);
     setError("");
     setMessage("");
     try {
       const saved = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(sheet.event.id)}`, {
-        method: "PUT", json: { currency: sheet.currency, deal: parsed.deal }
+        method: "PUT", json: { currency: sheet.currency, deal: parsed.deal, ...(splits.length ? { splits } : {}) }
       });
       setLoaded(saved);
       setFields(fieldsFrom(saved.terms));
+      setMemberPercents(null);
       setMessage("Settlement sheet saved as a draft. Nothing was paid or sent.");
       onSaved();
     } catch (cause) {
@@ -229,6 +249,27 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
                 ))}
               </ul>
             ) : <p className="text-xs text-[var(--text-muted)]">{sheet.splitsReason ?? "No member splits yet."}</p>}
+            {editable && sheet.splits.length > 0 && sheet.members.length > 0 && memberPercents === null ? (
+              <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => {
+                setMemberPercents(Object.fromEntries(sheet.splits.map((split) => [split.bandMemberId, String(split.basisPoints / 100)])));
+              }}>Edit member shares</button>
+            ) : null}
+            {editable && sheet.members.length > 0 && (!sheet.splits.length || memberPercents !== null) ? (
+              <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+                <legend className="sb-label">Member shares (%)</legend>
+                {sheet.members.map((member) => (
+                  <label key={member.id} className="block">
+                    <span className="sb-label">{member.name}</span>
+                    <input className="sb-input mt-1.5" inputMode="decimal" value={memberPercents?.[member.id] ?? ""}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setMemberPercents((current) => ({ ...current, [member.id]: value }));
+                      }} />
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+            {editable && !sheet.splits.length && !sheet.members.length ? <p className="text-xs text-[var(--text-muted)]">Add active members on the Band page to assign shares.</p> : null}
             {editable ? <button type="submit" className="sb-btn-primary min-h-11" disabled={busy}>{busy ? "Saving…" : "Save settlement sheet"}</button> : null}
           </form>
         ) : eventId && !error ? <p role="status" className="mt-3 text-sm">Loading settlement sheet…</p> : null}
