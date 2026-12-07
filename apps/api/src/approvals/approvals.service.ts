@@ -1342,13 +1342,30 @@ export class ApprovalsService {
             canExecute: completeCounts.readyToExecute > 0 || completeCounts.pendingDecision > 0,
             canReconcile: completeCounts.needsReconciliation > 0
           };
+    const socialVisibility = excludeSocialPostBatch
+      ? { actionType: { not: "social_post_batch" as const } }
+      : {};
+    const terminalReconciliation = {
+      reconciliations: {
+        some: {
+          outcome: { in: [...APPROVAL_RECONCILIATION_FINAL_OUTCOMES] },
+          artistId
+        }
+      }
+    };
     const queueQuery = {
       where: {
         artistId,
         status: { in: [...APPROVAL_LIFECYCLE_RELEVANT_STATUSES] },
-        ...(excludeSocialPostBatch
-          ? { actionType: { not: "social_post_batch" as const } }
-          : {})
+        ...socialVisibility,
+        // Reconciled receipts stay out of this window so older closed checks
+        // cannot push a still-waiting pitch off the first page.
+        reconciliations: {
+          none: {
+            outcome: { in: [...APPROVAL_RECONCILIATION_FINAL_OUTCOMES] },
+            artistId
+          }
+        }
       },
       include: {
         bookingCampaign: {
@@ -1379,7 +1396,20 @@ export class ApprovalsService {
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }]
     } satisfies Prisma.ApprovalRequestFindManyArgs;
-    const rows = await this.prisma.client.approvalRequest.findMany({ ...queueQuery, ...queryWindow });
+    const [attentionRows, reconciledRows] = await Promise.all([
+      this.prisma.client.approvalRequest.findMany({ ...queueQuery, ...queryWindow }),
+      this.prisma.client.approvalRequest.findMany({
+        ...queueQuery,
+        where: {
+          artistId,
+          status: { in: [ApprovalStatus.approved, ApprovalStatus.failed] },
+          ...socialVisibility,
+          ...terminalReconciliation
+        },
+        ...queryWindow
+      })
+    ]);
+    const rows = [...attentionRows, ...reconciledRows];
     const projectRows = (results: typeof rows) => results.flatMap((row) => {
       const item = projectApprovalLifecycleItem(
         row,
