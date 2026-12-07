@@ -150,6 +150,7 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
   const draft = sheet ? dealFromFields(fields) : null;
   const locked = sheet?.settlement && sheet.settlement.status !== "draft" && sheet.settlement.status !== "ready";
   const readFinalized = sheet?.settlement?.status === "finalized";
+  const currentExpenseMinor = sheet?.expenses.reduce((sum, expense) => sum + expense.amountMinor, 0);
   const preview = !locked && draft?.ok ? settlementDealGross(draft.deal) : null;
   const editable = canManage && !locked;
   const set = (key: keyof Fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
@@ -212,11 +213,14 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
               </dl>
             ) : null}
             <dl className="grid grid-cols-2 gap-1">
-              {readFinalized && sheet.grossMinor != null ? <><dt>Finalized gross</dt><dd>{money(sheet.grossMinor)}</dd></> : null}
+              {sheet.settlement && sheet.grossMinor != null ? <><dt>{readFinalized ? "Finalized gross" : "Saved gross"}</dt><dd>{money(sheet.grossMinor)}</dd></> : null}
               <dt>Merch included</dt><dd>{money(sheet.merchAppliedMinor)}</dd>
-              <dt>Show expenses</dt><dd>{money(sheet.expenseMinor)}</dd>
-              {sheet.netMinor != null ? <><dt>{readFinalized ? "Finalized net" : "Saved net to split"}</dt><dd>{money(sheet.netMinor)}</dd></> : null}
+              <dt>{sheet.settlement && !readFinalized ? "Saved show expenses" : "Show expenses"}</dt><dd>{money(sheet.expenseMinor)}</dd>
+              {sheet.netMinor != null ? <><dt>{readFinalized ? "Finalized net" : sheet.settlement ? "Saved net to split" : "Estimated net to split"}</dt><dd>{money(sheet.netMinor)}</dd></> : null}
             </dl>
+            {!locked && sheet.settlement && currentExpenseMinor != null && currentExpenseMinor !== sheet.expenseMinor ? (
+              <p className="text-xs text-amber-100">Current show expenses are {money(currentExpenseMinor)}. Review the change before saving or finalizing.</p>
+            ) : null}
             {sheet.otherCurrencyExpenses ? <p className="text-xs text-amber-100">{sheet.otherCurrencyExpenses} expense(s) in another currency are not counted here.</p> : null}
             {sheet.grossEditedByHand ? <p className="text-xs text-amber-100">The settlement gross was changed by hand after this sheet was saved. Saving the sheet again replaces it.</p> : null}
             {sheet.splits.length ? (

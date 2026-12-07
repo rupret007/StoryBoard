@@ -94,6 +94,24 @@ test("choosing a show loads its sheet, previews the deal, and saves the terms as
   assert.equal(saves, 1);
 });
 
+test("a draft sheet shows the saved shares and flags a later expense", async () => {
+  const card = load([], async () => sheet({
+    settlement: { id: "s1", status: "draft" }, termsSource: "saved",
+    grossMinor: 50000, expenseMinor: 0, netMinor: 50000, grossEditedByHand: true,
+    splits: [
+      { bandMemberId: "m1", name: "Example One", basisPoints: 6000, amountMinor: 30000 },
+      { bandMemberId: "m2", name: "Example Two", basisPoints: 4000, amountMinor: 20000 }
+    ]
+  }));
+  const tree = await card.loadSheet({ artistId: "test-band", canManage: true, shows, settlements: [], onSaved() {} });
+  assert.match(text(tree), /Deal pays\s+\$400\.00/);
+  assert.match(text(tree), /Saved gross\s+\$500\.00/);
+  assert.match(text(tree), /Saved show expenses\s+\$0\.00/);
+  assert.match(text(tree), /Saved net to split\s+\$500\.00/);
+  assert.match(text(tree), /Example One\s+·\s+60\s+%\s+\$300\.00/);
+  assert.match(text(tree), /Current show expenses are\s+\$25\.00/);
+});
+
 test("bad figures are refused before any save, and a finalized or read-only sheet has no save button", async () => {
   const requests = [];
   const card = load(requests, async () => sheet({ terms: null, termsSource: null, splits: [], splitsReason: "No active member has a default split yet. Choose the splits on this sheet." }));
