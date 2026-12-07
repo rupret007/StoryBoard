@@ -151,8 +151,7 @@ test("if execution fails before claiming the send, reread before offering a manu
 
 for (const [refusal, reason] of [
   ["Example Hall is marked do not contact. Nothing was sent.", /a venue marked Do not contact/i],
-  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i],
-  ["The campaign or a recipient has changed. Nothing was sent.", /campaign or a recipient has changed/i]
+  ["One recipient has opted out of booking email. Nothing was sent.", /opted out of booking email/i]
 ]) {
   test(`an unclaimed pitch blocked before sending explains the refusal: ${refusal}`, async () => {
     const { component, calls } = load({ respond: async (path) => {
@@ -173,6 +172,76 @@ for (const [refusal, reason] of [
     assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
   });
 }
+
+for (const [refusal, reason] of [
+  ["This booking is closed. Nothing was sent.", /booking is closed/i],
+  ["The saved recipient changed. Nothing was sent.", /recipient.*changed/i],
+  ["The campaign or a recipient has changed. Nothing was sent.", /campaign or a recipient has changed.*Open the campaign/i],
+  ["The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending.", /open the campaign/i],
+  ["These follow-ups are no longer allowed (a venue replied). Nothing was sent.", /follow-up.*review/i],
+  ["BAD_REQUEST", /review.*approval/i]
+]) {
+  test(`an unclaimed send refused with HTTP 400 gives safe next steps (${refusal})`, async () => {
+    const { component, calls } = load({ respond: async (path) => {
+      if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
+      return { status: "approved", executionAttemptedAt: null };
+    } });
+    button(render(component, queue([approval()])), "Approve and send").props.onClick();
+    await settle();
+
+    const after = render(component, queue([]));
+    const copy = words(after);
+    assert.match(copy, /booker@example\.test.*Not sent.*Nothing was sent/);
+    assert.match(copy, reason);
+    assert.doesNotMatch(copy, /Gmail|try again|Retry approved send|BAD_REQUEST/i);
+    assert.equal(button(after, "Retry approved send"), undefined);
+    assert.deepEqual(bookingCopyLintViolations(copy), []);
+    assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
+  });
+}
+
+test("the missing Gmail connection refusal still offers a retry after reading the unclaimed approval", async () => {
+  const { component } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) {
+      throw Object.assign(new Error("Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."), { status: 400 });
+    }
+    return { status: "approved", executionAttemptedAt: null };
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+
+  const after = render(component, queue([]));
+  assert.match(words(after), /Check Gmail is connected for this band/);
+  assert.ok(button(after, "Retry approved send"));
+});
+
+test("a refusal with no readable receipt asks the operator to check status before taking action", async () => {
+  const { component } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw Object.assign(new Error("This booking is closed. Nothing was sent."), { status: 400 });
+    if (path === "/approvals/a1") throw new Error("STATUS_UNAVAILABLE");
+    return {};
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+
+  const after = render(component, queue([]));
+  assert.match(words(after), /Could not confirm send.*Refresh Approvals/);
+  assert.doesNotMatch(words(after), /Gmail|Nothing was sent|STATUS_UNAVAILABLE/);
+  assert.equal(button(after, "Retry approved send"), undefined);
+});
+
+test("a campaign changed during approve and send tells the operator to review the campaign", async () => {
+  const { component, calls } = load({ respond: async () => {
+    throw Object.assign(new Error("The campaign or a recipient has changed. Open the campaign and review the saved email addresses before sending."), { status: 400 });
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+
+  const copy = words(render(component, queue([approval()])));
+  assert.match(copy, /campaign or a recipient has changed.*Open the campaign/i);
+  assert.doesNotMatch(copy, /Gmail|trying again|Retry approved send/);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+});
 
 test("the saved send outcome takes precedence over an execute refusal", async () => {
   const { component } = load({ respond: async (path) => {

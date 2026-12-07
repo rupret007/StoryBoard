@@ -36,26 +36,40 @@ type SendResult = {
   review?: "needs-reconciliation" | "execution-in-progress";
 };
 
-function sendRefusal(cause: unknown): string | null {
+type SendRefusal = { reason: string; nextStep: string };
+
+function sendRefusal(cause: unknown): SendRefusal | null {
   const { status, message } = record(cause);
-  if (status !== 400 || typeof message !== "string") return null;
-  if (message === "The campaign or a recipient has changed. Nothing was sent.") {
-    return "The campaign or a recipient has changed.";
+  if (status !== 400) return null;
+  // The Gmail readiness guard refuses before the execution claim and can
+  // clear after a band owner connects Gmail. Other 400s need review.
+  if (message === "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.") {
+    return null;
   }
-  if (/ (?:is|are) marked do not contact\. Nothing was sent\.$/.test(message)) {
-    return "This pitch includes a venue marked Do not contact.";
+  const text = typeof message === "string" ? message : "";
+  const reviewRecipients = "Review the recipients before preparing a new pitch.";
+  if (/ (?:is|are) marked do not contact\. Nothing was sent\.$/.test(text)) {
+    return { reason: "This pitch includes a venue marked Do not contact.", nextStep: reviewRecipients };
   }
-  if (/^(?:One recipient has|\d+ recipients have) opted out of booking email\. Nothing was sent\.$/.test(message)) {
-    return "A recipient has opted out of booking email.";
+  if (/^(?:One recipient has|\d+ recipients have) opted out of booking email\. Nothing was sent\.$/.test(text)) {
+    return { reason: "A recipient has opted out of booking email.", nextStep: reviewRecipients };
   }
-  return null;
+  if (/\b(?:closed (?:booking|opportunity)|(?:booking|opportunity) (?:is |was |has been )?closed)\b/i.test(text)) {
+    return { reason: "This booking is closed.", nextStep: "Open the booking to review its status." };
+  }
+  if (/\bcampaign\b.*\bchanged\b/i.test(text)) {
+    return { reason: "The campaign or a recipient has changed.", nextStep: "Open the campaign and review the saved email addresses." };
+  }
+  if (/\b(?:recipient|email address)\b.*\b(?:changed|no longer matches)\b/i.test(text)) {
+    return { reason: "The saved recipient has changed.", nextStep: "Review the venue’s email address before preparing a new pitch." };
+  }
+  if (text.startsWith("These follow-ups are no longer allowed")) {
+    return { reason: "This follow-up is no longer eligible.", nextStep: "Review the booking and the campaign’s follow-up schedule." };
+  }
+  return { reason: "StoryBoard refused this pitch.", nextStep: "Review the approval and booking details." };
 }
 
-function reviewRecipients(refusal: string) {
-  return `${refusal} Nothing was sent. Review the recipients before preparing a new pitch.`;
-}
-
-function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, refusal: string | null): SendResult {
+function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, refusal: SendRefusal | null): SendResult {
   const execution = record(record(receipt?.payload).executionResult);
   const byRecipient = new Map((Array.isArray(execution.sent) ? execution.sent : []).map((entry) => {
     const result = record(entry);
@@ -78,7 +92,8 @@ function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest 
   const review = receipt?.status === "failed" ? "needs-reconciliation"
     : receipt?.status === "approved" && receipt.executionAttemptedAt ? "execution-in-progress"
     : undefined;
-  const nextStep = blocked ? reviewRecipients(blocked)
+  const nextStep = blocked ? `${blocked.reason} Nothing was sent. ${blocked.nextStep}`
+    : refusal ? "Refresh Approvals to see the recorded send status."
     : retry ? "Check Gmail is connected for this band, then try this approved send again."
     : "Check Gmail before sending again. Refresh Approvals to see the recorded status.";
   return {
@@ -120,14 +135,14 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
               approval,
               messages: [],
               retry: false,
-              nextStep: refusal ? reviewRecipients(refusal)
+              nextStep: refusal ? `${refusal.reason} ${refusal.nextStep}`
                 : operatorActionErrorMessage(cause, "Could not confirm your approval. Refresh the queue to see its status before trying again.")
             };
           }
         }
         if (!result) {
           let receipt: ApprovalRequest | null;
-          let refusal: string | null = null;
+          let refusal: SendRefusal | null = null;
           try {
             receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, { method: "POST", json: {} });
           } catch (cause) {
