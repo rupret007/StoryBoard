@@ -135,5 +135,8 @@ test("a booking whose contact hard-bounced is dropped with a way forward, and th
   assert.equal(byTitle["Example Club show"].inputs.bounced, true);
   assert.match(byTitle["Example Club show"].reason, /bounced.*phone or their booking form/);
   assert.equal(byTitle["Example Club second room"].inputs.bounced, false);
+  assert.equal(byTitle["Example Club second room"].action, "drop", "a manual opt-out must drop at list time, same as prepare/execute");
+  assert.equal(byTitle["Example Club second room"].inputs.optedOut, true);
+  assert.match(byTitle["Example Club second room"].reason, /asked not to be pitched/);
   assert.doesNotMatch(JSON.stringify(view), /@/, "no addresses in the view");
 });

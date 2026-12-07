@@ -3,6 +3,7 @@ import {
   bookingNextAction,
   bookingNextActionNeedsPerson,
   campaignIntentToReply,
+  isBookingOptedOut,
   offerChecks,
   type BookingNextActionDecision,
   type BookingNextActionFact,
@@ -60,7 +61,7 @@ export class BookingNextActionsService {
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
     });
     const ids = bookings.map((row) => row.id);
-    const [recipients, deals, approvals, rulesRow, bouncedRows] = await Promise.all([
+    const [recipients, deals, approvals, rulesRow, optOutRows] = await Promise.all([
       ids.length
         ? db.bookingCampaignRecipient.findMany({
             where: { opportunityId: { in: ids } },
@@ -93,10 +94,13 @@ export class BookingNextActionsService {
           })
         : Promise.resolve([]),
       db.bandBookingRules.findUnique({ where: { artistId } }),
-      db.bookingOptOut.findMany({ where: { artistId, kind: "email", source: "bounce" }, select: { value: true } })
+      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true, source: true } })
     ]);
-    // Addresses that hard-bounced. Used only as a yes/no per booking; the address itself is never returned.
-    const bouncedEmails = new Set(bouncedRows.map((row) => row.value.trim().toLowerCase()));
+    // Hard bounces keep their own drop copy. Reply/manual/domain blocks use optedOut.
+    const bouncedEmails = new Set(
+      optOutRows.filter((row) => row.kind === "email" && row.source === "bounce").map((row) => row.value.trim().toLowerCase())
+    );
+    const optOuts = optOutRows.filter((row) => row.source !== "bounce").map(({ kind, value }) => ({ kind, value }));
 
     const byBooking = new Map<string, typeof recipients>();
     for (const row of recipients) {
@@ -146,7 +150,10 @@ export class BookingNextActionsService {
         latestReply: campaignIntentToReply((latestReply?.intent ?? null) as CampaignReplyIntent),
         replyConfidence: latestReply?.confidence ?? null,
         declined: rows.some((row) => row.status === BookingCampaignRecipientStatus.declined),
-        optedOut: Boolean(booking.venue?.doNotContact),
+        optedOut: Boolean(booking.venue?.doNotContact) || rows.some((row) => {
+          const email = row.contact?.email;
+          return Boolean(email && isBookingOptedOut(email, optOuts));
+        }),
         bounced: rows.some((row) => Boolean(row.contact?.email && bouncedEmails.has(row.contact.email.trim().toLowerCase()))),
         openOffer: deal
           ? {
