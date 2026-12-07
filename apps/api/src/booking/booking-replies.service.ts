@@ -230,7 +230,7 @@ export class BookingRepliesService {
     if (!(await this.registry.artistHasGoogleConnection(artistId))) {
       throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
     }
-    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
+    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, opportunity: { select: { id: true, artistId: true } }, prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
     let created = 0;
     let failed = 0;
     // With the model off, each reply is read by rules as it arrives, so it never lands unread as "unclear".
@@ -238,10 +238,16 @@ export class BookingRepliesService {
     for (const delivery of deliveries) {
       // Legacy agent-campaign recipients were queued before opportunityId was wired in, so
       // delivery.recipient.opportunityId can be null even when the prospect is linked. Only
-      // fall back to the prospect's opportunity when that booking belongs to this band: a
-      // prospect can point at another band's booking, and a reply must never own it.
+      // use a recipient or prospect opportunity when that booking belongs to this band: either
+      // row can point at another band's booking, and a reply must never own it.
+      const recipientOpportunity = delivery.recipient.opportunity ?? null;
       const prospectOpportunity = delivery.recipient.prospect?.opportunity ?? null;
-      const resolvedOpportunityId = delivery.recipient.opportunityId ?? (prospectOpportunity && prospectOpportunity.artistId === artistId ? prospectOpportunity.id : null);
+      const resolvedOpportunityId =
+        recipientOpportunity && recipientOpportunity.artistId === artistId
+          ? recipientOpportunity.id
+          : prospectOpportunity && prospectOpportunity.artistId === artistId
+            ? prospectOpportunity.id
+            : null;
       try {
         const messages = await adapters.gmail.getTrackedThread(delivery.providerThreadId!);
         for (const message of messages.filter((item) => !item.isFromUser && item.messageId !== delivery.providerMessageId)) {

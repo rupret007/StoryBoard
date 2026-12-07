@@ -25,6 +25,7 @@ function serviceFixture({
   heldDates = [],
   knownContact = null,
   recipientOpportunityId = "opp-a",
+  recipientOpportunityArtistId = "artist-a",
   prospectOpportunityId = null,
   prospectOpportunityArtistId = "artist-a"
 } = {}) {
@@ -69,6 +70,7 @@ function serviceFixture({
             campaignId: "campaign-a",
             prospectId: "prospect-a",
             opportunityId: recipientOpportunityId,
+            opportunity: recipientOpportunityId ? { id: recipientOpportunityId, artistId: recipientOpportunityArtistId } : null,
             contact: { email: "buyer@example.test" },
             prospect: { id: "prospect-a", name: "A Buyer", opportunityId: prospectOpportunityId, opportunity: prospectOpportunityId ? { id: prospectOpportunityId, artistId: prospectOpportunityArtistId } : null }
           }
@@ -320,6 +322,37 @@ test("tracked-thread sync never links a prospect's opportunity that belongs to a
     recipientOpportunityId: null,
     prospectOpportunityId: "opp-b",
     prospectOpportunityArtistId: "artist-b"
+  });
+  const result = await service.sync("artist-a", "owner", "operator-a");
+  assert.equal(result.created, 1);
+  assert.equal(state.replies[0].artistId, "artist-a");
+  assert.equal(state.replies[0].opportunityId, null, "another band's booking is never linked");
+  assert.equal(state.audits.find((row) => row.action === "booking.stage_changed"), undefined, "no stage signal reaches the other band's booking");
+  assert.equal(state.opportunities[0].stage, "outreach", "the other band's booking stays where it was");
+});
+
+test("tracked-thread sync never links a recipient's opportunity that belongs to another band", async () => {
+  // The campaign recipient itself points at artist-b's booking. Same rule as the
+  // prospect fallback: artist-a's reply must stay unlinked so a hold, terms or
+  // confirmation cannot run against the other band, and its stage must not move.
+  const messages = [
+    {
+      messageId: "reply-recipient-crossband",
+      threadId: "thread-a",
+      fromEmail: "buyer@example.test",
+      subject: "Re: show",
+      snippet: "How about June 8? We have that night open.",
+      bodyText: "How about June 8? We have that night open.",
+      receivedAt: new Date().toISOString(),
+      isFromUser: false
+    }
+  ];
+  const { service, state } = serviceFixture({
+    threadMessages: messages,
+    existingOpportunity: { id: "opp-b", artistId: "artist-b", stage: "outreach" },
+    recipientOpportunityId: "opp-b",
+    recipientOpportunityArtistId: "artist-b",
+    prospectOpportunityId: null
   });
   const result = await service.sync("artist-a", "owner", "operator-a");
   assert.equal(result.created, 1);
