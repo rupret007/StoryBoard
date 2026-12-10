@@ -16,7 +16,7 @@ import { BookingProspectsController } from "./booking-prospects.controller";
 import { BookingProspectsService } from "./booking-prospects.service";
 import { BookingRepliesController } from "./booking-replies.controller";
 import { BookingRepliesService } from "./booking-replies.service";
-import { BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
+import { BOOKING_FOLLOW_UPS_SCHEDULED, BOOKING_REPLIES_SYNC } from "./booking-replies.tokens";
 import { BandRulesController } from "./band-rules.controller";
 import { BandRulesService } from "./band-rules.service";
 import { ReplyVoiceController } from "./reply-voice.controller";
@@ -85,8 +85,9 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     ReplyVoiceService,
     BookingHoldsService,
     DealFlowService,
-    { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
+    { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService },
+    { provide: BOOKING_FOLLOW_UPS_SCHEDULED, useExisting: BookingFollowUpsService }
   ],
-  exports: [ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
+  exports: [ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC, BOOKING_FOLLOW_UPS_SCHEDULED]
 })
 export class BookingModule {}

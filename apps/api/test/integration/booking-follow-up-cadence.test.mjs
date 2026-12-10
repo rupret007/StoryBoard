@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { bandToday } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -86,7 +87,13 @@ async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status
     data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status,
       followUpDueAt: dueAt, followUpTaskId: task.id }
   });
-  const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
+  const pitch = await client.approvalRequest.create({ data: {
+    artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch",
+    payload: {
+      drafts: [{ message: { to: email, subject: "Booking inquiry", body: "Hi" } }],
+      campaign: { campaignId: ctx.campaign.id, recipients: [{ recipientId: recipient.id, followUpDueAt: dueAt.toISOString() }], deliveryMode: "send_on_execution" }
+    }
+  } });
   await client.bookingCampaignDelivery.create({
     data: { artistId, approvalId: pitch.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-pitch-thread-${recipient.id}`, sentAt }
   });
@@ -97,6 +104,81 @@ async function approveAndExecute(ctx, approvalId) {
   await ctx.approvals.approve(ctx.artist.id, approvalId, ctx.operator.email, ctx.operator.id);
   return ctx.approvals.executeApproved(ctx.artist.id, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id });
 }
+
+test("the campaign worker prepares day-7 and day-14 Gmail drafts within the band's window and cap", async (t) => {
+  const ctx = await setup("send_on_execution");
+  const artistId = ctx.artist.id;
+  await client.bookingAgentSettings.create({ data: { artistId, dailySendCap: 1 } });
+  const waiting = await pitchedVenue(ctx, "Example Hall", { daysAgo: 8 });
+  const next = await pitchedVenue(ctx, "Example Garage", { daysAgo: 7.25 });
+  const early = await pitchedVenue(ctx, "Example Atrium", { daysAgo: 2, followUpAfterDays: 0 });
+  await pitchedVenue(ctx, "Example Workshop");
+  const draftOnly = await pitchedVenue(ctx, "Example Club", { status: "drafted" });
+  const closed = await pitchedVenue(ctx, "Example Pavilion", { stage: "closed" });
+  const optedOut = await pitchedVenue(ctx, "Example Loft", { email: "booker@optout.example.test" });
+  await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "optout.example.test", source: "manual" } });
+  const staleStatus = await pitchedVenue(ctx, "Example Patio");
+  await client.bookingReply.create({ data: {
+    artistId, recipientId: staleStatus.recipient.id, fromEmail: staleStatus.contact.email,
+    providerMessageId: "example-out-of-office", providerThreadId: "example-thread", receivedAt: new Date()
+  } });
+
+  const checked = async (venue) => {
+    const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: venue.recipient.id } });
+    return { deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<pitch@example.test>" };
+  };
+  const [pitch, secondPitch, ...blocked] = await Promise.all([waiting, next, early, draftOnly, closed, optedOut, staleStatus].map(checked));
+  const now = new Date(`${bandToday(new Date(), "America/Chicago")}T16:00:00.000Z`);
+  const sentAt = new Date(now.getTime() - 8 * DAY);
+  await client.bookingCampaignDelivery.update({ where: { id: pitch.deliveryId }, data: { sentAt } });
+  await client.bookingCampaignDelivery.update({ where: { id: secondPitch.deliveryId }, data: { sentAt: new Date(now.getTime() - 7.5 * DAY) } });
+  await client.bookingCampaignRecipient.update({ where: { id: waiting.recipient.id }, data: { followUpDueAt: new Date(now.getTime() - DAY) } });
+  await client.bookingCampaignRecipient.update({ where: { id: next.recipient.id }, data: { followUpDueAt: new Date(now.getTime() - DAY / 2) } });
+  const run = (pitches, scanAt = now) => ctx.followUps.prepareScheduled(artistId, pitches, scanAt);
+  assert.equal((await run([pitch, secondPitch], new Date(now.getTime() - 8 * 60 * 60 * 1000))).prepared, 0);
+  assert.equal((await run(blocked)).prepared, 0);
+  assert.equal((await run([])).prepared, 0);
+  const first = await run([pitch, ...blocked]);
+  assert.equal(first.prepared, 1);
+  const [scheduled] = first.approvals;
+  assert.deepEqual(scheduled.recipientIds, [waiting.recipient.id]);
+  assert.equal(scheduled.approval.status, "pending");
+  assert.equal(scheduled.approval.actionType, "outbound_email_batch");
+  const firstMessage = scheduled.approval.payload.drafts[0].message;
+  assert.equal(firstMessage.inReplyTo, pitch.inReplyTo);
+  assert.equal(firstMessage.threadId, `example-pitch-thread-${waiting.recipient.id}`);
+  assert.match(firstMessage.body, /upcoming night/);
+  assert.equal((await run([pitch, secondPitch])).prepared, 0, "the daily cap includes the first prepared draft");
+  await assert.rejects(
+    ctx.approvals.approve(artistId, scheduled.approval.id, ctx.operator.email, ctx.operator.id, { send: true }),
+    /only a pending campaign pitch/i
+  );
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+  assert.equal((await approveAndExecute(ctx, scheduled.approval.id)).status, "executed");
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
+  const day14 = new Date(sentAt.getTime() + 14 * DAY);
+  const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: waiting.recipient.id } });
+  assert.equal(recipient.followUpDueAt.toISOString(), day14.toISOString());
+  const morningAfter = new Date(`${bandToday(new Date(day14.getTime() + DAY), "America/Chicago")}T16:00:00.000Z`);
+  assert.equal((await run([pitch], new Date(now.getTime() + DAY))).prepared, 0, "the second draft waits until day 14");
+  const second = await run([pitch], morningAfter);
+  assert.equal(second.prepared, 1);
+  assert.match(second.approvals[0].approval.payload.drafts[0].message.body, /one last note/i);
+  assert.equal((await run([pitch], morningAfter)).prepared, 0);
+
+  // A reply received after preparation still stops the approved draft at execution.
+  const secondId = second.approvals[0].approval.id;
+  await ctx.approvals.approve(artistId, secondId, ctx.operator.email, ctx.operator.id);
+  await client.bookingReply.create({ data: {
+    artistId, recipientId: waiting.recipient.id, fromEmail: waiting.contact.email,
+    providerMessageId: "example-late-reply", providerThreadId: firstMessage.threadId, receivedAt: morningAfter
+  } });
+  t.mock.timers.enable({ apis: ["Date"], now: morningAfter });
+  await assert.rejects(ctx.approvals.executeApproved(artistId, secondId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /a venue replied/);
+  t.mock.timers.reset();
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 1]);
+  assert.equal((await run([pitch], morningAfter)).prepared, 0);
+});
 
 test("an owner cadence of 3 then 5 days still prepares drafts only, caps at two, and still stops on reply", async (t) => {
   const ctx = await setup("draft_only");
@@ -488,4 +570,43 @@ test("an interrupted send or an unfinished claimed approval also holds the follo
   assert.equal(rows.get(clean.recipient.id).due, true, "other venues are unaffected");
   const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
   assert.equal(prepared.prepared, 1);
+});
+
+test("a scheduled follow-up skips a booker whose email changed after the pitch", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Schedule Hall");
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: venue.recipient.id } });
+  await client.contact.update({ where: { id: venue.contact.id }, data: { email: "new-booker@example.test" } });
+  const now = new Date(`${bandToday(new Date(), "America/Chicago")}T16:00:00.000Z`);
+  const result = await ctx.followUps.prepareScheduled(artistId, [
+    { deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<original@example.test>" }
+  ], now);
+  assert.equal(result.prepared, 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("replacing the contact blocks a previously reviewed scheduled draft before claiming execution", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Thread Hall");
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: venue.recipient.id } });
+  const now = new Date(`${bandToday(new Date(), "America/Chicago")}T16:00:00.000Z`);
+  const { approvals } = await ctx.followUps.prepareScheduled(artistId, [
+    { deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<original@example.test>" }
+  ], now);
+  assert.equal(approvals.length, 1);
+  const { approval } = approvals[0];
+  assert.equal(approval.payload.drafts[0].message.to, venue.contact.email);
+  const actor = ctx.operator;
+  await ctx.approvals.approve(artistId, approval.id, actor.email, actor.id);
+  const replacement = await client.contact.create({ data: { artistId, fullName: "Example Replacement Booker", email: "replacement@example.test" } });
+  await client.bookingCampaignRecipient.update({ where: { id: venue.recipient.id }, data: { contactId: replacement.id } });
+
+  await assert.rejects(ctx.approvals.executeApproved(artistId, approval.id, actor.email, { actorOperatorId: actor.id }), /original pitch recipient/i);
+  const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  assert.equal(row.status, "approved");
+  assert.equal(row.executionAttemptedAt, null);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
