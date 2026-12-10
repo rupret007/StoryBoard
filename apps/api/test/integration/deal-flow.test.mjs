@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bookingCopyLintViolations, holdTaskKey } from "@storyboard/shared";
+import { bookingCopyLintViolations, holdTaskKey, readCampaignReply } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -78,6 +78,11 @@ async function offerReply(ctx, name, { feeMinor = 40000, date = "2027-03-13", li
 
 const dealTasks = (artistId, dealId) => client.task.findMany({ where: { artistId, sourceKey: { startsWith: `deal-flow:${dealId}:` } }, orderBy: { sourceKey: "asc" } });
 
+function captureTrackedOffer(ctx, reply, body) {
+  const read = readCampaignReply({ fromEmail: reply.fromEmail, subject: reply.subject, body, receivedAt: reply.receivedAt });
+  return client.$transaction((tx) => ctx.deals.captureTrackedOffer(tx, ctx.artist.id, reply, read, ctx.actor));
+}
+
 test("tracked offers update one deal, protect second hold, and book reviewed revised terms", async () => {
   const ctx = await band("campaign");
   const artistId = ctx.artist.id;
@@ -138,6 +143,12 @@ test("tracked offers update one deal, protect second hold, and book reviewed rev
 
   addReply(`You're confirmed for ${showDay}.`);
   assert.equal((await replies.sync(artistId)).created, 1);
+  addReply(`${showDay} is already booked.`);
+  assert.equal((await replies.sync(artistId)).created, 1);
+  await assert.rejects(ctx.deals.accept(artistId, offer.id, reviewed, ctx.actor), /venue says this date is unavailable/i);
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+  addReply(`You're confirmed for ${showDay}.`);
+  assert.equal((await replies.sync(artistId)).created, 1);
   const booked = await ctx.deals.accept(artistId, offer.id, reviewed, ctx.actor);
   assert.equal(booked.opportunity.stage, "confirmed");
   assert.equal(booked.opportunity.holdExpiresOn, null);
@@ -151,6 +162,35 @@ test("tracked offers update one deal, protect second hold, and book reviewed rev
   assert.equal(checklist.find((task) => task.sourceKey.endsWith(":w9")).status, "todo");
   assert.deepEqual(ctx.mailbox.messagesFor(contact.email), []);
 });
+
+test("tracked offer titles fall back to the local booking when a legacy link points to a foreign venue", async () => {
+  const ctx = await band("legacy-local");
+  const other = await band("legacy-foreign");
+  const { opportunity, reply } = await offerReply(ctx, "Example Local Hall");
+  const venue = await client.venue.create({ data: { artistId: other.artist.id, name: "Example Foreign Hall", city: "Example City" } });
+  await client.bookingOpportunity.update({ where: { id: opportunity.id }, data: { venueId: venue.id } });
+
+  const { deal } = await captureTrackedOffer(ctx, reply, "We can pay $500.");
+  assert.equal(deal.title, `${opportunity.title} offer`);
+  const tasks = await dealTasks(ctx.artist.id, deal.id);
+  assert.equal(tasks.length, 7);
+  assert.ok(tasks.every(({ title }) => title.endsWith(`: ${opportunity.title}`)));
+});
+
+for (const amount of ["-300 bucks", "$21,474,836.48"]) {
+  test(`tracked offer capture saves ${amount} for review without a numeric fee`, async () => {
+    const ctx = await band("fee-review");
+    const { opportunity, reply } = await offerReply(ctx, "Example Fee Hall");
+    await client.bookingOpportunity.update({ where: { id: opportunity.id }, data: { proposedFeeMinor: 40_000 } });
+
+    const { deal } = await captureTrackedOffer(ctx, reply, `We can pay ${amount}.`);
+    assert.equal(deal.status, "proposed");
+    assert.equal(deal.offerAmountMinor, null);
+    assert.ok(deal.terms?.includes(amount));
+    assert.equal((await dealTasks(ctx.artist.id, deal.id)).length, 7);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: ctx.artist.id } }), 0);
+  });
+}
 
 test("an offer reply becomes one deal with review tasks and moves the booking to offer", async () => {
   const ctx = await band("a");

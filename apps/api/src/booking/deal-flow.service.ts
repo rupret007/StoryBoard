@@ -303,7 +303,7 @@ export class DealFlowService {
   ) {
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingOpportunity" WHERE id = ${opportunityId} AND "artistId" = ${artistId} FOR UPDATE`;
     if (!locked.length) throw new NotFoundException("Booking opportunity not found");
-    const opportunity = await tx.bookingOpportunity.findFirstOrThrow({ where: { id: opportunityId, artistId }, include: { venue: { select: { name: true } } } });
+    const opportunity = await tx.bookingOpportunity.findFirstOrThrow({ where: { id: opportunityId, artistId } });
     if (opportunity.stage === BookingStage.closed || (tracked && opportunity.stage === BookingStage.confirmed)) return null;
 
     const existing = await tx.dealOffer.findFirst({
@@ -340,7 +340,10 @@ export class DealFlowService {
       terms: reply?.materialConditions ?? (tracked && existing && reply?.proposedFeeMinor != null
         ? null : existing?.terms ?? opportunity.negotiationConditions)
     };
-    const title = opportunity.venue?.name ?? opportunity.title;
+    const venue = opportunity.venueId ? await tx.venue.findFirst({
+      where: { id: opportunity.venueId, artistId }, select: { name: true }
+    }) : null;
+    const title = venue?.name ?? opportunity.title;
     const deal = existing ? await tx.dealOffer.update({
       where: { id: existing.id },
       data: { ...changes, updatedAt: new Date(Math.max(now.getTime(), existing.updatedAt.getTime() + 1)) }

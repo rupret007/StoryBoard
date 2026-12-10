@@ -30,6 +30,23 @@ test("the fee prefers pay words and skips cover and ticket prices", () => {
   assert.equal(campaignReplyFee("No money talk here."), null);
   assert.equal(campaignReplyFee("We could do 250 bucks plus drinks"), 25000);
 });
+for (const amount of ["-300 bucks", "+$300", "$−300.00", "$21,474,836.48", "21474837 dollars"]) {
+  test(`the reply keeps ${amount} for review without recording a fee`, () => {
+    const message = `We can pay ${amount} for June 8.`;
+    const result = read(message);
+    assert.equal(campaignReplyFee(message), null);
+    assert.equal(result.kind, "offer");
+    assert.equal(result.proposedFeeMinor, null);
+    assert.equal(result.proposedCurrency, null);
+    assert.ok(result.materialConditions?.includes(amount));
+    assert.equal(result.needsTermsReview, true);
+    assert.equal(result.suggestedReply, null);
+  });
+}
+test("the largest PostgreSQL integer fee is captured exactly", () => {
+  assert.equal(campaignReplyFee("We pay $21,474,836.47 flat."), 2_147_483_647);
+});
+
 test("an offered date is read with the date and a step to check both bands", () => {
   const result = read(`Hi! We have Friday Jan 15 open if that works for you.\n\nThanks,\nDana Example${PITCH}`);
   assert.equal(result.kind, "offered_date");
