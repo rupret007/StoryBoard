@@ -56,7 +56,7 @@ export class BookingNextActionsService {
         stage: true,
         targetDate: true,
         holdExpiresOn: true,
-        venue: { select: { name: true, relationshipTier: true, doNotContact: true } }
+        venue: { where: { artistId }, select: { name: true, relationshipTier: true, doNotContact: true } }
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
     });
@@ -64,16 +64,17 @@ export class BookingNextActionsService {
     const [recipients, deals, approvals, rulesRow, optOutRows] = await Promise.all([
       ids.length
         ? db.bookingCampaignRecipient.findMany({
-            where: { opportunityId: { in: ids } },
+            where: { campaign: { artistId }, prospect: { artistId }, opportunityId: { in: ids } },
             select: {
               opportunityId: true,
               status: true,
               followUpDueAt: true,
               followUpCount: true,
               lastFollowUpAt: true,
-              contact: { select: { email: true } },
-              deliveries: { select: { sentAt: true }, orderBy: { sentAt: "desc" }, take: 1 },
+              contact: { where: { artistId }, select: { email: true } },
+              deliveries: { where: { artistId }, select: { sentAt: true }, orderBy: { sentAt: "desc" }, take: 1 },
               replies: {
+                where: { artistId },
                 select: { intent: true, confidence: true, receivedAt: true },
                 orderBy: { receivedAt: "desc" },
                 take: 1

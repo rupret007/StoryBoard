@@ -133,6 +133,7 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   const b = await band("BravoSecret", { owner: a.owner });
   const viewer = await operator(a.artistId, "viewer");
   const member = await operator(a.artistId, "member");
+  const coOwner = await operator(a.artistId, "owner");
   const { recipient } = await pitched(a.artistId, "Example Hall", { followUpCount: 2 });
   await pitched(b.artistId, "BravoSecret Hall", { followUpCount: 2 });
   await client.bookingReply.create({
@@ -212,6 +213,7 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
 
   await assert.rejects(controller.emailDraft({}, viewer, req, a.artistId), (error) => status(error) === 403);
   await assert.rejects(controller.emailDraft({}, member, req, a.artistId), (error) => status(error) === 403);
+  await assert.rejects(controller.emailDraft({ scope: "combined" }, a.owner, req, a.artistId), (error) => status(error) === 400);
   gmailCalls.length = 0;
   const drafted = await controller.emailDraft({ scope: "band" }, a.owner, req, a.artistId);
   assert.equal(drafted.actionType, "outbound_email_batch");
@@ -231,7 +233,47 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   assert.equal(again.approvalId, drafted.approvalId);
   assert.equal(again.created, false);
   assert.deepEqual(gmailCalls, [], "a second click still does not send");
+  const coOwnerDraft = await controller.emailDraft({ scope: "band" }, coOwner, req, a.artistId);
+  assert.notEqual(coOwnerDraft.approvalId, drafted.approvalId);
+  const coOwnerRow = await client.approvalRequest.findUniqueOrThrow({ where: { id: coOwnerDraft.approvalId } });
+  assert.equal(coOwnerRow.payload.drafts[0].message.to, coOwner.email);
+  assert.doesNotMatch(JSON.stringify(coOwnerRow.payload), /BravoSecret/);
   const bDigest = await controller.digest(a.owner, req, b.artistId);
   assert.equal(JSON.stringify(bDigest.weekly).includes("Example Hall"), false, "band B never sees band A's venue");
   assert.equal(bDigest.weekly.counts.pitchesSent, 1);
+});
+
+test("weekly report ignores inconsistent foreign venue, prospect, event, and member links", async () => {
+  const { artistId } = await band("Legacy");
+  const foreign = await band("Separate Private");
+  const { recipient } = await pitched(foreign.artistId, "Private Prospect");
+  const venue = await client.venue.create({ data: { artistId: foreign.artistId, name: "Private Venue", city: "Example City" } });
+  await client.bookingOpportunity.create({
+    data: { artistId, venueId: venue.id, title: "Legacy local booking", stage: "hold", holdExpiresOn: utcDay(1) }
+  });
+  await client.bookingReply.create({
+    data: { artistId, recipientId: recipient.id, fromEmail: "booker@example.test", providerMessageId: "example-legacy-message",
+      providerThreadId: "example-legacy-thread", receivedAt: NOW, intent: "offer" }
+  });
+
+  const foreignEvent = await client.bandEvent.create({
+    data: { artistId: foreign.artistId, title: "Private Show", type: "gig", status: "completed" }
+  });
+  await client.settlement.create({ data: { artistId, eventId: foreignEvent.id, status: "finalized", finalizedAt: NOW } });
+  const localEvent = await client.bandEvent.create({
+    data: { artistId, title: "Legacy local show", type: "gig", status: "completed" }
+  });
+  const foreignMember = await client.bandMember.create({ data: { artistId: foreign.artistId, name: "Private Player" } });
+  await client.settlement.create({
+    data: { artistId, eventId: localEvent.id, status: "finalized", finalizedAt: NOW,
+      splits: { create: [{ bandMemberId: foreignMember.id, basisPoints: 10000, amountMinor: 20000 }] } }
+  });
+
+  const digest = await digests.digest(artistId, NOW);
+  assert.doesNotMatch(JSON.stringify(digest), /Private (?:Venue|Prospect|Show|Player)/);
+  const report = digest.weekly;
+  assert.equal(report.counts.replies.offer, 0);
+  assert.equal(report.counts.settlementsFinalized, 1);
+  assert.equal(report.counts.unpaidMemberShares, 0);
+  assert.equal(report.lists.holdsExpiring[0].title, "Legacy local booking");
 });

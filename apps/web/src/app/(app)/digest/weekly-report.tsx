@@ -62,7 +62,7 @@ export function WeeklyReport({
           </p>
           <p className="text-sm leading-relaxed text-[var(--text-primary)]">{report.summary}</p>
           {report.canEmailDraft ? (
-            <WeeklyReportEmail artistId={artistId} canCombined={Boolean(combined)} />
+            <WeeklyReportEmail artistId={artistId} />
           ) : null}
         </section>
       </SurfaceCard>
