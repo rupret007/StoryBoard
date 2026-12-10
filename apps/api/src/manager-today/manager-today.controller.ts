@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, Headers, Post, Req, UseGuards } from "@nestjs/common";
 import { managerTodayPrepareSchema, todayFeedbackSchema, todayFeedbackUndoSchema, weeklyReportEmailDraftSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -88,6 +88,7 @@ export class ManagerTodayController {
 
   /** The daily digest plus this band's weekly report. Read-only; never emailed from here. */
   @Get("digest")
+  @Header("Cache-Control", "private, no-store")
   async digest(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,

@@ -11,26 +11,20 @@ type DraftResult = { approvalId: string; created: boolean; href: string; actionT
  * Owner-only: prepare the weekly report as a pending email draft in Approvals.
  * Nothing is sent from this button.
  */
-export function WeeklyReportEmail({
-  artistId,
-  canCombined
-}: {
-  artistId: string;
-  canCombined: boolean;
-}) {
-  const [busy, setBusy] = useState<"band" | "combined" | null>(null);
+export function WeeklyReportEmail({ artistId }: { artistId: string }) {
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [href, setHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function prepare(scope: "band" | "combined") {
-    setBusy(scope);
+  async function prepare() {
+    setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const result = await scopedApiFetch(artistId)<DraftResult>("/manager/today/digest/email-draft", {
         method: "POST",
-        json: { scope }
+        json: { scope: "band" }
       });
       if (result.actionType !== "outbound_email_batch") {
         setError("The draft was not created as an email draft. Open Approvals and check before trying again.");
@@ -41,21 +35,16 @@ export function WeeklyReportEmail({
     } catch (cause) {
       setError(operatorActionErrorMessage(cause, "Could not check whether the report draft was prepared. Open Approvals before trying again."));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
   return (
     <div className="space-y-2" data-testid="weekly-report-email">
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => void prepare("band")}>
-          {busy === "band" ? "Preparing draft…" : "Email me this report (draft)"}
+        <button type="button" className="sb-btn-primary min-h-11" disabled={busy} onClick={() => void prepare()}>
+          {busy ? "Preparing draft…" : "Email me this report (draft)"}
         </button>
-        {canCombined ? (
-          <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => void prepare("combined")}>
-            {busy === "combined" ? "Preparing draft…" : "Email the combined report (draft)"}
-          </button>
-        ) : null}
       </div>
       <p className="text-sm text-[var(--text-secondary)]">Creates a pending approval addressed to you. Review it in Approvals; nothing is sent.</p>
       {message ? (
