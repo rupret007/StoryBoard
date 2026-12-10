@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
   imports: { "@storyboard/shared": { approvalAge, approvalEmailPreviews } }
 });
+const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx");
 
 function load({ respond = async (path) => path.endsWith("/execute") ? {
   status: "executed", payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
@@ -21,10 +22,11 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
+      "@/components/grok-bot-review-details": reviewDetails,
       "@/lib/api": { scopedApiFetch: (artistId) => async (path, init) => {
         assert.equal(artistId, "example-band");
         calls.push([path, init]);
@@ -112,6 +114,27 @@ test("Approve only still approves and does not run", async () => {
   const { component, calls } = load();
   const tree = render(component, queue([approval()]));
   button(tree, "Approve only").props.onClick();
+  await settle();
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+});
+
+test("a Grok Bot result shows the offer and draft, with review as the only approval action", async () => {
+  const { component, calls } = load();
+  const item = approval({
+    title: "Review Grok Bot result for Example Hall", actionType: GROKBOT_RESULT_REVIEW_ACTION,
+    payload: { result: {
+      version: 2, outcome: "info_found", offeredDates: ["2030-04-19"],
+      fee: { amountMinor: 45000, currency: "USD" }, terms: "Venue provides sound.",
+      nextStep: "Check the date with the band.", notes: "The venue offered April 19.",
+      draftReply: { subject: "April availability", body: "Thanks for the date." }
+    } }
+  });
+  const tree = render(component, queue([item]));
+  assert.match(words(tree), /USD 450\.00/);
+  assert.match(words(tree), /Venue provides sound/);
+  assert.match(words(tree), /Draft reply.*April availability/);
+  assert.equal(button(tree, "Approve and send"), undefined);
+  button(tree, "Approve").props.onClick();
   await settle();
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
 });

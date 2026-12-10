@@ -13,8 +13,9 @@ import {
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
+import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
-import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { GROKBOT_RESULT_REVIEW_ACTION, approvalEmailPreviews, approvalOneStep, grokBotReviewResultSchema, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -769,6 +770,8 @@ function ApprovalCard({
   waitingSince?: string;
   children?: ReactNode;
 }) {
+  const grokResult = approval.actionType === GROKBOT_RESULT_REVIEW_ACTION && isRecord(approval.payload)
+    ? grokBotReviewResultSchema.safeParse(approval.payload.result) : null;
   return (
     <SurfaceCard
       elevated
@@ -785,7 +788,7 @@ function ApprovalCard({
               <Badge variant={approval.lifecycleStage === "failed_needs_reconciliation" ? "danger" : approval.lifecycleStage === "execution_unknown" ? "warning" : "neutral"}>
                 {statusOverride ?? friendlyLabel(approval.status)}
               </Badge>
-              <Badge variant="violet">{friendlyLabel(approval.actionType)}</Badge>
+              <Badge variant="violet">{grokResult?.success ? "Grok Bot review" : friendlyLabel(approval.actionType)}</Badge>
             </div>
             <ApprovalMetadata approval={approval} />
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
@@ -794,7 +797,9 @@ function ApprovalCard({
             <DeliverySummary approval={approval} />
             <ApprovalLinks approval={approval} />
             <ReconciliationHistory receipts={approval.reconciliations} />
-            <PayloadPreview payload={approval.payload} title={approval.title} />
+            {grokResult?.success ? (
+              <div className="mt-4"><GrokBotReviewDetails result={grokResult.data} /></div>
+            ) : <PayloadPreview payload={approval.payload} title={approval.title} />}
           </div>
           {children}
         </div>

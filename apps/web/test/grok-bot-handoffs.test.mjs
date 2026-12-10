@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import storyboard from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const shared = {
+  ...storyboard,
   GROKBOT_RESULT_OUTCOMES: ["reached", "left_message", "no_answer", "info_found", "declined", "other"],
   GROKBOT_RESULT_OUTCOME_LABELS: { reached: "Reached them", left_message: "Left a message", no_answer: "No answer", info_found: "Found the information", declined: "They passed", other: "Other" },
   GROKBOT_INTEREST: ["yes", "maybe", "no", "unknown"],
@@ -20,11 +22,20 @@ const suggestion = { kind: "call", venueId: "v2", opportunityId: null, reason: "
 
 function load(requests, respond) {
   let component;
+  const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
   const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
     imports: {
       "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       react: { useState: (initial) => component.useState(initial) }
+    },
+    globals: {
+      FormData: class {
+        constructor(fields) { this.fields = fields; }
+        get(name) { return this.fields[name] ?? null; }
+        getAll(name) { return this.fields[name] ?? []; }
+      }
     }
   });
   component = mountComponent(GrokBotHandoffs);
@@ -127,4 +138,33 @@ test("a call result can carry who they spoke with, dates offered, terms and a fo
   const ask = readFileSync(new URL("../src/components/ask-grok-bot.tsx", import.meta.url), "utf8");
   assert.match(ask, /reply_chase: "Chase a reply"/);
   assert.match(ask, /says it is an AI if asked/);
+});
+
+test("a review-only handoff puts the result in the active band's approval queue", async () => {
+  const requests = [];
+  const approved = handoff({
+    status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z",
+    briefing: { ...handoff().briefing, packet: { version: 2, mode: "review_only", availableDates: ["2030-04-19"] } }
+  });
+  const component = load(requests, async (_path, init) => ({ ...approved, status: "answered", result: init.json, responseApprovalId: "approval-example" }));
+  const props = { artistId: "test-band", initial: list({ escalations: [approved] }), suggestions: [] };
+  button(component.render(props), "Record the result").props.onClick();
+  const form = elements(component.render(props)).find(({ type }) => type === "form");
+  form.props.onSubmit({
+    preventDefault() {},
+    currentTarget: {
+      outcome: "info_found", offered: ["2030-04-19", ""], fee: "450", currency: "USD",
+      terms: "Sound included", nextStep: "Review with the band", notes: "Example Hall has one opening.",
+      subject: "April availability", body: "Thanks for sending the date."
+    }
+  });
+  await flush();
+  assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations/h1/result", "POST", {
+    version: 2, outcome: "info_found", offeredDates: ["2030-04-19"], fee: { amountMinor: 45000, currency: "USD" },
+    terms: "Sound included", nextStep: "Review with the band", notes: "Example Hall has one opening.",
+    draftReply: { subject: "April availability", body: "Thanks for sending the date." }
+  }]]);
+  const output = component.render(props);
+  assert.match(text(output), /Result saved in Approvals/);
+  assert.ok(elements(output).some(({ props: element }) => element?.href === "/approvals#approval-approval-example"));
 });
