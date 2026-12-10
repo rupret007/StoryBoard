@@ -24,7 +24,8 @@ type RecordedAdvance = {
 };
 const fieldsByLabel = new Map<string, AdvanceReplyField>([...timings, ...notes, ["load in", "loadInAt"], ["set", "setAt"]]);
 const timeFields = new Set<AdvanceReplyField>(timings.map(([, field]) => field));
-const needsHuman = /[$€£%]|\b(?:agreement|balance|bonus|commission|contract|cut|deposit|fee|guarantee|liability|merch(?:andise)?|pay(?:ment)?|rate|settlement|split|tax|waiv\w*)\b/i;
+const moneyTerms = /[$€£%]|\b(?:balance|bonus|bucks|commission|cut|deposit|dollars|fee|guarantee|merch(?:andise)?|pay(?:ment)?|rate|settlement|split|tax)\b/i;
+const legalTerms = /\b(?:agreements?|breach|cancel\w*|contracts?|force majeure|governing law|hold\b.*\bharmless|indemn\w*|insurance|jurisdiction|legal|liabilit\w*|penalt(?:y|ies)|terms and conditions|waiv\w*)\b/i;
 
 function timeValue(raw: string, showDate: string, timezone: string) {
   const match = /^(?:(\d{4}-\d{2}-\d{2})[ T])?(.*)$/.exec(raw);
@@ -42,7 +43,8 @@ function timeValue(raw: string, showDate: string, timezone: string) {
 
 function noteValue(field: AdvanceReplyField, value: string) {
   const length = field === "address" ? 500 : field === "backline" || field === "hospitalityNotes" ? 3000 : 2000;
-  if (!value || value.length > length || needsHuman.test(value) || value.includes("?") || value.includes("\0") || /\b(?:maybe|might|probably|tbd|tentative)\b/i.test(value)) return null;
+  if (!value || value.length > length || value.includes("?") || value.includes("\0")) return null;
+  if (moneyTerms.test(value) || legalTerms.test(value) || /\b(?:maybe|might|probably|tbd|tentative)\b/i.test(value)) return null;
   if (field !== "setLength") return value;
   const minutes = /^(\d{1,3})\s*(?:min(?:ute)?s?)$/i.exec(value);
   return minutes && Number(minutes[1]) > 0 ? String(Number(minutes[1])) : null;
