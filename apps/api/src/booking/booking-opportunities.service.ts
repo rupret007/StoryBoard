@@ -1,12 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { BOOKING_STAGE_STALE_MESSAGE, nextBookingStages } from "@storyboard/shared";
+import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
-import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
+import { assertShowDateReviewed, configuredBookingTimezone, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
 import { bookedDetails, finishBooking } from "./booked-checklist";
@@ -168,7 +168,10 @@ export class BookingOpportunitiesService {
       }
       const dateOnlyInput = input.date.length === 10;
       const requestedStart = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
-      const day = dateOnlyInput ? input.date : eventLocalDate({ startsAt: requestedStart, timezone: linked?.timezone ?? null })!;
+      const recordedZone = linked?.timezone?.trim();
+      const timezone = dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
+        ? recordedZone : await configuredBookingTimezone(tx, artistId);
+      const day = timezone ? eventLocalDate({ startsAt: requestedStart, timezone })! : input.date.slice(0, 10);
       const startsAt = dateOnlyInput && linked?.startsAt && eventLocalDate(linked) === day ? linked.startsAt : requestedStart;
       if (await anotherShowThatDay(tx, artistId, existing, day)) {
         throw new ConflictException("Another show is already booked that day");
@@ -183,6 +186,7 @@ export class BookingOpportunitiesService {
         input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
       const eventInput = {
         startsAt,
+        ...(timezone && { timezone }),
         guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
@@ -197,7 +201,7 @@ export class BookingOpportunitiesService {
       if (linked?.startsAt?.getTime() === startsAt.getTime() && this.approvals) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
-      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: requestedStart }, actor, acknowledgedConflicts);
+      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts);
     }
     const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
       where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }

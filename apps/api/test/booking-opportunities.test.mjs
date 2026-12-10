@@ -151,6 +151,25 @@ test("confirmation checks time off before writing and records an explicit overri
   assert.deepEqual(calls.audits.at(-1).metadata.acknowledgedConflicts, ["time_off"]);
 });
 
+test("Booked it checks a new evening show against time off on the band's local day", async () => {
+  const { service, row, calls, tx } = serviceFixture();
+  tx.managerSettings.findUnique = async ({ where }) => {
+    assert.deepEqual(where, { artistId: row.artistId });
+    return { timezone: "America/Chicago" };
+  };
+  const blockedDay = new Date("2030-02-15");
+  tx.memberUnavailability.findMany = async ({ where }) => where.OR.some(({ startsOn }) => +startsOn.lte === +blockedDay)
+    ? [{ bandMemberId: "member-a", bandMember: { name: "Example Drummer" }, startsOn: blockedDay, endsOn: blockedDay }]
+    : [];
+  tx.auditEvent = { findFirst: async () => null };
+  calls.beforeWrite = () => assert.fail("Booked it reached a write before warning about time off");
+
+  await assert.rejects(service.booked(row.artistId, row.id, {
+    date: "2030-02-15T20:00:00-06:00"
+  }, "manager@example.com", "test-manager"), /Example Drummer away/);
+  assert.equal(calls.updated + calls.created + calls.audits.length, 0);
+});
+
 test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
   const { service, row, calls, tx } = serviceFixture();
   row.venueId = "example-hall";

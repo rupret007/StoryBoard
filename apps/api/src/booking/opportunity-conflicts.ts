@@ -15,6 +15,12 @@ type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventI
 const dayMs = 86_400_000;
 export const opportunityConflictBatchSize = 50;
 
+export async function configuredBookingTimezone(db: Pick<ConflictDB, "managerSettings">, artistId: string) {
+  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  const zone = settings?.timezone?.trim();
+  return zone && isValidIanaTimeZone(zone) ? zone : undefined;
+}
+
 export async function opportunityDateConflicts(db: ConflictDB, artistId: string, input: ConflictDate, now = new Date()) {
   const [conflicts] = await opportunityDatesConflicts(db, artistId, [input], now);
   return conflicts!;
@@ -41,9 +47,7 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
     return { start, next: new Date(+start + dayMs), before: new Date(+start - dayMs), after: new Date(+start + 2 * dayMs) };
   });
   const activeMember = { artistId, active: true };
-  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
-  const configuredZone = settings?.timezone?.trim();
-  const bandZone = configuredZone && isValidIanaTimeZone(configuredZone) ? configuredZone : "America/Chicago";
+  const bandZone = await configuredBookingTimezone(db, artistId) ?? "America/Chicago";
   const activeHold = activeHoldWhere(now, bandZone);
   const [shows, opportunities, blocks, ruleRows] = await Promise.all([
     db.bandEvent.findMany({
