@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ADVANCE_REPLY_LABELS, formatRecordedShowTime } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const packet = (text) => ({ version: 1, title: "Advance: Example Night", sections: [], missing: [], text });
@@ -16,7 +17,7 @@ function load(requests, respond) {
   let component;
   const { AdvancePacketCard } = loadWebModule("../src/app/(app)/operations/advance-packet-card.tsx", {
     imports: {
-      "@storyboard/shared": {},
+      "@storyboard/shared": { ADVANCE_REPLY_LABELS, formatRecordedShowTime },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       react: { useState: (initial) => component.useState(initial) }
     }
@@ -94,5 +95,36 @@ test("payment check-ins report what changed and what was skipped", async () => {
   const viewer = load(viewerRequests, async () => view());
   const viewerProps = { artistId: "test-band", canManage: false, isOwner: false, shows };
   await pick(viewer, viewerProps);
-  assert.equal(elements(viewer.render(viewerProps)).filter(({ type }) => type === "button").length, 0, "viewers read only");
+  assert.deepEqual(elements(viewer.render(viewerProps)).filter(({ type }) => type === "button").map(({ props }) => props.children), ["Download printable sheet"], "viewers can read and print");
+});
+
+test("venue advance opens a pending email approval and reviews pasted fields before saving", async () => {
+  const requests = [];
+  const confirmed = view({ event: { id: "e1", title: "Example Night", confirmed: true, timezone: "America/Chicago" } });
+  const component = load(requests, async (path) => {
+    if (path.endsWith("/prepare-email")) return { id: "approval1", status: "pending" };
+    if (path.endsWith("/reply-preview")) return { updates: { loadInAt: "2031-02-14T23:00:00Z" }, manual: ["Merch split: 80/20"], review: "show-review" };
+    if (path.endsWith("/reply-apply")) return { applied: 1 };
+    return confirmed;
+  });
+  const props = { artistId: "test-band", canManage: true, isOwner: false, shows };
+  await pick(component, props);
+  button(component.render(props), "Draft advance email").props.onClick();
+  await flush();
+  assert.equal(sent(requests).at(-1)[1], "/advance-packets/e1/prepare-email");
+  assert.equal(elements(component.render(props)).find(({ props: p }) => p?.href === "/approvals#approval-approval1").type, "a");
+
+  const raw = "Load-in: 5 PM\nMerch split: 80/20";
+  elements(component.render(props)).find(({ type, props }) => type === "textarea" && !props.name).props.onChange({ target: { value: raw } });
+  button(component.render(props), "Review reply details").props.onClick();
+  await flush();
+  const preview = component.render(props);
+  assert.match(text(preview), /5:00 PM CST/);
+  assert.match(text(preview), /Merch split: 80\/20/);
+  assert.ok(!sent(requests).some((request) => request[1].endsWith("/reply-apply")));
+  button(preview, "Save reviewed details").props.onClick();
+  await flush();
+  assert.deepEqual(sent(requests).find((request) => request[1].endsWith("/reply-apply")), [
+    "test-band", "/advance-packets/e1/reply-apply", "POST", { body: raw, review: "show-review" }
+  ]);
 });
