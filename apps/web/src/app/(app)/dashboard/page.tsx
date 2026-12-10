@@ -21,6 +21,11 @@ import Link from "next/link";
 import { ComingUpCard } from "./coming-up-card";
 import { TodayCard, type ManagerToday } from "./today-card";
 
+type TodayMemberships = {
+  currentArtistId: string | null;
+  memberships: { artistId: string; artistName: string }[];
+};
+
 export default async function DashboardPage() {
   let stats: DashboardStats | null = null;
   let tasks: Task[] = [];
@@ -36,7 +41,7 @@ export default async function DashboardPage() {
   let insightsLoadError = false;
   let dashboardLoadError = false;
   try {
-    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult] =
+    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult, membershipsResult] =
       await Promise.allSettled([
         serverApiFetch<DashboardStats>("/dashboard/stats", { cache: "no-store" }),
         serverApiFetch<Task[]>("/tasks", { cache: "no-store" }),
@@ -46,7 +51,8 @@ export default async function DashboardPage() {
         }),
         getSetupStatus(),
         serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store" }),
-        serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store" })
+        serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store" }),
+        serverApiFetch<TodayMemberships>("/auth/me", { cache: "no-store" })
       ]);
     if (statsResult.status === "fulfilled") stats = statsResult.value;
     else statsLoadError = true;
@@ -60,6 +66,36 @@ export default async function DashboardPage() {
     if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
     if (todayResult.status === "fulfilled") today = todayResult.value;
     else todayLoadError = true;
+
+    if (membershipsResult.status === "fulfilled" && Array.isArray(membershipsResult.value.memberships)) {
+      const { memberships, currentArtistId } = membershipsResult.value;
+      const activeArtistId = memberships.find(({ artistId }) => artistId === currentArtistId)?.artistId
+        ?? memberships[0]?.artistId ?? null;
+      const bandResults = await Promise.allSettled(memberships.map(async ({ artistId }) =>
+        today?.artistId === artistId
+          ? today
+          : serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store", artistId })
+      ));
+      const scopedToday = memberships.map((membership, index) => {
+        const result = bandResults[index];
+        const list = result?.status === "fulfilled" ? result.value : null;
+        return { ...membership, list: list?.artistId === membership.artistId ? list : null };
+      });
+      const first = scopedToday.find((band) => band.list)?.list;
+      if (first) {
+        today = { ...first, scope: { activeArtistId, bands: scopedToday, contextUnavailable: false } };
+        todayLoadError = false;
+      } else {
+        today = null;
+        todayLoadError = true;
+      }
+    } else if (today) {
+      today = { ...today, scope: {
+        activeArtistId: today.artistId,
+        bands: [{ artistId: today.artistId, list: today, artistName: "" }],
+        contextUnavailable: true
+      } };
+    }
   } catch {
     dashboardLoadError = true;
   }
@@ -87,6 +123,7 @@ export default async function DashboardPage() {
         />
         {setupCard}
         <ComingUpCard week={bandWeek} />
+        <TodayCard today={today} loadError={todayLoadError} />
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -97,7 +134,6 @@ export default async function DashboardPage() {
             </div>
           </div>
         </SurfaceCard>
-        <TodayCard today={today} loadError={todayLoadError} />
       </div>
     );
   }
@@ -133,9 +169,9 @@ export default async function DashboardPage() {
         }
       />
 
-      {setupCard}
-      <ComingUpCard week={bandWeek} />
       <TodayCard today={today} loadError={todayLoadError} />
+      <ComingUpCard week={bandWeek} />
+      {setupCard}
       <p className="text-sm text-[var(--text-secondary)]">
         <Link href="/digest" className="underline">Open today&apos;s digest</Link> for the weekly report, shows this week, tasks due and what you hid. The digest stays in the app; nothing is emailed.
       </p>

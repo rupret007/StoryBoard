@@ -28,6 +28,7 @@ export class ManagerTodayController {
 
   /** Read-only for every member. `canPrepare` tells the UI whether to show one-click prepare. */
   @Get()
+  @Header("Cache-Control", "private, no-store")
   async list(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,

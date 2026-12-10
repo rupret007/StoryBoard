@@ -6,6 +6,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { ApiHttpError } from "../src/lib/api.ts";
 
 const require = createRequire(import.meta.url);
 const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) :
@@ -29,7 +30,8 @@ function load(path, api) {
         return [state[index], (next) => { state[index] = typeof next === "function" ? next(state[index]) : next; }];
       }
     },
-    "@/lib/api": { apiFetch: api, scopedApiFetch: () => api },
+    "@/lib/api": { ApiHttpError, apiFetch: api, scopedApiFetch: () => api },
+    "./booking-conflict-warning": { BookingDatePreview: () => null },
     "@storyboard/ui": { Badge: "span" }
   };
   runInNewContext(compiled, { exports, AbortSignal, require: (name) => modules[name] ?? require(name),
