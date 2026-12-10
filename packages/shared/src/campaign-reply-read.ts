@@ -68,6 +68,8 @@ export type CampaignReplyRead = {
    * never offered as a direct hold.
    */
   offeredDates: string[];
+  /** Exact dates the venue says are unavailable or held for someone else. */
+  unavailableDates: string[];
   /** Holds the venue says it has already placed for this band. */
   holds: CampaignReplyHold[];
   /** The first named date, at noon UTC so it shows as the same day in US time zones. */
@@ -772,6 +774,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const orSoNights = orSoNamedDates(text, message.receivedAt);
   const rejectedNights = rejectedNamedDates(text, message.receivedAt);
   const cantDoNights = cantDoNamedDates(text, message.receivedAt);
+  const unavailableNights = new Set([...occupiedNights, ...takenNights, ...rejectedNights, ...cantDoNights, ...holdRead.elsewhere, ...holdRead.booked]);
   const boundNights = dateBoundWindowNamedDates(text, message.receivedAt);
   const untilNights = untilThroughWindowNamedDates(text, message.receivedAt);
   const betweenNights = betweenWindowNamedDates(text, message.receivedAt);
@@ -782,7 +785,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const dayToDayNights = dayToDayWindowNamedDates(text, message.receivedAt);
   const hyphenNights = hyphenRangeNamedDates(text, message.receivedAt);
   const throughNights = throughRangeNamedDates(text, message.receivedAt);
-  const offeredDates = dates.filter((day) => !occupiedNights.has(day) && (!maybeNights.has(day) || holdRead.tentativeHolds.has(day)) && !takenNights.has(day) && !aroundNights.has(day) && !orSoNights.has(day) && !rejectedNights.has(day) && !cantDoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !upToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day) && !holdRead.elsewhere.has(day) && !holdRead.booked.has(day));
+  const offeredDates = dates.filter((day) => !unavailableNights.has(day) && (!maybeNights.has(day) || holdRead.tentativeHolds.has(day)) && !aroundNights.has(day) && !orSoNights.has(day) && !boundNights.has(day) && !untilNights.has(day) && !betweenNights.has(day) && !fromToNights.has(day) && !upToNights.has(day) && !untilRangeNights.has(day) && !weekNights.has(day) && !dayToDayNights.has(day) && !hyphenNights.has(day) && !throughNights.has(day));
   const holds = offeredDates.flatMap((day) => holdRead.held.get(day) ?? []);
   const fee = campaignReplyFee(text);
   const door = DOOR.exec(text)?.[0]?.trim() ?? null;
@@ -892,6 +895,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const read = {
     kind, bounce: kind === "bounce" ? (automated.kind === "bounce_hard" ? "hard" as const : "soft" as const) : null,
     intent: INTENT[kind], confidence, dates, offeredDates, holds: venueHolds,
+    unavailableDates: automated.kind === "human" ? dates.filter((day) => unavailableNights.has(day)) : [],
     proposedDate: holdNight ? `${holdNight}T12:00:00.000Z` : null,
     proposedFeeMinor: fee, proposedCurrency: fee !== null ? "USD" : null,
     materialConditions: door ? clip(door, 500) : null,

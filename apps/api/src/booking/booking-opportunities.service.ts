@@ -229,7 +229,7 @@ export class BookingOpportunitiesService {
       throw new BadRequestException("Invalid booking stage transition");
     }
     const showDate = booked?.event.startsAt ?? existing.targetDate;
-    if (changed && stage === BookingStage.confirmed && showDate) {
+    if (stage === BookingStage.confirmed && showDate) {
       await assertVenueHoldCanConfirm(tx, artistId, existing, dateOnly(new Date(showDate)));
     }
     const updated = await tx.bookingOpportunity.updateMany({

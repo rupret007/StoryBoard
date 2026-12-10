@@ -5,6 +5,9 @@ import { BookingStage } from "../generated/prisma/enums";
 
 function venueHoldForDate(evidence: unknown, date: string) {
   if (!Array.isArray(evidence)) return null;
+  if (evidence.some((fact) => Array.isArray(fact?.unavailableVenueDates) && fact.unavailableVenueDates.includes(date))) {
+    return { unavailable: true } as const;
+  }
   for (const fact of evidence) {
     if (!fact || typeof fact !== "object") continue;
     if (Array.isArray(fact.confirmedVenueDates) && fact.confirmedVenueDates.includes(date)) {
@@ -26,14 +29,17 @@ export async function assertVenueHoldCanConfirm(
   artistId: string, opportunity: { id: string; stage: BookingStage; targetDate: Date | null; holdExpiresOn: Date | null },
   date: string, now = new Date()
 ) {
-  const recent = await tx.bookingReply.findMany({
+  const replies = await tx.bookingReply.findMany({
     where: { artistId, opportunityId: opportunity.id },
     orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
-    select: { evidence: true }, take: 50
+    select: { evidence: true }
   });
-  for (const reply of recent) {
+  for (const reply of replies) {
     const hold = venueHoldForDate(reply.evidence, date);
     if (!hold) continue;
+    if ("unavailable" in hold) {
+      throw new BadRequestException("The venue says this date is unavailable. Ask them to confirm before booking.");
+    }
     if (hold.confirmed) return;
     if (hold.position === null && !hold.challenged) continue;
     if (hold.position === 2) {

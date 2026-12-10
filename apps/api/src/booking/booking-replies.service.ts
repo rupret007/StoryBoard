@@ -84,6 +84,7 @@ function readTrackedReply(message: GmailThreadMessage, facts?: CampaignReplyFact
 
 function venueDateEvidence(read: ReturnType<typeof readCampaignReply>) {
   const facts: Prisma.InputJsonValue[] = [];
+  if (read.unavailableDates.length) facts.push({ unavailableVenueDates: read.unavailableDates });
   if (read.holds.length) facts.push({ venueHolds: read.holds });
   if (read.kind === "said_yes" && read.offeredDates.length) facts.push({ confirmedVenueDates: read.offeredDates });
   return facts;

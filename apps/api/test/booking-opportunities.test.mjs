@@ -7,6 +7,7 @@ const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (file) => { const mod = await import(pathToFileURL(join(dir, "..", "dist", "booking", file)).href); return mod.default ?? mod; };
 const { BookingOpportunitiesService } = await load("booking-opportunities.service.js");
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
+const { rulesReplyAnalysis } = await load("booking-replies.service.js");
 
 function serviceFixture() {
   const row = { id: "opp-a", artistId: "artist-a", title: "Studio room booking", stage: "target", venueId: null, targetDate: null, updatedAt: new Date("2026-09-06T18:00:00Z") };
@@ -97,6 +98,42 @@ test("a challenged first hold can confirm only after the hold and deadline are r
   const confirmed = await service.updateStage("artist-a", "opp-a", input("confirmed"));
   assert.equal(confirmed.stage, "confirmed");
   assert.equal(calls.created, 1);
+});
+
+test("a newer tracked withdrawal blocks Booked it for that date after a hold or confirmation", async () => {
+  const date = "2030-04-19";
+  const reply = (bodyText) => rulesReplyAnalysis({
+    fromEmail: "booker@example.test", subject: "Re: Booking", bodyText, receivedAt: "2030-02-01T12:00:00Z"
+  }, {}).data;
+  for (const [stage, earlier] of [
+    ["hold", "You have first hold on April 19."],
+    ["hold", "You're confirmed for April 19."],
+    ["confirmed", "You're confirmed for April 19."]
+  ]) {
+    const { service, row, calls, tx } = serviceFixture();
+    row.stage = stage;
+    row.targetDate = new Date(`${date}T12:00:00Z`);
+    calls.beforeWrite = () => { assert.fail("Booked it reached the write after a tracked withdrawal"); };
+    tx.auditEvent = { findFirst: async () => null };
+    tx.bandEvent.findMany = async () => [];
+    const history = [reply("April 19 is already booked. April 26 is open."), reply(earlier)];
+    tx.bookingReply.findMany = async ({ orderBy }) => {
+      assert.deepEqual(orderBy, [{ receivedAt: "desc" }, { id: "desc" }]);
+      return history;
+    };
+
+    await assert.rejects(() => service.booked(row.artistId, row.id, { date }, "manager@example.test", "operator-a"),
+      /venue says this date is unavailable/i);
+    assert.equal(calls.updated + calls.created + calls.audits.length, 0);
+
+    if (stage === "hold") {
+      history.unshift(reply("April 26 is out."), reply("You're confirmed for April 19."));
+      calls.beforeWrite = null;
+      const confirmed = await service.updateStage(row.artistId, row.id, { stage: "confirmed", expectedUpdatedAt: row.updatedAt.toISOString() });
+      assert.equal(confirmed.stage, "confirmed");
+      assert.equal(calls.created, 1);
+    }
+  }
 });
 
 test("a competing close after transaction read cannot be overwritten by confirmation", async () => {
