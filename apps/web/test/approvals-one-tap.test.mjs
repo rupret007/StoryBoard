@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
@@ -21,7 +21,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -80,6 +80,19 @@ const queue = (pending, capabilities = {}) => ({
 const render = (component, q, replyChecks) => expand(component.render({
   artistId: "example-band", initialQueue: q, loadError: null, replyChecks
 }));
+
+test("a confirmed Calendar draft exposes the reviewed venue and schedule beside Approve", () => {
+  const { component, calls } = load();
+  const tree = render(component, queue([approval({
+    actionType: "calendar_hold_batch", title: "Add Example Show to Google Calendar",
+    payload: { holds: [{ title: "Example Show", start: "2031-02-15T01:00:00Z", end: "2031-02-15T04:00:00Z", kind: "confirmed",
+      timeZone: "America/Chicago", location: "Example Hall", description: "Load-in: 5:00 PM" }] }
+  })]));
+  const preview = all(tree).find(({ props }) => props["aria-label"] === "Calendar events");
+  assert.match(words(preview), /Example Show.*7:00 PM CST.*Example Hall.*Load-in: 5:00 PM/);
+  assert.ok(button(tree, "Approve"));
+  assert.deepEqual(calls, []);
+});
 
 test("an email pitch has one tap that approves and then runs, as two separate requests in order", async () => {
   const { component, calls, refreshes } = load();

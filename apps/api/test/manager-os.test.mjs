@@ -2687,6 +2687,36 @@ test("manager preserves logistics beside readiness and scans past earlier events
   assert.deepEqual(logisticsActions.map((action) => action.eventId), [target.id]);
 });
 
+test("manager offers Drive after the queued Calendar approval is executed", () => {
+  const event = {
+    id: "event-queued",
+    title: "Example show",
+    type: "gig",
+    status: "confirmed",
+    startsAt: new Date("2026-07-20T01:00:00.000Z"),
+    endsAt: new Date("2026-07-20T04:00:00.000Z"),
+    timezone: "America/Chicago",
+    calendarEventId: null,
+    driveFolderUrl: null,
+    participants: []
+  };
+  const { specs } = eventLogistics.planEventLogisticsApprovals(event, []);
+  const calendar = { ...specs[0], id: "calendar-queued" };
+  const recommendation = (show, approval) => {
+    const logisticsAssessment = eventLogistics.assessEventLogistics(show, [approval]);
+    const candidates = intelligence.deterministicManagerBriefCandidates(managerFacts({ events: [{ ...show, logisticsAssessment }] }), now);
+    return [...candidates.today, ...candidates.thisWeek].find((item) => item.proposedAction?.type === "prepare_event_logistics_approvals");
+  };
+  assert.equal(recommendation(event, calendar), undefined);
+  assert.equal(recommendation(event, { ...calendar, status: "approved" }), undefined);
+  const executed = {
+    ...calendar,
+    status: "executed",
+    payload: { ...calendar.payload, executionResult: { calendarMode: "mock" } }
+  };
+  assert.deepEqual(recommendation({ ...event, calendarEventId: "mock-cal-example" }, executed)?.proposedAction?.channels, ["drive"]);
+});
+
 test("deterministic manager chat answers the question asked instead of repeating a generic brief", () => {
   const facts = managerFacts({
     events: [{ id: "event-a", title: "Festival set", type: "gig", status: "confirmed", startsAt: new Date("2026-07-19T01:00:00.000Z"), participants: [{ response: "available", bandMemberId: "member-a" }] }],
@@ -4222,12 +4252,13 @@ test("event patches validate the merged schedule before write or audit", async (
     loadInAt: new Date("2026-09-18T18:00:00.000Z"), soundcheckAt: null,
     doorsAt: new Date("2026-09-18T20:00:00.000Z"), setAt: new Date("2026-09-18T21:00:00.000Z"), curfewAt: null
   };
-  const service = new operationsMod.OperationsService({ client: {
+  const db = {
     bandEvent: {
       findFirst: async ({ where }) => where.artistId === "artist-a" ? existing : null,
       update: async () => { updates += 1; return { id: "event-a", status: "confirmed" }; }
     }
-  } }, { log: async () => { audits += 1; } }, {});
+  };
+  const service = new operationsMod.OperationsService({ client: { ...db, $transaction: (run) => run(db) } }, { log: async () => { audits += 1; } }, {});
   await assert.rejects(
     () => service.patchEvent("artist-a", "event-a", { soundcheckAt: "2026-09-18T22:00:00.000Z" }, "owner@test", "operator-a"),
     /Soundcheck must be before doors/i
