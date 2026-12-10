@@ -19,6 +19,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { BookingHoldsService } from "./booking-holds.service";
 import { DealFlowService } from "./deal-flow.service";
+import { assertVenueHoldCanConfirm } from "./venue-hold-review";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-health";
 import type { GmailThreadMessage } from "../integrations/adapters/adapter.types";
@@ -30,7 +31,6 @@ import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { campaignOpenDates } from "./open-dates";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
-import { assertVenueHoldCanConfirm } from "./venue-hold-review";
 
 const AUTOMATED_KINDS: ReadonlySet<string> = new Set(["bounce", "auto_reply", "out_of_office"]);
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
