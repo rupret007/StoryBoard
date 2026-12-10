@@ -326,9 +326,17 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(event.endsAt, null);
   assert.equal(event.timezone, null);
   const dateOnlyLogistics = await request("POST", `/events/${event.id}/prepare-logistics-approvals`, {}, { status: 400 });
-  assert.deepEqual(dateOnlyLogistics.reasons, ["end_missing", "timezone_missing"]);
+  assert.deepEqual(dateOnlyLogistics.reasons, ["start_missing", "end_missing", "timezone_missing"]);
   assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: event.id, actionType: "calendar_hold_batch" } }), 0);
   assert.equal(calendarInserts.length, 0);
+  await request("POST", `/events/${event.id}/generate-advance`, {}, { status: 400 });
+
+  // The operator records the real show times before the advance.
+  const schedule = { startsAt: offeredStart, endsAt: `${offeredDay}T14:00:00.000Z`, timezone: "America/Chicago" };
+  const scheduled = await request("PATCH", `/events/${event.id}`, schedule);
+  assert.equal(scheduled.startsAt, schedule.startsAt);
+  assert.equal(scheduled.endsAt, schedule.endsAt);
+  assert.equal(scheduled.timezone, schedule.timezone);
 
   const advance = await request("POST", `/events/${event.id}/generate-advance`, {});
   assert.ok(advance.createdCount >= 4, "show-advance checklist is four tasks from the recorded start");
@@ -340,7 +348,7 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
     relationshipOutcome: "Ask back"
   };
   const earlyWrap = await request("POST", `/events/${event.id}/after-show`, {
-    expectedUpdatedAt: event.updatedAt,
+    expectedUpdatedAt: scheduled.updatedAt,
     ...wrapFacts
   }, { status: 400 });
   assert.match(earlyWrap.message, /until this recorded gig has started/);
