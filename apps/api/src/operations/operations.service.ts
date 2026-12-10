@@ -6,6 +6,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
+import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
@@ -16,7 +17,8 @@ import { deterministicShowReadiness } from "./event-readiness";
 import { deterministicEventDayOf } from "./event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "./project-plan";
 import { SHOW_ADVANCE_VERSION, showAdvanceSourceKey, showAdvanceTaskSpecs } from "./show-advance";
-import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, planEventLogisticsApprovals } from "./event-logistics";
+import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, eventLogisticsCalendarInclude, planEventLogisticsApprovals } from "./event-logistics";
+import { queueShowCalendarApproval } from "./calendar-approval";
 import { summarizeMerchSales } from "./merch.service";
 
 type EventCreate = z.infer<typeof eventCreateSchema>;
@@ -106,8 +108,8 @@ function isSerializationConflict(error: unknown) {
 
 const dateFields = new Set(["startsAt","endsAt","loadInAt","soundcheckAt","doorsAt","setAt","curfewAt","depositDueAt","balanceDueAt","dueAt","performanceDate","expiresAt"]);
 const eventDetailInclude = (artistId: string) => ({
-  venue: true,
-  contact: true,
+  venue: { where: { artistId }, include: { primaryContact: { where: { artistId }, ...eventLogisticsCalendarInclude.venue.select.primaryContact } } },
+  contact: { where: { artistId } },
   opportunity: true,
   project: true,
   setlist: { include: { items: { include: { song: true }, orderBy: { sortOrder: "asc" as const } } } },
@@ -303,7 +305,7 @@ export class OperationsService {
   }
 
   async events(artistId: string) {
-    const rows = await this.prisma.client.bandEvent.findMany({ where: { artistId }, include: { venue: true, contact: true, participants: { include: { bandMember: true } }, settlement: true, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }, orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }] });
+    const rows = await this.prisma.client.bandEvent.findMany({ where: { artistId }, include: { venue: eventDetailInclude(artistId).venue, contact: true, participants: { include: { bandMember: true } }, settlement: true, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }, orderBy: [{ startsAt: "asc" }, { createdAt: "desc" }] });
     const conflicts = await this.conflictsForEvents(artistId, rows);
     return rows.map(({ approvals, ...event }, index) => ({
       ...event, conflicts: conflicts[index] ?? [],
@@ -437,36 +439,53 @@ export class OperationsService {
   async createEvent(artistId: string, input: EventCreate, actorLabel: string, actorOperatorId: string, inviteActiveMembers = false) {
     await this.validateEventRelations(artistId, input);
     validateEventTimeline(input);
-    const create = async (tx?: Prisma.TransactionClient) => {
-      const db = tx ?? this.prisma.client;
-      const data = { artistId, ...cleanDates(input) } as Prisma.BandEventUncheckedCreateInput;
+    const { acknowledgeConflicts, ...fields } = input;
+    const create = async (tx: Prisma.TransactionClient) => {
+      const data = { artistId, ...cleanDates(fields) } as Prisma.BandEventUncheckedCreateInput;
+      const day = eventLocalDate({ startsAt: eventDate(fields.startsAt), timezone: fields.timezone ?? null });
+      const acknowledgedConflicts = day && data.type === "gig" && ["hold", "confirmed"].includes(data.status ?? "")
+        ? await assertShowDateReviewed(tx, artistId, { date: day, ...(data.opportunityId && { excludeOpportunityId: data.opportunityId }) }, acknowledgeConflicts)
+        : [];
       if (inviteActiveMembers) {
-        const members = await db.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } });
+        const members = await tx.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } });
         if (members.length) data.participants = { createMany: { data: members.map(({ id }) => ({ bandMemberId: id })) } };
       }
-      const row = await db.bandEvent.create({ data });
+      const row = await tx.bandEvent.create({ data });
       await this.audit.log({ artistId, aggregateType: "BandEvent", aggregateId: row.id, action: "event.created",
-        actorLabel, actorOperatorId, metadata: { type: row.type, status: row.status } }, tx);
-      return this.event(artistId, row.id, db);
+        actorLabel, actorOperatorId, metadata: { type: row.type, status: row.status, ...(acknowledgedConflicts.length && { acknowledgedConflicts }) } }, tx);
+      if (this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, row, { actorLabel, actorOperatorId });
+      return this.event(artistId, row.id, tx);
     };
-    return inviteActiveMembers ? this.prisma.client.$transaction(create) : create();
+    return this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
   }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {
       throw new BadRequestException("After-show facts use the dedicated after-show write. Event details cannot overwrite them.");
     }
-    const existing = await this.prisma.client.bandEvent.findFirst({
-      where: { id, artistId },
-      select: { startsAt: true, endsAt: true, loadInAt: true, soundcheckAt: true, doorsAt: true, setAt: true, curfewAt: true, setlistId: true }
-    });
-    if (!existing) throw new NotFoundException("Record not found");
     await this.validateEventRelations(artistId, input);
-    validateEventTimeline(input, existing);
-    const data = cleanDates(input);
-    if (input.setlistId !== undefined && input.setlistId !== existing.setlistId) data.liveSetlistItemId = null;
-    const row = await this.prisma.client.bandEvent.update({ where: { id }, data });
-    await this.auditWrite(artistId, "BandEvent", id, "event.updated", actorLabel, actorOperatorId, { fields: Object.keys(input), status: row.status });
-    return this.event(artistId, id);
+    const { acknowledgeConflicts, ...fields } = input;
+    return this.prisma.client.$transaction(async (tx) => {
+      const existing = await tx.bandEvent.findFirst({ where: { id, artistId } });
+      if (!existing) throw new NotFoundException("Record not found");
+      validateEventTimeline(fields, existing);
+      const data = cleanDates(fields);
+      if (input.setlistId !== undefined && input.setlistId !== existing.setlistId) data.liveSetlistItemId = null;
+      const day = eventLocalDate({
+        startsAt: eventDate(input.startsAt, existing.startsAt),
+        timezone: input.timezone === undefined ? existing.timezone : input.timezone
+      });
+      const status = input.status ?? existing.status;
+      const opportunityId = input.opportunityId === undefined ? existing.opportunityId : input.opportunityId;
+      const acknowledgedConflicts = day && (input.type ?? existing.type) === "gig" && ["hold", "confirmed"].includes(status) &&
+        (status !== existing.status || input.type && input.type !== existing.type || day !== eventLocalDate(existing))
+        ? await assertShowDateReviewed(tx, artistId, { date: day, excludeEventId: id, ...(opportunityId && { excludeOpportunityId: opportunityId }) }, acknowledgeConflicts)
+        : [];
+      const row = await tx.bandEvent.update({ where: { id, artistId }, data });
+      await this.audit.log({ artistId, aggregateType: "BandEvent", aggregateId: id, action: "event.updated", actorLabel, actorOperatorId,
+        metadata: { fields: Object.keys(fields), status: row.status, ...(acknowledgedConflicts.length && { acknowledgedConflicts }) } }, tx);
+      if (this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, row, { actorLabel, actorOperatorId });
+      return this.event(artistId, id, tx);
+    }, { isolationLevel: "Serializable" });
   }
   async setLiveSetPosition(artistId: string, eventId: string, input: EventLiveSetPosition, actorLabel: string, actorOperatorId: string) {
     const event = await this.prisma.client.bandEvent.findFirst({
@@ -616,7 +635,7 @@ export class OperationsService {
   async prepareLogistics(artistId: string, eventId: string, actorLabel: string, actorOperatorId: string) {
     const event = await this.prisma.client.bandEvent.findFirst({
       where: { id: eventId, artistId },
-      include: { approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }
+      include: { ...eventLogisticsCalendarInclude, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }
     });
     if (!event) throw new NotFoundException("Event not found");
     if (event.type !== "gig") throw new BadRequestException("Only confirmed gigs can prepare Calendar and Drive approvals");

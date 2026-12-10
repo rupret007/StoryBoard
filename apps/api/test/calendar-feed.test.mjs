@@ -59,13 +59,24 @@ test("ICS summary does not repeat the event type when the title is just the type
 
 test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP log redaction", async () => {
   const tokens = [], audits = [], logs = [];
+  const dateOnlyShow = new Date("2040-02-07T12:00:00Z");
   const events = [
     example,
+    { ...example, id: "confirmed-date", title: "Example Date Only", status: "confirmed", startsAt: dateOnlyShow,
+      opportunity: { targetDate: dateOnlyShow } },
     ...[[-30, "Test Lower Boundary"], [365, "Test Upper Boundary"], [-31, "Test Too Old"], [366, "Test Too New"]]
       .map(([offset, title]) => ({ ...example, startsAt: new Date(+now + offset * day), title })),
     { ...example, artistId: "band-b", title: "Test Other Band Show" }
   ];
   let removed = false, lookups = 0, touches = 0;
+  const bookingDate = { id: "test-hold", artistId: "band-a", title: "Example Tentative Show", stage: "hold",
+    targetDate: new Date("2040-02-23T12:00:00Z"), holdExpiresOn: new Date("2040-02-01"), updatedAt: now, venue: null };
+  const bookingDates = [
+    bookingDate,
+    { ...bookingDate, id: "test-confirmed", stage: "confirmed", title: "Example Confirmed Booking" },
+    { ...bookingDate, id: "test-expired", title: "Example Expired Hold", holdExpiresOn: new Date("2040-01-30") },
+    { ...bookingDate, id: "test-foreign", title: "Foreign Tentative Show", artistId: "band-b" }
+  ];
   const matches = (row, where) => Object.entries(where).every(([key, value]) => row[key] === value);
   const client = {
     $transaction: (run) => run(client),
@@ -91,9 +102,17 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
       }
     },
     bandEvent: { findMany: async ({ where, select }) => {
-      assert.deepEqual(Object.keys(select).sort(), ["endsAt", "id", "locationName", "startsAt", "status", "title", "type", "updatedAt", "venue"]);
+      assert.deepEqual(Object.keys(select).sort(), ["endsAt", "id", "locationName", "opportunity", "startsAt", "status", "timezone", "title", "type", "updatedAt", "venue"]);
       assert.deepEqual(select.venue.where, { artistId: "band-a" });
+      assert.deepEqual(select.opportunity.where, { artistId: "band-a" });
       return events.filter((row) => row.artistId === where.artistId && row.startsAt >= where.startsAt.gte && row.startsAt <= where.startsAt.lte);
+    } },
+    managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) },
+    bookingOpportunity: { findMany: async ({ where }) => {
+      const hold = where.AND[0].OR[1];
+      assert.equal(where.AND[1].event.isNot.artistId, where.artistId);
+      return bookingDates.filter((row) => row.artistId === where.artistId && row.targetDate >= where.targetDate.gte && row.targetDate < where.targetDate.lt &&
+        (row.stage === "confirmed" || (row.stage === hold.stage && row.holdExpiresOn >= hold.OR[1].holdExpiresOn.gte)));
     } }
   };
   const prisma = { client };
@@ -109,6 +128,10 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
   assert.match(calendar, /Test Lower Boundary/);
   assert.match(calendar, /Test Upper Boundary/);
   assert.doesNotMatch(calendar, /Test Other Band|Test Too /);
+  assert.match(calendar, /SUMMARY:Example Tentative Show \(Gig\)\r\nSTATUS:TENTATIVE\r\nTRANSP:TRANSPARENT/);
+  assert.match(calendar, /SUMMARY:Example Confirmed Booking \(Gig\)\r\nSTATUS:CONFIRMED/);
+  assert.match(calendar, /DTSTART;VALUE=DATE:20400207\r\nDTEND;VALUE=DATE:20400208\r\nSUMMARY:Example Date Only/);
+  assert.doesNotMatch(calendar, /Example Expired Hold|Foreign Tentative Show/);
   await feed.read(old, new Date(+now + 3_599_999));
   assert.equal(touches, 1);
   await feed.read(old, new Date(+now + 3_600_000));
@@ -235,4 +258,14 @@ test("public feed is rate limited per socket address before any token work, with
   } finally {
     await app.close();
   }
+});
+
+test("undated-times bookings use all-day holds and confirmed dates without invented times", () => {
+  const rows = ["hold", "confirmed"].map((status) => ({
+    ...example, id: status, status, allDay: true, startsAt: new Date("2040-02-03T12:00:00Z")
+  }));
+  const calendar = renderCalendar("Test Band", rows);
+  assert.match(calendar, /DTSTART;VALUE=DATE:20400203\r\nDTEND;VALUE=DATE:20400204/);
+  assert.match(calendar, /STATUS:TENTATIVE\r\nTRANSP:TRANSPARENT/);
+  assert.match(calendar, /STATUS:CONFIRMED/);
 });
