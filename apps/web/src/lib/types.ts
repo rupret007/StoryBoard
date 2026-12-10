@@ -1,4 +1,4 @@
-import type { ProgrammingWindow } from "@storyboard/shared";
+import type { CampaignReplyHold, ProgrammingWindow } from "@storyboard/shared";
 
 type DashboardEvent = {
   id: string;
@@ -236,7 +236,7 @@ export type BookingReply = {
   intent?: "interested" | "offer" | "needs_info" | "decline" | "out_of_office" | "unknown" | null;
   summary?: string | null;
   proposedDate?: string | null;
-  /** Every date the reader read from the reply, as YYYY-MM-DD in the order written. */
+  /** Dates eligible for the hold picker, in the order the venue wrote them. */
   proposedDates?: string[] | null;
   proposedFeeMinor?: number | null;
   proposedCurrency?: string | null;
@@ -249,8 +249,8 @@ export type BookingReply = {
   confidence?: number | null;
   /** "rules", "openai" or "logged"; null before anything read it. */
   analysisMode?: string | null;
-  /** Short reasons for the read. */
-  evidence?: string[] | null;
+  /** Short reasons for the read and the venue's recorded holds, when present. */
+  evidence?: (string | { venueHolds: CampaignReplyHold[] })[] | { channel: string; loggedBy: string } | null;
   analyzedAt?: string | null;
   termsAppliedAt?: string | null;
   recipient: BookingCampaignRecipient & { campaign: BookingCampaign };
