@@ -147,7 +147,7 @@ export class BookingOpportunitiesService {
       const acknowledgedConflicts = day && (input.stage === "hold" || input.stage === "confirmed")
         ? await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: id }, input.acknowledgeConflicts) : [];
       const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
-      const event = await this.applyStage(tx, existing, input.stage, actor, undefined, linked, acknowledgedConflicts) ?? linked;
+      const event = await this.applyStage(tx, existing, input.stage, actor, day, undefined, linked, acknowledgedConflicts) ?? linked;
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
     });
@@ -202,7 +202,7 @@ export class BookingOpportunitiesService {
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
-      const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
+      const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor, day,
         { opportunity: { targetDate: requestedStart, ...terms }, event: eventInput }, linked, acknowledgedConflicts);
       const event = linked ? await tx.bandEvent.update({
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
@@ -248,6 +248,7 @@ export class BookingOpportunitiesService {
   private async applyStage(
     tx: Prisma.TransactionClient, existing: Awaited<ReturnType<BookingOpportunitiesService["loadForStage"]>>,
     stage: BookingStage, actor: { actorLabel: string | null; actorOperatorId: string | null },
+    showDay: string | null,
     booked?: { opportunity: Prisma.BookingOpportunityUpdateManyMutationInput; event: Partial<Prisma.BandEventCreateManyInput> },
     linked?: Awaited<ReturnType<BookingOpportunitiesService["linkedEvent"]>>,
     acknowledgedConflicts: string[] = []
@@ -258,9 +259,8 @@ export class BookingOpportunitiesService {
     if (changed && !nextBookingStages(existing.stage).includes(stage)) {
       throw new BadRequestException("Invalid booking stage transition");
     }
-    const showDate = booked?.event.startsAt ?? existing.targetDate;
-    if (changed && stage === BookingStage.confirmed && showDate) {
-      await assertVenueHoldCanConfirm(tx, artistId, existing, dateOnly(new Date(showDate)));
+    if (changed && stage === BookingStage.confirmed && showDay) {
+      await assertVenueHoldCanConfirm(tx, artistId, existing, showDay);
     }
     const updated = await tx.bookingOpportunity.updateMany({
       where: { id, artistId, updatedAt, stage: existing.stage },

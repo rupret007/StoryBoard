@@ -138,6 +138,23 @@ test("confirmation promotes a linked held gig without changing its schedule", as
   assert.deepEqual(calls.audits.map((audit) => audit.action), ["event.confirmed_from_opportunity", "booking.stage_changed"]);
 });
 
+test("confirmation reviews second-hold evidence for the linked show's local date", async () => {
+  const { service, row, calls, input, setEvent, tx } = serviceFixture();
+  row.stage = "hold";
+  row.targetDate = new Date("2030-02-15T12:00:00Z");
+  setEvent({
+    id: "event-a", artistId: row.artistId, type: "gig", status: "hold",
+    startsAt: new Date("2030-02-15T01:00:00Z"), timezone: "America/Chicago"
+  });
+  tx.bookingReply.findMany = async () => [{
+    evidence: [{ venueHolds: [{ date: "2030-02-14", position: 2 }] }]
+  }];
+  calls.beforeWrite = () => assert.fail("The local date's venue hold must be reviewed before writing");
+
+  await assert.rejects(service.updateStage(row.artistId, row.id, input("confirmed")), /second hold/);
+  assert.equal(calls.updated, 0);
+});
+
 test("serialization and concurrent linked-gig creation errors require a fresh review", async () => {
   const { service, calls, input } = serviceFixture();
   for (const code of ["P2034", "P2002"]) {
