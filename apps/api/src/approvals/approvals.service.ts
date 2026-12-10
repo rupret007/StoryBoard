@@ -15,6 +15,7 @@ import {
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
   outboundEmailBatchPayloadSchema,
+  SHOW_PROMOTION_APPROVAL,
   type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
@@ -1854,7 +1855,7 @@ export class ApprovalsService {
       );
       return row;
     });
-    this.notifyApproval(artistId, id, "approved");
+    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "approved");
     return updated;
   }
 
@@ -1974,7 +1975,7 @@ export class ApprovalsService {
       );
       return row;
     });
-    this.notifyApproval(artistId, id, "rejected");
+    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "rejected");
     return updated;
   }
 
