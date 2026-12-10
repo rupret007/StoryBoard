@@ -12,6 +12,7 @@ import {
   sanitizeMailtoHref,
   sanitizeOperatorHref,
   sanitizeTelHref,
+  showPromotionHref,
   summarizeSetlist,
   type OpsLivePhase,
   type OpsLiveRun
@@ -108,6 +109,9 @@ export function DayOfClient({ artistId, initialData, accessState, merch }: { art
     {accessState === "read_only" ? <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm text-[var(--text-muted)]">You have read-only access to this show. An owner or member can change availability, tasks, and the run of show.</p> : accessState === "unavailable" ? <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Your show permissions could not be verified. Changes are disabled until you refresh.</p> : null}
     {error ? <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}</p> : null}
     <ConflictWarning conflicts={data.conflicts} />
+    {event.type === "gig" && (event.status === "confirmed" || event.status === "completed") ? (
+      <a className="sb-btn-secondary inline-flex min-h-11 items-center" href={showPromotionHref(event.id)}>Promotion kit</a>
+    ) : null}
     <fieldset className="m-0 min-w-0 space-y-5 border-0 p-0" disabled={!canManage} aria-disabled={!canManage}>
     <LiveRunHeader liveRun={liveRun} />
     <LiveSetPanel liveRun={liveRun} eventId={event.id} busy={busy !== null} onMutate={mutate} />
