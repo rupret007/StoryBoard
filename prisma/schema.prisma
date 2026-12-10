@@ -2164,6 +2164,7 @@ model Settlement {
   /// Show-night deal terms the gross is worked out from. Null until a sheet is saved.
   dealType             SettlementDealType?
   guaranteeMinor       Int?
+  bonusMinor           Int?
   doorGrossMinor       Int?
   doorCostsMinor       Int?
   doorSplitBasisPoints Int?

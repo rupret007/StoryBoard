@@ -87,6 +87,6 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     DealFlowService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
-  exports: [BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, QuietVenuesService, BOOKING_REPLIES_SYNC]
+  exports: [ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, QuietVenuesService, BOOKING_REPLIES_SYNC]
 })
 export class BookingModule {}

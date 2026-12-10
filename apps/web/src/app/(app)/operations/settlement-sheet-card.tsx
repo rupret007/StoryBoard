@@ -4,9 +4,12 @@ import {
   SETTLEMENT_DEAL_TYPES,
   SETTLEMENT_DEAL_TYPE_LABELS,
   SETTLEMENT_SPLIT_BASIS_POINTS,
+  allocateSettlementSplits,
   parseCurrencyToMinor,
+  settlementDealMemoSchema,
   settlementDealGross,
   type SettlementDeal,
+  type SettlementDealMemoInput,
   type SettlementDealType
 } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
@@ -18,10 +21,15 @@ type Show = { id: string; title: string; type: string };
 
 export type SettlementSheet = {
   event: { id: string; title: string };
-  settlement: { id: string; status: string } | null;
+  settlement: { id: string; status: string; updatedAt: string } | null;
   currency: string;
   terms: SettlementDeal | null;
   termsSource: "saved" | "deal" | "show" | null;
+  acceptedDeal: { id: string; updatedAt: string; memoVersion: number | null; terms: SettlementDealMemoInput | null } | null;
+  dealNeedsReview: boolean;
+  showHasEnded: boolean;
+  merch: { grossMinor: number; currencyMismatch: boolean };
+  merchSuggestedMinor: number;
   agreedDepositMinor: number | null;
   merchAppliedMinor: number;
   expenses: { id: string; description: string; amountMinor: number }[];
@@ -35,7 +43,7 @@ export type SettlementSheet = {
   members: { id: string; name: string }[];
 };
 
-type Fields = { type: SettlementDealType; guarantee: string; doorGross: string; doorCosts: string; share: string; deposit: string };
+type Fields = { type: SettlementDealType; guarantee: string; bonus: string; doorGross: string; doorCosts: string; share: string; deposit: string };
 
 const toDollars = (minor: number | null | undefined) => (minor == null ? "" : (minor / 100).toFixed(2));
 const usesGuarantee = (type: SettlementDealType) => type !== "door_split";
@@ -50,6 +58,7 @@ function fieldsFrom(terms: SettlementDeal | null): Fields {
   return {
     type: terms?.type ?? "guarantee",
     guarantee: toDollars(terms?.guaranteeMinor),
+    bonus: toDollars(terms?.bonusMinor),
     doorGross: toDollars(terms?.doorGrossMinor),
     doorCosts: toDollars(terms?.doorCostsMinor),
     share: terms?.doorSplitBasisPoints == null ? "" : String(terms.doorSplitBasisPoints / 100),
@@ -69,10 +78,11 @@ export function percentToBasisPoints(value: string): { ok: true; basisPoints: nu
 export function dealFromFields(fields: Fields): { ok: true; deal: SettlementDeal } | { ok: false; message: string } {
   const money = (value: string) => parseCurrencyToMinor(value);
   const guarantee = money(fields.guarantee);
+  const bonus = money(fields.bonus ?? "");
   const doorGross = money(fields.doorGross);
   const doorCosts = money(fields.doorCosts);
   const deposit = money(fields.deposit);
-  for (const parsed of [guarantee, doorGross, doorCosts, deposit]) if (!parsed.ok) return { ok: false, message: parsed.message };
+  for (const parsed of [guarantee, bonus, doorGross, doorCosts, deposit]) if (!parsed.ok) return { ok: false, message: parsed.message };
   const share = percentToBasisPoints(fields.share);
   if (!share.ok) return share;
   const value = (parsed: typeof guarantee) => (parsed.ok ? parsed.amountMinor : null);
@@ -84,6 +94,7 @@ export function dealFromFields(fields: Fields): { ok: true; deal: SettlementDeal
     deal: {
       type: fields.type,
       guaranteeMinor: usesGuarantee(fields.type) ? value(guarantee) : null,
+      ...(value(bonus) != null && { bonusMinor: value(bonus) }),
       doorGrossMinor: usesDoor(fields.type) ? value(doorGross) : null,
       doorCostsMinor: usesDoor(fields.type) ? value(doorCosts) : null,
       doorSplitBasisPoints: usesDoor(fields.type) ? share.basisPoints : null,
@@ -93,11 +104,15 @@ export function dealFromFields(fields: Fields): { ok: true; deal: SettlementDeal
 }
 
 /** Show-night settlement sheet: deal terms in, band gross, net and member shares out. Records only. */
-export function SettlementSheetCard({ artistId, canManage, shows, settlements, onSaved }: { artistId: string; canManage: boolean; shows: Show[]; settlements: Settlement[]; onSaved: () => void }) {
-  const [eventId, setEventId] = useState("");
+export function SettlementSheetCard({ artistId, canManage, isOwner, initialEventId, shows, settlements, onSaved }: {
+  artistId: string; canManage: boolean; isOwner: boolean; initialEventId?: string | null;
+  shows: Show[]; settlements: Settlement[]; onSaved: () => void;
+}) {
+  const [eventId, setEventId] = useState(initialEventId ?? "");
   const [loaded, setLoaded] = useState<SettlementSheet | null>(null);
   const [revision, setRevision] = useState(0);
   const [fields, setFields] = useState<Fields>(fieldsFrom(null));
+  const [includeMerch, setIncludeMerch] = useState(false);
   const [memberPercents, setMemberPercents] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -117,6 +132,7 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
         setLoaded(next);
         setFields(fieldsFrom(next.terms));
         setMemberPercents(null);
+        setIncludeMerch(next.merchSuggestedMinor > 0);
       })
       .catch(() => {
         if (!cancelled) setError("The sheet could not be loaded.");
@@ -152,15 +168,42 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
     setMessage("");
     try {
       const saved = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(sheet.event.id)}`, {
-        method: "PUT", json: { currency: sheet.currency, deal: parsed.deal, ...(splits.length ? { splits } : {}) }
+        method: "PUT", json: { currency: sheet.currency, deal: parsed.deal, expectedUpdatedAt: sheet.settlement?.updatedAt ?? null,
+          ...(includeMerch && { includeRecordedMerch: true }), ...(splits.length ? { splits } : {}) }
       });
       setLoaded(saved);
       setFields(fieldsFrom(saved.terms));
       setMemberPercents(null);
+      setIncludeMerch(false);
       setMessage("Settlement sheet saved as a draft. Nothing was paid or sent.");
       onSaved();
     } catch (cause) {
       setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "The sheet did not save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDealTerms() {
+    if (!isOwner || !sheet?.acceptedDeal || busy) return;
+    const bonus = parseCurrencyToMinor(fields.bonus);
+    const share = percentToBasisPoints(usesDoor(fields.type) ? fields.share : "");
+    if (!bonus.ok) return setError(bonus.message);
+    if (!share.ok) return setError(share.message);
+    const terms = settlementDealMemoSchema.safeParse({ type: fields.type, bonusMinor: bonus.amountMinor, doorSplitBasisPoints: share.basisPoints });
+    if (!terms.success) return setError(terms.error.issues[0]?.message ?? "Check the accepted deal terms.");
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const deal = sheet.acceptedDeal;
+      const next = await scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(sheet.event.id)}/deal-terms`, {
+        method: "PUT", json: { dealId: deal.id, expectedUpdatedAt: deal.updatedAt, expectedMemoVersion: deal.memoVersion, terms: terms.data }
+      });
+      setLoaded(next);
+      setMessage("Payout terms saved to the accepted deal.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the deal terms.");
     } finally {
       setBusy(false);
     }
@@ -173,11 +216,21 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
   const currentExpenseMinor = sheet?.expenses.reduce((sum, expense) => sum + expense.amountMinor, 0);
   const preview = !locked && draft?.ok ? settlementDealGross(draft.deal) : null;
   const editable = canManage && !locked;
+  const recordedMerch = sheet?.merch?.grossMinor ?? 0;
+  const savedMerch = sheet?.merchAppliedMinor ?? 0;
+  const draftMerch = includeMerch ? recordedMerch : savedMerch;
+  const previewNet = !sheet?.settlement && preview?.ok && currentExpenseMinor != null
+    ? preview.dealGrossMinor + draftMerch - currentExpenseMinor : null;
+  const splitAmounts = previewNet != null && previewNet >= 0 && sheet?.splits.length
+    ? new Map(allocateSettlementSplits(previewNet, sheet.splits).map((split) => [split.bandMemberId, split.amountMinor])) : null;
+  const memberShares = sheet?.splits.map((split) => ({
+    ...split, amountMinor: previewNet != null && previewNet < 0 ? null : splitAmounts?.get(split.bandMemberId) ?? split.amountMinor
+  })) ?? [];
   const set = (key: keyof Fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
 
   return (
     <SurfaceCard>
-      <section aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet">
+      <section id="settlement-sheet" aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet">
         <h2 id="settlement-sheet-heading" className="font-semibold">Show-night settlement sheet</h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">Work the band&apos;s pay out from the deal terms, take off this show&apos;s expenses, and split the rest. This records the numbers only. Nothing is paid or sent.</p>
         <label className="mt-3 block text-sm">
@@ -197,6 +250,7 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
           <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
             {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
             {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show&apos;s guarantee. Check it against the night.</p> : null}
+            {sheet.dealNeedsReview && !locked ? <p role="status" className="text-xs text-amber-100">The owner needs to review the deal’s door or bonus terms.</p> : null}
             {sheet.termsSource === null && !locked ? <p className="text-xs text-[var(--text-muted)]">No deal terms on file. Enter them from the deal.</p> : null}
             {locked ? <p role="status" className="text-xs">This settlement is {sheet.settlement?.status}. Its sheet can no longer change.</p> : null}
             {(!locked || sheet.terms) ? <fieldset disabled={!editable || busy} className="grid gap-3 sm:grid-cols-2">
@@ -220,9 +274,20 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
                     <input className="sb-input mt-1.5" inputMode="decimal" value={fields.share} onChange={set("share")} /></label>
                 </>
               ) : null}
+              <label className="block"><span className="sb-label">Bonus ({sheet.currency})</span>
+                <input className="sb-input mt-1.5" inputMode="decimal" value={fields.bonus} onChange={set("bonus")} /></label>
               <label className="block"><span className="sb-label">Deposit already received ({sheet.currency})</span>
                 <input className="sb-input mt-1.5" inputMode="decimal" value={fields.deposit} onChange={set("deposit")} /></label>
             </fieldset> : null}
+            {editable && isOwner && sheet.acceptedDeal ? <div className="space-y-1">
+              <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => void saveDealTerms()}>Save payout terms to deal</button>
+              <p className="text-xs text-[var(--text-muted)]">Record the agreed deal type, door share, and any fixed bonus. Keep conditional bonuses for show-night review.</p>
+            </div> : null}
+            {editable && sheet.showHasEnded && recordedMerch > savedMerch ? <label className="flex items-center gap-2">
+              <input type="checkbox" checked={includeMerch} disabled={busy} onChange={(event) => setIncludeMerch(event.target.checked)} />
+              Include recorded merch sales ({money(recordedMerch)})
+            </label> : null}
+            {sheet.merch?.currencyMismatch ? <p className="text-xs text-amber-100">Review merch sold in another currency before including it.</p> : null}
             {!locked && sheet.agreedDepositMinor != null ? <p className="text-xs text-[var(--text-muted)]">The deal asked for a {money(sheet.agreedDepositMinor)} deposit. Enter it above only once it has arrived.</p> : null}
             {preview?.ok ? (
               <dl className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-subtle)] p-3" data-testid="settlement-sheet-preview">
@@ -234,18 +299,19 @@ export function SettlementSheetCard({ artistId, canManage, shows, settlements, o
             ) : null}
             <dl className="grid grid-cols-2 gap-1">
               {sheet.settlement && sheet.grossMinor != null ? <><dt>{readFinalized ? "Finalized gross" : "Saved gross"}</dt><dd>{money(sheet.grossMinor)}</dd></> : null}
-              <dt>Merch included</dt><dd>{money(sheet.merchAppliedMinor)}</dd>
+              <dt>Merch included</dt><dd>{money(sheet.settlement ? savedMerch : draftMerch)}</dd>
               <dt>{sheet.settlement && !readFinalized ? "Saved show expenses" : "Show expenses"}</dt><dd>{money(sheet.expenseMinor)}</dd>
-              {sheet.netMinor != null ? <><dt>{readFinalized ? "Finalized net" : sheet.settlement ? "Saved net to split" : "Estimated net to split"}</dt><dd>{money(sheet.netMinor)}</dd></> : null}
+              {sheet.settlement && sheet.netMinor != null ? <><dt>{readFinalized ? "Finalized net" : "Saved net to split"}</dt><dd>{money(sheet.netMinor)}</dd></> : null}
+              {previewNet != null ? <><dt>Estimated net to split</dt><dd>{money(previewNet)}</dd></> : null}
             </dl>
             {!locked && sheet.settlement && currentExpenseMinor != null && currentExpenseMinor !== sheet.expenseMinor ? (
               <p className="text-xs text-amber-100">Current show expenses are {money(currentExpenseMinor)}. Review the change before saving or finalizing.</p>
             ) : null}
             {sheet.otherCurrencyExpenses ? <p className="text-xs text-amber-100">{sheet.otherCurrencyExpenses} expense(s) in another currency are not counted here.</p> : null}
             {sheet.grossEditedByHand ? <p className="text-xs text-amber-100">The settlement gross was changed by hand after this sheet was saved. Saving the sheet again replaces it.</p> : null}
-            {sheet.splits.length ? (
+            {memberShares.length ? (
               <ul className="space-y-1" aria-label="Member shares">
-                {sheet.splits.map((split) => (
+                {memberShares.map((split) => (
                   <li key={split.bandMemberId} className="flex justify-between gap-2">
                     <span>{split.name} · {split.basisPoints / 100}%</span>
                     <span>{split.amountMinor == null ? "—" : money(split.amountMinor)}</span>

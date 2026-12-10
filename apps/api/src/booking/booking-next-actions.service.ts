@@ -56,7 +56,7 @@ export class BookingNextActionsService {
         stage: true,
         targetDate: true,
         holdExpiresOn: true,
-        venue: { select: { name: true, relationshipTier: true, doNotContact: true } }
+        venue: { where: { artistId }, select: { name: true, relationshipTier: true, doNotContact: true } }
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
     });
