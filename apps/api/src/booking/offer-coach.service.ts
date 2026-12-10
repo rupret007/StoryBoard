@@ -4,17 +4,20 @@ import { createHash } from "node:crypto";
 import { ApprovalsService } from "../approvals/approvals.service";
 import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { agentOfferSources, lockAgentOffer } from "./offer-coach-agent";
 import { loadOfferContexts } from "./offer-coach-context";
 import { OFFER_COACH_REVIEW, offerCoachDraft } from "./offer-coach-draft";
 import {
   campaignOfferInclude, campaignOfferSource, campaignOfferWhere, dealOfferInclude, dealOfferSource, dealOriginReplyId, recentReplyOrder,
   type CampaignOfferRow, type OfferSource
 } from "./offer-coach-sources";
-import { assertOutboundStillContactable, assertVenuesContactable } from "./venue-do-not-contact";
+import { assertOutboundStillContactable, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
 type Db = Prisma.TransactionClient;
 type Actor = { actorLabel: string; actorOperatorId: string };
 const openApproval = ["proposed", "pending", "approved"] as const;
+const offerApprovalTypes = ["outbound_email_batch", "booking_agent_reply_review"];
+const messageKey = (providerMessageId: string) => `message:${providerMessageId}`;
 const checkKey = (record: OfferSource) => record.campaignReplyId ? `campaign:${record.campaignReplyId}` : `${record.source}:${record.id}`;
 const threadKey = (reply: CampaignOfferRow) => `${reply.recipientId}:\0${reply.providerThreadId}`;
 
@@ -26,7 +29,9 @@ function openKeys(payload: unknown) {
   const value = asObject(payload);
   return [
     ...(typeof value.offerCoachKey === "string" ? [value.offerCoachKey] : []),
-    ...(typeof value.bookingReplyId === "string" ? [`campaign:${value.bookingReplyId}`] : [])
+    ...(typeof value.bookingReplyId === "string" ? [`campaign:${value.bookingReplyId}`] : []),
+    ...(typeof value.replyId === "string" ? [`agent:${value.replyId}`] : []),
+    ...(typeof value.offerCoachMessageId === "string" ? [messageKey(value.offerCoachMessageId)] : [])
   ];
 }
 
@@ -60,14 +65,15 @@ export class OfferCoachService {
 
   async list(artistId: string, now = new Date()): Promise<OfferCheckView[]> {
     const db = this.prisma.client;
-    const [replies, deals, pending] = await Promise.all([
+    const [replies, deals, agentRecords, pending] = await Promise.all([
       db.bookingReply.findMany({ where: campaignOfferWhere(artistId), include: campaignOfferInclude, orderBy: recentReplyOrder, take: 200 }),
       db.dealOffer.findMany({
         where: { artistId, status: { in: [...OPEN_DEAL_STATUSES] } },
         include: dealOfferInclude, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 50
       }),
+      agentOfferSources(db, artistId),
       db.approvalRequest.findMany({
-        where: { artistId, actionType: "outbound_email_batch", status: { in: [...openApproval] } }, select: { payload: true }
+        where: { artistId, actionType: { in: offerApprovalTypes }, status: { in: [...openApproval] } }, select: { payload: true }
       })
     ]);
     const latest = new Map<string, CampaignOfferRow>();
@@ -78,11 +84,13 @@ export class OfferCoachService {
     const byId = new Map(sources.map((record) => [record.id, record]));
     const dealRecords = deals.flatMap((deal) => dealOfferSource(deal, byId.get(dealOriginReplyId(deal) ?? "") ?? null) ?? []);
     const dealReplies = new Set(dealRecords.map((record) => record.campaignReplyId).filter(Boolean));
-    const records = [...dealRecords, ...sources.filter((record) => !dealReplies.has(record.id))];
+    const records = [...dealRecords, ...sources.filter((record) => !dealReplies.has(record.id)), ...agentRecords];
     const waiting = new Set(pending.flatMap((row) => openKeys(row.payload)));
-    return (await this.checks(db, artistId, records, now)).map((check, index) => ({
-      ...check, draftWaiting: waiting.has(checkKey(records[index]!))
-    }));
+    return (await this.checks(db, artistId, records, now)).map((check, index) => {
+      const record = records[index]!;
+      return { ...check, draftWaiting: waiting.has(checkKey(record)) ||
+        Boolean(record.providerMessageId && waiting.has(messageKey(record.providerMessageId))) };
+    });
   }
 
   private async latestReply(db: Db, artistId: string, id: string) {
@@ -100,6 +108,11 @@ export class OfferCoachService {
 
   private async lockSource(db: Db, artistId: string, source: OfferCheckSource, id: string) {
     if (source === "campaign") return this.latestReply(db, artistId, id);
+    if (source === "agent") {
+      const result = await lockAgentOffer(db, artistId, id);
+      if (result.tracked) throw new ConflictException("This offer is in Tracked replies. Open it there to prepare a draft.");
+      return result.source;
+    }
     const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "DealOffer" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
     if (!locked.length) return null;
     const deal = await db.dealOffer.findFirst({ where: { id, artistId }, include: dealOfferInclude });
@@ -122,22 +135,33 @@ export class OfferCoachService {
         ...(record.venue ? { venueId: record.venue.id } : {}),
         message: { ...draft, to: record.to, ...(record.threadId ? { threadId: record.threadId } : {}) }
       };
-      const bookingReply = record.campaignReplyId ? { bookingReplyId: record.campaignReplyId } : {};
+      const agent = record.source === "agent";
+      const replyLink = agent ? { replyId: record.id }
+        : record.campaignReplyId ? { bookingReplyId: record.campaignReplyId } : {};
       const payload = {
-        ...bookingReply,
+        ...replyLink,
+        ...(record.providerMessageId ? { offerCoachMessageId: record.providerMessageId } : {}),
         offerCoachKey: checkKey(record),
         offerCoachVersion: check.version,
         moneyTermsReview: true,
         drafts: [draftItem]
       };
 
+      if (record.providerMessageId) {
+        // A reply can enter both inboxes while its first review is being created.
+        const messageLock = `offer-coach:${artistId}:${record.providerMessageId}`;
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${messageLock}, 0))`;
+      }
+      if (agent && record.recipientId) await assertRecipientsContactable(db, artistId, [record.recipientId]);
       await assertVenuesContactable(db, artistId, [record.contactVenueId]);
       await assertOutboundStillContactable(db, artistId, { opportunityId: record.opportunityId, payload }, payload);
       const waiting = await db.approvalRequest.findFirst({
         where: {
-          artistId, actionType: "outbound_email_batch", status: { in: [...openApproval] },
+          artistId, actionType: { in: offerApprovalTypes }, status: { in: [...openApproval] },
           OR: [
             { payload: { path: ["offerCoachKey"], equals: checkKey(record) } },
+            ...(record.providerMessageId ? [{ payload: { path: ["offerCoachMessageId"], equals: record.providerMessageId } }] : []),
+            ...(agent ? [{ payload: { path: ["replyId"], equals: record.id } }] : []),
             ...(record.campaignReplyId ? [{ payload: { path: ["bookingReplyId"], equals: record.campaignReplyId } }] : [])
           ]
         },
@@ -150,7 +174,8 @@ export class OfferCoachService {
 
       const [approval] = await this.approvals.createMany(artistId, [{
         title: `${OFFER_COACH_REVIEW} · ${record.title}`,
-        actionType: "outbound_email_batch", status: "pending", payload, opportunityId: record.opportunityId,
+        actionType: agent ? "booking_agent_reply_review" : "outbound_email_batch",
+        status: "pending", payload, opportunityId: record.opportunityId,
         proposedBy: actor.actorLabel, actorOperatorId: actor.actorOperatorId
       }], { tx: db });
       if (!approval) throw new ConflictException("The offer draft could not be prepared.");

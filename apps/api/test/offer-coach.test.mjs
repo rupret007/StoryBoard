@@ -95,3 +95,16 @@ test("unreviewed extracted amounts and other bands' linked rows cannot supply mi
   assert.equal(source.date, null);
   assert.equal(source.terms.guaranteeMinor, null);
 });
+
+test("the same band-scoped draft endpoint can review an escalated Booking Agent offer", async () => {
+  const calls = [];
+  const controller = new OfferCoachController(
+    { async prepare(...args) { calls.push(args); return { approvalId: "agent-review" }; } },
+    { async resolveArtistId() { return "example-band"; } },
+    { async assertCanMutateWorkflow() {} }
+  );
+  const operator = { id: "operator", email: "operator@example.test" };
+  const version = "b".repeat(64);
+  assert.deepEqual(await controller.prepare("agent", "example-reply", { version }, operator, {}, "example-band"), { approvalId: "agent-review" });
+  assert.deepEqual(calls, [["example-band", "agent", "example-reply", version, { actorLabel: operator.email, actorOperatorId: operator.id }]]);
+});

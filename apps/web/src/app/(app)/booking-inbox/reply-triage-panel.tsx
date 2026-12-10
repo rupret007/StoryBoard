@@ -1,11 +1,13 @@
 "use client";
 
+import type { OfferCheckView } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Inbox } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { OfferCheckCard } from "./offer-check-card";
 
 export type ReplyTriageItem = {
   source: "campaign" | "agent";
@@ -23,6 +25,7 @@ export type ReplyTriageItem = {
   /** How the reply was read. Owner-routed replies get no suggested answer. Older APIs send nothing. */
   route?: "suggest" | "owner";
   routeReasons?: string[];
+  offerCheck?: OfferCheckView | null;
 };
 
 export type ReplyTriage = {
@@ -132,7 +135,9 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
                     {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
                     {item.snippet ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.snippet}</p> : null}
                     {item.route === "suggest" && item.routeReasons?.[0] ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.routeReasons[0]}</p> : null}
-                    <p className="mt-2 text-sm font-medium">{item.nextStep}</p>
+                    {item.source === "agent" && item.offerCheck ? (
+                      <OfferCheckCard key={item.offerCheck.version} check={item.offerCheck} artistId={artistId} canManage={canManage} />
+                    ) : <p className="mt-2 text-sm font-medium">{item.nextStep}</p>}
                     <div className="mt-2 flex flex-wrap gap-2">
                       {item.canPrepareReply && canManage ? (
                         <button type="button" className="sb-btn-primary min-h-11" disabled={busyId !== null} onClick={() => void prepare(item)}>

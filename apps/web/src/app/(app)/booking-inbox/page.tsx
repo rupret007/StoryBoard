@@ -74,6 +74,11 @@ export default async function BookingInboxPage() {
   } catch {
     loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
+  const agentChecks = new Map((offerChecks ?? []).filter(({ source }) => source === "agent").map((check) => [check.id, check]));
+  if (triage && agentChecks.size) {
+    triage = { ...triage, needsYou: triage.needsYou.map((item) => item.source === "agent"
+      ? { ...item, offerCheck: agentChecks.get(item.id) ?? null } : item) };
+  }
   const dealChecks = new Map((offerChecks ?? []).filter(({ source }) => source === "deal").map((check) => [check.id, check]));
   deals = deals?.map((deal) => ({ ...deal, offerCoach: dealChecks.get(deal.id) ?? null })) ?? null;
   return (

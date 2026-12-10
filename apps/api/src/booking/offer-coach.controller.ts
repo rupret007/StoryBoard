@@ -9,7 +9,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { OfferCoachService } from "./offer-coach.service";
 
 const inputSchema = z.object({ version: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
-const sourceSchema = z.enum(["campaign", "deal"]);
+const sourceSchema = z.enum(["campaign", "deal", "agent"]);
 
 @Controller("offer-check")
 @UseGuards(SessionAuthGuard)

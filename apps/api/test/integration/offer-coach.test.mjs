@@ -153,3 +153,65 @@ test("offer checks and approvals use the selected band's records, serialize retr
   assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted" } }), 0);
   assert.deepEqual(providerWork, []);
 });
+
+test("Booking Agent money escalations use a review-only draft and dedupe replies also tracked by a campaign", async () => {
+  const { artistId, actor } = await band();
+  const other = await band();
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 40000, approvedAt: now } });
+  const seeded = await offer(artistId, { name: "Example Agent Room", feeMinor: 10000, snippet: "We can do $100 flat." });
+  const recipient = await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: seeded.reply.recipientId } });
+  const action = await client.bookingAgentAction.create({
+    data: {
+      artistId, recipientId: recipient.id, prospectId: recipient.prospectId, targetEmail: seeded.contact.email,
+      venueKey: seeded.venue.id, status: "sent", kind: "first_pitch", decision: "request_approval", reasons: [],
+      subject: "Booking availability", body: "Hello", providerThreadId: "example-agent-thread",
+      idempotencyKey: `example-${randomUUID()}`
+    }
+  });
+  const source = await client.bookingAgentReply.create({
+    data: {
+      artistId, actionId: action.id, providerMessageId: `example-${randomUUID()}`,
+      threadId: action.providerThreadId, fromEmail: seeded.contact.email,
+      subject: "Re: Booking availability", snippet: "We can do $200 flat.",
+      receivedAt: now, createdAt: now, classification: "counter_offer", confidence: 0.98,
+      extractedDates: ["2027-03-13"], escalated: true, escalationReason: "money_or_contract", status: "escalated"
+    }
+  });
+  const match = (await coach.list(artistId, now)).find(({ id }) => id === source.id);
+  assert.ok(match, "an escalated offer has a check even without a synced campaign reply");
+  assert.equal(match.source, "agent");
+  assert.equal(match.evaluation.verdict, "below_floor");
+  assert.equal(match.evaluation.nextStep.amountMinor, 40000);
+  assert.deepEqual(await coach.list(other.artistId, now), []);
+  await assert.rejects(coach.prepare(other.artistId, "agent", source.id, match.version, other.actor, now), (e) => e.status === 404);
+
+  const receipt = await coach.prepare(artistId, "agent", source.id, match.version, actor, now);
+  const repeat = await coach.prepare(artistId, "agent", source.id, match.version, actor, now);
+  assert.deepEqual(repeat, { approvalId: receipt.approvalId, reused: true });
+  const review = await client.approvalRequest.findUniqueOrThrow({ where: { id: receipt.approvalId } });
+  assert.equal(review.actionType, "booking_agent_reply_review");
+  assert.equal(review.status, "pending");
+  assert.equal(review.payload.moneyTermsReview, true);
+  assert.equal(review.payload.replyId, source.id);
+  assert.equal(review.payload.drafts[0].message.to, seeded.contact.email);
+  assert.match(review.payload.drafts[0].message.body, /\$400\.00 guarantee/);
+  await assert.rejects(approvals.approve(artistId, review.id, actor.actorLabel, actor.actorOperatorId, { send: true }), /Only a pending campaign pitch/);
+  await client.approvalRequest.update({ where: { id: review.id }, data: { status: "approved" } });
+  await assert.rejects(approvals.executeApproved(artistId, review.id, actor.actorLabel, { actorOperatorId: actor.actorOperatorId }), /Execution not enabled/);
+
+  const tracked = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: recipient.id, opportunityId: seeded.opportunity.id, providerMessageId: source.providerMessageId,
+      providerThreadId: source.threadId, subject: source.subject, snippet: source.snippet, fromEmail: source.fromEmail,
+      receivedAt: now, proposedDate: day, proposedFeeMinor: 20000, proposedCurrency: "USD", intent: "offer"
+    }
+  });
+  const updated = await coach.list(artistId, now);
+  assert.ok(!updated.some(({ source: kind, id }) => kind === "agent" && id === source.id));
+  const trackedCheck = updated.find(({ id }) => id === tracked.id);
+  assert.equal(trackedCheck.draftWaiting, true, "a synced copy shares the waiting review");
+  await assert.rejects(coach.prepare(artistId, "campaign", tracked.id, trackedCheck.version, actor, now), /already waiting/);
+  await assert.rejects(coach.prepare(artistId, "agent", source.id, match.version, actor, now), /Tracked replies/);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+  assert.deepEqual(providerWork, []);
+});

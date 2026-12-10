@@ -93,7 +93,9 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
       {nextStep.kind === "counter" ? <p className="font-medium">{counter ? `Ask for a ${counter} guarantee, the band’s saved floor.` : "Ask whether there’s room to raise the guaranteed fee."}</p> : null}
       {question ? <p className="font-medium">{question}</p> : null}
       {waiting ? (
-        <p role={prepared ? "status" : undefined}>Draft waiting in <Link href="/approvals" className="underline">Approvals</Link>. Review pay and contract terms.</p>
+        <p role={prepared ? "status" : undefined}>
+          Draft waiting in <Link href="/approvals" className="underline">Approvals</Link>. Review pay and contract terms{check.source === "agent" ? " before copying it to email" : ""}.
+        </p>
       ) : check.draftBlocked && nextStep.kind !== "accept" ? <p className="text-[var(--text-secondary)]">{check.draftBlocked}</p> : null}
       {canPrepare ? (
         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => void prepare()}>

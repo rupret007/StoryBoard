@@ -35,6 +35,7 @@ export type OfferSource = OfferContextSource & {
   subject: string | null;
   to: string | null;
   threadId: string | null;
+  providerMessageId: string | null;
   campaignReplyId: string | null;
   recipientId: string | null;
   contactVenueId: string | null;
@@ -93,7 +94,7 @@ export function campaignOfferSource(reply: CampaignOfferRow): OfferSource | null
     date, venue, eventId: sameBand(artistId, opportunity?.event)?.id ?? null,
     opportunityId: opportunity?.id ?? null, subject: logged ? null : reply.subject, to,
     threadId: isLoggedReplyThread(reply.providerThreadId) ? null : reply.providerThreadId,
-    campaignReplyId: reply.id, recipientId: reply.recipientId, contactVenueId: contact?.venueId ?? null, blocked
+    providerMessageId: reply.providerMessageId, campaignReplyId: reply.id, recipientId: reply.recipientId, contactVenueId: contact?.venueId ?? null, blocked
   };
 }
 
@@ -124,7 +125,8 @@ export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null
     venue: sameBand(artistId, opportunity?.venue) ?? sameBand(artistId, event?.venue) ?? original?.venue ?? null,
     eventId: event?.id ?? sameBand(artistId, opportunity?.event)?.id ?? original?.eventId ?? null,
     opportunityId: opportunity?.id ?? original?.opportunityId ?? null,
-    subject: original?.subject ?? null, threadId: original?.threadId ?? null, campaignReplyId: original?.campaignReplyId ?? null,
+    subject: original?.subject ?? null, threadId: original?.threadId ?? null,
+    providerMessageId: original?.providerMessageId ?? null, campaignReplyId: original?.campaignReplyId ?? null,
     recipientId: original?.recipientId ?? null, contactVenueId: contact?.venueId ?? original?.contactVenueId ?? null,
     blocked: hasMissingReply ? "Open the latest venue reply to review its current terms."
       : recipientChanged ? "The deal contact differs from the reply. Verify the venue contact before drafting."

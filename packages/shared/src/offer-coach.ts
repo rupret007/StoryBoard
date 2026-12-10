@@ -60,7 +60,7 @@ export type OfferEvaluation = {
   nextStep: OfferNextStep;
 };
 
-export type OfferCheckSource = "campaign" | "deal";
+export type OfferCheckSource = "campaign" | "deal" | "agent";
 
 export type OfferCheckView = {
   id: string;
