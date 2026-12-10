@@ -26,6 +26,7 @@ export const settlementDealSchema = z
   .object({
     type: z.enum(SETTLEMENT_DEAL_TYPES),
     guaranteeMinor: minor.nullable().optional(),
+    bonusMinor: minor.nullable().optional(),
     doorGrossMinor: minor.nullable().optional(),
     doorCostsMinor: minor.nullable().optional(),
     doorSplitBasisPoints: z.number().int().min(0).max(SETTLEMENT_SPLIT_BASIS_POINTS).nullable().optional(),
@@ -46,12 +47,31 @@ export const settlementDealSchema = z
 
 export type SettlementDeal = z.infer<typeof settlementDealSchema>;
 
+/** The terms an owner confirms on an accepted deal. Show-night door totals are entered separately. */
+export const settlementDealMemoSchema = z.object({
+  type: z.enum(SETTLEMENT_DEAL_TYPES),
+  doorSplitBasisPoints: z.number().int().min(0).max(SETTLEMENT_SPLIT_BASIS_POINTS).nullable(),
+  bonusMinor: minor.nullable()
+}).strict().superRefine((deal, ctx) => {
+  if (usesDoor(deal.type) && deal.doorSplitBasisPoints == null) {
+    ctx.addIssue({ code: "custom", path: ["doorSplitBasisPoints"], message: "Enter the band's share of the door." });
+  }
+  if (!usesDoor(deal.type) && deal.doorSplitBasisPoints != null) {
+    ctx.addIssue({ code: "custom", path: ["doorSplitBasisPoints"], message: "A flat guarantee does not have a door share." });
+  }
+});
+
+export type SettlementDealMemoInput = z.infer<typeof settlementDealMemoSchema>;
+
+
 const splitSpec = z.object({ bandMemberId: z.string().trim().min(1), basisPoints: z.number().int().min(0).max(SETTLEMENT_SPLIT_BASIS_POINTS) }).strict();
 
 export const settlementSheetSaveSchema = z
   .object({
     currency: z.string().trim().length(3).optional(),
     deal: settlementDealSchema,
+    includeRecordedMerch: z.boolean().optional(),
+    expectedUpdatedAt: z.iso.datetime({ offset: true }).nullable().optional(),
     /** Omit to use each active member's default split. */
     splits: z.array(splitSpec).max(50).optional(),
     notes: z.string().trim().max(3000).nullable().optional()
@@ -101,6 +121,7 @@ export function settlementDealGross(deal: SettlementDeal): SettlementDealResult 
       break;
     case "guarantee_plus_door": dealGrossMinor = guarantee + doorShareMinor; break;
   }
+  dealGrossMinor += deal.bonusMinor ?? 0;
   if (!Number.isSafeInteger(dealGrossMinor) || dealGrossMinor > MONEY_MINOR_MAX) {
     return { ok: false, reason: "The deal total is larger than StoryBoard can record." };
   }

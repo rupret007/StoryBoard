@@ -4,13 +4,18 @@ import {
   allocateSettlementSplits,
   defaultMemberSplits,
   settlementDealGross,
+  settlementDealMemoSchema,
+  settlementDealSchema,
+  type SettlementDealMemoInput,
   type SettlementDeal,
   type SettlementSheetSaveInput
 } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
-import { DealStatus, SettlementStatus } from "../generated/prisma/enums";
+import { BandEventStatus, DealStatus, SettlementStatus } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
+
+import { summarizeMerchSales } from "./merch.service";
 
 type Db = Prisma.TransactionClient;
 type Actor = { actorLabel: string; actorOperatorId: string };
@@ -18,6 +23,19 @@ type Actor = { actorLabel: string; actorOperatorId: string };
 function prismaErrorCode(error: unknown) {
   return error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : null;
 }
+
+const DEAL_TERMS_KIND = "settlement_terms_v1";
+const DEAL_CHANGED = "The deal terms changed while you were working. Reload the sheet and review them again.";
+
+type DealTermsReview = {
+  dealId: string;
+  expectedUpdatedAt: string;
+  expectedMemoVersion: number | null;
+  terms: SettlementDealMemoInput;
+};
+
+const showEnded = (event: { status: BandEventStatus; endsAt: Date | null }, now: Date) =>
+  event.status === "completed" || (event.status === "confirmed" && Boolean(event.endsAt && event.endsAt < now));
 
 const STALE = "This settlement changed while you were working on it. Reload and try again.";
 
@@ -35,20 +53,70 @@ export class SettlementSheetService {
     return this.prisma.client as unknown as Db;
   }
 
+  private acceptedDeal(db: Db, artistId: string, eventId: string) {
+    return db.dealOffer.findFirst({
+      where: { artistId, eventId, status: DealStatus.accepted, event: { artistId, type: "gig" } },
+      orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
+      select: {
+        id: true, offerAmountMinor: true, currency: true, depositMinor: true, updatedAt: true, terms: true,
+        memos: {
+          where: { termsSnapshot: { path: ["kind"], equals: DEAL_TERMS_KIND } },
+          orderBy: { version: "desc" }, take: 1, select: { version: true, termsSnapshot: true }
+        }
+      }
+    });
+  }
+
+  private async showMerch(db: Db, artistId: string, eventId: string, currency: string) {
+    const sales = await db.merchSale.findMany({
+      where: { artistId, eventId, item: { artistId } },
+      select: { itemId: true, quantity: true, unitPriceMinor: true, item: { select: { name: true, variant: true, currency: true } } }
+    });
+    return sales.some(({ item }) => item.currency.toUpperCase() !== currency)
+      ? { grossMinor: 0, currencyMismatch: true }
+      : { grossMinor: summarizeMerchSales(sales).grossMinor, currencyMismatch: false };
+  }
+
+  /** Preserve the accepted offer and record the owner's reviewed payout terms in its memo history. */
+  async saveDealTerms(artistId: string, eventId: string, input: DealTermsReview, actor: Actor) {
+    try {
+      await this.prisma.client.$transaction(async (tx) => {
+        const deal = await this.acceptedDeal(tx, artistId, eventId);
+        if (!deal || deal.id !== input.dealId) throw new NotFoundException("Accepted deal not found");
+        if (deal.updatedAt.toISOString() !== input.expectedUpdatedAt ||
+            (deal.memos[0]?.version ?? null) !== input.expectedMemoVersion) throw new ConflictException(DEAL_CHANGED);
+        if (input.terms.type !== "door_split" && deal.offerAmountMinor == null) {
+          throw new BadRequestException("Record the agreed guarantee on the deal first.");
+        }
+        const latest = await tx.dealMemo.aggregate({ where: { dealOfferId: deal.id }, _max: { version: true } });
+        const version = (latest._max.version ?? 0) + 1;
+        await tx.dealMemo.create({ data: {
+          dealOfferId: deal.id, version,
+          termsSnapshot: { kind: DEAL_TERMS_KIND, reviewedDealUpdatedAt: input.expectedUpdatedAt, payout: input.terms }
+        } });
+        await this.audit.log({
+          artistId, aggregateType: "DealOffer", aggregateId: deal.id, action: "deal.settlement_terms_reviewed",
+          actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId, metadata: { eventId, version }
+        }, tx);
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      const code = prismaErrorCode(error);
+      if (code === "P2034" || code === "P2002") throw new ConflictException(DEAL_CHANGED);
+      throw error;
+    }
+    return this.sheet(artistId, eventId);
+  }
+
   /** Saved settlement figures, with the deal calculation and current expenses for review. */
-  async sheet(artistId: string, eventId: string, db: Db = this.db()) {
+  async sheet(artistId: string, eventId: string, db: Db = this.db(), now = new Date()) {
     const event = await db.bandEvent.findFirst({
       where: { id: eventId, artistId },
-      select: { id: true, title: true, type: true, startsAt: true, currency: true, guaranteeMinor: true, depositMinor: true }
+      select: { id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, currency: true, guaranteeMinor: true, depositMinor: true }
     });
     if (!event) throw new NotFoundException("Show not found");
     const [settlement, deal, members, expenses] = await Promise.all([
       db.settlement.findFirst({ where: { artistId, eventId }, include: { splits: true } }),
-      db.dealOffer.findFirst({
-        where: { artistId, eventId, status: DealStatus.accepted },
-        orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
-        select: { id: true, title: true, offerAmountMinor: true, currency: true, depositMinor: true }
-      }),
+      this.acceptedDeal(db, artistId, eventId),
       db.bandMember.findMany({ where: { artistId }, select: { id: true, name: true, active: true, defaultSplitBasisPoints: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
       db.expense.findMany({
         where: { artistId, eventId },
@@ -59,22 +127,40 @@ export class SettlementSheetService {
     const currency = (settlement?.currency ?? deal?.currency ?? event.currency ?? "USD").toUpperCase();
     const finalized = settlement?.status === SettlementStatus.finalized ? settlement : null;
 
+    const stamp = deal?.updatedAt.toISOString();
+    const lastMemo = deal?.memos[0] ?? null;
+    const recorded = lastMemo?.termsSnapshot;
+    const versionedTerms = recorded && typeof recorded === "object" && !Array.isArray(recorded) &&
+      recorded.reviewedDealUpdatedAt === stamp ? settlementDealMemoSchema.safeParse(recorded.payout) : null;
+    const reviewedTerms = versionedTerms?.success ? versionedTerms.data : null;
+    const grossNeedsReview = Boolean(deal && !reviewedTerms && (lastMemo || /\b(?:door (?:deal|split|take|gross|share)|(?:vs\.?|versus|of the) door|bonus|ticket split)\b/i.test(deal.terms ?? "")));
+    const showHasEnded = showEnded(event, now);
+
     let terms: SettlementDeal | null = null;
     let termsSource: "saved" | "deal" | "show" | null = null;
     if (settlement?.dealType) {
       terms = {
         type: settlement.dealType,
         guaranteeMinor: settlement.guaranteeMinor,
+        ...(settlement.bonusMinor != null && { bonusMinor: settlement.bonusMinor }),
         doorGrossMinor: settlement.doorGrossMinor,
         doorCostsMinor: settlement.doorCostsMinor,
         doorSplitBasisPoints: settlement.doorSplitBasisPoints,
         depositReceivedMinor: settlement.depositReceivedMinor
       };
       termsSource = "saved";
-    } else if (!finalized && deal?.offerAmountMinor != null && deal.currency.toUpperCase() === currency) {
-      terms = { type: "guarantee", guaranteeMinor: deal.offerAmountMinor, depositReceivedMinor: null };
-      termsSource = "deal";
-    } else if (!finalized && event.guaranteeMinor != null) {
+    } else if (!finalized && deal && deal.currency.toUpperCase() === currency && !grossNeedsReview) {
+      if (reviewedTerms) {
+        terms = { ...reviewedTerms, guaranteeMinor: reviewedTerms.type === "door_split" ? null : deal.offerAmountMinor, depositReceivedMinor: null };
+        termsSource = "deal";
+      } else if (deal.offerAmountMinor != null) {
+        terms = { type: "guarantee", guaranteeMinor: deal.offerAmountMinor, depositReceivedMinor: null };
+        termsSource = "deal";
+      } else if (event.guaranteeMinor != null && event.currency.toUpperCase() === currency) {
+        terms = { type: "guarantee", guaranteeMinor: event.guaranteeMinor, depositReceivedMinor: null };
+        termsSource = "show";
+      }
+    } else if (!finalized && !deal && event.guaranteeMinor != null) {
       terms = { type: "guarantee", guaranteeMinor: event.guaranteeMinor, depositReceivedMinor: null };
       termsSource = "show";
     }
@@ -82,8 +168,10 @@ export class SettlementSheetService {
     const counted = expenses.filter((row) => row.currency.toUpperCase() === currency);
     const expenseMinor = settlement?.expenseMinor ?? counted.reduce((sum, row) => sum + row.amountMinor, 0);
     const merchAppliedMinor = settlement?.merchAppliedMinor ?? 0;
-    const result = terms ? settlementDealGross(terms) : null;
-    const computedGross = result?.ok ? result.dealGrossMinor + merchAppliedMinor : null;
+    const merch = showHasEnded && !finalized ? await this.showMerch(db, artistId, eventId, currency) : { grossMinor: 0, currencyMismatch: false };
+    const merchSuggestedMinor = settlement ? 0 : merch.grossMinor;
+    const result = terms && settlementDealSchema.safeParse(terms).success ? settlementDealGross(terms) : null;
+    const computedGross = result?.ok ? result.dealGrossMinor + (settlement ? merchAppliedMinor : merchSuggestedMinor) : null;
     const grossMinor = settlement?.grossMinor ?? computedGross;
     const netMinor = settlement?.netMinor ?? (grossMinor == null ? null : grossMinor - expenseMinor);
 
@@ -109,6 +197,11 @@ export class SettlementSheetService {
       currency,
       terms,
       termsSource,
+      acceptedDeal: deal ? { id: deal.id, updatedAt: stamp!, memoVersion: lastMemo?.version ?? null, terms: reviewedTerms } : null,
+      dealNeedsReview: !finalized && !settlement?.dealType && grossNeedsReview,
+      showHasEnded,
+      merch,
+      merchSuggestedMinor,
       /** The deposit the deal asked for. Only a received deposit counts on the sheet. */
       agreedDepositMinor: deal?.depositMinor ?? event.depositMinor ?? null,
       result,
@@ -156,13 +249,25 @@ export class SettlementSheetService {
     if (existing && existing.status !== SettlementStatus.draft && existing.status !== SettlementStatus.ready) {
       throw new BadRequestException(`This settlement is ${existing.status}. Its sheet can no longer change.`);
     }
+    if (input.expectedUpdatedAt !== undefined && (existing?.updatedAt.toISOString() ?? null) !== input.expectedUpdatedAt) {
+      throw new ConflictException(STALE);
+    }
     const currency = (existing?.currency ?? input.currency ?? "USD").toUpperCase();
     if (existing && input.currency && input.currency.toUpperCase() !== currency) {
       throw new BadRequestException(`This settlement is in ${currency}. Enter the sheet in ${currency}.`);
     }
     const result = settlementDealGross(input.deal);
     if (!result.ok) throw new BadRequestException(result.reason);
-    const merchAppliedMinor = existing?.merchAppliedMinor ?? 0;
+    let merchAppliedMinor = existing?.merchAppliedMinor ?? 0;
+    if (input.includeRecordedMerch) {
+      const event = await tx.bandEvent.findFirstOrThrow({
+        where: { id: eventId, artistId }, select: { status: true, endsAt: true }
+      });
+      if (!showEnded(event, new Date())) throw new BadRequestException("Record merch in the settlement after the show ends.");
+      const merch = await this.showMerch(tx, artistId, eventId, currency);
+      if (merch.currencyMismatch) throw new ConflictException("Merch sales use a different currency than this settlement.");
+      merchAppliedMinor = merch.grossMinor;
+    }
     const grossMinor = result.dealGrossMinor + merchAppliedMinor;
     if (!Number.isSafeInteger(grossMinor) || grossMinor > MONEY_MINOR_MAX) throw new BadRequestException("The settlement total is larger than StoryBoard can record.");
     const expenses = await tx.expense.aggregate({
@@ -193,6 +298,8 @@ export class SettlementSheetService {
     const data = {
       dealType: deal.type,
       guaranteeMinor: uses.guarantee ? deal.guaranteeMinor ?? null : null,
+      bonusMinor: deal.bonusMinor ?? null,
+      merchAppliedMinor,
       doorGrossMinor: uses.door ? deal.doorGrossMinor ?? null : null,
       doorCostsMinor: uses.door ? deal.doorCostsMinor ?? null : null,
       doorSplitBasisPoints: uses.door ? deal.doorSplitBasisPoints ?? null : null,
@@ -206,7 +313,7 @@ export class SettlementSheetService {
     }
     const updated = await tx.settlement.updateMany({
       where: { id: existing.id, artistId, status: { in: [SettlementStatus.draft, SettlementStatus.ready] }, updatedAt: existing.updatedAt },
-      data
+      data: { ...data, updatedAt: new Date(Math.max(Date.now(), +existing.updatedAt + 1)) }
     });
     if (updated.count !== 1) throw new ConflictException(STALE);
     await tx.memberSplit.deleteMany({ where: { settlementId: existing.id } });
