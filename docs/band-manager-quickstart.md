@@ -6,14 +6,14 @@ to a calendar until you approve it in **Approvals** and then Execute.
 
 ## Morning
 
-1. Open **Dashboard**. The **Today** list is the work for this band. Tap an
+1. Open **Dashboard**. The **Today** list ranks work across your bands. Tap an
    item to go to it. **Prepare** only creates approvals; it does not send.
 2. Open **Digest** for the weekly report: what StoryBoard did this week, the
    **3 things that need you** (each linked to the draft or record), upcoming
    shows missing advance facts, money, and venues to park until next season.
-   If you own both bands, a combined block is at the bottom. **Email me this
-   report (draft)** puts a pending email in Approvals addressed to you. Review
-   it there. Nothing is sent.
+   If you own both bands, a combined block is at the bottom. For owners,
+   **Email me this report (draft)** puts the open band's report
+   in Approvals as a draft addressed to you. Review it there. Nothing is sent.
 
 If Gmail signed StoryBoard out, reconnect from the amber banner. See
 [Reconnect Gmail](MORNING.md). Nothing is sent while you reconnect.
@@ -74,9 +74,9 @@ with you.
 
 ## Two bands
 
-Switch bands in the header. Today, Digest, Approvals, and money are always
-for the open band. Combined weekly numbers appear on Digest only if you are
-an owner of more than one band.
+Switch bands in the header. Approvals and money follow the open band. Use
+**Filter Today by band** to focus the Today list. Digest shows the open band's
+report. Combined weekly numbers are available to owners of more than one band.
 
 ## What never happens by itself
 

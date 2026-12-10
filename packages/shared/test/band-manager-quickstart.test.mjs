@@ -13,6 +13,8 @@ test("the quickstart is one page of day-to-day steps and names the coming work",
   assert.match(doc, /Open \*\*Dashboard\*\*/);
   assert.match(doc, /\*\*Today\*\*/);
   assert.match(doc, /\*\*Digest\*\*/);
+  assert.match(doc, /Filter Today by band/);
+  assert.match(doc, /Email me this report \(draft\)\*\* puts the open band's report\s+in Approvals/);
   assert.match(doc, /3 things that need you/);
   assert.match(doc, /\*\*Booking replies\*\*/);
   assert.match(doc, /\*\*hold\*\*/);
