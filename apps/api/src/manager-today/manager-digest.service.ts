@@ -45,7 +45,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { ManagerTodayService } from "./manager-today.service";
 
 const DAY_MS = 86_400_000;
-const zoneOr = (zone: string | null | undefined, fallback: string) => (zone && isValidIanaTimeZone(zone) ? zone : fallback);
+const zoneOr = (zone: string | null | undefined, fallback: string) => (zone && isValidIanaTimeZone(zone) ? zone.trim() : fallback);
 
 type DigestViewer = { operatorId: string; role: string };
 
@@ -157,18 +157,29 @@ export class ManagerDigestService {
       db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })
     ]);
     const zone = zoneOr(settings?.timezone, "UTC");
-    const { weekStart, weekEnd, since, upcomingUntil } = weeklyReportWindow(now, zone);
-    const today = bandToday(now, zone);
+    const { weekStart, weekEnd, since, until, upcomingUntil } = weeklyReportWindow(now, zone);
+    const duringWeek = { gte: since, lt: until };
     const counts = emptyWeeklyReportCounts();
     const recipientScope = { campaign: { artistId }, prospect: { artistId } };
     const pitchesWhere = {
-      artistId, status: BookingCampaignDeliveryStatus.sent, sentAt: { gte: since },
+      artistId, status: BookingCampaignDeliveryStatus.sent, sentAt: duringWeek,
       approval: { artistId }, recipient: recipientScope
     } satisfies Prisma.BookingCampaignDeliveryWhereInput;
-    const repliesWhere = { artistId, receivedAt: { gte: since }, recipient: recipientScope };
+    const repliesWhere = { artistId, receivedAt: duringWeek, recipient: recipientScope };
     const settlementsWhere = {
-      artistId, status: SettlementStatus.finalized, finalizedAt: { gte: since }, event: { artistId }
+      artistId, status: SettlementStatus.finalized, finalizedAt: duringWeek, event: { artistId }
     } satisfies Prisma.SettlementWhereInput;
+    const confirmedWhere = {
+      artistId,
+      type: BandEventType.gig,
+      status: { in: [BandEventStatus.confirmed, BandEventStatus.completed] },
+      updatedAt: duringWeek
+    } satisfies Prisma.BandEventWhereInput;
+    const acceptedDealsWhere = {
+      artistId,
+      status: DealStatus.accepted,
+      OR: [{ acceptedAt: duringWeek }, { acceptedAt: null, updatedAt: duringWeek }]
+    } satisfies Prisma.DealOfferWhereInput;
     const unpaidWhere = {
       paidAt: null, amountMinor: { gt: 0 }, bandMember: { artistId },
       settlement: { artistId, status: SettlementStatus.finalized, event: { artistId } }
@@ -211,7 +222,7 @@ export class ManagerDigestService {
         }
       }),
       db.auditEvent.findMany({
-        where: { artistId, action: "booking.hold_placed", createdAt: { gte: since } },
+        where: { artistId, action: "booking.hold_placed", createdAt: duringWeek },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: 40,
         select: { aggregateId: true, createdAt: true }
@@ -229,12 +240,7 @@ export class ManagerDigestService {
         select: { id: true, title: true, venue: { where: { artistId }, select: { name: true } } }
       }),
       db.bandEvent.findMany({
-        where: {
-          artistId,
-          type: BandEventType.gig,
-          status: { in: [BandEventStatus.confirmed, BandEventStatus.completed] },
-          updatedAt: { gte: since }
-        },
+        where: confirmedWhere,
         orderBy: [{ startsAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
         select: { id: true, title: true, startsAt: true, venue: { where: { artistId }, select: { name: true } } }
@@ -242,7 +248,7 @@ export class ManagerDigestService {
       db.approvalRequest.findMany({
         where: {
           artistId,
-          createdAt: { gte: since },
+          createdAt: duringWeek,
           actionType: { in: ["outbound_email_batch", "outbound_email_send_batch"] }
         },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -277,7 +283,7 @@ export class ManagerDigestService {
         }
       }),
       db.dealOffer.findMany({
-        where: { artistId, status: DealStatus.accepted, OR: [{ acceptedAt: { gte: since } }, { acceptedAt: null, updatedAt: { gte: since } }] },
+        where: acceptedDealsWhere,
         orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
         select: {
@@ -306,7 +312,8 @@ export class ManagerDigestService {
         where: {
           ...recipientScope,
           status: { in: [BookingCampaignRecipientStatus.sent, BookingCampaignRecipientStatus.drafted] },
-          followUpCount: { gte: 2 }
+          followUpCount: { gte: 2 },
+          replies: { none: { artistId } }
         },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take: 40,
@@ -368,7 +375,7 @@ export class ManagerDigestService {
     const lapsed: WeeklyReportLink[] = [];
     for (const hold of holdRows) {
       const expiresOn = hold.holdExpiresOn ? hold.holdExpiresOn.toISOString().slice(0, 10) : null;
-      const state = holdState(expiresOn, today);
+      const state = holdState(expiresOn, weekEnd);
       const link = reportLink(hold.id, hold.title, "/booking", hold.venue?.name ?? (expiresOn ? `Last day ${expiresOn}` : "No last day"));
       if (state === "expired") lapsed.push(link);
       else if (state === "expiring") expiring.push(link);
@@ -393,14 +400,7 @@ export class ManagerDigestService {
     );
     counts.confirmedShows = confirmedLinks.length < WEEKLY_REPORT_LIST_LIMIT
       ? confirmedLinks.length
-      : await db.bandEvent.count({
-        where: {
-          artistId,
-          type: BandEventType.gig,
-          status: { in: [BandEventStatus.confirmed, BandEventStatus.completed] },
-          updatedAt: { gte: since }
-        }
-      });
+      : await db.bandEvent.count({ where: confirmedWhere });
 
     const followUpRows = followUpApprovals.filter((row) => isFollowUpPayload(row.payload));
     const followUpLinks: WeeklyReportLink[] = capWeeklyReportList(followUpRows).map((row) =>
@@ -448,9 +448,7 @@ export class ManagerDigestService {
     );
     counts.dealsAccepted = dealLinks.length < WEEKLY_REPORT_LIST_LIMIT
       ? dealLinks.length
-      : await db.dealOffer.count({
-        where: { artistId, status: DealStatus.accepted, OR: [{ acceptedAt: { gte: since } }, { acceptedAt: null, updatedAt: { gte: since } }] }
-      });
+      : await db.dealOffer.count({ where: acceptedDealsWhere });
 
     const settlementLinks: WeeklyReportLink[] = finalizedSettlements.map((row) =>
       reportLink(row.id, row.event.title, opsWorkspaceHref({ tab: "deals", eventId: row.event.id, focus: "money" }), formatMinorAmount(row.netMinor, row.currency))
@@ -540,7 +538,8 @@ export class ManagerDigestService {
     if (scope === "combined") {
       throw new BadRequestException("The combined report is available in Digest. Choose one band to prepare an email draft.");
     }
-    const { weekly: report } = await this.digest(artistId, now);
+    const list = await this.today.today(artistId, now);
+    const report = await this.weekly(artistId, now, { todayItems: pickWeeklyNeedsYou(list.items) });
     const { subject, body } = formatWeeklyReportEmail(report);
     const sourceKey = `${weeklyReportSourceKey(report.weekStart)}:${actor.operatorId}`;
     const existing = await this.prisma.client.approvalRequest.findUnique({

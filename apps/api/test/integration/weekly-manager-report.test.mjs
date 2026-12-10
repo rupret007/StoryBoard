@@ -131,6 +131,7 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   const member = await operator(a.artistId, "member");
   const coOwner = await operator(a.artistId, "owner");
   const { recipient } = await pitched(a.artistId, "Example Hall", { followUpCount: 2 });
+  await pitched(a.artistId, "Example Silent Room", { followUpCount: 2, sentAt: new Date(NOW.getTime() - 9 * DAY) });
   await pitched(b.artistId, "BravoSecret Hall", { followUpCount: 2 });
   await client.bookingReply.create({
     data: {
@@ -196,7 +197,7 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   assert.equal(digest.weekly.counts.settlementsFinalized, 1);
   assert.equal(digest.weekly.counts.unpaidMemberShares, 1);
   assert.ok(digest.weekly.lists.upcomingAdvance.some((row) => row.id === show.id));
-  assert.ok(digest.weekly.stopDoing.some((row) => row.venueName === "Example Hall"));
+  assert.deepEqual(digest.weekly.stopDoing.map((row) => row.venueName), ["Example Silent Room"]);
   assert.match(digest.weekly.stopDoing[0].detail, /re-pitch on/);
   assert.equal(JSON.stringify(digest).includes("BravoSecret"), false, "band A never sees band B");
 
@@ -237,6 +238,39 @@ test("the weekly report is band-scoped, combined for a two-band owner, and never
   const bDigest = await controller.digest(a.owner, req, b.artistId);
   assert.equal(JSON.stringify(bDigest.weekly).includes("Example Hall"), false, "band B never sees band A's venue");
   assert.equal(bDigest.weekly.counts.pitchesSent, 1);
+});
+
+test("weekly pitch counts and links use the displayed local date bounds", async () => {
+  const { artistId } = await band("DateWindow");
+  await pitched(artistId, "Example Prior Room", { sentAt: new Date("2030-03-10T05:59:59.999Z") });
+  await pitched(artistId, "Example First Room", { sentAt: new Date("2030-03-10T06:00:00.000Z") });
+  await pitched(artistId, "Example Next Room", { sentAt: new Date("2030-03-17T05:00:00.000Z") });
+
+  const report = await digests.weekly(artistId, new Date("2030-03-16T05:15:00.000Z"));
+  assert.equal(report.weekStart, "2030-03-10");
+  assert.equal(report.weekEnd, "2030-03-16");
+  assert.equal(report.counts.pitchesSent, 1);
+  assert.deepEqual(report.lists.pitchesSent.map(({ title, detail }) => [title, detail]), [["Example First Room", "2030-03-10"]]);
+});
+
+test("a weekly email draft uses saved counts and Today items without calling the summarizer", async () => {
+  const { artistId, owner } = await band("DraftSummary");
+  await client.managerSettings.update({ where: { artistId }, data: { aiEnabled: true } });
+  await pitched(artistId, "Example Pitched Room");
+  const configReads = [];
+  const service = new digestMod.ManagerDigestService(prisma, {
+    today: async () => ({
+      items: [{
+        key: "overdue_tasks", kind: "overdue_tasks", title: "Review the sample task",
+        detail: "Open Tasks.", href: "/tasks"
+      }]
+    })
+  }, approvals, { get(key) { configReads.push(key); } });
+  const draft = await service.prepareEmailDraft(artistId, { operatorId: owner.id, email: owner.email }, "band", NOW);
+  const { payload } = await client.approvalRequest.findUniqueOrThrow({ where: { id: draft.approvalId } });
+  assert.match(payload.drafts[0].message.body, /sent 1 pitch/);
+  assert.match(payload.drafts[0].message.body, /Review the sample task/);
+  assert.deepEqual(configReads, []);
 });
 
 test("weekly report ignores inconsistent foreign venue, prospect, event, and member links", async () => {
