@@ -11,10 +11,12 @@ const load = async (path) => {
   return module.default ?? module;
 };
 const [{ createPrismaClient }, { BookingRepliesService }, { BookingRepliesController },
-  { MembershipService }, { RolePolicyService }, { GMAIL_READONLY_SCOPE }, { ApprovalsService }, { BandRulesService }] = await Promise.all([
+  { MembershipService }, { RolePolicyService }, { GMAIL_READONLY_SCOPE }, { ApprovalsService }, { BandRulesService },
+  { DealFlowService }, { BookingOpportunitiesService }] = await Promise.all([
   load("lib/prisma"), load("booking/booking-replies.service"), load("booking/booking-replies.controller"),
   load("auth/membership.service"), load("auth/role-policy.service"), load("integrations/google-oauth.constants"),
-  load("approvals/approvals.service"), load("booking/band-rules.service")
+  load("approvals/approvals.service"), load("booking/band-rules.service"),
+  load("booking/deal-flow.service"), load("booking/booking-opportunities.service")
 ]);
 const client = createPrismaClient();
 const prisma = { client };
@@ -147,10 +149,14 @@ test("a new tracked thread can revive an automatically closed hold as an offer",
   }
   await client.integrationConnection.create({ data: { artistId, provider: "google", status: "active", scopes: [GMAIL_READONLY_SCOPE] } });
   const messages = new Map();
+  // #323: a tracked offer reply also records the offer for Deal Flow review.
+  const dealApprovals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => assert.fail("Recording an offer never opens a provider") },
+    { enqueueApprovalNotify: async () => undefined });
+  const deals = new DealFlowService(prisma, dealApprovals, new BookingOpportunitiesService(prisma, audit));
   const sync = new BookingRepliesService(prisma, { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" }, {
     artistHasGoogleConnection: async (id) => id === artistId,
     resolveForArtist: async () => ({ gmail: { mode: "real", getTrackedThread: async (threadId) => messages.get(threadId) ?? [] } })
-  }, audit, null);
+  }, audit, null, undefined, deals);
   const addReply = (threadId, bodyText, receivedAt) => messages.set(threadId, [{
     messageId: `${threadId}-inbound`, threadId, fromEmail: "booker@example.test", subject: "Re: Booking",
     bodyText, receivedAt, isFromUser: false

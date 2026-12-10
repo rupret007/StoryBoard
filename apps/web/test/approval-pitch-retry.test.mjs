@@ -7,6 +7,7 @@ const { campaignRetryHref } = loadWebModule("../src/app/(app)/approvals/approval
     "@storyboard/ui": {},
     "lucide-react": {},
     "next/navigation": {},
+    "@/components/grok-bot-review-details": {},
     "@/lib/api": {},
     "./approval-email-preview": {},
     "./pitch-sends": {}

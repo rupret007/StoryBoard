@@ -2,7 +2,7 @@ import { BadRequestException, Controller, Headers, HttpCode, HttpStatus, Payload
 import { ConfigService } from "@nestjs/config";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
-import { grokBotResultSchema } from "@storyboard/shared";
+import { grokBotResultSchema, grokBotReviewResultSchema, isGrokBotReviewResult } from "@storyboard/shared";
 import { GrokBotEscalationsService } from "./grokbot-escalations.service";
 import { GROKBOT_MAX_RAW_BODY_BYTES, GROKBOT_SIGNATURE_HEADER, GROKBOT_TIMESTAMP_HEADER, verifyGrokBotSignature } from "./grokbot-signature";
 
@@ -11,9 +11,10 @@ export const grokBotAnswerSchema = z.object({
   status: z.enum(["in_progress", "answered", "declined"]),
   note: z.string().max(20000).optional(),
   draftReply: z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(20000) }).strict().optional(),
-  /** Structured result: outcome, facts and next steps. A record only. */
-  result: grokBotResultSchema.optional()
-}).strict();
+  result: z.union([grokBotReviewResultSchema, grokBotResultSchema]).optional()
+}).strict().refine((value) => !value.result || !isGrokBotReviewResult(value.result)
+  || (value.status === "answered" && value.note === undefined && value.draftReply === undefined),
+{ message: "A structured result requires answered status and contains its own notes and draft." });
 
 type RawBodyRequest = FastifyRequest & { rawBody?: string };
 

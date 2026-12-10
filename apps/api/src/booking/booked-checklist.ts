@@ -1,5 +1,5 @@
 // Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
-import { HOLD_TASK_PREFIX, venueDayMs } from "@storyboard/shared";
+import { GROKBOT_RESULT_REVIEW_ACTION, HOLD_TASK_PREFIX, venueDayMs } from "@storyboard/shared";
 import type { AuditService } from "../audit/audit.service";
 import type { Prisma } from "../generated/prisma/client";
 
@@ -15,6 +15,12 @@ const checklist = [
 
 export const bookedDetails = (artistId: string) => ({
   event: { where: { artistId }, select: { id: true } },
+  approvals: {
+    where: { artistId, actionType: GROKBOT_RESULT_REVIEW_ACTION, status: "pending" },
+    select: { id: true },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    take: 1
+  },
   tasks: {
     where: { artistId, sourceKey: { startsWith: checklistPrefix } },
     select: { id: true, title: true, dueAt: true, sourceKey: true },

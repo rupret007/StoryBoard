@@ -129,6 +129,7 @@ export type BookingOpportunity = {
   marketNotes?: string | null;
   venue?: Venue | null;
   event?: { id: string } | null;
+  approvals?: { id: string }[];
   tasks?: { id: string; title: string; dueAt: string | null }[];
 };
 
@@ -250,7 +251,7 @@ export type BookingReply = {
   /** "rules", "openai" or "logged"; null before anything read it. */
   analysisMode?: string | null;
   /** Short reasons for the read and the venue's recorded holds, when present. */
-  evidence?: (string | { venueHolds: CampaignReplyHold[] })[] | { channel: string; loggedBy: string } | null;
+  evidence?: (string | { venueHolds: CampaignReplyHold[] } | { confirmedVenueDates: string[] })[] | { channel: string; loggedBy: string } | null;
   analyzedAt?: string | null;
   termsAppliedAt?: string | null;
   recipient: BookingCampaignRecipient & { campaign: BookingCampaign };

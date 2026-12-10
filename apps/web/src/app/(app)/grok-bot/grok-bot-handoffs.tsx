@@ -6,13 +6,18 @@ import {
   GROKBOT_INTEREST_LABELS,
   GROKBOT_RESULT_OUTCOMES,
   GROKBOT_RESULT_OUTCOME_LABELS,
+  grokBotReviewResultSchema,
+  isGrokBotReviewResult,
+  parseCurrencyToMinor,
   type GrokBotBookingOutcome,
   type GrokBotBriefing,
   type GrokBotInterest,
   type GrokBotResult,
+  type GrokBotReviewResult,
   type GrokBotResultOutcome,
   type GrokBotSuggestion
 } from "@storyboard/shared";
+import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
 
 export type GrokBotHandoff = {
@@ -26,7 +31,8 @@ export type GrokBotHandoff = {
   responseNote: string | null;
   briefing: GrokBotBriefing | null;
   approvedAt: string | null;
-  result: GrokBotResult | null;
+  result: GrokBotResult | GrokBotReviewResult | null;
+  responseApprovalId?: string | null;
   createdAt: string;
   outcomeTaskId?: string | null;
 };
@@ -43,8 +49,8 @@ const STATUS_TEXT: Record<string, string> = {
   declined: "Grok Bot passed",
   cancelled: "Withdrawn"
 };
-const KIND_TEXT = { call: "Call", negotiate: "Negotiate", research: "Research", reply_chase: "Chase a reply", other: "Other" } as const;
-/** Kinds where Grok Bot talks to the venue, so the result can carry dates, terms and a follow-up. */
+const KIND_TEXT = { call: "Call prep", negotiate: "Offer review", research: "Research", reply_chase: "Follow-up prep", other: "Other" } as const;
+/** The older result form carries additional call details. */
 const CALL_KINDS = new Set(["call", "negotiate", "reply_chase"]);
 const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -141,6 +147,30 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
     }
   }
 
+  async function saveReviewResult(id: string, form: HTMLFormElement) {
+    const data = new FormData(form);
+    const text = (name: string) => String(data.get(name) ?? "").trim();
+    const feeText = text("fee");
+    const fee = parseCurrencyToMinor(feeText);
+    if (!fee.ok) { setError(fee.message); return; }
+    const subject = text("subject");
+    const body = text("body");
+    const parsed = grokBotReviewResultSchema.safeParse({
+      version: 2, outcome: text("outcome"),
+      offeredDates: Array.from(new Set(data.getAll("offered").map(String).filter(Boolean))),
+      fee: fee.amountMinor === null ? null : { amountMinor: fee.amountMinor, currency: text("currency").toUpperCase() },
+      terms: text("terms") || null,
+      nextStep: text("nextStep") || null,
+      notes: text("notes"),
+      draftReply: subject || body ? { subject, body } : null
+    });
+    if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check the result fields."); return; }
+    const row = await act(`result:${id}`, () => api<GrokBotHandoff>(`/grokbot/escalations/${encodeURIComponent(id)}/result`, {
+      method: "POST", json: parsed.data
+    }), "Result saved in Approvals.");
+    if (row) setResultFor("");
+  }
+
   const openSuggestions = suggestions.filter((item) => !prepared[suggestionKey(item)]);
 
   return (
@@ -177,10 +207,14 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                 {row.briefing ? (
                   <details className="text-xs">
                     <summary>Briefing for Grok Bot</summary>
-                    <pre className="mt-2 whitespace-pre-wrap rounded border border-white/10 p-2">{row.briefing.text}</pre>
+                    <pre className="mt-2 whitespace-pre-wrap break-words rounded border border-white/10 p-2">
+                      {row.briefing.packet ? JSON.stringify(row.briefing.packet, null, 2) : row.briefing.text}
+                    </pre>
                   </details>
                 ) : null}
-                {row.result ? (
+                {row.result && isGrokBotReviewResult(row.result) ? (
+                  <GrokBotReviewDetails result={row.result} />
+                ) : row.result ? (
                   <div className="space-y-1 text-xs">
                     <p className="font-medium">{GROKBOT_RESULT_OUTCOME_LABELS[row.result.outcome]}: {row.result.summary}</p>
                     {row.result.facts.map((fact) => <p key={`${fact.label}:${fact.value}`}>{fact.label}: {fact.value}</p>)}
@@ -189,10 +223,13 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                   </div>
                 ) : row.responseNote ? <p className="whitespace-pre-wrap text-xs">{row.responseNote}</p> : null}
                 <div className="flex flex-wrap gap-2">
+                  {row.responseApprovalId ? (
+                    <a className="sb-btn-secondary min-h-11" href={`/approvals#approval-${encodeURIComponent(row.responseApprovalId)}`}>Open approval</a>
+                  ) : null}
                   {row.status === "awaiting_approval" && initial.canApprove ? (
                     <button type="button" className="sb-btn-primary min-h-11" disabled={Boolean(busy)}
                       onClick={() => void act(`approve:${row.id}`, () => api<GrokBotHandoff>(`/grokbot/escalations/${encodeURIComponent(row.id)}/approve`, { method: "POST" }),
-                        initial.configured ? "Approved and handed to Grok Bot. Anything it drafts comes back for approval." : "Approved. Hand the briefing to Grok Bot yourself; nothing was sent.")}>
+                        initial.configured ? "Handoff approved." : "Approved. Hand the briefing to Grok Bot yourself; nothing was sent.")}>
                       Approve handoff
                     </button>
                   ) : null}
@@ -206,7 +243,55 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                     <button type="button" className="sb-btn-secondary min-h-11" disabled={Boolean(busy)} onClick={() => { setResultFor(row.id); setError(""); }}>Record the result</button>
                   ) : null}
                 </div>
-                {resultFor === row.id ? (
+                {resultFor === row.id && row.briefing?.packet ? (
+                  <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void saveReviewResult(row.id, event.currentTarget); }}>
+                    <label className="text-xs">Outcome
+                      <select name="outcome" className="sb-input mt-1 block min-h-11 w-full" defaultValue="info_found">
+                        {GROKBOT_RESULT_OUTCOMES.map((value) => <option key={value} value={value}>{GROKBOT_RESULT_OUTCOME_LABELS[value]}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs">Notes
+                      <textarea name="notes" className="sb-input mt-1 block min-h-24 w-full" maxLength={2000} required />
+                    </label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="text-xs">Offered date
+                        <input name="offered" type="date" className="sb-input mt-1 block min-h-11 w-full" />
+                      </label>
+                      <label className="text-xs">Another date
+                        <input name="offered" type="date" className="sb-input mt-1 block min-h-11 w-full" />
+                      </label>
+                      <label className="text-xs">Offered fee
+                        <input name="fee" inputMode="decimal" className="sb-input mt-1 block min-h-11 w-full" />
+                      </label>
+                      <label className="text-xs">Fee currency
+                        <input name="currency" pattern="[A-Za-z]{3}" maxLength={3}
+                          defaultValue={row.briefing?.packet?.feeFloor?.currency ?? "USD"} className="sb-input mt-1 block min-h-11 w-full" />
+                      </label>
+                    </div>
+                    <label className="text-xs">Terms
+                      <input name="terms" className="sb-input mt-1 block min-h-11 w-full" maxLength={1000} />
+                    </label>
+                    <label className="text-xs">Next step
+                      <input name="nextStep" className="sb-input mt-1 block min-h-11 w-full" maxLength={300} />
+                    </label>
+                    <details>
+                      <summary className="cursor-pointer text-sm font-medium">Draft reply</summary>
+                      <div className="mt-2 grid gap-2">
+                        <label className="text-xs">Subject
+                          <input name="subject" className="sb-input mt-1 block min-h-11 w-full" maxLength={200} />
+                        </label>
+                        <label className="text-xs">Message
+                          <textarea name="body" className="sb-input mt-1 block min-h-24 w-full" maxLength={5000} />
+                        </label>
+                      </div>
+                    </details>
+                    <div className="flex gap-2">
+                      <button type="submit" className="sb-btn-primary min-h-11" disabled={Boolean(busy)}>Save for review</button>
+                      <button type="button" className="sb-btn-secondary min-h-11" onClick={() => setResultFor("")}>Cancel</button>
+                    </div>
+                  </form>
+                ) : null}
+                {resultFor === row.id && !row.briefing?.packet ? (
                   <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void saveResult(row.id, row.kind); }}>
                     <label className="text-xs">Outcome
                       <select className="sb-input mt-1 block min-h-11 w-full" value={outcome} onChange={(event) => setOutcome(event.target.value as GrokBotResultOutcome)}>

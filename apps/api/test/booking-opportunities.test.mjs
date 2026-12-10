@@ -7,6 +7,7 @@ const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (file) => { const mod = await import(pathToFileURL(join(dir, "..", "dist", "booking", file)).href); return mod.default ?? mod; };
 const { BookingOpportunitiesService } = await load("booking-opportunities.service.js");
 const { bookingOpportunityStageSchema } = await load("booking-opportunity.schema.js");
+const { rulesReplyAnalysis } = await load("booking-replies.service.js");
 
 function serviceFixture(approvals) {
   const row = { id: "opp-a", artistId: "artist-a", title: "Studio room booking", stage: "target", venueId: null, targetDate: null, updatedAt: new Date("2026-09-06T18:00:00Z") };
@@ -16,6 +17,7 @@ function serviceFixture(approvals) {
     managerSettings: { findUnique: async () => null },
     memberUnavailability: { findMany: async () => [] },
     memberUnavailabilityRule: { findMany: async () => [] },
+    bookingReply: { findMany: async () => [] },
     bookingOpportunity: {
       findMany: async () => [],
       findFirst: async ({ where }) => where.id === row.id && where.artistId === row.artistId ? { ...row } : null,
@@ -84,6 +86,61 @@ test("review refuses stale details, missing versions, and foreign opportunities 
   assert.equal(calls.updated + calls.created + calls.audits.length, 0);
 });
 
+test("a challenged first hold can confirm only after the hold and deadline are recorded", async () => {
+  const { service, row, calls, input, tx } = serviceFixture();
+  row.stage = "offer";
+  row.targetDate = new Date(Date.now() + 30 * 86_400_000);
+  row.holdExpiresOn = new Date(Date.now() + 5 * 86_400_000);
+  tx.managerSettings = { findUnique: async () => ({ timezone: "America/Chicago" }) };
+  tx.bookingReply.findMany = async () => [{ evidence: [{
+    venueHolds: [{ date: row.targetDate.toISOString().slice(0, 10), position: 1, challenged: true }]
+  }] }];
+  await assert.rejects(() => service.updateStage("artist-a", "opp-a", input("confirmed")), /record an active hold/);
+  assert.equal(calls.updated, 0);
+  assert.equal(calls.created, 0);
+
+  row.stage = "hold";
+  const confirmed = await service.updateStage("artist-a", "opp-a", input("confirmed"));
+  assert.equal(confirmed.stage, "confirmed");
+  assert.equal(calls.created, 1);
+});
+
+test("a newer tracked withdrawal blocks Booked it for that date after a hold or confirmation", async () => {
+  const date = "2030-04-19";
+  const reply = (bodyText) => rulesReplyAnalysis({
+    fromEmail: "booker@example.test", subject: "Re: Booking", bodyText, receivedAt: "2030-02-01T12:00:00Z"
+  }, {}).data;
+  for (const [stage, earlier] of [
+    ["hold", "You have first hold on April 19."],
+    ["hold", "You're confirmed for April 19."],
+    ["confirmed", "You're confirmed for April 19."]
+  ]) {
+    const { service, row, calls, tx } = serviceFixture();
+    row.stage = stage;
+    row.targetDate = new Date(`${date}T12:00:00Z`);
+    calls.beforeWrite = () => { assert.fail("Booked it reached the write after a tracked withdrawal"); };
+    tx.auditEvent = { findFirst: async () => null };
+    tx.bandEvent.findMany = async () => [];
+    const history = [reply("April 19 is already booked. April 26 is open."), reply(earlier)];
+    tx.bookingReply.findMany = async ({ orderBy }) => {
+      assert.deepEqual(orderBy, [{ receivedAt: "desc" }, { id: "desc" }]);
+      return history;
+    };
+
+    await assert.rejects(() => service.booked(row.artistId, row.id, { date }, "manager@example.test", "operator-a"),
+      /venue says this date is unavailable/i);
+    assert.equal(calls.updated + calls.created + calls.audits.length, 0);
+
+    if (stage === "hold") {
+      history.unshift(reply("April 26 is out."), reply("You're confirmed for April 19."));
+      calls.beforeWrite = null;
+      const confirmed = await service.updateStage(row.artistId, row.id, { stage: "confirmed", expectedUpdatedAt: row.updatedAt.toISOString() });
+      assert.equal(confirmed.stage, "confirmed");
+      assert.equal(calls.created, 1);
+    }
+  }
+});
+
 test("a competing close after transaction read cannot be overwritten by confirmation", async () => {
   const { service, row, calls, input } = serviceFixture();
   calls.beforeWrite = () => { row.stage = "closed"; row.updatedAt = new Date(row.updatedAt.getTime() + 1); };
@@ -116,6 +173,23 @@ test("confirmation promotes a linked held gig without changing its schedule", as
   assert.deepEqual(getEvent(), { ...event, status: "confirmed" });
   assert.equal(calls.created, 0);
   assert.deepEqual(calls.audits.map((audit) => audit.action), ["event.confirmed_from_opportunity", "booking.stage_changed"]);
+});
+
+test("confirmation reviews second-hold evidence for the linked show's local date", async () => {
+  const { service, row, calls, input, setEvent, tx } = serviceFixture();
+  row.stage = "hold";
+  row.targetDate = new Date("2030-02-15T12:00:00Z");
+  setEvent({
+    id: "event-a", artistId: row.artistId, type: "gig", status: "hold",
+    startsAt: new Date("2030-02-15T01:00:00Z"), timezone: "America/Chicago"
+  });
+  tx.bookingReply.findMany = async () => [{
+    evidence: [{ venueHolds: [{ date: "2030-02-14", position: 2 }] }]
+  }];
+  calls.beforeWrite = () => assert.fail("The local date's venue hold must be reviewed before writing");
+
+  await assert.rejects(service.updateStage(row.artistId, row.id, input("confirmed")), /second hold/);
+  assert.equal(calls.updated, 0);
 });
 
 test("serialization and concurrent linked-gig creation errors require a fresh review", async () => {
