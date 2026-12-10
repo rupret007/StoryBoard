@@ -10,18 +10,27 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, serviceMod, controllerMod, membershipMod, rolesMod] = await Promise.all([
+const [prismaMod, auditMod, serviceMod, controllerMod, membershipMod, rolesMod, approvalsMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("operations/advance-packet.service.js"),
   load("operations/advance-packet.controller.js"),
   load("auth/membership.service.js"),
-  load("auth/role-policy.service.js")
+  load("auth/role-policy.service.js"),
+  load("approvals/approvals.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
 const prisma = { client };
-const service = new serviceMod.AdvancePacketService(prisma, new auditMod.AuditService(prisma));
+const audit = new auditMod.AuditService(prisma);
+const draftedEmail = [];
+const approvals = new approvalsMod.ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: {
+  mode: "mock", async draftMessage(message) {
+    draftedEmail.push(message);
+    return { draftId: "example-draft", preview: "Example Gmail draft" };
+  }, async sendMessage() { throw new Error("Email sending must not run on an advance approval"); }
+} }) }, { enqueueApprovalNotify: async () => undefined });
+const service = new serviceMod.AdvancePacketService(prisma, audit, approvals);
 const controller = new controllerMod.AdvancePacketController(service, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
@@ -139,4 +148,46 @@ test("another band's show is not found, and a cancelled show refuses changes", a
   await assert.rejects(controller.reminders(ctx.event.id, ctx.owner, req, ctx.artistId), (error) => status(error) === 400);
   assert.equal(await client.advancePacket.count({ where: { artistId: { in: [ctx.artistId, other.artistId] } } }), 0);
   assert.equal(await client.task.count({ where: { artistId: { in: [ctx.artistId, other.artistId] } } }), 0);
+});
+
+test("confirmed shows can print the packet, draft only missing logistics, and apply reviewed reply details", async () => {
+  const { artistId, owner, event } = await show("reply");
+  const member = await operator(artistId, "member");
+  const viewer = await operator(artistId, "viewer");
+  const pdf = await service.pdf(artistId, event.id);
+  assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+  assert.match(pdf.toString(), /\/Count 1/);
+  await assert.rejects(controller.prepareEmail(event.id, viewer, req, artistId), (error) => status(error) === 403);
+  const prepared = await controller.prepareEmail(event.id, member, req, artistId);
+  assert.equal(prepared.status, "pending");
+  assert.deepEqual(await controller.prepareEmail(event.id, member, req, artistId), prepared);
+  const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.id } });
+  assert.match(row.payload.drafts[0].message.body, /What time is soundcheck\?/);
+  assert.doesNotMatch(row.payload.drafts[0].message.body, /load-in|address|deposit|fee|merch split/i);
+  assert.equal(draftedEmail.length, 0);
+  await assert.rejects(approvals.executeApproved(artistId, prepared.id, owner.email));
+  await approvals.approve(artistId, prepared.id, owner.email, owner.id);
+  await approvals.executeApproved(artistId, prepared.id, owner.email, { actorOperatorId: owner.id });
+  assert.equal(draftedEmail.length, 1);
+
+  const body = "Soundcheck: 6 PM\nGuest list: 4 names\nMerch split: 80/20";
+  const preview = await controller.previewReply(event.id, { body }, member, req, artistId);
+  assert.equal(preview.updates.soundcheckAt, "2027-01-16T00:00:00.000Z");
+  assert.deepEqual(preview.manual, ["Merch split: 80/20"]);
+  assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } })).soundcheckAt, null);
+  await assert.rejects(controller.applyReply(event.id, { body: body.replace("4 names", "5 names"), review: preview.review }, member, req, artistId), (error) => status(error) === 409);
+  const result = await controller.applyReply(event.id, { body, review: preview.review }, member, req, artistId);
+  assert.deepEqual(result, { applied: 2 });
+  const saved = await client.bandEvent.findUniqueOrThrow({ where: { id: event.id } });
+  assert.equal(saved.guestListNotes, "4 names");
+  assert.equal(saved.soundcheckAt.toISOString(), "2027-01-16T00:00:00.000Z");
+  assert.equal(saved.guaranteeMinor, null);
+  await assert.rejects(controller.applyReply(event.id, { body, review: preview.review }, member, req, artistId), (error) => status(error) === 409);
+
+  const fresh = await controller.prepareEmail(event.id, member, req, artistId);
+  assert.notEqual(fresh.id, prepared.id);
+  await approvals.approve(artistId, fresh.id, owner.email, owner.id);
+  await client.venue.updateMany({ where: { artistId, id: saved.venueId }, data: { doNotContact: true } });
+  await assert.rejects(approvals.executeApproved(artistId, fresh.id, owner.email, { actorOperatorId: owner.id }));
+  assert.equal(draftedEmail.length, 1);
 });

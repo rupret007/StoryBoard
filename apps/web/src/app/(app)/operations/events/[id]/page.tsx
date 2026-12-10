@@ -40,6 +40,7 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
       <Link className="sb-btn-secondary mr-3 min-h-11" href={`/setlists/${encodeURIComponent(data.event.setlistId)}/stage`}>Stage mode</Link>
     )}
     <Link className="inline-flex min-h-11 items-center text-sm underline" href={`/fans${eventQuery}`}>Fans from this show{fans ? `: ${fans.subscribed + fans.unsubscribed}` : ""}</Link>
+    <Link className="ml-3 inline-flex min-h-11 items-center text-sm underline" href="/operations?tab=deals#advance-packet">Open advance packet</Link>
     {showFiles.some(Boolean) && <section className="space-y-2">
       <h2 className="font-semibold">Stage plot &amp; input list</h2>
       <ul className="space-y-1">
