@@ -51,6 +51,15 @@ test("money turns a reply into an offer, with the fee and the door deal in their
   assert.equal(door.proposedFeeMinor, null);
   assert.match(door.materialConditions, /70\/30/);
 });
+test("a first-hold offer names the night, the fee, and stays holdable", () => {
+  const result = read("Thanks! March 14 is open, we can do $300 guarantee, 1st hold yours");
+  assert.equal(result.kind, "offer");
+  assert.equal(result.intent, "offer");
+  assert.equal(result.proposedDate, "2027-03-14T12:00:00.000Z");
+  assert.equal(result.proposedFeeMinor, 30000);
+  assert.equal(result.proposedCurrency, "USD");
+  assert.deepEqual(result.offeredDates, ["2027-03-14"]);
+});
 test("asks for dates, links and terms are told apart", () => {
   assert.equal(read("Sounds fun. What dates are you looking at?").kind, "asks_dates");
   assert.equal(read("Can you send me a link to some music?").kind, "asks_links");

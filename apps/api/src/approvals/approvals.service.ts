@@ -15,6 +15,7 @@ import {
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
   outboundEmailBatchPayloadSchema,
+  SHOW_PROMOTION_APPROVAL,
   type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
@@ -38,6 +39,7 @@ import {
   eventLogisticsSimulatedLinkedValue,
   parseEventLogisticsApprovalSourceKey
 } from "../operations/event-logistics";
+import { assertAdvanceEmailCurrent } from "../operations/advance-email";
 import { PrismaService } from "../prisma/prisma.service";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
@@ -1838,7 +1840,7 @@ export class ApprovalsService {
       );
       return row;
     });
-    this.notifyApproval(artistId, id, "approved");
+    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "approved");
     return updated;
   }
 
@@ -1958,7 +1960,7 @@ export class ApprovalsService {
       );
       return row;
     });
-    this.notifyApproval(artistId, id, "rejected");
+    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "rejected");
     return updated;
   }
 
@@ -2110,6 +2112,7 @@ export class ApprovalsService {
       // address that opted out, since this approval was prepared stops it here.
       if (followUpContext) {
         await assertOutboundStillContactable(tx, artistId, approvalRow, followUpContext);
+        await assertAdvanceEmailCurrent(tx, artistId, approvalRow);
       }
       const changed = await tx.approvalRequest.updateMany({
         where: {
