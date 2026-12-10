@@ -194,3 +194,17 @@ export function dateTimeLocalToIso(value: string, timeZone?: string | null): Dat
   }
   return { ok: true, value: new Date([...matches][0]!).toISOString() };
 }
+
+/** Formats a saved instant with the offset in effect at that instant, including DST overlaps. */
+export function instantToOffsetIso(value: string | Date, timeZone: string): string | null {
+  if (typeof value === "string" && !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  const instant = +new Date(value);
+  const zone = timeZone.trim();
+  if (!Number.isFinite(instant) || !zone || !isValidIanaTimeZone(zone)) return null;
+  const rounded = Math.floor(instant / 1000) * 1000;
+  const parts = partsInTimeZone(rounded, formatterFor(zone));
+  const offsetMinutes = (utcEpoch(parts) - rounded) / 60_000;
+  if (!Number.isInteger(offsetMinutes)) return null;
+  const offset = Math.abs(offsetMinutes);
+  return `${formatParts(parts)}:${pad(parts.second)}${offsetMinutes < 0 ? "-" : "+"}${pad(Math.floor(offset / 60))}:${pad(offset % 60)}`;
+}
