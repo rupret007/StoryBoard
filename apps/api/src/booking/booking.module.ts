@@ -86,9 +86,9 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     ReplyTriageService,
     BandRulesService,
     ReplyVoiceService,
+    OfferCoachService,
     BookingHoldsService,
     DealFlowService,
-    OfferCoachService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
   exports: [ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]
