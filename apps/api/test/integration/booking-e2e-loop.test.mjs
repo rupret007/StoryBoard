@@ -324,19 +324,35 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(event.venueId, offering.venue.id);
   assert.equal(event.type, "gig");
   assert.equal(event.status, "confirmed");
-  assert.equal(event.startsAt, "2027-03-14T12:00:00.000Z");
-  assert.equal(event.endsAt, "2027-03-14T14:00:00.000Z");
-  assert.equal(event.timezone, "America/Chicago");
+  assert.equal(booked.targetDate, "2027-03-14T12:00:00.000Z");
+  assert.equal(event.startsAt, null);
+  assert.equal(event.endsAt, null);
+  assert.equal(event.timezone, null);
   assert.equal(event.guaranteeMinor, 30_000);
   assert.equal(mailbox.messagesFor("moon-room@example.test").length, 1, "accepting never sends the confirmation");
 
   // --- calendar approval draft from the saved schedule ---
-  const logistics = await inject("POST", `/events/${event.id}/prepare-logistics-approvals`, {});
-  assert.equal(logistics.statusCode, 201, `calendar prepare: ${logistics.body}`);
-  const logisticsBody = logistics.json();
-  const calendarApproval = logisticsBody.approvals.find((row) => row.actionType === "calendar_hold_batch");
-  assert.ok(calendarApproval, "calendar channel must be in the logistics batch");
+  const logisticsPath = `/events/${event.id}/prepare-logistics-approvals`;
+  const pendingCalendar = async () => (await request("GET", "/approvals/pending"))
+    .filter((row) => row.eventId === event.id && row.actionType === "calendar_hold_batch");
+  await request("POST", logisticsPath, {}, { status: 400 });
+  assert.deepEqual(await pendingCalendar(), [], "a date alone cannot draft Calendar times");
+  const schedule = {
+    startsAt: "2027-03-14T12:00:00.000Z",
+    endsAt: "2027-03-14T14:00:00.000Z",
+    timezone: "America/Chicago"
+  };
+  const scheduled = await request("PATCH", `/events/${event.id}`, schedule);
+  assert.equal(scheduled.startsAt, schedule.startsAt);
+  assert.equal(scheduled.endsAt, schedule.endsAt);
+  assert.equal(scheduled.timezone, schedule.timezone);
+  const calendarApprovals = await pendingCalendar();
+  assert.equal(calendarApprovals.length, 1, "saving the schedule prepares one Calendar draft");
+  const [calendarApproval] = calendarApprovals;
   assert.equal(calendarApproval.status, "pending");
+  const logistics = await inject("POST", logisticsPath, {});
+  assert.equal(logistics.statusCode, 201, `calendar prepare: ${logistics.body}`);
+  assert.deepEqual((await pendingCalendar()).map((row) => row.id), [calendarApproval.id]);
   assert.deepEqual(calendarInserts, [], "preparing never inserts an event");
   await request("POST", `/approvals/${calendarApproval.id}/approve`, {});
   assert.deepEqual(calendarInserts, [], "approval alone never inserts an event");
