@@ -80,6 +80,25 @@ test("review refuses stale details, missing versions, and foreign opportunities 
   assert.equal(calls.updated + calls.created + calls.audits.length, 0);
 });
 
+test("a challenged first hold can confirm only after the hold and deadline are recorded", async () => {
+  const { service, row, calls, input, tx } = serviceFixture();
+  row.stage = "offer";
+  row.targetDate = new Date(Date.now() + 30 * 86_400_000);
+  row.holdExpiresOn = new Date(Date.now() + 5 * 86_400_000);
+  tx.managerSettings = { findUnique: async () => ({ timezone: "America/Chicago" }) };
+  tx.bookingReply.findMany = async () => [{ evidence: [{
+    venueHolds: [{ date: row.targetDate.toISOString().slice(0, 10), position: 1, challenged: true }]
+  }] }];
+  await assert.rejects(() => service.updateStage("artist-a", "opp-a", input("confirmed")), /record an active hold/);
+  assert.equal(calls.updated, 0);
+  assert.equal(calls.created, 0);
+
+  row.stage = "hold";
+  const confirmed = await service.updateStage("artist-a", "opp-a", input("confirmed"));
+  assert.equal(confirmed.stage, "confirmed");
+  assert.equal(calls.created, 1);
+});
+
 test("a competing close after transaction read cannot be overwritten by confirmation", async () => {
   const { service, row, calls, input } = serviceFixture();
   calls.beforeWrite = () => { row.stage = "closed"; row.updatedAt = new Date(row.updatedAt.getTime() + 1); };

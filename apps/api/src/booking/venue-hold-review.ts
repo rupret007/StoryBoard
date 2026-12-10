@@ -1,6 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import { bandToday, dealDay } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
+import { BookingStage } from "../generated/prisma/enums";
 
 function venueHoldForDate(evidence: unknown, date: string) {
   if (!Array.isArray(evidence)) return null;
@@ -22,7 +23,8 @@ function venueHoldForDate(evidence: unknown, date: string) {
 /** All booking confirmation paths respect the latest venue evidence for the chosen date. */
 export async function assertVenueHoldCanConfirm(
   tx: Pick<Prisma.TransactionClient, "bookingReply" | "managerSettings">,
-  artistId: string, opportunity: { id: string; holdExpiresOn: Date | null }, date: string, now = new Date()
+  artistId: string, opportunity: { id: string; stage: BookingStage; targetDate: Date | null; holdExpiresOn: Date | null },
+  date: string, now = new Date()
 ) {
   const recent = await tx.bookingReply.findMany({
     where: { artistId, opportunityId: opportunity.id },
@@ -41,7 +43,8 @@ export async function assertVenueHoldCanConfirm(
       if (hold.position !== 1) throw new BadRequestException("Ask the venue who has first hold before booking.");
       const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
       const expiresOn = dealDay(opportunity.holdExpiresOn);
-      if (!expiresOn || expiresOn < bandToday(now, settings?.timezone ?? "America/Chicago")) {
+      if (opportunity.stage !== BookingStage.hold || dealDay(opportunity.targetDate) !== date ||
+          !expiresOn || expiresOn < bandToday(now, settings?.timezone ?? "America/Chicago")) {
         throw new BadRequestException("Confirm the challenge deadline with the venue and record an active hold before booking.");
       }
     }
