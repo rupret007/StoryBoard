@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
-import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -76,8 +76,8 @@ export function ApprovalsClient({
     }
   }
 
-  async function approve(id: string) {
-    await runAction(id, "Approval saved.", () =>
+  async function approve(id: string, exportOnly = false) {
+    await runAction(id, exportOnly ? "Promotion approved for export. Open the kit to copy the drafts." : "Approval saved.", () =>
       apiFetch(`/approvals/${id}/approve`, { method: "POST" })
     );
   }
@@ -362,10 +362,12 @@ export function ApprovalsClient({
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void approve(approval.id)}
+                          onClick={() => void approve(approval.id, approval.actionType === SHOW_PROMOTION_APPROVAL)}
                           className="min-h-11 rounded-lg bg-emerald-500/15 px-4 py-2.5 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-500/30 hover:bg-emerald-500/25 disabled:opacity-50"
                         >
-                          {sendChoices.includes(approval) || (queue.capabilities.canExecute && oneStepFor(approval)) ? "Approve only" : "Approve"}
+                          {approval.actionType === SHOW_PROMOTION_APPROVAL
+                              ? "Approve for export"
+                              : sendChoices.includes(approval) || (queue.capabilities.canExecute && oneStepFor(approval)) ? "Approve only" : "Approve"}
                         </button>
                       ) : null}
                       {approval.capabilities.canReject ? (
@@ -791,6 +793,9 @@ function ApprovalCard({
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
             {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
             <ApprovalEmailPreview payload={approval.payload} id={approval.id} />
+            {approval.actionType === SHOW_PROMOTION_APPROVAL && approval.eventId ? (
+              <a className="mt-2 inline-flex min-h-11 items-center text-sm underline" href={showPromotionHref(approval.eventId)}>Open promotion kit</a>
+            ) : null}
             <DeliverySummary approval={approval} />
             <ApprovalLinks approval={approval} />
             <ReconciliationHistory receipts={approval.reconciliations} />
@@ -942,7 +947,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function friendlyLabel(value: string) {
-  return value.replaceAll("_", " ");
+  return value === SHOW_PROMOTION_APPROVAL ? "Promotion draft" : value.replaceAll("_", " ");
 }
 
 function formatDateTime(value: string) {

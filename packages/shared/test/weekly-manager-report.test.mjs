@@ -30,12 +30,33 @@ const item = (kind, key, patch = {}) => ({
   kind, key, rank: 1, score: 1, title: key, detail: "do this", href: `/${kind}`, ...patch
 });
 
-test("the week window is the last 7 local days, not a sliding guess", () => {
+test("the weekly window includes seven local calendar dates", () => {
   const window = weeklyReportWindow(now, zone);
   assert.equal(WEEKLY_REPORT_WINDOW_DAYS, 7);
   assert.equal(window.weekEnd, "2030-06-15");
   assert.equal(window.weekStart, "2030-06-09");
-  assert.ok(now.getTime() - window.since.getTime() === 7 * 86_400_000);
+  assert.equal(window.since.toISOString(), "2030-06-09T05:00:00.000Z");
+  assert.equal(window.until.toISOString(), "2030-06-16T05:00:00.000Z");
+});
+
+test("weekly bounds follow the band calendar across both daylight-saving transitions", () => {
+  const spring = weeklyReportWindow(new Date("2030-03-16T05:15:00.000Z"), zone);
+  assert.equal(spring.weekStart, "2030-03-10");
+  assert.equal(spring.weekEnd, "2030-03-16");
+  assert.equal(spring.since.toISOString(), "2030-03-10T06:00:00.000Z");
+  assert.equal(spring.until.toISOString(), "2030-03-17T05:00:00.000Z");
+
+  const fall = weeklyReportWindow(new Date("2030-11-09T06:15:00.000Z"), zone);
+  assert.equal(fall.weekStart, "2030-11-03");
+  assert.equal(fall.weekEnd, "2030-11-09");
+  assert.equal(fall.since.toISOString(), "2030-11-03T05:00:00.000Z");
+  assert.equal(fall.until.toISOString(), "2030-11-10T06:00:00.000Z");
+});
+
+test("a skipped local midnight starts the week at the first instant of the date", () => {
+  const window = weeklyReportWindow(new Date("2018-11-10T08:00:00.000Z"), "America/Sao_Paulo");
+  assert.equal(window.weekStart, "2018-11-04");
+  assert.equal(window.since.toISOString(), "2018-11-04T03:00:00.000Z");
 });
 
 test("needs-you takes the first three already-ranked items and never reorders them", () => {

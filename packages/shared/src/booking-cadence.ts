@@ -2,8 +2,8 @@
  * Booking follow-up cadence and automatic pipeline stage moves.
  *
  * Every follow-up is prepared as an approval; nothing here sends email.
- * Stage moves only go forward and never reach hold, confirmed or closed:
- * those still need an explicit person or an explicit venue yes.
+ * Stage signals move open bookings forward or close them on a recorded
+ * decline. Holding and confirming still use their reviewed workflows.
  */
 
 import { z } from "zod";
@@ -130,30 +130,28 @@ export function nextFollowUpDueAt(
   return days === undefined ? null : new Date(completedAt.getTime() + days * DAY_MS);
 }
 
-export type BookingStageSignal = "pitch_sent" | "reply_received" | "offer_received";
+export type BookingStageSignal = "pitch_sent" | "reply_received" | "offer_received" | "decline_received";
 
 const STAGE_ORDER = ["target", "outreach", "conversation", "offer", "hold", "confirmed"] as const;
-const SIGNAL_TARGET: Record<BookingStageSignal, "outreach" | "conversation" | "offer"> = {
+const SIGNAL_TARGET = {
   pitch_sent: "outreach",
   reply_received: "conversation",
-  offer_received: "offer"
-};
+  offer_received: "offer",
+  decline_received: "closed"
+} as const;
 
 /**
  * The stage an opportunity should move to for a signal, or null to leave it.
- * Forward only. Closed stays closed. Hold and confirmed are never set here.
+ * Closed stays closed. A decline never cancels a confirmed show.
  */
-export function automaticStageFor(current: string, signal: BookingStageSignal): "outreach" | "conversation" | "offer" | null {
-  const target = SIGNAL_TARGET[signal];
-  const from = STAGE_ORDER.indexOf(current as (typeof STAGE_ORDER)[number]);
-  if (from < 0) return null;
-  return STAGE_ORDER.indexOf(target) > from ? target : null;
+export function automaticStageFor(current: string, signal: BookingStageSignal) {
+  return automaticStageSources(signal).includes(current) ? SIGNAL_TARGET[signal] : null;
 }
 
 /** Stages from which a signal may move an opportunity. */
 export function automaticStageSources(signal: BookingStageSignal): string[] {
-  const target = STAGE_ORDER.indexOf(SIGNAL_TARGET[signal]);
-  return STAGE_ORDER.slice(0, target).map(String);
+  const before = signal === "decline_received" ? "confirmed" : SIGNAL_TARGET[signal];
+  return STAGE_ORDER.slice(0, STAGE_ORDER.indexOf(before)).map(String);
 }
 
 /**

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { bandToday, holdState, type HoldState } from "./booking-holds";
 import { BOOKING_MAX_FOLLOW_UPS, followUpStopReason, type FollowUpCandidate } from "./booking-cadence";
 import { programmingMonthNames, programmingWindow } from "./venue-season";
+import { dateTimeLocalToIso, isValidIanaTimeZone } from "./zoned-date-time";
 
 export const WEEKLY_REPORT_VERSION = "weekly_manager_report_v1";
 export const WEEKLY_REPORT_WINDOW_DAYS = 7;
@@ -137,12 +138,32 @@ export function emptyWeeklyReportCounts(): WeeklyReportCounts {
   };
 }
 
+function calendarDayStart(day: string, zone: string) {
+  const midnight = dateTimeLocalToIso(`${day}T00:00`, zone);
+  if (midnight.ok) return new Date(midnight.value);
+
+  // Some zones skip or repeat midnight. Find the first instant on or after the date.
+  const utcMidnight = Date.parse(`${day}T00:00:00.000Z`);
+  let before = utcMidnight - DAY_MS;
+  let after = utcMidnight + DAY_MS;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (bandToday(new Date(middle), zone) < day) before = middle;
+    else after = middle;
+  }
+  return new Date(after);
+}
+
 export function weeklyReportWindow(now: Date, zone: string) {
-  const weekEnd = bandToday(now, zone);
-  const weekStart = bandToday(new Date(now.getTime() - (WEEKLY_REPORT_WINDOW_DAYS - 1) * DAY_MS), zone);
-  const since = new Date(now.getTime() - WEEKLY_REPORT_WINDOW_DAYS * DAY_MS);
+  const timeZone = isValidIanaTimeZone(zone) ? zone.trim() : "UTC";
+  const weekEnd = bandToday(now, timeZone);
+  const utcDay = Date.parse(`${weekEnd}T00:00:00.000Z`);
+  const weekStart = new Date(utcDay - (WEEKLY_REPORT_WINDOW_DAYS - 1) * DAY_MS).toISOString().slice(0, 10);
+  const nextDay = new Date(utcDay + DAY_MS).toISOString().slice(0, 10);
+  const since = calendarDayStart(weekStart, timeZone);
+  const until = calendarDayStart(nextDay, timeZone);
   const upcomingUntil = new Date(now.getTime() + WEEKLY_REPORT_UPCOMING_DAYS * DAY_MS);
-  return { weekStart, weekEnd, since, upcomingUntil };
+  return { weekStart, weekEnd, since, until, upcomingUntil };
 }
 
 export function weeklyReportSourceKey(weekStart: string, scope: "band" | "combined" = "band") {
