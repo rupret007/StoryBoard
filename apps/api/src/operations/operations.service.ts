@@ -1198,7 +1198,7 @@ export class OperationsService {
     return row;
   }
 
-  async finalizeSettlement(artistId: string, id: string, actorLabel: string, actorOperatorId: string) {
+  async finalizeSettlement(artistId: string, id: string, actorLabel: string, actorOperatorId: string, expectedUpdatedAt?: string) {
     let result: { row: { expenseMinor: number; netMinor: number }; created: boolean; sha256?: string } | null = null;
     for (let attempt = 0; attempt < 3 && !result; attempt += 1) {
       try {
@@ -1206,11 +1206,20 @@ export class OperationsService {
           const settlement = await tx.settlement.findFirst({ where: { id, artistId }, include: { event: true, splits: { include: { bandMember: true } }, snapshots: true } });
           if (!settlement) throw new NotFoundException("Settlement not found");
           if (settlement.status === SettlementStatus.finalized) return { row: settlement, created: false };
+          if (settlement.dealType != null && !expectedUpdatedAt) {
+            throw new BadRequestException("Reload and review the settlement totals before finalizing.");
+          }
+          if (expectedUpdatedAt && settlement.updatedAt.toISOString() !== expectedUpdatedAt) {
+            throw new ConflictException("The draft changed. Reload and review it before finalizing.");
+          }
           if (settlement.splits.length && settlement.splits.reduce((sum, split) => sum + split.basisPoints, 0) !== 10000) throw new BadRequestException("Member splits must total 100%");
           if (settlement.splits.some((split) => !split.bandMember.active)) throw new BadRequestException("Inactive members cannot receive settlement splits");
           const expenseWhere: Prisma.ExpenseWhereInput = { artistId, eventId: settlement.eventId, currency: { equals: settlement.currency, mode: "insensitive" } };
           const expenses = await tx.expense.aggregate({ where: expenseWhere, _sum: { amountMinor: true } });
           const expenseMinor = expenses._sum.amountMinor ?? 0;
+          if (expectedUpdatedAt && expenseMinor !== settlement.expenseMinor) {
+            throw new ConflictException("Show expenses changed. Save and review the new totals before finalizing.");
+          }
           const netMinor = settlement.grossMinor - expenseMinor;
           if (netMinor < 0) throw new BadRequestException("Settlement expenses exceed gross revenue");
           if (netMinor > 0 && !settlement.splits.length && await tx.bandMember.findFirst({
@@ -1235,6 +1244,7 @@ export class OperationsService {
           return { row: await tx.settlement.findUniqueOrThrow({ where: { id }, include: { splits: true, snapshots: true } }), created: true, sha256 };
         }, { isolationLevel: "Serializable" });
       } catch (error) {
+        if (expectedUpdatedAt && error instanceof ConflictException) throw error;
         const retryable = isSerializationConflict(error);
         if (retryable && attempt < 2) continue;
         if (retryable) throw new ConflictException("Settlement changed while it was being finalized; try again");
