@@ -5,7 +5,7 @@
  * name and role only. Nothing here contacts anyone.
  */
 
-export const ADVANCE_PACKET_VERSION = 1;
+export const ADVANCE_PACKET_VERSION = 2;
 
 export type AdvancePacketInput = {
   bandName: string;
@@ -42,7 +42,11 @@ export type AdvancePacketInput = {
   /** Names and roles only. */
   contacts: { fullName: string; role: string | null }[];
   setLengthMinutes: number | null;
+  standardSetLengthMinutes?: number | null;
   backlineNotes: string | null;
+  settlementContact?: string | null;
+  merchSplit?: string | null;
+  paymentTerms?: string | null;
 };
 
 export type AdvancePacketSection = { key: string; title: string; lines: string[] };
@@ -52,6 +56,7 @@ export type AdvancePacket = {
   sections: AdvancePacketSection[];
   /** Facts still to confirm, as plain questions. */
   missing: string[];
+  venueQuestions: string[];
   text: string;
 };
 
@@ -76,13 +81,19 @@ const clean = (value: string | null | undefined) => (value ?? "").trim();
 export function buildAdvancePacket(input: AdvancePacketInput): AdvancePacket {
   const { event, deal, zone } = input;
   const missing: string[] = [];
+  const venueQuestions: string[] = [];
+  const askVenue = (question: string) => { missing.push(question); venueQuestions.push(question); };
   const venueName = input.venue?.name ?? (clean(event.locationName) || null);
 
   const show: string[] = [`Band: ${input.bandName}`];
   if (event.startsAt) show.push(`Date: ${dayText(event.startsAt, zone)}`); else missing.push("What is the show date?");
   if (venueName) show.push(`Venue: ${venueName}${input.venue?.city ? `, ${input.venue.city}` : ""}`); else missing.push("Which venue is it?");
-  if (clean(event.address)) show.push(`Address: ${clean(event.address)}`); else missing.push("What is the address for load-in?");
+  if (clean(event.address)) show.push(`Address: ${clean(event.address)}`); else askVenue("What is the address for load-in?");
   if (input.setLengthMinutes) show.push(`Set length: ${input.setLengthMinutes} minutes`);
+  else {
+    if (input.standardSetLengthMinutes) show.push(`Usual set length: ${input.standardSetLengthMinutes} minutes`);
+    askVenue("How long is our set?");
+  }
 
   const schedule: string[] = [];
   const times: [string | null, string, string][] = [
@@ -93,22 +104,24 @@ export function buildAdvancePacket(input: AdvancePacketInput): AdvancePacket {
     [event.curfewAt, "Curfew", "Is there a curfew?"]
   ];
   for (const [value, label, question] of times) {
-    if (value) schedule.push(`${label}: ${timeText(value, zone)}`); else missing.push(question);
+    if (value) schedule.push(`${label}: ${timeText(value, zone)}`); else askVenue(question);
   }
-  if (clean(event.parkingNotes)) schedule.push(`Parking: ${clean(event.parkingNotes)}`); else missing.push("Where do we park and unload?");
+  if (clean(event.parkingNotes)) schedule.push(`Parking: ${clean(event.parkingNotes)}`); else askVenue("Where do we park and unload?");
 
   const backline: string[] = [];
   if (clean(input.backlineNotes)) backline.push(`Our backline: ${clean(input.backlineNotes)}`);
   if (clean(event.productionNotes)) backline.push(`Production: ${clean(event.productionNotes)}`);
-  else missing.push("What sound and backline does the venue provide?");
+  else askVenue("What sound and backline does the venue provide?");
   for (const [url, label] of [[event.stagePlotUrl, "Stage plot"], [event.inputListUrl, "Input list"], [event.techRiderUrl, "Tech rider"]] as const) {
     if (clean(url)) backline.push(`${label}: ${clean(url)}`);
   }
 
   const hospitality: string[] = [];
   if (clean(event.hospitalityNotes)) hospitality.push(`Hospitality: ${clean(event.hospitalityNotes)}`);
+  else askVenue("What hospitality is available?");
   if (clean(event.hospitalityRiderUrl)) hospitality.push(`Hospitality rider: ${clean(event.hospitalityRiderUrl)}`);
   if (clean(event.guestListNotes)) hospitality.push(`Guest list: ${clean(event.guestListNotes)}`);
+  else askVenue("How many guest list spots are available?");
   if (clean(event.travelNotes)) hospitality.push(`Travel: ${clean(event.travelNotes)}`);
 
   const money: string[] = [];
@@ -124,10 +137,16 @@ export function buildAdvancePacket(input: AdvancePacketInput): AdvancePacket {
     if (clean(deal.cancellationTerms)) money.push(`Cancellation: ${clean(deal.cancellationTerms)}`);
   } else missing.push("No accepted deal is linked to this show; confirm the fee and payment terms.");
 
+  if (clean(input.paymentTerms)) money.push(`Pay terms: ${clean(input.paymentTerms)}`);
+  if (clean(input.merchSplit)) money.push(`Merch split: ${clean(input.merchSplit)}`);
+  else missing.push("Review the merch split with the owner.");
+  if (clean(input.settlementContact)) money.push(`Settlement contact: ${clean(input.settlementContact)}`);
+  else missing.push("Record a settlement contact before show day.");
+
   const contacts = [...input.contacts]
     .sort((a, b) => clean(a.role).localeCompare(clean(b.role)) || a.fullName.localeCompare(b.fullName))
     .map((contact) => `${clean(contact.role) || "Contact"}: ${contact.fullName}`);
-  if (!contacts.length) missing.push("Who is our day-of contact at the venue?");
+  if (!contacts.length) askVenue("Who is our day-of contact at the venue?");
 
   const sections: AdvancePacketSection[] = [
     { key: "show", title: "Show", lines: show },
@@ -144,7 +163,7 @@ export function buildAdvancePacket(input: AdvancePacketInput): AdvancePacket {
     ...sections.flatMap((section) => ["", section.title, ...section.lines.map((line) => `- ${line}`)]),
     ...(missing.length ? ["", "Still to confirm", ...missing.map((line) => `- ${line}`)] : [])
   ].join("\n");
-  return { version: ADVANCE_PACKET_VERSION, title, sections, missing, text };
+  return { version: ADVANCE_PACKET_VERSION, title, sections, missing, venueQuestions, text };
 }
 
 export type PaymentReminderKind = "deposit" | "balance";

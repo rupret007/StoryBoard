@@ -6,7 +6,7 @@ import { AuditService } from "../audit/audit.service";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
-import { assertShowDateReviewed, configuredBookingTimezone, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
+import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConflicts } from "./opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
 import { bookedDetails, finishBooking } from "./booked-checklist";
@@ -16,6 +16,14 @@ import type {
   BookingOpportunityPatchInput,
   BookingOpportunityStageInput
 } from "./booking-opportunity.schema";
+
+/** Same window `defaultEventDurationMs` uses so Calendar logistics has an end. */
+const DEFAULT_SHOW_DURATION_MS = 2 * 60 * 60 * 1000;
+
+async function bandShowTimezone(tx: Prisma.TransactionClient, artistId: string) {
+  const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  return settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
+}
 
 @Injectable()
 export class BookingOpportunitiesService {
@@ -167,13 +175,17 @@ export class BookingOpportunitiesService {
         throw new ConflictException("The linked show is already completed or cancelled");
       }
       const dateOnlyInput = input.date.length === 10;
-      const requestedStart = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
+      const targetDate = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
       const recordedZone = linked?.timezone?.trim();
       const timezone = dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
-        ? recordedZone : await configuredBookingTimezone(tx, artistId);
-      const day = timezone ? eventLocalDate({ startsAt: requestedStart, timezone })! : input.date.slice(0, 10);
-      const recordedStart = dateOnlyInput && linked && eventLocalDate(linked) === day ? linked.startsAt : null;
-      const startsAt = recordedStart ?? requestedStart;
+        ? recordedZone : await bandShowTimezone(tx, artistId);
+      // Review the show's local day: the saved timezone for a timed show, the entered day for a date-only one.
+      const day = timezone ? eventLocalDate({ startsAt: targetDate, timezone })! : input.date.slice(0, 10);
+      const linkedDay = dateOnlyInput && linked ? eventLocalDate(linked) : null;
+      if (linkedDay && linkedDay !== day) {
+        throw new ConflictException("Update the linked show's date and time before confirming a different day");
+      }
+      const recordedStart = dateOnlyInput ? linked?.startsAt ?? null : null;
       if (await anotherShowThatDay(tx, artistId, existing, day)) {
         throw new ConflictException("Another show is already booked that day");
       }
@@ -185,16 +197,21 @@ export class BookingOpportunitiesService {
       const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
       const productionNotes = [linked?.productionNotes, input.notes,
         input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+      const recordedEnd = linked?.endsAt;
       const eventInput = {
-        startsAt,
-        ...(timezone && { timezone }),
+        // A day on the opportunity anchors the checklist. Show times stay on the linked event.
+        startsAt: dateOnlyInput ? recordedStart : targetDate,
+        ...(!dateOnlyInput && {
+          endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? new Date(+targetDate + DEFAULT_SHOW_DURATION_MS),
+          timezone
+        }),
         guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
       const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
-        { opportunity: { targetDate: requestedStart, ...terms }, event: eventInput }, linked, acknowledgedConflicts);
+        { opportunity: { targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts);
       const event = linked ? await tx.bandEvent.update({
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
       }) : newEvent;

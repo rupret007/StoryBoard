@@ -1,0 +1,160 @@
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import {
+  SHOW_PROMOTION_APPROVAL,
+  SHOW_PROMOTION_TASK_PREFIX,
+  buildShowPromotion,
+  showPromotionDetailsSchema,
+  showPromotionIsPast,
+  showPromotionTaskKey,
+  type ShowPromotionDetails,
+  type ShowPromotionPrepare,
+  type ShowPromotionWorkspace
+} from "@storyboard/shared";
+import { ApprovalsService } from "../approvals/approvals.service";
+import { AuditService } from "../audit/audit.service";
+import type { RequestOperator } from "../auth/request-operator";
+import type { Prisma } from "../generated/prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
+
+const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const latestApprovalSelect = { id: true, status: true, payload: true } as const;
+
+function generate(input: Parameters<typeof buildShowPromotion>[0], details?: ShowPromotionDetails) {
+  try {
+    return buildShowPromotion(input, details);
+  } catch (cause) {
+    if (cause instanceof Error) throw new UnprocessableEntityException(cause.message);
+    throw cause;
+  }
+}
+
+@Injectable()
+export class ShowPromotionService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly approvals: ApprovalsService,
+    private readonly audit: AuditService
+  ) {}
+
+  private async load(db: Prisma.TransactionClient, artistId: string, eventId: string) {
+    const event = await db.bandEvent.findFirst({
+      where: { id: eventId, artistId, type: "gig", status: { in: ["confirmed", "completed"] } },
+      select: {
+        id: true, type: true, status: true, title: true, timezone: true, startsAt: true, endsAt: true,
+        doorsAt: true, locationName: true, address: true,
+        venue: { where: { artistId }, select: { name: true, addressLine: true, city: true, region: true, country: true } },
+        artist: { select: { name: true, socialVoiceProfile: { select: { voiceKey: true } } } },
+        tasks: {
+          where: { artistId, sourceKey: { startsWith: SHOW_PROMOTION_TASK_PREFIX } },
+          select: { id: true, sourceKey: true, dueAt: true, status: true }
+        },
+        approvals: {
+          where: { artistId, actionType: SHOW_PROMOTION_APPROVAL },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: latestApprovalSelect
+        }
+      }
+    });
+    if (!event) throw new NotFoundException("Confirmed show not found");
+    const facts = {
+      ...event,
+      bandName: event.artist.name,
+      voice: event.artist.socialVoiceProfile?.voiceKey ?? "unknown" as const
+    };
+    const base = generate(facts);
+    const factsRevision = fingerprint(base);
+    const latest = event.approvals[0];
+    const payload = latest?.payload;
+    const stored = typeof payload === "object" && payload !== null && !Array.isArray(payload) ? payload : null;
+    const priorKit = stored?.kit;
+    const priorSteps = priorKit && typeof priorKit === "object" && !Array.isArray(priorKit) && Array.isArray(priorKit.steps)
+      ? priorKit.steps
+      : [];
+    const priorDeadlines = new Map(priorSteps.flatMap((step) =>
+      step && typeof step === "object" && !Array.isArray(step) && typeof step.key === "string" && typeof step.dueOn === "string"
+        ? [[step.key, step.dueOn] as const]
+        : []
+    ));
+    const parsed = showPromotionDetailsSchema.safeParse(stored?.details);
+    const details = parsed.success ? parsed.data : {};
+    const kit = parsed.success ? generate(facts, details) : base;
+    const current = latest && stored?.factsRevision === factsRevision && stored?.kitRevision === fingerprint(kit);
+    const approval = current && (latest.status === "pending" || latest.status === "approved" || latest.status === "rejected")
+      ? { id: latest.id, status: latest.status }
+      : null;
+    const tasks = kit.steps.flatMap(({ key }) => {
+      const row = event.tasks.find((task) => task.sourceKey === showPromotionTaskKey(eventId, key));
+      return row ? [{ key, id: row.id, dueOn: row.dueAt?.toISOString().slice(0, 10) ?? null, status: row.status }] : [];
+    });
+    const workspace: ShowPromotionWorkspace = {
+      kit, details, approval, tasks,
+      revision: fingerprint([factsRevision, latest?.id, latest?.status]),
+      needsRefresh: Boolean(latest && !current)
+    };
+    return { event, facts, factsRevision, workspace, priorDeadlines };
+  }
+
+  async get(artistId: string, eventId: string) {
+    return (await this.load(this.prisma.client, artistId, eventId)).workspace;
+  }
+
+  async prepare(artistId: string, eventId: string, input: ShowPromotionPrepare, actor: RequestOperator, now = new Date()) {
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const { event, facts, factsRevision, workspace, priorDeadlines } = await this.load(tx, artistId, eventId);
+        const kit = generate(facts, input.details);
+        const kitRevision = fingerprint(kit);
+        if (workspace.approval && workspace.approval.status !== "rejected" && fingerprint(workspace.kit) === kitRevision) {
+          return workspace;
+        }
+        if (workspace.revision !== input.expectedRevision) {
+          throw new ConflictException("The show or its review changed. Reload promotion to review the latest draft.");
+        }
+
+        const superseded = await tx.approvalRequest.updateManyAndReturn({
+          where: { artistId, eventId, actionType: SHOW_PROMOTION_APPROVAL, status: "pending" },
+          data: { status: "expired" },
+          select: { id: true }
+        });
+        const [approval] = await this.approvals.createMany(artistId, [{
+          eventId,
+          title: `Review promotion for ${event.title}`,
+          actionType: SHOW_PROMOTION_APPROVAL,
+          payload: { factsRevision, kitRevision, details: input.details, kit },
+          proposedBy: actor.email,
+          actorOperatorId: actor.id
+        }], { tx });
+
+        const afterShow = event.status === "completed" || showPromotionIsPast(kit.showOn, now, kit.timezone);
+        for (const step of kit.steps) {
+          if (afterShow && step.key !== "thank") continue;
+          const sourceKey = showPromotionTaskKey(eventId, step.key);
+          const dueAt = new Date(`${step.dueOn}T00:00:00Z`);
+          const old = event.tasks.find((row) => row.sourceKey === sourceKey);
+          if (!old) {
+            await tx.task.create({ data: { artistId, eventId, sourceKey, title: step.title, dueAt, ownerLabel: "Promotion" } });
+          } else if (old.dueAt && old.dueAt.toISOString().slice(0, 10) === priorDeadlines.get(step.key) && old.dueAt.getTime() !== dueAt.getTime()) {
+            await tx.task.updateMany({
+              where: {
+                id: old.id, artistId, status: { not: "done" }, dueAt: old.dueAt,
+                prerequisites: { none: {} }, dependents: { none: {} }
+              },
+              data: { dueAt }
+            });
+          }
+        }
+        await this.audit.log({
+          artistId, aggregateType: "BandEvent", aggregateId: eventId, action: "promotion.draft_prepared",
+          actorLabel: actor.email, actorOperatorId: actor.id,
+          metadata: { approvalId: approval!.id, supersededApprovalIds: superseded.map(({ id }) => id) }
+        }, tx);
+        return (await this.load(tx, artistId, eventId)).workspace;
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && ["P2002", "P2034"].includes(String(error.code))) {
+        throw new ConflictException("Promotion changed while saving. Reload to review the latest draft.");
+      }
+      throw error;
+    }
+  }
+}
