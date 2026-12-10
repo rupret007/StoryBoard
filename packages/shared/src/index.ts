@@ -1,4 +1,5 @@
 export * from "./contracts/integrations";
+export * from "./weekly-manager-report";
 export * from "./mvp";
 export * from "./schemas/command";
 export * from "./schemas/command-execute";
