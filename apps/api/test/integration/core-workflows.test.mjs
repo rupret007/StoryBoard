@@ -1946,9 +1946,10 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   const logisticsStartsAt = new Date(Date.now() + 10 * 86400000);
   logisticsStartsAt.setUTCMinutes(0, 0, 0);
   const logisticsEndsAt = new Date(logisticsStartsAt.getTime() + 3 * 60 * 60 * 1000);
-  const logisticsEvent = await operations.createEvent(artist.id, {
+  // A previously recorded gig can still use the manual Manager preparation path.
+  const legacyLogisticsEvent = await operations.createEvent(artist.id, {
     type: "gig",
-    status: "confirmed",
+    status: "draft",
     title: "Near-term manager logistics show",
     startsAt: logisticsStartsAt.toISOString(),
     endsAt: logisticsEndsAt.toISOString(),
@@ -1956,6 +1957,8 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
     locationName: "Integration Hall",
     currency: "USD"
   }, operator.email, operator.id);
+  await client.bandEvent.update({ where: { id: legacyLogisticsEvent.id }, data: { status: "confirmed" } });
+  const logisticsEvent = await operations.event(artist.id, legacyLogisticsEvent.id);
   assert.equal(logisticsEvent.logisticsAssessment.eligible, true);
   assert.deepEqual(logisticsEvent.logisticsAssessment.preparableChannels, ["calendar", "drive"]);
   const logisticsBrief = await manager.generateBrief(artist.id, "weekly", operator.email, operator.id);
@@ -3390,7 +3393,7 @@ test("database integration: rehearsal warnings, invitations and member RSVP", as
   assert.deepEqual(row.conflicts, preview);
 });
 
-test("database integration: booking conflicts are advisory when confirming a gig", async () => {
+test("database integration: booking conflicts are shown and can be acknowledged when confirming a gig", async () => {
   const artist = await client.artist.create({ data: { name: "Test Band Booking", slug: "test-band-booking-conflicts" } });
   const artistId = artist.id;
   const date = "2032-06-05";
@@ -3410,7 +3413,10 @@ test("database integration: booking conflicts are advisory when confirming a gig
   ] };
   assert.deepEqual(await booking.conflicts(artistId, opportunity.id), expected);
   assert.deepEqual(await booking.batchConflicts(artistId, [opportunity.id]), { [opportunity.id]: expected });
-  const saved = await booking.updateStage(artistId, opportunity.id, { stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString() });
+  const confirmation = { stage: "confirmed", expectedUpdatedAt: opportunity.updatedAt.toISOString() };
+  await assert.rejects(booking.updateStage(artistId, opportunity.id, confirmation), /Example Hall show · Example Player away/);
+  assert.equal(await client.bandEvent.count({ where: { artistId, opportunityId: opportunity.id } }), 0);
+  const saved = await booking.updateStage(artistId, opportunity.id, { ...confirmation, acknowledgeConflicts: true });
   assert.equal(saved.stage, "confirmed");
   const linked = await client.bandEvent.findFirstOrThrow({ where: { artistId, opportunityId: opportunity.id } });
   assert.equal(linked.status, "confirmed");
@@ -3592,6 +3598,8 @@ test("database integration: Booked it confirms once, creates advance tasks, and 
   const result = await confirm(pitch.id);
   assert.equal(result.opportunity.stage, "confirmed");
   assert.equal(result.event.status, "confirmed");
+  assert.equal(result.event.startsAt, null);
+  assert.equal(result.event.endsAt, null);
   assert.equal(result.event.guaranteeMinor, 25000);
   assert.equal(result.event.loadInAt.toISOString(), "2030-02-15T16:30:00.000Z");
   assert.match(result.event.productionNotes, /Set length: 45 minutes/);

@@ -1,4 +1,5 @@
-import { isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
+import { ConflictException } from "@nestjs/common";
+import { HOLD_CONFLICT_PREFIX, blockingHoldConflicts, isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
@@ -14,9 +15,26 @@ type ConflictDate = { date: string; excludeOpportunityId?: string; excludeEventI
 const dayMs = 86_400_000;
 export const opportunityConflictBatchSize = 50;
 
+export async function configuredBookingTimezone(db: Pick<ConflictDB, "managerSettings">, artistId: string) {
+  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  const zone = settings?.timezone?.trim();
+  return zone && isValidIanaTimeZone(zone) ? zone : undefined;
+}
+
 export async function opportunityDateConflicts(db: ConflictDB, artistId: string, input: ConflictDate, now = new Date()) {
   const [conflicts] = await opportunityDatesConflicts(db, artistId, [input], now);
   return conflicts!;
+}
+
+/** Run the same date check used by hold review before committing a hold or confirmation. */
+export async function assertShowDateReviewed(
+  db: ConflictDB, artistId: string, input: ConflictDate, acknowledgeConflicts?: boolean
+) {
+  const conflicts = blockingHoldConflicts(await opportunityDateConflicts(db, artistId, input));
+  if (conflicts.length && !acknowledgeConflicts) {
+    throw new ConflictException(`${HOLD_CONFLICT_PREFIX} ${conflicts.map(({ label }) => label).join(" · ")}. Check with the band before continuing.`);
+  }
+  return conflicts.map(({ kind }) => kind);
 }
 
 export async function opportunityDatesConflicts(db: ConflictDB, artistId: string, inputs: ConflictDate[], now = new Date()) {
@@ -29,9 +47,7 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
     return { start, next: new Date(+start + dayMs), before: new Date(+start - dayMs), after: new Date(+start + 2 * dayMs) };
   });
   const activeMember = { artistId, active: true };
-  const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
-  const configuredZone = settings?.timezone?.trim();
-  const bandZone = configuredZone && isValidIanaTimeZone(configuredZone) ? configuredZone : "America/Chicago";
+  const bandZone = await configuredBookingTimezone(db, artistId) ?? "America/Chicago";
   const activeHold = activeHoldWhere(now, bandZone);
   const [shows, opportunities, blocks, ruleRows] = await Promise.all([
     db.bandEvent.findMany({

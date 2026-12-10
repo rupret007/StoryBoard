@@ -43,14 +43,17 @@ export async function anotherShowThatDay(db: Prisma.TransactionClient, artistId:
     const gigs: { id: string; startsAt: Date | null; timezone: string | null }[] = await db.bandEvent.findMany({
       where: {
         artistId, type: "gig", status: { in: ["confirmed", "completed"] },
-        startsAt: { gte: daysFrom(midnight, -1), lt: daysFrom(midnight, 2) },
+        AND: { OR: [
+          { startsAt: { gte: daysFrom(midnight, -1), lt: daysFrom(midnight, 2) } },
+          { startsAt: null, opportunity: { artistId, targetDate: { gte: midnight, lt: daysFrom(midnight, 1) } } }
+        ] },
         OR: [{ opportunityId: null }, { opportunityId: { not: hold.id } }]
       },
       select: { id: true, startsAt: true, timezone: true },
       orderBy: { id: "asc" }, take: pageSize,
       ...(cursor ? { cursor, skip: 1 } : {})
     });
-    if (gigs.some((gig) => eventLocalDate(gig) === day)) return true;
+    if (gigs.some((gig) => gig.startsAt === null || eventLocalDate(gig) === day)) return true;
     const last = gigs.at(-1);
     if (!last || gigs.length < pageSize) return false;
     cursor = { id: last.id };

@@ -15,6 +15,7 @@ import {
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
   outboundEmailBatchPayloadSchema,
+  SHOW_PROMOTION_APPROVAL,
   type OutboundEmailBatchPayload
 } from "@storyboard/shared";
 import {
@@ -31,15 +32,20 @@ import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import type { CalendarHoldRequest } from "../integrations/adapters/adapter.types";
 import type { GmailDraft } from "../integrations/adapters/adapter.types";
+import { queueShowCalendarApproval } from "../operations/calendar-approval";
 import {
   EVENT_LOGISTICS_POLICY_VERSION,
   eventLogisticsApprovalIsSimulated,
   eventLogisticsFingerprint,
+  eventLogisticsCalendarInclude,
   eventLogisticsSimulatedLinkedValue,
   parseEventLogisticsApprovalSourceKey
 } from "../operations/event-logistics";
+import { assertAdvanceEmailCurrent } from "../operations/advance-email";
 import { PrismaService } from "../prisma/prisma.service";
+import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
+import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
 import { applyStageSignal } from "../booking/stage-automation";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
@@ -224,6 +230,8 @@ function parseCalendarHolds(payload: unknown): CalendarHoldRequest[] {
     if (h.kind !== undefined) {
       req.kind = h.kind;
     }
+    if (h.location !== undefined) req.location = h.location;
+    if (h.description !== undefined) req.description = h.description;
     return req;
   });
 }
@@ -656,13 +664,14 @@ export class ApprovalsService {
     source: EventLogisticsSource
   ) {
     const event = await this.prisma.client.bandEvent.findFirst({
-      where: { id: source.eventId, artistId }
+      where: { id: source.eventId, artistId },
+      include: eventLogisticsCalendarInclude
     });
     if (
       !event ||
       event.type !== "gig" ||
       event.status !== "confirmed" ||
-      eventLogisticsFingerprint(event) !== source.eventFingerprint
+      eventLogisticsFingerprint(event, source.channel) !== source.eventFingerprint
     ) {
       throw new BadRequestException(
         "Event logistics changed; prepare a new approval"
@@ -726,13 +735,14 @@ export class ApprovalsService {
   ) {
     return this.prisma.client.$transaction(async (tx) => {
       const event = await tx.bandEvent.findFirst({
-        where: { id: source.eventId, artistId }
+        where: { id: source.eventId, artistId },
+        include: eventLogisticsCalendarInclude
       });
       if (
         !event ||
         event.type !== "gig" ||
         event.status !== "confirmed" ||
-        eventLogisticsFingerprint(event) !== source.eventFingerprint
+        eventLogisticsFingerprint(event, source.channel) !== source.eventFingerprint
       ) {
         throw new BadRequestException(
           "Event logistics changed during execution; review the provider result"
@@ -1083,6 +1093,11 @@ export class ApprovalsService {
       }
 
       const previouslyConfirmed = opportunity.stage === BookingStage.confirmed;
+      const existingEvent = await tx.bandEvent.findFirst({ where: { artistId, opportunityId } });
+      const day = (existingEvent && eventLocalDate(existingEvent)) ?? (opportunity.targetDate && dateOnly(opportunity.targetDate));
+      if ((!previouslyConfirmed || existingEvent?.status === "draft" || existingEvent?.status === "hold") && day) {
+        await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: opportunity.id });
+      }
       const updatedOpportunity = previouslyConfirmed
         ? opportunity
         : await tx.bookingOpportunity.update({
@@ -1092,7 +1107,7 @@ export class ApprovalsService {
           });
 
       const event = await tx.bandEvent.upsert({
-        where: { opportunityId: updatedOpportunity.id },
+        where: { opportunityId: updatedOpportunity.id, artistId },
         create: {
           artistId,
           opportunityId: updatedOpportunity.id,
@@ -1108,10 +1123,13 @@ export class ApprovalsService {
           status: "confirmed",
           venueId: updatedOpportunity.venueId,
           title: updatedOpportunity.title,
-          startsAt: updatedOpportunity.targetDate,
+          startsAt: existingEvent?.startsAt ?? updatedOpportunity.targetDate,
           locationName: updatedOpportunity.venue?.name ?? null
         }
       });
+      if (!previouslyConfirmed || existingEvent?.status !== "confirmed") {
+        await queueShowCalendarApproval(tx, this, artistId, event, { actorLabel, actorOperatorId });
+      }
 
       const executionResult = {
         at: new Date().toISOString(),
@@ -1169,7 +1187,7 @@ export class ApprovalsService {
       );
 
       return approval;
-    });
+    }, { isolationLevel: "Serializable" });
   }
 
   private approvalPagination(input: ApprovalListPagination = {}) {
@@ -1838,7 +1856,7 @@ export class ApprovalsService {
       );
       return row;
     });
-    this.notifyApproval(artistId, id, "approved");
+    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "approved");
     return updated;
   }
 
@@ -1958,7 +1976,7 @@ export class ApprovalsService {
       );
       return row;
     });
-    this.notifyApproval(artistId, id, "rejected");
+    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "rejected");
     return updated;
   }
 
@@ -2110,6 +2128,7 @@ export class ApprovalsService {
       // address that opted out, since this approval was prepared stops it here.
       if (followUpContext) {
         await assertOutboundStillContactable(tx, artistId, approvalRow, followUpContext);
+        await assertAdvanceEmailCurrent(tx, artistId, approvalRow);
       }
       const changed = await tx.approvalRequest.updateMany({
         where: {

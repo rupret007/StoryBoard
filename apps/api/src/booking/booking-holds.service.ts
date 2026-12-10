@@ -156,7 +156,7 @@ export class BookingHoldsService {
   }
 }
 
-async function closeHoldTasks(tx: Tx, artistId: string, id: string, keep?: string) {
+export async function closeHoldTasks(tx: Tx, artistId: string, id: string, keep?: string) {
   await tx.task.updateMany({
     where: { artistId, sourceKey: { startsWith: `${HOLD_TASK_PREFIX}${id}:`, ...(keep ? { not: keep } : {}) }, status: { not: TaskStatus.done } },
     data: { status: TaskStatus.done }

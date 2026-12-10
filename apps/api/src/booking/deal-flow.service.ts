@@ -24,6 +24,7 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, BookingStage, DealStatus, TaskStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
+import { eventLocalDate } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
 import { releaseBookingHold } from "./booking-holds.service";
@@ -363,11 +364,15 @@ export class DealFlowService {
       const day = terms.date as string;
 
       const priorEvent = await tx.bandEvent.findUnique({ where: { opportunityId: deal.opportunityId } });
-      if (priorEvent && priorEvent.artistId === artistId && deal.opportunity?.stage === BookingStage.confirmed && dealDay(priorEvent.startsAt) !== day) {
-        throw new ConflictException("This booking is already confirmed for a different date. Update the show first.");
+      if (priorEvent?.artistId === artistId && deal.opportunity?.stage === BookingStage.confirmed) {
+        const bookedDay = eventLocalDate(priorEvent) ?? dealDay(deal.opportunity.targetDate);
+        if (bookedDay !== day) {
+          throw new ConflictException("This booking is already confirmed for a different date. Update the show first.");
+        }
       }
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
-        date: day, ...(terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency
+        date: day, ...(terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
+        acknowledgeConflicts: input.acknowledgeConflicts
       }, actor);
 
       const accepted = await tx.dealOffer.update({

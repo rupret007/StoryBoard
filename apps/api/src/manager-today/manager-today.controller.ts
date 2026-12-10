@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, Headers, Post, Req, UseGuards } from "@nestjs/common";
 import { managerTodayPrepareSchema, todayFeedbackSchema, todayFeedbackUndoSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -28,6 +28,7 @@ export class ManagerTodayController {
 
   /** Read-only for every member. `canPrepare` tells the UI whether to show one-click prepare. */
   @Get()
+  @Header("Cache-Control", "private, no-store")
   async list(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
@@ -88,6 +89,7 @@ export class ManagerTodayController {
 
   /** The daily digest, in the app only. Read-only for every member; never emailed from here. */
   @Get("digest")
+  @Header("Cache-Control", "private, no-store")
   async digest(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,

@@ -1,12 +1,12 @@
 "use client";
 
-import { formatDealDate, formatDealFee, type OfferCheckView as OfferCoachView } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, formatDealDate, formatDealFee, type OfferCheckView as OfferCoachView } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Handshake } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { scopedApiFetch } from "@/lib/api";
+import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 import { OfferCheckCard } from "./offer-check-card";
 
 type Terms = { feeMinor: number | null; currency: string; date: string | null };
@@ -77,7 +77,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [counterFor, setCounterFor] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<{ id: string; basis: "their_offer" | "our_counter" } | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; basis: "their_offer" | "our_counter"; schedulingWarning?: string } | null>(null);
   const [fee, setFee] = useState("");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
@@ -96,6 +96,11 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
       setConfirming(null);
       router.refresh();
     } catch (cause) {
+      if (confirming && key === `accept-${confirming.id}` && cause instanceof ApiHttpError &&
+          cause.status === 409 && cause.message.startsWith(HOLD_CONFLICT_PREFIX)) {
+        setConfirming({ ...confirming, schedulingWarning: cause.message });
+        return;
+      }
       setError(errorText(cause, "That did not work. Nothing was sent. Try again."));
     } finally {
       setBusy(null);
@@ -147,7 +152,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                 ? { feeMinor: netCounter }
                 : ruleCounter !== null ? { feeMinor: ruleCounter } : null;
               return (
-                <li key={deal.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                <li key={deal.id} id={`deal-${deal.id}`} className="scroll-mt-6 rounded-lg border border-[var(--border-subtle)] p-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <Badge variant={open ? "warning" : "neutral"}>{STATUS_LABELS[deal.status] ?? deal.status}</Badge>
                     <span className="font-semibold wrap-anywhere">{deal.title}</span>
@@ -221,13 +226,16 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                   {open && canManage && confirming?.id === deal.id && (!needsReviewedTerms || confirming.basis === "our_counter") ? (
                     <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
                       <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
+                      {confirming.schedulingWarning ? <p role="alert" className="mt-2 text-amber-200">{confirming.schedulingWarning}</p> : null}
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
-                          onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, { basis: confirming.basis },
+                          onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, {
+                            basis: confirming.basis, ...(confirming.schedulingWarning && { acknowledgeConflicts: true })
+                          },
                             // A do-not-contact venue is booked, but nothing is drafted to it.
                             (result) => result?.draftSkipped ? `Booked ${deal.title}. ${result.draftSkipped}`
                               : deal.hasBuyerEmail ? `Booked ${deal.title}. The reply is waiting in Approvals. Nothing was sent.` : `Booked ${deal.title}. Add the venue's email to prepare a reply.`)}>
-                          {busy === `accept-${deal.id}` ? "Booking…" : "Yes, book it"}
+                          {busy === `accept-${deal.id}` ? "Booking…" : confirming.schedulingWarning ? "Book despite conflicts" : "Yes, book it"}
                         </button>
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => setConfirming(null)}>Not yet</button>
                       </div>

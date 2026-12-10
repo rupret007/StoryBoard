@@ -1,16 +1,20 @@
+import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
-  buildAdvancePacket,
   dealTaskKey,
-  isValidIanaTimeZone,
   paymentReminderSpecs,
-  type AdvancePacket,
-  type AdvancePacketInput
+  readAdvanceReply,
+  type AdvancePacket
 } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
-import { AdvancePacketStatus, DealStatus } from "../generated/prisma/enums";
+import { AdvancePacketStatus } from "../generated/prisma/enums";
+import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
+
+import { readAdvancePacketFacts } from "./advance-packet-facts";
+import { advanceEmailAttemptKey, planAdvanceEmail } from "./advance-email";
+import { renderTextPdf } from "./simple-pdf";
 
 type Db = Prisma.TransactionClient;
 type Actor = { actorLabel: string; actorOperatorId: string };
@@ -40,99 +44,136 @@ const CHANGED = "The show or deal changed since this draft. Regenerate it and re
  */
 @Injectable()
 export class AdvancePacketService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly approvals: ApprovalsService
+  ) {}
 
   private db() {
     return this.prisma.client as unknown as Db;
   }
 
-  /** Facts for one show, this band only. */
-  private async facts(db: Db, artistId: string, eventId: string) {
-    const event = await db.bandEvent.findFirst({
-      where: { id: eventId, artistId },
-      select: {
-        id: true, title: true, status: true, timezone: true, startsAt: true, locationName: true, address: true,
-        loadInAt: true, soundcheckAt: true, doorsAt: true, setAt: true, curfewAt: true,
-        parkingNotes: true, productionNotes: true, hospitalityNotes: true, guestListNotes: true, travelNotes: true,
-        stagePlotUrl: true, inputListUrl: true, techRiderUrl: true, hospitalityRiderUrl: true,
-        guaranteeMinor: true, depositMinor: true, depositDueAt: true, balanceDueAt: true, cancellationTerms: true, currency: true,
-        venue: { select: { id: true, name: true, city: true } },
-        contact: { select: { id: true, fullName: true, role: true, artistId: true } },
-        artist: { select: { name: true } }
-      }
-    });
-    if (!event) throw new NotFoundException("Show not found");
-    const [deal, settings, rules, venueContacts] = await Promise.all([
-      db.dealOffer.findFirst({
-        where: { artistId, eventId, status: DealStatus.accepted },
-        orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
-        select: {
-          id: true, currency: true, offerAmountMinor: true, depositMinor: true, depositDueAt: true, balanceDueAt: true, cancellationTerms: true,
-          contact: { select: { id: true, fullName: true, role: true, artistId: true } }
-        }
-      }),
-      db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } }),
-      db.bandBookingRules.findUnique({ where: { artistId }, select: { setLengthMinutes: true, backlineNotes: true } }),
-      event.venue
-        ? db.contact.findMany({ where: { artistId, venueId: event.venue.id }, select: { id: true, fullName: true, role: true, artistId: true }, orderBy: { id: "asc" }, take: 20 })
-        : Promise.resolve([])
-    ]);
-    const zone = event.timezone && isValidIanaTimeZone(event.timezone) ? event.timezone
-      : settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
-    const contacts = new Map<string, { fullName: string; role: string | null }>();
-    for (const contact of [...venueContacts, event.contact, deal?.contact]) {
-      if (contact && contact.artistId === artistId) contacts.set(contact.id, { fullName: contact.fullName, role: contact.role });
-    }
-    const hasEventTerms = event.guaranteeMinor !== null || event.depositMinor !== null || event.depositDueAt !== null || event.balanceDueAt !== null;
-    const terms: AdvancePacketInput["deal"] = deal
-      ? { currency: deal.currency, feeMinor: deal.offerAmountMinor, depositMinor: deal.depositMinor, depositDueAt: iso(deal.depositDueAt), balanceDueAt: iso(deal.balanceDueAt), cancellationTerms: deal.cancellationTerms }
-      : hasEventTerms
-        ? { currency: event.currency, feeMinor: event.guaranteeMinor, depositMinor: event.depositMinor, depositDueAt: iso(event.depositDueAt), balanceDueAt: iso(event.balanceDueAt), cancellationTerms: event.cancellationTerms }
-        : null;
-    const input: AdvancePacketInput = {
-      bandName: event.artist.name,
-      zone,
-      event: {
-        title: event.title, startsAt: iso(event.startsAt), locationName: event.locationName, address: event.address,
-        loadInAt: iso(event.loadInAt), soundcheckAt: iso(event.soundcheckAt), doorsAt: iso(event.doorsAt), setAt: iso(event.setAt), curfewAt: iso(event.curfewAt),
-        parkingNotes: event.parkingNotes, productionNotes: event.productionNotes, hospitalityNotes: event.hospitalityNotes,
-        guestListNotes: event.guestListNotes, travelNotes: event.travelNotes, stagePlotUrl: event.stagePlotUrl,
-        inputListUrl: event.inputListUrl, techRiderUrl: event.techRiderUrl, hospitalityRiderUrl: event.hospitalityRiderUrl
-      },
-      venue: event.venue ? { name: event.venue.name, city: event.venue.city } : null,
-      deal: terms,
-      contacts: [...contacts.values()],
-      setLengthMinutes: rules?.setLengthMinutes ?? null,
-      backlineNotes: rules?.backlineNotes ?? null
-    };
-    return { event, deal, zone, input, fresh: buildAdvancePacket(input) };
-  }
-
-  private view(facts: Awaited<ReturnType<AdvancePacketService["facts"]>>, saved: { status: AdvancePacketStatus; content: Prisma.JsonValue; approvedAt: Date | null; updatedAt: Date } | null) {
+  private view(facts: Awaited<ReturnType<typeof readAdvancePacketFacts>>, saved: { status: AdvancePacketStatus; content: Prisma.JsonValue; approvedAt: Date | null; updatedAt: Date } | null) {
     const stale = saved ? !samePacket(saved.content, facts.fresh) : false;
+    const email = planAdvanceEmail(facts);
     return {
-      event: { id: facts.event.id, title: facts.event.title, cancelled: facts.event.status === "cancelled" },
+      event: { id: facts.event.id, title: facts.event.title, cancelled: facts.event.status === "cancelled", confirmed: facts.event.status === "confirmed", timezone: facts.event.timezone },
+      emailProblem: "problem" in email ? email.problem : null,
+      fieldNotes: { parkingNotes: facts.event.parkingNotes, hospitalityNotes: facts.event.hospitalityNotes, guestListNotes: facts.event.guestListNotes },
       packet: saved ? { status: saved.status, approvedAt: iso(saved.approvedAt), updatedAt: saved.updatedAt.toISOString(), content: saved.content as unknown as AdvancePacket, stale } : null,
       preview: facts.fresh,
       reminders: paymentReminderSpecs(facts.event.title, facts.zone, facts.input.deal)
     };
   }
 
-  private assertOpen(facts: Awaited<ReturnType<AdvancePacketService["facts"]>>) {
+  private assertOpen(facts: Awaited<ReturnType<typeof readAdvancePacketFacts>>) {
     if (facts.event.status === "cancelled") throw new BadRequestException("This show is cancelled. Nothing was changed.");
   }
 
   async get(artistId: string, eventId: string) {
     const db = this.db();
-    const facts = await this.facts(db, artistId, eventId);
+    const facts = await readAdvancePacketFacts(db, artistId, eventId);
     const saved = await db.advancePacket.findFirst({ where: { artistId, eventId } });
     return this.view(facts, saved);
+  }
+
+  async pdf(artistId: string, eventId: string) {
+    const { fresh } = await readAdvancePacketFacts(this.db(), artistId, eventId);
+    const compact = (value: string) => {
+      const line = value.replace(/\s+/g, " ").trim();
+      return line.length <= 88 ? line : `${line.slice(0, 85)}...`;
+    };
+    const sections = fresh.sections.flatMap(({ title, key, lines }) => [
+      title,
+      ...(key === "contacts" ? lines.slice(0, 5) : lines).map((line) => `- ${compact(line)}`),
+      ""
+    ]);
+    const questions = fresh.missing.length ? ["Still to confirm", ...fresh.missing.map((line) => `- ${compact(line)}`)] : [];
+    const body = [...sections, ...questions].slice(0, 53);
+    return renderTextPdf(compact(fresh.title), [...body, "", "Full notes and contact list in StoryBoard."].join("\n")).bytes;
+  }
+
+  /** Create a request in Approvals; Gmail is only reached through explicit execution. */
+  async prepareEmail(artistId: string, eventId: string, actor: Actor) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.client.$transaction(async (tx) => {
+          const facts = await readAdvancePacketFacts(tx, artistId, eventId);
+          const plan = planAdvanceEmail(facts);
+          if ("problem" in plan) throw new BadRequestException(plan.problem);
+          const sourceKey = await advanceEmailAttemptKey(tx, artistId, plan.fingerprint);
+          const [approval] = await this.approvals.createMany(artistId, [{
+            title: `Draft advance email for ${facts.event.title}`, actionType: "outbound_email_batch",
+            eventId, opportunityId: facts.event.opportunityId, sourceKey,
+            payload: { drafts: [plan.draft] }, proposedBy: actor.actorLabel, actorOperatorId: actor.actorOperatorId
+          }], { tx });
+          return { id: approval!.id, status: approval!.status };
+        });
+      } catch (error) {
+        // A concurrent preparation can insert the same approval before the upsert.
+        if (prismaErrorCode(error) !== "P2002") throw error;
+        if (attempt === 2) throw new ConflictException("The advance email changed while preparing. Try again.");
+      }
+    }
+  }
+
+  private async replyPreview(db: Db, artistId: string, eventId: string, body: string) {
+    const facts = await readAdvancePacketFacts(db, artistId, eventId);
+    if (facts.event.type !== "gig" || facts.event.status !== "confirmed") {
+      throw new BadRequestException("Confirm the show before recording a venue reply.");
+    }
+    const preview = readAdvanceReply(body, {
+      startsAt: iso(facts.event.startsAt), timezone: facts.event.timezone, fields: facts.recordedFields
+    });
+    const review = createHash("sha256").update(JSON.stringify([artistId, eventId, facts.event.updatedAt, body, preview])).digest("hex");
+    return { facts, preview: { ...preview, review } };
+  }
+
+  async previewReply(artistId: string, eventId: string, body: string) {
+    return (await this.replyPreview(this.db(), artistId, eventId, body)).preview;
+  }
+
+  async applyReply(artistId: string, eventId: string, body: string, review: string, actor: Actor) {
+    const changed = "The show changed while you reviewed the reply. Preview the reply again.";
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const { facts, preview } = await this.replyPreview(tx, artistId, eventId, body);
+        if (preview.review !== review) throw new ConflictException(changed);
+        const { backline, setLength, ...updates } = preview.updates;
+        if (!Object.keys(preview.updates).length) return { applied: 0 };
+        const production = [facts.event.productionNotes, backline && `Venue backline: ${backline}`, setLength && `Set length: ${setLength} minutes`]
+          .filter(Boolean).join("\n");
+        if ((backline || setLength) && production.length > 3000) {
+          throw new BadRequestException("Shorten the show's production notes before adding backline or set length.");
+        }
+        const saved = await tx.bandEvent.updateMany({
+          where: { id: eventId, artistId, status: "confirmed", updatedAt: facts.event.updatedAt },
+          data: {
+            ...updates,
+            ...(backline || setLength ? { productionNotes: production } : {}),
+            updatedAt: new Date(Math.max(Date.now(), +facts.event.updatedAt + 1))
+          }
+        });
+        if (saved.count !== 1) throw new ConflictException(changed);
+        const fields = Object.keys(preview.updates);
+        await this.audit.log({
+          artistId, aggregateType: "BandEvent", aggregateId: eventId, action: "advance_packet.reply_recorded",
+          actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+          metadata: { fields, manualLineCount: preview.manual.length }
+        }, tx);
+        return { applied: fields.length };
+      }, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (prismaErrorCode(error) === "P2034") throw new ConflictException(changed);
+      throw error;
+    }
   }
 
   /** Build (or rebuild) the draft. A changed packet goes back to draft; an unchanged approved one stays approved. */
   async generate(artistId: string, eventId: string, actor: Actor) {
     const db = this.db();
-    const facts = await this.facts(db, artistId, eventId);
+    const facts = await readAdvancePacketFacts(db, artistId, eventId);
     this.assertOpen(facts);
     const content = facts.fresh as unknown as Prisma.InputJsonValue;
     const existing = await db.advancePacket.findFirst({ where: { artistId, eventId } });
@@ -157,7 +198,7 @@ export class AdvancePacketService {
   /** Owner sign-off on the exact draft on screen. Records the review only; nothing is sent. */
   async approve(artistId: string, eventId: string, expectedUpdatedAt: string, actor: Actor) {
     const db = this.db();
-    const facts = await this.facts(db, artistId, eventId);
+    const facts = await readAdvancePacketFacts(db, artistId, eventId);
     this.assertOpen(facts);
     const saved = await db.advancePacket.findFirst({ where: { artistId, eventId } });
     if (!saved) throw new NotFoundException("Generate the advance packet first.");
@@ -180,7 +221,7 @@ export class AdvancePacketService {
   /** Deposit and balance check-in tasks. Idempotent; open tasks follow date changes, done tasks are left alone. */
   async paymentReminders(artistId: string, eventId: string, actor: Actor) {
     const db = this.db();
-    const facts = await this.facts(db, artistId, eventId);
+    const facts = await readAdvancePacketFacts(db, artistId, eventId);
     this.assertOpen(facts);
     const { specs, skipped } = paymentReminderSpecs(facts.event.title, facts.zone, facts.input.deal);
     const tasks = [];

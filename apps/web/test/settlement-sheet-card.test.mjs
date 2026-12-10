@@ -84,7 +84,7 @@ test("choosing a show loads its sheet, previews the deal, and saves the terms as
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests), [
     ["test-band", "/settlement-sheets/e1", "GET", null],
-    ["test-band", "/settlement-sheets/e1", "PUT", { currency: "USD", deal: {
+    ["test-band", "/settlement-sheets/e1", "PUT", { currency: "USD", expectedUpdatedAt: null, deal: {
       type: "guarantee_vs_door", guaranteeMinor: 40000, doorGrossMinor: 100000, doorCostsMinor: 10000, doorSplitBasisPoints: 6250, depositReceivedMinor: 10000
     } }]
   ]);
@@ -191,4 +191,29 @@ test("a sheet with no default shares lets the operator assign and save a split",
   submit();
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests)[2][3].splits, [{ bandMemberId: "m1", basisPoints: 5000 }, { bandMemberId: "m2", basisPoints: 5000 }]);
+});
+
+
+test("post-show terms and merch prefill the draft while the actual door take is left open", async () => {
+  const requests = [];
+  const card = load(requests, async () => sheet({
+    terms: { type: "guarantee_plus_door", guaranteeMinor: 40000, doorSplitBasisPoints: 6000, bonusMinor: 7500 },
+    acceptedDeal: { id: "d1", updatedAt: "2031-04-02T00:00:00Z", memoVersion: 3 },
+    showHasEnded: true, merch: { grossMinor: 5000, currencyMismatch: false }, merchSuggestedMinor: 5000
+  }));
+  const props = { artistId: "test-band", canManage: true, isOwner: true, shows, settlements: [], onSaved() {} };
+  let tree = await card.loadSheet(props);
+  assert.equal(input(tree, "Deal").props.value, "guarantee_plus_door");
+  assert.equal(input(tree, "Band share").props.value, "60");
+  assert.equal(input(tree, "Bonus").props.value, "75.00");
+  assert.equal(input(tree, "Door take").props.value, "");
+  assert.equal(input(tree, "Include recorded merch sales").props.checked, true);
+  input(tree, "Door take").props.onChange({ target: { value: "500" } });
+  tree = card.component.render(props);
+  assert.match(text(tree), /Estimated net to split\s+\$800\.00/);
+  assert.match(text(tree), /Example One\s+·\s+50\s+%\s+\$400\.00/);
+  elements(tree).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(sent(requests).at(-1)[3].includeRecordedMerch, true);
+  assert.equal(sent(requests).at(-1)[3].deal.bonusMinor, 7500);
 });

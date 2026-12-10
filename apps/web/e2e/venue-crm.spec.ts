@@ -32,9 +32,17 @@ test("records a venue's programming months and then confirms the pitch with a ch
   // Keep the background refresh pending after the real PATCH has succeeded.
   let releaseRefresh!: () => void;
   const refreshReleased = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  let finishRefresh!: (ok: boolean) => void;
+  const refreshFinished = new Promise<boolean>((resolve) => { finishRefresh = resolve; });
   await page.route("**/venues?**", async (route) => {
-    if (route.request().headers().rsc === "1") await refreshReleased;
-    await route.continue();
+    const headers = route.request().headers();
+    if (headers.rsc !== "1" || headers["next-router-prefetch"] || headers["next-router-segment-prefetch"]) {
+      return route.continue();
+    }
+    await refreshReleased;
+    const response = await route.fetch();
+    await route.fulfill({ response });
+    finishRefresh(response.ok());
   });
   try {
     await page.getByRole("button", { name: "Save venue schedule" }).click();
@@ -44,6 +52,10 @@ test("records a venue's programming months and then confirms the pitch with a ch
     await dueFilter.click();
     await expect(dueFilter).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Contact due · 2020-01-01")).toBeVisible();
+
+    // Wait for the real refresh response before checking persistence on reload.
+    releaseRefresh();
+    expect(await refreshFinished).toBe(true);
   } finally {
     releaseRefresh();
     await page.unrouteAll({ behavior: "wait" });
@@ -99,7 +111,11 @@ test("a held date leads from Today, Venues and Holds to an explicit show confirm
   });
 
   await page.goto("/dashboard");
-  const today = page.getByTestId("manager-today").getByRole("link", { name: "Review and confirm show" });
+  const todayCard = page.getByTestId("manager-today");
+  // The top seven across all bands can be filled by work from earlier tests.
+  await todayCard.getByRole("combobox", { name: "Filter Today by band" }).selectOption(artistId);
+  const today = todayCard.getByRole("listitem").filter({ hasText: "Show on hold: Example held show" })
+    .getByRole("link", { name: "Review and confirm show", exact: true });
   await expect(today).toHaveAttribute("href", href);
   await today.click();
   await expect(review.getByLabel("Show date")).toHaveValue(date);
