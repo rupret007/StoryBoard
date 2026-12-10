@@ -220,6 +220,32 @@ test("Today tells the operator where to check an unresolved Calendar approval", 
   assert.deepEqual(sent, []);
 });
 
+test("Today uses only the band's own venue details for offers and holds", async () => {
+  const { artist, today } = await band("venue-scope");
+  const other = await band("venue-scope-other");
+  const artistId = artist.id;
+  const now = new Date("2030-06-01T16:00:00.000Z");
+  const owned = await client.venue.create({ data: { artistId, name: "Example Local Hall", city: "Example City" } });
+  const foreign = await client.venue.create({ data: {
+    artistId: other.artist.id, name: "Example Foreign Hall", city: "Example City", doNotContact: true
+  } });
+  const holdDates = { targetDate: new Date("2030-06-12T12:00:00.000Z"), holdExpiresOn: new Date("2030-06-03T00:00:00.000Z") };
+  const add = (data) => client.bookingOpportunity.create({ data: { artistId, updatedAt: now, ...data } });
+  const foreignHold = await add({ ...holdDates, title: "Example A hold", stage: "hold", venueId: foreign.id });
+  const foreignOffer = await add({ title: "Example B offer", stage: "offer", venueId: foreign.id });
+  const ownedHold = await add({ ...holdDates, title: "Example C hold", stage: "hold", venueId: owned.id });
+  const ownedOffer = await add({ title: "Example D offer", stage: "offer", venueId: owned.id });
+
+  const { items } = await today.today(artistId, now);
+  const item = (key) => items.find((entry) => entry.key === key);
+  assert.equal(item(`offer_waiting:${foreignOffer.id}`)?.detail, "Waiting 0 days for a decision.");
+  assert.match(item(`hold_expiring:${foreignHold.id}`)?.detail, /^Show date June 12\./);
+  assert.match(item(`offer_waiting:${ownedOffer.id}`)?.detail, /^Example Local Hall\./);
+  assert.match(item(`hold_expiring:${ownedHold.id}`)?.detail, /^Example Local Hall\./);
+  assert.match(item(`booking_next_action:${foreignHold.id}`)?.detail, /^The hold ends in 2 days\./);
+  assert.doesNotMatch(JSON.stringify(items), /Example Foreign Hall/);
+});
+
 test("after a gig, Today asks to wrap up, then settle, then finalize, and never creates anything", async () => {
   const ctx = await band("settle");
   const other = await band("settle-other");
