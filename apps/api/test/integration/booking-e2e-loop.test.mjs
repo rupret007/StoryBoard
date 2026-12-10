@@ -57,11 +57,10 @@ const [
 
 const DAY_MS = 86_400_000;
 const dayISO = (offset) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
-const OFFER_BODY = "Thanks! March 14 is open, we can do $300 guarantee, 1st hold yours";
 
 /**
  * Document a break in the booking loop without failing the walk. Each entry
- * is a GAP for STATE.md: owner lane, file, what Jeff sees, what should happen.
+ * is a GAP for STATE.md: owner lane, file, what the operator sees, what should happen.
  */
 function noteGap(gaps, id, owner, at, seen, wanted) {
   gaps.push({ id, owner, at, seen, wanted });
@@ -267,10 +266,12 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
 
   // --- venue reply arrives on the real reply-sync path ---
   const [pitch] = mailbox.messagesFor("moon-room@example.test");
+  const offeredDay = dayISO(45);
+  const offeredStart = `${offeredDay}T12:00:00.000Z`;
   mailbox.scriptReply(pitch.threadId, {
     kind: "offered_date",
     subject: `Re: ${pitch.subject}`,
-    body: OFFER_BODY
+    body: `Thanks! ${offeredDay} is open, we can do $300 guarantee, 1st hold yours`
   });
   assert.deepEqual(await request("POST", "/booking-replies/sync"), { checkedThreads: 2, created: 1, failed: 0 });
   assert.deepEqual(await request("POST", "/booking-replies/sync"), { checkedThreads: 2, created: 0, failed: 0 });
@@ -281,19 +282,19 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(reply.opportunityId, offering.opportunity.id);
   assert.equal(reply.analysisMode, "rules");
   assert.equal(reply.intent, "offer");
-  assert.equal(reply.proposedDate, "2027-03-14T12:00:00.000Z");
+  assert.equal(reply.proposedDate, offeredStart);
   assert.equal(reply.proposedFeeMinor, 30_000);
   assert.equal(reply.proposedCurrency, "USD");
-  assert.ok(Array.isArray(reply.proposedDates) && reply.proposedDates.includes("2027-03-14"));
+  assert.ok(Array.isArray(reply.proposedDates) && reply.proposedDates.includes(offeredDay));
   assert.equal((await request("GET", `/booking-opportunities/${offering.opportunity.id}`)).stage, "offer");
 
   // --- one-tap hold from the offered night ---
   const expiresOn = dayISO(7);
-  const held = await request("POST", `/booking-replies/${reply.id}/place-hold`, { date: "2027-03-14", expiresOn });
+  const held = await request("POST", `/booking-replies/${reply.id}/place-hold`, { date: offeredDay, expiresOn });
   assert.equal(held.opportunity.stage, "hold");
-  assert.equal(held.opportunity.targetDate.slice(0, 10), "2027-03-14");
+  assert.equal(held.opportunity.targetDate.slice(0, 10), offeredDay);
   const { holds } = await request("GET", "/booking/holds");
-  assert.deepEqual(holds.map(({ id, date }) => [id, date]), [[offering.opportunity.id, "2027-03-14"]]);
+  assert.deepEqual(holds.map(({ id, date }) => [id, date]), [[offering.opportunity.id, offeredDay]]);
   assert.deepEqual(await request("GET", "/events"), [], "A hold does not confirm a show");
 
   // --- follow-up NOT sent because this venue replied ---
@@ -303,7 +304,7 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   // --- offer accepted -> confirmed show / BandEvent ---
   const started = await request("POST", "/deal-flow/start", { replyId: reply.id });
   assert.equal(started.reused, false);
-  assert.equal(started.deal.offerAmountMinor ?? started.deal.offer?.feeMinor ?? 30_000, 30_000);
+  assert.equal(started.deal.offerAmountMinor, 30_000);
   const accepted = await request("POST", `/deal-flow/${started.deal.id}/accept`, { basis: "their_offer" });
   assert.equal(accepted.deal.status, "accepted");
   assert.equal(accepted.approval.status, "pending", "acceptance is a draft for a person to send");
@@ -315,60 +316,70 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(event.venueId, offering.venue.id);
   assert.equal(event.type, "gig");
   assert.equal(event.status, "confirmed");
-  assert.equal(event.startsAt, "2027-03-14T12:00:00.000Z");
+  assert.equal(event.startsAt, offeredStart);
   assert.equal(event.guaranteeMinor, 30_000);
   assert.equal(mailbox.messagesFor("moon-room@example.test").length, 1, "accepting never sends the confirmation");
 
-  // --- calendar approval draft (L2 owns auto-draft on confirm) ---
-  let logistics = await inject("POST", `/events/${event.id}/prepare-logistics-approvals`, {});
-  if (logistics.statusCode === 400) {
-    const body = logistics.json();
-    const reasons = body?.message?.reasons ?? body?.reasons ?? [];
-    noteGap(
-      gaps, "calendar-missing-end-timezone", "L2",
-      "apps/api/src/booking/booking-opportunities.service.ts:237",
-      `prepare-logistics-approvals 400 (${JSON.stringify(reasons)}); booked() leaves endsAt/timezone empty`,
-      "confirming a show should create a calendar approval draft"
-    );
-    const endsAt = new Date(Date.parse(event.startsAt) + 3 * 3600_000).toISOString();
-    await request("PATCH", `/events/${event.id}`, { timezone: "America/Chicago", endsAt });
-    logistics = await inject("POST", `/events/${event.id}/prepare-logistics-approvals`, {});
-  }
-  assert.equal(logistics.statusCode, 201, `calendar prepare: ${logistics.body}`);
-  const logisticsBody = logistics.json();
-  const calendarApproval = logisticsBody.approvals.find((row) => row.actionType === "calendar_hold_batch");
-  assert.ok(calendarApproval, "calendar channel must be in the logistics batch");
-  assert.equal(calendarApproval.status, "pending");
-  await request("POST", `/approvals/${calendarApproval.id}/approve`, {});
-  const calendarExec = await request("POST", `/approvals/${calendarApproval.id}/execute`, {});
-  assert.equal(calendarExec.status, "executed");
-  assert.equal(calendarInserts.length, 1, "mock calendar insert runs only on execute");
-  assert.equal(calendarInserts[0].kind, "confirmed");
-  const afterCal = await request("GET", `/events/${event.id}`);
-  assert.equal(afterCal.calendarEventId, calendarInserts[0].eventId);
+  // A date-only agreement leaves the show without reliable Calendar times.
+  assert.equal(event.endsAt, null);
+  assert.equal(event.timezone, null);
+  const dateOnlyLogistics = await request("POST", `/events/${event.id}/prepare-logistics-approvals`, {}, { status: 400 });
+  assert.deepEqual(dateOnlyLogistics.reasons, ["end_missing", "timezone_missing"]);
+  assert.equal(await client.approvalRequest.count({ where: { artistId, eventId: event.id, actionType: "calendar_hold_batch" } }), 0);
+  assert.equal(calendarInserts.length, 0);
 
-  // --- advance tasks ---
   const advance = await request("POST", `/events/${event.id}/generate-advance`, {});
   assert.ok(advance.createdCount >= 4, "show-advance checklist is four tasks from the recorded start");
 
-  // --- after-show wrap-up is closed until the recorded start (by design) ---
-  const wrap = await inject("POST", `/events/${event.id}/after-show`, {
-    expectedUpdatedAt: afterCal.updatedAt,
+  const wrapFacts = {
     attendance: 120,
     grossRevenueMinor: 30_000,
     postShowNotes: "Sold the room.",
     relationshipOutcome: "Ask back"
-  });
-  if (wrap.statusCode === 400) {
-    noteGap(
-      gaps, "after-show-until-start", "by-design",
-      "packages/shared/src/ops-after-show.ts:81",
-      "after-show 400 until March 14 2027 has started",
-      "settlement sheet still prefills from the accepted deal today"
-    );
-  }
+  };
+  const earlyWrap = await request("POST", `/events/${event.id}/after-show`, {
+    expectedUpdatedAt: event.updatedAt,
+    ...wrapFacts
+  }, { status: 400 });
+  assert.match(earlyWrap.message, /until this recorded gig has started/);
 
-  // --- settlement after the show (sheet from the accepted deal) ---
+  // A separately recorded timed show is ready for the Calendar approval workflow.
+  const timing = { startsAt: "2026-05-03T00:00:00.000Z", endsAt: "2026-05-03T03:00:00.000Z", timezone: "America/Chicago" };
+  const timedShow = await request("POST", "/events", {
+    title: "Example May Show", type: "gig", status: "confirmed", venueId: offering.venue.id, ...timing
+  });
+  const logistics = await request("POST", `/events/${timedShow.id}/prepare-logistics-approvals`, {});
+  const calendarApproval = logistics.approvals.find((row) => row.actionType === "calendar_hold_batch");
+  assert.ok(calendarApproval, "calendar channel must be in the logistics batch");
+  assert.equal(calendarApproval.status, "pending");
+  const pending = await request("GET", "/approvals/pending");
+  assert.equal(pending.find((row) => row.id === calendarApproval.id)?.eventId, timedShow.id);
+  assert.equal(calendarInserts.length, 0, "preparing Calendar never calls the provider");
+  await request("POST", `/approvals/${calendarApproval.id}/execute`, {}, { status: 400 });
+  await request("POST", `/approvals/${calendarApproval.id}/approve`, {});
+  assert.equal(calendarInserts.length, 0, "approving Calendar never calls the provider");
+  const calendarExec = await request("POST", `/approvals/${calendarApproval.id}/execute`, {});
+  assert.equal(calendarExec.status, "executed");
+  assert.equal(calendarInserts.length, 1, "mock calendar insert runs only on execute");
+  const [{ start, end, timeZone, kind, eventId: providerEventId }] = calendarInserts;
+  assert.deepEqual({ start, end, timeZone, kind }, {
+    start: timing.startsAt, end: timing.endsAt, timeZone: timing.timezone, kind: "confirmed"
+  });
+  const afterCal = await request("GET", `/events/${timedShow.id}`);
+  assert.equal(afterCal.calendarEventId, providerEventId);
+
+  const completed = await request("PATCH", `/events/${timedShow.id}`, { status: "completed" });
+  const wrapped = await request("POST", `/events/${completed.id}/after-show`, {
+    expectedUpdatedAt: completed.updatedAt,
+    ...wrapFacts
+  });
+  assert.equal(wrapped.liveRun.wrapUp.recorded, true);
+  assert.equal(wrapped.liveRun.wrapUp.nextAction?.code, "after_show_settlement");
+  const recorded = await request("GET", `/events/${completed.id}`);
+  assert.equal(recorded.status, "completed");
+  for (const [field, value] of Object.entries(wrapFacts)) assert.equal(recorded[field], value);
+
+  // The date-only booking hands its accepted deal to the settlement sheet.
   const sheet = await request("GET", `/settlement-sheets/${event.id}`);
   assert.equal(sheet.termsSource, "deal");
   assert.equal(sheet.terms.type, "guarantee");
@@ -403,7 +414,7 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
       gaps, "grok-chase-on-first-due", "L3",
       "apps/api/src/grokbot/grokbot-escalations.service.ts:319",
       "Grok Bot already suggests a reply chase when the day-7 follow-up is due",
-      "Jeff asked for email follow-up at day-7 and Grok chase at day-14"
+      "email follow-up at day-7, Grok chase at day-14"
     );
   }
 
