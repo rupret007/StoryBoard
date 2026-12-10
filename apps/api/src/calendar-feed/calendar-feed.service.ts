@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { hashOpaqueToken } from "../auth/opaque-token";
 import type { RequestOperator } from "../auth/request-operator";
+import { activeHoldWhere } from "../booking/active-hold-where";
+import { dateOnly } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
 import { renderCalendar } from "./ics";
 
@@ -88,14 +90,37 @@ export class CalendarFeedService {
       throw new NotFoundException();
     }
 
-    const events = await client.bandEvent.findMany({
-      where: { artistId, startsAt: { gte: new Date(+now - 30 * day), lte: new Date(+now + 365 * day) } },
+    const from = new Date(+now - 30 * day);
+    const until = new Date(+now + 365 * day);
+    const [events, settings] = await Promise.all([client.bandEvent.findMany({
+      where: { artistId, startsAt: { gte: from, lte: until } },
       select: {
-        id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, updatedAt: true,
+        id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, timezone: true, updatedAt: true,
+        opportunity: { where: { artistId }, select: { targetDate: true } },
         locationName: true, venue: { where: { artistId }, select: { name: true, city: true } }
       },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }]
+    }), client.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })]);
+    const bookingDates = await client.bookingOpportunity.findMany({
+      where: {
+        artistId,
+        targetDate: { gte: new Date(dateOnly(from)), lt: new Date(+new Date(dateOnly(until)) + day) },
+        AND: [
+          { OR: [{ stage: "confirmed" }, activeHoldWhere(now, settings?.timezone)] },
+          { event: { isNot: { artistId, startsAt: { not: null } } } }
+        ]
+      },
+      select: { id: true, title: true, stage: true, targetDate: true, updatedAt: true,
+        venue: { where: { artistId }, select: { name: true, city: true } }
+      },
+      orderBy: [{ targetDate: "asc" }, { id: "asc" }]
     });
+    const datedBookings = bookingDates.map((booking) => ({
+      id: `booking-${booking.id}`, title: booking.title, type: "gig" as const,
+      status: booking.stage === "hold" ? "hold" as const : "confirmed" as const,
+      allDay: true, startsAt: booking.targetDate, endsAt: null, updatedAt: booking.updatedAt,
+      locationName: null, venue: booking.venue
+    }));
     const cutoff = new Date(+now - hour);
     if (!feed.lastUsedAt || feed.lastUsedAt <= cutoff) {
       await client.calendarFeedToken.updateMany({
@@ -103,6 +128,12 @@ export class CalendarFeedService {
         data: { lastUsedAt: now }
       });
     }
-    return renderCalendar(feed.artist.name, events);
+    const timedEvents = events.map(({ opportunity, timezone, ...event }) => ({
+      ...event,
+      allDay: event.type === "gig" && !event.endsAt && !timezone && Boolean(
+        event.startsAt && opportunity?.targetDate && +event.startsAt === +opportunity.targetDate
+      )
+    }));
+    return renderCalendar(feed.artist.name, [...timedEvents, ...datedBookings]);
   }
 }

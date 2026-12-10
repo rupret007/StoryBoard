@@ -367,7 +367,8 @@ export class DealFlowService {
         throw new ConflictException("This booking is already confirmed for a different date. Update the show first.");
       }
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
-        date: day, ...(terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency
+        date: day, ...(terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
+        acknowledgeConflicts: input.acknowledgeConflicts
       }, actor);
 
       const accepted = await tx.dealOffer.update({
