@@ -14,6 +14,7 @@ async function renderPage(epk) {
   const actions = loadWebModule(`${folder}/epk-actions.tsx`);
   const { default: PressKitPage } = loadWebModule(`${folder}/page.tsx`, {
     imports: {
+      "@/components/json-ld-export": loadWebModule("../src/components/json-ld-export.tsx"),
       "@/components/first-run-checklist": { PressKitReview: "press-kit-review" },
       "@/lib/api-server": {
         serverBandAccess: async () => ({ artistId, role: "viewer" }),
@@ -39,6 +40,9 @@ test("an empty press kit shows the band and links each missing section to its pr
   assert.match(html, /<h1>Press kit<\/h1>/);
   assert.match(html, /Test Band/);
   assert.match(html, /Add details to build your press kit/);
+  assert.match(html, /Export band structured data/);
+  assert.match(html, /MusicGroup/);
+  assert.match(html, /download="music-group\.jsonld"/);
   for (const { hint } of empty.completeness) {
     assert.match(html, new RegExp(`href="/band"[^>]*>${hint}</a>`));
   }
