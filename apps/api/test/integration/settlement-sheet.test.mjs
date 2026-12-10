@@ -125,7 +125,19 @@ test("a draft sheet reads the saved totals and shares after a gross edit and a l
   assert.equal(shown.grossEditedByHand, true);
   assert.deepEqual(shown.expenses.map((expense) => expense.amountMinor), [2500]);
 
-  await operations.finalizeSettlement(artistId, settlement.id, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  const { SettlementsController } = await load("operations/operations.controller.js");
+  const finalizations = new SettlementsController(operations, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  const finalize = (body) => finalizations.finalize(settlement.id, ctx.owner, {}, artistId, body);
+  await assert.rejects(() => finalize({}), (error) => error.getStatus() === 400 && /review/i.test(error.message));
+  await assert.rejects(() => finalize({ expectedUpdatedAt: shown.settlement.updatedAt }),
+    (error) => error.getStatus() === 409 && /expenses changed/i.test(error.message));
+  assert.equal((await client.settlement.findUniqueOrThrow({ where: { id: settlement.id } })).status, "draft");
+  assert.equal(await client.documentSnapshot.count({ where: { settlementId: settlement.id } }), 0);
+
+  const reviewed = await sheets.save(artistId, eventId, {
+    deal: { type: "guarantee", guaranteeMinor: 50000 }, expectedUpdatedAt: shown.settlement.updatedAt
+  }, ctx.actor);
+  await finalize({ expectedUpdatedAt: reviewed.settlement.updatedAt });
   const finalized = await sheets.sheet(artistId, eventId);
   assert.deepEqual([finalized.grossMinor, finalized.expenseMinor, finalized.netMinor], [50000, 2500, 47500]);
 });
@@ -202,16 +214,16 @@ test("a positive settlement stays editable until its net is assigned to members"
   const deal = { type: "guarantee", guaranteeMinor: 20001 };
   const saved = await sheets.save(artistId, eventId, { deal }, ctx.actor);
   const id = saved.settlement.id;
-  const finalize = () => operations.finalizeSettlement(artistId, id, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  const finalize = (reviewed) => operations.finalizeSettlement(artistId, id, ctx.actor.actorLabel, ctx.actor.actorOperatorId, reviewed.settlement.updatedAt);
   assert.deepEqual(saved.splits, []);
-  await assert.rejects(finalize, /Assign member splits before finalizing/);
+  await assert.rejects(() => finalize(saved), /Assign member splits before finalizing/);
   assert.equal((await client.settlement.findUniqueOrThrow({ where: { id } })).status, "draft");
   assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 0);
 
   const splits = ctx.members.map((member) => ({ bandMemberId: member.id, basisPoints: 5000 }));
-  await sheets.save(artistId, eventId, { deal, splits }, ctx.actor);
-  assert.equal((await finalize()).id, id);
-  assert.equal((await finalize()).id, id);
+  const assigned = await sheets.save(artistId, eventId, { deal, splits }, ctx.actor);
+  assert.equal((await finalize(assigned)).id, id);
+  assert.equal((await finalize(assigned)).id, id);
   assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 1);
   assert.deepEqual((await payouts.list(artistId)).owed.map((row) => row.amountMinor).sort(), [10000, 10001]);
 });
@@ -273,6 +285,7 @@ test("a new band without a roster can finalize its settlement after adding show 
     title: "Example Hall Show", type: "gig", status: "confirmed", startsAt: "2030-10-12T17:00:00Z", timezone: "America/Chicago"
   });
   const settlement = await post("/settlements", { eventId: show.id, grossMinor: 10000 });
+  assert.equal(settlement.dealType, null, "manual settlements can still finalize without a review version");
   assert.deepEqual(settlement.splits, []);
   const item = await post("/merch/items", { name: "Example Tee", variant: "M", priceMinor: 1500, onHand: 5, lowStockAt: 3 });
   await post("/merch/sales", { eventId: show.id, itemId: item.id, quantity: 2 });

@@ -1206,6 +1206,9 @@ export class OperationsService {
           const settlement = await tx.settlement.findFirst({ where: { id, artistId }, include: { event: true, splits: { include: { bandMember: true } }, snapshots: true } });
           if (!settlement) throw new NotFoundException("Settlement not found");
           if (settlement.status === SettlementStatus.finalized) return { row: settlement, created: false };
+          if (settlement.dealType != null && !expectedUpdatedAt) {
+            throw new BadRequestException("Reload and review the settlement totals before finalizing.");
+          }
           if (expectedUpdatedAt && settlement.updatedAt.toISOString() !== expectedUpdatedAt) {
             throw new ConflictException("The draft changed. Reload and review it before finalizing.");
           }
