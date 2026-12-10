@@ -215,3 +215,36 @@ test("Booking Agent money escalations use a review-only draft and dedupe replies
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
   assert.deepEqual(providerWork, []);
 });
+
+test("offer checks show travel warnings only for venues owned by the band", async () => {
+  const { artistId } = await band();
+  const foreign = await band();
+  await client.artistBookingProfile.create({ data: { artistId, homeCity: "Example Home City" } });
+  const { reply } = await offer(artistId, { name: "Example Offer Room", feeMinor: 30000, snippet: "We can do $300 flat." });
+  const foreignVenue = await client.venue.create({
+    data: { artistId: foreign.artistId, name: "Example Foreign Venue", city: "Example Private City" }
+  });
+  const ownVenue = await client.venue.create({
+    data: { artistId, name: "Example Local Venue", city: "Example Touring City" }
+  });
+  await client.bandEvent.createMany({ data: [
+    {
+      artistId, venueId: foreignVenue.id, type: "gig", status: "confirmed", title: "Example Legacy Show",
+      startsAt: new Date("2027-03-12T18:00:00Z"), timezone: "America/Chicago"
+    },
+    {
+      artistId, venueId: ownVenue.id, type: "gig", status: "confirmed", title: "Example Tour Show",
+      startsAt: new Date("2027-03-14T18:00:00Z"), timezone: "America/Chicago"
+    }
+  ] });
+  await client.bookingOpportunity.create({
+    data: {
+      artistId, venueId: foreignVenue.id, title: "Example Legacy Booking", stage: "confirmed",
+      targetDate: new Date("2027-03-14T12:00:00Z")
+    }
+  });
+
+  const check = (await coach.list(artistId, now)).find(({ id }) => id === reply.id);
+  assert.ok(check);
+  assert.deepEqual(check.evaluation.risks, ["Calendar: Travel day: show in Example Touring City the night after."]);
+});
