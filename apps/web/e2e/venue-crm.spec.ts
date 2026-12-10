@@ -99,7 +99,11 @@ test("a held date leads from Today, Venues and Holds to an explicit show confirm
   });
 
   await page.goto("/dashboard");
-  const today = page.getByTestId("manager-today").getByRole("link", { name: "Review and confirm show" });
+  const todayCard = page.getByTestId("manager-today");
+  // The top seven across all bands can be filled by work from earlier tests.
+  await todayCard.getByRole("combobox", { name: "Filter Today by band" }).selectOption(artistId);
+  const today = todayCard.getByRole("listitem").filter({ hasText: "Show on hold: Example held show" })
+    .getByRole("link", { name: "Review and confirm show", exact: true });
   await expect(today).toHaveAttribute("href", href);
   await today.click();
   await expect(review.getByLabel("Show date")).toHaveValue(date);

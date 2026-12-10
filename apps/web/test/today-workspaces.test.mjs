@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rankManagerToday } from "@storyboard/shared";
+import { MANAGER_TODAY_LIMIT, rankManagerToday } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const at = "2030-06-16T02:00:00.000Z";
@@ -63,6 +63,26 @@ test("Today ranks both bands, shows their due days and switches to the destinati
   const filtered = elements(ui.render()).filter(({ type }) => type === "li");
   assert.equal(filtered.length, 1);
   assert.match(text(filtered[0]), /Example task/);
+});
+
+test("filtering Today to the active band restores the held show's review link below the all-band cutoff", () => {
+  const href = "/booking?opportunity=example-hold#opportunity-example-hold";
+  const ui = mount([
+    { ...first, list: list(first, true, [example("hold_expiring", { href, title: "Show on hold: Example held show" })]) },
+    { ...second, list: list(second, true, Array.from({ length: MANAGER_TODAY_LIMIT }, (_, index) =>
+      example("offer_waiting", { key: `offer_waiting:${index}` }))) }
+  ]);
+
+  const allBands = ui.render();
+  assert.equal(elements(allBands).some(({ props }) => props?.href === href), false);
+  const filter = elements(allBands).find(({ props }) => props?.["aria-label"] === "Filter Today by band");
+  filter.props.onChange({ target: { value: first.artistId } });
+
+  const row = elements(ui.render()).find(({ type }) => type === "li");
+  assert.match(text(row), /Show on hold: Example held show/);
+  const link = elements(row).find(({ type }) => type === "a");
+  assert.match(text(link), /Review and confirm show/);
+  assert.equal(link.props.href, href);
 });
 
 test("prepare goes straight to an exact approval in the originating band", async () => {
