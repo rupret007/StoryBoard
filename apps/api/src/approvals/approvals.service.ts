@@ -48,6 +48,7 @@ import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
 import { applyStageSignal } from "../booking/stage-automation";
+import { assertVenueHoldCanConfirm } from "../booking/venue-hold-review";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
 import type { SocialPublisherPort } from "../social/social-publisher";
@@ -1098,6 +1099,7 @@ export class ApprovalsService {
       const existingEvent = await tx.bandEvent.findFirst({ where: { artistId, opportunityId } });
       const day = (existingEvent && eventLocalDate(existingEvent)) ?? (opportunity.targetDate && dateOnly(opportunity.targetDate));
       if ((!previouslyConfirmed || existingEvent?.status === "draft" || existingEvent?.status === "hold") && day) {
+        if (!previouslyConfirmed) await assertVenueHoldCanConfirm(tx, artistId, opportunity, day);
         await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: opportunity.id });
       }
       const updatedOpportunity = previouslyConfirmed

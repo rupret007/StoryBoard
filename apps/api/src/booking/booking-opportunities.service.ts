@@ -10,6 +10,7 @@ import { assertShowDateReviewed, opportunityDateConflicts, opportunityDatesConfl
 import { PrismaService } from "../prisma/prisma.service";
 import { anotherShowThatDay } from "./booking-pipeline-actions";
 import { bookedDetails, finishBooking } from "./booked-checklist";
+import { assertVenueHoldCanConfirm } from "./venue-hold-review";
 import type {
   BookedOpportunityInput,
   BookingOpportunityCreateInput,
@@ -146,7 +147,7 @@ export class BookingOpportunitiesService {
       const acknowledgedConflicts = day && (input.stage === "hold" || input.stage === "confirmed")
         ? await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: id }, input.acknowledgeConflicts) : [];
       const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
-      const event = await this.applyStage(tx, existing, input.stage, actor, undefined, linked, acknowledgedConflicts) ?? linked;
+      const event = await this.applyStage(tx, existing, input.stage, actor, undefined, linked, acknowledgedConflicts, day) ?? linked;
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
     });
@@ -161,7 +162,8 @@ export class BookingOpportunitiesService {
    * is accepted). Idempotent: a second call returns the existing booking.
    */
   async bookedWithin(
-    tx: Prisma.TransactionClient, artistId: string, id: string, input: BookedOpportunityInput,
+    tx: Prisma.TransactionClient, artistId: string, id: string,
+    input: Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined },
     actor: { actorLabel: string; actorOperatorId: string }
   ) {
     const existing = await this.loadForStage(tx, artistId, id);
@@ -205,13 +207,13 @@ export class BookingOpportunitiesService {
           endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? new Date(+targetDate + DEFAULT_SHOW_DURATION_MS),
           timezone
         }),
-        guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
+        guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
       const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor,
-        { opportunity: { targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts);
+        { opportunity: { targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts, day);
       const event = linked ? await tx.bandEvent.update({
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
       }) : newEvent;
@@ -258,13 +260,19 @@ export class BookingOpportunitiesService {
     stage: BookingStage, actor: { actorLabel: string | null; actorOperatorId: string | null },
     booked?: { opportunity: Prisma.BookingOpportunityUpdateManyMutationInput; event: Partial<Prisma.BandEventCreateManyInput> },
     linked?: Awaited<ReturnType<BookingOpportunitiesService["linkedEvent"]>>,
-    acknowledgedConflicts: string[] = []
+    acknowledgedConflicts: string[] = [],
+    showDay?: string | null
   ) {
     const { id, artistId, updatedAt } = existing;
     const changed = existing.stage !== stage;
     if (!changed && !booked) return;
     if (changed && !nextBookingStages(existing.stage).includes(stage)) {
       throw new BadRequestException("Invalid booking stage transition");
+    }
+    // Review venue-hold evidence for the day being confirmed (a date-only Booked it has no start time).
+    const reviewedDay = showDay ?? (existing.targetDate ? dateOnly(existing.targetDate) : null);
+    if (stage === BookingStage.confirmed && reviewedDay) {
+      await assertVenueHoldCanConfirm(tx, artistId, existing, reviewedDay);
     }
     const updated = await tx.bookingOpportunity.updateMany({
       where: { id, artistId, updatedAt, stage: existing.stage },
