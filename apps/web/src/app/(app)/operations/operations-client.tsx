@@ -113,7 +113,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
-    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}`} artistId={artistId} canManage={canManage} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
+    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => router.refresh()} />}
@@ -422,9 +422,9 @@ function Projects({ projectsAvailable, projects, busy, create }: { projectsAvail
   return <div className="grid gap-5 lg:grid-cols-[340px_1fr]"><SurfaceCard><h2 className="font-semibold">Start a project</h2><p className="mt-1 text-sm text-[var(--text-muted)]">A real target date lets StoryBoard build the milestone sequence backward.</p><form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void create("/projects", { type, name, status: "active", dueAt: calendarDateToNoonUtcIso(dueAt), currency: "USD", successMetrics: [], assets: [] }).then(() => setName((current) => current === name ? "" : current)).catch(() => undefined); }}><select aria-label="Project type" className="sb-select" value={type} onChange={(event) => setType(event.target.value)}>{["release","content_campaign","tour","business"].map((value) => <option key={value} value={value}>{value.replace("_", " ")}</option>)}</select><input required className="sb-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Project name" /><input aria-label="Project due date" className="sb-input" type="date" value={dueAt} onChange={(event) => setDueAt(event.target.value)} /><button disabled={busy} className="sb-btn-primary">Create project</button></form></SurfaceCard><SurfaceCard><h2 className="font-semibold">Active projects</h2><div className="mt-4 space-y-3">{projects.map((project) => <div key={project.id} className="rounded-xl border border-[var(--border)] p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-medium">{project.name}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)]">{project.type.replace("_", " ")}{project.dueAt ? (() => { const due = describeTaskDueDate(project.dueAt); return due ? ` · due ${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : " · date not set"; })() : " · date not set"}</p></div><Badge variant={project.readiness?.status === "on_track" || project.readiness?.status === "complete" ? "success" : project.readiness?.status === "closed" ? "neutral" : project.readiness?.status === "blocked" || project.readiness?.status === "off_track" ? "danger" : "warning"}>{project.readiness ? `${project.readiness.score}/100` : project.status}</Badge></div>{project.readiness ? <><p className="mt-3 text-sm text-[var(--text-secondary)]">{project.readiness.headline}</p><p className="mt-1 text-xs text-[var(--text-muted)]">Next: {project.readiness.nextAction}</p></> : null}<a className="sb-btn-secondary mt-3 w-fit" href={`/operations/projects/${project.id}`}>Open project</a></div>)}{!projects.length ? projectsAvailable ? <EmptyState title="No projects" description="Use a project for a release, tour, campaign, or business initiative." icon={<Rocket className="h-6 w-6" />} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Projects could not be loaded. An unavailable list does not mean this band has no projects.</p> : null}</div></SurfaceCard></div>;
 }
 
-function SettlementRow({ settlement, canManage, busy, save }: { settlement: Settlement; canManage: boolean; busy: boolean; save: Mutate }) {
+function SettlementRow({ settlement, canManage, isOwner, busy, save }: { settlement: Settlement; canManage: boolean; isOwner: boolean; busy: boolean; save: Mutate }) {
   const { id, status, currency, grossMinor, netMinor, merch } = settlement;
-  const draft = status === "draft";
+  const draft = status === "draft" || status === "ready";
   const merchTotals = "mismatchedCurrency" in merch ? null : merch;
   function addMerch() {
     if (!merchTotals) return;
@@ -447,7 +447,9 @@ function SettlementRow({ settlement, canManage, busy, save }: { settlement: Sett
       {canManage && merchTotals && merchTotals.pendingMinor > 0
         ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={addMerch}>Add merch to gross</button>
         : null}
-      <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save(`/settlements/${id}/finalize`, {}).catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
+      {isOwner && canManage ? <button type="button" className="sb-btn-secondary" disabled={busy || !settlement.updatedAt}
+        onClick={() => void save(`/settlements/${id}/finalize`, { expectedUpdatedAt: settlement.updatedAt }).catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
+        : <p className="text-xs text-[var(--text-muted)]">An owner finalizes the settlement.</p>}
     </div> : <Badge variant="success">finalized</Badge>}
   </div>;
 }
@@ -512,7 +514,7 @@ function Deals({ dealsAvailable, invoicesAvailable, deals, invoices, expenses, s
         <button disabled={busy || !settlementSplits.length || !selectedSettlementEvent} className="sb-btn-primary">Create draft settlement</button>
       </form>
       {!settleableEvents.length ? <p className="mt-3 text-xs text-[var(--text-muted)]">Every recorded gig already has a settlement, or no gig is available to settle.</p> : null}<div className="mt-4 space-y-2">
-      {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} busy={busy} save={create} />)}
+      {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} isOwner={isOwner} busy={busy} save={create} />)}
     </div></SurfaceCard></div></div>
     {expenses.length ? <SurfaceCard><h2 className="font-semibold">Recent expenses</h2><div className="mt-3 divide-y divide-[var(--border)]">{expenses.slice(0, 10).map((expense) => <div key={expense.id} className="flex justify-between gap-4 py-3 text-sm"><span>{expense.description}<span className="ml-2 text-[var(--text-muted)]">{expense.event?.title ?? expense.project?.name}</span></span><span>{expense.currency} {(expense.amountMinor / 100).toFixed(2)}</span></div>)}</div></SurfaceCard> : null}
   </div>;
