@@ -38,6 +38,14 @@ function containsCredentialToken(value: string) {
   return credentialTokenPatterns.some((pattern) => pattern.test(value));
 }
 
+const credentialAssignment = /(?:^|[^a-z0-9])(?:password|passcode|(?:api|signing|secret)[\s_-]*key|client[\s_-]*secret|(?:access|refresh|auth(?:entication)?)[\s_-]*token)\s*(?::|=|\bis\b)\s*\S/i;
+const privateKeyBlock = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/i;
+
+/** Screen free-form questions before sending or recording them. */
+export function managerQuestionContainsCredential(value: string) {
+  return containsCredentialToken(value) || credentialAssignment.test(value) || privateKeyBlock.test(value);
+}
+
 function keyFromStatement(statement: string) {
   const digest = createHash("sha256").update(statement, "utf8").digest("hex").slice(0, 32);
   return `operator_note_${digest}`;

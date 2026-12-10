@@ -1,0 +1,389 @@
+import { randomUUID } from "node:crypto";
+import { BadRequestException, Injectable } from "@nestjs/common";
+import {
+  bandToday, formatRecordedShowTime, holdState, type AskStoryBoardAnswer, type AskStoryBoardProposal
+} from "@storyboard/shared";
+import { AuditService } from "../audit/audit.service";
+import type { RequestOperator } from "../auth/request-operator";
+import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
+import { QuietVenuesService } from "../booking/quiet-venues.service";
+import type { Prisma } from "../generated/prisma/client";
+import { deterministicShowReadiness } from "../operations/event-readiness";
+import { PrismaService } from "../prisma/prisma.service";
+import { venueTimeZone } from "../venues/venue-contact-history";
+import { ASK_EVIDENCE_LIMIT, askEvidenceLinks, askIntent, askProviderFacts, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
+import { managerQuestionContainsCredential } from "./manager-memory-capture";
+import { ManagerService } from "./manager.service";
+
+const DAY_MS = 86_400_000;
+const LIST_LIMIT = 8;
+const OPEN_STAGES = ["target", "outreach", "conversation", "offer", "hold"] as const;
+const PENDING_APPROVALS = ["proposed", "pending"] as const;
+const RECENT = [{ updatedAt: "desc" }, { id: "asc" }] as const;
+const recordDate = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
+const currencyCode = (value: string) => /^[a-z]{3}$/i.test(value) ? value.toUpperCase() : "unspecified currency";
+const amount = (minor: number, currency: string) => `${currencyCode(currency)} ${(minor / 100).toFixed(2)}`;
+const match = (value: string) => ({ contains: value, mode: "insensitive" as const });
+const idPath = encodeURIComponent;
+const bookingHref = (id: string) => `/booking?opportunity=${idPath(id)}#opportunity-${idPath(id)}`;
+const showHref = (id: string) => `/operations/events/${idPath(id)}`;
+const moneyHref = (kind: "deal" | "settlement", id: string) => `/operations?tab=deals#${kind}-${idPath(id)}`;
+const venueHref = (id: string) => `/venues?venue=${idPath(id)}`;
+
+type Answer = { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoardProposal; useProvider?: boolean };
+
+function evidence(id: string, label: string, href: string, summary: string, facts: AskEvidence["facts"]): AskEvidence {
+  return { id, label, href, summary, facts };
+}
+
+function listed(heading: string, rows: AskEvidence[], maximum = LIST_LIMIT): Answer {
+  const shown = rows.slice(0, maximum);
+  return {
+    answer: [
+      heading,
+      ...shown.map((row) => `• ${row.summary}`),
+      ...(rows.length > maximum ? ["Open the linked workspace for more records."] : [])
+    ].join("\n"),
+    evidence: shown
+  };
+}
+
+@Injectable()
+export class AskStoryBoardService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly manager: ManagerService,
+    private readonly followUps: BookingFollowUpsService,
+    private readonly quietVenues: QuietVenuesService
+  ) {}
+
+  async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
+    if (managerQuestionContainsCredential(question)) {
+      throw new BadRequestException("Remove credentials from your question and ask again.");
+    }
+    const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
+    const intent = askIntent(question);
+    let read: Answer;
+    switch (intent.kind) {
+      case "pending": read = await this.pending(artistId, intent.search, intent.alias, now); break;
+      case "silence": read = await this.silence(artistId, intent.days, now); break;
+      case "money": read = await this.money(artistId); break;
+      case "next_show": read = await this.nextShow(artistId, now); break;
+      case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
+      case "follow_up": read = await this.followUp(artistId, intent.search, now); break;
+      case "overview": read = await this.overview(artistId, question, now); break;
+    }
+    const facts = [...new Map(read.evidence.map((row) => [row.id, row])).values()].slice(0, ASK_EVIDENCE_LIMIT);
+    const provider = read.useProvider && facts.length
+      ? resolveAskProviderAnswer(await this.manager.answerRecordedQuestion(artistId, question, askProviderFacts(facts)), facts)
+      : null;
+    const result: AskStoryBoardAnswer = {
+      bandName: artist.name, answer: provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
+      proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
+    };
+    await this.audit.log({
+      artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
+      actorLabel: operator.email, actorOperatorId: operator.id,
+      metadata: { question, answer: result.answer, mode: result.mode, intent: intent.kind, citations: result.citations.map((row) => row.id), proposal: result.proposal?.kind ?? null }
+    });
+    return result;
+  }
+
+  private opportunities(artistId: string, search?: string, alias?: string, holdsOnly = false) {
+    const terms = [search, alias].filter((value): value is string => Boolean(value));
+    return this.prisma.client.bookingOpportunity.findMany({
+      where: {
+        artistId, stage: { in: holdsOnly ? ["hold"] : [...OPEN_STAGES] },
+        ...(terms.length ? { OR: terms.flatMap((term) => [
+          { title: match(term) }, { marketNotes: match(term) }, { venue: { artistId, OR: [{ name: match(term) }, { city: match(term) }] } }
+        ]) } : {})
+      },
+      select: {
+        id: true, title: true, stage: true, targetDate: true, holdExpiresOn: true,
+        venue: { select: { artistId: true, name: true, city: true } },
+        approvals: { where: { artistId, status: { in: [...PENDING_APPROVALS] } }, orderBy: [...RECENT], take: 1, select: { id: true, title: true, status: true } },
+        bookingReplies: { where: { artistId, processingStatus: { not: "archived" } }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: 1, select: { id: true, intent: true, receivedAt: true, subject: true } }
+      },
+      orderBy: [...RECENT], take: LIST_LIMIT + 1
+    });
+  }
+
+  private bookingEvidence(artistId: string, bookings: Awaited<ReturnType<AskStoryBoardService["opportunities"]>>, today: string) {
+    return bookings.map((row) => {
+      const venue = row.venue?.artistId === artistId ? row.venue : null;
+      const date = recordDate(row.targetDate);
+      const expiresOn = recordDate(row.holdExpiresOn);
+      const hold = row.stage === "hold" ? holdState(expiresOn, today) : null;
+      const holdLabel = hold === "no_expiry" ? "no hold expiry recorded" : hold ? `${hold} hold${expiresOn ? ` through ${expiresOn}` : ""}` : "";
+      const detail = [row.stage, venue?.name, venue?.city, date, holdLabel,
+        row.approvals.length ? "approval waiting" : null,
+        row.bookingReplies[0] ? `reply recorded ${recordDate(row.bookingReplies[0].receivedAt)}` : null
+      ].filter(Boolean).join(" · ");
+      return evidence(row.id, row.title, bookingHref(row.id), `${row.title} — ${detail}`, {
+        type: "booking", stage: row.stage, date, hold, holdExpiresOn: expiresOn, approvalWaiting: row.approvals.length > 0, hasReply: row.bookingReplies.length > 0
+      });
+    });
+  }
+
+  private async pending(artistId: string, search: string, alias: string | undefined, now: Date): Promise<Answer> {
+    if (!search) return { answer: "Enter a city or venue to check for open bookings.", evidence: [] };
+    const [bookings, zone] = await Promise.all([this.opportunities(artistId, search, alias), venueTimeZone(this.prisma.client, artistId)]);
+    const rows = this.bookingEvidence(artistId, bookings, bandToday(now, zone));
+    if (!rows.length) return { answer: `No open bookings match ${search} in this band.`, evidence: [] };
+    const result = listed(`Open bookings for ${search}`, rows);
+    for (const booking of bookings.slice(0, LIST_LIMIT)) {
+      for (const reply of booking.bookingReplies) result.evidence.push(this.replyEvidence(reply));
+      for (const approval of booking.approvals) result.evidence.push(this.approvalEvidence(approval));
+    }
+    return result;
+  }
+
+  private async silence(artistId: string, days: number, now: Date): Promise<Answer> {
+    const cutoff = new Date(now.getTime() - days * DAY_MS);
+    const sent: Prisma.BookingCampaignDeliveryWhereInput = {
+      artistId, status: "sent", approval: { artistId },
+      providerMessageId: { not: { startsWith: "mock-sent-" } }
+    };
+    const old = { OR: [{ sentAt: { lte: cutoff } }, { sentAt: null, attemptedAt: { lte: cutoff } }] };
+    const recent = { OR: [{ sentAt: { gt: cutoff } }, { sentAt: null, attemptedAt: { gt: cutoff } }] };
+    const candidates = await this.prisma.client.bookingCampaignRecipient.findMany({
+      where: {
+        campaign: { artistId, status: { not: "closed" } }, prospect: { artistId }, status: "sent",
+        replies: { none: { artistId } }, deliveries: { some: { ...sent, ...old }, none: { ...sent, ...recent } }
+      },
+      select: {
+        id: true, campaignId: true, followUpCount: true,
+        prospect: { select: { id: true, name: true, venueId: true } },
+        deliveries: { where: { ...sent, ...old }, select: { attemptedAt: true, sentAt: true } }
+      },
+      orderBy: [...RECENT], take: 100
+    });
+    const newestByVenue = new Map<string, { sentAt: number; row: AskEvidence }>();
+    for (const candidate of candidates) {
+      const sentAt = Math.max(...candidate.deliveries.flatMap(({ sentAt, attemptedAt }) => sentAt ?? attemptedAt ? [(sentAt ?? attemptedAt)!.getTime()] : []));
+      if (!Number.isFinite(sentAt)) continue;
+      const elapsed = Math.floor((now.getTime() - sentAt) / DAY_MS);
+      const venueKey = candidate.prospect.venueId ?? candidate.prospect.id;
+      if (sentAt <= (newestByVenue.get(venueKey)?.sentAt ?? -Infinity)) continue;
+      newestByVenue.set(venueKey, { sentAt, row: evidence(candidate.id, `Pitch to ${candidate.prospect.name}`,
+        `/booking-campaigns#campaign-${idPath(candidate.campaignId)}`,
+        `${candidate.prospect.name} — last sent ${elapsed} days ago · ${candidate.followUpCount} follow-ups recorded`,
+        { type: "campaign_pitch", daysSinceSend: elapsed, followUpCount: candidate.followUpCount }) });
+    }
+    const rows = [...newestByVenue.values()].sort((a, b) => a.sentAt - b.sentAt).map(({ row }) => row);
+    return listed(rows.length ? `Tracked pitches waiting at least ${days} days for a reply` : `No open tracked pitches meet the ${days}-day threshold.`, rows);
+  }
+
+  private async money(artistId: string): Promise<Answer> {
+    const where = { artistId, status: "finalized", event: { artistId, type: "gig", status: { not: "cancelled" } } } satisfies Prisma.SettlementWhereInput;
+    const [totals, records] = await Promise.all([
+      this.prisma.client.settlement.groupBy({ where, by: ["currency"], _avg: { netMinor: true, grossMinor: true }, _count: { id: true }, orderBy: { currency: "asc" } }),
+      this.prisma.client.settlement.findMany({
+        where, select: { id: true, currency: true, grossMinor: true, netMinor: true, event: { select: { title: true } } },
+        orderBy: [{ finalizedAt: "desc" }, { id: "asc" }], take: LIST_LIMIT
+      })
+    ]);
+    if (!totals.length) return { answer: "There are no finalized show settlements to calculate an average.", evidence: [] };
+    const lines = totals.map((row) => {
+      const netAverage = amount(Math.round(row._avg.netMinor ?? 0), row.currency);
+      const grossAverage = amount(Math.round(row._avg.grossMinor ?? 0), row.currency);
+      return `• ${netAverage} net and ${grossAverage} gross per show across ${row._count.id} finalized settlement${row._count.id === 1 ? "" : "s"}.`;
+    });
+    const count = totals.reduce((total, row) => total + row._count.id, 0);
+    return {
+      answer: ["Average per show from finalized settlements", ...lines, ...(count > records.length ? [`The links show the ${records.length} most recent settlements.`] : [])].join("\n"),
+      evidence: records.map((row) => evidence(row.id, `Settlement for ${row.event.title}`, moneyHref("settlement", row.id), row.event.title,
+        { type: "settlement", grossMinor: row.grossMinor, netMinor: row.netMinor, currency: currencyCode(row.currency) }))
+    };
+  }
+
+  private async nextShow(artistId: string, now: Date): Promise<Answer> {
+    const db = this.prisma.client;
+    const [event, members] = await Promise.all([
+      db.bandEvent.findFirst({
+        where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
+        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+        include: {
+          venue: { select: { id: true, artistId: true, name: true } },
+          contact: { select: { id: true, artistId: true } },
+          participants: { where: { bandMember: { artistId } } },
+          tasks: { where: { artistId }, orderBy: [{ dueAt: "asc" }, { id: "asc" }] },
+          setlist: { include: { items: { select: { id: true, itemType: true, label: true, song: { select: { artistId: true, id: true, durationSeconds: true } } } } } },
+          deals: { where: { artistId }, include: { agreements: { where: { artistId } }, invoices: { where: { artistId } } } },
+          invoices: { where: { artistId } },
+          advancePacket: { select: { artistId: true, id: true, status: true } }
+        }
+      }),
+      db.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } })
+    ]);
+    if (!event) return { answer: "No upcoming confirmed show with a recorded start is on this band’s calendar.", evidence: [] };
+    const venue = event.venue?.artistId === artistId ? event.venue : null;
+    const setlist = event.setlist?.artistId === artistId ? {
+      id: event.setlist.id,
+      items: event.setlist.items.map((item) => ({ ...item, song: item.song?.artistId === artistId ? item.song : null }))
+    } : null;
+    const readiness = deterministicShowReadiness({
+      ...event, venueId: venue?.id ?? null,
+      contactId: event.contact?.artistId === artistId ? event.contact.id : null, setlist
+    }, members, now);
+    const packet = event.advancePacket?.artistId === artistId ? event.advancePacket : null;
+    const tasks = event.tasks.filter((task) => task.status !== "done");
+    const shownTasks = tasks.slice(0, 3);
+    const heading = `Next confirmed show: ${event.title} · ${formatRecordedShowTime(event.startsAt?.toISOString(), event.timezone)}${venue?.name ? ` · ${venue.name}` : ""}.`;
+    return {
+      answer: [
+        heading,
+        packet ? `Advance packet: ${packet.status}.` : "No advance packet is recorded.",
+        ...(readiness.gaps.length ? readiness.gaps.map((gap) => `• ${gap.title}. ${gap.detail}`) : ["The recorded readiness check shows no gaps."]),
+        ...shownTasks.map((task) => `• Open task: ${task.title}`),
+        ...(tasks.length > shownTasks.length ? [`${tasks.length - shownTasks.length} more tasks are open on the show.`] : [])
+      ].join("\n"),
+      evidence: [
+        evidence(event.id, event.title, showHref(event.id), heading, { type: "show", status: event.status }),
+        ...(packet ? [evidence(packet.id, "Show advance packet", showHref(event.id), packet.status, { type: "advance", status: packet.status })] : []),
+        ...shownTasks.map((task) => this.taskEvidence(task)),
+        ...event.deals.filter((deal) => readiness.evidenceIds.includes(deal.id)).map((deal) => this.dealEvidence(deal))
+      ]
+    };
+  }
+
+  private async contact(artistId: string, search: string, weekday: string | null): Promise<Answer> {
+    if (!search) return { answer: "Enter a venue name to look up its booking contact.", evidence: [] };
+    const venues = await this.prisma.client.venue.findMany({
+      where: { artistId, name: match(search) },
+      select: {
+        id: true, name: true, city: true, primaryContactId: true,
+        contacts: { where: { artistId }, select: { id: true, role: true, fullName: true, contactKind: true }, orderBy: { fullName: "asc" } }
+      },
+      orderBy: [{ name: "asc" }, { id: "asc" }], take: LIST_LIMIT + 1
+    });
+    const exact = venues.filter((venue) => venue.name.toLowerCase() === search.toLowerCase());
+    const matches = exact.length ? exact : venues;
+    if (!matches.length) return { answer: `No venue called ${search} is recorded for this band.`, evidence: [] };
+    if (matches.length > 1) {
+      return listed("Several venues match. Check the venue’s city or use its full name.",
+        matches.map((venue) => evidence(venue.id, venue.name, venueHref(venue.id), `${venue.name} · ${venue.city}`, { type: "venue" })));
+    }
+    const venue = matches[0]!;
+    const day = weekday ? new RegExp(`\\b${weekday}s?\\b`, "i") : null;
+    const booking = venue.contacts.filter((row) => row.id === venue.primaryContactId || /\b(?:book(?:er|ing|s)|talent buyer|promoter)\b/i.test(row.role ?? ""));
+    const byDay = day ? booking.filter((row) => day.test(row.role ?? "")) : [];
+    const people = byDay.length ? byDay : booking;
+    const heading = byDay.length
+      ? `Recorded ${weekday} booking contact at ${venue.name}`
+      : weekday
+        ? `No ${weekday}-specific booking contact is recorded for ${venue.name}.${people.length ? " General contacts on file" : ""}`
+        : people.length ? `Booking contacts at ${venue.name}` : `No booking contact is recorded for ${venue.name}.`;
+    const result = listed(heading, people.map((row) => evidence(row.id, row.fullName, venueHref(venue.id),
+      `${row.fullName}${row.role ? ` · ${row.role}` : ""}`, { type: "contact", primary: row.id === venue.primaryContactId })));
+    result.evidence.unshift(evidence(venue.id, venue.name, venueHref(venue.id), venue.name, { type: "venue" }));
+    return result;
+  }
+
+  private async followUp(artistId: string, search: string, now: Date): Promise<Answer> {
+    if (!search) return { answer: "Enter the exact venue or booking name to prepare a follow-up.", evidence: [] };
+    const same = (value: string) => value.trim().toLowerCase() === search.toLowerCase();
+    const [quiet, campaign, include] = await Promise.all([
+      this.quietVenues.list(artistId, now),
+      this.followUps.list(artistId, now),
+      this.opportunities(artistId, search)
+    ]);
+    const own = new Map(include.filter((row) => same(row.title) || (row.venue?.artistId === artistId && same(row.venue.name))).map((row) => [row.id, row]));
+    const proposals: { proposal: AskStoryBoardProposal; record: AskEvidence }[] = [];
+    for (const row of quiet.quiet) {
+      const booking = own.get(row.opportunityId);
+      if (!booking || quiet.voice !== "member") continue;
+      proposals.push({
+        proposal: { kind: "quiet_venue_follow_up", opportunityId: row.opportunityId, label: `Prepare follow-up for ${booking.title}` },
+        record: evidence(row.opportunityId, booking.title, bookingHref(row.opportunityId), booking.title, { type: "booking" })
+      });
+    }
+    const due = campaign.filter((row) => row.due && (same(row.prospectName) || (row.opportunityId && own.has(row.opportunityId))));
+    if (due.length) {
+      const draftRecipients = await this.prisma.client.bookingCampaignRecipient.findMany({
+        where: {
+          id: { in: due.map((row) => row.recipientId) }, campaign: { artistId, deliveryMode: "draft_only" }, prospect: { artistId },
+          contact: { artistId }, replies: { none: { artistId } }
+        },
+        select: { id: true }
+      });
+      const eligible = new Set(draftRecipients.map((row) => row.id));
+      for (const row of due) {
+        if (!eligible.has(row.recipientId)) continue;
+        proposals.push({
+          proposal: { kind: "campaign_follow_up", recipientId: row.recipientId, label: `Prepare follow-up for ${row.prospectName}` },
+          record: evidence(row.recipientId, row.prospectName, `/booking-campaigns#campaign-${idPath(row.campaignId)}`, row.prospectName, { type: "campaign_pitch" })
+        });
+      }
+    }
+    const [choice] = proposals;
+    if (!choice) return { answer: "No eligible follow-up draft matches that venue or booking. Check the name and follow-up status in Booking.", evidence: this.bookingEvidence(artistId, [...own.values()], recordDate(now)!) };
+    if (proposals.length > 1) return listed("Several follow-ups match. Open the linked booking or campaign to choose one.", proposals.map(({ record }) => record));
+    return {
+      answer: `A follow-up is due for ${choice.record.label}. Prepare a draft for review in Approvals.`,
+      evidence: [choice.record], proposal: choice.proposal
+    };
+  }
+
+  private replyEvidence(row: { id: string; intent: string | null; receivedAt: Date; subject: string | null }) {
+    const day = recordDate(row.receivedAt);
+    return evidence(row.id, row.subject ?? "Booking reply", `/booking-inbox#reply-${idPath(row.id)}`,
+      `${row.subject ?? "Booking reply"} · ${day}${row.intent ? ` · ${row.intent.replaceAll("_", " ")}` : ""}`, { type: "reply", date: day, intent: row.intent });
+  }
+
+  private approvalEvidence(row: { id: string; title: string; status: string }) {
+    return evidence(row.id, row.title, `/approvals#approval-${idPath(row.id)}`, `${row.title} · ${row.status}`, { type: "approval", status: row.status });
+  }
+
+  private taskEvidence(row: { id: string; title: string; status: string; dueAt: Date | null }) {
+    const dueOn = recordDate(row.dueAt);
+    return evidence(row.id, row.title, `/tasks#task-${idPath(row.id)}`,
+      `${row.title} · ${row.status.replaceAll("_", " ")}${dueOn ? ` · due ${dueOn}` : ""}`, { type: "task", status: row.status, dueOn });
+  }
+
+  private dealEvidence(row: { id: string; title: string; status: string; offerAmountMinor: number | null; currency: string }) {
+    return evidence(row.id, row.title, moneyHref("deal", row.id),
+      `${row.title} · ${row.status}${row.offerAmountMinor != null ? ` · ${amount(row.offerAmountMinor, row.currency)}` : ""}`,
+      { type: "deal", status: row.status, feeMinor: row.offerAmountMinor, currency: currencyCode(row.currency) });
+  }
+
+  private async overview(artistId: string, question: string, now: Date): Promise<Answer> {
+    const db = this.prisma.client;
+    const bookings = /\b(?:pipeline|bookings?|opportunit(?:y|ies)|holds?|venues?)\b/i.test(question);
+    const holdsOnly = /\bholds?\b/i.test(question) && !/\b(?:pipeline|bookings?|opportunit(?:y|ies))\b/i.test(question);
+    const approvals = /\bapprov(?:al|als|e|ed)\b/i.test(question);
+    const tasks = /\b(?:tasks?|blocked|overdue|to.?dos?)\b/i.test(question);
+    const deals = /\b(?:deals?|offers?|money|fees?|terms?)\b/i.test(question);
+    const replies = /\b(?:repl(?:y|ies)|inbox|responses?)\b/i.test(question);
+    const any = bookings || approvals || tasks || deals || replies;
+    const search = /["“]([^"”]+)["”]/.exec(question)?.[1];
+    const labelFilter = search ? { title: match(search) } : {};
+    const [bookingRows, zone, approvalRows, taskRows, dealRows, replyRows] = await Promise.all([
+      bookings || !any ? this.opportunities(artistId, search, undefined, holdsOnly) : [],
+      bookings || !any ? venueTimeZone(db, artistId) : "UTC",
+      approvals || !any ? db.approvalRequest.findMany({ where: { artistId, status: { in: [...PENDING_APPROVALS] }, ...labelFilter },
+        select: { id: true, title: true, status: true }, orderBy: [...RECENT], take: any ? LIST_LIMIT + 1 : 2 }) : [],
+      tasks || !any ? db.task.findMany({ where: { artistId, status: { not: "done" }, ...labelFilter },
+        select: { id: true, title: true, status: true, dueAt: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: any ? LIST_LIMIT + 1 : 2 }) : [],
+      deals || !any ? db.dealOffer.findMany({ where: { artistId, status: { in: ["proposed", "negotiating", "accepted"] }, ...labelFilter },
+        select: { id: true, title: true, status: true, offerAmountMinor: true, currency: true },
+        orderBy: [...RECENT], take: any ? LIST_LIMIT + 1 : 2 }) : [],
+      replies || !any ? db.bookingReply.findMany({ where: { artistId, processingStatus: { not: "archived" }, ...(search ? { subject: match(search) } : {}) },
+        select: { id: true, subject: true, intent: true, receivedAt: true }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: any ? LIST_LIMIT + 1 : 2 }) : []
+    ]);
+    const rows = [
+      ...this.bookingEvidence(artistId, any ? bookingRows : bookingRows.slice(0, 2), bandToday(now, zone)),
+      ...approvalRows.map((row) => this.approvalEvidence(row)),
+      ...taskRows.map((row) => this.taskEvidence(row)),
+      ...dealRows.map((row) => this.dealEvidence(row)),
+      ...replyRows.map((row) => this.replyEvidence(row))
+    ];
+    if (any && rows.length) return { ...listed("Matching records in this band", rows), useProvider: true };
+    if (any) return { answer: "No matching records are in this band’s current booking and operations view.", evidence: [] };
+    return {
+      ...listed("Try a city, an unanswered pitch window, average show pay, the next show, or a venue contact. Here is some current band work.", rows),
+      useProvider: true
+    };
+  }
+}
