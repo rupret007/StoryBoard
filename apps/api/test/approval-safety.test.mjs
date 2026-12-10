@@ -26,6 +26,7 @@ function fakeHarness({
   driveExecution = null,
   social = undefined,
   contactRows = [],
+  timeOffRows = [],
   prospectRows = [],
   optOutRows = [],
   venueRows = [{ id: "venue-1", artistId: "artist-1" }]
@@ -43,7 +44,7 @@ function fakeHarness({
   const reconciliationReceipts = [];
   const providerCalls = { calendar: 0, drive: 0 };
   const matches = (row, where = {}) => {
-    if (where.id !== undefined && row.id !== where.id) return false;
+    if (where.id?.in ? !where.id.in.includes(row.id) : where.id !== undefined && row.id !== where.id) return false;
     if (where.artistId !== undefined && row.artistId !== where.artistId) return false;
     if (where.managerRecommendationId !== undefined && row.managerRecommendationId !== where.managerRecommendationId) return false;
     if (where.executionAttemptedAt === null && row.executionAttemptedAt !== null) return false;
@@ -100,10 +101,12 @@ function fakeHarness({
     }
   };
   const bandEventDelegate = {
+    findMany: async () => [],
     count: async ({ where }) => [...events.values()].filter((row) => matches(row, where)).length,
-    findFirst: async ({ where }) => {
-      const row = [...events.values()].find((candidate) => matches(candidate, where));
-      return row ? { ...row } : null;
+    findFirst: async ({ where, include }) => {
+      const row = [...events.values()].find((candidate) => matches(candidate, where) &&
+        (where.opportunityId === undefined || candidate.opportunityId === where.opportunityId));
+      return row ? { ...row, ...(include?.approvals && { approvals: [] }) } : null;
     },
     upsert: async ({ where, create, update }) => {
       const existing = [...events.values()].find(
@@ -127,6 +130,7 @@ function fakeHarness({
     }
   };
   const bookingOpportunityDelegate = {
+    findMany: async () => [],
     count: async ({ where }) => {
       if (!where?.id?.in) {
         return [...opportunities.values()].filter((candidate) => candidate.artistId === where.artistId).length;
@@ -204,6 +208,9 @@ function fakeHarness({
       }
     },
     auditEvent: { create: async ({ data }) => (auditEvents.push(data), data) },
+    managerSettings: { findUnique: async () => null },
+    memberUnavailability: { findMany: async () => timeOffRows },
+    memberUnavailabilityRule: { findMany: async () => [] },
     bandEvent: bandEventDelegate,
     bookingOpportunity: bookingOpportunityDelegate,
     bookingReply: bookingReplyDelegate,
@@ -574,6 +581,9 @@ test("booking reply confirmation preserves the event schedule of an already-conf
   const promoted = await draftHarness.service.executeApproved("artist-1", draftApproval.id, "owner@example.test");
   assert.equal(promoted.status, "executed");
   assert.deepEqual(draftHarness.events.get(event.id), before);
+  const calendarDrafts = [...draftHarness.approvals.values()].filter((row) => row.actionType === "calendar_hold_batch");
+  assert.deepEqual(calendarDrafts.map((row) => [row.eventId, row.status]), [[event.id, "pending"]]);
+  assert.equal(draftHarness.providerCalls.calendar, 0);
 });
 
 test("booking reply confirmation execution fails if reply terms were not applied", async () => {
@@ -613,6 +623,25 @@ test("booking reply confirmation execution fails if reply terms were not applied
   assert.equal(opportunity.stage, "outreach");
   assert.equal(harness.events.size, 0);
   assert.equal(result.payload.executionError.includes("Apply terms before confirming"), true);
+});
+
+test("a booking reply confirmation checks current time off before creating the gig", async () => {
+  const opportunity = { id: "opp-1", artistId: "artist-1", stage: "offer", title: "Example Show",
+    targetDate: new Date("2031-02-03T12:00:00Z"), venueId: null };
+  const reply = { id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date() };
+  const approval = approvalRow({
+    status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
+    payload: { opportunityId: opportunity.id, replyId: reply.id }
+  });
+  const day = new Date("2031-02-03");
+  const harness = fakeHarness({ approval, opportunity, reply, timeOffRows: [
+    { bandMemberId: "member-a", bandMember: { name: "Example Drummer" }, startsOn: day, endsOn: day }
+  ] });
+  const result = await harness.service.executeApproved(opportunity.artistId, approval.id, "owner@example.test");
+  assert.equal(result.status, "failed");
+  assert.equal(harness.events.size, 0);
+  assert.equal(harness.opportunities.get(opportunity.id).stage, "offer");
+  assert.equal(harness.providerCalls.calendar, 0);
 });
 
 test("event logistics rejects a stale fingerprint before provider work", async () => {

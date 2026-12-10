@@ -367,10 +367,16 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   const timedShow = await request("POST", "/events", {
     title: "Example May Show", type: "gig", status: "confirmed", venueId: offering.venue.id, ...timing
   });
-  const logistics = await request("POST", `/events/${timedShow.id}/prepare-logistics-approvals`, {});
-  const calendarApproval = logistics.approvals.find((row) => row.actionType === "calendar_hold_batch");
-  assert.ok(calendarApproval, "calendar channel must be in the logistics batch");
+  // #313: saving a confirmed timed show prepares its Calendar draft; preparing logistics reuses it.
+  const timedCalendar = async () => (await request("GET", "/approvals/pending"))
+    .filter((row) => row.eventId === timedShow.id && row.actionType === "calendar_hold_batch");
+  const [calendarApproval, ...extraCalendar] = await timedCalendar();
+  assert.ok(calendarApproval, "saving a timed show prepares a Calendar draft");
+  assert.deepEqual(extraCalendar, []);
   assert.equal(calendarApproval.status, "pending");
+  const relogistics = await inject("POST", `/events/${timedShow.id}/prepare-logistics-approvals`, {});
+  assert.ok(relogistics.statusCode < 500, `prepare logistics: ${relogistics.body}`);
+  assert.deepEqual((await timedCalendar()).map((row) => row.id), [calendarApproval.id], "preparing logistics never duplicates the Calendar draft");
   const pending = await request("GET", "/approvals/pending");
   assert.equal(pending.find((row) => row.id === calendarApproval.id)?.eventId, timedShow.id);
   assert.equal(calendarInserts.length, 0, "preparing Calendar never calls the provider");

@@ -58,3 +58,12 @@ test("default member splits apply only when active members add up to exactly 100
     { ok: false, reason: "Active members' default splits add up to 90%, not 100%. Choose the splits on this sheet." });
   assert.equal(shared.defaultMemberSplits([member("a", null), member("b", 10000, false)]).ok, false);
 });
+
+test("an approved flat bonus is added after the door or guarantee calculation", () => {
+  const deal = { type: "guarantee_vs_door", guaranteeMinor: 40000,
+    doorGrossMinor: 100000, doorSplitBasisPoints: 5000, bonusMinor: 7501, depositReceivedMinor: 10000 };
+  const result = gross(deal);
+  assert.deepEqual([result.dealGrossMinor, result.versusPaid, result.dueAtShowMinor], [57501, "door", 47501]);
+  assert.equal(shared.settlementDealSchema.safeParse({ ...deal, bonusMinor: -1 }).success, false);
+  assert.equal(gross({ type: "guarantee", guaranteeMinor: shared.MONEY_MINOR_MAX, bonusMinor: 1 }).ok, false);
+});

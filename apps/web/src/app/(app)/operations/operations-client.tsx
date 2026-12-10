@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";
@@ -16,7 +16,7 @@ import { SetlistBuilder } from "./setlist-builder";
 import { BriefcaseBusiness, CalendarDays, ListMusic, Pencil, Plus, Rocket, Save, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
-import { apiFetch } from "@/lib/api";
+import { ApiHttpError, apiFetch } from "@/lib/api";
 import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact, DealOffer, DocumentTemplate, Expense, Invoice, MemberUnavailability, MemberUnavailabilityRule, Setlist, Settlement, ShowReadiness, Song, Venue } from "@/lib/types";
 
 type Tab = OpsWorkspaceTab;
@@ -113,7 +113,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
           canManage={canManage} busy={busy} create={create} openWorkspace={openWorkspace} />
       </div> : null}
     </fieldset>
-    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}`} artistId={artistId} canManage={canManage} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
+    {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
     {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => router.refresh()} />}
@@ -243,19 +243,46 @@ function EventDetailsEditor({ event, members, contacts, venues, setlists, busy, 
   const [stagePlotUrl, setStagePlotUrl] = useState(event.stagePlotUrl ?? "");
   const [inputListUrl, setInputListUrl] = useState(event.inputListUrl ?? "");
   const [techRiderUrl, setTechRiderUrl] = useState(event.techRiderUrl ?? "");
+  const [schedulingWarning, setSchedulingWarning] = useState("");
   const [afterShowReceipt, setAfterShowReceipt] = useState(event.updatedAt);
   useEffect(() => { setAfterShowReceipt(event.updatedAt); }, [event.updatedAt]);
   const field = (label: string, value: string, setValue: (value: string) => void) => <label><span className="sb-label">{label}</span><input aria-label={`${label} for ${event.title}`} aria-invalid={Boolean(timeError)} type="datetime-local" className="sb-input mt-1.5" value={value} onChange={(change) => { setValue(change.target.value); setTimeError(""); }} /></label>;
+  async function saveDetails(submit: FormEvent<HTMLFormElement>) {
+    submit.preventDefault();
+    const times = convertEventTimes({ startsAt, endsAt, loadInAt, soundcheckAt, doorsAt, setAt, curfewAt }, timezone);
+    if (!times.ok) return setTimeError(times.message);
+    const guaranteeParsed = parseCurrencyToMinor(guarantee);
+    if (!guaranteeParsed.ok) return setTimeError(guaranteeParsed.message);
+    const depositParsed = parseCurrencyToMinor(deposit);
+    if (!depositParsed.ok) return setTimeError(depositParsed.message);
+    setTimeError("");
+    try {
+      const saved = await create(`/events/${event.id}`, {
+        status, venueId: venueId || null, locationName: locationName || null, address: address || null,
+        contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: timezone.trim() || null,
+        guaranteeMinor: guaranteeParsed.amountMinor, depositMinor: depositParsed.amountMinor, productionNotes: productionNotes || null,
+        stagePlotUrl: stagePlotUrl || null, inputListUrl: inputListUrl || null, techRiderUrl: techRiderUrl || null,
+        ...(schedulingWarning && { acknowledgeConflicts: true })
+      }, "PATCH");
+      setSchedulingWarning("");
+      const next = eventVersionFromWrite(saved);
+      if (next) setAfterShowReceipt(next);
+    } catch (err) {
+      setSchedulingWarning(err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX) ? err.message : "");
+    }
+  }
+
   return <div className="mt-4 space-y-5">
     <div><p className="sb-label">Recorded lineup availability</p><p className="mt-1 text-xs text-[var(--text-muted)]">You can record a bandmate’s answer here. The audit records your account as the recorder.</p>{members.length ? <div className="mt-2 grid gap-2 sm:grid-cols-2">{members.map((member) => { const response = event.participants.find((participant) => participant.bandMember.id === member.id)?.response ?? "unknown"; return <label key={member.id} className="rounded-lg border border-[var(--border)] p-2"><span className="text-sm">{member.name}</span><select aria-label={`Availability for ${member.name} at ${event.title}`} className="sb-select mt-1.5" value={response} disabled={busy} onChange={(change) => void create(`/events/${event.id}/participants`, { bandMemberId: member.id, response: change.target.value }).catch(() => undefined)}>{["unknown","available","tentative","unavailable"].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>; })}</div> : <p className="mt-2 text-sm text-[var(--text-muted)]">Add the performing lineup in Manager before collecting availability.</p>}</div>
-    <form className="space-y-4" onSubmit={(submit) => { submit.preventDefault(); const times = convertEventTimes({ startsAt, endsAt, loadInAt, soundcheckAt, doorsAt, setAt, curfewAt }, timezone); if (!times.ok) { setTimeError(times.message); return; } const guaranteeParsed = parseCurrencyToMinor(guarantee); const depositParsed = parseCurrencyToMinor(deposit); if (!guaranteeParsed.ok) { setTimeError(guaranteeParsed.message); return; } if (!depositParsed.ok) { setTimeError(depositParsed.message); return; } setTimeError(""); void create(`/events/${event.id}`, { status, venueId: venueId || null, locationName: locationName || null, address: address || null, contactId: contactId || null, setlistId: setlistId || null, ...times.value, timezone: timezone.trim() || null, guaranteeMinor: guaranteeParsed.amountMinor, depositMinor: depositParsed.amountMinor, productionNotes: productionNotes || null, stagePlotUrl: stagePlotUrl || null, inputListUrl: inputListUrl || null, techRiderUrl: techRiderUrl || null }, "PATCH").then((saved) => { const next = eventVersionFromWrite(saved); if (next) setAfterShowReceipt(next); }).catch(() => undefined); }}>
+    <form className="space-y-4" onSubmit={saveDetails} onChange={() => setSchedulingWarning("")}>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Status</span><select aria-label={`Status for ${event.title}`} className="sb-select mt-1.5" value={status} onChange={(change) => setStatus(change.target.value)}>{["draft","hold","confirmed","completed","cancelled"].map((value) => <option key={value}>{value}</option>)}</select></label><label><span className="sb-label">Venue</span><select aria-label={`Venue for ${event.title}`} className="sb-select mt-1.5" value={venueId} onChange={(change) => setVenueId(change.target.value)}><option value="">No saved venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.city}</option>)}</select></label><label><span className="sb-label">Location name</span><input aria-label={`Location name for ${event.title}`} className="sb-input mt-1.5" value={locationName} onChange={(change) => setLocationName(change.target.value)} placeholder="Client site, festival stage, or room" /></label><label><span className="sb-label">Address</span><input aria-label={`Address for ${event.title}`} className="sb-input mt-1.5" value={address} onChange={(change) => setAddress(change.target.value)} /></label><label><span className="sb-label">Day-of contact</span><select aria-label={`Day-of contact for ${event.title}`} className="sb-select mt-1.5" value={contactId} onChange={(change) => setContactId(change.target.value)}><option value="">No contact attached</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.fullName}{contact.role ? ` · ${contact.role}` : ""}</option>)}</select></label><label><span className="sb-label">Setlist</span><select id={`event-setlist-${event.id}`} aria-label={`Setlist for ${event.title}`} className="sb-select mt-1.5" value={setlistId} onChange={(change) => setSetlistId(change.target.value)}><option value="">No setlist attached</option>{setlists.map((setlist) => <option key={setlist.id} value={setlist.id}>{setlist.name} · {setlist.items.length} items · {catalogSourceLabel(setlist.sourceKey)}</option>)}</select></label></div>
       {timeError ? <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{timeError} No event changes were saved.</p> : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{field("Event start", startsAt, setStartsAt)}{field("Event end", endsAt, setEndsAt)}<label><span className="sb-label">Show timezone</span><select aria-label={`Event timezone for ${event.title}`} aria-invalid={Boolean(timeError)} className="sb-select mt-1.5" value={timezone} onChange={(change) => { setTimezone(change.target.value); setTimeError(""); }}><option value="America/Chicago">America/Chicago (Central)</option><option value="America/New_York">America/New_York (Eastern)</option><option value="America/Denver">America/Denver (Mountain)</option><option value="America/Los_Angeles">America/Los_Angeles (Pacific)</option><option value="America/Phoenix">America/Phoenix</option><option value="UTC">UTC</option></select><span className="mt-1 block text-xs text-[var(--text-muted)]">Defaults to Central for this band. Calendar and show times use this IANA zone even if your device is elsewhere.</span></label>{field("Load-in", loadInAt, setLoadInAt)}{field("Soundcheck", soundcheckAt, setSoundcheckAt)}{field("Doors", doorsAt, setDoorsAt)}{field("Set time", setAt, setSetAt)}{field("Curfew", curfewAt, setCurfewAt)}</div>
       <div className="grid gap-3 sm:grid-cols-2"><label><span className="sb-label">Guarantee (USD)</span><input aria-label={`Guarantee for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={guarantee} onChange={(change) => setGuarantee(change.target.value)} /></label><label><span className="sb-label">Deposit (USD)</span><input aria-label={`Deposit for ${event.title}`} className="sb-input mt-1.5" type="number" min="0" step="0.01" value={deposit} onChange={(change) => setDeposit(change.target.value)} /></label></div>
       <label><span className="sb-label">Production notes</span><textarea aria-label={`Production notes for ${event.title}`} className="sb-input mt-1.5 min-h-24" value={productionNotes} onChange={(change) => setProductionNotes(change.target.value)} placeholder="Backline, power, PA, stage dimensions, changeover, or known constraints" /></label>
       <div className="grid gap-3 sm:grid-cols-3"><label><span className="sb-label">Stage plot URL</span><input aria-label={`Stage plot URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={stagePlotUrl} onChange={(change) => setStagePlotUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Input list URL</span><input aria-label={`Input list URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={inputListUrl} onChange={(change) => setInputListUrl(change.target.value)} placeholder="https://" /></label><label><span className="sb-label">Tech rider URL</span><input aria-label={`Tech rider URL for ${event.title}`} className="sb-input mt-1.5" type="url" value={techRiderUrl} onChange={(change) => setTechRiderUrl(change.target.value)} placeholder="https://" /></label></div>
-      <button className="sb-btn-primary" disabled={busy}>Save event details</button>
+      {schedulingWarning ? <p role="alert" className="text-sm text-amber-200">{schedulingWarning}</p> : null}
+      <button className="sb-btn-primary" disabled={busy}>{schedulingWarning ? "Save despite conflicts" : "Save event details"}</button>
     </form>
     {event.type === "gig" ? <EventAfterShowEditor event={event} expectedUpdatedAt={afterShowReceipt} onReceipt={setAfterShowReceipt} busy={busy} create={create} /> : null}
     {event.type === "gig" ? <EventLogistics event={event} busy={busy} create={create} /> : null}
@@ -336,7 +363,7 @@ function EventLogistics({ event, busy, create }: { event: BandEvent; busy: boole
       <div className="rounded-lg border border-[var(--border)] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Google Calendar</p><Badge variant={badgeVariant(calendarState)}>{logisticsStateLabel(calendarState)}</Badge></div>{event.calendarEventId ? <p className="mt-2 break-all text-xs text-[var(--text-muted)]">Event ID: <code className="text-[var(--text-secondary)]">{event.calendarEventId}</code></p> : <p className="mt-2 text-xs text-[var(--text-muted)]">No external Calendar event is linked yet.</p>}</div>
       <div className="rounded-lg border border-[var(--border)] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Google Drive</p><Badge variant={badgeVariant(driveState)}>{logisticsStateLabel(driveState)}</Badge></div>{sanitizeOperatorHref(event.driveFolderUrl) ? <a className="sb-btn-secondary mt-2 w-fit" href={sanitizeOperatorHref(event.driveFolderUrl)!} target="_blank" rel="noreferrer">Open Drive folder</a> : <p className="mt-2 text-xs text-[var(--text-muted)]">No Drive folder is linked yet.</p>}</div>
     </div>
-    {!eligible ? <p className="mt-3 text-xs text-[var(--text-muted)]">Confirm the event and save its start, end, and IANA timezone before preparing logistics approvals.</p> : null}
+    {!eligible ? <p className="mt-3 text-xs text-[var(--text-muted)]">Confirm the event and save its start, end, and timezone to draft the Calendar event.</p> : null}
     {simulatedExecution ? <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">This was a mock execution for local testing; no Google account was changed. Connect Google before preparing and executing the replacement approval.</p> : null}
     {executionInProgress ? <p role="status" className="mt-3 rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-100">The provider request is still inside its execution lease. Wait for the final result; StoryBoard will not reconcile or replace it while the original call may still be running.</p> : null}
     {manualReconciliation ? <p role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">A provider attempt failed or could not be linked, so the outside action may still exist. Check Google and reconcile it manually; StoryBoard will not retry automatically and risk a duplicate.</p> : null}
@@ -422,9 +449,9 @@ function Projects({ projectsAvailable, projects, busy, create }: { projectsAvail
   return <div className="grid gap-5 lg:grid-cols-[340px_1fr]"><SurfaceCard><h2 className="font-semibold">Start a project</h2><p className="mt-1 text-sm text-[var(--text-muted)]">A real target date lets StoryBoard build the milestone sequence backward.</p><form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void create("/projects", { type, name, status: "active", dueAt: calendarDateToNoonUtcIso(dueAt), currency: "USD", successMetrics: [], assets: [] }).then(() => setName((current) => current === name ? "" : current)).catch(() => undefined); }}><select aria-label="Project type" className="sb-select" value={type} onChange={(event) => setType(event.target.value)}>{["release","content_campaign","tour","business"].map((value) => <option key={value} value={value}>{value.replace("_", " ")}</option>)}</select><input required className="sb-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Project name" /><input aria-label="Project due date" className="sb-input" type="date" value={dueAt} onChange={(event) => setDueAt(event.target.value)} /><button disabled={busy} className="sb-btn-primary">Create project</button></form></SurfaceCard><SurfaceCard><h2 className="font-semibold">Active projects</h2><div className="mt-4 space-y-3">{projects.map((project) => <div key={project.id} className="rounded-xl border border-[var(--border)] p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-medium">{project.name}</p><p className="mt-1 text-xs capitalize text-[var(--text-muted)]">{project.type.replace("_", " ")}{project.dueAt ? (() => { const due = describeTaskDueDate(project.dueAt); return due ? ` · due ${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : " · date not set"; })() : " · date not set"}</p></div><Badge variant={project.readiness?.status === "on_track" || project.readiness?.status === "complete" ? "success" : project.readiness?.status === "closed" ? "neutral" : project.readiness?.status === "blocked" || project.readiness?.status === "off_track" ? "danger" : "warning"}>{project.readiness ? `${project.readiness.score}/100` : project.status}</Badge></div>{project.readiness ? <><p className="mt-3 text-sm text-[var(--text-secondary)]">{project.readiness.headline}</p><p className="mt-1 text-xs text-[var(--text-muted)]">Next: {project.readiness.nextAction}</p></> : null}<a className="sb-btn-secondary mt-3 w-fit" href={`/operations/projects/${project.id}`}>Open project</a></div>)}{!projects.length ? projectsAvailable ? <EmptyState title="No projects" description="Use a project for a release, tour, campaign, or business initiative." icon={<Rocket className="h-6 w-6" />} /> : <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">Projects could not be loaded. An unavailable list does not mean this band has no projects.</p> : null}</div></SurfaceCard></div>;
 }
 
-function SettlementRow({ settlement, canManage, busy, save }: { settlement: Settlement; canManage: boolean; busy: boolean; save: Mutate }) {
+function SettlementRow({ settlement, canManage, isOwner, busy, save }: { settlement: Settlement; canManage: boolean; isOwner: boolean; busy: boolean; save: Mutate }) {
   const { id, status, currency, grossMinor, netMinor, merch } = settlement;
-  const draft = status === "draft";
+  const draft = status === "draft" || status === "ready";
   const merchTotals = "mismatchedCurrency" in merch ? null : merch;
   function addMerch() {
     if (!merchTotals) return;
@@ -447,7 +474,9 @@ function SettlementRow({ settlement, canManage, busy, save }: { settlement: Sett
       {canManage && merchTotals && merchTotals.pendingMinor > 0
         ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={addMerch}>Add merch to gross</button>
         : null}
-      <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save(`/settlements/${id}/finalize`, {}).catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
+      {isOwner && canManage ? <button type="button" className="sb-btn-secondary" disabled={busy || !settlement.updatedAt}
+        onClick={() => void save(`/settlements/${id}/finalize`, { expectedUpdatedAt: settlement.updatedAt }).catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
+        : <p className="text-xs text-[var(--text-muted)]">An owner finalizes the settlement.</p>}
     </div> : <Badge variant="success">finalized</Badge>}
   </div>;
 }
@@ -512,7 +541,7 @@ function Deals({ dealsAvailable, invoicesAvailable, deals, invoices, expenses, s
         <button disabled={busy || !settlementSplits.length || !selectedSettlementEvent} className="sb-btn-primary">Create draft settlement</button>
       </form>
       {!settleableEvents.length ? <p className="mt-3 text-xs text-[var(--text-muted)]">Every recorded gig already has a settlement, or no gig is available to settle.</p> : null}<div className="mt-4 space-y-2">
-      {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} busy={busy} save={create} />)}
+      {settlements.map((settlement) => <SettlementRow key={settlement.id} settlement={settlement} canManage={canManage} isOwner={isOwner} busy={busy} save={create} />)}
     </div></SurfaceCard></div></div>
     {expenses.length ? <SurfaceCard><h2 className="font-semibold">Recent expenses</h2><div className="mt-3 divide-y divide-[var(--border)]">{expenses.slice(0, 10).map((expense) => <div key={expense.id} className="flex justify-between gap-4 py-3 text-sm"><span>{expense.description}<span className="ml-2 text-[var(--text-muted)]">{expense.event?.title ?? expense.project?.name}</span></span><span>{expense.currency} {(expense.amountMinor / 100).toFixed(2)}</span></div>)}</div></SurfaceCard> : null}
   </div>;

@@ -1,9 +1,9 @@
 "use client";
 
-import { bookingStageReviewCopy, describeBookingTarget, nextBookingStages } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, bookingStageReviewCopy, describeBookingTarget, nextBookingStages } from "@storyboard/shared";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { ApiHttpError, apiFetch } from "@/lib/api";
 import { bookingConflictSummary, type BookingDateConflicts } from "@/lib/booking-conflicts";
 import { useBookingConflictLookup } from "./booking-conflict-warning";
 import type { BookingOpportunity } from "@/lib/types";
@@ -25,6 +25,7 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
   const [error, setError] = useState("");
   const [needsReload, setNeedsReload] = useState(false);
   const [mustReview, setMustReview] = useState(false);
+  const [reviewedConflict, setReviewedConflict] = useState(false);
   const current = latest && Date.parse(latest.updatedAt ?? "") >= Date.parse(opportunity.updatedAt ?? "") ? latest : opportunity;
   const choices = nextBookingStages(current.stage);
   const allowed = choices.some((choice) => choice === stage);
@@ -41,6 +42,7 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
   function startReview() {
     if (!canReview) return;
     setReview({ opportunity: current, stage });
+    setReviewedConflict(false);
     setMustReview(false);
     setError("");
   }
@@ -77,12 +79,18 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
     try {
       const row = checkRecord(await apiFetch<BookingOpportunity>(`/booking-opportunities/${opportunity.id}/stage`, {
         method: "PATCH", artistId, signal: AbortSignal.timeout(15_000),
-        json: { stage: review.stage, expectedUpdatedAt: review.opportunity.updatedAt }
+        json: { stage: review.stage, expectedUpdatedAt: review.opportunity.updatedAt,
+          ...(reviewedConflict && { acknowledgeConflicts: true }) }
       }));
       if (row.stage !== review.stage) throw new Error("The saved stage could not be verified.");
       onSaved(row);
       setReview(null);
     } catch (err) {
+      if (err instanceof ApiHttpError && err.status === 409 && err.message.startsWith(HOLD_CONFLICT_PREFIX)) {
+        setError(err.message);
+        setReviewedConflict(true);
+        return;
+      }
       setError(`${err instanceof Error ? err.message : "The save response was interrupted."} Save is not confirmed here. Load the latest details before trying again.`);
       setNeedsReload(true);
       setMustReview(true);
@@ -117,7 +125,7 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
         This date already has: {conflictSummary.items}. You can still continue.
       </p> : null}
       <button type="button" className="sb-btn-primary w-full text-xs" disabled={busy || stale || mustReview || needsReload}
-        onClick={() => void save()}>{busy ? "Working…" : "Save reviewed stage"}</button>
+        onClick={() => void save()}>{busy ? "Working…" : reviewedConflict ? "Save despite conflicts" : "Save reviewed stage"}</button>
       <button type="button" className="sb-btn-ghost text-xs" disabled={busy} onClick={() => { setReview(null); setStage(current.stage); router.refresh(); }}>Cancel review</button>
     </section> : null}
     {(stale || mustReview) && !needsReload ? <section aria-label="Latest saved booking details" className="space-y-2 rounded-lg border border-amber-500/30 p-3">

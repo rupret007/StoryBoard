@@ -452,7 +452,8 @@ export class DealFlowService {
         }
       }
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
-        date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency
+        date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
+        acknowledgeConflicts: input.acknowledgeConflicts
       }, actor);
 
       const accepted = await tx.dealOffer.update({

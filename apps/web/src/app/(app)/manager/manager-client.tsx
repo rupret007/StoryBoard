@@ -177,7 +177,7 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
       if (actionType === "create_conversation_project") setNotice("Project and milestone plan created.");
       if (actionType === "create_conversation_event") setNotice("Event and availability list created.");
       if (actionType === "update_conversation_event_availability") setNotice("Member availability updated.");
-      if (actionType === "prepare_event_logistics_approvals") setNotice("Calendar and Drive approvals prepared for review.");
+      if (actionType === "prepare_event_logistics_approvals") setNotice("Review show logistics in Approvals.");
       if (!actionType) setNotice(recommendation.followThrough?.detail ?? "Guidance marked as handled.");
       router.refresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); }
@@ -186,7 +186,7 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
     setBusy(true); setError(""); setNotice("");
     try {
       const updated = await settleRecommendation(recommendation.id, recommendation.proposedAction?.type);
-      setNotice(recommendation.proposedAction?.type === "generate_event_advance" ? "Show advance created." : recommendation.proposedAction?.type === "prepare_event_logistics_approvals" ? "Calendar and Drive approvals prepared for review." : recommendation.proposedAction?.type === "generate_project_plan" ? "Milestone plan created." : recommendation.proposedAction?.type === "remember_fact" ? "Band memory saved." : recommendation.proposedAction?.type === "update_profile_context" ? "Band context saved." : recommendation.proposedAction?.type === "create_task" || recommendation.proposedAction?.type === "create_conversation_task" ? "Task added." : recommendation.proposedAction?.type === "create_decision" ? "Decision draft added." : updated.followThrough?.detail ?? "Guidance marked as handled.");
+      setNotice(recommendation.proposedAction?.type === "generate_event_advance" ? "Show advance created." : recommendation.proposedAction?.type === "prepare_event_logistics_approvals" ? "Review show logistics in Approvals." : recommendation.proposedAction?.type === "generate_project_plan" ? "Milestone plan created." : recommendation.proposedAction?.type === "remember_fact" ? "Band memory saved." : recommendation.proposedAction?.type === "update_profile_context" ? "Band context saved." : recommendation.proposedAction?.type === "create_task" || recommendation.proposedAction?.type === "create_conversation_task" ? "Task added." : recommendation.proposedAction?.type === "create_decision" ? "Decision draft added." : updated.followThrough?.detail ?? "Guidance marked as handled.");
       router.refresh();
     } catch (err) { setError(err instanceof Error ? err.message : "Request failed"); } finally { setBusy(false); }
   }

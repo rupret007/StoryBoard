@@ -76,6 +76,10 @@ function shiftDate(day: string, offset: number) {
   return date.toISOString().slice(0, 10);
 }
 
+export function showPromotionDeadline(showOn: string, key: ShowPromotionStepKey) {
+  return shiftDate(showOn, steps.find((step) => step.key === key)!.days);
+}
+
 function listing(fields: Record<string, string | null | undefined>, required: string[]): ListingField[] {
   return Object.entries(fields).map(([label, value]) => ({
     label, value: value?.trim() || null, ...(required.includes(label) ? { required: true as const } : {})
@@ -143,7 +147,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
     const facebook = social.find((row) => row.platform === "facebook")!.caption;
     return {
       ...step,
-      dueOn: shiftDate(start.date, step.days),
+      dueOn: showPromotionDeadline(start.date, step.key),
       drafts: {
         instagram,
         facebook,
