@@ -4,10 +4,14 @@ import {
   BOOKING_FINAL_FOLLOW_UP_TEMPLATE,
   BOOKING_FOLLOW_UP_BATCH_LIMIT,
   bookingFollowUpCadencePatchSchema,
+  dateTimeLocalToIso,
+  defaultBookingAgentSettings,
   followUpDecision,
+  instantToDateTimeLocal,
   parseBookingFollowUpCadence,
   isBookingOptedOut,
   renderBookingPitchText,
+  scheduledCampaignFollowUpDueAt,
   splitPitchTemplate,
   starterPitchTemplates,
   type BookingFollowUpCadence,
@@ -17,18 +21,22 @@ import {
   ApprovalStatus,
   BookingCampaignDeliveryMode,
   BookingCampaignDeliveryStatus,
-  BookingCampaignRecipientStatus
+  BookingCampaignRecipientStatus,
+  BookingCampaignStatus
 } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
-import { ApprovalsService } from "../approvals/approvals.service";
+import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { profileOpenDates } from "./open-dates";
 import { currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { pitchFacts } from "./pitch-facts";
 import { doNotContactRecipients } from "./venue-do-not-contact";
+import type { CheckedCampaignPitch } from "./booking-replies.tokens";
 
 /** Approval statuses that still block preparing another follow-up for a recipient. */
 const OPEN_APPROVAL_STATUSES = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved];
+const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
+const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
 const recipientInclude = {
   campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true } },
@@ -37,7 +45,7 @@ const recipientInclude = {
   opportunity: { select: { id: true, stage: true, title: true } },
   deliveries: {
     where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending, ...UNCONFIRMED_DELIVERY_STATUSES] } },
-    select: { id: true, status: true, providerThreadId: true, createdAt: true, approval: { select: { status: true, payload: true, executionAttemptedAt: true } } },
+    select: { id: true, status: true, providerThreadId: true, sentAt: true, createdAt: true, approval: { select: { status: true, payload: true, executionAttemptedAt: true } } },
     orderBy: { createdAt: "desc" }
   }
 } satisfies Prisma.BookingCampaignRecipientInclude;
@@ -67,9 +75,10 @@ export class BookingFollowUpsService {
   private async rows(db: Prisma.TransactionClient, artistId: string, where: Prisma.BookingCampaignRecipientWhereInput = {}): Promise<RecipientRow[]> {
     const rows = await db.bookingCampaignRecipient.findMany({
       where: {
-        ...where,
+        AND: [where],
         campaign: { artistId },
         prospect: { artistId },
+        replies: { none: { artistId } },
         status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] }
       },
       include: recipientInclude,
@@ -181,6 +190,110 @@ export class BookingFollowUpsService {
     });
   }
 
+  private async recordApproval(
+    tx: Prisma.TransactionClient, artistId: string, spec: ApprovalCreateSpec,
+    campaignId: string, step: number, recipientIds: string[], collectCreatedIds?: string[]
+  ) {
+    const [approval] = await this.approvals.createMany(artistId, [spec], {
+      tx, ...(collectCreatedIds ? { collectCreatedIds } : {})
+    });
+    if (!approval) throw new ConflictException("Follow-up approval could not be prepared");
+    await tx.bookingCampaignDelivery.createMany({
+      data: recipientIds.map((recipientId) => ({ artistId, approvalId: approval.id, recipientId, status: BookingCampaignDeliveryStatus.pending }))
+    });
+    await tx.auditEvent.create({
+      data: {
+        artistId, aggregateType: "BookingCampaign", aggregateId: campaignId, action: "booking_campaign.follow_up_prepared",
+        actorLabel: spec.proposedBy ?? null, actorOperatorId: spec.actorOperatorId ?? null,
+        metadata: { approvalId: approval.id, step, recipientCount: recipientIds.length }
+      }
+    });
+    return { approval, step, recipientIds };
+  }
+
+  private async remainingScheduledDrafts(tx: Prisma.TransactionClient, artistId: string, now: Date) {
+    const settings = await tx.bookingAgentSettings.findUnique({
+      where: { artistId }, select: { timeZone: true, quietHoursStart: true, quietHoursEnd: true, dailySendCap: true }
+    }) ?? defaultBookingAgentSettings;
+    const local = instantToDateTimeLocal(now, settings.timeZone);
+    if (!local.ok) return 0;
+    const hour = Number(local.value.slice(11, 13));
+    if (hour < settings.quietHoursStart || hour >= settings.quietHoursEnd || settings.dailySendCap === 0) return 0;
+    const midnight = dateTimeLocalToIso(`${local.value.slice(0, 10)}T00:00`, settings.timeZone);
+    if (!midnight.ok) return 0;
+    const startOfDay = new Date(midnight.value);
+    const [drafts, sent] = await Promise.all([
+      tx.approvalRequest.count({ where: { artistId, sourceKey: { startsWith: SCHEDULED_SOURCE_PREFIX }, createdAt: { gte: startOfDay } } }),
+      tx.bookingCampaignDelivery.count({ where: { artistId, status: BookingCampaignDeliveryStatus.sent, sentAt: { gte: startOfDay } } })
+    ]);
+    return Math.max(0, settings.dailySendCap - drafts - sent);
+  }
+
+  /** Queue drafts only, using sent pitches that the reply worker just checked. */
+  async prepareScheduled(artistId: string, checked: readonly CheckedCampaignPitch[], now = new Date()) {
+    if (!checked.length) return { approvals: [], prepared: 0 };
+    const checkedById = new Map(checked.map((pitch) => [pitch.deliveryId, pitch]));
+    return this.prisma.client.$transaction(async (tx) => {
+      const limit = await this.remainingScheduledDrafts(tx, artistId, now);
+      if (!limit) return { approvals: [], prepared: 0 };
+      const [artist, rows, optOuts] = await Promise.all([
+        tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, followUpFirstDays: true, followUpSecondDays: true } }),
+        this.rows(tx, artistId, {
+          status: BookingCampaignRecipientStatus.sent, followUpDueAt: { lte: now },
+          campaign: { status: { not: BookingCampaignStatus.closed } },
+          contact: { artistId },
+          deliveries: { some: { artistId, id: { in: [...checkedById.keys()] }, status: BookingCampaignDeliveryStatus.sent } }
+        }),
+        tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } })
+      ]);
+      const cadence = parseBookingFollowUpCadence({ firstDays: artist.followUpFirstDays, secondDays: artist.followUpSecondDays });
+      const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
+      const candidates = rows.flatMap((row) => {
+        const decision = this.decide(row, optOuts, doNotContact, now);
+        if (!decision.due) return [];
+        const firstPitch = row.deliveries.findLast((delivery) =>
+          delivery.status === BookingCampaignDeliveryStatus.sent && delivery.sentAt && !isFollowUpPayload(delivery.approval.payload));
+        if (!firstPitch?.sentAt || !firstPitch.providerThreadId) return [];
+        const pitch = checkedById.get(firstPitch.id);
+        if (!pitch || scheduledCampaignFollowUpDueAt(decision.step, firstPitch.sentAt, cadence) > now) return [];
+        return [{
+          row, step: decision.step, pitch, threadId: firstPitch.providerThreadId, sentAt: firstPitch.sentAt,
+          sourceKey: `${SCHEDULED_SOURCE_PREFIX}${row.id}:${decision.step}`
+        }];
+      });
+      if (!candidates.length) return { approvals: [], prepared: 0 };
+      const existing = await tx.approvalRequest.findMany({
+        where: { artistId, sourceKey: { in: candidates.map(({ sourceKey }) => sourceKey) } }, select: { sourceKey: true }
+      });
+      const used = new Set(existing.map(({ sourceKey }) => sourceKey));
+      const approvals = [];
+      for (const { row, step, pitch, threadId, sentAt, sourceKey } of candidates.filter((item) => !used.has(item.sourceKey)).slice(0, limit)) {
+        const { campaign, prospect, contact } = row;
+        const subject = /^re:/i.test(pitch.subject.trim()) ? pitch.subject.trim() : `Re: ${pitch.subject.trim()}`;
+        const greeting = contact?.fullName.trim() ? `Hi ${contact.fullName.trim()},` : "Hi,";
+        const copy = step === 1
+          ? `Just checking whether ${artist.name} might fit an upcoming night at ${prospect.name}. Happy to send dates if helpful.`
+          : "One last note about our booking inquiry. If the timing is off, no need to reply.";
+        const recipientIds = [row.id];
+        approvals.push(await this.recordApproval(tx, artistId, {
+          title: `Draft follow-up ${step} to ${prospect.name}`,
+          actionType: "outbound_email_batch",
+          payload: {
+            drafts: [{ message: { to: contact!.email!, subject, body: `${greeting}\n\n${copy}\n\nThanks,\n${artist.name}`, threadId, inReplyTo: pitch.inReplyTo } }],
+            followUp: {
+              campaignId: campaign.id, step, deliveryMode: BookingCampaignDeliveryMode.draft_only,
+              scheduledPitchSentAt: sentAt.toISOString(), recipients: [{ recipientId: row.id }]
+            }
+          },
+          sourceKey, proposedBy: SCHEDULED_ACTOR, status: ApprovalStatus.pending
+        }, campaign.id, step, recipientIds));
+      }
+      // The Approval Center is the destination. A background draft does not
+      // enqueue external approval notifications.
+      return { approvals, prepared: approvals.length };
+    }, { isolationLevel: "Serializable" });
+  }
+
   /**
    * Prepare one approval per campaign and follow-up step for due recipients.
    * The approval holds the exact messages; a person approves and executes it.
@@ -267,7 +380,7 @@ export class BookingFollowUpsService {
             }
           };
           const fingerprint = createHash("sha256").update(JSON.stringify({ actionType, payload })).digest("hex").slice(0, 32);
-          const [approval] = await this.approvals.createMany(artistId, [{
+          approvals.push(await this.recordApproval(tx, artistId, {
             title: `${sendOnExecution ? "Send" : "Draft"} follow-up ${step} to ${batch.length} venue(s) — ${campaign.name}`,
             actionType,
             payload,
@@ -275,25 +388,7 @@ export class BookingFollowUpsService {
             proposedBy: actorLabel,
             status: ApprovalStatus.pending,
             actorOperatorId
-          }], { tx, collectCreatedIds: createdApprovalIds });
-          if (!approval) throw new ConflictException("Follow-up approval could not be prepared");
-          await tx.bookingCampaignDelivery.createMany({
-            data: batch.map(({ row }) => ({
-              artistId, approvalId: approval.id, recipientId: row.id, status: BookingCampaignDeliveryStatus.pending
-            }))
-          });
-          await tx.auditEvent.create({
-            data: {
-              artistId,
-              aggregateType: "BookingCampaign",
-              aggregateId: campaign.id,
-              action: "booking_campaign.follow_up_prepared",
-              actorLabel,
-              actorOperatorId,
-              metadata: { approvalId: approval.id, step, recipientCount: batch.length }
-            }
-          });
-          approvals.push({ approval, step, recipientIds: batch.map(({ row }) => row.id) });
+          }, campaign.id, step, batch.map(({ row }) => row.id), createdApprovalIds));
         }
       }
       return { approvals, prepared: due.length };

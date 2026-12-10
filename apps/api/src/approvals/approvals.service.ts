@@ -1,6 +1,6 @@
 import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired, isConfirmedGmailRejection } from "./gmail-provider-guard";
 import { randomUUID } from "node:crypto";
-import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence } from "@storyboard/shared";
+import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
 import {
   BadRequestException,
@@ -961,7 +961,7 @@ export class ApprovalsService {
     nextPayload: object,
     actorLabel: string,
     actorOperatorId: string | null,
-    followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] },
+    followUp: NonNullable<OutboundEmailBatchPayload["followUp"]>,
     results: { recipientId: string; status: "sent" | "drafted" | "failed" | "unknown"; messageId?: string; threadId?: string; draftId?: string; error?: string }[]
   ) {
     return this.prisma.client.$transaction(async (tx) => {
@@ -977,11 +977,13 @@ export class ApprovalsService {
         })
       ]);
       const byId = new Map(recipients.map((recipient) => [recipient.id, recipient]));
-      const cadence = bookingFollowUpCadenceDays(parseBookingFollowUpCadence({
+      const cadence = parseBookingFollowUpCadence({
         firstDays: artist?.followUpFirstDays,
         secondDays: artist?.followUpSecondDays
-      }));
-      const nextDue = nextFollowUpDueAt(followUp.step, completedAt, cadence);
+      });
+      const nextDue = followUp.scheduledPitchSentAt
+        ? followUp.step === 1 ? scheduledCampaignFollowUpDueAt(2, new Date(followUp.scheduledPitchSentAt), cadence) : null
+        : nextFollowUpDueAt(followUp.step, completedAt, bookingFollowUpCadenceDays(cadence));
       for (const result of results) {
         const ok = result.status === "sent" || result.status === "drafted";
         await tx.bookingCampaignDelivery.update({
@@ -2098,6 +2100,9 @@ export class ApprovalsService {
     const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"
       ? parseOutboundPayload(approvalRow.payload)
       : null;
+    if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
+      throw new BadRequestException("Scheduled follow-ups are Gmail drafts.");
+    }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
       // The whole follow-up stop list is rechecked here, in the claim's own

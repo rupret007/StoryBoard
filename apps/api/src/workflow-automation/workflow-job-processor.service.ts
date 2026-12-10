@@ -21,7 +21,10 @@ import { PrismaService } from "../prisma/prisma.service";
 import { TasksService } from "../tasks/tasks.service";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { ManagerService } from "../manager/manager.service";
-import { BOOKING_REPLIES_SYNC, type BookingRepliesSyncPort } from "../booking/booking-replies.tokens";
+import {
+  BOOKING_FOLLOW_UPS_SCHEDULED, BOOKING_REPLIES_SYNC,
+  type BookingRepliesSyncPort, type CheckedCampaignPitch, type ScheduledCampaignFollowUpsPort
+} from "../booking/booking-replies.tokens";
 import { APPROVAL_CREATED_EMAIL_WINDOW_MS, decideApprovalEmail } from "./approval-email-plan";
 import { MembershipNotifyTargetsService } from "./membership-notify-targets.service";
 import { WorkflowEmailService } from "./workflow-email.service";
@@ -112,10 +115,21 @@ export class WorkflowJobProcessorService {
 
   private async bookingRepliesSync() {
     const service = this.moduleRef.get<BookingRepliesSyncPort>(BOOKING_REPLIES_SYNC, { strict: false });
+    const followUps = this.moduleRef.get<ScheduledCampaignFollowUpsPort>(BOOKING_FOLLOW_UPS_SCHEDULED, { strict: false });
     const settings = await this.prisma.client.artistBookingReplySettings.findMany({ where: { syncEnabled: true }, select: { artistId: true }, take: 100 });
-    let created = 0; let failed = 0;
-    for (const row of settings) { try { created += (await service.sync(row.artistId)).created; } catch { failed += 1; } }
-    return { ok: failed === 0, artists: settings.length, created, failed };
+    let created = 0;
+    let prepared = 0;
+    let failed = 0;
+    for (const { artistId } of settings) {
+      try {
+        const pitches: CheckedCampaignPitch[] = [];
+        const result = await service.sync(artistId, undefined, null, (pitch) => pitches.push(pitch));
+        created += result.created;
+        prepared += (await followUps.prepareScheduled(artistId, pitches)).prepared;
+        if (result.failed) failed += 1;
+      } catch { failed += 1; }
+    }
+    return { ok: failed === 0, artists: settings.length, created, prepared, failed };
   }
 
   private async venueEnrich(job: Job) {
