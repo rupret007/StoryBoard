@@ -1,11 +1,36 @@
 import { BadRequestException } from "@nestjs/common";
-import { followUpDecision, isBookingOptedOut, type FollowUpStopReason } from "@storyboard/shared";
+import { followUpDecision, isBookingOptedOut, outboundEmailBatchPayloadSchema, type FollowUpStopReason } from "@storyboard/shared";
+import { z } from "zod";
 import { BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 
 export function isFollowUpPayload(payload: unknown) {
   return Boolean(payload && typeof payload === "object" && !Array.isArray(payload) && "followUp" in payload);
+}
+
+export const campaignPitchDeliverySelect = {
+  id: true, artistId: true, recipientId: true, status: true, providerThreadId: true, sentAt: true,
+  approval: { select: { artistId: true, actionType: true, status: true, payload: true, executionAttemptedAt: true } }
+} satisfies Prisma.BookingCampaignDeliverySelect;
+
+type CampaignPitchDelivery = Prisma.BookingCampaignDeliveryGetPayload<{ select: typeof campaignPitchDeliverySelect }>;
+
+/** Use the address that was reviewed and sent at the matching position in the original campaign approval. */
+export function originalTrackedPitch(deliveries: CampaignPitchDelivery[], artistId: string, campaignId: string, recipientId: string) {
+  const sent = deliveries.findLast((delivery) => delivery.artistId === artistId && delivery.recipientId === recipientId &&
+    delivery.status === BookingCampaignDeliveryStatus.sent && delivery.sentAt && !isFollowUpPayload(delivery.approval.payload));
+  if (!sent?.sentAt || !sent.providerThreadId || sent.approval.artistId !== artistId ||
+      sent.approval.actionType !== "outbound_email_send_batch") return null;
+  const parsed = outboundEmailBatchPayloadSchema.safeParse(sent.approval.payload);
+  if (!parsed.success) return null;
+  const { campaign, drafts } = parsed.data;
+  if (campaign?.campaignId !== campaignId || campaign.recipients.length !== drafts.length) return null;
+  const index = campaign.recipients.findIndex((entry) => entry.recipientId === recipientId);
+  if (index < 0 || index !== campaign.recipients.findLastIndex((entry) => entry.recipientId === recipientId)) return null;
+  const address = drafts[index]!.message.to.trim();
+  if (!z.email().safeParse(address).success) return null;
+  return { id: sent.id, sentAt: sent.sentAt, threadId: sent.providerThreadId, address };
 }
 
 /** Delivery states where the provider may or may not have acted. */
@@ -43,7 +68,9 @@ export async function currentStages(
   return new Map(rows.map((row) => [row.id, stages.get(row.opportunityId ?? row.prospect.opportunityId ?? "") ?? null]));
 }
 
-const REASON_TEXT: Record<FollowUpStopReason | "stale" | "missing", string> = {
+type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed";
+
+const REASON_TEXT: Record<ExecutionStopReason, string> = {
   replied: "a venue replied",
   closed_out: "a venue declined or was booked",
   not_pitched: "the pitch is no longer sent",
@@ -56,7 +83,8 @@ const REASON_TEXT: Record<FollowUpStopReason | "stale" | "missing", string> = {
   not_due: "a follow-up is not due",
   approval_pending: "another follow-up is pending",
   stale: "another follow-up came first",
-  missing: "a venue is no longer in the campaign"
+  missing: "a venue is no longer in the campaign",
+  pitch_recipient_changed: "the scheduled draft no longer matches the original pitch recipient"
 };
 
 /**
@@ -69,18 +97,22 @@ export async function assertFollowUpStillAllowed(
   tx: Prisma.TransactionClient,
   artistId: string,
   approvalId: string,
-  followUp: { campaignId: string; step: number; recipients: { recipientId: string }[] },
-  messages: { to: string }[],
+  followUp: { campaignId: string; step: number; scheduledPitchSentAt?: string | undefined; recipients: { recipientId: string }[] },
+  messages: { to: string; threadId?: string | undefined }[],
   now: Date
 ) {
   const ids = followUp.recipients.map((row) => row.recipientId);
   if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
   if (messages.length !== ids.length) throw new BadRequestException("Follow-up approval does not match its recipients");
   await tx.$queryRaw`SELECT id FROM "BookingCampaignRecipient" WHERE id = ANY(${ids}::text[]) FOR UPDATE`;
-  const [rows, optOuts, ownDeliveries, unconfirmed] = await Promise.all([
+  const [rows, optOuts, ownDeliveries, unconfirmed, sentPitches] = await Promise.all([
     tx.bookingCampaignRecipient.findMany({
       where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId }, prospect: { artistId } },
-      include: { contact: { select: { email: true } }, prospect: { select: { opportunityId: true } } }
+      include: {
+        contact: { select: { artistId: true, email: true } }, prospect: { select: { opportunityId: true } },
+        campaign: { select: { status: true } },
+        replies: { where: { artistId }, take: 1, select: { id: true } }
+      }
     }),
     tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
     tx.bookingCampaignDelivery.findMany({ where: { artistId, approvalId, recipientId: { in: ids } }, select: { recipientId: true, status: true } }),
@@ -90,7 +122,11 @@ export async function assertFollowUpStillAllowed(
         OR: [{ status: { in: UNCONFIRMED_DELIVERY_STATUSES } }, { status: BookingCampaignDeliveryStatus.pending, approval: { executionAttemptedAt: { not: null } } }]
       },
       select: { recipientId: true, status: true, approval: { select: { payload: true, executionAttemptedAt: true, status: true } } }
-    })
+    }),
+    followUp.scheduledPitchSentAt ? tx.bookingCampaignDelivery.findMany({
+      where: { artistId, recipientId: { in: ids }, status: BookingCampaignDeliveryStatus.sent },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: campaignPitchDeliverySelect
+    }) : []
   ]);
   const stages = await currentStages(tx, artistId, rows);
   const doNotContact = await doNotContactRecipients(tx, artistId, ids);
@@ -101,9 +137,11 @@ export async function assertFollowUpStillAllowed(
   ids.forEach((recipientId, index) => {
     const row = byId.get(recipientId);
     const to = messages[index]!.to;
-    let reason: FollowUpStopReason | "stale" | "missing" | null = null;
+    let reason: ExecutionStopReason | null = null;
     if (!row) reason = "missing";
     else if (row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
+    else if (row.replies.length) reason = "replied";
+    else if (row.campaign.status === "closed") reason = "closed_out";
     else {
       // Both the address on file now and the address this approval would use.
       const decision = followUpDecision({
@@ -118,6 +156,13 @@ export async function assertFollowUpStillAllowed(
         opportunityStage: stages.get(recipientId) ?? null
       }, now);
       if (!decision.due) reason = decision.reason;
+      else if (followUp.scheduledPitchSentAt) {
+        const pitch = originalTrackedPitch(sentPitches, artistId, followUp.campaignId, recipientId);
+        const address = pitch?.address.toLowerCase();
+        if (!pitch || pitch.sentAt.getTime() !== Date.parse(followUp.scheduledPitchSentAt) || pitch.threadId !== messages[index]!.threadId ||
+            address !== to.trim().toLowerCase() || row.contact?.artistId !== artistId ||
+            address !== row.contact.email?.trim().toLowerCase()) reason = "pitch_recipient_changed";
+      }
     }
     if (reason) blocked.push(REASON_TEXT[reason]);
   });

@@ -130,6 +130,12 @@ export function nextFollowUpDueAt(
   return days === undefined ? null : new Date(completedAt.getTime() + days * DAY_MS);
 }
 
+/** For scheduled drafts both dates are measured from the initial send. */
+export function scheduledCampaignFollowUpDueAt(step: number, pitchSentAt: Date, cadence: BookingFollowUpCadence) {
+  const offset = step === 1 ? cadence.firstDays : Math.max(cadence.firstDays + 1, cadence.secondDays);
+  return new Date(pitchSentAt.getTime() + offset * DAY_MS);
+}
+
 export type BookingStageSignal = "pitch_sent" | "reply_received" | "offer_received" | "decline_received";
 
 const STAGE_ORDER = ["target", "outreach", "conversation", "offer", "hold", "confirmed"] as const;

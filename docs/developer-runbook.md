@@ -1334,10 +1334,23 @@ reconnect Google with `gmail.readonly` and opt the artist into tracked replies:
   readiness notes plus the current stage for human confirmation.
 - `POST /booking-replies/:id/prepare-approval` — prepare a threaded Gmail draft through Approvals; never sends.
 
+An offer on a tracked thread with a linked opportunity appears in Booking
+Inbox under Deals. Review the date, pay, and checklist there. A revised offer
+updates the deal and requires a fresh review. Second hold waits for the venue
+to clear the first hold or confirm the date. Accepting the reviewed offer
+records the gig and puts any acceptance email in Approvals.
+
 The periodic worker uses `GMAIL_REPLY_SYNC_REPEAT_MS` (15 minutes by default),
 checks at most 50 threads per artist from the prior 180 days, and stores no raw
 message body or attachment. `gmail.readonly` is restricted by Google; production
 enablement requires the applicable OAuth verification and security review.
+
+After checking a sent pitch, the worker can prepare a follow-up in Approvals.
+Scheduled drafts default to days 7 and 14 after the original send, and the
+second draft waits until the first draft is executed. The band’s Booking Agent
+time zone, contact hours, and daily cap bound preparation. Any recorded reply
+or blocked contact stops the sequence. Approve and execute a scheduled draft
+to place it in Gmail for review.
 
 ## Approvals execution
 

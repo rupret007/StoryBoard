@@ -39,6 +39,7 @@ export const outboundEmailBatchPayloadSchema = z.object({
       campaignId: z.string().min(1),
       step: z.number().int().min(1).max(2),
       deliveryMode: z.enum(["draft_only", "send_on_execution"]),
+      scheduledPitchSentAt: z.iso.datetime({ offset: true }).optional(),
       recipients: z
         .array(z.object({ recipientId: z.string().min(1) }).strict())
         .min(1)
@@ -50,6 +51,9 @@ export const outboundEmailBatchPayloadSchema = z.object({
   message: "An approval is either a campaign pitch or a follow-up, not both"
 }).refine((payload) => !payload.followUp || payload.followUp.recipients.length === payload.drafts.length, {
   message: "Each follow-up draft needs exactly one recipient"
+}).refine((payload) => !payload.followUp?.scheduledPitchSentAt ||
+  (payload.followUp.deliveryMode === "draft_only" && payload.followUp.recipients.length === 1), {
+  message: "A scheduled follow-up must be a single draft"
 });
 
 export const calendarHoldItemSchema = z.object({

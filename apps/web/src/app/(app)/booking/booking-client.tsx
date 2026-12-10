@@ -357,6 +357,11 @@ function OppCard({
         {o.stage !== "hold" ? <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
           Open next workspace
         </a> : null}
+        {o.approvals?.[0] ? (
+          <a className="text-xs font-medium text-[var(--accent)]" href={`/approvals#approval-${encodeURIComponent(o.approvals[0].id)}`}>
+            Review Grok Bot result
+          </a>
+        ) : null}
         <AskGrokBot
           artistId={artistId}
           defaultKind="negotiate"

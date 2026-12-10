@@ -13,6 +13,7 @@ type Terms = { feeMinor: number | null; currency: string; date: string | null };
 
 export type DealFlowItem = {
   id: string;
+  updatedAt?: string;
   title: string;
   status: string;
   offer: Terms;
@@ -77,7 +78,12 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [counterFor, setCounterFor] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<{ id: string; basis: "their_offer" | "our_counter"; schedulingWarning?: string } | null>(null);
+  const [confirming, setConfirming] = useState<{
+    id: string;
+    basis: "their_offer" | "our_counter";
+    expectedUpdatedAt: string | undefined;
+    schedulingWarning?: string;
+  } | null>(null);
   const [fee, setFee] = useState("");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
@@ -208,12 +214,12 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                         </button>
                       ) : null}
                       {!needsReviewedTerms ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer" }); setCounterFor(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
                           Accept their offer
                         </button>
                       ) : null}
                       {deal.counter && !deal.counterWaiting ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter" }); setCounterFor(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
                           They said yes to our counter
                         </button>
                       ) : null}
@@ -227,10 +233,13 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
                       <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
                       {confirming.schedulingWarning ? <p role="alert" className="mt-2 text-amber-200">{confirming.schedulingWarning}</p> : null}
+                      {confirming.expectedUpdatedAt !== deal.updatedAt ? <p role="alert">The offer changed. Review it again before booking.</p> : null}
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null || confirming.expectedUpdatedAt !== deal.updatedAt}
                           onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, {
-                            basis: confirming.basis, ...(confirming.schedulingWarning && { acknowledgeConflicts: true })
+                            basis: confirming.basis,
+                            ...(confirming.expectedUpdatedAt && { expectedUpdatedAt: confirming.expectedUpdatedAt }),
+                            ...(confirming.schedulingWarning && { acknowledgeConflicts: true })
                           },
                             // A do-not-contact venue is booked, but nothing is drafted to it.
                             (result) => result?.draftSkipped ? `Booked ${deal.title}. ${result.draftSkipped}`
