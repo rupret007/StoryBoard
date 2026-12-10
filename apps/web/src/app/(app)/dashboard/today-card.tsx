@@ -1,27 +1,19 @@
 "use client";
 
-import { operatorActionErrorMessage } from "@storyboard/shared";
+import {
+  operatorActionErrorMessage,
+  rankManagerTodayWorkspaces,
+  TODAY_NEVER_BLOCKED_KINDS,
+  type ManagerTodayItem as RankedItem
+} from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { ArrowRight, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { scopedApiFetch } from "@/lib/api";
+import { apiFetch, scopedApiFetch } from "@/lib/api";
 
-export type ManagerTodayAction =
-  | { type: "prepare_follow_ups"; label: string }
-  | { type: "prepare_campaign"; campaignId: string; label: string };
-
-export type ManagerTodayItem = {
-  kind: string;
-  key: string;
-  rank: number;
-  title: string;
-  detail: string;
-  href: string;
-  count?: number;
-  action?: ManagerTodayAction;
-};
+export type ManagerTodayItem = RankedItem;
 
 export type ManagerTodayHidden = { key: string; kind: string; title: string; state: "done" | "snoozed" | "never"; until: string | null };
 
@@ -34,10 +26,17 @@ export type ManagerToday = {
   generatedAt: string;
   /** Items a person marked done, snoozed or never-suggest. Always listed back with an undo. */
   hidden?: ManagerTodayHidden[];
+  scope?: { activeArtistId: string | null; bands: TodayBand[]; contextUnavailable: boolean };
+};
+
+export type TodayBand = {
+  artistId: string;
+  artistName: string;
+  list: ManagerToday | null;
 };
 
 /** Work in flight can be snoozed but never muted. Mirrors TODAY_NEVER_BLOCKED_KINDS in shared. */
-export const TODAY_NEVER_BLOCKED = ["reconcile_approvals", "venue_replies", "agent_replies"];
+export const TODAY_NEVER_BLOCKED = TODAY_NEVER_BLOCKED_KINDS;
 
 const MARKS: Record<string, { action: "done" | "snooze" | "never"; days?: number; message: string }> = {
   done: { action: "done", message: "Marked done. It comes back if something new shows up." },
@@ -59,31 +58,54 @@ function newest(a: ManagerToday | null, b: ManagerToday | null) {
   return Date.parse(b.generatedAt) > Date.parse(a.generatedAt) ? b : a;
 }
 
-/**
- * The manager's short list for today. Links go to the work; "Prepare" only
- * creates approvals. Nothing here sends anything.
- */
+const dueDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
+function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
+  switch (item.kind) {
+    case "hold_expiring": return canPrepare ? "Review and confirm show" : "View held booking";
+    case "venue_replies": case "agent_replies": return "Open reply";
+    case "approval_decisions": case "reconcile_approvals": case "ready_to_execute": return "Review approval";
+    case "offer_waiting": return "Review offer";
+    case "follow_ups_due": return "Open follow-ups";
+    case "advance_due": return "Open show";
+    case "promotion_due": return "Open promotion kit";
+    default: return "Open";
+  }
+}
 export function TodayCard({ today: fromServer, loadError }: { today: ManagerToday | null; loadError: boolean }) {
   const router = useRouter();
-  const [local, setLocal] = useState<ManagerToday | null>(null);
-  const today = newest(fromServer, local);
+  const [local, setLocal] = useState<Record<string, ManagerToday>>({});
+  const [filter, setFilter] = useState("");
+  const scope = fromServer?.scope;
+  const activeArtistId = scope?.activeArtistId ?? fromServer?.artistId;
+  const bands = scope?.bands ?? (fromServer ? [{ artistId: fromServer.artistId, artistName: "", list: fromServer }] : []);
+  const ready = bands.flatMap((band) => {
+    if (!band.list) return [];
+    return [{ ...band, list: newest(band.list, local[band.artistId] ?? null)! }];
+  });
+  const incomplete = bands.filter((band) => !band.list);
+  const showing = filter && bands.some((band) => band.artistId === filter) ? filter : "";
+  const filtered = showing ? ready.filter((band) => band.artistId === showing) : ready;
+  const { items, hiddenCount } = rankManagerTodayWorkspaces(filtered.map(({ list }) => list));
+  const bandById = new Map(ready.map((band) => [band.artistId, band]));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [approvalsLink, setApprovalsLink] = useState(false);
+  const [approvalReview, setApprovalReview] = useState<{ artistId: string; href: string } | null>(null);
 
-  async function prepare(item: ManagerTodayItem) {
-    if (!today || !item.action) return;
-    setBusyKey(item.key);
+  async function prepare(artistId: string, item: ManagerTodayItem) {
+    if (!item.action) return;
+    setBusyKey(`${artistId}:${item.key}`);
     setError(null);
     setMessage(null);
     const json = item.action.type === "prepare_campaign"
       ? { type: item.action.type, campaignId: item.action.campaignId }
       : { type: item.action.type };
     try {
-      const result = await scopedApiFetch(today.artistId)<{ message: string }>("/manager/today/prepare", { method: "POST", json });
+      const result = await scopedApiFetch(artistId)<{ message: string; approvalIds?: string[] }>("/manager/today/prepare", { method: "POST", json });
       setMessage(result.message);
-      setApprovalsLink(true);
+      const firstId = result.approvalIds?.[0];
+      setApprovalReview(firstId ? { artistId, href: `/approvals#approval-${encodeURIComponent(firstId)}` } : null);
       router.refresh();
     } catch (cause) {
       setError(operatorActionErrorMessage(cause,
@@ -95,16 +117,15 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
     }
   }
 
-  async function feedback(path: string, json: object, done: string, key: string) {
-    if (!today) return;
-    setBusyKey(key);
+  async function feedback(artistId: string, path: string, json: object, done: string, key: string) {
+    setBusyKey(`${artistId}:${key}`);
     setError(null);
     setMessage(null);
     try {
-      const result = await scopedApiFetch(today.artistId)<ManagerToday>(path, { method: "POST", json });
-      setLocal(result);
+      const result = await scopedApiFetch(artistId)<ManagerToday>(path, { method: "POST", json });
+      setLocal((current) => ({ ...current, [artistId]: result }));
       setMessage(done);
-      setApprovalsLink(false);
+      setApprovalReview(null);
     } catch (cause) {
       setError(operatorActionErrorMessage(cause,
         "Could not check whether your change was saved. Refresh Today before trying again.", [
@@ -116,82 +137,134 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
     }
   }
 
-  function mark(item: ManagerTodayItem, choice: string) {
+  function mark(artistId: string, item: ManagerTodayItem, choice: string) {
     const picked = MARKS[choice];
     if (!picked) return;
-    void feedback("/manager/today/feedback", { key: item.key, action: picked.action, ...(picked.days ? { days: picked.days } : {}) }, picked.message, item.key);
+    void feedback(artistId, "/manager/today/feedback", { key: item.key, action: picked.action, ...(picked.days ? { days: picked.days } : {}) }, picked.message, item.key);
   }
 
-  const hidden = today?.hidden ?? [];
+  const hidden = ready.flatMap((band) => (band.list.hidden ?? []).map((row) => ({ ...row, band })));
+  const showBand = bands.length > 1;
+
+  async function openBandLink(artistId: string, href: string) {
+    setBusyKey(artistId);
+    setError(null);
+    try {
+      await apiFetch("/auth/session/artist", { method: "POST", json: { artistId } });
+      window.location.assign(href);
+    } catch (cause) {
+      setError(operatorActionErrorMessage(cause, "Could not open that band. Reload Today and try again."));
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  function workLink(artistId: string, href: string, label: string, withArrow = false) {
+    const className = "sb-btn-secondary inline-flex min-h-11 items-center gap-2";
+    const arrow = withArrow ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : null;
+    return artistId === activeArtistId
+      ? <Link href={href} className={className}>{label}{arrow}</Link>
+      : <button type="button" disabled={busyKey !== null} className={className}
+        onClick={() => void openBandLink(artistId, href)}>{label}{arrow}</button>;
+  }
 
   return (
     <SurfaceCard elevated>
       <section aria-labelledby="today-heading" data-testid="manager-today">
-        <div className="flex items-center gap-2">
-          <ListChecks className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-          <h2 id="today-heading" className="text-sm font-semibold text-[var(--text-primary)]">Today</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ListChecks className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            <h2 id="today-heading" className="text-lg font-semibold text-[var(--text-primary)]">Today</h2>
+          </div>
+          {showBand ? (
+            <select aria-label="Filter Today by band" className="sb-input min-h-11 max-w-full"
+              value={showing} onChange={(event) => setFilter(event.target.value)}>
+              <option value="">All bands</option>
+              {bands.map((band) => <option key={band.artistId} value={band.artistId}>{band.artistName}</option>)}
+            </select>
+          ) : null}
         </div>
-        {loadError || !today ? (
+        {scope?.contextUnavailable ? (
+          <p role="alert" className="mt-3 text-sm text-amber-100">Band access could not be checked. Refresh to see work from all your bands.</p>
+        ) : null}
+        {ready.length > 0 && incomplete.length ? (
+          <p role="alert" className="mt-3 text-sm text-amber-100 wrap-anywhere">
+            Could not load Today for {incomplete.map((band) => band.artistName).join(", ")}. Refresh to try again.
+          </p>
+        ) : null}
+        {loadError || ready.length === 0 ? (
           <p role="alert" className="mt-3 text-sm text-amber-100">
             Today&apos;s list could not be loaded. Refresh to try again; a missing list is not a day off.
           </p>
-        ) : today.items.length === 0 ? (
-          <p className="mt-3 text-sm text-[var(--text-secondary)]">Nothing needs you right now. New replies, offers and due follow-ups show up here.</p>
+        ) : showing && filtered.length === 0 ? null : items.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">
+            {incomplete.length || scope?.contextUnavailable
+              ? "Nothing is due in the bands that loaded."
+              : "Nothing needs you right now. New replies, offers and due follow-ups show up here."}
+          </p>
         ) : (
           <>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               Most important first. Prepare adds requests to Approvals, where you can review them.
             </p>
             <ol className="mt-4 space-y-3">
-              {today.items.map((item) => (
-                <li key={item.key} className="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] p-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[var(--text-primary)] wrap-anywhere">
-                      <Badge variant="neutral">{item.rank}</Badge> {item.title}
-                    </p>
-                    <p className="mt-1 text-sm text-[var(--text-secondary)]">{item.detail}</p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap gap-2">
-                    {item.action && today.canPrepare ? (
-                      <button type="button" className="sb-btn-primary min-h-11" disabled={busyKey !== null} onClick={() => void prepare(item)}>
-                        {busyKey === item.key ? "Preparing…" : item.action.label}
-                      </button>
-                    ) : null}
-                    <Link href={item.href} className="sb-btn-secondary inline-flex min-h-11 items-center gap-2">
-                      {item.kind === "hold_expiring" ? (today.canPrepare ? "Review and confirm show" : "View held booking") : "Open"}
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-                    {today.canPrepare ? (
-                      <select aria-label={`Mark: ${item.title}`} className="sb-input min-h-11" value="" disabled={busyKey !== null}
-                        onChange={(event) => mark(item, event.target.value)}>
-                        <option value="">Mark…</option>
-                        <option value="done">Done</option>
-                        <option value="snooze1">Snooze 1 day</option>
-                        <option value="snooze3">Snooze 3 days</option>
-                        {TODAY_NEVER_BLOCKED.includes(item.kind) ? null : <option value="never">Never suggest</option>}
-                      </select>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
+              {items.map((item) => {
+                const band = bandById.get(item.artistId)!;
+                const canPrepare = band.list.canPrepare;
+                const key = `${item.artistId}:${item.key}`;
+                return (
+                  <li key={key} className="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] p-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-sm font-semibold text-[var(--text-primary)] wrap-anywhere">
+                        <Badge variant="neutral">{item.rank}</Badge> {item.title}
+                      </p>
+                      {showBand || item.dueOn ? <p className="flex flex-wrap gap-x-3 text-xs text-[var(--text-secondary)] wrap-anywhere">
+                        {showBand ? <span className="font-semibold">{band.artistName}</span> : null}
+                        {item.dueOn ? <span>{item.dueType === "suggested" ? "Suggested date" : item.dueType === "show_date" ? "Show date" : "Due"}{" "}
+                          <time dateTime={item.dueOn}>{dueDate.format(new Date(`${item.dueOn}T00:00:00Z`))}</time>
+                        </span> : null}
+                      </p> : null}
+                      <p className="text-sm text-[var(--text-secondary)] wrap-anywhere">{item.detail}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 lg:max-w-[45%] lg:justify-end">
+                      {item.action && canPrepare ? (
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busyKey !== null} onClick={() => void prepare(item.artistId, item)}>
+                          {busyKey === key ? "Preparing…" : item.action.label}
+                        </button>
+                      ) : null}
+                      {workLink(item.artistId, item.href, itemLinkLabel(item, canPrepare), true)}
+                      {canPrepare ? (
+                        <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11" value="" disabled={busyKey !== null}
+                          onChange={(event) => mark(item.artistId, item, event.target.value)}>
+                          <option value="">Mark…</option>
+                          <option value="done">Done</option>
+                          <option value="snooze1">Snooze 1 day</option>
+                          <option value="snooze3">Snooze 3 days</option>
+                          {TODAY_NEVER_BLOCKED.includes(item.kind) ? null : <option value="never">Never suggest</option>}
+                        </select>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
-            {today.hiddenCount > 0 ? (
+            {hiddenCount > 0 ? (
               <p className="mt-3 text-sm text-[var(--text-secondary)]">
-                {today.hiddenCount} more {today.hiddenCount === 1 ? "thing is" : "things are"} waiting after these.
+                {hiddenCount} more {hiddenCount === 1 ? "thing is" : "things are"} waiting after these.
               </p>
             ) : null}
           </>
         )}
-        {today && hidden.length > 0 ? (
+        {hidden.length > 0 ? (
           <details className="mt-3 text-sm text-[var(--text-secondary)]">
             <summary>Hidden by you ({hidden.length})</summary>
             <ul className="mt-2 space-y-2">
               {hidden.map((row) => (
-                <li key={row.key} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="wrap-anywhere">{row.title}: {hiddenText(row)}</span>
-                  {today.canPrepare ? (
+                <li key={`${row.band.artistId}:${row.key}`} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="wrap-anywhere">{showBand ? `${row.band.artistName} · ` : ""}{row.title} · {hiddenText(row)}</span>
+                  {row.band.list.canPrepare ? (
                     <button type="button" className="sb-btn-secondary min-h-11" disabled={busyKey !== null}
-                      onClick={() => void feedback("/manager/today/feedback/undo", { key: row.key }, "Back on Today.", row.key)}>
+                      onClick={() => void feedback(row.band.artistId, "/manager/today/feedback/undo", { key: row.key }, "Back on Today.", row.key)}>
                       Undo
                     </button>
                   ) : null}
@@ -200,7 +273,10 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
             </ul>
           </details>
         ) : null}
-        {message ? <p role="status" className="mt-3 text-sm font-semibold">{message}{approvalsLink ? <> <Link href="/approvals" className="underline">Open Approvals</Link></> : null}</p> : null}
+        {message ? <div className="mt-3 space-y-2">
+          <p role="status" className="text-sm font-semibold">{message}</p>
+          {approvalReview ? workLink(approvalReview.artistId, approvalReview.href, "Open prepared approval") : null}
+        </div> : null}
         {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
       </section>
     </SurfaceCard>

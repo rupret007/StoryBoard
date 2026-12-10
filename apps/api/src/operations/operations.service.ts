@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
 import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
-import { ApprovalStatus, InvoiceStatus, SettlementStatus } from "../generated/prisma/enums";
+import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -363,13 +363,13 @@ export class OperationsService {
       })
     };
   }
-  async eventReadinessList(artistId: string, days = 90, now = new Date()) {
+  async eventReadinessList(artistId: string, days = 90, now = new Date(), statuses: BandEventStatus[] = ["draft", "hold", "confirmed"]) {
     const through = new Date(now.getTime() + days * 86400000);
     const [events, members] = await Promise.all([
-      this.prisma.client.bandEvent.findMany({ where: { artistId, type: "gig", status: { in: ["draft", "hold", "confirmed"] }, OR: [{ startsAt: { gte: now, lte: through } }, { status: "confirmed", startsAt: null }] }, include: eventDetailInclude(artistId), orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }], take: 50 }),
+      this.prisma.client.bandEvent.findMany({ where: { artistId, type: "gig", status: { in: statuses }, OR: [{ startsAt: { gte: now, lte: through } }, { status: "confirmed", startsAt: null }] }, include: eventDetailInclude(artistId), orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }], take: 50 }),
       this.prisma.client.bandMember.findMany({ where: { artistId, active: true }, select: { id: true, name: true } })
     ]);
-    return events.map((event) => deterministicShowReadiness(event, members, now));
+    return events.map((event) => ({ ...deterministicShowReadiness(event, members, now), timezone: event.timezone }));
   }
   private async rehearsalConflicts(artistId: string, slots: { id?: string; startsAt: Date; endsAt: Date | null; timezone: string | null }[], options?: { activeOnly: boolean }) {
     if (!slots.length) return [];

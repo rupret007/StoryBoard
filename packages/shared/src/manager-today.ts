@@ -19,7 +19,9 @@ export const MANAGER_TODAY_KINDS = [
   "booking_next_action",
   "settle_shows",
   "follow_ups_due",
+  "advance_due",
   "hold_expiring",
+  "promotion_due",
   "campaign_ready",
   "overdue_tasks",
   "stalled_conversations"
@@ -41,8 +43,10 @@ export const MANAGER_TODAY_WEIGHTS: Record<ManagerTodayKind, number> = {
   booking_next_action: 87,
   ready_to_execute: 86,
   settle_shows: 84,
+  advance_due: 82,
   follow_ups_due: 80,
   hold_expiring: 75,
+  promotion_due: 74,
   campaign_ready: 70,
   overdue_tasks: 60,
   stalled_conversations: 50
@@ -60,6 +64,8 @@ export type ManagerTodayCandidate = {
   detail: string;
   href: string;
   count?: number;
+  dueOn?: string;
+  dueType?: "suggested" | "show_date";
   /** 0–9 tie-breaker inside a kind (for example days overdue, capped). */
   urgency?: number;
   action?: ManagerTodayAction;
@@ -79,6 +85,15 @@ function clampUrgency(value: number | undefined) {
   return Math.max(0, Math.min(9, Math.floor(value)));
 }
 
+type RankedCandidate = Pick<ManagerTodayItem, "score" | "dueOn" | "key"> & { rank?: number };
+
+function compareToday(a: RankedCandidate, b: RankedCandidate) {
+  const byScore = b.score - a.score;
+  return (Number.isFinite(byScore) ? byScore : (a.rank ?? 0) - (b.rank ?? 0))
+    || (a.dueOn ?? "9999-12-31").localeCompare(b.dueOn ?? "9999-12-31")
+    || a.key.localeCompare(b.key);
+}
+
 /** Rank, de-duplicate and cap candidates. Deterministic for the same input. */
 export function rankManagerToday(
   candidates: readonly ManagerTodayCandidate[],
@@ -96,9 +111,21 @@ export function rankManagerToday(
       ...candidate,
       score: MANAGER_TODAY_WEIGHTS[candidate.kind] + clampUrgency(candidate.urgency) / 10
     }))
-    .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+    .sort(compareToday);
   const items = scored.slice(0, cap).map((item, index) => ({ ...item, rank: index + 1 }));
   return { items, hiddenCount: scored.length - items.length, limit: cap };
+}
+
+/** Merge the already-ranked band lists without collapsing matching keys from different bands. */
+export function rankManagerTodayWorkspaces(workspaces: readonly (ManagerTodayList & { artistId: string })[]) {
+  const candidates = workspaces.flatMap((workspace) =>
+    workspace.items.map((item) => ({ ...item, artistId: workspace.artistId }))
+  );
+  candidates.sort((a, b) => compareToday(a, b) || a.artistId.localeCompare(b.artistId));
+  return {
+    items: candidates.slice(0, MANAGER_TODAY_LIMIT).map((item, index) => ({ ...item, rank: index + 1 })),
+    hiddenCount: workspaces.reduce((total, workspace) => total + workspace.hiddenCount, 0) + Math.max(0, candidates.length - MANAGER_TODAY_LIMIT)
+  };
 }
 
 export const managerTodayPrepareSchema = z.discriminatedUnion("type", [
