@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import {
   bandToday, formatRecordedShowTime, holdState, type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
@@ -12,6 +12,7 @@ import { deterministicShowReadiness } from "../operations/event-readiness";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { ASK_EVIDENCE_LIMIT, askEvidenceLinks, askIntent, askProviderFacts, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
+import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { ManagerService } from "./manager.service";
 
 const DAY_MS = 86_400_000;
@@ -58,6 +59,9 @@ export class AskStoryBoardService {
   ) {}
 
   async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
+    if (managerQuestionContainsCredential(question)) {
+      throw new BadRequestException("Remove credentials from your question and ask again.");
+    }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
     let read: Answer;
@@ -181,7 +185,11 @@ export class AskStoryBoardService {
       })
     ]);
     if (!totals.length) return { answer: "There are no finalized show settlements to calculate an average.", evidence: [] };
-    const lines = totals.map((row) => `• ${amount(row._avg.netMinor ?? 0, row.currency)} net and ${amount(row._avg.grossMinor ?? 0, row.currency)} gross per show across ${row._count.id} finalized settlement${row._count.id === 1 ? "" : "s"}.`);
+    const lines = totals.map((row) => {
+      const netAverage = amount(Math.round(row._avg.netMinor ?? 0), row.currency);
+      const grossAverage = amount(Math.round(row._avg.grossMinor ?? 0), row.currency);
+      return `• ${netAverage} net and ${grossAverage} gross per show across ${row._count.id} finalized settlement${row._count.id === 1 ? "" : "s"}.`;
+    });
     const count = totals.reduce((total, row) => total + row._count.id, 0);
     return {
       answer: ["Average per show from finalized settlements", ...lines, ...(count > records.length ? [`The links show the ${records.length} most recent settlements.`] : [])].join("\n"),
