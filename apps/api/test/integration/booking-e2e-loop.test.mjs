@@ -316,30 +316,21 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(event.type, "gig");
   assert.equal(event.status, "confirmed");
   assert.equal(event.startsAt, "2027-03-14T12:00:00.000Z");
+  assert.equal(event.endsAt, "2027-03-14T14:00:00.000Z");
+  assert.equal(event.timezone, "America/Chicago");
   assert.equal(event.guaranteeMinor, 30_000);
   assert.equal(mailbox.messagesFor("moon-room@example.test").length, 1, "accepting never sends the confirmation");
 
-  // --- calendar approval draft (L2 owns auto-draft on confirm) ---
-  let logistics = await inject("POST", `/events/${event.id}/prepare-logistics-approvals`, {});
-  if (logistics.statusCode === 400) {
-    const body = logistics.json();
-    const reasons = body?.message?.reasons ?? body?.reasons ?? [];
-    noteGap(
-      gaps, "calendar-missing-end-timezone", "L2",
-      "apps/api/src/booking/booking-opportunities.service.ts:237",
-      `prepare-logistics-approvals 400 (${JSON.stringify(reasons)}); booked() leaves endsAt/timezone empty`,
-      "confirming a show should create a calendar approval draft"
-    );
-    const endsAt = new Date(Date.parse(event.startsAt) + 3 * 3600_000).toISOString();
-    await request("PATCH", `/events/${event.id}`, { timezone: "America/Chicago", endsAt });
-    logistics = await inject("POST", `/events/${event.id}/prepare-logistics-approvals`, {});
-  }
+  // --- calendar approval draft from the saved schedule ---
+  const logistics = await inject("POST", `/events/${event.id}/prepare-logistics-approvals`, {});
   assert.equal(logistics.statusCode, 201, `calendar prepare: ${logistics.body}`);
   const logisticsBody = logistics.json();
   const calendarApproval = logisticsBody.approvals.find((row) => row.actionType === "calendar_hold_batch");
   assert.ok(calendarApproval, "calendar channel must be in the logistics batch");
   assert.equal(calendarApproval.status, "pending");
+  assert.deepEqual(calendarInserts, [], "preparing never inserts an event");
   await request("POST", `/approvals/${calendarApproval.id}/approve`, {});
+  assert.deepEqual(calendarInserts, [], "approval alone never inserts an event");
   const calendarExec = await request("POST", `/approvals/${calendarApproval.id}/execute`, {});
   assert.equal(calendarExec.status, "executed");
   assert.equal(calendarInserts.length, 1, "mock calendar insert runs only on execute");

@@ -151,6 +151,23 @@ test("confirmation checks time off before writing and records an explicit overri
   assert.deepEqual(calls.audits.at(-1).metadata.acknowledgedConflicts, ["time_off"]);
 });
 
+test("Booked it checks time off on the date in the band's recorded timezone", async () => {
+  const { service, row, calls, tx } = serviceFixture();
+  tx.auditEvent = { findFirst: async () => null };
+  tx.managerSettings.findUnique = async () => ({ timezone: "America/Chicago" });
+  tx.memberUnavailability.findMany = async () => [{
+    bandMemberId: "member-a", bandMember: { name: "Example Drummer" },
+    startsOn: new Date("2031-02-15"), endsOn: new Date("2031-02-15")
+  }];
+  calls.beforeWrite = () => assert.fail("The local date must be reviewed before writing");
+
+  await assert.rejects(
+    service.booked(row.artistId, row.id, { date: "2031-02-16T01:00:00Z" }, "owner@example.test", "operator-a"),
+    /Example Drummer away/
+  );
+  assert.equal(calls.created, 0);
+});
+
 test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
   const { service, row, calls, tx, getEvent } = serviceFixture();
   row.venueId = "example-hall";

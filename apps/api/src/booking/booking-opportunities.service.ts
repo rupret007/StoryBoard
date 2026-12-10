@@ -176,7 +176,8 @@ export class BookingOpportunitiesService {
       }
       const dateOnlyInput = input.date.length === 10;
       const requestedStart = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
-      const day = dateOnlyInput ? input.date : eventLocalDate({ startsAt: requestedStart, timezone: linked?.timezone ?? null })!;
+      const timezone = linked?.timezone || await bandShowTimezone(tx, artistId);
+      const day = dateOnlyInput ? input.date : eventLocalDate({ startsAt: requestedStart, timezone })!;
       const startsAt = dateOnlyInput && linked?.startsAt && eventLocalDate(linked) === day ? linked.startsAt : requestedStart;
       if (await anotherShowThatDay(tx, artistId, existing, day)) {
         throw new ConflictException("Another show is already booked that day");
@@ -189,7 +190,6 @@ export class BookingOpportunitiesService {
       const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
       const productionNotes = [linked?.productionNotes, input.notes,
         input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
-      const timezone = linked?.timezone || await bandShowTimezone(tx, artistId);
       const endsAt = linked?.endsAt ?? new Date(startsAt.getTime() + DEFAULT_SHOW_DURATION_MS);
       const eventInput = {
         startsAt,
