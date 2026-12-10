@@ -52,7 +52,7 @@ async function band(label) {
     data: { artistId: artist.id, name: "Example spring run", status: "active", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi" }
   });
   const actor = { actorLabel: operator.email, actorOperatorId: operator.id };
-  return { artist, operator, mailbox, approvals, deals, campaign, actor };
+  return { artist, operator, mailbox, approvals, deals, opportunities, campaign, actor };
 }
 
 /** A pitched venue with a booking, and its offer reply stored the way reply sync and analysis store it. */
@@ -155,14 +155,20 @@ test("a counter is one pending Gmail-draft approval in the thread; accepting it 
   await client.approvalRequest.update({ where: { id: approval.id }, data: { status: "executed", executionAttemptedAt: new Date() } });
   assert.equal((await ctx.deals.list(artistId))[0].counterWaiting, false);
   await assert.rejects(other.deals.accept(other.artist.id, deal.id, { basis: "our_counter" }, other.actor), (error) => error.status === 404);
+  const scheduled = await client.bandEvent.create({ data: {
+    artistId, opportunityId: opportunity.id, type: "gig", status: "hold", title: opportunity.title,
+    startsAt: new Date("2027-03-20T12:00:00.000Z"), endsAt: new Date("2027-03-20T14:00:00.000Z"), timezone: "UTC"
+  } });
   const accepted = await ctx.deals.accept(artistId, deal.id, { basis: "our_counter" }, ctx.actor);
 
   const booked = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } });
   assert.equal(booked.stage, "confirmed");
   assert.equal(booked.proposedFeeMinor, 50000);
   const event = await client.bandEvent.findUniqueOrThrow({ where: { opportunityId: opportunity.id } });
+  assert.equal(event.id, scheduled.id);
   assert.equal(event.status, "confirmed");
   assert.equal(event.startsAt.toISOString(), "2027-03-20T12:00:00.000Z", "the counter's date");
+  assert.deepEqual(event.endsAt, scheduled.endsAt);
   assert.equal(event.guaranteeMinor, 50000, "the counter's fee");
   const row = await client.dealOffer.findUniqueOrThrow({ where: { id: deal.id } });
   assert.equal(row.status, "accepted");
@@ -207,6 +213,26 @@ test("accepting is refused cleanly without a date or on a day already booked, an
   assert.equal(await client.bandEvent.count({ where: { opportunityId: clash.opportunity.id } }), 0);
   assert.deepEqual((await dealTasks(artistId, deal.id)).map((task) => task.status), ["todo", "todo"]);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "a refused accept prepares nothing");
+});
+
+test("a date-only confirmed booking can accept a deal on its recorded day", async () => {
+  const ctx = await band("date-only");
+  const artistId = ctx.artist.id;
+  const date = "2027-04-10";
+  const { opportunity, reply } = await offerReply(ctx, "Example Hall", { date });
+  const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+  const booked = await ctx.opportunities.booked(artistId, opportunity.id, { date }, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  assert.equal(booked.event.startsAt, null);
+
+  await client.dealOffer.update({ where: { id: deal.id }, data: { performanceDate: new Date("2027-04-11T12:00:00Z") } });
+  await assert.rejects(ctx.deals.accept(artistId, deal.id, { basis: "their_offer" }, ctx.actor), /already confirmed for a different date/);
+  await client.dealOffer.update({ where: { id: deal.id }, data: { performanceDate: booked.opportunity.targetDate } });
+
+  const accepted = await ctx.deals.accept(artistId, deal.id, { basis: "their_offer" }, ctx.actor);
+  assert.equal(accepted.deal.eventId, booked.event.id);
+  assert.equal(accepted.event.startsAt, null);
+  assert.equal(accepted.approval.status, "pending");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
 
 test("passing closes the deal without sending, and a booking-only deal never drafts to nobody", async () => {
