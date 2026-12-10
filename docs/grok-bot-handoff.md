@@ -149,5 +149,6 @@ a shortcut to that approval. The approval records the team’s decision. It has 
 execution action, so offered dates, fees, terms, and reply text stay proposals.
 A retried callback returns the existing approval.
 
-The original result and callback fields remain available for older callers.
-Use the version 2 object for pending opportunity review.
+Use a version 2 result to complete a handoff with a version 2 packet through
+either route. Callback status updates can still report `in_progress` or
+`declined`. Older handoffs accept the original result and callback fields.

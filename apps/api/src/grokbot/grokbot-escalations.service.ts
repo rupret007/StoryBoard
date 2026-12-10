@@ -42,6 +42,13 @@ function briefOf(briefing: unknown): GrokBotBrief | null {
   return { plan, guardrails, text: [...guardrails, "", packet.ask].join("\n"), packet };
 }
 
+function assertLegacyResultAllowed(briefing: unknown) {
+  // A stored packet requires review even if the packet cannot be parsed.
+  if (briefing && typeof briefing === "object" && "packet" in briefing) {
+    throw new BadRequestException("Use a version 2 result for this review-only handoff.");
+  }
+}
+
 /** Audit counts only: never the dates, terms or any contact detail. */
 function outcomeAudit(result: GrokBotResult, applied: { taskId: string | null; targetDateSet: boolean }) {
   if (!result.booking) return {};
@@ -248,10 +255,11 @@ export class GrokBotEscalationsService {
   /** A person records what Grok Bot found (for example from a chat). Only after an owner approved the handoff. */
   async recordResult(artistId: string, id: string, input: GrokBotResultEntry, operator: { id: string; email: string }) {
     const db = this.prisma.client;
-    const row = await db.grokBotEscalation.findFirst({ where: { id, artistId }, select: { id: true, approvedAt: true, status: true, result: true, opportunityId: true, venueId: true, summary: true } });
+    const row = await db.grokBotEscalation.findFirst({ where: { id, artistId }, select: { id: true, approvedAt: true, status: true, result: true, opportunityId: true, venueId: true, summary: true, briefing: true } });
     if (!row) throw new NotFoundException("Escalation not found");
     if (!row.approvedAt) throw new ConflictException("An owner has to approve this handoff first.");
     if (row.result) throw new ConflictException("A result is already recorded for this handoff.");
+    assertLegacyResultAllowed(row.briefing);
     const { followUpTask, ...result } = input;
     const claimed = await db.grokBotEscalation.updateMany({
       where: { id: row.id, artistId, result: { equals: Prisma.DbNull } },
@@ -398,7 +406,7 @@ export class GrokBotEscalationsService {
     }
   }
 
-  /** Inbound answer: records a note and, for a reply thread, a pending draft approval. Never sends. */
+  /** Record a signed callback using the handoff's saved result format. */
   async receiveAnswer(answer: GrokBotAnswer) {
     const db = this.prisma.client;
     const row = await db.grokBotEscalation.findUnique({ where: { id: answer.escalationId } });
@@ -411,6 +419,9 @@ export class GrokBotEscalationsService {
     if (row.status === "answered" || row.status === "declined") return { ok: true, duplicate: true, escalationId: row.id, status: row.status };
     // Grok Bot only answers handoffs an owner approved and that were sent to it.
     if (row.status === "awaiting_approval" || row.status === "cancelled" || !row.approvedAt) throw new ConflictException("This handoff was not approved for Grok Bot.");
+    if (answer.status === "answered" || result || answer.draftReply) {
+      assertLegacyResultAllowed(row.briefing);
+    }
     const { artistId } = row;
     const actorLabel = "Grok Bot";
 
