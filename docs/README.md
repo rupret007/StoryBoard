@@ -19,6 +19,7 @@ detail.
 | Find a package or code entry point | [`package-map.md`](package-map.md) |
 | Configure local infrastructure and environment variables | [`environment-setup-plan.md`](environment-setup-plan.md) |
 | Configure Google OAuth and connected Google tools | [`integrations-google-oauth.md`](integrations-google-oauth.md) |
+| Run a band day to day (Today, replies, shows, Digest) | [`band-manager-quickstart.md`](band-manager-quickstart.md) |
 | Reconnect Gmail on a booking morning | [`MORNING.md`](MORNING.md) |
 | Understand provider and adapter limits | [`integration-plan.md`](integration-plan.md) |
 | Run band social approve-and-post | [`SOCIAL_MANAGER_PLAN.md`](SOCIAL_MANAGER_PLAN.md) |
