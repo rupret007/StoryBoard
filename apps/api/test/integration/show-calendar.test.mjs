@@ -12,6 +12,7 @@ const { createPrismaClient } = require("../../dist/lib/prisma.js");
 const { AuditService } = require("../../dist/audit/audit.service.js");
 const { ApprovalsService } = require("../../dist/approvals/approvals.service.js");
 const { OperationsService } = require("../../dist/operations/operations.service.js");
+const { BookingOpportunitiesService } = require("../../dist/booking/booking-opportunities.service.js");
 const { CalendarFeedService } = require("../../dist/calendar-feed/calendar-feed.service.js");
 const { MockGoogleCalendarAdapter } = require("../../dist/integrations/adapters/mock/mock-adapters.js");
 
@@ -95,4 +96,42 @@ test("confirmation checks availability, queues one Calendar approval, and publis
   assert.match(ics, /STATUS:CONFIRMED/);
   assert.equal(ics.match(/SUMMARY:Example Confirmed Show/g)?.length, 1);
   assert.doesNotMatch(ics, /Expired Hold|Example Booker|500\.00/);
+});
+
+test("a timed Booked it reschedule writes one pending Calendar approval for the recorded interval", async () => {
+  const suffix = randomUUID();
+  const { id: artistId } = await client.artist.create({ data: { name: "Example Band", slug: `calendar-reschedule-${suffix}` } });
+  artists.push(artistId);
+  const owner = await client.operator.create({ data: { email: `owner-${suffix}@example.test` } });
+  operators.push(owner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: owner.id, role: "owner" } });
+  const opportunity = await client.bookingOpportunity.create({ data: {
+    artistId, title: "Example Rescheduled Show", stage: "hold", targetDate: new Date("2041-02-10T12:00:00Z")
+  } });
+  const event = await client.bandEvent.create({ data: {
+    artistId, opportunityId: opportunity.id, title: opportunity.title, type: "gig", status: "hold",
+    timezone: "America/Chicago", startsAt: new Date("2041-02-11T01:00:00Z"), endsAt: new Date("2041-02-11T04:00:00Z")
+  } });
+
+  const approvals = new ApprovalsService(prisma, audit, {
+    resolveForArtist: async () => assert.fail("Booking must not reach the Calendar provider")
+  }, {
+    enqueueApprovalNotify: async () => assert.fail("The transaction must only prepare the approval")
+  });
+  const booking = new BookingOpportunitiesService(prisma, audit, approvals);
+  const book = () => booking.booked(artistId, opportunity.id, { date: "2041-02-10T20:00:00-06:00" }, owner.email, owner.id);
+  const confirmed = await book();
+
+  assert.equal(confirmed.event.id, event.id);
+  assert.equal(confirmed.event.status, "confirmed");
+  const request = await client.approvalRequest.findFirstOrThrow({ where: { eventId: event.id, artistId } });
+  assert.equal(request.status, "pending");
+  assert.equal(request.actionType, "calendar_hold_batch");
+  const [hold] = request.payload.holds;
+  assert.equal(hold.start, "2041-02-11T02:00:00.000Z");
+  assert.equal(hold.end, "2041-02-11T04:00:00.000Z");
+  assert.equal(hold.timeZone, "America/Chicago");
+
+  assert.deepEqual(await book(), confirmed);
+  assert.equal(await client.approvalRequest.count({ where: { eventId: event.id, artistId } }), 1);
 });

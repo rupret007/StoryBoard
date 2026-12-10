@@ -172,7 +172,8 @@ export class BookingOpportunitiesService {
       const timezone = dateOnlyInput ? undefined : recordedZone && isValidIanaTimeZone(recordedZone)
         ? recordedZone : await configuredBookingTimezone(tx, artistId);
       const day = timezone ? eventLocalDate({ startsAt: requestedStart, timezone })! : input.date.slice(0, 10);
-      const startsAt = dateOnlyInput && linked?.startsAt && eventLocalDate(linked) === day ? linked.startsAt : requestedStart;
+      const recordedStart = dateOnlyInput && linked && eventLocalDate(linked) === day ? linked.startsAt : null;
+      const startsAt = recordedStart ?? requestedStart;
       if (await anotherShowThatDay(tx, artistId, existing, day)) {
         throw new ConflictException("Another show is already booked that day");
       }
@@ -198,7 +199,7 @@ export class BookingOpportunitiesService {
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
       }) : newEvent;
       if (!event) throw new NotFoundException("Linked event not found");
-      if (linked?.startsAt?.getTime() === startsAt.getTime() && this.approvals) {
+      if (this.approvals && (!dateOnlyInput || recordedStart)) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
       await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: new Date(day) }, actor, acknowledgedConflicts);
