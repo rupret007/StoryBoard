@@ -1,6 +1,7 @@
 import { PressKitReview } from "@/components/first-run-checklist";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import type { Epk } from "@storyboard/shared";
+import { buildMusicGroup, type Epk } from "@storyboard/shared";
+import { JsonLdExport } from "@/components/json-ld-export";
 import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
 import { EpkActions } from "./epk-actions";
@@ -90,6 +91,7 @@ function PressKit({ epk, reviewScope }: { epk: Epk; reviewScope: { operatorId: s
           </section>
         ) : null}
       </article>
+      <JsonLdExport data={buildMusicGroup({ name: bandName, genres })} />
       {reviewScope && bookingPitch ? <PressKitReview scope={reviewScope} /> : null}
       {completeness.length ? (
         <section className="space-y-2" aria-labelledby="epk-completeness">

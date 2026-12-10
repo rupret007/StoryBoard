@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { PageHeader } from "@storyboard/ui";
-import { serverApiFetch } from "@/lib/api-server";
+import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
+import { JsonLdExport } from "@/components/json-ld-export";
+import { opsWorkspaceHref, type MusicEventJsonLd } from "@storyboard/shared";
 import { assetDownloadUrl, assetKindLabels, type BandFile } from "../../../assets/asset-links";
 import type { FanCounts } from "../../../fans/fans-client";
 import type { EventDayOfResponse } from "@/lib/types";
@@ -34,6 +36,17 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
       return files[0];
     }))
   ]);
+  const canExport = data.event.type === "gig" && ["confirmed", "completed", "cancelled"].includes(data.event.status);
+  const seo = canExport
+    ? await serverApiFetch<MusicEventJsonLd>(`/exports/events/${encodeURIComponent(id)}/music-event.jsonld`, options)
+      .then((snippet) => ({ snippet, error: null }))
+      .catch((error: unknown) => ({
+        snippet: null,
+        error: error instanceof ApiHttpError && error.status === 422
+          ? error.message
+          : "The show export could not be loaded. Reload to try again."
+      }))
+    : null;
   return <div className="space-y-6">
     <PageHeader title={data.event.title} description="Run the assigned set from a recorded cursor, keep the show-day checkpoints honest, and record after-show facts without inventing a result." />
     {data.event.setlistId && (
@@ -48,6 +61,14 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
         </li>)}
       </ul>
     </section>}
+    {seo?.snippet ? <JsonLdExport data={seo.snippet} /> : seo?.error ? (
+      <p className="text-sm text-[var(--text-secondary)]">
+        Show structured data. {seo.error}{" "}
+        <Link href={opsWorkspaceHref({ eventId: id, focus: "details" })} className="inline-flex min-h-11 items-center underline">
+          Edit show details
+        </Link>
+      </p>
+    ) : null}
     <DayOfClient key={`${artistId}:${id}`} artistId={artistId} initialData={data} accessState={accessState} merch={merch} />
   </div>;
 }
