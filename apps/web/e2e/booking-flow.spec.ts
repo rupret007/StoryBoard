@@ -90,18 +90,23 @@ const managerFoundationProfile = {
   decisionStyle: "guided"
 } as const;
 
-async function ensureManagerFoundation(page: Page, checkIns = false) {
+async function createBrowserTestWorkspace(page: Page, name: string) {
   await signInForBrowserTest(page);
   const sourceArtistId = await activeArtistId(page);
   const created = await page.request.post(`${browserTestApiUrl}/onboarding/additional-artist`, {
     headers: { origin: browserTestWebUrl },
-    data: { sourceArtistId, name: `Test Band Manager ${Date.now()}` }
+    data: { sourceArtistId, name: `${name} ${Date.now()}` }
   });
   expect(created.ok(), await created.text()).toBe(true);
   const { artistId } = await created.json() as { artistId: string };
   expect(artistId, "additional-artist must return the new workspace").toBeTruthy();
+  return artistId;
+}
+
+async function ensureManagerFoundation(page: Page, checkIns = false) {
   // A fresh band per test: leftover manager chat, eval examples, and receipts on the shared
   // seeded workspace made later assertions (especially "answer in eval set") race with stale bubbles.
+  const artistId = await createBrowserTestWorkspace(page, "Test Band Manager");
   await artistApi(page, artistId, "/manager/intake/complete", "POST", {
     profile: managerFoundationProfile,
     members: [
@@ -1375,7 +1380,7 @@ test("confirmed event logistics move through approvals before provider execution
   const eventEnd = new Date(eventStart.getTime() + 3 * 3600000);
   const localTime = (date: Date) => dateTimeLocalInZone(date, "America/Chicago");
 
-  await ensureManagerFoundation(page);
+  const { artistId } = await ensureManagerFoundation(page);
   await page.goto("/operations");
   const showControl = page.getByTestId("ops-show-control");
   const primaryAction = showControl.getByTestId("ops-show-control-action");
@@ -1412,12 +1417,42 @@ test("confirmed event logistics move through approvals before provider execution
   const logistics = eventCard.locator('[data-testid^="event-logistics-"]');
   await expect(logistics.getByText("No external Calendar event is linked yet.", { exact: true })).toBeVisible();
   await expect(logistics.getByText("No Drive folder is linked yet.", { exact: true })).toBeVisible();
+  const calendarTitle = `Add ${eventTitle} to Google Calendar`;
+  const driveTitle = `Create Drive folder for ${eventTitle}`;
+  const queue = await artistApi<{ pendingDecision: Array<{ title: string }> }>(page, artistId, "/approvals/work-queue");
+  expect(queue.pendingDecision.filter(({ title }) => title === calendarTitle)).toHaveLength(1);
+  expect(queue.pendingDecision.some(({ title }) => title === driveTitle)).toBe(false);
 
+  const pendingCard = (title: string) => page
+    .getByRole("region", { name: "Pending decisions" })
+    .getByRole("article", { name: title });
+  const readyCard = (title: string) => page
+    .getByRole("region", { name: "Approved — ready to execute" })
+    .getByRole("article", { name: title });
+  async function approveAndExecuteLogistics(title: string) {
+    const card = pendingCard(title);
+    await expect(card.getByRole("link", { name: "Open event" })).toHaveAttribute("href", /\/operations\/events\//);
+    const approved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/approve") && response.ok());
+    await card.getByRole("button", { name: "Approve" }).click();
+    await approved;
+    await expect(pendingCard(title)).toHaveCount(0);
+    await expect(readyCard(title)).toBeVisible();
+    const executed = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/execute") && response.ok());
+    await readyCard(title).getByRole("button", { name: "Execute", exact: true }).click();
+    await executed;
+    await expect(readyCard(title)).toHaveCount(0);
+  }
+
+  // Manager surfaces the existing approval first. Finish the mock Calendar
+  // workflow before asking Manager to prepare the remaining Drive approval.
+  await page.goto("/approvals");
+  await approveAndExecuteLogistics(calendarTitle);
   await page.goto("/manager");
   await page.getByTestId("manager-brief-priorities").getByRole("button", { name: "Refresh" }).click();
   await expect(page.getByText(/manager brief refreshed\./i)).toBeVisible();
   const recommendationTitle = `Prepare ${eventTitle} logistics`;
   const logisticsRecommendation = page.getByText(recommendationTitle, { exact: true }).locator("xpath=ancestor::div[contains(@class,'sm:flex-row')][1]");
+  await expect(logisticsRecommendation).toContainText("prepare the Drive folder approval");
   await expect(logisticsRecommendation).toContainText(/Nothing is written to Google until/i);
   const prepared = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/manager/recommendations/") && response.url().endsWith("/accept") && response.ok());
   await logisticsRecommendation.getByRole("button", { name: "Prepare approvals" }).click();
@@ -1429,32 +1464,7 @@ test("confirmed event logistics move through approvals before provider execution
   await expect(logisticsFollowThrough).toHaveAttribute("data-tone", "warning");
 
   await page.goto("/approvals");
-  const calendarTitle = `Add ${eventTitle} to Google Calendar`;
-  const driveTitle = `Create Drive folder for ${eventTitle}`;
-  const pendingCard = (title: string) => page
-    .getByRole("region", { name: "Pending decisions" })
-    .getByRole("article", { name: title });
-  const readyCard = (title: string) => page
-    .getByRole("region", { name: "Approved — ready to execute" })
-    .getByRole("article", { name: title });
-  for (const title of [calendarTitle, driveTitle]) {
-    const card = pendingCard(title);
-    await expect(card.getByRole("link", { name: "Open event" })).toHaveAttribute("href", /\/operations\/events\//);
-    const approved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/approve") && response.ok());
-    await card.getByRole("button", { name: "Approve" }).click();
-    await approved;
-    await expect(pendingCard(title)).toHaveCount(0);
-    await expect(readyCard(title)).toBeVisible();
-  }
-
-  const calendarExecuted = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/execute") && response.ok());
-  await readyCard(calendarTitle).getByRole("button", { name: "Execute", exact: true }).click();
-  await calendarExecuted;
-  await expect(readyCard(calendarTitle)).toHaveCount(0);
-  const driveExecuted = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/execute") && response.ok());
-  await readyCard(driveTitle).getByRole("button", { name: "Execute", exact: true }).click();
-  await driveExecuted;
-  await expect(readyCard(driveTitle)).toHaveCount(0);
+  await approveAndExecuteLogistics(driveTitle);
 
   await page.goto("/operations");
   eventCard = operationsEventCard(page, eventTitle);
@@ -1694,8 +1704,7 @@ test("Approve and send runs approve then execute from one tap and creates the sa
 
 test("day-of live run advances the assigned set without inventing a song", async ({ page }) => {
   const suffix = Date.now().toString(36);
-  await signInForBrowserTest(page);
-  const artistId = await activeArtistId(page);
+  const artistId = await createBrowserTestWorkspace(page, "Test Band Live Set");
   const openerTitle = `Live opener ${suffix}`;
   const closerTitle = `Live closer ${suffix}`;
   const eventTitle = `Live run gig ${suffix}`;
@@ -1767,16 +1776,21 @@ test("day-of live run advances the assigned set without inventing a song", async
   await expect(page.getByTestId("ops-live-wrap").getByLabel("Attendance")).toHaveValue("142");
   await expect(page.getByTestId("ops-live-wrap").getByLabel(/Gross revenue/)).toHaveValue("350.00");
   await expect(page.getByTestId("ops-live-wrap-next")).toContainText("Open draft settlement");
-  // Keep the serial browser fixture honest for the next test: this show's
-  // recorded live window must not outrank an intentionally overdue show.
   await artistApi(page, artistId, `/events/${liveEvent.id}`, "PATCH", { status: "completed" });
 });
 
 test("an overdue show leads to after-show wrap-up before stale readiness work", async ({ page }) => {
   const suffix = Date.now().toString(36);
-  await signInForBrowserTest(page);
-  const artistId = await activeArtistId(page);
+  const artistId = await createBrowserTestWorkspace(page, "Test Band Overdue Show");
   const eventTitle = `Overdue wrap-up ${suffix}`;
+  const upcomingTitle = `Upcoming show without advance ${suffix}`;
+  await artistApi(page, artistId, "/events", "POST", {
+    type: "gig",
+    status: "confirmed",
+    title: upcomingTitle,
+    startsAt: futureChicagoShow(7).eventStart.toISOString(),
+    timezone: "America/Chicago"
+  });
   await artistApi(page, artistId, "/events", "POST", {
     type: "gig",
     status: "confirmed",
@@ -1790,6 +1804,7 @@ test("an overdue show leads to after-show wrap-up before stale readiness work", 
   });
 
   await page.goto("/operations");
+  await expect(operationsEventCard(page, upcomingTitle).getByRole("button", { name: "Generate advance checklist" })).toBeVisible();
   const control = page.getByTestId("ops-show-control");
   await expect(control).toContainText(eventTitle);
   await expect(control.getByTestId("ops-show-control-wrap-up")).toContainText("After-show wrap-up is ready");
@@ -1801,8 +1816,7 @@ test("an overdue show leads to after-show wrap-up before stale readiness work", 
 
 test("recorded after-show facts hand off to draft settlement and refuse a stale overwrite", async ({ page }) => {
   const suffix = Date.now().toString(36);
-  await signInForBrowserTest(page);
-  const artistId = await activeArtistId(page);
+  const artistId = await createBrowserTestWorkspace(page, "Test Band Recorded Wrap-up");
   const eventTitle = `Recorded wrap-up ${suffix}`;
   const event = await artistApi<{ id: string; updatedAt: string }>(page, artistId, "/events", "POST", {
     type: "gig",
