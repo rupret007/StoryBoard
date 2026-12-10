@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import shared from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -59,6 +60,16 @@ async function venue(artistId, name, { email = false, phone = false, dnc = false
       ...(email ? { email: `booker-${randomUUID().slice(0, 6)}@example.com` } : {}), ...(phone ? { phone: "+1 555 010 0000" } : {}) } });
   }
   return row;
+}
+
+async function legacyHandoff({ artistId, member }, { kind, summary, venueId, opportunityId = null }) {
+  return client.grokBotEscalation.create({
+    data: {
+      artistId, kind, summary, status: "awaiting_approval", venueId, opportunityId, requestedByOperatorId: member.id,
+      deepLink: "https://app.example.test/grok-bot", payload: {},
+      briefing: shared.buildGrokBotBriefing({ kind, summary, bandName: "Example Band", bandFacts: [] })
+    }
+  });
 }
 
 test("a handoff waits for an owner, carries a briefing with no contact details, and only an owner approval moves it", async () => {
@@ -122,7 +133,7 @@ test("a structured result is recorded only after approval, once, with an optiona
   const other = await band("result-other");
   const { artistId } = ctx;
   const room = await venue(artistId, "Example Research Room");
-  const handoff = await controller.create({ kind: "research", summary: "Who books here?", venueId: room.id }, ctx.member, req, artistId);
+  const handoff = await legacyHandoff(ctx, { kind: "research", summary: "Who books here?", venueId: room.id });
   const result = { outcome: "info_found", summary: "They book through a web form.", facts: [{ label: "Capacity", value: "250" }], nextSteps: ["Fill in the web form"], followUpTask: true };
 
   await assert.rejects(controller.result(handoff.id, result, ctx.member, req, artistId), (error) => status(error) === 409);
@@ -221,7 +232,7 @@ test("a call outcome flows back: first offered date fills an empty target date a
   const { artistId } = ctx;
   const room = await venue(artistId, "Example Phone Room", { phone: true });
   const opportunity = await client.bookingOpportunity.create({ data: { artistId, title: "Example Phone Room", stage: "target", venueId: room.id } });
-  const handoff = await controller.create({ kind: "call", summary: "Ask about dates", venueId: room.id, opportunityId: opportunity.id }, ctx.member, req, artistId);
+  const handoff = await legacyHandoff(ctx, { kind: "call", summary: "Ask about dates", venueId: room.id, opportunityId: opportunity.id });
   await controller.approve(handoff.id, ctx.owner, req, artistId);
   const [later, sooner, follow] = [isoDay(12), isoDay(10), isoDay(3)];
   const result = { outcome: "reached", summary: "Talked to the talent buyer.", booking: { reached: true, contactRole: "Talent buyer", interest: "yes", datesOffered: [later, sooner], offerTerms: "$300 guarantee", followUpOn: follow, followUpNote: "send the press kit" } };
@@ -248,13 +259,13 @@ test("a call outcome flows back: first offered date fills an empty target date a
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "nothing to send");
 
   // Grok Bot's own signed answer flows the same way, and never overwrites a date the band already set.
-  const second = await controller.create({ kind: "call", summary: "Ask again", venueId: room.id, opportunityId: opportunity.id }, ctx.member, req, artistId);
+  const second = await legacyHandoff(ctx, { kind: "call", summary: "Ask again", venueId: room.id, opportunityId: opportunity.id });
   await controller.approve(second.id, ctx.owner, req, artistId);
   await service.receiveAnswer({ escalationId: second.id, status: "answered", result: { outcome: "reached", summary: "They offered another night.", facts: [], nextSteps: [], booking: { reached: true, interest: "maybe", datesOffered: [isoDay(20)] } } });
   assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } })).targetDate.toISOString().slice(0, 10), sooner);
   const chaseTask = await client.task.findFirstOrThrow({ where: { artistId, sourceKey: `grokbot-outcome:${second.id}` } });
   assert.match(chaseTask.title, /^Example Phone Room: maybe\. Dates offered: /);
-  const none = await controller.create({ kind: "call", summary: "No answer", venueId: room.id }, ctx.member, req, artistId);
+  const none = await legacyHandoff(ctx, { kind: "call", summary: "No answer", venueId: room.id });
   await controller.approve(none.id, ctx.owner, req, artistId);
   const empty = await controller.result(none.id, { outcome: "no_answer", summary: "Rang out.", booking: { reached: false } }, ctx.member, req, artistId);
   assert.equal(empty.outcomeTaskId, null, "no dates, terms or follow-up: no task");

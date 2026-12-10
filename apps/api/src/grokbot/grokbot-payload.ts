@@ -1,10 +1,10 @@
-import { GROKBOT_HANDOFF_KINDS, type GrokBotPlan } from "@storyboard/shared";
+import { GROKBOT_HANDOFF_KINDS, type GrokBotHandoffPacket, type GrokBotPlan } from "@storyboard/shared";
 
 export const GROKBOT_KINDS = GROKBOT_HANDOFF_KINDS;
 export type GrokBotKind = (typeof GROKBOT_KINDS)[number];
 
-/** What Grok Bot is asked to do and the rules it keeps. Names and band facts only; no contact details. */
-export type GrokBotBrief = { plan: GrokBotPlan | null; guardrails: string[]; text: string };
+/** The approved review-only packet plus the existing human-readable plan. */
+export type GrokBotBrief = { plan: GrokBotPlan | null; guardrails: string[]; text: string; packet?: GrokBotHandoffPacket };
 
 /** Below this analysis confidence the app suggests asking Grok Bot. */
 export const GROKBOT_LOW_CONFIDENCE = 0.6;
@@ -50,7 +50,7 @@ export function buildGrokBotPayload(input: {
         id: input.venue.id,
         name: input.venue.name,
         city: input.venue.city,
-        ...(input.kind === "call" && input.venuePublicPhone ? { publicPhone: input.venuePublicPhone } : {})
+        ...(input.kind === "call" && !input.brief?.packet && input.venuePublicPhone ? { publicPhone: input.venuePublicPhone } : {})
       }
     : null;
   return {

@@ -129,6 +129,7 @@ export type BookingOpportunity = {
   marketNotes?: string | null;
   venue?: Venue | null;
   event?: { id: string } | null;
+  approvals?: { id: string }[];
   tasks?: { id: string; title: string; dueAt: string | null }[];
 };
 

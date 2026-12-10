@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
-import { GROKBOT_MAX_TARGET_DATES, grokBotResultEntrySchema } from "@storyboard/shared";
+import { GROKBOT_MAX_TARGET_DATES, grokBotResultEntrySchema, grokBotReviewResultSchema, isGrokBotReviewResult } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -10,6 +10,8 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
 import { GROKBOT_KINDS } from "./grokbot-payload";
 import { GrokBotEscalationsService } from "./grokbot-escalations.service";
+
+const resultSchema = z.union([grokBotReviewResultSchema, grokBotResultEntrySchema]);
 
 const createSchema = z.object({
   kind: z.enum(GROKBOT_KINDS),
@@ -71,8 +73,9 @@ export class GrokBotEscalationsController {
   async result(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     const artistId = await this.artistId(op.id, req, h);
     await this.roles.assertCanMutateWorkflow(op.id, artistId);
-    const parsed = grokBotResultEntrySchema.safeParse(body ?? {});
+    const parsed = resultSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    if (isGrokBotReviewResult(parsed.data)) return this.escalations.recordReviewResult(artistId, id, parsed.data, op);
     return this.escalations.recordResult(artistId, id, parsed.data, op);
   }
 
