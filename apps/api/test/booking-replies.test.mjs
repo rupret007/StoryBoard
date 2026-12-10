@@ -36,6 +36,7 @@ function serviceFixture({
     replies: [],
     recipientStatus: "sent",
     audits: [],
+    completedTasks: [],
     settings,
     opportunities: existingOpportunity
       ? [existingOpportunity]
@@ -88,6 +89,11 @@ function serviceFixture({
             where.artistId_providerMessageId.providerMessageId
         ) ?? null,
       findFirst: async ({ where }) => {
+        if (where?.receivedAt) {
+          return state.replies.find((row) => row.artistId === where.artistId &&
+            row.id !== where.id.not && row.receivedAt >= where.receivedAt.gte &&
+            where.OR.some((source) => Object.entries(source).every(([key, value]) => row[key] === value))) ?? null;
+        }
         if (where?.id) {
           return (
             state.replies.find(
@@ -131,8 +137,10 @@ function serviceFixture({
       }
     },
     bookingCampaignRecipient: {
-      updateMany: async ({ data }) => {
+      updateMany: async ({ where, data }) => {
+        if (where.status?.in && !where.status.in.includes(state.recipientStatus)) return { count: 0 };
         state.recipientStatus = data.status;
+        return { count: 1 };
       },
       findMany: async () => []
     },
@@ -171,9 +179,13 @@ function serviceFixture({
         );
         if (!row) return { count: 0 };
         if (where.stage?.not && row.stage === where.stage.not) return { count: 0 };
+        if (typeof where.stage === "string" && row.stage !== where.stage) return { count: 0 };
         Object.assign(row, data);
         return { count: 1 };
       }
+    },
+    task: {
+      updateMany: async ({ where }) => { state.completedTasks.push(where); return { count: 1 }; }
     },
     bandEvent: {
       findMany: async () => [],
@@ -869,6 +881,61 @@ test("with the model on, sync leaves the read to the model", async () => {
   await service.sync("artist-a");
   assert.equal(state.replies[0].intent, undefined);
   assert.equal(state.replies[0].analysisMode, undefined);
+});
+
+test("a tracked decline closes and releases a held booking once", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("Thanks for reaching out. We'll pass."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal((await service.sync("artist-a")).created, 0);
+  assert.equal(state.opportunities[0].stage, "closed");
+  assert.equal(state.opportunities[0].holdExpiresOn, null);
+  assert.equal(state.recipientStatus, "declined");
+  assert.deepEqual(state.completedTasks.map(({ artistId, sourceKey }) => [artistId, sourceKey.startsWith]), [
+    ["artist-a", "booking-hold:opp-a:"]
+  ]);
+  const stages = state.audits.filter((row) => row.action === "booking.stage_changed");
+  assert.deepEqual(stages.map(({ metadata }) => [metadata.from, metadata.to, metadata.signal]), [
+    ["hold", "closed", "decline_received"]
+  ]);
+});
+
+test("a tracked decline leaves a confirmed show alone", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("No, thanks."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "confirmed" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.opportunities[0].stage, "confirmed");
+  assert.equal(state.audits.some((row) => row.action === "booking.stage_changed"), false);
+});
+
+test("a newer offer supersedes an older decline when the same thread is synced", async () => {
+  const earlier = venueReply("We will pass.", { messageId: "example-old" });
+  const later = venueReply("We can do a $500 guarantee.", {
+    messageId: "example-new", receivedAt: "2026-12-06T18:00:00.000Z"
+  });
+  const { service, state } = serviceFixture({
+    threadMessages: [...earlier, ...later],
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 2);
+  assert.equal(state.opportunities[0].stage, "offer");
+  assert.equal(state.recipientStatus, "replied");
+  assert.equal(state.audits.some((row) => row.metadata?.signal === "decline_received"), false);
+});
+
+test("the tracked offer stage advances immediately even when the inbox awaits AI analysis", async () => {
+  const { service, state } = serviceFixture({
+    openAiEnabled: true, settings: { syncEnabled: true, aiAnalysisEnabled: true },
+    threadMessages: venueReply("We can do a $500 guarantee."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.replies[0].analysisMode, undefined);
+  assert.equal(state.opportunities[0].stage, "offer");
 });
 
 for (const [source, message, value] of [

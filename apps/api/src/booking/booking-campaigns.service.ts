@@ -480,9 +480,10 @@ export class BookingCampaignsService {
       },
       include: campaignInclude.recipients.include
       });
-      // A person recording that the venue replied moves the pipeline forward too.
-      if (status !== current.status && status === BookingCampaignRecipientStatus.replied) {
-        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, "reply_received",
+      const signal = status === BookingCampaignRecipientStatus.declined ? "decline_received"
+        : status === BookingCampaignRecipientStatus.replied ? "reply_received" : null;
+      if (status !== current.status && signal) {
+        await applyStageSignal(tx, artistId, updated.opportunityId ?? updated.prospect.opportunityId, signal,
           { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null }, { campaignRecipientId: updated.id });
       }
       return updated;
