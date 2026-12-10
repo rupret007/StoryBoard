@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { MANAGER_TODAY_LIMIT, bookingCopyLintViolations } from "@storyboard/shared";
+import { MANAGER_TODAY_LIMIT, bookingCopyLintViolations, showPromotionTaskKey } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, mockMod] = await Promise.all([
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, mockMod, triageMod, operationsMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("approvals/approvals.service.js"),
@@ -21,7 +21,9 @@ const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMo
   load("operational-intelligence/operational-intelligence.service.js"),
   load("booking/booking-next-actions.service.js"),
   load("manager-today/manager-today.service.js"),
-  load("integrations/adapters/mock/mock-adapters.js")
+  load("integrations/adapters/mock/mock-adapters.js"),
+  load("booking/reply-triage.service.js"),
+  load("operations/operations.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
@@ -62,7 +64,11 @@ async function band(label) {
   const followUps = new followUpsMod.BookingFollowUpsService(prisma, approvals);
   const intelligence = new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined });
   const nextActions = new nextActionsMod.BookingNextActionsService(prisma);
-  const today = new todayMod.ManagerTodayService(prisma, intelligence, followUps, campaigns, nextActions);
+  const today = new todayMod.ManagerTodayService(
+    prisma, intelligence, followUps, campaigns, nextActions,
+    new triageMod.ReplyTriageService(prisma, approvals, registry),
+    new operationsMod.OperationsService(prisma, audit, approvals)
+  );
   return { artist, operator, sent, approvals, campaigns, followUps, today };
 }
 
@@ -116,7 +122,7 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   });
   await venue(ctx, active.id, "Example Hall");
   const replied = await venue(ctx, active.id, "Example Club", { status: "replied" });
-  await client.bookingReply.create({
+  const reply = await client.bookingReply.create({
     data: { artistId, recipientId: replied.id, providerMessageId: `example-${randomUUID()}`, providerThreadId: "example-thread", fromEmail: "booker@example.com", receivedAt: new Date(), intent: "offer" }
   });
   const draft = await client.bookingCampaign.create({
@@ -145,6 +151,7 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   assert.deepEqual(list.items.map((item) => item.rank), list.items.map((_, index) => index + 1));
   const byKind = new Map(list.items.map((item) => [item.kind, item]));
   assert.match(byKind.get("venue_replies").detail, /looks like an offer/);
+  assert.equal(byKind.get("venue_replies").href, `/booking-inbox#reply-${reply.id}`);
   assert.equal(byKind.get("hold_expiring").title, "Show on hold: Example held date", "distant shows without a hold deadline wait");
   assert.equal(byKind.get("hold_expiring").href, `/booking?opportunity=${hold.id}#opportunity-${hold.id}`);
   assert.equal(byKind.get("hold_expiring").action, undefined);
@@ -186,6 +193,8 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   assert.ok(kinds.includes("approval_decisions"), "prepared work shows up as a decision");
   assert.ok(!kinds.includes("follow_ups_due") && !kinds.includes("campaign_ready"), "prepared work is not offered twice");
   assert.equal(after.items.find((item) => item.kind === "approval_decisions").count, 2);
+  const approvalHref = after.items.find((item) => item.kind === "approval_decisions").href;
+  assert.ok(approvals.some((approval) => approvalHref === `/approvals#approval-${approval.id}`));
 
   const otherList = await other.today.today(other.artist.id);
   assert.deepEqual(otherList.items.map((item) => item.kind).sort(), ["offer_waiting", "overdue_tasks"]);
@@ -244,4 +253,47 @@ test("after a gig, Today asks to wrap up, then settle, then finalize, and never 
   assert.equal(await client.settlement.count({ where: { artistId } }), before, "Today only links; it creates no settlement");
   assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: wrap.id } })).status, "confirmed", "and never closes the gig");
   assert.deepEqual((await other.today.candidates(other.artist.id, now)).filter((item) => item.kind === "settle_shows").map((item) => item.title), ["Wrap up Other band show"]);
+});
+
+test("Today links to the missing advance, exact offer and due promotion step", async () => {
+  const ctx = await band("show-work");
+  const artistId = ctx.artist.id;
+  const now = new Date("2030-06-15T18:00:00.000Z");
+  const show = await client.bandEvent.create({ data: {
+    artistId, status: "confirmed", type: "gig", title: "Example evening show",
+    timezone: "America/Chicago", startsAt: new Date("2030-06-16T00:30:00Z")
+  } });
+  const canceled = await client.bandEvent.create({ data: {
+    artistId, status: "cancelled", type: "gig", title: "Example canceled show",
+    timezone: "America/Chicago", startsAt: show.startsAt
+  } });
+  await client.task.create({ data: {
+    artistId, eventId: canceled.id, title: "No longer due", dueAt: new Date("2030-06-14T00:00:00Z"),
+    sourceKey: showPromotionTaskKey(canceled.id, "remind")
+  } });
+  const plan = (await ctx.today.candidates(artistId, now)).find(({ kind }) => kind === "promotion_due");
+  assert.equal(plan.title, `Prepare promotion · ${show.title}`);
+  assert.equal(plan.dueOn, "2030-05-21");
+
+  const promotion = await client.task.create({ data: {
+    artistId, eventId: show.id, title: "Share today's reminder",
+    dueAt: new Date("2030-06-15T00:00:00Z"), sourceKey: showPromotionTaskKey(show.id, "day-of")
+  } });
+  const offer = await client.dealOffer.create({ data: {
+    artistId, status: "proposed", title: "Example offer", expiresAt: new Date("2030-06-16T02:00:00Z")
+  } });
+  await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
+  const candidates = await ctx.today.candidates(artistId, now);
+  const advance = candidates.find(({ kind }) => kind === "advance_due");
+  assert.equal(advance.dueOn, "2030-06-15", "the show day is the venue's calendar day");
+  assert.match(advance.href, new RegExp(`event=${show.id}`));
+  const showTask = candidates.find(({ kind }) => kind === "promotion_due");
+  assert.equal(showTask.key, `promotion_due:${promotion.id}`);
+  assert.equal(showTask.href, `/operations/events/${show.id}/promotion?step=day-of#day-of`);
+  const decision = candidates.find(({ key }) => key === `offer_waiting:deal:${offer.id}`);
+  assert.equal(decision.href, `/booking-inbox#deal-${offer.id}`);
+  assert.equal(decision.dueOn, "2030-06-15");
+  assert.ok(candidates.every((row) => row.dueOn?.match(/^\d{4}-\d{2}-\d{2}$/)));
+  assert.ok(candidates.every((row) => !row.title.includes("canceled") && row.title !== "No longer due"));
+  assert.deepEqual(ctx.sent, []);
 });
