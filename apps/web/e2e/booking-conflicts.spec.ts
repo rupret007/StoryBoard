@@ -41,6 +41,9 @@ test("shows a gig conflict and still records a hold on a phone", async ({ page }
   await expect(review.getByRole("status")).toHaveText("This date already has: Example Hall show. You can still continue.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await review.getByRole("button", { name: "Save reviewed stage" }).click();
+  await expect(editor.getByRole("alert")).toContainText("Conflicts on that date: Example Hall show");
+  await expect(page.getByLabel("View booking stage")).toHaveValue("target");
+  await review.getByRole("button", { name: "Save despite conflicts" }).click();
   await expect(page.getByLabel("View booking stage")).toHaveValue("hold");
   await expect(card.getByRole("combobox")).toHaveValue("hold");
   const saved = await page.request.get(`${api}/booking-opportunities/${booking.id}`, { headers });

@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { bandToday } from "@storyboard/shared";
+import { bandToday, showPromotionTaskKey } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod] = await Promise.all([
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod, triageMod, operationsMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("approvals/approvals.service.js"),
@@ -26,7 +26,9 @@ const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMo
   load("manager-today/manager-today.controller.js"),
   load("auth/membership.service.js"),
   load("auth/role-policy.service.js"),
-  load("integrations/adapters/mock/mock-adapters.js")
+  load("integrations/adapters/mock/mock-adapters.js"),
+  load("booking/reply-triage.service.js"),
+  load("operations/operations.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
@@ -40,7 +42,9 @@ const today = new todayMod.ManagerTodayService(
   new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined }),
   new followUpsMod.BookingFollowUpsService(prisma, approvals),
   new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals),
-  new nextActionsMod.BookingNextActionsService(prisma)
+  new nextActionsMod.BookingNextActionsService(prisma),
+  new triageMod.ReplyTriageService(prisma, approvals, registry),
+  new operationsMod.OperationsService(prisma, audit, approvals)
 );
 const feedback = new feedbackMod.ManagerTodayFeedbackService(prisma, audit, today);
 const digests = new digestMod.ManagerDigestService(prisma, today);
@@ -132,7 +136,7 @@ test("the daily digest is in-app only and covers this band's shows, due tasks an
   const now = Date.now();
   const soon = await client.bandEvent.create({ data: { artistId, title: "Example Soon", type: "gig", status: "confirmed", startsAt: new Date(now + 2 * DAY), timezone: ZONE } });
   await client.bandEvent.create({ data: { artistId, title: "Example Cancelled", type: "gig", status: "cancelled", startsAt: new Date(now + 2 * DAY) } });
-  await client.bandEvent.create({ data: { artistId, title: "Example Later", type: "gig", status: "confirmed", startsAt: new Date(now + 10 * DAY) } });
+  const later = await client.bandEvent.create({ data: { artistId, title: "Example Later", type: "gig", status: "confirmed", startsAt: new Date(now + 10 * DAY) } });
   await client.bandEvent.create({ data: { artistId: other.artistId, title: "Other Soon", type: "gig", status: "confirmed", startsAt: new Date(now + 2 * DAY) } });
   const overdue = await client.task.create({ data: { artistId, title: "Example late chore", dueAt: new Date(now - 2 * DAY) } });
   await client.task.create({ data: { artistId, title: "Example far chore", dueAt: new Date(now + 5 * DAY) } });
@@ -146,7 +150,12 @@ test("the daily digest is in-app only and covers this band's shows, due tasks an
   assert.equal(digest.date, bandToday(new Date(digest.generatedAt), ZONE));
   assert.deepEqual(digest.showsThisWeek.map((show) => [show.id, show.on]), [[soon.id, bandToday(soon.startsAt, ZONE)]]);
   assert.deepEqual(digest.tasksDue.map((task) => [task.id, task.overdue]), [[overdue.id, true]]);
-  assert.deepEqual(digest.needsYou.items.map((item) => item.key), ["overdue_tasks"]);
+  assert.deepEqual(digest.needsYou.items.map((item) => item.key), [
+    `advance_due:${soon.id}:no_active_lineup`,
+    `advance_due:${later.id}:timezone_missing`,
+    `promotion_due:${showPromotionTaskKey(soon.id, "announce")}`,
+    "overdue_tasks"
+  ]);
   assert.deepEqual(digest.hiddenByYou.map((row) => row.key), [`offer_waiting:${offer.id}`]);
   assert.deepEqual(digest.comingBack.map((row) => row.title), ["Answer the offer: Example offer night"]);
   assert.equal(JSON.stringify(digest).includes("Other"), false, "nothing from another band");

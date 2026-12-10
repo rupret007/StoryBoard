@@ -125,7 +125,19 @@ test("a draft sheet reads the saved totals and shares after a gross edit and a l
   assert.equal(shown.grossEditedByHand, true);
   assert.deepEqual(shown.expenses.map((expense) => expense.amountMinor), [2500]);
 
-  await operations.finalizeSettlement(artistId, settlement.id, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  const { SettlementsController } = await load("operations/operations.controller.js");
+  const finalizations = new SettlementsController(operations, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  const finalize = (body) => finalizations.finalize(settlement.id, ctx.owner, {}, artistId, body);
+  await assert.rejects(() => finalize({}), (error) => error.getStatus() === 400 && /review/i.test(error.message));
+  await assert.rejects(() => finalize({ expectedUpdatedAt: shown.settlement.updatedAt }),
+    (error) => error.getStatus() === 409 && /expenses changed/i.test(error.message));
+  assert.equal((await client.settlement.findUniqueOrThrow({ where: { id: settlement.id } })).status, "draft");
+  assert.equal(await client.documentSnapshot.count({ where: { settlementId: settlement.id } }), 0);
+
+  const reviewed = await sheets.save(artistId, eventId, {
+    deal: { type: "guarantee", guaranteeMinor: 50000 }, expectedUpdatedAt: shown.settlement.updatedAt
+  }, ctx.actor);
+  await finalize({ expectedUpdatedAt: reviewed.settlement.updatedAt });
   const finalized = await sheets.sheet(artistId, eventId);
   assert.deepEqual([finalized.grossMinor, finalized.expenseMinor, finalized.netMinor], [50000, 2500, 47500]);
 });
@@ -202,16 +214,16 @@ test("a positive settlement stays editable until its net is assigned to members"
   const deal = { type: "guarantee", guaranteeMinor: 20001 };
   const saved = await sheets.save(artistId, eventId, { deal }, ctx.actor);
   const id = saved.settlement.id;
-  const finalize = () => operations.finalizeSettlement(artistId, id, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
+  const finalize = (reviewed) => operations.finalizeSettlement(artistId, id, ctx.actor.actorLabel, ctx.actor.actorOperatorId, reviewed.settlement.updatedAt);
   assert.deepEqual(saved.splits, []);
-  await assert.rejects(finalize, /Assign member splits before finalizing/);
+  await assert.rejects(() => finalize(saved), /Assign member splits before finalizing/);
   assert.equal((await client.settlement.findUniqueOrThrow({ where: { id } })).status, "draft");
   assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 0);
 
   const splits = ctx.members.map((member) => ({ bandMemberId: member.id, basisPoints: 5000 }));
-  await sheets.save(artistId, eventId, { deal, splits }, ctx.actor);
-  assert.equal((await finalize()).id, id);
-  assert.equal((await finalize()).id, id);
+  const assigned = await sheets.save(artistId, eventId, { deal, splits }, ctx.actor);
+  assert.equal((await finalize(assigned)).id, id);
+  assert.equal((await finalize(assigned)).id, id);
   assert.equal(await client.documentSnapshot.count({ where: { settlementId: id } }), 1);
   assert.deepEqual((await payouts.list(artistId)).owed.map((row) => row.amountMinor).sort(), [10000, 10001]);
 });
@@ -273,6 +285,7 @@ test("a new band without a roster can finalize its settlement after adding show 
     title: "Example Hall Show", type: "gig", status: "confirmed", startsAt: "2030-10-12T17:00:00Z", timezone: "America/Chicago"
   });
   const settlement = await post("/settlements", { eventId: show.id, grossMinor: 10000 });
+  assert.equal(settlement.dealType, null, "manual settlements can still finalize without a review version");
   assert.deepEqual(settlement.splits, []);
   const item = await post("/merch/items", { name: "Example Tee", variant: "M", priceMinor: 1500, onHand: 5, lowStockAt: 3 });
   await post("/merch/sales", { eventId: show.id, itemId: item.id, quantity: 2 });
@@ -310,4 +323,57 @@ test("a settlement sheet write rolls back its numbers and splits when audit fail
   const before = await read();
   await assert.rejects(failing.save(artistId, eventId, { deal: { ...deal, guaranteeMinor: 30000 } }, ctx.actor), /Fixture audit unavailable/);
   assert.deepEqual(await read(), before);
+});
+
+test("owner-reviewed deal memo prefills a completed show's bonus and door share and finalizes exact merch, expenses and payouts", async () => {
+  const { artist, owner, members, event } = await band("complete", [6000, 4000]);
+  const artistId = artist.id;
+  const member = await operator(artistId, "member");
+  await client.bandEvent.update({ where: { id: event.id }, data: { status: "completed" } });
+  const offer = await client.dealOffer.create({ data: {
+    artistId, eventId: event.id, title: "Example offer", status: "accepted", offerAmountMinor: 40000,
+    currency: "USD", acceptedAt: new Date(), terms: "Guarantee versus door with a fixed show bonus."
+  } });
+  const item = await client.merchItem.create({ data: { artistId, name: "Example shirt", priceMinor: 2500 } });
+  await client.merchSale.create({ data: { artistId, eventId: event.id, itemId: item.id, quantity: 2, unitPriceMinor: 2500 } });
+  await client.expense.create({ data: { artistId, eventId: event.id, category: "travel", description: "Example travel", currency: "USD", amountMinor: 2500, incurredAt: new Date() } });
+  const reviewed = {
+    dealId: offer.id, expectedUpdatedAt: offer.updatedAt.toISOString(), expectedMemoVersion: null,
+    terms: { type: "guarantee_vs_door", doorSplitBasisPoints: 6000, bonusMinor: 7500 }
+  };
+  const before = await controller.get(event.id, member, {}, artistId);
+  assert.equal(before.dealNeedsReview, true);
+  assert.equal(before.terms, null);
+  await assert.rejects(controller.saveDealTerms(event.id, reviewed, member, {}, artistId), (error) => error.getStatus() === 403);
+  const prefill = await controller.saveDealTerms(event.id, reviewed, owner, {}, artistId);
+  assert.equal(prefill.termsSource, "deal");
+  assert.equal(prefill.terms.type, "guarantee_vs_door");
+  assert.equal(prefill.terms.doorSplitBasisPoints, 6000);
+  assert.equal(prefill.terms.bonusMinor, 7500);
+  assert.equal(prefill.terms.doorGrossMinor ?? null, null);
+  assert.equal(prefill.grossMinor, null);
+  assert.equal(prefill.merchSuggestedMinor, 5000);
+  await assert.rejects(controller.saveDealTerms(event.id, reviewed, owner, {}, artistId), (error) => error.getStatus() === 409);
+
+  const draft = await controller.save(event.id, {
+    currency: "USD", deal: { ...prefill.terms, doorGrossMinor: 100000 }, includeRecordedMerch: true, expectedUpdatedAt: null
+  }, member, {}, artistId);
+  assert.equal(draft.settlement.status, "draft");
+  assert.deepEqual([draft.grossMinor, draft.expenseMinor, draft.netMinor], [72500, 2500, 70000]);
+  assert.equal(draft.merchAppliedMinor, 5000);
+  const settlementId = draft.settlement.id;
+  const { SettlementsController } = await load("operations/operations.controller.js");
+  const operations = new operationsMod.OperationsService(prisma, audit, {});
+  const finalizations = new SettlementsController(operations, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  const receipt = { expectedUpdatedAt: draft.settlement.updatedAt };
+  await assert.rejects(finalizations.finalize(settlementId, member, {}, artistId, receipt), (error) => error.getStatus() === 403);
+  await assert.rejects(finalizations.finalize(settlementId, owner, {}, artistId, { expectedUpdatedAt: "2020-01-01T00:00:00Z" }),
+    (error) => error.getStatus() === 409);
+  const final = await finalizations.finalize(settlementId, owner, {}, artistId, receipt);
+  assert.equal(final.status, "finalized");
+  assert.equal(final.bonusMinor, 7500);
+  const splits = await client.memberSplit.findMany({ where: { settlementId }, orderBy: { basisPoints: "desc" } });
+  assert.deepEqual(splits.map(({ bandMemberId, amountMinor, paidAt }) => [bandMemberId, amountMinor, paidAt]),
+    [[members[0].id, 42000, null], [members[1].id, 28000, null]]);
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: settlementId, action: "settlement.finalized", actorOperatorId: owner.id } }), 1);
 });

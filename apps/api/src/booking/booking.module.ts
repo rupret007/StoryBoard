@@ -88,6 +88,6 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService },
     { provide: BOOKING_FOLLOW_UPS_SCHEDULED, useExisting: BookingFollowUpsService }
   ],
-  exports: [BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC, BOOKING_FOLLOW_UPS_SCHEDULED]
+  exports: [ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC, BOOKING_FOLLOW_UPS_SCHEDULED]
 })
 export class BookingModule {}
