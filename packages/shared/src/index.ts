@@ -89,3 +89,4 @@ export * from "./deliverable-email";
 export * from "./google-connect-notice";
 export * from "./ask-storyboard";
 export * from "./advance-reply";
+export * from "./weekly-manager-report";

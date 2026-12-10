@@ -173,7 +173,7 @@ export default async function DashboardPage() {
       <ComingUpCard week={bandWeek} />
       {setupCard}
       <p className="text-sm text-[var(--text-secondary)]">
-        <Link href="/digest" className="underline">Open today&apos;s digest</Link> for shows this week, tasks due and what you hid. It stays in the app; nothing is emailed.
+        <Link href="/digest" className="underline">Open today&apos;s digest</Link> for the weekly report, shows this week, tasks due and what you hid. The digest stays in the app; nothing is emailed.
       </p>
 
       {statsLoadError ? (

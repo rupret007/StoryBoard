@@ -1,7 +1,9 @@
+import type { CombinedWeeklyReport, WeeklyManagerReport } from "@storyboard/shared";
 import { PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { serverApiFetch } from "@/lib/api-server";
 import type { ManagerTodayHidden, ManagerTodayItem } from "../dashboard/today-card";
+import { WeeklyReport } from "./weekly-report";
 
 export type DailyDigest = {
   date: string;
@@ -15,6 +17,8 @@ export type DailyDigest = {
   tasksDueMore: number;
   finishedToday: string[];
   comingBack: { title: string; until: string }[];
+  weekly?: WeeklyManagerReport;
+  combined?: CombinedWeeklyReport | null;
 };
 
 function Section({ title, empty, children, count }: { title: string; empty: string; children: React.ReactNode; count: number }) {
@@ -71,6 +75,7 @@ export default async function DigestPage() {
             </ul>
             <p className="text-sm text-[var(--text-secondary)]">Undo any of these from Today on the <Link href="/dashboard" className="underline">dashboard</Link>.</p>
           </Section>
+          {digest.weekly ? <WeeklyReport report={digest.weekly} combined={digest.combined ?? null} artistId={digest.weekly.artistId} /> : null}
         </>
       )}
     </div>
