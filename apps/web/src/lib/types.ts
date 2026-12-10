@@ -565,7 +565,7 @@ export type ProjectReadinessResponse = { project: ArtistProject; readiness: Proj
 export type DealOffer = { id: string; title: string; status: string; offerAmountMinor?: number | null; currency: string; buyerName?: string | null; buyerEmail?: string | null; agreements: { id: string; version: number; status: string }[]; invoices: Invoice[] };
 export type Invoice = { id: string; number: string; status: string; recipientName: string; currency: string; totalMinor: number; paidMinor: number; dueAt?: string | null; eventId?: string | null; event?: { id: string; title: string } | null };
 export type Settlement = {
-  id: string; status: string; currency: string; grossMinor: number; expenseMinor: number; netMinor: number; event: BandEvent;
+  id: string; status: string; currency: string; grossMinor: number; expenseMinor: number; netMinor: number; event: BandEvent; updatedAt?: string;
   merch: { mismatchedCurrency: true } | {
     grossMinor: number;
     appliedMinor: number;

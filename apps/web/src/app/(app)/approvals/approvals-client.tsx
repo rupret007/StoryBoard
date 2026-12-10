@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
-import { GROKBOT_RESULT_REVIEW_ACTION, approvalEmailPreviews, approvalOneStep, grokBotReviewResultSchema, operatorActionErrorMessage, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -796,6 +796,7 @@ function ApprovalCard({
             {waitingSince ? <ApprovalAgeNote createdAt={approval.createdAt} observedAt={waitingSince} /> : null}
             {approval.pitchFit ? <ApprovalPitchFit fit={approval.pitchFit} /> : null}
             <ApprovalEmailPreview payload={approval.payload} id={approval.id} />
+            {approval.actionType === "calendar_hold_batch" ? <CalendarApprovalPreview payload={approval.payload} /> : null}
             {approval.actionType === SHOW_PROMOTION_APPROVAL && approval.eventId ? (
               <a className="mt-2 inline-flex min-h-11 items-center text-sm underline" href={showPromotionHref(approval.eventId)}>Open promotion kit</a>
             ) : null}
@@ -900,6 +901,20 @@ function ReconciliationHistory({
       </ol>
     </section>
   );
+}
+
+function CalendarApprovalPreview({ payload }: { payload: unknown }) {
+  const parsed = calendarHoldBatchPayloadSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  return <ul aria-label="Calendar events" className="mt-3 space-y-3 text-sm">
+    {parsed.data.holds.map((hold, index) => <li key={index} className="space-y-1 break-words rounded-lg border border-[var(--border)] p-3">
+      <p className="font-medium">{hold.kind === "confirmed" ? hold.title : `Hold for ${hold.title}`}</p>
+      <p>Starts {formatRecordedShowTime(hold.start, hold.timeZone)}</p>
+      <p>Ends {formatRecordedShowTime(hold.end, hold.timeZone)}</p>
+      {hold.location ? <p>{hold.location}</p> : null}
+      {hold.description ? <p className="whitespace-pre-wrap">{hold.description}</p> : null}
+    </li>)}
+  </ul>;
 }
 
 function PayloadPreview({ payload, title }: { payload: unknown; title: string }) {

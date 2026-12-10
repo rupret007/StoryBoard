@@ -31,7 +31,8 @@ export const bookedDetails = (artistId: string) => ({
 export async function finishBooking(
   tx: Prisma.TransactionClient, audit: AuditService,
   { artistId, id, venueId }: { artistId: string; id: string; venueId: string | null },
-  event: { id: string; startsAt: Date }, actor: { actorLabel: string; actorOperatorId: string }
+  event: { id: string; startsAt: Date }, actor: { actorLabel: string; actorOperatorId: string },
+  acknowledgedConflicts: string[] = []
 ) {
   const showDay = Date.parse(event.startsAt.toISOString().slice(0, 10));
   await tx.task.createMany({
@@ -70,6 +71,6 @@ export async function finishBooking(
   }, tx);
   await audit.log({
     artistId, ...actor, aggregateType: "BookingOpportunity", aggregateId: id,
-    action: "booking.booked", metadata: { eventId: event.id }
+    action: "booking.booked", metadata: { eventId: event.id, ...(acknowledgedConflicts.length && { acknowledgedConflicts }) }
   }, tx);
 }

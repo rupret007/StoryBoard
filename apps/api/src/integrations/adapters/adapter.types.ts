@@ -46,6 +46,8 @@ export interface CalendarHoldRequest {
   end: string;
   timeZone?: string;
   kind?: "hold" | "confirmed";
+  location?: string;
+  description?: string;
 }
 
 export interface GoogleCalendarAdapter {

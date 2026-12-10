@@ -23,3 +23,13 @@ test("confirmed gigs become busy Calendar events while legacy holds remain trans
     transparency: "transparent"
   });
 });
+
+test("confirmed Calendar event includes the reviewed location and description", () => {
+  const event = adapter.googleCalendarEventBody({
+    ...input, kind: "confirmed", location: "Example Hall, 12 Example Way",
+    description: "Load-in: 5:00 PM\nContact: Example Booker <booker@example.test>"
+  });
+  assert.equal(event.location, "Example Hall, 12 Example Way");
+  assert.equal(event.description, "Load-in: 5:00 PM\nContact: Example Booker &lt;booker@example.test&gt;");
+  assert.equal(event.attendees, undefined);
+});

@@ -231,7 +231,13 @@ export class SettlementsController extends ArtistController {
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createSettlement(artistId, this.parse(settlementCreateSchema, body), op.email, op.id); }
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSettlement(artistId, id, this.parse(settlementPatchSchema, body), op.email, op.id); }
   @Post(":id/merch") @HttpCode(200) async applyMerch(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSettlement(artistId, id, {}, op.email, op.id, { applyMerch: true }); }
-  @Post(":id/finalize") async finalize(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.finalizeSettlement(artistId, id, op.email, op.id); }
+  @Post(":id/finalize")
+  async finalize(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string, @Body() body?: unknown) {
+    const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertOwner(op.id, artistId);
+    const input = this.parse(z.object({ expectedUpdatedAt: z.iso.datetime({ offset: true }).optional() }).strict(), body);
+    return this.operations.finalizeSettlement(artistId, id, op.email, op.id, input.expectedUpdatedAt);
+  }
 }
 
 @Controller("ledger") @UseGuards(SessionAuthGuard)
