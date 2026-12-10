@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { ConfigService } from "@nestjs/config";
 import OpenAI from "openai";
 import { z } from "zod";
-import { CAMPAIGN_REPLY_READ_VERSION, defaultPreferredShowDays, isBookingOptedOut, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
+import { CAMPAIGN_REPLY_READ_VERSION, campaignReplyHoldLabel, defaultPreferredShowDays, isBookingOptedOut, isLoggedReplyThread, readCampaignReply, type CampaignReplyFacts } from "@storyboard/shared";
 import {
   ApprovalStatus,
   BookingCampaignDeliveryStatus,
@@ -101,7 +101,8 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
       proposedFeeMinor: read.proposedFeeMinor, proposedCurrency: read.proposedCurrency,
       proposedVenue: null, materialConditions: read.materialConditions, questions: read.questions, recommendedNextAction: read.recommendedNextAction,
       suggestedReplySubject: read.suggestedReply?.subject ?? null, suggestedReplyBody: read.suggestedReply?.body ?? null,
-      confidence: read.confidence, evidence: read.evidence, analysisMode: "rules", analysisModel: null, promptVersion: CAMPAIGN_REPLY_READ_VERSION, analyzedAt: new Date()
+      confidence: read.confidence, evidence: read.holds.length ? [...read.evidence, { venueHolds: read.holds }] : read.evidence,
+      analysisMode: "rules", analysisModel: null, promptVersion: CAMPAIGN_REPLY_READ_VERSION, analyzedAt: new Date()
     }
   };
 }
@@ -143,7 +144,7 @@ export class BookingRepliesService {
       loadReplyVoice(db, artistId),
       db.artist.findUnique({ where: { id: artistId }, select: { name: true } })
     ]);
-    return { pressKitUrl: profile?.pressKitUrl ?? null, liveVideoUrl: profile?.liveVideoUrl ?? null, signerName: voice?.signerName ?? artist?.name ?? null };
+    return { bandName: artist?.name ?? null, pressKitUrl: profile?.pressKitUrl ?? null, liveVideoUrl: profile?.liveVideoUrl ?? null, signerName: voice?.signerName ?? artist?.name ?? null };
   }
 
   /**
@@ -330,14 +331,33 @@ export class BookingRepliesService {
         analysis = analysisSchema.parse(JSON.parse(response.output_text));
       } catch { analysis = null; }
     }
+    const { read, data } = rulesReplyAnalysis(message, await this.replyFacts(artistId));
     if (!analysis) {
-      const { read, data } = rulesReplyAnalysis(message, await this.replyFacts(artistId));
       const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
       await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, kind: read.kind, read: "rules", promptVersion: CAMPAIGN_REPLY_READ_VERSION } });
       await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
       return row;
     }
-    const row = await this.prisma.client.bookingReply.update({ where: { id }, data: { intent: analysis.intent, summary: analysis.summary, proposedDate: analysis.proposedDate ? new Date(analysis.proposedDate) : null, proposedDates: analysis.proposedDate ? ([analysis.proposedDate.slice(0, 10)] as Prisma.InputJsonValue) : Prisma.JsonNull, proposedFeeMinor: analysis.proposedFeeMinor, proposedCurrency: analysis.proposedCurrency, proposedVenue: analysis.proposedVenue, materialConditions: analysis.materialConditions, questions: analysis.questions, recommendedNextAction: analysis.recommendedNextAction, suggestedReplySubject: analysis.suggestedReplySubject, suggestedReplyBody: analysis.suggestedReplyBody, confidence: analysis.confidence, evidence: analysis.evidence, analysisMode: "openai", analysisModel: this.config.get<string>("OPENAI_MODEL") ?? "gpt-5-mini", promptVersion: ANALYSIS_PROMPT_VERSION, analyzedAt: new Date() } });
+    const holdSummary = read.holds.slice(0, 4).map(campaignReplyHoldLabel).join(" ");
+    const row = await this.prisma.client.bookingReply.update({
+      where: { id },
+      data: {
+        intent: analysis.intent,
+        summary: holdSummary ? `${holdSummary} ${analysis.summary}` : analysis.summary,
+        // Only the rules reader may clear dates for the hold picker. A model
+        // can discuss blocked nights but cannot turn them into hold candidates.
+        proposedDate: data.proposedDate, proposedDates: data.proposedDates,
+        proposedFeeMinor: analysis.proposedFeeMinor, proposedCurrency: analysis.proposedCurrency,
+        proposedVenue: analysis.proposedVenue, materialConditions: analysis.materialConditions, questions: analysis.questions,
+        recommendedNextAction: holdSummary || read.needsTermsReview ? read.recommendedNextAction : analysis.recommendedNextAction,
+        suggestedReplySubject: read.needsTermsReview ? null : analysis.suggestedReplySubject,
+        suggestedReplyBody: read.needsTermsReview ? null : analysis.suggestedReplyBody,
+        confidence: analysis.confidence,
+        evidence: read.holds.length ? [...analysis.evidence, { venueHolds: read.holds }] : analysis.evidence,
+        analysisMode: "openai", analysisModel: this.config.get<string>("OPENAI_MODEL") ?? "gpt-5-mini",
+        promptVersion: ANALYSIS_PROMPT_VERSION, analyzedAt: new Date()
+      }
+    });
     await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, promptVersion: ANALYSIS_PROMPT_VERSION } });
     await this.recordIntentStage(artistId, row.opportunityId, row.intent, id, actorLabel, actorOperatorId);
     return row;

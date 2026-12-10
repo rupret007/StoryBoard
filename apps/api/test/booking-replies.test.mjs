@@ -818,6 +818,19 @@ test("a night already on hold for another band is not stored for the picker and 
   assert.equal(holdCalls[0].input.date, "2027-06-15");
 });
 
+test("campaign sync keeps the band's hold position and drops the night held for a different act", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("Jan 15 is being held for the Other Example Act. Example Band has 2nd hold on Jan 22.")
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  const [reply] = state.replies;
+  assert.deepEqual(reply.proposedDates, ["2027-01-22"]);
+  assert.deepEqual(reply.evidence.at(-1), { venueHolds: [{ date: "2027-01-22", position: 2, challenged: false }] });
+  assert.match(reply.summary, /Second hold for you/);
+  assert.match(reply.recommendedNextAction, /when the hold expires/);
+  assert.equal(state.approvals.length, 0);
+});
+
 test("an offer read by rules stores the fee and moves the booking to offer", async () => {
   const { service, state } = serviceFixture({
     existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" },
