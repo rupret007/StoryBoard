@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Headers, Post, Req, UseGuards } from "@nestjs/common";
-import { managerTodayPrepareSchema, todayFeedbackSchema, todayFeedbackUndoSchema } from "@storyboard/shared";
+import { managerTodayPrepareSchema, todayFeedbackSchema, todayFeedbackUndoSchema, weeklyReportEmailDraftSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
@@ -86,13 +86,33 @@ export class ManagerTodayController {
     return { ...result, artistId, canPrepare: true };
   }
 
-  /** The daily digest, in the app only. Read-only for every member; never emailed from here. */
+  /** The daily digest plus this band's weekly report. Read-only; never emailed from here. */
   @Get("digest")
   async digest(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
     @Headers("x-artist-id") artistHeader?: string
   ) {
-    return this.digests.digest(await this.artistId(operator.id, req, artistHeader));
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    const role = await this.roles.getRole(operator.id, artistId);
+    return this.digests.digest(artistId, new Date(), { operatorId: operator.id, role });
+  }
+
+  /**
+   * Owner only: put the weekly report in Approvals as a Gmail-draft request
+   * addressed to the owner. Never sends.
+   */
+  @Post("digest/email-draft")
+  async emailDraft(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertOwner(operator.id, artistId);
+    const parsed = weeklyReportEmailDraftSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.digests.prepareEmailDraft(artistId, { operatorId: operator.id, email: operator.email }, parsed.data.scope ?? "band");
   }
 }
