@@ -11,19 +11,16 @@ export type GrokBotKind = "call" | "negotiate" | "research" | "reply_chase" | "o
 const PLAN_KINDS = new Set<GrokBotKind>(["call", "negotiate", "reply_chase"]);
 
 const KIND_LABELS: Record<GrokBotKind, string> = {
-  call: "Call the venue",
-  negotiate: "Help negotiate",
+  call: "Prepare for a call",
+  negotiate: "Review an offer",
   research: "Research",
   reply_chase: "Chase a reply",
   other: "Something else"
 };
 
-type EscalationResult = { id: string; status: string; lastError: string | null };
+type EscalationResult = { id: string; status: string };
 
-/**
- * Sends one escalation to Grok Bot (signed webhook). Grok Bot's answer comes back as a note
- * or a pending approval; nothing is sent to a venue from here.
- */
+/** Prepares a handoff for owner review in the selected band. */
 export function AskGrokBot({
   artistId,
   defaultKind = "research",
@@ -55,12 +52,16 @@ export function AskGrokBot({
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
+    if (!artistId) {
+      setError("Reload the page to verify your band.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch<EscalationResult>("/grokbot/escalations", {
+      await apiFetch<EscalationResult>("/grokbot/escalations", {
         method: "POST",
-        ...(artistId ? { artistId } : {}),
+        artistId,
         json: {
           kind,
           summary,
@@ -72,15 +73,7 @@ export function AskGrokBot({
           ...(PLAN_KINDS.has(kind) && ask.trim() ? { ask: ask.trim() } : {})
         }
       });
-      setResult(
-        res.status === "awaiting_approval"
-          ? "Saved for an owner to approve. Nothing goes to Grok Bot until then; see Grok Bot handoffs."
-          : res.status === "sent"
-          ? "Sent to Grok Bot. Its answer will show up here as a note or an approval."
-          : res.status === "not_configured"
-            ? "Saved, but the Grok Bot webhook isn't set up on this server yet."
-            : `Couldn't reach Grok Bot (${res.lastError ?? "unknown error"}). It's saved in the activity log.`
-      );
+      setResult("Saved for an owner to approve. Nothing goes to Grok Bot until then.");
       setOpen(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -106,7 +99,7 @@ export function AskGrokBot({
         </button>
       ) : (
         <div className="grid gap-2 rounded-lg border border-[var(--border)] p-3">
-          <label className="text-xs font-medium text-[var(--text-secondary)]" htmlFor={`${formId}-kind`}>What should Grok Bot do?</label>
+          <label className="text-xs font-medium text-[var(--text-secondary)]" htmlFor={`${formId}-kind`}>What should Grok Bot prepare?</label>
           <select id={`${formId}-kind`} className="sb-input min-h-11" value={kind} onChange={(e) => setKind(e.target.value as GrokBotKind)}>
             {(Object.keys(KIND_LABELS) as GrokBotKind[]).map((k) => (
               <option key={k} value={k}>{KIND_LABELS[k]}</option>
@@ -131,14 +124,14 @@ export function AskGrokBot({
               </div>
               <label className="text-xs font-medium text-[var(--text-secondary)]" htmlFor={`${formId}-ask`}>The ask (optional)</label>
               <input id={`${formId}-ask`} className="sb-input min-h-11" maxLength={300} value={ask} onChange={(e) => setAsk(e.target.value)} />
-              <p className="text-xs text-[var(--text-muted)]">Grok Bot speaks as the band&apos;s booking manager and says it is an AI if asked. The fee floor comes from your booking rules.</p>
+              <p className="text-xs text-[var(--text-muted)]">Grok Bot says it is an AI if asked. The fee floor comes from your booking rules.</p>
             </fieldset>
           ) : null}
-          <p className="text-xs text-[var(--text-muted)]">An owner approves the handoff first. Grok Bot answers with a note or a draft for you to approve. It never sends anything on its own.</p>
+          <p className="text-xs text-[var(--text-muted)]">An owner reviews the packet before it goes to Grok Bot. It never sends anything on its own.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="sb-btn-primary min-h-11" disabled={busy || !summary.trim()} onClick={() => void submit()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-              Send to Grok Bot
+              Prepare handoff
             </button>
             <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
           </div>
