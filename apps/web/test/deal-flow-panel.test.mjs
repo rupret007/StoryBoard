@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { bookingCopyLintViolations } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { ApiHttpError } from "../src/lib/api.ts";
 
 const deal = (patch) => ({
   id: "d1", title: "Example Hall offer", status: "proposed", offer: { feeMinor: 40000, currency: "USD", date: "2027-03-13" },
@@ -18,7 +19,7 @@ function load(requests, refreshes, respond = async () => ({})) {
       "lucide-react": { Handshake: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
-      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      "@/lib/api": { ApiHttpError, scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -88,6 +89,25 @@ test("a counter goes to Approvals with the fee in cents; one waiting counter hid
   button(component.render(props), "Yes, book it").props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests).at(-1), ["test-band", "/deal-flow/d1/accept", "POST", { basis: "our_counter" }]);
+});
+
+test("an offer conflict is shown before the operator can explicitly book anyway", async () => {
+  const requests = [];
+  const component = load(requests, [], async () => {
+    if (requests.length === 1) throw new ApiHttpError(409, "Conflicts on that date: Example Drummer away.");
+    return {};
+  });
+  const props = { artistId: "test-band", canManage: true, deals: [deal()], loadError: false };
+  button(component.render(props), "Accept their offer").props.onClick();
+  button(component.render(props), "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  const warning = component.render(props);
+  assert.match(text(warning), /Example Drummer away/);
+  button(warning, "Book despite conflicts").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests).map((request) => request[3]), [
+    { basis: "their_offer" }, { basis: "their_offer", acknowledgeConflicts: true }
+  ]);
 });
 
 test("bad fees, missing email, viewers, failures and empty lists are honest", async () => {

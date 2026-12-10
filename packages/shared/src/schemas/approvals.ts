@@ -57,7 +57,9 @@ export const calendarHoldItemSchema = z.object({
   start: z.string().min(1),
   end: z.string().min(1),
   timeZone: z.string().optional(),
-  kind: z.enum(["hold", "confirmed"]).optional()
+  kind: z.enum(["hold", "confirmed"]).optional(),
+  location: z.string().optional(),
+  description: z.string().optional()
 });
 
 export const calendarHoldBatchPayloadSchema = z.object({

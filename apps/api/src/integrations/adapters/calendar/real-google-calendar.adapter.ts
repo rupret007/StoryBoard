@@ -10,7 +10,11 @@ export function googleCalendarEventBody(input: CalendarHoldRequest) {
     summary: confirmed ? input.title : `HOLD: ${input.title}`,
     start: { dateTime: input.start, timeZone },
     end: { dateTime: input.end, timeZone },
-    transparency: confirmed ? "opaque" as const : "transparent" as const
+    transparency: confirmed ? "opaque" as const : "transparent" as const,
+    ...(input.location && { location: input.location }),
+    ...(input.description && {
+      description: input.description.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+    })
   };
 }
 

@@ -6,6 +6,7 @@ type FeedEvent = {
   status: BandEventStatus;
   title: string;
   startsAt: Date | null;
+  allDay?: boolean;
   endsAt: Date | null;
   updatedAt: Date;
   locationName: string | null;
@@ -39,6 +40,7 @@ function fold(line: string): string {
 }
 
 const utc = (instant: Date) => instant.toISOString().replace(/[-:]|\.\d{3}/g, "");
+const day = (instant: Date) => utc(instant).slice(0, 8);
 
 export function renderCalendar(artistName: string, events: FeedEvent[]): string {
   const lines = [
@@ -47,17 +49,21 @@ export function renderCalendar(artistName: string, events: FeedEvent[]): string 
   ];
   for (const event of events) {
     if (!event.startsAt) continue;
-    const end = event.endsAt ?? new Date(event.startsAt.getTime() + 7_200_000);
+    const timeLines = event.allDay
+      ? [`DTSTART;VALUE=DATE:${day(event.startsAt)}`, `DTEND;VALUE=DATE:${day(new Date(+event.startsAt + 86_400_000))}`]
+      : [`DTSTART:${utc(event.startsAt)}`, `DTEND:${utc(event.endsAt ?? new Date(+event.startsAt + 7_200_000))}`];
     const type = event.type.charAt(0).toUpperCase() + event.type.slice(1);
     const location = event.venue
       ? [event.venue.name, event.venue.city].filter(Boolean).join(", ")
       : event.locationName;
     lines.push(
       "BEGIN:VEVENT", `UID:${escapeText(event.id)}@storyboard`, `DTSTAMP:${utc(event.updatedAt)}`,
-      `DTSTART:${utc(event.startsAt)}`, `DTEND:${utc(end)}`, `SUMMARY:${escapeText(event.title.trim().toLowerCase() === event.type ? type : `${event.title} (${type})`)}`
+      ...timeLines, `SUMMARY:${escapeText(event.title.trim().toLowerCase() === event.type ? type : `${event.title} (${type})`)}`
     );
     if (location) lines.push(`LOCATION:${escapeText(location)}`);
-    lines.push(`STATUS:${statuses[event.status]}`, "END:VEVENT");
+    lines.push(`STATUS:${statuses[event.status]}`);
+    if (event.status === "hold") lines.push("TRANSP:TRANSPARENT");
+    lines.push("END:VEVENT");
   }
   return [...lines, "END:VCALENDAR", ""].map(fold).join("\r\n");
 }

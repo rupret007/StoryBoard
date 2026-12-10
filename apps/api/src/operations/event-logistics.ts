@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
+import { formatMinorAmount } from "@storyboard/shared";
 import { approvalExecutionLeaseIsActive } from "../approvals/approval-lifecycle";
 import {
   terminalApprovalReconciliation,
   type ApprovalReconciliationSource
 } from "../approvals/approval-reconciliation";
+import type { Prisma } from "../generated/prisma/client";
 
 export const EVENT_LOGISTICS_POLICY_VERSION = "event_logistics_v1" as const;
 export const EVENT_LOGISTICS_CHANNELS = ["calendar", "drive"] as const;
@@ -14,6 +16,7 @@ export type EventLogisticsChannelState = "complete" | "simulated" | "not_prepare
 
 export type EventLogisticsEvent = {
   id: string;
+  artistId?: string;
   type: string;
   opportunityId?: string | null;
   title: string;
@@ -23,7 +26,23 @@ export type EventLogisticsEvent = {
   timezone: string | null;
   calendarEventId?: string | null;
   driveFolderUrl?: string | null;
+  locationName?: string | null;
+  address?: string | null;
+  loadInAt?: Date | null;
+  setAt?: Date | null;
+  curfewAt?: Date | null;
+  guaranteeMinor?: number | null;
+  currency?: string;
+  venue?: { artistId: string; name: string; addressLine: string | null; city: string; primaryContact?: CalendarContact | null } | null;
+  contact?: CalendarContact | null;
 };
+
+type CalendarContact = { artistId: string; fullName: string; email: string | null };
+const contactSelect = { artistId: true, fullName: true, email: true } as const;
+export const eventLogisticsCalendarInclude = {
+  venue: { select: { artistId: true, name: true, addressLine: true, city: true, primaryContact: { select: contactSelect } } },
+  contact: { select: contactSelect }
+} satisfies Prisma.BandEventInclude;
 
 export type EventLogisticsApproval = {
   id: string;
@@ -100,8 +119,8 @@ function validDate(value: Date | null): value is Date {
   return value instanceof Date && Number.isFinite(value.getTime());
 }
 
-function dateValue(value: Date | null) {
-  return validDate(value) ? value.toISOString() : null;
+function dateValue(value: Date | null | undefined) {
+  return value && validDate(value) ? value.toISOString() : null;
 }
 
 function validTimezone(value: string | null) {
@@ -124,13 +143,35 @@ function eventLocalDate(event: EventLogisticsEvent) {
   return `${values.get("year")}-${values.get("month")}-${values.get("day")}`;
 }
 
-/** Fingerprints only authoritative provider-write inputs. Event type/status are validated separately. */
-export function eventLogisticsFingerprint(event: EventLogisticsEvent): string {
+function calendarDetails(event: EventLogisticsEvent) {
+  const venue = event.venue?.artistId === event.artistId ? event.venue : null;
+  const contact = [event.contact, venue?.primaryContact].find((candidate) => candidate && candidate.artistId === event.artistId);
+  const location = [event.locationName?.trim() || venue?.name, event.address?.trim() || venue?.addressLine, venue?.city]
+    .filter(Boolean).join(", ");
+  const lines: string[] = [];
+  if (validTimezone(event.timezone)) {
+    const clock = new Intl.DateTimeFormat("en-US", {
+      timeZone: event.timezone!, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+    });
+    for (const [label, time] of [["Load-in", event.loadInAt], ["Set", event.setAt], ["Curfew", event.curfewAt]] as const) {
+      if (time && validDate(time)) lines.push(`${label}: ${clock.format(time)}`);
+    }
+  }
+  if (contact) lines.push(`Venue contact: ${contact.fullName}${contact.email ? ` (${contact.email})` : ""}`);
+  if (event.guaranteeMinor != null && event.currency) {
+    lines.push(`Guarantee: ${formatMinorAmount(event.guaranteeMinor, event.currency)}`);
+  }
+  return { ...(location && { location }), ...(lines.length && { description: lines.join("\n") }) };
+}
+
+/** Fingerprints the reviewed provider inputs. Event type/status are validated separately. */
+export function eventLogisticsFingerprint(event: EventLogisticsEvent, channel: EventLogisticsChannel = "calendar"): string {
   const authoritative = JSON.stringify({
     title: event.title,
     startsAt: dateValue(event.startsAt),
     endsAt: dateValue(event.endsAt),
-    timezone: event.timezone
+    timezone: event.timezone,
+    ...(channel === "calendar" ? calendarDetails(event) : {})
   });
   return createHash("sha256").update(authoritative).digest("hex");
 }
@@ -342,7 +383,7 @@ export function assessEventLogistics(event: EventLogisticsEvent, approvals: Even
   const eventFingerprint = eventLogisticsFingerprint(event);
   const channels = {
     calendar: channelAssessment(event, approvals, eventFingerprint, "calendar"),
-    drive: channelAssessment(event, approvals, eventFingerprint, "drive")
+    drive: channelAssessment(event, approvals, eventLogisticsFingerprint(event, "drive"), "drive")
   };
   const eligible = blockingReasons.length === 0;
   const preparableChannels = eligible ? EVENT_LOGISTICS_CHANNELS.filter((channel) => {
@@ -375,7 +416,7 @@ function logisticsPayload(event: EventLogisticsEvent, channel: EventLogisticsCha
   const context = { policyVersion: EVENT_LOGISTICS_POLICY_VERSION, eventId: event.id, eventFingerprint: fingerprint, channel, attempt, sourceKey };
   if (channel === "calendar") {
     return {
-      holds: [{ title: event.title, start: event.startsAt!.toISOString(), end: event.endsAt!.toISOString(), timeZone: event.timezone!, kind: "confirmed" }],
+      holds: [{ title: event.title, start: event.startsAt!.toISOString(), end: event.endsAt!.toISOString(), timeZone: event.timezone!, kind: "confirmed", ...calendarDetails(event) }],
       eventLogistics: context
     };
   }
@@ -388,12 +429,13 @@ export function planEventLogisticsApprovals(event: EventLogisticsEvent, approval
   const allowedRetries = new Set(options.allowRetryChannels ?? []);
   const channels = EVENT_LOGISTICS_CHANNELS.filter((channel) => assessment.preparableChannels.includes(channel) || (assessment.retryableChannels.includes(channel) && allowedRetries.has(channel)));
   const specs = channels.map((channel): EventLogisticsApprovalSpec => {
+    const fingerprint = channel === "calendar" ? assessment.eventFingerprint : eventLogisticsFingerprint(event, "drive");
     const matchingAttempts = approvals.flatMap((approval) => {
       const parsed = parseEventLogisticsApprovalSourceKey(approval.sourceKey);
-      return parsed?.eventId === event.id && parsed.eventFingerprint === assessment.eventFingerprint && parsed.channel === channel ? [parsed.attempt] : [];
+      return parsed?.eventId === event.id && parsed.eventFingerprint === fingerprint && parsed.channel === channel ? [parsed.attempt] : [];
     });
     const attempt = matchingAttempts.length ? Math.max(...matchingAttempts) + 1 : 1;
-    const sourceKey = eventLogisticsApprovalSourceKey(event.id, assessment.eventFingerprint, channel, attempt);
+    const sourceKey = eventLogisticsApprovalSourceKey(event.id, fingerprint, channel, attempt);
     return {
       channel,
       eventId: event.id,
@@ -403,7 +445,7 @@ export function planEventLogisticsApprovals(event: EventLogisticsEvent, approval
       title: channel === "calendar" ? `Add ${event.title} to Google Calendar` : `Create Drive folder for ${event.title}`,
       actionType: channel === "calendar" ? "calendar_hold_batch" : "drive_ensure_folder",
       status: "pending",
-      payload: logisticsPayload(event, channel, sourceKey, attempt, assessment.eventFingerprint),
+      payload: logisticsPayload(event, channel, sourceKey, attempt, fingerprint),
       opportunityId: event.opportunityId ?? null
     };
   });

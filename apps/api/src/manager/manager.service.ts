@@ -32,7 +32,7 @@ import { deterministicShowReadiness } from "../operations/event-readiness";
 import { deterministicEventDayOf } from "../operations/event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "../operations/project-plan";
 import { SHOW_ADVANCE_VERSION, showAdvanceSourceKey, showAdvanceTaskSpecs } from "../operations/show-advance";
-import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, eventLogisticsActionMatchesCurrent, planEventLogisticsApprovals, type PrepareEventLogisticsApprovalsAction } from "../operations/event-logistics";
+import { EVENT_LOGISTICS_POLICY_VERSION, assessEventLogistics, eventLogisticsCalendarInclude, eventLogisticsActionMatchesCurrent, planEventLogisticsApprovals, type PrepareEventLogisticsApprovalsAction } from "../operations/event-logistics";
 import type { ApprovalsService } from "../approvals/approvals.service";
 import { APPROVALS_SERVICE } from "../approvals/approvals.tokens";
 import { managerActionMayExecuteDirectly, managerActionMayPrepareApproval } from "./manager-policy";
@@ -1159,7 +1159,7 @@ export class ManagerService {
       this.prisma.client.managerInitiative.findMany({ where: { artistId, status: { in: [ManagerInitiativeStatus.proposed, ManagerInitiativeStatus.active, ManagerInitiativeStatus.blocked] } }, take: 30 }),
       this.prisma.client.task.findMany({ where: { artistId, OR: [{ status: { not: "done" } }, { initiativeId: { not: null } }] }, include: { bandMember: { select: { id: true, name: true } }, prerequisites: { select: { prerequisiteTask: { select: { id: true, title: true, status: true, dueAt: true } } } }, dependents: { select: { task: { select: { id: true, title: true, status: true, dueAt: true } } } } }, orderBy: { dueAt: "asc" }, take: 100 }),
       this.prisma.client.bookingOpportunity.findMany({ where: { artistId, stage: { not: "closed" } }, include: { venue: true }, orderBy: { updatedAt: "desc" }, take: 30 }),
-      this.prisma.client.bandEvent.findMany({ where: { artistId, status: { in: ["draft", "hold", "confirmed"] } }, include: { participants: true, tasks: true, schedule: { orderBy: { sortOrder: "asc" } }, setlist: { include: { items: { select: { id: true, itemType: true, label: true, song: { select: { id: true, title: true, durationSeconds: true } } } } } }, deals: { include: { agreements: { select: { id: true, status: true } }, invoices: { select: { id: true, totalMinor: true, paidMinor: true, status: true, currency: true } } } }, invoices: { select: { id: true, totalMinor: true, paidMinor: true, status: true, currency: true } }, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, select: { id: true, eventId: true, sourceKey: true, actionType: true, status: true, executionAttemptedAt: true, payload: true, createdAt: true, updatedAt: true, reconciliations: { select: { outcome: true, createdAt: true } } } } }, orderBy: { startsAt: "asc" }, take: 30 }),
+      this.prisma.client.bandEvent.findMany({ where: { artistId, status: { in: ["draft", "hold", "confirmed"] } }, include: { ...eventLogisticsCalendarInclude, participants: true, tasks: true, schedule: { orderBy: { sortOrder: "asc" } }, setlist: { include: { items: { select: { id: true, itemType: true, label: true, song: { select: { id: true, title: true, durationSeconds: true } } } } } }, deals: { include: { agreements: { select: { id: true, status: true } }, invoices: { select: { id: true, totalMinor: true, paidMinor: true, status: true, currency: true } } } }, invoices: { select: { id: true, totalMinor: true, paidMinor: true, status: true, currency: true } }, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, select: { id: true, eventId: true, sourceKey: true, actionType: true, status: true, executionAttemptedAt: true, payload: true, createdAt: true, updatedAt: true, reconciliations: { select: { outcome: true, createdAt: true } } } } }, orderBy: { startsAt: "asc" }, take: 30 }),
       this.prisma.client.artistProject.findMany({ where: { artistId, status: { in: ["draft", "active", "paused"] } }, include: { tasks: true, expenses: true, events: { select: { id: true } } }, orderBy: { dueAt: "asc" }, take: 30 }),
       this.prisma.client.dealOffer.findMany({ where: { artistId, status: { in: ["draft", "proposed", "negotiating", "accepted"] } }, orderBy: { updatedAt: "desc" }, take: 30 }),
       this.prisma.client.invoice.findMany({ where: { artistId, status: { in: ["issued", "partially_paid", "overdue"] } }, orderBy: { dueAt: "asc" }, take: 30 }),
@@ -1179,8 +1179,8 @@ export class ManagerService {
     const goalMeasurements = await this.measurementsForGoals(this.prisma.client, artistId, goals);
     const knowledgeHealth = deterministicManagerKnowledgeHealth({ profile, memoryFacts: memoryFacts.filter((fact) => fact.sensitivity === "normal") });
     const reasoningMemoryFacts = projectManagerMemoryForReasoning(profile, memoryFacts);
-    const eventsWithSignals = events.map((event) => {
-      const logisticsAssessment = assessEventLogistics(event, event.approvals);
+    const eventsWithSignals = events.map(({ venue, contact, ...event }) => {
+      const logisticsAssessment = assessEventLogistics({ ...event, venue, contact }, event.approvals);
       if (event.type !== "gig") return { ...event, readiness: null, dayOf: null, logisticsAssessment };
       const readiness = deterministicShowReadiness(event, members);
       return { ...event, readiness, dayOf: deterministicEventDayOf(event, readiness, members), logisticsAssessment };
@@ -1289,6 +1289,9 @@ export class ManagerService {
     );
     return {
       ...facts,
+      events: facts.events.map(({ approvals, ...event }) => ({
+        ...event, approvals: (approvals ?? []).map((approval) => ({ ...approval, payload: undefined }))
+      })),
       members: facts.members.map((member) => ({ id: member.id, name: member.name, roles: member.roles, instruments: member.instruments })),
       teamLoad: facts.teamLoad ? { ...facts.teamLoad, members: facts.teamLoad.members.map((member) => Object.fromEntries(Object.entries(member).filter(([key]) => key !== "availabilityNote"))) } : facts.teamLoad,
       memoryFacts,
@@ -2807,7 +2810,7 @@ export class ManagerService {
   private eventLogisticsTarget(client: Pick<Prisma.TransactionClient, "bandEvent">, artistId: string, eventId: string) {
     return client.bandEvent.findFirst({
       where: { id: eventId, artistId },
-      include: { approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }
+      include: { ...eventLogisticsCalendarInclude, approvals: { where: { artistId, sourceKey: { startsWith: `${EVENT_LOGISTICS_POLICY_VERSION}:` } }, include: { reconciliations: { select: { outcome: true, createdAt: true } } }, orderBy: { createdAt: "asc" } } }
     });
   }
   private async owned(model: "bandMember" | "managerGoal" | "managerInitiative", artistId: string, id: string) { const where = { id, artistId }; const row = model === "bandMember" ? await this.prisma.client.bandMember.findFirst({ where, select: { id: true } }) : model === "managerGoal" ? await this.prisma.client.managerGoal.findFirst({ where, select: { id: true } }) : await this.prisma.client.managerInitiative.findFirst({ where, select: { id: true } }); if (!row) throw new NotFoundException("Record not found"); return row; }

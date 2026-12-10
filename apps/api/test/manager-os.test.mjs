@@ -4222,12 +4222,13 @@ test("event patches validate the merged schedule before write or audit", async (
     loadInAt: new Date("2026-09-18T18:00:00.000Z"), soundcheckAt: null,
     doorsAt: new Date("2026-09-18T20:00:00.000Z"), setAt: new Date("2026-09-18T21:00:00.000Z"), curfewAt: null
   };
-  const service = new operationsMod.OperationsService({ client: {
+  const db = {
     bandEvent: {
       findFirst: async ({ where }) => where.artistId === "artist-a" ? existing : null,
       update: async () => { updates += 1; return { id: "event-a", status: "confirmed" }; }
     }
-  } }, { log: async () => { audits += 1; } }, {});
+  };
+  const service = new operationsMod.OperationsService({ client: { ...db, $transaction: (run) => run(db) } }, { log: async () => { audits += 1; } }, {});
   await assert.rejects(
     () => service.patchEvent("artist-a", "event-a", { soundcheckAt: "2026-09-18T22:00:00.000Z" }, "owner@test", "operator-a"),
     /Soundcheck must be before doors/i

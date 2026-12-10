@@ -1,4 +1,5 @@
-import { isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
+import { ConflictException } from "@nestjs/common";
+import { HOLD_CONFLICT_PREFIX, blockingHoldConflicts, isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
@@ -17,6 +18,17 @@ export const opportunityConflictBatchSize = 50;
 export async function opportunityDateConflicts(db: ConflictDB, artistId: string, input: ConflictDate, now = new Date()) {
   const [conflicts] = await opportunityDatesConflicts(db, artistId, [input], now);
   return conflicts!;
+}
+
+/** Run the same date check used by hold review before committing a hold or confirmation. */
+export async function assertShowDateReviewed(
+  db: ConflictDB, artistId: string, input: ConflictDate, acknowledgeConflicts?: boolean
+) {
+  const conflicts = blockingHoldConflicts(await opportunityDateConflicts(db, artistId, input));
+  if (conflicts.length && !acknowledgeConflicts) {
+    throw new ConflictException(`${HOLD_CONFLICT_PREFIX} ${conflicts.map(({ label }) => label).join(" · ")}. Check with the band before continuing.`);
+  }
+  return conflicts.map(({ kind }) => kind);
 }
 
 export async function opportunityDatesConflicts(db: ConflictDB, artistId: string, inputs: ConflictDate[], now = new Date()) {

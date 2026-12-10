@@ -13,7 +13,11 @@ function serviceFixture() {
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
   let event = null;
   const tx = {
+    managerSettings: { findUnique: async () => null },
+    memberUnavailability: { findMany: async () => [] },
+    memberUnavailabilityRule: { findMany: async () => [] },
     bookingOpportunity: {
+      findMany: async () => [],
       findFirst: async ({ where }) => where.id === row.id && where.artistId === row.artistId ? { ...row } : null,
       findFirstOrThrow: async () => ({ ...row }),
       updateMany: async ({ where, data }) => {
@@ -25,6 +29,7 @@ function serviceFixture() {
       }
     },
     bandEvent: {
+      findMany: async () => [],
       findUnique: async () => event,
       create: async ({ data }) => { calls.created += 1; event = { id: "event-a", ...data }; return event; }
     }
@@ -97,6 +102,22 @@ test("confirmation preserves independently advanced linked gig details", async (
   assert.deepEqual(calls.audits.map((audit) => audit.action), ["booking.stage_changed"]);
 });
 
+test("confirmation promotes a linked held gig without changing its schedule", async () => {
+  const { service, calls, input, setEvent, getEvent, tx } = serviceFixture();
+  const event = { id: "event-a", artistId: "artist-a", title: "Example Show", type: "gig", status: "hold",
+    startsAt: new Date("2030-02-15T01:00:00Z"), endsAt: new Date("2030-02-15T04:00:00Z"), timezone: "America/Chicago" };
+  setEvent(event);
+  tx.bandEvent.update = async ({ where, data }) => {
+    assert.deepEqual(where, { id: event.id, artistId: event.artistId });
+    setEvent({ ...event, ...data });
+    return getEvent();
+  };
+  await service.updateStage("artist-a", "opp-a", input("confirmed"));
+  assert.deepEqual(getEvent(), { ...event, status: "confirmed" });
+  assert.equal(calls.created, 0);
+  assert.deepEqual(calls.audits.map((audit) => audit.action), ["event.confirmed_from_opportunity", "booking.stage_changed"]);
+});
+
 test("serialization and concurrent linked-gig creation errors require a fresh review", async () => {
   const { service, calls, input } = serviceFixture();
   for (const code of ["P2034", "P2002"]) {
@@ -112,6 +133,22 @@ test("stage HTTP input requires a precise version and rejects unknown data", () 
   for (const invalid of [{ stage: "confirmed" }, { ...valid, expectedUpdatedAt: "2026-09-06" }, { ...valid, expectedUpdatedAt: "2026-09-06T18:00:00" }, { ...valid, expectedUpdatedAt: "not-a-date" }, { ...valid, stage: "pitch" }, { ...valid, artistId: "artist-b" }]) {
     assert.equal(bookingOpportunityStageSchema.safeParse(invalid).success, false);
   }
+});
+
+test("confirmation checks time off before writing and records an explicit override", async () => {
+  const { service, row, calls, input, tx } = serviceFixture();
+  row.targetDate = new Date("2031-02-15T12:00:00Z");
+  tx.memberUnavailability.findMany = async ({ where }) => {
+    assert.equal(where.artistId, row.artistId);
+    return [{ bandMemberId: "member-a", bandMember: { name: "Example Drummer" },
+      startsOn: new Date("2031-02-15"), endsOn: new Date("2031-02-15") }];
+  };
+  const confirm = input("confirmed");
+  await assert.rejects(service.updateStage(row.artistId, row.id, confirm), /Example Drummer away/);
+  assert.equal(calls.updated, 0);
+  assert.equal(calls.created, 0);
+  await service.updateStage(row.artistId, row.id, { ...confirm, acknowledgeConflicts: true });
+  assert.deepEqual(calls.audits.at(-1).metadata.acknowledgedConflicts, ["time_off"]);
 });
 
 test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
