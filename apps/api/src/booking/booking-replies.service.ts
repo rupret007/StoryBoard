@@ -251,7 +251,12 @@ export class BookingRepliesService {
             : null;
       try {
         const messages = await adapters.gmail.getTrackedThread(delivery.providerThreadId!);
-        for (const message of messages.filter((item) => !item.isFromUser && item.messageId !== delivery.providerMessageId)) {
+        // Process current messages before history so an old decline cannot
+        // close a booking after the venue returned with a new offer.
+        const inbound = messages
+          .filter((item) => !item.isFromUser && item.messageId !== delivery.providerMessageId)
+          .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+        for (const message of inbound) {
           const exists = await this.prisma.client.bookingReply.findUnique({ where: { artistId_providerMessageId: { artistId, providerMessageId: message.messageId } }, select: { id: true } });
           if (exists) continue;
           let rules = facts && (message.bodyText || message.snippet) ? rulesReplyAnalysis(message, facts) : null;
@@ -262,15 +267,43 @@ export class BookingRepliesService {
           }
           // Contact rules apply on arrival even when analysis waits for the model.
           const read = rules?.read ?? readTrackedReply(message);
+          const venuePassed = read.kind === "opt_out" || (read.kind === "not_booking" && !read.offeredDates.length);
+          const venueOffered = read.kind === "offer" || read.kind === "offered_date" ||
+            (read.kind === "said_yes" && read.offeredDates.length > 0);
           const replyId = await this.prisma.client.$transaction(async (tx) => {
+            // Serialize decisive replies to the same opportunity, including across tracked threads.
+            if (resolvedOpportunityId && (venuePassed || venueOffered)) {
+              await tx.$queryRaw`SELECT id FROM "BookingOpportunity" WHERE id = ${resolvedOpportunityId} AND "artistId" = ${artistId} FOR NO KEY UPDATE`;
+            }
             const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
-            await tx.bookingCampaignRecipient.updateMany({ where: { id: delivery.recipientId, status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent] } }, data: { status: BookingCampaignRecipientStatus.replied } });
+            const latestDecision = (venuePassed || venueOffered) &&
+              !await tx.bookingReply.findFirst({
+                where: {
+                  artistId, id: { not: reply.id }, receivedAt: { gte: reply.receivedAt },
+                  OR: [{ recipientId: reply.recipientId }, ...(resolvedOpportunityId ? [{ opportunityId: resolvedOpportunityId }] : [])]
+                },
+                select: { id: true }
+              });
+            const declined = venuePassed && latestDecision;
+            await tx.bookingCampaignRecipient.updateMany({
+              where: {
+                id: delivery.recipientId, campaign: { artistId },
+                status: { in: [BookingCampaignRecipientStatus.drafted, BookingCampaignRecipientStatus.sent,
+                  ...(declined ? [BookingCampaignRecipientStatus.replied] : [])] }
+              },
+              data: { status: declined ? BookingCampaignRecipientStatus.declined : BookingCampaignRecipientStatus.replied }
+            });
             const members = await tx.artistMembership.findMany({ where: { artistId }, select: { operatorId: true } });
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId, ...(rules ? { read: "rules", kind: rules.read.kind, intent: rules.read.intent, confidence: rules.read.confidence } : {}) } } });
             // A bounce or an automatic message is not a conversation, so the booking stays where it is.
-            if (!AUTOMATED_KINDS.has(read.kind)) {
-              await applyStageSignal(tx, artistId, resolvedOpportunityId, rules?.read.intent === "offer" ? "offer_received" : "reply_received", { actorLabel, actorOperatorId }, { bookingReplyId: reply.id });
+            if (!AUTOMATED_KINDS.has(read.kind) && (read.intent !== "decline" || declined)) {
+              const signal = declined ? "decline_received" : read.intent === "offer" ? "offer_received" : "reply_received";
+              const trackedOffer = venueOffered && latestDecision
+                ? { receivedAt: reply.receivedAt, recipientId: reply.recipientId, fromEmail: reply.fromEmail, contactEmail: delivery.recipient.contact?.email ?? null }
+                : undefined;
+              await applyStageSignal(tx, artistId, resolvedOpportunityId, signal, { actorLabel, actorOperatorId },
+                { bookingReplyId: reply.id, replyKind: read.kind }, trackedOffer);
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
             const blocked = read.bounce === "hard" ? delivery.recipient.contact?.email : read.kind === "opt_out" ? message.fromEmail : null;
@@ -286,7 +319,15 @@ export class BookingRepliesService {
               await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked", actorLabel, actorOperatorId, metadata: { bookingReplyId: reply.id, source } } });
             }
             return reply.id;
+          }).catch(async (error: unknown) => {
+            if (prismaErrorCode(error) !== "P2002") throw error;
+            const duplicate = await this.prisma.client.bookingReply.findUnique({
+              where: { artistId_providerMessageId: { artistId, providerMessageId: message.messageId } }, select: { id: true }
+            });
+            if (!duplicate) throw error;
+            return null;
           });
+          if (!replyId) continue;
           if (rules?.read.kind === "wrong_contact" && rules.read.redirectEmail) {
             // Best effort: the reply is already stored with its next step even if the proposal fails.
             try { await this.proposeRedirectContact(artistId, replyId, delivery.recipient, rules.read.redirectEmail, actorLabel, actorOperatorId); } catch { /* the next step still names the address */ }
@@ -308,9 +349,9 @@ export class BookingRepliesService {
     return row;
   }
 
-  /** An offer moves the opportunity to offer; any other reply to conversation. Declines are left for a person. */
+  /** Reviewed labels can advance a conversation. Closing from the inbox requires a tracked decline. */
   private async recordIntentStage(artistId: string, opportunityId: string | null, intent: BookingReplyIntent | null, replyId: string, actorLabel: string, actorOperatorId: string | null) {
-    if (!opportunityId || !intent || intent === BookingReplyIntent.decline) return;
+    if (!opportunityId || !intent || intent === BookingReplyIntent.decline || intent === BookingReplyIntent.out_of_office) return;
     const signal = intent === BookingReplyIntent.offer ? "offer_received" : "reply_received";
     await this.prisma.client.$transaction((tx) => applyStageSignal(tx, artistId, opportunityId, signal, { actorLabel, actorOperatorId }, { bookingReplyId: replyId }));
   }
