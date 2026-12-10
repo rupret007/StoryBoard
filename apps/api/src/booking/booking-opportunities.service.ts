@@ -201,7 +201,7 @@ export class BookingOpportunitiesService {
       const eventInput = {
         // A day on the opportunity anchors the checklist. Show times stay on the linked event.
         startsAt: dateOnlyInput ? recordedStart : targetDate,
-        ...(!dateOnlyInput && {
+        ...(timezone && {
           endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? new Date(+targetDate + DEFAULT_SHOW_DURATION_MS),
           timezone
         }),
