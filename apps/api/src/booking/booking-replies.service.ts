@@ -29,6 +29,7 @@ import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { campaignOpenDates } from "./open-dates";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
+import type { CheckedCampaignPitch } from "./booking-replies.tokens";
 
 const AUTOMATED_KINDS: ReadonlySet<string> = new Set(["bounce", "auto_reply", "out_of_office"]);
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
@@ -221,7 +222,7 @@ export class BookingRepliesService {
     return row;
   }
 
-  async sync(artistId: string, actorLabel = "booking reply sync", actorOperatorId: string | null = null) {
+  async sync(artistId: string, actorLabel = "booking reply sync", actorOperatorId: string | null = null, checked?: (pitch: CheckedCampaignPitch) => void) {
     const settings = await this.settings(artistId);
     if (!settings.deploymentEnabled || !settings.scopeReady) throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
     const adapters = await this.registry.resolveForArtist(artistId);
@@ -321,6 +322,12 @@ export class BookingRepliesService {
             try { await this.proposeRedirectContact(artistId, replyId, delivery.recipient, rules.read.redirectEmail, actorLabel, actorOperatorId); } catch { /* the next step still names the address */ }
           }
           created += 1;
+        }
+        if (checked && delivery.status === BookingCampaignDeliveryStatus.sent) {
+          const ownPitch = messages.find((message) => message.isFromUser && message.messageId === delivery.providerMessageId);
+          if (ownPitch?.subject?.trim() && ownPitch.rfcMessageId && /^<[^<>\s]+>$/u.test(ownPitch.rfcMessageId)) {
+            checked({ deliveryId: delivery.id, subject: ownPitch.subject, inReplyTo: ownPitch.rfcMessageId });
+          }
         }
       } catch { failed += 1; }
     }

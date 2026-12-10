@@ -80,7 +80,11 @@ export async function assertFollowUpStillAllowed(
   const [rows, optOuts, ownDeliveries, unconfirmed] = await Promise.all([
     tx.bookingCampaignRecipient.findMany({
       where: { id: { in: ids }, campaignId: followUp.campaignId, campaign: { artistId }, prospect: { artistId } },
-      include: { contact: { select: { email: true } }, prospect: { select: { opportunityId: true } } }
+      include: {
+        contact: { select: { email: true } }, prospect: { select: { opportunityId: true } },
+        campaign: { select: { status: true } },
+        replies: { where: { artistId }, take: 1, select: { id: true } }
+      }
     }),
     tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
     tx.bookingCampaignDelivery.findMany({ where: { artistId, approvalId, recipientId: { in: ids } }, select: { recipientId: true, status: true } }),
@@ -104,6 +108,8 @@ export async function assertFollowUpStillAllowed(
     let reason: FollowUpStopReason | "stale" | "missing" | null = null;
     if (!row) reason = "missing";
     else if (row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
+    else if (row.replies.length) reason = "replied";
+    else if (row.campaign.status === "closed") reason = "closed_out";
     else {
       // Both the address on file now and the address this approval would use.
       const decision = followUpDecision({

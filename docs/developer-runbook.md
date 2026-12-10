@@ -1350,6 +1350,13 @@ checks at most 50 threads per artist from the prior 180 days, and stores no raw
 message body or attachment. `gmail.readonly` is restricted by Google; production
 enablement requires the applicable OAuth verification and security review.
 
+After checking a sent pitch, the worker can prepare a follow-up in Approvals.
+Scheduled drafts default to days 7 and 14 after the original send, and the
+second draft waits until the first draft is executed. The band’s Booking Agent
+time zone, contact hours, and daily cap bound preparation. Any recorded reply
+or blocked contact stops the sequence. Approve and execute a scheduled draft
+to place it in Gmail for review.
+
 ## Approvals execution
 
 - `GET /approvals/work-queue` — tenant-scoped operator work projection with
