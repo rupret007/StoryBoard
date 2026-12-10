@@ -5,6 +5,7 @@ export * from "./schemas/command-execute";
 export * from "./schemas/approvals";
 export * from "./schemas/social";
 export * from "./social";
+export * from "./show-promotion";
 export * from "./band-assets";
 export * from "./schemas/workflow-notify-prefs";
 export * from "./schemas/telegram-notify-settings";
