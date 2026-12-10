@@ -11,7 +11,7 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
-const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod] = await Promise.all([
+const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod, triageMod, operationsMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
   load("approvals/approvals.service.js"),
@@ -26,7 +26,9 @@ const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMo
   load("manager-today/manager-today.controller.js"),
   load("auth/membership.service.js"),
   load("auth/role-policy.service.js"),
-  load("integrations/adapters/mock/mock-adapters.js")
+  load("integrations/adapters/mock/mock-adapters.js"),
+  load("booking/reply-triage.service.js"),
+  load("operations/operations.service.js")
 ]);
 
 const client = prismaMod.createPrismaClient();
@@ -53,7 +55,9 @@ const today = new todayMod.ManagerTodayService(
   new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined }),
   new followUpsMod.BookingFollowUpsService(prisma, approvals),
   new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals),
-  new nextActionsMod.BookingNextActionsService(prisma)
+  new nextActionsMod.BookingNextActionsService(prisma),
+  new triageMod.ReplyTriageService(prisma, approvals, registry),
+  new operationsMod.OperationsService(prisma, audit, approvals)
 );
 const feedback = new feedbackMod.ManagerTodayFeedbackService(prisma, audit, today);
 const digests = new digestMod.ManagerDigestService(prisma, today, approvals);
