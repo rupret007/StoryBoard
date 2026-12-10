@@ -266,9 +266,16 @@ export class BookingRepliesService {
           }
           // Contact rules apply on arrival even when analysis waits for the model.
           const read = rules?.read ?? readTrackedReply(message);
+          const venuePassed = read.kind === "opt_out" || (read.kind === "not_booking" && !read.offeredDates.length);
+          const venueOffered = read.kind === "offer" || read.kind === "offered_date" ||
+            (read.kind === "said_yes" && read.offeredDates.length > 0);
           const replyId = await this.prisma.client.$transaction(async (tx) => {
+            // Serialize decisive replies to the same opportunity, including across tracked threads.
+            if (resolvedOpportunityId && (venuePassed || venueOffered)) {
+              await tx.$queryRaw`SELECT id FROM "BookingOpportunity" WHERE id = ${resolvedOpportunityId} AND "artistId" = ${artistId} FOR NO KEY UPDATE`;
+            }
             const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
-            const declined = (read.kind === "opt_out" || (read.kind === "not_booking" && !read.offeredDates.length)) &&
+            const latestDecision = (venuePassed || venueOffered) &&
               !await tx.bookingReply.findFirst({
                 where: {
                   artistId, id: { not: reply.id }, receivedAt: { gte: reply.receivedAt },
@@ -276,6 +283,7 @@ export class BookingRepliesService {
                 },
                 select: { id: true }
               });
+            const declined = venuePassed && latestDecision;
             await tx.bookingCampaignRecipient.updateMany({
               where: {
                 id: delivery.recipientId, campaign: { artistId },
@@ -290,7 +298,11 @@ export class BookingRepliesService {
             // A bounce or an automatic message is not a conversation, so the booking stays where it is.
             if (!AUTOMATED_KINDS.has(read.kind) && (read.intent !== "decline" || declined)) {
               const signal = declined ? "decline_received" : read.intent === "offer" ? "offer_received" : "reply_received";
-              await applyStageSignal(tx, artistId, resolvedOpportunityId, signal, { actorLabel, actorOperatorId }, { bookingReplyId: reply.id, replyKind: read.kind });
+              const trackedOffer = venueOffered && latestDecision
+                ? { receivedAt: reply.receivedAt, recipientId: reply.recipientId, fromEmail: reply.fromEmail, contactEmail: delivery.recipient.contact?.email ?? null }
+                : undefined;
+              await applyStageSignal(tx, artistId, resolvedOpportunityId, signal, { actorLabel, actorOperatorId },
+                { bookingReplyId: reply.id, replyKind: read.kind }, trackedOffer);
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
             const blocked = read.bounce === "hard" ? delivery.recipient.contact?.email : read.kind === "opt_out" ? message.fromEmail : null;
