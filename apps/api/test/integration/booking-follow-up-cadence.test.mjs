@@ -394,6 +394,43 @@ test("stages move forward from recorded signals only and never past offer", asyn
   ]);
 });
 
+test("a tracked Gmail decline closes a held opportunity and its expiry task exactly once", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Juniper Room", { stage: "hold" });
+  const expires = new Date(Date.now() + 7 * DAY);
+  await client.bookingOpportunity.update({ where: { id: venue.opportunity.id }, data: { holdExpiresOn: expires } });
+  const expiryTask = await client.task.create({ data: {
+    artistId, opportunityId: venue.opportunity.id, title: "Review the hold",
+    sourceKey: `booking-hold:${venue.opportunity.id}:${expires.toISOString().slice(0, 10)}`
+  } });
+  await client.integrationConnection.create({ data: {
+    artistId, provider: "google", status: "active", accountLabel: "band@example.test",
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"]
+  } });
+  const threadId = `example-pitch-thread-${venue.recipient.id}`;
+  const gmail = { ...ctx.gmail.adapter, mode: "real", async getTrackedThread(id) {
+    assert.equal(id, threadId);
+    return [{ messageId: "example-decline", threadId, fromEmail: venue.contact.email,
+      subject: "Re: Booking", bodyText: "Thanks for reaching out. We will pass.", receivedAt: new Date().toISOString() }];
+  } };
+  const replies = new repliesMod.BookingRepliesService(prisma,
+    { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" },
+    { resolveForArtist: async () => ({ gmail }), artistHasGoogleConnection: async (id) => id === artistId },
+    audit, ctx.approvals);
+
+  assert.deepEqual(await replies.sync(artistId), { checkedThreads: 1, created: 1, failed: 0 });
+  assert.deepEqual(await replies.sync(artistId), { checkedThreads: 1, created: 0, failed: 0 });
+  const opportunity = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: venue.opportunity.id } });
+  assert.equal(opportunity.stage, "closed");
+  assert.equal(opportunity.holdExpiresOn, null);
+  assert.equal((await client.task.findUniqueOrThrow({ where: { id: expiryTask.id } })).status, "done");
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: venue.recipient.id } })).status, "declined");
+  const stages = await client.auditEvent.findMany({ where: { artistId, aggregateId: opportunity.id, action: "booking.stage_changed" } });
+  assert.deepEqual(stages.map(({ metadata }) => [metadata.from, metadata.to, metadata.signal]), [["hold", "closed", "decline_received"]]);
+  assert.deepEqual([ctx.gmail.drafted.length, ctx.gmail.sent.length], [0, 0]);
+});
+
 
 /** Prepare one venue's follow-up and approve it, as a person would before clicking run. */
 async function preparedAndApproved(ctx, venue) {
