@@ -1,4 +1,4 @@
-# How Jeff runs a band with StoryBoard
+# Band manager quickstart
 
 One page. Use this every day. Pick the open band in the header first — Rad Dad
 and Stalemate are separate workspaces. Nothing emails, texts, posts, or writes
