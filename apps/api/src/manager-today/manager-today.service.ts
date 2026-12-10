@@ -4,6 +4,12 @@ import {
   MANAGER_TODAY_LIMIT,
   MANAGER_TODAY_STALLED_DAYS,
   applyTodayFeedback,
+  bandToday,
+  buildReplyTriage,
+  holdNextStep,
+  holdState,
+  OPEN_DEAL_STATUSES,
+  SHOW_PROMOTION_TASK_PREFIX,
   rankManagerToday,
   SETTLE_PROMPT_AFTER_HOURS,
   SETTLE_PROMPT_WINDOW_DAYS,
@@ -14,11 +20,9 @@ import {
   type TodayHiddenItem
 } from "@storyboard/shared";
 import {
-  BookingAgentReplyStatus,
+  ApprovalStatus,
   BookingCampaignRecipientStatus,
   BookingCampaignStatus,
-  BookingReplyIntent,
-  BookingReplyProcessingStatus,
   BandEventStatus,
   BandEventType,
   BookingStage,
@@ -29,6 +33,9 @@ import {
 import { BookingCampaignsService } from "../booking/booking-campaigns.service";
 import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
 import { BookingNextActionsService } from "../booking/booking-next-actions.service";
+import { ReplyTriageService } from "../booking/reply-triage.service";
+import { OperationsService } from "../operations/operations.service";
+import { MANAGER_TODAY_ADVANCE_DAYS, todayAdvanceCandidates, todayPromotionCandidates } from "./manager-today-show-work";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -40,7 +47,7 @@ const PER_KIND = 3;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const daysBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / DAY_MS));
-const startOfUtcDay = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+const utcDay = (value: Date) => value.toISOString().slice(0, 10);
 const holdDateLabel = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 
 export type ManagerTodayResponse = ManagerTodayList & { hidden: TodayHiddenItem[]; generatedAt: string };
@@ -59,7 +66,9 @@ export class ManagerTodayService {
     private readonly intelligence: OperationalIntelligenceService,
     private readonly followUps: BookingFollowUpsService,
     private readonly campaigns: BookingCampaignsService,
-    private readonly nextActions: BookingNextActionsService
+    private readonly nextActions: BookingNextActionsService,
+    private readonly replyTriage: ReplyTriageService,
+    private readonly operations: OperationsService
   ) {}
 
   /**
@@ -87,29 +96,42 @@ export class ManagerTodayService {
   async candidates(artistId: string, now = new Date()): Promise<ManagerTodayCandidate[]> {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
-    const holdWindow = { gte: startOfUtcDay(now), lte: new Date(now.getTime() + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
-    const [attention, venueReplies, offerReplies, agentReplies, offers, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions] =
+    const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+    const zone = settings?.timezone ?? "UTC";
+    const today = bandToday(now, zone);
+    const calendarStart = new Date(`${today}T00:00:00Z`);
+    const holdWindow = { gte: calendarStart, lte: new Date(+calendarStart + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
+    const [attention, replyItems, pendingApproval, offers, deals, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions, advance, promotion] =
       await Promise.all([
         this.intelligence.getApprovalAttention(artistId),
-        db.bookingReply.count({ where: { artistId, processingStatus: BookingReplyProcessingStatus.unread } }),
-        db.bookingReply.count({
-          where: { artistId, processingStatus: BookingReplyProcessingStatus.unread, intent: BookingReplyIntent.offer }
-        }),
-        db.bookingAgentReply.count({
-          where: { artistId, status: { in: [BookingAgentReplyStatus.new, BookingAgentReplyStatus.escalated] } }
+        this.replyTriage.items(artistId),
+        db.approvalRequest.findFirst({
+          where: { artistId, actionType: { not: "social_post_batch" }, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] } },
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+          select: { id: true }
         }),
         db.bookingOpportunity.findMany({
           where: {
             artistId,
             stage: BookingStage.offer,
-            deals: { none: { status: { in: [DealStatus.accepted, DealStatus.completed] } } }
+            deals: { none: { artistId, status: { in: [...OPEN_DEAL_STATUSES, DealStatus.accepted, DealStatus.completed] } } }
           },
           select: { id: true, title: true, updatedAt: true, venue: { select: { name: true } } },
           orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
           take: PER_KIND
         }),
+        db.dealOffer.findMany({
+          where: { artistId, status: { in: [...OPEN_DEAL_STATUSES] } },
+          select: { id: true, title: true, expiresAt: true, updatedAt: true },
+          orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { updatedAt: "asc" }, { id: "asc" }],
+          take: PER_KIND
+        }),
         db.bookingOpportunity.findMany({
-          where: { artistId, stage: BookingStage.hold, OR: [{ holdExpiresOn: holdWindow }, { targetDate: holdWindow }] },
+          where: {
+            artistId,
+            stage: BookingStage.hold,
+            OR: [{ holdExpiresOn: { gte: new Date(+calendarStart - 7 * DAY_MS), lte: holdWindow.lte } }, { holdExpiresOn: null, targetDate: holdWindow }]
+          },
           select: { id: true, title: true, targetDate: true, holdExpiresOn: true, venue: { select: { name: true } } },
           orderBy: [{ holdExpiresOn: { sort: "asc", nulls: "last" } }, { targetDate: "asc" }, { id: "asc" }],
           take: PER_KIND
@@ -132,8 +154,12 @@ export class ManagerTodayService {
         }),
         db.task.findMany({
           // Campaign follow-up tasks are covered by the follow-up item below.
-          where: { artistId, status: { not: TaskStatus.done }, dueAt: { lt: startOfUtcDay(now) }, bookingCampaignFollowUpFor: null },
-          select: { dueAt: true }
+          where: {
+            artistId, status: { not: TaskStatus.done }, dueAt: { lt: calendarStart }, bookingCampaignFollowUpFor: null,
+            OR: [{ sourceKey: null }, { NOT: { sourceKey: { startsWith: SHOW_PROMOTION_TASK_PREFIX } } }]
+          },
+          select: { dueAt: true },
+          orderBy: { dueAt: "asc" }
         }),
         db.bookingOpportunity.count({
           where: { artistId, stage: { in: [BookingStage.outreach, BookingStage.conversation] }, updatedAt: { lt: stalledBefore } }
@@ -149,17 +175,19 @@ export class ManagerTodayService {
             OR: [{ settlement: null }, { settlement: { is: { artistId, status: { in: [SettlementStatus.draft, SettlementStatus.ready] } } } }]
           },
           select: {
-            id: true, title: true, status: true, startsAt: true, attendance: true, grossRevenueMinor: true, postShowNotes: true, relationshipOutcome: true,
+            id: true, title: true, status: true, startsAt: true, timezone: true, attendance: true, grossRevenueMinor: true, postShowNotes: true, relationshipOutcome: true,
             venue: { where: { artistId }, select: { name: true } },
             settlement: { select: { status: true } }
           },
           orderBy: [{ startsAt: "desc" }, { id: "asc" }],
           take: PER_KIND
         }),
-        this.nextActions.list(artistId, now)
+        this.nextActions.list(artistId, now),
+        this.operations.eventReadinessList(artistId, MANAGER_TODAY_ADVANCE_DAYS, now, [BandEventStatus.confirmed]),
+        todayPromotionCandidates(db, artistId, zone, now)
       ]);
 
-    const candidates: ManagerTodayCandidate[] = [];
+    const candidates: ManagerTodayCandidate[] = [...todayAdvanceCandidates(advance, zone, now), ...promotion];
     if (attention.needsReconciliation > 0) {
       candidates.push({
         kind: "reconcile_approvals",
@@ -170,25 +198,30 @@ export class ManagerTodayService {
         count: attention.needsReconciliation
       });
     }
-    if (venueReplies > 0) {
+    const campaignWork = replyItems.filter((item) => item.source === "campaign" && item.state === "needs_you");
+    const agentWork = replyItems.filter((item) => item.source === "agent" && item.state === "needs_you");
+    const offerReplies = campaignWork.filter((item) => item.category === "offer").length;
+    const [campaignReply] = buildReplyTriage(campaignWork).needsYou;
+    if (campaignReply) {
       candidates.push({
         kind: "venue_replies",
         key: "venue_replies",
-        title: `Read ${plural(venueReplies, "venue reply", "venue replies")}`,
-        detail: offerReplies > 0 ? `${plural(offerReplies, "looks", "look")} like an offer.` : "Venues wrote back to a pitch.",
-        href: "/booking-inbox#needs-you",
-        count: venueReplies,
-        urgency: offerReplies > 0 ? 9 : Math.min(venueReplies, 8)
+        title: `Read ${plural(campaignWork.length, "venue reply", "venue replies")}`,
+        detail: offerReplies > 0 ? `${plural(offerReplies, "looks", "look")} like an offer. ${campaignReply.nextStep}` : campaignReply.nextStep,
+        href: campaignReply.href,
+        count: campaignWork.length,
+        urgency: offerReplies > 0 ? 9 : Math.min(campaignWork.length, 8)
       });
     }
-    if (agentReplies > 0) {
+    const [agentReply] = buildReplyTriage(agentWork).needsYou;
+    if (agentReply) {
       candidates.push({
         kind: "agent_replies",
         key: "agent_replies",
-        title: `Look at ${plural(agentReplies, "booking agent reply", "booking agent replies")}`,
-        detail: "These need a person before anything else happens.",
-        href: "/booking-inbox#needs-you",
-        count: agentReplies
+        title: `Look at ${plural(agentWork.length, "booking agent reply", "booking agent replies")}`,
+        detail: agentReply.nextStep,
+        href: `/booking-inbox#triage-agent-${encodeURIComponent(agentReply.id)}`,
+        count: agentWork.length
       });
     }
     if (attention.pendingDecision > 0) {
@@ -197,7 +230,7 @@ export class ManagerTodayService {
         key: "approval_decisions",
         title: `Decide on ${plural(attention.pendingDecision, "approval")}`,
         detail: "Prepared work is waiting for a yes or no.",
-        href: "/approvals#pending-decisions",
+        href: pendingApproval ? `/approvals#approval-${encodeURIComponent(pendingApproval.id)}` : "/approvals#pending-decisions",
         count: attention.pendingDecision
       });
     }
@@ -218,8 +251,20 @@ export class ManagerTodayService {
         key: `offer_waiting:${offer.id}`,
         title: `Answer the offer: ${offer.title}`,
         detail: `${offer.venue?.name ? `${offer.venue.name}. ` : ""}Waiting ${plural(waiting, "day")} for a decision.`,
-        href: "/booking",
+        href: `/booking?opportunity=${encodeURIComponent(offer.id)}#opportunity-${encodeURIComponent(offer.id)}`,
         urgency: waiting
+      });
+    }
+    for (const deal of deals) {
+      const waiting = daysBetween(deal.updatedAt, now);
+      candidates.push({
+        kind: "offer_waiting",
+        key: `offer_waiting:deal:${deal.id}`,
+        title: `Review offer · ${deal.title}`,
+        detail: "Check the terms and choose whether to accept, counter, or pass.",
+        href: `/booking-inbox#deal-${encodeURIComponent(deal.id)}`,
+        ...(deal.expiresAt ? { dueOn: bandToday(deal.expiresAt, zone) } : {}),
+        urgency: deal.expiresAt ? Math.max(waiting, 9 - daysBetween(now, deal.expiresAt)) : waiting
       });
     }
     const dueFollowUps = followUps.filter((row) => row.due);
@@ -232,7 +277,8 @@ export class ManagerTodayService {
         detail: lastNotes > 0
           ? `${plural(lastNotes, "is a last note", "are last notes")}. Preparing puts them in Approvals; nothing sends.`
           : "No reply after the pitch. Preparing puts them in Approvals; nothing sends.",
-        href: "/booking-campaigns",
+        href: "/booking-campaigns#follow-ups-heading",
+        ...(dueFollowUps[0]?.followUpDueAt ? { dueOn: dueFollowUps[0].followUpDueAt.slice(0, 10) } : {}),
         count: dueFollowUps.length,
         urgency: Math.min(dueFollowUps.length, 9),
         action: { type: "prepare_follow_ups", label: `Prepare ${plural(dueFollowUps.length, "follow-up")}` }
@@ -240,16 +286,22 @@ export class ManagerTodayService {
     }
     for (const show of shows) {
       const candidate = settlePromptCandidate({ ...show, venueName: show.venue?.name ?? null }, now);
-      if (candidate) candidates.push(candidate);
+      if (candidate && show.startsAt) {
+        const showOn = bandToday(show.startsAt, show.timezone ?? zone);
+        const nextDay = new Date(Date.parse(showOn) + DAY_MS);
+        candidates.push({ ...candidate, dueOn: utcDay(nextDay), dueType: "suggested" });
+      }
     }
     for (const hold of holds) {
       const deadline = hold.holdExpiresOn ?? hold.targetDate;
-      const daysLeft = deadline ? daysBetween(startOfUtcDay(now), deadline) : MANAGER_TODAY_HOLD_WINDOW_DAYS;
+      const daysLeft = deadline ? daysBetween(calendarStart, deadline) : MANAGER_TODAY_HOLD_WINDOW_DAYS;
+      const state = holdState(hold.holdExpiresOn ? utcDay(hold.holdExpiresOn) : null, today);
       const detail = [
         hold.venue ? `${hold.venue.name}.` : null,
         hold.targetDate ? `Show date ${holdDateLabel.format(hold.targetDate)}.` : null,
         hold.holdExpiresOn ? `Hold deadline ${holdDateLabel.format(hold.holdExpiresOn)}.` : null,
-        "Record the show once the venue agrees to the date and terms."
+        state === "expired" ? holdNextStep(state, hold.holdExpiresOn ? utcDay(hold.holdExpiresOn) : null, today)
+          : "Record the show once the venue agrees to the date and terms."
       ].filter(Boolean).join(" ");
       const id = encodeURIComponent(hold.id);
       candidates.push({
@@ -258,6 +310,8 @@ export class ManagerTodayService {
         title: `Show on hold: ${hold.title}`,
         detail,
         href: `/booking?opportunity=${id}#opportunity-${id}`,
+        ...(deadline ? { dueOn: utcDay(deadline) } : {}),
+        ...(!hold.holdExpiresOn ? { dueType: "show_date" as const } : {}),
         urgency: 9 - Math.min(9, Math.floor(daysLeft / 4))
       });
     }
@@ -287,6 +341,7 @@ export class ManagerTodayService {
         detail: `The oldest is ${plural(oldest, "day")} late.`,
         href: "/tasks",
         count: overdueTasks.length,
+        ...(overdueTasks[0]?.dueAt ? { dueOn: utcDay(overdueTasks[0].dueAt) } : {}),
         urgency: oldest
       });
     }
@@ -315,7 +370,7 @@ export class ManagerTodayService {
       });
     }
 
-    return candidates;
+    return candidates.map((item) => item.dueOn ? item : { ...item, dueOn: today, dueType: "suggested" });
   }
 
   /**

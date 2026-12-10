@@ -142,7 +142,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                 ? { feeMinor: netCounter }
                 : ruleCounter !== null ? { feeMinor: ruleCounter } : null;
               return (
-                <li key={deal.id} className="rounded-lg border border-[var(--border-subtle)] p-3">
+                <li key={deal.id} id={`deal-${deal.id}`} className="scroll-mt-6 rounded-lg border border-[var(--border-subtle)] p-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <Badge variant={open ? "warning" : "neutral"}>{STATUS_LABELS[deal.status] ?? deal.status}</Badge>
                     <span className="font-semibold wrap-anywhere">{deal.title}</span>

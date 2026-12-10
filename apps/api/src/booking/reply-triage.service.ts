@@ -64,10 +64,10 @@ export class ReplyTriageService {
     return answers;
   }
 
-  /** Read-only. Both reply sources in one queue. */
-  async queue(artistId: string, now = new Date()): Promise<ReplyTriageResponse> {
+  /** Read recorded work for both reply sources. No mailbox or provider lookup. */
+  async items(artistId: string): Promise<ReplyTriageItem[]> {
     const db = this.prisma.client;
-    const [campaignReplies, agentReplies, answers, settings, adapters] = await Promise.all([
+    const [campaignReplies, agentReplies, answers] = await Promise.all([
       db.bookingReply.findMany({
         where: { artistId },
         select: {
@@ -84,9 +84,7 @@ export class ReplyTriageService {
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: READ_LIMIT
       }),
-      this.replyAnswers(db, artistId),
-      db.artistBookingReplySettings.findUnique({ where: { artistId }, select: { syncEnabled: true, lastSyncedAt: true, lastSyncError: true } }),
-      this.registry.resolveForArtist(artistId)
+      this.replyAnswers(db, artistId)
     ]);
     const prospectIds = [...new Set(agentReplies.map((reply) => reply.action?.prospectId).filter((id): id is string => Boolean(id)))];
     const prospects = new Map(
@@ -96,7 +94,7 @@ export class ReplyTriageService {
       ).map((prospect) => [prospect.id, prospect.name])
     );
 
-    const items: ReplyTriageItem[] = [
+    return [
       ...campaignReplies.map((reply) => {
         const decision = triageCampaignReply({
           id: reply.id, intent: reply.intent, processingStatus: reply.processingStatus,
@@ -136,6 +134,17 @@ export class ReplyTriageService {
         }, read);
       })
     ];
+  }
+
+  /** Read-only. Both reply sources in one queue. */
+  async queue(artistId: string, now = new Date()): Promise<ReplyTriageResponse> {
+    const [items, settings, adapters] = await Promise.all([
+      this.items(artistId),
+      this.prisma.client.artistBookingReplySettings.findUnique({
+        where: { artistId }, select: { syncEnabled: true, lastSyncedAt: true, lastSyncError: true }
+      }),
+      this.registry.resolveForArtist(artistId)
+    ]);
     return {
       ...buildReplyTriage(items),
       mailbox: {
