@@ -19,6 +19,7 @@ function load(requests, refreshes, respond = async () => ({})) {
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      "./offer-check-card": { OfferCheckCard: () => null },
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -201,4 +202,17 @@ test("a closed deal shows no net box", () => {
   const component = load([], []);
   const tree = component.render({ artistId: "test-band", canManage: true, deals: [deal({ status: "accepted", net: null })], loadError: false });
   assert.equal(elements(tree).find(({ props: p }) => p?.["data-testid"] === "offer-net"), undefined);
+});
+
+
+test("a coached door offer keeps the extracted figure out of the flat-fee acceptance path", () => {
+  const component = load([], []);
+  const coached = deal({
+    offer: { feeMinor: 1000, currency: "USD", date: "2027-03-13" },
+    offerCoach: { version: "door-terms", evaluation: { dealKind: "door_split", date: "2027-03-13" } }
+  });
+  const tree = component.render({ artistId: "test-band", canManage: true, deals: [coached], loadError: false });
+  assert.doesNotMatch(text(tree), /\$10\.00/);
+  assert.equal(button(tree, "Accept their offer"), undefined);
+  assert.ok(button(tree, "Counter"), "the operator can still write a reviewed counter");
 });

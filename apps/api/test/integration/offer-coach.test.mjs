@@ -1,0 +1,155 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
+
+process.env.DATABASE_URL = requireTestDatabaseUrl();
+
+const load = async (file) => {
+  const module = await import(`../../dist/${file}.js`);
+  return module.default ?? module;
+};
+const [{ createPrismaClient }, { AuditService }, { ApprovalsService }, { OfferCoachService }, { DealFlowService }, { BookingOpportunitiesService }] =
+  await Promise.all([
+    load("lib/prisma"), load("audit/audit.service"), load("approvals/approvals.service"),
+    load("booking/offer-coach.service"), load("booking/deal-flow.service"), load("booking/booking-opportunities.service")
+  ]);
+const client = createPrismaClient();
+const prisma = { client };
+const audit = new AuditService(prisma);
+const providerWork = [];
+const approvals = new ApprovalsService(prisma, audit, {
+  resolveForArtist: async () => {
+    providerWork.push("adapter");
+    throw new Error("Preparing a draft cannot access providers");
+  }
+}, { enqueueApprovalNotify: async () => providerWork.push("notification") });
+const coach = new OfferCoachService(prisma, approvals);
+const deals = new DealFlowService(prisma, approvals, new BookingOpportunitiesService(prisma, audit));
+const testBands = [];
+const testOperators = [];
+const now = new Date("2027-02-01T18:00:00Z");
+const day = new Date("2027-03-13T12:00:00Z");
+
+after(async () => {
+  await client.bookingCampaign.deleteMany({ where: { artistId: { in: testBands } } });
+  await client.artist.deleteMany({ where: { id: { in: testBands } } });
+  await client.operator.deleteMany({ where: { id: { in: testOperators } } });
+  await client.$disconnect();
+});
+
+async function band() {
+  const suffix = randomUUID().slice(0, 8);
+  const artist = await client.artist.create({ data: { name: "Example Band", slug: `example-coach-${suffix}` } });
+  testBands.push(artist.id);
+  const operator = await client.operator.create({ data: { email: `owner-${suffix}@example.test` } });
+  testOperators.push(operator.id);
+  await client.artistMembership.create({ data: { artistId: artist.id, operatorId: operator.id, role: "owner" } });
+  return { artistId: artist.id, actor: { actorLabel: operator.email, actorOperatorId: operator.id } };
+}
+
+async function offer(artistId, { name, stage = "offer", feeMinor, snippet, date = day, condition = null }) {
+  const venue = await client.venue.create({ data: { artistId, name, city: "Example City", region: "Example Region", capacity: 100, driveMinutesFromBase: 0 } });
+  const opportunity = await client.bookingOpportunity.create({
+    data: { artistId, venueId: venue.id, title: `${name} show`, stage, targetDate: date }
+  });
+  const contact = await client.contact.create({
+    data: { artistId, venueId: venue.id, fullName: "Example Booker", email: `booker-${venue.id}@example.test` }
+  });
+  const prospect = await client.bookingProspect.create({
+    data: { artistId, name, city: "Example City", venueId: venue.id, contactId: contact.id, kind: "venue", opportunityId: opportunity.id }
+  });
+  const campaign = await client.bookingCampaign.create({
+    data: { artistId, name: "Example booking", subjectTemplate: "Booking", bodyTemplate: "Hello" }
+  });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId: campaign.id, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id }
+  });
+  const reply = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: recipient.id, opportunityId: opportunity.id, providerMessageId: `example-${randomUUID()}`,
+      providerThreadId: `example-${recipient.id}`, subject: "An offer", fromEmail: contact.email, intent: "offer",
+      snippet, proposedFeeMinor: feeMinor, proposedCurrency: feeMinor === null ? null : "USD",
+      receivedAt: now, proposedDate: date, materialConditions: condition
+    }
+  });
+  return { venue, opportunity, contact, reply };
+}
+
+test("offer checks and approvals use the selected band's records, serialize retries, and make zero sends", async () => {
+  const { artistId, actor } = await band();
+  const other = await band();
+  await client.bandBookingRules.createMany({ data: [
+    { artistId, feeFloorMinor: 42737, approvedAt: now },
+    { artistId: other.artistId, feeFloorMinor: 100, approvedAt: now }
+  ] });
+  await client.bandMember.createMany({ data: [
+    { artistId, name: "Example Member", defaultSplitBasisPoints: 10000 },
+    { artistId: other.artistId, name: "Example Outside Member", defaultSplitBasisPoints: 10000 }
+  ] });
+  await client.artistBookingProfile.create({ data: { artistId, typicalDraw: 80 } });
+  const flat = await offer(artistId, { name: "Example Room", feeMinor: 30000, snippet: "We can do $300 flat." });
+  const otherOffer = await offer(other.artistId, { name: "Example Room", feeMinor: 100, snippet: "We can do $1 flat." });
+  const door = await offer(artistId, {
+    name: "Example Door Room", feeMinor: null, date: null,
+    snippet: "You get 75% of the door after costs. Tickets are $10.",
+    condition: "75% of the door after costs"
+  });
+  const past = await client.bandEvent.create({
+    data: { artistId, venueId: flat.venue.id, type: "gig", status: "completed", title: "Example past show", startsAt: new Date("2026-11-06T03:00:00Z"), attendance: 70 }
+  });
+  await client.settlement.create({
+    data: { artistId, eventId: past.id, status: "finalized", grossMinor: 56000, merchAppliedMinor: 6000, netMinor: 56000, finalizedAt: now }
+  });
+
+  const listed = await coach.list(artistId, now);
+  assert.equal(listed.length, 2);
+  const flatCheck = listed.find((card) => card.id === flat.reply.id);
+  const doorCheck = listed.find((card) => card.id === door.reply.id);
+  assert.equal(flatCheck.evaluation.verdict, "below_floor");
+  assert.deepEqual(flatCheck.evaluation.nextStep, { kind: "counter", amountMinor: 42737 });
+  assert.deepEqual(flatCheck.evaluation.members.map(({ name }) => name), ["Example Member"]);
+  assert.deepEqual(flatCheck.evaluation.history, { scope: "venue", source: "settlements", count: 1, medianMinor: 50000, position: "below" });
+  assert.equal(doorCheck.evaluation.verdict, "unclear");
+  assert.equal(doorCheck.evaluation.nextStep.question, "door_costs");
+  assert.equal(doorCheck.evaluation.history.scope, "region");
+  assert.deepEqual((await coach.list(other.artistId, now)).map(({ id }) => id), [otherOffer.reply.id]);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+
+  await assert.rejects(coach.prepare(other.artistId, "campaign", flat.reply.id, flatCheck.version, other.actor, now), (e) => e.status === 404);
+  await client.bandBookingRules.update({ where: { artistId }, data: { feeFloorMinor: 43000 } });
+  await assert.rejects(coach.prepare(artistId, "campaign", flat.reply.id, flatCheck.version, actor, now), (e) => e.status === 409);
+  await client.bandBookingRules.update({ where: { artistId }, data: { feeFloorMinor: 42737 } });
+  await client.venue.update({ where: { id: flat.venue.id }, data: { doNotContact: true } });
+  await assert.rejects(coach.prepare(artistId, "campaign", flat.reply.id, flatCheck.version, actor, now), /do not contact/i);
+  await client.venue.update({ where: { id: flat.venue.id }, data: { doNotContact: false } });
+  const counter = await Promise.all([
+    coach.prepare(artistId, "campaign", flat.reply.id, flatCheck.version, actor, now),
+    coach.prepare(artistId, "campaign", flat.reply.id, flatCheck.version, actor, now)
+  ]);
+  assert.equal(counter[0].approvalId, counter[1].approvalId);
+  assert.deepEqual(counter.map(({ reused }) => reused).sort(), [false, true]);
+  await assert.rejects(approvals.approve(artistId, counter[0].approvalId, actor.actorLabel, actor.actorOperatorId, { send: true }),
+    /Only a pending campaign pitch/);
+
+  const started = await deals.start(artistId, { replyId: door.reply.id }, actor, now);
+  const dealCheck = (await coach.list(artistId, now)).find(({ source }) => source === "deal");
+  assert.equal(dealCheck.id, started.deal.id);
+  assert.equal(dealCheck.evaluation.nextStep.question, "door_costs");
+  const question = await coach.prepare(artistId, "deal", dealCheck.id, dealCheck.version, actor, now);
+  const rows = await client.approvalRequest.findMany({ where: { artistId }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(rows.map(({ id, status, actionType, executionAttemptedAt }) => [id, status, actionType, executionAttemptedAt]), [
+    [counter[0].approvalId, "pending", "outbound_email_batch", null],
+    [question.approvalId, "pending", "outbound_email_batch", null]
+  ]);
+  assert.equal(rows[0].payload.drafts[0].message.to, flat.contact.email);
+  assert.equal(rows[0].payload.drafts[0].message.threadId, flat.reply.providerThreadId);
+  assert.match(rows[0].payload.drafts[0].message.body, /\$427\.37 guarantee/);
+  assert.equal(rows[1].payload.bookingReplyId, door.reply.id);
+  assert.match(rows[1].payload.drafts[0].message.body, /What would come out of ticket sales before the split\?/);
+  assert.ok(rows.every(({ payload, title }) => payload.moneyTermsReview === true && title.includes("Review pay and contract terms")));
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "approval.created", aggregateId: { in: rows.map(({ id }) => id) } } }), 2);
+  assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted" } }), 0);
+  assert.deepEqual(providerWork, []);
+});

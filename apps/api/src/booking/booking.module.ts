@@ -25,6 +25,8 @@ import { BookingHoldsController } from "./booking-holds.controller";
 import { BookingHoldsService } from "./booking-holds.service";
 import { DealFlowController } from "./deal-flow.controller";
 import { DealFlowService } from "./deal-flow.service";
+import { OfferCoachController } from "./offer-coach.controller";
+import { OfferCoachService } from "./offer-coach.service";
 import { QuietVenuesController } from "./quiet-venues.controller";
 import { QuietVenuesService } from "./quiet-venues.service";
 import { ReplyTriageController } from "./reply-triage.controller";
@@ -62,7 +64,8 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     BandRulesController,
     ReplyVoiceController,
     BookingHoldsController,
-    DealFlowController
+    DealFlowController,
+    OfferCoachController
   ],
   providers: [
     QuietVenuesService,
@@ -85,6 +88,7 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     ReplyVoiceService,
     BookingHoldsService,
     DealFlowService,
+    OfferCoachService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService }
   ],
   exports: [BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, BOOKING_REPLIES_SYNC]

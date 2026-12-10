@@ -18,8 +18,10 @@ export function ApprovalEmailPreview({ payload, id }: { payload: unknown; id: st
   const emails = approvalEmailPreviews(payload);
   if (emails.length === 0) return null;
   const [first, ...rest] = emails;
+  const moneyReview = payload && typeof payload === "object" && "moneyTermsReview" in payload && payload.moneyTermsReview === true;
   return (
     <div className="mt-4 space-y-3" data-testid="approval-email-preview">
+      {moneyReview ? <p className="text-sm font-medium text-amber-100">Review pay and contract terms before approving this draft.</p> : null}
       <EmailBlock email={first!} heading={emails.length > 1 ? `Message 1 of ${emails.length}` : "The message"} id={`${id}-0`} />
       {rest.length > 0 ? (
         <details className="rounded-[var(--radius-lg)] border border-[var(--border)]">
