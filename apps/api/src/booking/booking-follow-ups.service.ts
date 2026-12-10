@@ -28,7 +28,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { profileOpenDates } from "./open-dates";
-import { currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
+import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
 import { pitchFacts } from "./pitch-facts";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 import type { CheckedCampaignPitch } from "./booking-replies.tokens";
@@ -45,8 +45,8 @@ const recipientInclude = {
   opportunity: { select: { id: true, stage: true, title: true } },
   deliveries: {
     where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending, ...UNCONFIRMED_DELIVERY_STATUSES] } },
-    select: { id: true, status: true, providerThreadId: true, sentAt: true, createdAt: true, approval: { select: { status: true, payload: true, executionAttemptedAt: true } } },
-    orderBy: { createdAt: "desc" }
+    select: campaignPitchDeliverySelect,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   }
 } satisfies Prisma.BookingCampaignRecipientInclude;
 
@@ -251,13 +251,12 @@ export class BookingFollowUpsService {
       const candidates = rows.flatMap((row) => {
         const decision = this.decide(row, optOuts, doNotContact, now);
         if (!decision.due) return [];
-        const firstPitch = row.deliveries.findLast((delivery) =>
-          delivery.status === BookingCampaignDeliveryStatus.sent && delivery.sentAt && !isFollowUpPayload(delivery.approval.payload));
-        if (!firstPitch?.sentAt || !firstPitch.providerThreadId) return [];
+        const firstPitch = originalTrackedPitch(row.deliveries, artistId, row.campaign.id, row.id);
+        if (!firstPitch || firstPitch.address.toLowerCase() !== row.contact?.email?.trim().toLowerCase()) return [];
         const pitch = checkedById.get(firstPitch.id);
         if (!pitch || scheduledCampaignFollowUpDueAt(decision.step, firstPitch.sentAt, cadence) > now) return [];
         return [{
-          row, step: decision.step, pitch, threadId: firstPitch.providerThreadId, sentAt: firstPitch.sentAt,
+          row, step: decision.step, pitch, address: firstPitch.address, threadId: firstPitch.threadId, sentAt: firstPitch.sentAt,
           sourceKey: `${SCHEDULED_SOURCE_PREFIX}${row.id}:${decision.step}`
         }];
       });
@@ -267,7 +266,7 @@ export class BookingFollowUpsService {
       });
       const used = new Set(existing.map(({ sourceKey }) => sourceKey));
       const approvals = [];
-      for (const { row, step, pitch, threadId, sentAt, sourceKey } of candidates.filter((item) => !used.has(item.sourceKey)).slice(0, limit)) {
+      for (const { row, step, pitch, address, threadId, sentAt, sourceKey } of candidates.filter((item) => !used.has(item.sourceKey)).slice(0, limit)) {
         const { campaign, prospect, contact } = row;
         const subject = /^re:/i.test(pitch.subject.trim()) ? pitch.subject.trim() : `Re: ${pitch.subject.trim()}`;
         const greeting = contact?.fullName.trim() ? `Hi ${contact.fullName.trim()},` : "Hi,";
@@ -279,7 +278,7 @@ export class BookingFollowUpsService {
           title: `Draft follow-up ${step} to ${prospect.name}`,
           actionType: "outbound_email_batch",
           payload: {
-            drafts: [{ message: { to: contact!.email!, subject, body: `${greeting}\n\n${copy}\n\nThanks,\n${artist.name}`, threadId, inReplyTo: pitch.inReplyTo } }],
+            drafts: [{ message: { to: address, subject, body: `${greeting}\n\n${copy}\n\nThanks,\n${artist.name}`, threadId, inReplyTo: pitch.inReplyTo } }],
             followUp: {
               campaignId: campaign.id, step, deliveryMode: BookingCampaignDeliveryMode.draft_only,
               scheduledPitchSentAt: sentAt.toISOString(), recipients: [{ recipientId: row.id }]

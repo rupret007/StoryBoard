@@ -87,7 +87,13 @@ async function pitchedVenue(ctx, name, { daysAgo = 8, stage = "outreach", status
     data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, opportunityId: opportunity.id, status,
       followUpDueAt: dueAt, followUpTaskId: task.id }
   });
-  const pitch = await client.approvalRequest.create({ data: { artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {} } });
+  const pitch = await client.approvalRequest.create({ data: {
+    artistId, title: "Example first pitch", status: "executed", actionType: "outbound_email_send_batch",
+    payload: {
+      drafts: [{ message: { to: email, subject: "Booking inquiry", body: "Hi" } }],
+      campaign: { campaignId: ctx.campaign.id, recipients: [{ recipientId: recipient.id, followUpDueAt: dueAt.toISOString() }], deliveryMode: "send_on_execution" }
+    }
+  } });
   await client.bookingCampaignDelivery.create({
     data: { artistId, approvalId: pitch.id, recipientId: recipient.id, status: "sent", providerThreadId: `example-pitch-thread-${recipient.id}`, sentAt }
   });
@@ -527,4 +533,43 @@ test("an interrupted send or an unfinished claimed approval also holds the follo
   assert.equal(rows.get(clean.recipient.id).due, true, "other venues are unaffected");
   const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
   assert.equal(prepared.prepared, 1);
+});
+
+test("a scheduled follow-up skips a booker whose email changed after the pitch", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Schedule Hall");
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: venue.recipient.id } });
+  await client.contact.update({ where: { id: venue.contact.id }, data: { email: "new-booker@example.test" } });
+  const now = new Date(`${bandToday(new Date(), "America/Chicago")}T16:00:00.000Z`);
+  const result = await ctx.followUps.prepareScheduled(artistId, [
+    { deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<original@example.test>" }
+  ], now);
+  assert.equal(result.prepared, 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("replacing the contact blocks a previously reviewed scheduled draft before claiming execution", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Thread Hall");
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { artistId, recipientId: venue.recipient.id } });
+  const now = new Date(`${bandToday(new Date(), "America/Chicago")}T16:00:00.000Z`);
+  const { approvals } = await ctx.followUps.prepareScheduled(artistId, [
+    { deliveryId: delivery.id, subject: "Booking inquiry", inReplyTo: "<original@example.test>" }
+  ], now);
+  assert.equal(approvals.length, 1);
+  const { approval } = approvals[0];
+  assert.equal(approval.payload.drafts[0].message.to, venue.contact.email);
+  const actor = ctx.operator;
+  await ctx.approvals.approve(artistId, approval.id, actor.email, actor.id);
+  const replacement = await client.contact.create({ data: { artistId, fullName: "Example Replacement Booker", email: "replacement@example.test" } });
+  await client.bookingCampaignRecipient.update({ where: { id: venue.recipient.id }, data: { contactId: replacement.id } });
+
+  await assert.rejects(ctx.approvals.executeApproved(artistId, approval.id, actor.email, { actorOperatorId: actor.id }), /original pitch recipient/i);
+  const row = await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  assert.equal(row.status, "approved");
+  assert.equal(row.executionAttemptedAt, null);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
 });
