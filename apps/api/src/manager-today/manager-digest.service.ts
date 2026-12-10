@@ -40,6 +40,7 @@ import {
   type WeeklyReportLink
 } from "@storyboard/shared";
 import { ApprovalsService } from "../approvals/approvals.service";
+import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ManagerTodayService } from "./manager-today.service";
 
@@ -159,6 +160,19 @@ export class ManagerDigestService {
     const { weekStart, weekEnd, since, upcomingUntil } = weeklyReportWindow(now, zone);
     const today = bandToday(now, zone);
     const counts = emptyWeeklyReportCounts();
+    const recipientScope = { campaign: { artistId }, prospect: { artistId } };
+    const pitchesWhere = {
+      artistId, status: BookingCampaignDeliveryStatus.sent, sentAt: { gte: since },
+      approval: { artistId }, recipient: recipientScope
+    } satisfies Prisma.BookingCampaignDeliveryWhereInput;
+    const repliesWhere = { artistId, receivedAt: { gte: since }, recipient: recipientScope };
+    const settlementsWhere = {
+      artistId, status: SettlementStatus.finalized, finalizedAt: { gte: since }, event: { artistId }
+    } satisfies Prisma.SettlementWhereInput;
+    const unpaidWhere = {
+      paidAt: null, amountMinor: { gt: 0 }, bandMember: { artistId },
+      settlement: { artistId, status: SettlementStatus.finalized, event: { artistId } }
+    } satisfies Prisma.MemberSplitWhereInput;
 
     const [
       pitches,
@@ -176,7 +190,7 @@ export class ManagerDigestService {
       exhaustedRecipients
     ] = await Promise.all([
       db.bookingCampaignDelivery.findMany({
-        where: { artistId, status: BookingCampaignDeliveryStatus.sent, sentAt: { gte: since } },
+        where: pitchesWhere,
         orderBy: [{ sentAt: "desc" }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
         select: {
@@ -186,7 +200,7 @@ export class ManagerDigestService {
         }
       }),
       db.bookingReply.findMany({
-        where: { artistId, receivedAt: { gte: since } },
+        where: repliesWhere,
         orderBy: [{ receivedAt: "desc" }, { id: "asc" }],
         take: 100,
         select: {
@@ -206,13 +220,13 @@ export class ManagerDigestService {
         where: { artistId, stage: BookingStage.hold },
         orderBy: [{ holdExpiresOn: { sort: "asc", nulls: "last" } }, { id: "asc" }],
         take: 40,
-        select: { id: true, title: true, holdExpiresOn: true, venue: { select: { name: true } } }
+        select: { id: true, title: true, holdExpiresOn: true, venue: { where: { artistId }, select: { name: true } } }
       }),
       db.bookingOpportunity.findMany({
         where: { artistId, stage: BookingStage.offer },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
-        select: { id: true, title: true, venue: { select: { name: true } } }
+        select: { id: true, title: true, venue: { where: { artistId }, select: { name: true } } }
       }),
       db.bandEvent.findMany({
         where: {
@@ -223,7 +237,7 @@ export class ManagerDigestService {
         },
         orderBy: [{ startsAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
-        select: { id: true, title: true, startsAt: true, venue: { select: { name: true } } }
+        select: { id: true, title: true, startsAt: true, venue: { where: { artistId }, select: { name: true } } }
       }),
       db.approvalRequest.findMany({
         where: {
@@ -256,26 +270,29 @@ export class ManagerDigestService {
           address: true,
           loadInAt: true,
           setAt: true,
-          contactId: true,
-          venue: { select: { name: true } },
-          advancePacket: { select: { status: true } },
-          tasks: { select: { status: true, ownerLabel: true, title: true } }
+          contact: { where: { artistId }, select: { id: true } },
+          venue: { where: { artistId }, select: { name: true } },
+          advancePacket: { where: { artistId }, select: { status: true } },
+          tasks: { where: { artistId }, select: { status: true, ownerLabel: true, title: true } }
         }
       }),
       db.dealOffer.findMany({
         where: { artistId, status: DealStatus.accepted, OR: [{ acceptedAt: { gte: since } }, { acceptedAt: null, updatedAt: { gte: since } }] },
         orderBy: [{ acceptedAt: "desc" }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
-        select: { id: true, title: true, offerAmountMinor: true, currency: true, eventId: true }
+        select: {
+          id: true, title: true, offerAmountMinor: true, currency: true,
+          event: { where: { artistId }, select: { id: true } }
+        }
       }),
       db.settlement.findMany({
-        where: { artistId, status: SettlementStatus.finalized, finalizedAt: { gte: since } },
+        where: settlementsWhere,
         orderBy: [{ finalizedAt: "desc" }, { id: "asc" }],
         take: WEEKLY_REPORT_LIST_LIMIT,
         select: { id: true, netMinor: true, currency: true, event: { select: { id: true, title: true } } }
       }),
       db.memberSplit.findMany({
-        where: { paidAt: null, amountMinor: { gt: 0 }, settlement: { artistId, status: SettlementStatus.finalized } },
+        where: unpaidWhere,
         orderBy: [{ id: "asc" }],
         take: 20,
         select: {
@@ -287,7 +304,7 @@ export class ManagerDigestService {
       }),
       db.bookingCampaignRecipient.findMany({
         where: {
-          campaign: { artistId },
+          ...recipientScope,
           status: { in: [BookingCampaignRecipientStatus.sent, BookingCampaignRecipientStatus.drafted] },
           followUpCount: { gte: 2 }
         },
@@ -297,9 +314,9 @@ export class ManagerDigestService {
           status: true,
           followUpCount: true,
           followUpDueAt: true,
-          contact: { select: { email: true } },
-          opportunity: { select: { stage: true } },
-          prospect: { select: { name: true, venueId: true, venue: { select: { id: true, programmingMonths: true } } } }
+          contact: { where: { artistId }, select: { email: true } },
+          opportunity: { where: { artistId }, select: { stage: true } },
+          prospect: { select: { name: true, venue: { where: { artistId }, select: { id: true, programmingMonths: true } } } }
         }
       })
     ]);
@@ -309,7 +326,7 @@ export class ManagerDigestService {
     );
     counts.pitchesSent = pitchLinks.length < WEEKLY_REPORT_LIST_LIMIT
       ? pitchLinks.length
-      : await db.bookingCampaignDelivery.count({ where: { artistId, status: BookingCampaignDeliveryStatus.sent, sentAt: { gte: since } } });
+      : await db.bookingCampaignDelivery.count({ where: pitchesWhere });
 
     for (const intent of WEEKLY_REPORT_REPLY_INTENTS) counts.replies[intent] = 0;
     for (const reply of replies) {
@@ -318,7 +335,7 @@ export class ManagerDigestService {
     if (replies.length === 100) {
       const grouped = await db.bookingReply.groupBy({
         by: ["intent"],
-        where: { artistId, receivedAt: { gte: since } },
+        where: repliesWhere,
         _count: { _all: true }
       });
       for (const intent of WEEKLY_REPORT_REPLY_INTENTS) counts.replies[intent] = 0;
@@ -334,7 +351,7 @@ export class ManagerDigestService {
     const placedOpps = placedIds.length
       ? await db.bookingOpportunity.findMany({
         where: { artistId, id: { in: placedIds } },
-        select: { id: true, title: true, venue: { select: { name: true } } }
+        select: { id: true, title: true, venue: { where: { artistId }, select: { name: true } } }
       })
       : [];
     const placedById = new Map(placedOpps.map((row) => [row.id, row]));
@@ -411,7 +428,7 @@ export class ManagerDigestService {
         address: show.address,
         loadInAt: show.loadInAt,
         setAt: show.setAt,
-        contactId: show.contactId,
+        contactId: show.contact?.id ?? null,
         venueName: show.venue?.name ?? null,
         advancePacketStatus: show.advancePacket?.status ?? null,
         advanceTaskCount: advanceTasks.length,
@@ -425,7 +442,7 @@ export class ManagerDigestService {
       reportLink(
         row.id,
         row.title,
-        row.eventId ? opsWorkspaceHref({ tab: "deals", eventId: row.eventId, focus: "money" }) : "/operations?tab=deals",
+        row.event ? opsWorkspaceHref({ tab: "deals", eventId: row.event.id, focus: "money" }) : "/operations?tab=deals",
         row.offerAmountMinor != null ? formatMinorAmount(row.offerAmountMinor, row.currency) : null
       )
     );
@@ -440,7 +457,7 @@ export class ManagerDigestService {
     );
     counts.settlementsFinalized = settlementLinks.length < WEEKLY_REPORT_LIST_LIMIT
       ? settlementLinks.length
-      : await db.settlement.count({ where: { artistId, status: SettlementStatus.finalized, finalizedAt: { gte: since } } });
+      : await db.settlement.count({ where: settlementsWhere });
 
     const unpaidLinks: WeeklyReportLink[] = capWeeklyReportList(unpaidShares).map((row) =>
       reportLink(
@@ -452,9 +469,7 @@ export class ManagerDigestService {
     );
     counts.unpaidMemberShares = unpaidShares.length < 20
       ? unpaidShares.length
-      : await db.memberSplit.count({
-        where: { paidAt: null, amountMinor: { gt: 0 }, settlement: { artistId, status: SettlementStatus.finalized } }
-      });
+      : await db.memberSplit.count({ where: unpaidWhere });
 
     const stopDoing = exhaustedRecipients
       .filter((row) => cadenceExhaustedWithoutReply({
@@ -468,7 +483,7 @@ export class ManagerDigestService {
         opportunityStage: row.opportunity?.stage ?? null
       }))
       .map((row) => parkVenueSuggestion({
-        venueId: row.prospect.venueId ?? row.prospect.venue?.id ?? null,
+        venueId: row.prospect.venue?.id ?? null,
         venueName: row.prospect.name,
         programmingMonths: row.prospect.venue?.programmingMonths ?? [],
         now,
@@ -522,14 +537,12 @@ export class ManagerDigestService {
     now = new Date()
   ) {
     if (!this.approvals) throw new BadRequestException("Approvals are not available.");
-    const digest = await this.digest(artistId, now, { operatorId: actor.operatorId, role: ArtistMembershipRole.owner });
-    const combined = scope === "combined" ? digest.combined : null;
-    if (scope === "combined" && !combined) {
-      throw new BadRequestException("A combined report is only for an owner of more than one band.");
+    if (scope === "combined") {
+      throw new BadRequestException("The combined report is available in Digest. Choose one band to prepare an email draft.");
     }
-    const report = digest.weekly;
-    const { subject, body } = formatWeeklyReportEmail(report, combined);
-    const sourceKey = weeklyReportSourceKey(report.weekStart, combined ? "combined" : "band");
+    const { weekly: report } = await this.digest(artistId, now);
+    const { subject, body } = formatWeeklyReportEmail(report);
+    const sourceKey = `${weeklyReportSourceKey(report.weekStart)}:${actor.operatorId}`;
     const existing = await this.prisma.client.approvalRequest.findUnique({
       where: { artistId_sourceKey: { artistId, sourceKey } },
       select: { id: true, status: true, actionType: true }
@@ -616,12 +629,12 @@ export class ManagerDigestService {
         model,
         store: false,
         max_output_tokens: 180,
-        instructions: "Write one short paragraph restating only the JSON facts. Do not invent work, venues, money, or advice. Do not mention AI.",
+        instructions: "Write one short paragraph restating only the supplied StoryBoard counts. Do not invent work, names, venues, money, or advice. Do not mention AI.",
         input: JSON.stringify({
-          artistName: report.artistName,
           counts: report.counts,
-          needsYou: report.needsYou.map((item) => item.title),
-          stopDoing: report.stopDoing.map((row) => row.venueName)
+          needsYou: report.needsYou.length,
+          stopDoing: report.stopDoing.length,
+          upcomingAdvance: report.lists.upcomingAdvance.length
         })
       });
       const text = response.output_text?.trim() ?? "";

@@ -26,9 +26,9 @@ test("the owner button posts a draft-only email approval and never a send", asyn
     approvalId: "appr-1", created: true, href: "/approvals", actionType: "outbound_email_batch",
     message: "Prepared an email draft in Approvals. Review it there; nothing was sent."
   }));
-  const tree = component.render({ artistId: "band-a", canCombined: true });
+  const tree = component.render({ artistId: "band-a" });
   assert.match(text(tree), /Email me this report \(draft\)/);
-  assert.match(text(tree), /Email the combined report \(draft\)/);
+  assert.doesNotMatch(text(tree), /Email the combined report \(draft\)/);
   assert.match(text(tree), /nothing is sent/);
   const buttons = elements(tree).filter(({ type }) => type === "button");
   buttons[0].props.onClick();
@@ -36,16 +36,16 @@ test("the owner button posts a draft-only email approval and never a send", asyn
   assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init?.method, init?.json]))), [
     ["band-a", "/manager/today/digest/email-draft", "POST", { scope: "band" }]
   ]);
-  assert.match(text(component.render({ artistId: "band-a", canCombined: true })), /Open Approvals/);
+  assert.match(text(component.render({ artistId: "band-a" })), /Open Approvals/);
 });
 
 test("a send-batch result is refused in the UI", async () => {
   const { component } = load([], async () => ({
     approvalId: "appr-1", created: true, href: "/approvals", actionType: "outbound_email_send_batch", message: "sent"
   }));
-  elements(component.render({ artistId: "band-a", canCombined: false })).find(({ type }) => type === "button").props.onClick();
+  elements(component.render({ artistId: "band-a" })).find(({ type }) => type === "button").props.onClick();
   await flush();
-  assert.match(text(component.render({ artistId: "band-a", canCombined: false })), /was not created as an email draft/);
+  assert.match(text(component.render({ artistId: "band-a" })), /was not created as an email draft/);
 });
 
 test("the digest page still only reads; the email control lives in its own file", async () => {

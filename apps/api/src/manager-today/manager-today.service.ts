@@ -104,13 +104,13 @@ export class ManagerTodayService {
             stage: BookingStage.offer,
             deals: { none: { status: { in: [DealStatus.accepted, DealStatus.completed] } } }
           },
-          select: { id: true, title: true, updatedAt: true, venue: { select: { name: true } } },
+          select: { id: true, title: true, updatedAt: true, venue: { where: { artistId }, select: { name: true } } },
           orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
           take: PER_KIND
         }),
         db.bookingOpportunity.findMany({
           where: { artistId, stage: BookingStage.hold, OR: [{ holdExpiresOn: holdWindow }, { targetDate: holdWindow }] },
-          select: { id: true, title: true, targetDate: true, holdExpiresOn: true, venue: { select: { name: true } } },
+          select: { id: true, title: true, targetDate: true, holdExpiresOn: true, venue: { where: { artistId }, select: { name: true } } },
           orderBy: [{ holdExpiresOn: { sort: "asc", nulls: "last" } }, { targetDate: "asc" }, { id: "asc" }],
           take: PER_KIND
         }),
