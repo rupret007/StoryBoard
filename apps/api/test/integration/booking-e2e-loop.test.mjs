@@ -316,7 +316,9 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(event.venueId, offering.venue.id);
   assert.equal(event.type, "gig");
   assert.equal(event.status, "confirmed");
-  assert.equal(event.startsAt, offeredStart);
+  // #316: a date-only agreement records the day on the booking and never invents a start time.
+  assert.equal(booked.targetDate, offeredStart);
+  assert.equal(event.startsAt, null);
   assert.equal(event.guaranteeMinor, 30_000);
   assert.equal(mailbox.messagesFor("moon-room@example.test").length, 1, "accepting never sends the confirmation");
 
