@@ -393,7 +393,6 @@ export class BookingRepliesService {
         analysis = analysisSchema.parse(JSON.parse(response.output_text));
       } catch { analysis = null; }
     }
-    const { read, data } = rulesReplyAnalysis(message, await this.replyFacts(artistId));
     if (!analysis) {
       const row = await this.prisma.client.bookingReply.update({ where: { id }, data });
       await this.audit.log({ artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.analyzed", actorLabel, actorOperatorId, metadata: { intent: row.intent, confidence: row.confidence, kind: read.kind, read: "rules", promptVersion: CAMPAIGN_REPLY_READ_VERSION } });
