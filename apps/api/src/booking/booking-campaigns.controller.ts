@@ -30,7 +30,8 @@ import { BookingFollowUpsService } from "./booking-follow-ups.service";
 
 const followUpPrepareSchema = z.object({
   campaignId: z.string().min(1).optional(),
-  recipientIds: z.array(z.string().min(1)).min(1).max(100).optional()
+  recipientIds: z.array(z.string().min(1)).min(1).max(100).optional(),
+  draftOnly: z.literal(true).optional()
 }).strict();
 
 @Controller("booking-campaigns")
