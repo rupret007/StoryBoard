@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { BOOKING_STAGE_STALE_MESSAGE, nextBookingStages } from "@storyboard/shared";
+import { BOOKING_STAGE_STALE_MESSAGE, isValidIanaTimeZone, nextBookingStages } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
@@ -14,6 +14,14 @@ import type {
   BookingOpportunityPatchInput,
   BookingOpportunityStageInput
 } from "./booking-opportunity.schema";
+
+/** Same window `defaultEventDurationMs` uses so Calendar logistics has an end. */
+const DEFAULT_SHOW_DURATION_MS = 2 * 60 * 60 * 1000;
+
+async function bandShowTimezone(tx: Prisma.TransactionClient, artistId: string) {
+  const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+  return settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
+}
 
 @Injectable()
 export class BookingOpportunitiesService {
@@ -167,8 +175,12 @@ export class BookingOpportunitiesService {
       const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
       const productionNotes = [linked?.productionNotes, input.notes,
         input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
+      const timezone = linked?.timezone || await bandShowTimezone(tx, artistId);
+      const endsAt = linked?.endsAt ?? new Date(startsAt.getTime() + DEFAULT_SHOW_DURATION_MS);
       const eventInput = {
         startsAt,
+        endsAt,
+        timezone,
         guaranteeMinor: input.feeMinor ?? linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),

@@ -115,10 +115,11 @@ test("stage HTTP input requires a precise version and rejects unknown data", () 
 });
 
 test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
-  const { service, row, calls, tx } = serviceFixture();
+  const { service, row, calls, tx, getEvent } = serviceFixture();
   row.venueId = "example-hall";
   let conflict = true;
   let tasks = [];
+  tx.managerSettings = { findUnique: async () => ({ timezone: "America/Chicago" }) };
   tx.bandEvent.findMany = async ({ where }) => {
     assert.equal(where.artistId, row.artistId);
     return conflict ? [{ startsAt: new Date("2030-02-15T20:00:00Z"), timezone: null }] : [];
@@ -152,6 +153,9 @@ test("Booked it creates the checklist once and returns a conflict before writing
   conflict = false;
   const result = await book("2030-02-15");
   assert.equal(result.opportunity.stage, "confirmed");
+  assert.equal(getEvent().timezone, "America/Chicago");
+  assert.equal(getEvent().startsAt.toISOString(), "2030-02-15T12:00:00.000Z");
+  assert.equal(getEvent().endsAt.toISOString(), "2030-02-15T14:00:00.000Z");
   assert.equal(result.tasks.length, 6);
   assert.equal(new Set(result.tasks.map(({ sourceKey }) => sourceKey)).size, 6);
   assert.deepEqual(holdCleanups, [["opportunity", null], ["task", "booking-hold:opp-a:", "done"]]);
