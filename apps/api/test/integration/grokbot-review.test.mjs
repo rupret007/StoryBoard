@@ -88,6 +88,11 @@ test("approved handoff carries checked band facts and replays a single pending o
   const payload = (await client.grokBotEscalation.findUniqueOrThrow({ where: { id: ask.id } })).payload;
   assert.equal(payload.brief.packet.mode, "review_only");
   assert.equal(payload.brief.plan.dates.length, 1);
+  await assert.rejects(controller.result(ask.id, {
+    outcome: "reached", summary: "The venue has an opening.", nextSteps: ["Review the date"], followUpTask: true,
+    booking: { reached: true, interest: "yes", datesOffered: [open] }
+  }, member, {}, artistId), (error) => error.status === 400 && /version 2 result/i.test(error.message));
+  assert.equal((await service.receiveAnswer({ escalationId: ask.id, status: "in_progress" })).status, "in_progress");
   const secret = "fixture-only".repeat(4);
   const callback = new callbackModule.GrokBotCallbackController({ get: () => secret }, service);
   const rawBody = JSON.stringify({ escalationId: ask.id, status: "answered", result });

@@ -5,10 +5,12 @@ import { readFileSync } from "node:fs";
 import shared from "@storyboard/shared";
 import callbackModule from "../dist/grokbot/grokbot-callback.controller.js";
 import payloadModule from "../dist/grokbot/grokbot-payload.js";
+import serviceModule from "../dist/grokbot/grokbot-escalations.service.js";
 
 const { grokBotHandoffPacketSchema, grokBotReviewResultSchema, grokBotSuggestions } = shared;
 const { grokBotAnswerSchema } = callbackModule;
 const { buildGrokBotPayload } = payloadModule;
+const { GrokBotEscalationsService } = serviceModule;
 
 const packet = {
   version: 2,
@@ -96,3 +98,48 @@ test("the handoff guide's fictional examples match the packet and signed callbac
   assert.equal(grokBotAnswerSchema.safeParse(inbound).success, true);
   assert.equal(outbound.escalationId, inbound.escalationId);
 });
+
+const legacyResult = {
+  outcome: "reached", summary: "The venue has an opening.", facts: [],
+  nextSteps: ["Review the date"], booking: { reached: true, interest: "yes", datesOffered: ["2030-04-19"] }
+};
+
+for (const { route, submit } of [
+  { route: "manual legacy result", submit: (service, row) =>
+    service.recordResult(row.artistId, row.id, { ...legacyResult, followUpTask: true }, { id: "owner-1", email: "owner@example.test" }) },
+  { route: "legacy callback result", submit: (service, row) =>
+    service.receiveAnswer(grokBotAnswerSchema.parse({ escalationId: row.id, status: "in_progress", result: legacyResult })) },
+  { route: "top-level callback draft", submit: (service, row) =>
+    service.receiveAnswer(grokBotAnswerSchema.parse({ escalationId: row.id, status: "in_progress", draftReply: result.draftReply })) },
+  { route: "note-only callback completion", submit: (service, row) =>
+    service.receiveAnswer(grokBotAnswerSchema.parse({ escalationId: row.id, status: "answered", note: "The venue has an opening." })) }
+]) {
+  test(`a saved review-only handoff rejects a ${route} before writing anything`, async () => {
+    const row = {
+      id: "handoff-1", artistId: "band-1", requestedByOperatorId: "owner-1", status: "sent",
+      approvedAt: new Date("2030-01-03T13:00:00Z"), opportunityId: "booking-1", venueId: null, replyId: "reply-1",
+      briefing: { version: 1, packet }, summary: "Review an example booking", result: null
+    };
+    const writes = [];
+    const write = (label, value) => async () => { writes.push(label); return value; };
+    const client = {
+      grokBotEscalation: {
+        findFirst: async () => row, findUnique: async () => row,
+        updateMany: write("result claim", { count: 1 }), update: write("handoff update", row)
+      },
+      bookingOpportunity: { updateMany: write("booking date", { count: 1 }) },
+      task: { upsert: write("task", { id: "task-1" }) },
+      workflowNotification: { create: write("notification", {}) },
+      $transaction: async (callback) => callback(client)
+    };
+    const service = new GrokBotEscalationsService({ client }, null,
+      { log: write("audit", {}) }, { prepareApproval: write("reply approval", { approval: { id: "approval-1" } }) },
+      null, { createMany: write("result review", []) });
+    const [outcome] = await Promise.allSettled([submit(service, row)]);
+
+    assert.deepEqual(writes, []);
+    assert.equal(outcome.status, "rejected");
+    assert.equal(outcome.reason.getStatus(), 400);
+    assert.match(outcome.reason.message, /version 2 result/i);
+  });
+}
