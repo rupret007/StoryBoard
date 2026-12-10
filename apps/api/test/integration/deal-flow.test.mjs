@@ -78,6 +78,80 @@ async function offerReply(ctx, name, { feeMinor = 40000, date = "2027-03-13", li
 
 const dealTasks = (artistId, dealId) => client.task.findMany({ where: { artistId, sourceKey: { startsWith: `deal-flow:${dealId}:` } }, orderBy: { sourceKey: "asc" } });
 
+test("tracked offers update one deal, protect second hold, and book reviewed revised terms", async () => {
+  const ctx = await band("campaign");
+  const artistId = ctx.artist.id;
+  const { opportunity, contact, reply: original } = await offerReply(ctx, "Example Sparrow Room");
+  await client.bookingReply.delete({ where: { id: original.id } });
+  await client.bookingCampaignRecipient.update({ where: { id: original.recipientId }, data: { status: "sent" } });
+  await client.bookingOpportunity.update({ where: { id: opportunity.id }, data: { proposedFeeMinor: 40_000 } });
+  const pitch = await client.approvalRequest.create({ data: {
+    artistId, title: "Example pitch", status: "executed", actionType: "outbound_email_send_batch", payload: {}
+  } });
+  await client.bookingCampaignDelivery.create({ data: {
+    artistId, approvalId: pitch.id, recipientId: original.recipientId, status: "sent",
+    providerMessageId: "example-pitch", providerThreadId: original.providerThreadId, sentAt: new Date()
+  } });
+  await client.integrationConnection.create({ data: {
+    artistId, provider: "google", status: "active", accountLabel: "band@example.test",
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"]
+  } });
+  const messages = [];
+  const showDay = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
+  const addReply = (bodyText) => messages.push({
+    messageId: `example-reply-${messages.length}`, threadId: original.providerThreadId,
+    fromEmail: contact.email, subject: "Re: Booking", bodyText,
+    receivedAt: new Date(Date.now() + messages.length * 1000).toISOString(), isFromUser: false
+  });
+  const replies = new repliesMod.BookingRepliesService(prisma, { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" }, {
+    artistHasGoogleConnection: async (id) => id === artistId,
+    resolveForArtist: async () => ({ gmail: { mode: "real", getTrackedThread: async () => messages } })
+  }, audit, ctx.approvals, holds, ctx.deals);
+
+  addReply(`You have 2nd hold on ${showDay}. We can pay $500.`);
+  assert.equal((await replies.sync(artistId)).created, 1);
+  const [offer] = await ctx.deals.list(artistId);
+  assert.equal(offer.offer.feeMinor, 50_000);
+  assert.equal(offer.offer.date, showDay);
+  assert.equal(offer.status, "proposed");
+  assert.equal(offer.opportunity.stage, "offer");
+  const taskKeys = () => dealTasks(artistId, offer.id).then((tasks) => tasks.map((task) => task.sourceKey.split(":").at(-1)));
+  assert.deepEqual(await taskKeys(), ["advance_details", "agreement", "confirm_date", "decide", "deposit_terms", "review", "w9"]);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1, "review tasks do not send or prepare an acceptance");
+  const expiresOn = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  await holds.place(artistId, opportunity.id, { date: showDay, expiresOn }, ctx.actor);
+
+  addReply(`You have 2nd hold on ${showDay}. New deal is 80/20 after costs.`);
+  assert.equal((await replies.sync(artistId)).created, 1);
+  assert.equal((await replies.sync(artistId)).created, 0);
+  const [revised] = await ctx.deals.list(artistId);
+  assert.equal(revised.id, offer.id);
+  assert.notEqual(revised.updatedAt, offer.updatedAt);
+  assert.equal(revised.offer.feeMinor, null);
+  assert.equal(revised.terms, "80/20 after costs");
+  assert.equal((await taskKeys()).length, 7);
+  assert.equal(await client.dealMemo.count({ where: { dealOfferId: offer.id } }), 2);
+  await assert.rejects(ctx.deals.accept(artistId, offer.id, { basis: "their_offer", expectedUpdatedAt: offer.updatedAt }, ctx.actor), /offer changed/i);
+  const reviewed = { basis: "their_offer", expectedUpdatedAt: revised.updatedAt };
+  await assert.rejects(ctx.deals.accept(artistId, offer.id, reviewed, ctx.actor), /second hold/);
+  assert.equal(await client.bandEvent.count({ where: { artistId } }), 0);
+
+  addReply(`You're confirmed for ${showDay}.`);
+  assert.equal((await replies.sync(artistId)).created, 1);
+  const booked = await ctx.deals.accept(artistId, offer.id, reviewed, ctx.actor);
+  assert.equal(booked.opportunity.stage, "confirmed");
+  assert.equal(booked.opportunity.holdExpiresOn, null);
+  assert.equal(booked.event.guaranteeMinor, null);
+  assert.equal(booked.deal.eventId, booked.event.id);
+  assert.equal(booked.approval.actionType, "outbound_email_batch");
+  assert.equal(booked.approval.status, "pending");
+  const checklist = await dealTasks(artistId, offer.id);
+  assert.ok(checklist.every((task) => task.eventId === booked.event.id));
+  assert.equal(checklist.find((task) => task.sourceKey.endsWith(":confirm_date")).status, "done");
+  assert.equal(checklist.find((task) => task.sourceKey.endsWith(":w9")).status, "todo");
+  assert.deepEqual(ctx.mailbox.messagesFor(contact.email), []);
+});
+
 test("an offer reply becomes one deal with review tasks and moves the booking to offer", async () => {
   const ctx = await band("a");
   const other = await band("b");

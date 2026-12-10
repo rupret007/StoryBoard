@@ -15,6 +15,7 @@ import {
   offerChecks,
   offerNet,
   venueDoNotContactRefusal,
+  type CampaignReplyRead,
   type DealAcceptInput,
   type DealCounter,
   type DealCounterInput,
@@ -28,7 +29,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
 import { releaseBookingHold } from "./booking-holds.service";
 import { BookingOpportunitiesService } from "./booking-opportunities.service";
-import { applyStageSignal } from "./stage-automation";
+import { applyStageSignal, type StageSignalActor } from "./stage-automation";
 import { assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
 
 type Actor = { actorLabel: string; actorOperatorId: string };
@@ -39,7 +40,30 @@ const DAY_MS = 86_400_000;
 /** Accepted deals stay on the list this long so the band sees what just got booked. */
 const RECENT_ACCEPTED_DAYS = 30;
 
-type MemoSnapshot = { source?: "reply" | "opportunity"; replyId?: string | null; counter?: DealCounter | null };
+type MemoSnapshot = {
+  source?: "reply" | "opportunity" | "tracked_reply";
+  replyId?: string | null;
+  counter?: DealCounter | null;
+};
+
+type OfferReply = {
+  id: string;
+  recipientId: string;
+  receivedAt: Date;
+  fromName: string | null;
+  proposedDate: Date | null;
+  proposedFeeMinor: number | null;
+  proposedCurrency: string | null;
+  materialConditions: string | null;
+};
+
+const TRACKED_OFFER_TASKS = [
+  ["confirm_date", "Confirm the show date", 1],
+  ["deposit_terms", "Confirm whether a deposit is due", 2],
+  ...DEAL_ACCEPTED_TASKS,
+  ["w9", "Check whether the venue needs a W-9", 3],
+  ["advance_details", "Collect advance details", 3]
+] as const;
 
 function memoSnapshot(value: unknown): MemoSnapshot {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as MemoSnapshot) : {};
@@ -98,12 +122,14 @@ export class DealFlowService {
   private dealContext(memos: { termsSnapshot: unknown }[]) {
     let replyId: string | null = null;
     let counter: DealCounter | null = null;
+    let trackedOffer = false;
     for (const memo of memos) {
       const snapshot = memoSnapshot(memo.termsSnapshot);
+      trackedOffer ||= snapshot.source === "tracked_reply";
       if (!replyId && snapshot.replyId) replyId = snapshot.replyId;
       if (!counter && snapshot.counter) counter = snapshot.counter;
     }
-    return { replyId, counter };
+    return { replyId, counter, trackedOffer };
   }
 
   private async replyThread(tx: Tx, artistId: string, replyId: string | null) {
@@ -111,7 +137,7 @@ export class DealFlowService {
     return tx.bookingReply.findFirst({ where: { id: replyId, artistId }, select: { id: true, providerThreadId: true, subject: true } });
   }
 
-  private async audit(tx: Tx, artistId: string, dealId: string, action: string, actor: Actor, metadata: Record<string, unknown>) {
+  private async audit(tx: Tx, artistId: string, dealId: string, action: string, actor: StageSignalActor, metadata: Record<string, unknown>) {
     await tx.auditEvent.create({
       data: { artistId, aggregateType: "DealOffer", aggregateId: dealId, action, actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId, metadata: metadata as Prisma.InputJsonValue }
     });
@@ -172,6 +198,7 @@ export class DealFlowService {
       const counterWaiting = Boolean(counter && waiting.has(counter.approvalId));
       return {
         id: deal.id,
+        updatedAt: deal.updatedAt.toISOString(),
         title: deal.title,
         status: deal.status,
         offer: offerTerms(deal),
@@ -237,62 +264,109 @@ export class DealFlowService {
     return result;
   }
 
-  /** Capture an offer as a deal with review tasks. One open deal per booking; a repeat returns it. */
+  /** Capture an offer as a deal with review tasks. A repeat returns the existing deal. */
   async start(artistId: string, input: DealStartInput, actor: Actor, now = new Date()) {
     return this.serializable(async (tx) => {
-      let reply: Prisma.BookingReplyGetPayload<{ include: { recipient: { include: { contact: true; prospect: true } } } }> | null = null;
-      let opportunityId = input.opportunityId ?? null;
-      if (input.replyId) {
-        reply = await tx.bookingReply.findFirst({ where: { id: input.replyId, artistId }, include: { recipient: { include: { contact: true, prospect: true } } } });
-        if (!reply) throw new NotFoundException("Booking reply not found");
-        if (!reply.opportunityId) throw new BadRequestException("Link this reply to a booking first.");
-        opportunityId = reply.opportunityId;
+      const reply = input.replyId
+        ? await tx.bookingReply.findFirst({ where: { id: input.replyId, artistId } })
+        : null;
+      if (input.replyId && !reply) throw new NotFoundException("Booking reply not found");
+      const opportunityId = reply ? reply.opportunityId : input.opportunityId;
+      if (!opportunityId) {
+        throw new BadRequestException(reply ? "Link this reply to a booking first." : "Start a deal from one reply or one booking");
       }
-      if (!opportunityId) throw new BadRequestException("Start a deal from one reply or one booking");
-      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingOpportunity" WHERE id = ${opportunityId} AND "artistId" = ${artistId} FOR UPDATE`;
-      if (!locked.length) throw new NotFoundException("Booking opportunity not found");
-      const opportunity = await tx.bookingOpportunity.findFirstOrThrow({ where: { id: opportunityId, artistId }, include: { venue: { select: { name: true } } } });
-      if (opportunity.stage === BookingStage.closed) throw new BadRequestException("This booking is closed.");
-
-      const existing = await tx.dealOffer.findFirst({
-        where: { artistId, opportunityId, status: { in: [...OPEN_DEAL_STATUSES, "accepted"] as DealStatus[] } },
-        orderBy: { createdAt: "desc" }
-      });
-      if (existing?.status === DealStatus.accepted) throw new ConflictException("This booking already has an accepted deal.");
-      if (existing) return { deal: existing, reused: true };
-
-      const contact = reply?.recipient.contact ?? null;
-      const deal = await tx.dealOffer.create({
-        data: {
-          artistId,
-          opportunityId,
-          contactId: contact?.id ?? null,
-          status: DealStatus.proposed,
-          title: `${opportunity.venue?.name ?? opportunity.title} offer`,
-          offerAmountMinor: reply?.proposedFeeMinor ?? opportunity.proposedFeeMinor,
-          currency: (reply?.proposedCurrency ?? opportunity.proposedCurrency ?? "USD").toUpperCase(),
-          performanceDate: reply?.proposedDate ?? opportunity.targetDate,
-          depositDueAt: opportunity.depositDueAt,
-          terms: reply?.materialConditions ?? opportunity.negotiationConditions,
-          buyerName: contact?.fullName ?? reply?.fromName ?? null,
-          buyerEmail: contact?.email ?? null
-        }
-      });
-      await this.writeMemo(tx, deal, {
-        source: reply ? "reply" : "opportunity", replyId: reply?.id ?? null, status: deal.status,
-        offer: offerTerms(deal), terms: deal.terms, depositDueAt: deal.depositDueAt?.toISOString() ?? null
-      });
-      await tx.task.createMany({
-        data: DEAL_REVIEW_TASKS.map(([key, title, days]) => ({
-          artistId, opportunityId, title: `${title}: ${opportunity.venue?.name ?? opportunity.title}`,
-          sourceKey: dealTaskKey(deal.id, key), dueAt: new Date(now.getTime() + days * DAY_MS)
-        })),
-        skipDuplicates: true
-      });
-      await applyStageSignal(tx, artistId, opportunityId, "offer_received", actor, { dealId: deal.id });
-      await this.audit(tx, artistId, deal.id, "deal.started", actor, { opportunityId, replyId: reply?.id ?? null });
-      return { deal, reused: false };
+      const result = await this.saveOffer(tx, artistId, opportunityId, reply, actor, now, false);
+      if (!result) throw new BadRequestException("This booking is closed.");
+      return result;
     });
+  }
+
+  /** Capture terms from a real campaign reply in the transaction that records it. */
+  async captureTrackedOffer(
+    tx: Tx, artistId: string,
+    reply: Pick<OfferReply, "id" | "recipientId" | "receivedAt" | "fromName"> & { opportunityId: string | null },
+    read: CampaignReplyRead, actor: StageSignalActor, now = new Date()
+  ) {
+    if (!reply.opportunityId || read.kind !== "offer") return;
+    const date = read.offeredDates[0];
+    return this.saveOffer(tx, artistId, reply.opportunityId, {
+      ...reply,
+      proposedDate: date ? new Date(`${date}T12:00:00.000Z`) : null,
+      proposedFeeMinor: read.proposedFeeMinor,
+      proposedCurrency: read.proposedCurrency,
+      materialConditions: read.materialConditions
+    }, actor, now, true);
+  }
+
+  private async saveOffer(
+    tx: Tx, artistId: string, opportunityId: string, reply: OfferReply | null, actor: StageSignalActor, now: Date, tracked: boolean
+  ) {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingOpportunity" WHERE id = ${opportunityId} AND "artistId" = ${artistId} FOR UPDATE`;
+    if (!locked.length) throw new NotFoundException("Booking opportunity not found");
+    const opportunity = await tx.bookingOpportunity.findFirstOrThrow({ where: { id: opportunityId, artistId }, include: { venue: { select: { name: true } } } });
+    if (opportunity.stage === BookingStage.closed || (tracked && opportunity.stage === BookingStage.confirmed)) return null;
+
+    const existing = await tx.dealOffer.findFirst({
+      where: { artistId, opportunityId, status: { in: [...OPEN_DEAL_STATUSES, "accepted"] as DealStatus[] } },
+      orderBy: { createdAt: "desc" }
+    });
+    if (existing?.status === DealStatus.accepted) {
+      if (tracked) return null;
+      throw new ConflictException("This booking already has an accepted deal.");
+    }
+    if (existing) {
+      if (!tracked || !reply) return { deal: existing, reused: true };
+      const memos = await tx.dealMemo.findMany({
+        where: { dealOfferId: existing.id }, orderBy: { version: "desc" }, select: { termsSnapshot: true }
+      });
+      const { replyId } = this.dealContext(memos);
+      if (replyId) {
+        const previous = await tx.bookingReply.findFirst({ where: { id: replyId, artistId }, select: { receivedAt: true } });
+        if (previous && previous.receivedAt >= reply.receivedAt) return { deal: existing, reused: true };
+      }
+    }
+
+    const recipient = reply ? await tx.bookingCampaignRecipient.findFirst({
+      where: { id: reply.recipientId, campaign: { artistId }, prospect: { artistId } },
+      select: { contact: { select: { artistId: true, id: true, fullName: true, email: true } } }
+    }) : null;
+    const contact = recipient?.contact?.artistId === artistId ? recipient.contact : null;
+    const changes = {
+      offerAmountMinor: tracked && reply?.materialConditions && reply.proposedFeeMinor === null
+        ? null
+        : reply?.proposedFeeMinor ?? existing?.offerAmountMinor ?? opportunity.proposedFeeMinor,
+      currency: (reply?.proposedCurrency ?? existing?.currency ?? opportunity.proposedCurrency ?? "USD").toUpperCase(),
+      performanceDate: reply?.proposedDate ?? existing?.performanceDate ?? opportunity.targetDate,
+      terms: reply?.materialConditions ?? (tracked && existing && reply?.proposedFeeMinor != null
+        ? null : existing?.terms ?? opportunity.negotiationConditions)
+    };
+    const title = opportunity.venue?.name ?? opportunity.title;
+    const deal = existing ? await tx.dealOffer.update({
+      where: { id: existing.id },
+      data: { ...changes, updatedAt: new Date(Math.max(now.getTime(), existing.updatedAt.getTime() + 1)) }
+    }) : await tx.dealOffer.create({
+      data: {
+        ...changes, artistId, opportunityId, contactId: contact?.id ?? null, status: DealStatus.proposed,
+        title: `${title} offer`, depositDueAt: opportunity.depositDueAt,
+        buyerName: contact?.fullName ?? reply?.fromName ?? null, buyerEmail: contact?.email ?? null
+      }
+    });
+    await this.writeMemo(tx, deal, {
+      source: tracked ? "tracked_reply" : reply ? "reply" : "opportunity",
+      replyId: reply?.id ?? null, status: deal.status,
+      offer: offerTerms(deal), terms: deal.terms, depositDueAt: deal.depositDueAt?.toISOString() ?? null
+    });
+    const tasks = tracked ? [...DEAL_REVIEW_TASKS, ...TRACKED_OFFER_TASKS] : DEAL_REVIEW_TASKS;
+    await tx.task.createMany({
+      data: tasks.map(([key, label, days]) => ({
+        artistId, opportunityId, title: `${label}: ${title}`,
+        sourceKey: dealTaskKey(deal.id, key), dueAt: new Date(now.getTime() + days * DAY_MS)
+      })),
+      skipDuplicates: true
+    });
+    await applyStageSignal(tx, artistId, opportunityId, "offer_received", actor, { dealId: deal.id });
+    await this.audit(tx, artistId, deal.id, existing ? "deal.offer_updated" : "deal.started", actor, { opportunityId, replyId: reply?.id ?? null, tracked });
+    return { deal, reused: false };
   }
 
   /** Prepare a counter as one pending Gmail-draft approval. Never sends. One open counter per deal. */
@@ -352,7 +426,11 @@ export class DealFlowService {
       if (deal.status === DealStatus.accepted) throw new ConflictException("This deal is already accepted.");
       if (!isOpenDealStatus(deal.status)) throw new BadRequestException(`This deal is already ${deal.status}.`);
       if (!deal.opportunityId) throw new BadRequestException("Link this deal to a booking first.");
-      const { replyId, counter } = this.dealContext(deal.memos);
+      const { replyId, counter, trackedOffer } = this.dealContext(deal.memos);
+      if ((trackedOffer || input.expectedUpdatedAt) &&
+          (!input.expectedUpdatedAt || Date.parse(input.expectedUpdatedAt) !== deal.updatedAt.getTime())) {
+        throw new ConflictException("The offer changed. Reload and review it before booking.");
+      }
       if (input.basis === "our_counter" && counter) {
         const open = await tx.approvalRequest.count({ where: { artistId, id: counter.approvalId, status: { in: OPEN_APPROVAL } } });
         if (open) throw new BadRequestException("Your counter has not gone out yet. Approve it and wait for their answer first.");
@@ -367,7 +445,7 @@ export class DealFlowService {
         throw new ConflictException("This booking is already confirmed for a different date. Update the show first.");
       }
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
-        date: day, ...(terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency
+        date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency
       }, actor);
 
       const accepted = await tx.dealOffer.update({
@@ -379,6 +457,14 @@ export class DealFlowService {
       });
       await this.writeMemo(tx, deal, { source: "accept", basis: input.basis, replyId, status: accepted.status, accepted: terms, counter });
       await this.finishReviewTasks(tx, artistId, deal.id);
+      if (trackedOffer) {
+        await tx.task.updateMany({
+          where: { artistId, sourceKey: { startsWith: dealTaskKey(deal.id, "") } }, data: { eventId: booked.event.id }
+        });
+        await tx.task.updateMany({
+          where: { artistId, sourceKey: dealTaskKey(deal.id, "confirm_date") }, data: { status: TaskStatus.done }
+        });
+      }
       await tx.task.createMany({
         data: [
           ...DEAL_ACCEPTED_TASKS.map(([key, title, days]) => ({
@@ -443,7 +529,10 @@ export class DealFlowService {
         await releaseBookingHold(tx, artistId, deal.opportunity.id, actor);
       }
       await this.writeMemo(tx, deal, { source: "pass", replyId: this.dealContext(deal.memos).replyId, status: updated.status, offer: offerTerms(deal) });
-      await this.finishReviewTasks(tx, artistId, deal.id);
+      await tx.task.updateMany({
+        where: { artistId, sourceKey: { startsWith: dealTaskKey(deal.id, "") }, status: { not: TaskStatus.done } },
+        data: { status: TaskStatus.done }
+      });
       await this.audit(tx, artistId, deal.id, "deal.passed", actor, { opportunityId: deal.opportunityId });
       return { deal: updated };
     });

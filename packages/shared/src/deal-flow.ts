@@ -59,6 +59,7 @@ export const dealCounterSchema = z.object({
 export const dealAcceptSchema = z.object({
   /** "their_offer": the venue's terms as offered. "our_counter": the venue said yes to our counter. */
   basis: z.enum(["their_offer", "our_counter"]),
+  expectedUpdatedAt: z.iso.datetime({ offset: true }).optional(),
   ...draftText
 }).strict().refine(bothOrNeither, { message: "Send both subject and body, or neither" });
 

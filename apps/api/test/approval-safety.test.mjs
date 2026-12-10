@@ -146,6 +146,7 @@ function fakeHarness({
     }
   };
   const bookingReplyDelegate = {
+    findMany: async ({ where }) => [...replies.values()].filter((row) => row.artistId === where.artistId && row.opportunityId === where.opportunityId),
     findFirst: async ({ where }) => {
       const row = [...replies.values()].find((candidate) => candidate.id === where.id && candidate.artistId === where.artistId);
       return row ? { ...row } : null;
@@ -513,6 +514,27 @@ test("booking reply confirmation execution confirms opportunity and upserts gig 
   assert.equal(eventRows[0].status, "confirmed");
   assert.equal(eventRows[0].locationName, "The Room");
   assert.equal(harness.auditEvents.some((row) => row.action === "booking.stage_changed"), true);
+});
+
+test("a previously prepared booking confirmation cannot book a date now on second hold", async () => {
+  const opportunity = {
+    id: "opp-1", artistId: "artist-1", stage: "hold", title: "Example Pavilion",
+    targetDate: new Date("2027-04-02T12:00:00.000Z"), venueId: null
+  };
+  const reply = {
+    id: "reply-1", artistId: "artist-1", opportunityId: opportunity.id, termsAppliedAt: new Date(),
+    evidence: [{ venueHolds: [{ date: "2027-04-02", position: 2, challenged: false }] }]
+  };
+  const approval = approvalRow({
+    status: "approved", actionType: "booking_reply_confirm", opportunityId: opportunity.id,
+    payload: { replyId: reply.id, opportunityId: opportunity.id }
+  });
+  const harness = fakeHarness({ approval, opportunity, reply });
+  const updated = await harness.service.executeApproved("artist-1", approval.id, "owner@example.test");
+  assert.equal(updated.status, "failed");
+  assert.match(updated.payload.executionError, /second hold/);
+  assert.equal(harness.opportunities.get(opportunity.id).stage, "hold");
+  assert.equal(harness.events.size, 0);
 });
 
 test("booking reply confirmation preserves the event schedule of an already-confirmed booking", async () => {

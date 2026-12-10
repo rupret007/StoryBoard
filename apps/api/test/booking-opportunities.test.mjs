@@ -13,6 +13,7 @@ function serviceFixture() {
   const calls = { updated: 0, created: 0, audits: [], isolation: null, beforeWrite: null, transactionError: null };
   let event = null;
   const tx = {
+    bookingReply: { findMany: async () => [] },
     bookingOpportunity: {
       findFirst: async ({ where }) => where.id === row.id && where.artistId === row.artistId ? { ...row } : null,
       findFirstOrThrow: async () => ({ ...row }),

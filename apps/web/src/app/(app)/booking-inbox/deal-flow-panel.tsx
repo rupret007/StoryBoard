@@ -12,6 +12,7 @@ type Terms = { feeMinor: number | null; currency: string; date: string | null };
 
 export type DealFlowItem = {
   id: string;
+  updatedAt?: string;
   title: string;
   status: string;
   offer: Terms;
@@ -75,7 +76,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [counterFor, setCounterFor] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<{ id: string; basis: "their_offer" | "our_counter" } | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; basis: "their_offer" | "our_counter"; expectedUpdatedAt: string | undefined } | null>(null);
   const [fee, setFee] = useState("");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
@@ -189,11 +190,11 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                           {`Counter at ${formatDealFee(suggestion.feeMinor, deal.offer.currency)}`}
                         </button>
                       ) : null}
-                      <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer" }); setCounterFor(null); }}>
+                      <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
                         Accept their offer
                       </button>
                       {deal.counter && !deal.counterWaiting ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter" }); setCounterFor(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
                           They said yes to our counter
                         </button>
                       ) : null}
@@ -206,9 +207,12 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                   {open && canManage && confirming?.id === deal.id ? (
                     <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
                       <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
+                      {confirming.expectedUpdatedAt !== deal.updatedAt ? <p role="alert">The offer changed. Review it again before booking.</p> : null}
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
-                          onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, { basis: confirming.basis },
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null || confirming.expectedUpdatedAt !== deal.updatedAt}
+                          onClick={() => void run(`accept-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/accept`, {
+                            basis: confirming.basis, ...(confirming.expectedUpdatedAt ? { expectedUpdatedAt: confirming.expectedUpdatedAt } : {})
+                          },
                             // A do-not-contact venue is booked, but nothing is drafted to it.
                             (result) => result?.draftSkipped ? `Booked ${deal.title}. ${result.draftSkipped}`
                               : deal.hasBuyerEmail ? `Booked ${deal.title}. The reply is waiting in Approvals. Nothing was sent.` : `Booked ${deal.title}. Add the venue's email to prepare a reply.`)}>

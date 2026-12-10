@@ -42,6 +42,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
 import { applyStageSignal } from "../booking/stage-automation";
+import { assertVenueHoldCanConfirm } from "../booking/venue-hold-review";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
 import type { SocialPublisherPort } from "../social/social-publisher";
@@ -1083,6 +1084,9 @@ export class ApprovalsService {
       }
 
       const previouslyConfirmed = opportunity.stage === BookingStage.confirmed;
+      if (!previouslyConfirmed && opportunity.targetDate) {
+        await assertVenueHoldCanConfirm(tx, artistId, opportunity, opportunity.targetDate.toISOString().slice(0, 10));
+      }
       const updatedOpportunity = previouslyConfirmed
         ? opportunity
         : await tx.bookingOpportunity.update({
