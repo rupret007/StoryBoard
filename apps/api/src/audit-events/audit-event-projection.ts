@@ -44,6 +44,10 @@ function redactMemoryKeyFields(value: unknown): { value: unknown; redacted: bool
  * Stored AuditEvent rows remain immutable; every caller receives a cloned projection.
  */
 export function projectAuditEventForRead<T extends { aggregateType: string; metadata: unknown }>(event: T): T {
+  if (event.aggregateType === "StoryBoardQuestion" && isRecord(event.metadata)) {
+    const metadata = Object.fromEntries(Object.entries(event.metadata).filter(([field]) => field !== "question" && field !== "answer"));
+    return { ...event, metadata };
+  }
   if (event.aggregateType !== "ManagerMemoryFact") return event;
   const projected = redactMemoryKeyFields(event.metadata);
   if (!projected.redacted) return event;

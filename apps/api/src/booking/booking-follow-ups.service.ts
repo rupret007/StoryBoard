@@ -187,7 +187,7 @@ export class BookingFollowUpsService {
    */
   async prepare(
     artistId: string,
-    input: { campaignId?: string | undefined; recipientIds?: string[] | undefined },
+    input: { campaignId?: string | undefined; recipientIds?: string[] | undefined; draftOnly?: true | undefined },
     actorLabel: string,
     actorOperatorId: string | null,
     now = new Date()
@@ -196,7 +196,8 @@ export class BookingFollowUpsService {
     const result = await this.prisma.client.$transaction(async (tx) => {
       const where: Prisma.BookingCampaignRecipientWhereInput = {
         ...(input.campaignId ? { campaignId: input.campaignId } : {}),
-        ...(input.recipientIds ? { id: { in: input.recipientIds } } : {})
+        ...(input.recipientIds ? { id: { in: input.recipientIds } } : {}),
+        ...(input.draftOnly ? { contact: { artistId }, replies: { none: { artistId } } } : {})
       };
       const [rows, optOuts, artist, profile, savedTemplate] = await Promise.all([
         this.rows(tx, artistId, where),
@@ -208,6 +209,7 @@ export class BookingFollowUpsService {
       if (!artist) throw new BadRequestException("Band not found");
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
       const due = rows.flatMap((row) => {
+        if (input.draftOnly && row.campaign.deliveryMode !== BookingCampaignDeliveryMode.draft_only) return [];
         const decision = this.decide(row, optOuts, doNotContact, now);
         return decision.due ? [{ row, step: decision.step }] : [];
       });
