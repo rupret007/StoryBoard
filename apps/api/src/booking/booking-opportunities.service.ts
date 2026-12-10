@@ -177,10 +177,13 @@ export class BookingOpportunitiesService {
         throw new ConflictException("The linked show is already completed or cancelled");
       }
       const dateOnlyInput = input.date.length === 10;
-      const requestedStart = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
-      const timezone = linked?.timezone || await bandShowTimezone(tx, artistId);
-      const day = dateOnlyInput ? input.date : eventLocalDate({ startsAt: requestedStart, timezone })!;
-      const startsAt = dateOnlyInput && linked?.startsAt && eventLocalDate(linked) === day ? linked.startsAt : requestedStart;
+      const targetDate = new Date(dateOnlyInput ? `${input.date}T12:00:00.000Z` : input.date);
+      const timezone = linked?.timezone || (dateOnlyInput ? null : await bandShowTimezone(tx, artistId));
+      const day = dateOnlyInput ? input.date : eventLocalDate({ startsAt: targetDate, timezone })!;
+      const linkedDay = dateOnlyInput && linked ? eventLocalDate(linked) : null;
+      if (linkedDay && linkedDay !== day) {
+        throw new ConflictException("Update the linked show's date and time before confirming a different day");
+      }
       if (await anotherShowThatDay(tx, artistId, existing, day)) {
         throw new ConflictException("Another show is already booked that day");
       }
@@ -192,26 +195,30 @@ export class BookingOpportunitiesService {
       const currency = input.currency ?? linked?.currency ?? existing.proposedCurrency;
       const productionNotes = [linked?.productionNotes, input.notes,
         input.setLengthMinutes && `Set length: ${input.setLengthMinutes} minutes`].filter(Boolean).join("\n");
-      const endsAt = linked?.endsAt ?? new Date(startsAt.getTime() + DEFAULT_SHOW_DURATION_MS);
+      const startsAt = dateOnlyInput ? linked?.startsAt ?? null : targetDate;
+      const recordedEnd = linked?.endsAt;
       const eventInput = {
+        // A day on the opportunity anchors the checklist. Show times stay on the linked event.
         startsAt,
-        endsAt,
-        timezone,
+        ...(!dateOnlyInput && {
+          endsAt: recordedEnd && recordedEnd <= targetDate ? null : recordedEnd ?? new Date(+targetDate + DEFAULT_SHOW_DURATION_MS),
+          timezone
+        }),
         guaranteeMinor: input.feeMinor !== undefined ? input.feeMinor : linked?.guaranteeMinor ?? existing.proposedFeeMinor,
         ...(currency && { currency }),
         ...(input.loadInTime && { loadInAt: new Date(input.loadInTime.length === 5 ? `${day}T${input.loadInTime}:00Z` : input.loadInTime) }),
         ...(productionNotes && { productionNotes })
       };
       const newEvent = await this.applyStage(tx, existing, BookingStage.confirmed, actor, day,
-        { opportunity: { targetDate: requestedStart, ...terms }, event: eventInput }, linked, acknowledgedConflicts);
+        { opportunity: { targetDate, ...terms }, event: eventInput }, linked, acknowledgedConflicts);
       const event = linked ? await tx.bandEvent.update({
         where: { id: linked.id, artistId }, data: { ...eventInput, status: "confirmed" }
       }) : newEvent;
       if (!event) throw new NotFoundException("Linked event not found");
-      if (linked?.startsAt?.getTime() === startsAt.getTime() && this.approvals) {
+      if (startsAt && linked?.startsAt?.getTime() === startsAt.getTime() && this.approvals) {
         await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       }
-      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: requestedStart }, actor, acknowledgedConflicts);
+      await finishBooking(tx, this.audit, existing, { id: event.id, startsAt: targetDate }, actor, acknowledgedConflicts);
     }
     const opportunity = await tx.bookingOpportunity.findFirstOrThrow({
       where: { id, artistId }, include: { venue: true, ...bookedDetails(artistId) }

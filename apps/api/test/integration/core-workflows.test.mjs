@@ -3598,6 +3598,8 @@ test("database integration: Booked it confirms once, creates advance tasks, and 
   const result = await confirm(pitch.id);
   assert.equal(result.opportunity.stage, "confirmed");
   assert.equal(result.event.status, "confirmed");
+  assert.equal(result.event.startsAt, null);
+  assert.equal(result.event.endsAt, null);
   assert.equal(result.event.guaranteeMinor, 25000);
   assert.equal(result.event.loadInAt.toISOString(), "2030-02-15T16:30:00.000Z");
   assert.match(result.event.productionNotes, /Set length: 45 minutes/);
