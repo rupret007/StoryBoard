@@ -1,4 +1,5 @@
 export * from "./contracts/integrations";
+export * from "./weekly-manager-report";
 export * from "./mvp";
 export * from "./schemas/command";
 export * from "./schemas/command-execute";
@@ -87,5 +88,4 @@ export * from "./post-show-settle";
 export * from "./booking-organization";
 export * from "./deliverable-email";
 export * from "./google-connect-notice";
-export * from "./weekly-manager-report";
 export * from "./advance-reply";
