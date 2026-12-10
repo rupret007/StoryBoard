@@ -28,7 +28,7 @@ function serviceFixture() {
     },
     bandEvent: {
       findUnique: async () => event,
-      create: async ({ data }) => { calls.created += 1; event = { id: "event-a", ...data }; return event; }
+      create: async ({ data }) => { calls.created += 1; event = { id: "event-a", startsAt: null, endsAt: null, timezone: null, ...data }; return event; }
     }
   };
   const service = new BookingOpportunitiesService({ client: {
@@ -171,11 +171,19 @@ test("stage HTTP input requires a precise version and rejects unknown data", () 
   }
 });
 
-test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
-  const { service, row, calls, tx } = serviceFixture();
+function bookedFixture() {
+  const fixture = serviceFixture();
+  const { service, row, calls, tx, getEvent, setEvent } = fixture;
   row.venueId = "example-hall";
-  let conflict = true;
+  let conflict = false;
+  tx.bandEvent.update = async ({ where, data }) => {
+    assert.deepEqual(where, { id: getEvent().id, artistId: row.artistId });
+    const updated = { ...getEvent(), ...data };
+    setEvent(updated);
+    return updated;
+  };
   let tasks = [];
+  tx.managerSettings = { findUnique: async () => ({ timezone: "America/Chicago" }) };
   tx.bandEvent.findMany = async ({ where }) => {
     assert.equal(where.artistId, row.artistId);
     return conflict ? [{ startsAt: new Date("2030-02-15T20:00:00Z"), timezone: null }] : [];
@@ -204,11 +212,20 @@ test("Booked it creates the checklist once and returns a conflict before writing
   tx.bookingProspect = { updateManyAndReturn: async () => [] };
   tx.bookingOpportunity.findFirstOrThrow = async () => ({ ...row, tasks });
   const book = (date) => service.booked(row.artistId, row.id, { date }, "manager@example.com", "test-manager");
+  return { ...fixture, book, holdCleanups, setConflict: (value) => { conflict = value; } };
+}
+
+test("Booked it creates the checklist once and returns a conflict before writing for a competing show", async () => {
+  const { book, calls, getEvent, holdCleanups, setConflict } = bookedFixture();
+  setConflict(true);
   await assert.rejects(() => book("2030-02-15"), (error) => error.getStatus() === 409);
   assert.equal(calls.updated, 0);
-  conflict = false;
-  const result = await book("2030-02-15");
+  setConflict(false);
+  const result = await book("2030-02-15T12:00:00.000Z");
   assert.equal(result.opportunity.stage, "confirmed");
+  assert.equal(getEvent().timezone, "America/Chicago");
+  assert.equal(getEvent().startsAt.toISOString(), "2030-02-15T12:00:00.000Z");
+  assert.equal(getEvent().endsAt.toISOString(), "2030-02-15T14:00:00.000Z");
   assert.equal(result.tasks.length, 6);
   assert.equal(new Set(result.tasks.map(({ sourceKey }) => sourceKey)).size, 6);
   assert.deepEqual(holdCleanups, [["opportunity", null], ["task", "booking-hold:opp-a:", "done"]]);
@@ -216,4 +233,57 @@ test("Booked it creates the checklist once and returns a conflict before writing
   assert.equal(holdCleanups.length, 2, "a repeat Booked it writes nothing");
   assert.equal(calls.created, 1);
   assert.equal(calls.updated, 1);
+});
+
+test("Booked it records a date-only confirmation without inventing show times", async () => {
+  const { book } = bookedFixture();
+  const { opportunity, event, tasks } = await book("2030-02-15");
+  assert.equal(opportunity.targetDate.toISOString(), "2030-02-15T12:00:00.000Z");
+  assert.equal(event.status, "confirmed");
+  assert.equal(event.startsAt, null);
+  assert.equal(event.endsAt, null);
+  assert.equal(event.timezone, null);
+  assert.equal(tasks.find(({ sourceKey }) => sourceKey.endsWith(":day-of")).dueAt.toISOString(), "2030-02-14T00:00:00.000Z");
+});
+
+test("a date-only confirmation preserves the linked show's recorded evening interval", async () => {
+  const { book, row, setEvent } = bookedFixture();
+  const timing = {
+    startsAt: new Date("2030-02-16T02:00:00Z"),
+    endsAt: new Date("2030-02-16T04:00:00Z"),
+    timezone: "America/Chicago"
+  };
+  setEvent({ id: "event-a", artistId: row.artistId, status: "hold", ...timing });
+
+  const { event } = await book("2030-02-15");
+  assert.equal(event.status, "confirmed");
+  assert.deepEqual(event.startsAt, timing.startsAt);
+  assert.deepEqual(event.endsAt, timing.endsAt);
+  assert.equal(event.timezone, timing.timezone);
+});
+
+test("a date-only confirmation cannot silently move a show with recorded times", async () => {
+  const { book, row, calls, setEvent, getEvent } = bookedFixture();
+  const held = {
+    id: "event-a", artistId: row.artistId, status: "hold",
+    startsAt: new Date("2030-02-16T02:00:00Z"), endsAt: new Date("2030-02-16T04:00:00Z"), timezone: "America/Chicago"
+  };
+  setEvent(held);
+
+  await assert.rejects(book("2030-02-16"), /Update the linked show's date and time/);
+  assert.equal(calls.updated + calls.created + calls.audits.length, 0);
+  assert.deepEqual(getEvent(), held);
+});
+
+test("an explicit later start clears a recorded end that would precede it", async () => {
+  const { book, row, setEvent } = bookedFixture();
+  setEvent({
+    id: "event-a", artistId: row.artistId, status: "hold",
+    startsAt: new Date("2030-02-15T18:00:00Z"), endsAt: new Date("2030-02-15T20:00:00Z"), timezone: "America/Chicago"
+  });
+
+  const { event } = await book("2030-02-15T21:00:00Z");
+  assert.equal(event.startsAt.toISOString(), "2030-02-15T21:00:00.000Z");
+  assert.equal(event.endsAt, null);
+  assert.equal(event.timezone, "America/Chicago");
 });

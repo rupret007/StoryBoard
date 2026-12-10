@@ -27,6 +27,10 @@ export const holdCases = [
   ["Another act has first hold on Jan 9. You have 2nd hold on Jan 9.", ["2027-01-09"], [
     { date: "2027-01-09", position: 2, challenged: false }
   ]],
+  ["Jan 9: 1st hold for another act, 2nd hold for you.", ["2027-01-09"], [
+    { date: "2027-01-09", position: 2, challenged: false }
+  ]],
+  ["Another act has first hold and we can offer you second hold on Jan 9.", [], []],
   ["Jan 9 is under challenge; another act has the first hold.", [], []],
   ["You have first hold on Jan 9. Another act challenged your hold for Jan 9.", ["2027-01-09"], [
     { date: "2027-01-09", position: 1, challenged: true }

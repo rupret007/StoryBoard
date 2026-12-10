@@ -336,6 +336,12 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
   const booked = await request("POST", `${bookingPath}/booked`, { date: pickedDate });
   assert.equal(booked.opportunity.stage, "confirmed");
   assert.equal(booked.opportunity.holdExpiresOn, null);
+  assert.equal(booked.opportunity.targetDate, offeredAt);
+  assert.equal(booked.event.startsAt, null);
+  assert.equal(booked.event.endsAt, null);
+  assert.equal(booked.event.timezone, null);
+  // Record the agreed time separately once the venue has supplied it.
+  await request("PATCH", `/events/${booked.event.id}`, { startsAt: offeredAt, timezone: "UTC" });
   const confirmed = await request("GET", `/events/${booked.event.id}`);
   assert.equal(confirmed.opportunityId, opportunity.id);
   assert.equal(confirmed.venueId, venue.id);

@@ -36,6 +36,7 @@ function serviceFixture({
     replies: [],
     recipientStatus: "sent",
     audits: [],
+    completedTasks: [],
     settings,
     opportunities: existingOpportunity
       ? [existingOpportunity]
@@ -90,6 +91,11 @@ function serviceFixture({
             where.artistId_providerMessageId.providerMessageId
         ) ?? null,
       findFirst: async ({ where }) => {
+        if (where?.receivedAt) {
+          return state.replies.find((row) => row.artistId === where.artistId &&
+            row.id !== where.id.not && row.receivedAt >= where.receivedAt.gte &&
+            where.OR.some((source) => Object.entries(source).every(([key, value]) => row[key] === value))) ?? null;
+        }
         if (where?.id) {
           return (
             state.replies.find(
@@ -133,8 +139,11 @@ function serviceFixture({
       }
     },
     bookingCampaignRecipient: {
-      updateMany: async ({ data }) => {
+      updateMany: async ({ where, data }) => {
+        if (where.status?.in && !where.status.in.includes(state.recipientStatus)) return { count: 0 };
+        if (typeof where.status === "string" && where.status !== state.recipientStatus) return { count: 0 };
         state.recipientStatus = data.status;
+        return { count: 1 };
       },
       findMany: async () => []
     },
@@ -173,18 +182,28 @@ function serviceFixture({
         );
         if (!row) return { count: 0 };
         if (where.stage?.not && row.stage === where.stage.not) return { count: 0 };
+        if (typeof where.stage === "string" && row.stage !== where.stage) return { count: 0 };
         Object.assign(row, data);
         return { count: 1 };
       }
+    },
+    task: {
+      updateMany: async ({ where }) => { state.completedTasks.push(where); return { count: 1 }; }
     },
     bandEvent: {
       findMany: async () => [],
       findUnique: async () => null
     },
     auditEvent: {
+      findFirst: async ({ where }) => state.audits.findLast((row) =>
+        Object.entries(where).every(([key, value]) => row[key] === value)) ?? null,
       create: async ({ data }) => {
         state.audits.push(data);
       }
+    },
+    $queryRaw: async (query, opportunityId, artistId) => {
+      assert.match(query.join(""), /FOR NO KEY UPDATE/);
+      return state.opportunities.filter((row) => row.id === opportunityId && row.artistId === artistId);
     },
     $transaction: async (fn) => typeof fn === "function" ? fn(client) : Promise.all(fn)
   };
@@ -894,6 +913,61 @@ test("with the model on, sync leaves the read to the model", async () => {
   assert.equal(state.replies[0].analysisMode, undefined);
 });
 
+test("a tracked decline closes and releases a held booking once", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("Thanks for reaching out. We'll pass."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal((await service.sync("artist-a")).created, 0);
+  assert.equal(state.opportunities[0].stage, "closed");
+  assert.equal(state.opportunities[0].holdExpiresOn, null);
+  assert.equal(state.recipientStatus, "declined");
+  assert.deepEqual(state.completedTasks.map(({ artistId, sourceKey }) => [artistId, sourceKey.startsWith]), [
+    ["artist-a", "booking-hold:opp-a:"]
+  ]);
+  const stages = state.audits.filter((row) => row.action === "booking.stage_changed");
+  assert.deepEqual(stages.map(({ metadata }) => [metadata.from, metadata.to, metadata.signal]), [
+    ["hold", "closed", "decline_received"]
+  ]);
+});
+
+test("a tracked decline leaves a confirmed show alone", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("No, thanks."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "confirmed" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.opportunities[0].stage, "confirmed");
+  assert.equal(state.audits.some((row) => row.action === "booking.stage_changed"), false);
+});
+
+test("a newer offer supersedes an older decline when the same thread is synced", async () => {
+  const earlier = venueReply("We will pass.", { messageId: "example-old" });
+  const later = venueReply("We can do a $500 guarantee.", {
+    messageId: "example-new", receivedAt: "2026-12-06T18:00:00.000Z"
+  });
+  const { service, state } = serviceFixture({
+    threadMessages: [...earlier, ...later],
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 2);
+  assert.equal(state.opportunities[0].stage, "offer");
+  assert.equal(state.recipientStatus, "replied");
+  assert.equal(state.audits.some((row) => row.metadata?.signal === "decline_received"), false);
+});
+
+test("the tracked offer stage advances immediately even when the inbox awaits AI analysis", async () => {
+  const { service, state } = serviceFixture({
+    openAiEnabled: true, settings: { syncEnabled: true, aiAnalysisEnabled: true },
+    threadMessages: venueReply("We can do a $500 guarantee."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "outreach" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.replies[0].analysisMode, undefined);
+  assert.equal(state.opportunities[0].stage, "offer");
+});
+
 for (const [source, message, value] of [
   ["reply", venueReply("Please remove us from your list.", { fromEmail: "owner@example.test" }), "owner@example.test"],
   ["bounce", venueReply("Address not found. 550 5.1.1 user unknown", {
@@ -1030,4 +1104,67 @@ test("a redirect to a blocked or already-known address proposes nothing", async 
   const known = serviceFixture({ knownContact: { id: "contact-x" }, threadMessages: venueReply("Wrong person, please email talent@example-hall.test") });
   await known.service.sync("artist-a");
   assert.equal(known.state.approvals.length, 0);
+});
+
+test("a newer offer in another tracked thread reopens a rules-closed hold for review", async () => {
+  const inbound = new Map([["thread-a", venueReply("Thanks, but we'll pass.", { messageId: "example-decline" })]]);
+  const { service, state, client } = serviceFixture({
+    getTrackedThread: async (threadId) => inbound.get(threadId) ?? [],
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") }
+  });
+  const [firstDelivery] = await client.bookingCampaignDelivery.findMany();
+  client.bookingCampaignDelivery.findMany = async () => [
+    firstDelivery, { ...firstDelivery, id: "delivery-b", providerThreadId: "thread-b", providerMessageId: "sent-b" }
+  ];
+  assert.deepEqual(await service.sync("artist-a"), { checkedThreads: 2, created: 1, failed: 0 });
+  assert.equal(state.opportunities[0].stage, "closed");
+  assert.equal(state.recipientStatus, "declined");
+
+  inbound.set("thread-b", venueReply("We can do a $500 guarantee.", {
+    messageId: "example-older-offer", threadId: "thread-b", receivedAt: "2026-12-04T18:00:00.000Z"
+  }));
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.opportunities[0].stage, "closed");
+  assert.equal(state.recipientStatus, "declined");
+
+  inbound.get("thread-b").push(...venueReply("We can do a $500 guarantee.", {
+    messageId: "example-new-offer", threadId: "thread-b", receivedAt: "2026-12-06T18:00:00.000Z"
+  }));
+  assert.deepEqual(await service.sync("artist-a"), { checkedThreads: 2, created: 1, failed: 0 });
+  assert.equal(state.opportunities[0].stage, "offer");
+  assert.equal(state.opportunities[0].holdExpiresOn, null);
+  assert.equal(state.recipientStatus, "replied");
+  assert.equal(state.completedTasks.length, 1);
+  assert.equal(state.approvals.length, 0);
+  assert.equal((await service.sync("artist-a")).created, 0);
+  assert.equal(state.audits.filter(({ action }) => action === "booking.stage_changed").length, 2);
+});
+
+test("an offer leaves a human-reviewed closure closed", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("We can do a $500 guarantee."),
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "closed" }
+  });
+  state.audits.push({ artistId: "artist-a", aggregateType: "BookingOpportunity", aggregateId: "opp-a",
+    action: "booking.stage_changed", metadata: { from: "hold", to: "closed" } });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.opportunities[0].stage, "closed");
+  assert.equal(state.audits.filter(({ action }) => action === "booking.stage_changed").length, 1);
+});
+
+test("a new offer leaves an explicit opt-out closed and blocked", async () => {
+  const threadMessages = venueReply("Please remove us from your list.", { messageId: "example-optout" });
+  const { service, state } = serviceFixture({
+    threadMessages,
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" }
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  threadMessages.push(...venueReply("We can do a $500 guarantee.", {
+    messageId: "example-offer-after-optout", receivedAt: "2026-12-06T18:00:00.000Z"
+  }));
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal(state.opportunities[0].stage, "closed");
+  assert.equal(state.recipientStatus, "declined");
+  assert.deepEqual(state.optOuts.map(({ value }) => value), ["buyer@example.test"]);
+  assert.equal(state.approvals.length, 0);
 });

@@ -535,7 +535,9 @@ function namedHoldRecipient(clause: string, bandName?: string | null) {
 }
 
 function availabilityClauses(text: string, receivedAt: Date | string) {
-  const parts = bookingClauses(text).flatMap((clause) => clause.split(/(?:,\s*|\band\s+)(?=(?:you (?:have|got)|(?:we )?can offer|would you take)\b)/i));
+  const parts = bookingClauses(text).flatMap((clause) => clause.split(
+    /(?:,\s*|\band\s+)(?=(?:you (?:have|got)|(?:we )?can (?:offer|give you|put you)|would you take|(?:first|1st|second|2nd)[ -]+hold)\b)/i
+  ));
   return parts.flatMap((part) => {
     const pieces: string[] = [];
     for (const piece of part.split(/(?:,\s*|\s+)and\s+/i)) {
@@ -561,12 +563,16 @@ function holdFacts(clauses: string[], namedDays: string[], receivedAt: Date | st
   const challenged = new Set<string>();
   const booked = new Set<string>();
   const tentativeHolds = new Set<string>();
+  const competingPositions = clauses.filter((clause) => HOLD_POSITION.test(clause)).length > 1;
   for (const clause of clauses) {
     const days = campaignReplyDates(clause, receivedAt);
-    if (!days.length && namedDays.length === 1 && /\b(?:it|that (?:date|night)|your hold)\b/i.test(clause)) days.push(namedDays[0]!);
+    const positionText = HOLD_POSITION.exec(clause)?.[1]?.toLowerCase();
+    if (!days.length && namedDays.length === 1 &&
+        ((competingPositions && positionText) || /\b(?:it|that (?:date|night)|your hold)\b/i.test(clause))) {
+      days.push(namedDays[0]!);
+    }
     if (!days.length) continue;
     if (ALREADY_BOOKED.test(clause)) for (const day of days) booked.add(day);
-    const positionText = HOLD_POSITION.exec(clause)?.[1]?.toLowerCase();
     const position = positionText ? (/^(?:first|1st)$/.test(positionText) ? 1 : 2) : null;
     const challenge = HOLD_CHALLENGE.test(clause);
     const hold = position !== null || VENUE_HOLD.test(clause);
