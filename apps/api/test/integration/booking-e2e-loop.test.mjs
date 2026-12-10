@@ -113,8 +113,8 @@ async function loopApp(client, artistId, mailbox, sessionSecret, calendarInserts
   const followUps = new BookingFollowUpsService(prisma, approvals);
   const opportunities = new BookingOpportunitiesService(prisma, audit);
   const holds = new BookingHoldsService(prisma);
-  const replies = new BookingRepliesService(prisma, config, registry, audit, approvals, holds);
   const deals = new DealFlowService(prisma, approvals, opportunities);
+  const replies = new BookingRepliesService(prisma, config, registry, audit, approvals, holds, deals);
   const operations = new OperationsService(prisma, audit, approvals);
   const sheets = new SettlementSheetService(prisma, audit);
   const venues = new VenuesService(prisma, audit);
@@ -302,10 +302,19 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
   assert.equal(followUps.find((row) => row.recipientId === reply.recipientId), undefined, "replied venues leave the follow-up queue");
 
   // --- offer accepted -> confirmed show / BandEvent ---
+  const captured = await client.dealOffer.findFirstOrThrow({
+    where: { artistId, opportunityId: offering.opportunity.id }
+  });
+  assert.equal(captured.status, "proposed");
   const started = await request("POST", "/deal-flow/start", { replyId: reply.id });
-  assert.equal(started.reused, false);
+  assert.equal(started.reused, true);
+  assert.equal(started.deal.id, captured.id);
   assert.equal(started.deal.offerAmountMinor, 30_000);
-  const accepted = await request("POST", `/deal-flow/${started.deal.id}/accept`, { basis: "their_offer" });
+  const acceptPath = `/deal-flow/${started.deal.id}/accept`;
+  await request("POST", acceptPath, { basis: "their_offer" }, { status: 409 });
+  const accepted = await request("POST", acceptPath, {
+    basis: "their_offer", expectedUpdatedAt: started.deal.updatedAt
+  });
   assert.equal(accepted.deal.status, "accepted");
   assert.equal(accepted.approval.status, "pending", "acceptance is a draft for a person to send");
   assert.equal(accepted.approval.actionType, "outbound_email_batch");
@@ -478,6 +487,9 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
     );
   }
 
+  const manualBooking = await request("POST", "/booking-opportunities", { title: "Example manual offer" });
+  const manualDeal = await request("POST", "/deal-flow/start", { opportunityId: manualBooking.id });
+  assert.equal(manualDeal.reused, false);
   assert.equal(mailbox.realProviderCalls, 0);
   t.diagnostic(`booking-e2e-loop gaps: ${JSON.stringify(gaps, null, 2)}`);
 });
