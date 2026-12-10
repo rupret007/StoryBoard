@@ -191,3 +191,33 @@ test("confirmed shows can print the packet, draft only missing logistics, and ap
   await assert.rejects(approvals.executeApproved(artistId, fresh.id, owner.email, { actorOperatorId: owner.id }));
   assert.equal(draftedEmail.length, 1);
 });
+
+test("explicit preparation replaces a rejected advance email with one new pending approval", async () => {
+  const { artistId, owner, event } = await show("replacement");
+  const prepare = () => controller.prepareEmail(event.id, owner, req, artistId);
+  const draftCount = draftedEmail.length;
+  const original = await prepare();
+  await approvals.reject(artistId, original.id, owner.email, "Review again", owner.id);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
+
+  const replacements = await Promise.all([prepare(), prepare()]);
+  const [replacement] = replacements;
+  assert.notEqual(replacement.id, original.id);
+  assert.equal(replacement.status, "pending");
+  assert.deepEqual(replacements[1], replacement);
+  const rejected = await client.approvalRequest.findUniqueOrThrow({ where: { id: original.id } });
+  const pending = await client.approvalRequest.findUniqueOrThrow({ where: { id: replacement.id } });
+  assert.equal(rejected.status, "rejected");
+  assert.deepEqual(pending.payload.drafts, rejected.payload.drafts);
+  await assert.rejects(approvals.executeApproved(artistId, replacement.id, owner.email));
+  assert.equal(draftedEmail.length, draftCount);
+
+  await approvals.reject(artistId, replacement.id, owner.email, "Review again", owner.id);
+  const next = await prepare();
+  assert.notEqual(next.id, replacement.id);
+  assert.deepEqual(await prepare(), next);
+  await approvals.approve(artistId, next.id, owner.email, owner.id);
+  await approvals.executeApproved(artistId, next.id, owner.email, { actorOperatorId: owner.id });
+  assert.equal(draftedEmail.length, draftCount + 1);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 3);
+});

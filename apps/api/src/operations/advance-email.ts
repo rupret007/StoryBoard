@@ -5,7 +5,16 @@ import type { Prisma } from "../generated/prisma/client";
 import { readAdvancePacketFacts } from "./advance-packet-facts";
 
 const PREFIX = "advance-email:";
+const ATTEMPT_SUFFIX = ":attempt:";
 const email = z.email();
+
+export async function advanceEmailAttemptKey(tx: Prisma.TransactionClient, artistId: string, fingerprint: string) {
+  const rejected = await tx.approvalRequest.count({ where: {
+    artistId, status: "rejected",
+    OR: [{ sourceKey: fingerprint }, { sourceKey: { startsWith: `${fingerprint}${ATTEMPT_SUFFIX}` } }]
+  } });
+  return rejected ? `${fingerprint}${ATTEMPT_SUFFIX}${rejected}` : fingerprint;
+}
 
 export function planAdvanceEmail(facts: Awaited<ReturnType<typeof readAdvancePacketFacts>>) {
   const { event, fresh, input, recipient } = facts;
@@ -33,7 +42,7 @@ export function planAdvanceEmail(facts: Awaited<ReturnType<typeof readAdvancePac
   };
   const draft = { venueId: event.venue.id, message };
   const digest = createHash("sha256").update(JSON.stringify([event.opportunityId, event.title, draft])).digest("hex");
-  return { sourceKey: `${PREFIX}1:${event.id}:${digest}`, draft };
+  return { fingerprint: `${PREFIX}1:${event.id}:${digest}`, draft };
 }
 
 /** A saved approval's recipient and questions must still match the show before Gmail drafts it. */
@@ -46,7 +55,8 @@ export async function assertAdvanceEmailCurrent(
     throw new ConflictException("The advance email is missing its show.");
   }
   const plan = planAdvanceEmail(await readAdvancePacketFacts(tx, artistId, approval.eventId));
-  if ("problem" in plan || plan.sourceKey !== approval.sourceKey) {
+  const fingerprint = approval.sourceKey.replace(/:attempt:[1-9]\d*$/, "");
+  if ("problem" in plan || plan.fingerprint !== fingerprint) {
     throw new ConflictException("The show or contact changed. Prepare a new advance email.");
   }
 }

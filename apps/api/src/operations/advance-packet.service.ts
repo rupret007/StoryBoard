@@ -13,7 +13,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../prisma/prisma.service";
 
 import { readAdvancePacketFacts } from "./advance-packet-facts";
-import { planAdvanceEmail } from "./advance-email";
+import { advanceEmailAttemptKey, planAdvanceEmail } from "./advance-email";
 import { renderTextPdf } from "./simple-pdf";
 
 type Db = Prisma.TransactionClient;
@@ -96,17 +96,26 @@ export class AdvancePacketService {
 
   /** Create a request in Approvals; Gmail is only reached through explicit execution. */
   async prepareEmail(artistId: string, eventId: string, actor: Actor) {
-    return this.prisma.client.$transaction(async (tx) => {
-      const facts = await readAdvancePacketFacts(tx, artistId, eventId);
-      const plan = planAdvanceEmail(facts);
-      if ("problem" in plan) throw new BadRequestException(plan.problem);
-      const [approval] = await this.approvals.createMany(artistId, [{
-        title: `Draft advance email for ${facts.event.title}`, actionType: "outbound_email_batch",
-        eventId, opportunityId: facts.event.opportunityId, sourceKey: plan.sourceKey,
-        payload: { drafts: [plan.draft] }, proposedBy: actor.actorLabel, actorOperatorId: actor.actorOperatorId
-      }], { tx });
-      return { id: approval!.id, status: approval!.status };
-    });
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.client.$transaction(async (tx) => {
+          const facts = await readAdvancePacketFacts(tx, artistId, eventId);
+          const plan = planAdvanceEmail(facts);
+          if ("problem" in plan) throw new BadRequestException(plan.problem);
+          const sourceKey = await advanceEmailAttemptKey(tx, artistId, plan.fingerprint);
+          const [approval] = await this.approvals.createMany(artistId, [{
+            title: `Draft advance email for ${facts.event.title}`, actionType: "outbound_email_batch",
+            eventId, opportunityId: facts.event.opportunityId, sourceKey,
+            payload: { drafts: [plan.draft] }, proposedBy: actor.actorLabel, actorOperatorId: actor.actorOperatorId
+          }], { tx });
+          return { id: approval!.id, status: approval!.status };
+        });
+      } catch (error) {
+        // A concurrent preparation can insert the same approval before the upsert.
+        if (prismaErrorCode(error) !== "P2002") throw error;
+        if (attempt === 2) throw new ConflictException("The advance email changed while preparing. Try again.");
+      }
+    }
   }
 
   private async replyPreview(db: Db, artistId: string, eventId: string, body: string) {

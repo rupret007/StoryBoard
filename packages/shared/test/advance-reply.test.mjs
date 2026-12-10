@@ -30,3 +30,15 @@ test("advance reply preserves existing facts and refuses contradictory or out-of
     "Curfew: 1:00 AM", "Parking: North lot", "Guest list: maybe 4"
   ]));
 });
+
+test("advance reply keeps legal clauses under logistics labels for manual review", () => {
+  const clauses = [
+    "Hospitality: Dinner included if the band signs the indemnity clause",
+    "Parking: North lot access is subject to cancellation terms",
+    "Backline: Band must hold the venue harmless",
+    "Guest list: Four spots provided under the venue's insurance policy"
+  ];
+  const result = shared.readAdvanceReply([...clauses, "Soundcheck: 6 PM"].join("\n"), event);
+  assert.deepEqual(result.updates, { soundcheckAt: "2031-06-14T23:00:00.000Z" });
+  assert.deepEqual(result.manual, clauses);
+});
