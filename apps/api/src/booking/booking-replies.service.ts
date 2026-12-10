@@ -18,6 +18,7 @@ import { Prisma } from "../generated/prisma/client";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { BookingHoldsService } from "./booking-holds.service";
+import { DealFlowService } from "./deal-flow.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "../integrations/google-auth-health";
 import type { GmailThreadMessage } from "../integrations/adapters/adapter.types";
@@ -30,6 +31,7 @@ import { campaignOpenDates } from "./open-dates";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 import type { CheckedCampaignPitch } from "./booking-replies.tokens";
+import { assertVenueHoldCanConfirm } from "./venue-hold-review";
 
 const AUTOMATED_KINDS: ReadonlySet<string> = new Set(["bounce", "auto_reply", "out_of_office"]);
 const ANALYSIS_PROMPT_VERSION = "booking-reply-v1";
@@ -81,6 +83,13 @@ function readTrackedReply(message: GmailThreadMessage, facts?: CampaignReplyFact
   }, facts);
 }
 
+function venueDateEvidence(read: ReturnType<typeof readCampaignReply>) {
+  const facts: Prisma.InputJsonValue[] = [];
+  if (read.holds.length) facts.push({ venueHolds: read.holds });
+  if (read.kind === "said_yes" && read.offeredDates.length) facts.push({ confirmedVenueDates: read.offeredDates });
+  return facts;
+}
+
 /**
  * The stored fields for a rules read of one reply. Used when the model is off,
  * and as the fail-closed fallback when a model read errors. The suggested
@@ -102,7 +111,7 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
       proposedFeeMinor: read.proposedFeeMinor, proposedCurrency: read.proposedCurrency,
       proposedVenue: null, materialConditions: read.materialConditions, questions: read.questions, recommendedNextAction: read.recommendedNextAction,
       suggestedReplySubject: read.suggestedReply?.subject ?? null, suggestedReplyBody: read.suggestedReply?.body ?? null,
-      confidence: read.confidence, evidence: read.holds.length ? [...read.evidence, { venueHolds: read.holds }] : read.evidence,
+      confidence: read.confidence, evidence: [...read.evidence, ...venueDateEvidence(read)],
       analysisMode: "rules", analysisModel: null, promptVersion: CAMPAIGN_REPLY_READ_VERSION, analyzedAt: new Date()
     }
   };
@@ -110,7 +119,12 @@ export function rulesReplyAnalysis(message: GmailThreadMessage, facts: CampaignR
 
 @Injectable()
 export class BookingRepliesService {
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService, private readonly approvals: ApprovalsService, private readonly holds: BookingHoldsService) {}
+  constructor(
+    private readonly prisma: PrismaService, private readonly config: ConfigService,
+    private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService,
+    private readonly approvals: ApprovalsService, private readonly holds: BookingHoldsService,
+    private readonly deals: DealFlowService
+  ) {}
 
   async settings(artistId: string, includeSendStatus = false) {
     const settings = await this.prisma.client.artistBookingReplySettings.findUnique({ where: { artistId } });
@@ -236,7 +250,8 @@ export class BookingRepliesService {
     let created = 0;
     let failed = 0;
     // With the model off, each reply is read by rules as it arrives, so it never lands unread as "unclear".
-    const facts = this.modelReads(settings) ? null : await this.replyFacts(artistId);
+    const bandFacts = await this.replyFacts(artistId);
+    const facts = this.modelReads(settings) ? null : bandFacts;
     for (const delivery of deliveries) {
       // Legacy agent-campaign recipients were queued before opportunityId was wired in, so
       // delivery.recipient.opportunityId can be null even when the prospect is linked. Only
@@ -267,9 +282,10 @@ export class BookingRepliesService {
             if (openDates.length) rules = rulesReplyAnalysis(message, { ...facts, openDates });
           }
           // Contact rules apply on arrival even when analysis waits for the model.
-          const read = rules?.read ?? readTrackedReply(message);
+          const read = rules?.read ?? readTrackedReply(message, bandFacts);
+          const venueEvidence = rules ? [] : venueDateEvidence(read);
           const replyId = await this.prisma.client.$transaction(async (tx) => {
-            const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : {}) } });
+            const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : venueEvidence.length ? { evidence: venueEvidence } : {}) } });
             const declined = (read.kind === "opt_out" || (read.kind === "not_booking" && !read.offeredDates.length)) &&
               !await tx.bookingReply.findFirst({
                 where: {
@@ -306,6 +322,9 @@ export class BookingRepliesService {
                 update: {}
               });
               await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked", actorLabel, actorOperatorId, metadata: { bookingReplyId: reply.id, source } } });
+            }
+            if (read.kind === "offer" && resolvedOpportunityId) {
+              await this.deals.captureTrackedOffer(tx, artistId, reply, read, { actorLabel, actorOperatorId });
             }
             return reply.id;
           }).catch(async (error: unknown) => {
@@ -389,7 +408,7 @@ export class BookingRepliesService {
         suggestedReplySubject: read.needsTermsReview ? null : analysis.suggestedReplySubject,
         suggestedReplyBody: read.needsTermsReview ? null : analysis.suggestedReplyBody,
         confidence: analysis.confidence,
-        evidence: read.holds.length ? [...analysis.evidence, { venueHolds: read.holds }] : analysis.evidence,
+        evidence: [...analysis.evidence, ...venueDateEvidence(read)],
         analysisMode: "openai", analysisModel: this.config.get<string>("OPENAI_MODEL") ?? "gpt-5-mini",
         promptVersion: ANALYSIS_PROMPT_VERSION, analyzedAt: new Date()
       }
@@ -514,6 +533,9 @@ export class BookingRepliesService {
     }
     if (opportunity.stage === BookingStage.closed) {
       throw new BadRequestException("Cannot confirm a closed opportunity");
+    }
+    if (opportunity.stage !== BookingStage.confirmed && opportunity.targetDate) {
+      await assertVenueHoldCanConfirm(this.prisma.client, artistId, opportunity, dateOnly(opportunity.targetDate));
     }
     const existingEvent = await this.prisma.client.bandEvent.findUnique({
       where: { opportunityId: opportunity.id },

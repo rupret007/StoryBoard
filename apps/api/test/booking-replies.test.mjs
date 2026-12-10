@@ -42,7 +42,8 @@ function serviceFixture({
       ? [existingOpportunity]
       : [{ id: "opp-a", artistId: "artist-a", stage: "scoped" }],
     approvals: [],
-    optOuts: []
+    optOuts: [],
+    capturedOffers: []
   };
 
   const client = {
@@ -82,6 +83,7 @@ function serviceFixture({
       ]
     },
     bookingReply: {
+      findMany: async ({ where }) => state.replies.filter((row) => row.artistId === where.artistId && row.opportunityId === where.opportunityId),
       findUnique: async ({ where }) =>
         state.replies.find(
           (row) =>
@@ -235,7 +237,12 @@ function serviceFixture({
       artistHasGoogleConnection: async () => true
     },
     { log: async () => undefined },
-    createApproval ? { create: createApproval } : approvalStore
+    createApproval ? { create: createApproval } : approvalStore,
+    undefined,
+    { captureTrackedOffer: async (tx, artistId, reply, read) => {
+      assert.equal(tx, client);
+      state.capturedOffers.push({ artistId, reply, read });
+    } }
   );
 
   return { service, state, client };
@@ -856,6 +863,22 @@ test("an offer read by rules stores the fee and moves the booking to offer", asy
   const stage = state.audits.find((row) => row.action === "booking.stage_changed");
   assert.equal(stage.metadata.signal, "offer_received");
   assert.equal(state.opportunities[0].stage, "offer");
+});
+
+test("a tracked campaign offer is captured for deal review inside the reply transaction", async () => {
+  const { service, state } = serviceFixture({
+    threadMessages: venueReply("Jan 22 is open and pays $500.")
+  });
+  assert.equal((await service.sync("artist-a")).created, 1);
+  assert.equal((await service.sync("artist-a")).created, 0);
+  assert.equal(state.capturedOffers.length, 1);
+  const [capture] = state.capturedOffers;
+  assert.equal(capture.artistId, "artist-a");
+  assert.equal(capture.reply.id, state.replies[0].id);
+  assert.equal(capture.reply.opportunityId, "opp-a");
+  assert.equal(capture.read.proposedFeeMinor, 50000);
+  assert.deepEqual(capture.read.offeredDates, ["2027-01-22"]);
+  assert.equal(state.approvals.length, 0);
 });
 
 test("a links request gets a stored answer from saved links only, never an approval", async () => {

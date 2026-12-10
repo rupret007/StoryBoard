@@ -20,7 +20,7 @@ const [
   { BandRulesController }, { BandRulesService }, { BookingCampaignsController }, { BookingCampaignsService },
   { BookingProfilesService }, { BookingFollowUpsService }, { BookingOpportunitiesController }, { BookingOpportunitiesService },
   { BookingRepliesController }, { BookingRepliesService }, { ReplyTriageController }, { ReplyTriageService },
-  { BookingHoldsController }, { BookingHoldsService }, { EventsController }, { OperationsService },
+  { BookingHoldsController }, { BookingHoldsService }, { EventsController }, { OperationsService }, { DealFlowService },
   { SimulatedMailbox }, { mockAdapters }, { GMAIL_SCOPE, GMAIL_READONLY_SCOPE }
 ] = await Promise.all([
   load("lib/prisma"), load("audit/audit.service"), load("auth/auth.service"), load("auth/session-cookie"),
@@ -33,7 +33,7 @@ const [
   load("booking/booking-replies.controller"), load("booking/booking-replies.service"),
   load("booking/reply-triage.controller"), load("booking/reply-triage.service"),
   load("booking/booking-holds.controller"), load("booking/booking-holds.service"),
-  load("operations/operations.controller"), load("operations/operations.service"),
+  load("operations/operations.controller"), load("operations/operations.service"), load("booking/deal-flow.service"),
   load("booking-agent/simulated-mailbox"), load("integrations/adapters/mock/mock-adapters"),
   load("integrations/google-oauth.constants")
 ]);
@@ -67,6 +67,9 @@ async function bookingDayApp(client, artistId, mailbox, sessionSecret, sendMessa
     }
   };
   const approvals = new ApprovalsService(prisma, audit, registry, { enqueueApprovalNotify: async () => undefined });
+  const opportunities = new BookingOpportunitiesService(prisma, audit);
+  const holds = new BookingHoldsService(prisma);
+  const deals = new DealFlowService(prisma, approvals, opportunities);
   const module = await Test.createTestingModule({
     controllers: [
       BandRulesController, ApprovalsController, BookingCampaignsController,
@@ -81,10 +84,10 @@ async function bookingDayApp(client, artistId, mailbox, sessionSecret, sendMessa
       { provide: ApprovalsService, useValue: approvals },
       { provide: BookingCampaignsService, useValue: new BookingCampaignsService(prisma, audit, new BookingProfilesService(prisma, audit), approvals) },
       { provide: BookingFollowUpsService, useValue: new BookingFollowUpsService(prisma, approvals) },
-      { provide: BookingRepliesService, useValue: new BookingRepliesService(prisma, config, registry, audit, approvals) },
+      { provide: BookingRepliesService, useValue: new BookingRepliesService(prisma, config, registry, audit, approvals, holds, deals) },
       { provide: ReplyTriageService, useValue: new ReplyTriageService(prisma, approvals, registry) },
-      { provide: BookingOpportunitiesService, useValue: new BookingOpportunitiesService(prisma, audit) },
-      { provide: BookingHoldsService, useValue: new BookingHoldsService(prisma) },
+      { provide: BookingOpportunitiesService, useValue: opportunities },
+      { provide: BookingHoldsService, useValue: holds },
       { provide: OperationsService, useValue: new OperationsService(prisma, audit, approvals) }
     ]
   }).compile();

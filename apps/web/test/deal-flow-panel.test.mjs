@@ -65,6 +65,22 @@ test("accepting a do-not-contact venue says the show is booked and nothing was p
   assert.doesNotMatch(status, /waiting in Approvals/);
 });
 
+test("a refreshed offer must be reviewed again before confirming its changed terms", async () => {
+  const requests = [];
+  const component = load(requests, []);
+  const props = { artistId: "test-band", canManage: true, deals: [deal({ updatedAt: "2026-12-09T21:00:00Z" })], loadError: false };
+  button(component.render(props), "Accept their offer").props.onClick();
+  const updatedAt = "2026-12-09T21:10:00Z";
+  const refreshed = { ...props, deals: [deal({ updatedAt, offer: { feeMinor: 50000, currency: "USD", date: "2027-03-13" } })] };
+  const tree = component.render(refreshed);
+  assert.equal(button(tree, "Yes, book it").props.disabled, true);
+  assert.match(text(tree), /The offer changed/);
+  button(tree, "Accept their offer").props.onClick();
+  button(component.render(refreshed), "Yes, book it").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/accept", "POST", { basis: "their_offer", expectedUpdatedAt: updatedAt }]]);
+});
+
 test("a counter goes to Approvals with the fee in cents; one waiting counter hides the button", async () => {
   const requests = [];
   const component = load(requests, []);
