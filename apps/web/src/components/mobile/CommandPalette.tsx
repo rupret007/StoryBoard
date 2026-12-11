@@ -1,7 +1,7 @@
 "use client";
 
 import { Command } from "cmdk";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
 import {
@@ -10,6 +10,7 @@ import {
   buildPaletteItems,
   findPaletteItem,
   isPaletteShortcut,
+  isStageRoute,
   scorePaletteEntry,
   type JumpShow,
   type JumpVenue,
@@ -57,6 +58,7 @@ export function CommandPalette({
   showTeamLink: boolean;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [venues, setVenues] = useState<JumpVenue[]>([]);
   const [shows, setShows] = useState<JumpShow[]>([]);
@@ -65,12 +67,17 @@ export function CommandPalette({
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
+    const stageBlocksPalette = () => isStageRoute(window.location.pathname) || document.querySelector("[data-stage-view]") != null;
     const onKey = (event: KeyboardEvent) => {
       if (!isPaletteShortcut(event)) return;
+      if (stageBlocksPalette()) return;
       event.preventDefault();
       setOpen((current) => !current);
     };
-    const onOpen = () => setOpen(true);
+    const onOpen = () => {
+      if (stageBlocksPalette()) return;
+      setOpen(true);
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
     return () => {
@@ -78,6 +85,10 @@ export function CommandPalette({
       window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpen);
     };
   }, []);
+
+  useEffect(() => {
+    if (isStageRoute(pathname) || document.querySelector("[data-stage-view]")) setOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;

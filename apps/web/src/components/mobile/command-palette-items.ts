@@ -37,6 +37,11 @@ export function isPaletteShortcut(event: ShortcutEvent) {
   return event.key.toLowerCase() === "k";
 }
 
+/** Stage Mode owns the keyboard. `/setlists/:id/stage` is the route. */
+export function isStageRoute(pathname: string | null | undefined) {
+  return typeof pathname === "string" && /^\/setlists\/[^/]+\/stage(?:\/|$)/.test(pathname);
+}
+
 /** cmdk filter: 1 keeps the row, 0 hides it. Matching is case-insensitive. */
 export function scorePaletteEntry(value: string, search: string, keywords: string[] = []) {
   const query = search.trim().toLocaleLowerCase();

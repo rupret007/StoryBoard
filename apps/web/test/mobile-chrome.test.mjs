@@ -227,7 +227,7 @@ test("showUndoToast commits after 5 seconds and Undo cancels that commit", () =>
   assert.equal(thirdCommits, 1);
 });
 
-function paletteHarness(requests, pushed, refreshed, window) {
+function paletteHarness(requests, pushed, refreshed, window, { document = { querySelector() { return null; } }, pathname = "/dashboard" } = {}) {
   let component;
   const react = {
     useState: (initial) => component.useState(initial),
@@ -247,6 +247,7 @@ function paletteHarness(requests, pushed, refreshed, window) {
       react,
       cmdk: { Command: command },
       "next/navigation": {
+        usePathname: () => (typeof pathname === "function" ? pathname() : pathname),
         useRouter: () => ({
           push(href) { pushed.push(href); },
           refresh() { refreshed.push(1); }
@@ -270,7 +271,7 @@ function paletteHarness(requests, pushed, refreshed, window) {
       },
       "./command-palette-items": items
     },
-    globals: { window, AbortController, Event }
+    globals: { window, document, AbortController, Event }
   });
   component = mountComponent(CommandPalette);
   component.effects = [];
@@ -283,6 +284,7 @@ test("command palette opens from Ctrl+K and Meta+K and jumps without sending", a
   const refreshed = [];
   const listeners = new Map();
   const window = {
+    location: { pathname: "/dashboard" },
     addEventListener(type, fn) {
       const list = listeners.get(type) ?? [];
       list.push(fn);
@@ -437,13 +439,99 @@ test("approval preview defers and archives locally, and Undo restores the draft"
   assert.doesNotMatch(readSource("components/mobile/ApprovalPreviewSheet.tsx"), /\/approve|\/reject|\/execute|send:\s*true/);
 });
 
+test("Cmd+K and Ctrl+K stay closed while Stage Mode is on screen, and the preview sheet is not mounted", () => {
+  const stageNode = { nodeType: 1 };
+  const route = { pathname: "/dashboard", stageDom: true };
+  const listeners = new Map();
+  const window = {
+    location: route,
+    addEventListener(type, fn) {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    removeEventListener() {},
+    dispatchEvent() {}
+  };
+  const document = {
+    body: {},
+    querySelector(selector) { return selector === "[data-stage-view]" && route.stageDom ? stageNode : null; }
+  };
+  const { component, command } = paletteHarness([], [], [], window, { document, pathname: () => route.pathname });
+  const props = { artistId: "rad", currentArtistId: "rad", showTeamLink: false, bands: [] };
+  component.render(props);
+  for (const effect of component.effects.splice(0)) effect();
+  const prevented = [];
+  const fire = (extra) => listeners.get("keydown")[0]({
+    key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false,
+    preventDefault() { prevented.push(1); },
+    ...extra
+  });
+  fire({ ctrlKey: true });
+  fire({ metaKey: true });
+  const tree = component.render(props);
+  assert.equal(walk(tree).find((node) => node.type === command.Dialog).props.open, false);
+  assert.equal(prevented.length, 0);
+  route.stageDom = false;
+  route.pathname = "/setlists/set-1/stage";
+  fire({ ctrlKey: true });
+  assert.equal(component.render(props).props ? walk(component.render(props)).find((node) => node.type === command.Dialog).props.open : false, false);
+  route.stageDom = false;
+  route.pathname = "/dashboard";
+  fire({ ctrlKey: true });
+  assert.equal(walk(component.render(props)).find((node) => node.type === command.Dialog).props.open, true);
+  route.pathname = "/setlists/set-1/stage";
+  component.render(props);
+  for (const effect of component.effects.splice(0)) effect();
+  assert.equal(walk(component.render(props)).find((node) => node.type === command.Dialog).props.open, false);
+
+  let gate;
+  const react = {
+    useState: (initial) => gate.useState(initial),
+    useEffect: (effect) => { gate.effects.push(effect); }
+  };
+  const { MobileChromeGate } = loadWebModule("../src/components/mobile/MobileChromeGate.tsx", {
+    imports: {
+      react,
+      "next/navigation": { usePathname: () => "/dashboard" },
+      "./command-palette-items": items
+    },
+    globals: {
+      document: { body: {}, querySelector: (selector) => selector === "[data-stage-view]" ? stageNode : null },
+      MutationObserver: class { observe() {} disconnect() {} }
+    }
+  });
+  gate = mountComponent(MobileChromeGate);
+  gate.effects = [];
+  const hidden = gate.render({ children: { type: "approval-preview", props: {} } });
+  assert.equal(hidden, null);
+
+  const { MobileChromeGate: OpenGate } = loadWebModule("../src/components/mobile/MobileChromeGate.tsx", {
+    imports: {
+      react: {
+        useState: (initial) => [initial, () => {}],
+        useEffect: () => {}
+      },
+      "next/navigation": { usePathname: () => "/dashboard" },
+      "./command-palette-items": items
+    },
+    globals: { document: { querySelector() { return null; }, body: {} } }
+  });
+  const shown = OpenGate({ children: "Approval preview" });
+  assert.equal(shown.props["data-app-chrome"], true);
+  assert.equal(shown.props.className, "contents");
+  assert.equal(shown.props.children, "Approval preview");
+});
+
 test("shell wires the toast provider, palette, preview sheet, and 44px triggers", () => {
   const layout = readSource("app/layout.tsx");
   const shell = readSource("components/app-shell.tsx");
   const sidebar = readSource("components/app-sidebar.tsx");
   assert.match(layout, /<UndoToastProvider>\{children\}<\/UndoToastProvider>/);
+  assert.match(shell, /<MobileChromeGate>/);
   assert.match(shell, /<CommandPalette[\s\S]*artistId=\{artistId \?\? null\}/);
   assert.match(shell, /<ApprovalPreviewSheet artistId=\{artistId \?\? null\} \/>/);
+  assert.match(readSource("components/mobile/MobileChromeGate.tsx"), /data-app-chrome/);
   assert.match(shell, /<div className="flex min-h-screen">\s*<a[\s\S]*?Skip to content/);
   assert.equal(items.OPEN_COMMAND_PALETTE_EVENT, "storyboard:open-command-palette");
   assert.equal(items.OPEN_APPROVAL_PREVIEW_EVENT, "storyboard:open-approval-preview");

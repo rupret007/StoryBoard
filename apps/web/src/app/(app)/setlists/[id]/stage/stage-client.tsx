@@ -7,7 +7,7 @@ import { scopedApiFetch } from "@/lib/api";
 import type { Song } from "@/lib/types";
 import {
   clampStagePosition, positionFromHash, STAGE_TEXT_SCALE_KEY, STAGE_TEXT_SIZES,
-  stepStageTextScale, textScaleFromStorage
+  stageTransportStep, stepStageTextScale, textScaleFromStorage
 } from "./stage-controls";
 
 type StageItem = {
@@ -91,10 +91,15 @@ function StagePerformance({ setlist }: { setlist: StageSetlist }) {
       setPosition(positionFromHash(window.location.hash, count));
     }
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      // Keep native Space activation on controls reached by keyboard.
-      if (event.key === " " && event.target instanceof HTMLElement && event.target.closest("button, a")) return;
-      const step = event.key === "ArrowLeft" ? -1 : ["ArrowRight", " ", "PageDown"].includes(event.key) ? 1 : 0;
+      const step = stageTransportStep({
+        key: event.key,
+        defaultPrevented: event.defaultPrevented,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        shiftKey: event.shiftKey,
+        target: event.target instanceof Element ? event.target : null
+      });
       if (!step) return;
       event.preventDefault();
       if (!event.repeat) moveStagePosition(step, count, setPosition);
