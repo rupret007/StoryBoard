@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWebModule } from "./component-harness.mjs";
 
-const { clampStagePosition, positionFromHash, textScaleFromStorage, stepStageTextScale, STAGE_TEXT_SIZES } =
+const { clampStagePosition, positionFromHash, textScaleFromStorage, stepStageTextScale, stageTransportStep, STAGE_TEXT_SIZES } =
   loadWebModule("../src/app/(app)/setlists/[id]/stage/stage-controls.ts");
 
 test("stage positions are one-based and stay inside the saved set", () => {
@@ -25,4 +25,22 @@ test("stage text has three bounded steps and defaults to the middle size", () =>
   assert.equal(stepStageTextScale(1, -1), 0);
   assert.equal(stepStageTextScale(1, 1), 2);
   assert.equal(stepStageTextScale(2, 1), 2);
+});
+
+test("stage transport leaves Space and arrows to inputs, textareas, selects, and editable text", () => {
+  const field = (selector) => ({ closest: (query) => query.includes(selector) ? {} : null });
+  const plain = { closest: () => null };
+  for (const selector of ["input", "textarea", "select", "[contenteditable]"]) {
+    for (const key of [" ", "ArrowLeft", "ArrowRight"]) {
+      assert.equal(stageTransportStep({ key, target: field(selector) }), 0, `${key} in ${selector}`);
+    }
+  }
+  assert.equal(stageTransportStep({ key: "ArrowRight", target: plain }), 1);
+  assert.equal(stageTransportStep({ key: "ArrowLeft", target: plain }), -1);
+  assert.equal(stageTransportStep({ key: " ", target: plain }), 1);
+  assert.equal(stageTransportStep({ key: " ", target: field("button") }), 0);
+  assert.equal(stageTransportStep({ key: "ArrowRight", target: field("button") }), 1);
+  const prevented = [];
+  assert.equal(stageTransportStep({ key: "ArrowRight", defaultPrevented: true, target: plain }), 0);
+  assert.equal(prevented.length, 0);
 });

@@ -16,3 +16,26 @@ export function textScaleFromStorage(value: string | null) {
 export function stepStageTextScale(scale: number, step: number) {
   return Math.min(Math.max(scale + step, 0), STAGE_TEXT_SIZES.length - 1);
 }
+
+const STAGE_FIELD = "input, textarea, select, [contenteditable]";
+
+type StageKeyTarget = { closest?: (selector: string) => unknown } | null | undefined;
+
+/** Space and arrows stay with the field. Buttons still keep native Space. */
+export function stageTransportStep(event: {
+  key: string;
+  defaultPrevented?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  target?: StageKeyTarget;
+}): -1 | 0 | 1 {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return 0;
+  const closest = event.target?.closest;
+  if (typeof closest === "function" && closest.call(event.target, STAGE_FIELD) && (event.key === " " || event.key === "ArrowLeft" || event.key === "ArrowRight")) return 0;
+  if (event.key === " " && typeof closest === "function" && closest.call(event.target, "button, a")) return 0;
+  if (event.key === "ArrowLeft") return -1;
+  if (event.key === "ArrowRight" || event.key === " " || event.key === "PageDown") return 1;
+  return 0;
+}
