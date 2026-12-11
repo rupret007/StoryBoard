@@ -406,15 +406,20 @@ export class DealFlowService {
     return { deal, reused: false };
   }
 
-  /** Expire a counter or offer-coach draft that is still waiting when a newer offer arrives. Nothing is sent. */
+  /**
+   * Expire a counter or offer-coach draft that is still waiting when a newer offer arrives.
+   * An approved row with executionAttemptedAt set is mid-send and stays for reconciliation.
+   * Nothing is sent.
+   */
   private async expireWaitingCounter(tx: Tx, artistId: string, opportunityId: string, counterApprovalId: string | null, replyId: string | null) {
+    const stillWaiting = { status: { in: OPEN_APPROVAL }, executionAttemptedAt: null };
     const expiredCounter = counterApprovalId ? await tx.approvalRequest.updateMany({
-      where: { artistId, id: counterApprovalId, status: { in: OPEN_APPROVAL } },
+      where: { artistId, id: counterApprovalId, ...stillWaiting },
       data: { status: ApprovalStatus.expired }
     }) : { count: 0 };
     const pending = await tx.approvalRequest.findMany({
       where: {
-        artistId, status: { in: OPEN_APPROVAL }, actionType: { in: ["outbound_email_batch", "booking_agent_reply_review"] },
+        artistId, ...stillWaiting, actionType: { in: ["outbound_email_batch", "booking_agent_reply_review"] },
         OR: [
           { opportunityId },
           ...(replyId ? [{ payload: { path: ["bookingReplyId"], equals: replyId } }] : [])
@@ -428,7 +433,7 @@ export class DealFlowService {
     });
     if (coachIds.length) {
       await tx.approvalRequest.updateMany({
-        where: { artistId, id: { in: coachIds }, status: { in: OPEN_APPROVAL } },
+        where: { artistId, id: { in: coachIds }, ...stillWaiting },
         data: { status: ApprovalStatus.expired }
       });
     }

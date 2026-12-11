@@ -532,3 +532,38 @@ test("a newer offer withdraws a waiting counter and leaves a sent counter record
   assert.equal(afterSend.offer.feeMinor, 80000);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
+
+test("a newer offer leaves an approved in-flight counter for reconciliation and still expires a waiting draft", async () => {
+  const ctx = await band("inflight");
+  const artistId = ctx.artist.id;
+  const { reply, opportunity } = await offerReply(ctx, "Example In Flight Hall");
+  const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+  const countered = await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor);
+  const attemptedAt = new Date();
+  await client.approvalRequest.update({
+    where: { id: countered.approval.id },
+    data: { status: "approved", executionAttemptedAt: attemptedAt }
+  });
+  const waiting = await client.approvalRequest.create({
+    data: {
+      artistId, opportunityId: opportunity.id, title: "Waiting offer check", status: "pending",
+      actionType: "outbound_email_batch",
+      payload: { offerCoachKey: `campaign:${reply.id}`, bookingReplyId: reply.id, drafts: [] }
+    }
+  });
+  const newer = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: reply.recipientId, opportunityId: reply.opportunityId,
+      providerMessageId: `example-${randomUUID()}`, providerThreadId: reply.providerThreadId,
+      fromEmail: reply.fromEmail, subject: reply.subject, snippet: "We can pay $700.",
+      receivedAt: new Date(Date.now() + 60_000), intent: "offer", processingStatus: "unread",
+      proposedFeeMinor: 70000, proposedCurrency: "USD"
+    }
+  });
+  await captureTrackedOffer(ctx, newer, "We can pay $700.");
+  const inflight = await client.approvalRequest.findUniqueOrThrow({ where: { id: countered.approval.id } });
+  assert.equal(inflight.status, "approved");
+  assert.ok(inflight.executionAttemptedAt);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: waiting.id } })).status, "expired");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
