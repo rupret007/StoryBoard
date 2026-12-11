@@ -212,7 +212,7 @@ Generated client is under `apps/api/src/generated/prisma/` (**gitignored**); run
 
 ## Tooling docs
 
-- `.cursor/rules/storyboard.md`: project principles (Cursor)
+- `.cursor/rules/storyboard.mdc`: project principles (Cursor; `alwaysApply`)
 - `.cursor/plans/storyboard-master-plan.md`: historical roadmap (prefer README + **docs/codex-handoff.md** for “what exists now”)
 - **`docs/codex-handoff.md`**: handoff for Codex or any agent
 

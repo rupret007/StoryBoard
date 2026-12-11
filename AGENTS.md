@@ -2,12 +2,18 @@
 
 StoryBoard is a pnpm monorepo: **Next.js** (`apps/web`) + **NestJS** (`apps/api`) + **PostgreSQL** + **Redis/BullMQ**. Product name is **StoryBoard**.
 
+Cursor loads [`.cursor/rules/storyboard.mdc`](.cursor/rules/storyboard.mdc) on every turn (`alwaysApply: true`).
+
 ## Read first
 
 1. **[docs/codex-handoff.md](docs/codex-handoff.md)** — current delivery state, file map, quality gate, boundaries.
 2. **[docs/developer-runbook.md](docs/developer-runbook.md)** — clone, env, Prisma, run, API tables.
 3. **[README.md](README.md)** — product overview, current features, workspace commands.
 4. **[DESIGN.md](DESIGN.md)** — before any UI, layout, or styling change. Tokens, type, 390px tap targets, and drafts-only outreach. Do not invent colors.
+
+## Stack pins
+
+Next.js 16 (`16.4.6`), Tailwind CSS 4 (`4.2.2`), NestJS 11 (`11.2.7`), Prisma 7 (`7.6.0`), Zod 4 (`4.3.6`), Playwright 1 (`1.57.0`). These are the `package.json` pins. Do not guess another major.
 
 ## Rules of engagement
 
@@ -16,7 +22,13 @@ StoryBoard is a pnpm monorepo: **Next.js** (`apps/web`) + **NestJS** (`apps/api`
 - **Telegram:** Outbound = `sendMessage` + dedupe; inbound = **`/start`** registration only (no command bot).
 - After schema edits: **`pnpm db:generate`** and a **migration**; never commit `.env` or secrets.
 
-## Verify before finish
+## Guardrails
+
+- **Drafts only / zero auto-send.** Pitches, counters, advance mail, settlement notes, and social posts stay drafts until a person approves them. Do not add an auto-send or auto-post path.
+- **Licenses.** Add dependencies only under permissive OSS licenses: MIT, BSD, Apache-2.0, or ISC.
+- **UI.** Follow `DESIGN.md` tokens. Primary actions, inputs, selects, and phone chrome stay at least 44×44px (`min-h-11`, and `min-w-11` when the control is icon-sized).
+- **Stage Mode.** Persistent shell chrome uses `data-app-chrome`. `[data-stage-view]` hides those nodes and locks body scroll; do not cover the stage with unmarked chrome.
+- **Before opening a PR:**
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm manager:eval
