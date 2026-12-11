@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
 import { CommandBar } from "@/components/command-bar";
 import { IntegrationStatusStrip } from "@/components/integration-status-strip";
+import { ApprovalPreviewSheet } from "@/components/mobile/ApprovalPreviewSheet";
+import { CommandPalette } from "@/components/mobile/CommandPalette";
 import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
 
@@ -32,6 +34,13 @@ export function AppShell({
       >
         Skip to content
       </a>
+      <CommandPalette
+        artistId={artistId ?? null}
+        bands={memberships ?? []}
+        currentArtistId={currentArtistId ?? null}
+        showTeamLink={showTeamLink === true}
+      />
+      <ApprovalPreviewSheet artistId={artistId ?? null} />
       <div className="contents" data-app-chrome>
         <AppSidebar
           approvalAttention={approvalAttention}

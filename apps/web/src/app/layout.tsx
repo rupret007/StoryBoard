@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
+import { UndoToastProvider } from "@/components/mobile/UndoToastProvider";
 import "./globals.css";
 
 const sans = Plus_Jakarta_Sans({
@@ -22,7 +23,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={sans.variable}>
       <body className={`${sans.className} min-h-screen antialiased`}>
-        {children}
+        <UndoToastProvider>{children}</UndoToastProvider>
       </body>
     </html>
   );

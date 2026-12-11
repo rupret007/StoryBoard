@@ -1,0 +1,135 @@
+"use client";
+
+import { quickApprovalView } from "@storyboard/shared";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { scopedApiFetch } from "@/lib/api";
+import type { ApprovalWorkQueue } from "@/lib/types";
+import { OPEN_APPROVAL_PREVIEW_EVENT } from "./command-palette-items";
+import { BottomSheet } from "./BottomSheet";
+import { showUndoToast } from "./UndoToastProvider";
+
+type LocalAction = "defer" | "archive";
+
+const actionCopy: Record<LocalAction, string> = {
+  defer: "Deferred",
+  archive: "Archived"
+};
+
+export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [queue, setQueue] = useState<ApprovalWorkQueue | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<Record<string, LocalAction>>({});
+  const [hidden, setHidden] = useState<Record<string, LocalAction>>({});
+
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(OPEN_APPROVAL_PREVIEW_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_APPROVAL_PREVIEW_EVENT, onOpen);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!artistId) {
+      setQueue(null);
+      setLoadError("Choose a band before previewing drafts.");
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(null);
+    scopedApiFetch(artistId)<ApprovalWorkQueue>("/approvals/work-queue", { signal: controller.signal })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setQueue(next);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setQueue(null);
+        setLoadError("Drafts could not be loaded. Nothing was sent.");
+        setLoading(false);
+      });
+    return () => controller.abort();
+  }, [open, artistId]);
+
+  function stage(id: string, title: string, action: LocalAction) {
+    if (pending[id] || hidden[id]) return;
+    setPending((current) => ({ ...current, [id]: action }));
+    showUndoToast({
+      message: `${actionCopy[action]}: ${title}`,
+      description: "Nothing is sent and no decision is recorded.",
+      onUndo: () => {
+        setPending((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+      },
+      onCommit: () => {
+        setPending((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+        setHidden((current) => ({ ...current, [id]: action }));
+      }
+    });
+  }
+
+  const cards = (queue?.pendingDecision ?? []).filter((item) => !hidden[item.id]);
+
+  return (
+    <BottomSheet
+      open={open}
+      onOpenChange={setOpen}
+      title="Approval preview"
+      description="Read drafts and hide them on this phone. Nothing is sent and no decision is recorded."
+    >
+      <div className="min-w-0 space-y-3" data-testid="approval-preview-sheet">
+        {loading ? <p className="text-sm text-[var(--text-secondary)]">Loading drafts…</p> : null}
+        {loadError ? <p role="alert" className="text-sm text-amber-100">{loadError}</p> : null}
+        {!loading && !loadError && cards.length === 0 ? (
+          <p className="text-sm text-[var(--text-secondary)]">Nothing waiting on you.</p>
+        ) : null}
+        {queue && !queue.capabilities.canDecide ? (
+          <p className="text-sm text-[var(--text-secondary)]">Your role can read these drafts. Hiding one here does not decide it.</p>
+        ) : null}
+        <ol className="space-y-3">
+          {cards.map((item) => {
+            const view = quickApprovalView(item);
+            const waiting = pending[item.id];
+            return (
+              <li key={item.id} className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">{view.kind}</p>
+                <p className="mt-1 font-semibold [overflow-wrap:anywhere]">{view.title}</p>
+                {view.subject ? <p className="mt-1 text-sm [overflow-wrap:anywhere]">{view.subject}</p> : null}
+                {view.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{view.excerpt}</p> : null}
+                {waiting ? (
+                  <p role="status" className="mt-3 text-sm font-semibold">
+                    {actionCopy[waiting]}. Use Undo within 5 seconds to cancel. Nothing is sent.
+                  </p>
+                ) : (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button type="button" className="sb-btn-secondary min-h-11" onClick={() => stage(item.id, view.title, "defer")}>
+                      Defer
+                    </button>
+                    <button type="button" className="sb-btn-secondary min-h-11" onClick={() => stage(item.id, view.title, "archive")}>
+                      Archive
+                    </button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <Link href="/approvals" className="sb-btn-secondary min-h-11 w-full" onClick={() => setOpen(false)}>
+          Open the full Approval center
+        </Link>
+      </div>
+    </BottomSheet>
+  );
+}

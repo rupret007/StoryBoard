@@ -24,6 +24,7 @@ import {
   Megaphone,
   MapPinned,
   Menu,
+  Search,
   ShieldCheck,
   Sparkles,
   SquareKanban,
@@ -45,6 +46,12 @@ import {
 } from "@storyboard/shared";
 import { OperatorSession } from "@/components/operator-session";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
+
+const chromeIconButtonClass = "inline-flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--surface-2)] text-[var(--text-primary)]";
+
+function dispatchChrome(name: "storyboard:open-command-palette" | "storyboard:open-approval-preview") {
+  window.dispatchEvent(new Event(name));
+}
 
 const navIcons: Record<string, ComponentType<{ className?: string }>> = {
   "/dashboard": LayoutDashboard,
@@ -285,7 +292,10 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
     <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-1)] lg:flex">
       <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-6">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]"><Sparkles className="h-5 w-5" aria-hidden /></div>
-        <div className="min-w-0"><p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
+        <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
+        <button type="button" className={chromeIconButtonClass} aria-label="Jump to a page" aria-keyshortcuts="Control+K Meta+K" data-testid="command-palette-trigger" onClick={() => dispatchChrome("storyboard:open-command-palette")}>
+          <Search className="h-5 w-5" aria-hidden />
+        </button>
       </div>
       <div className="flex-1 overflow-y-auto p-3"><NavigationLinks approvalAttention={approvalAttention} {...(showTeamLink ? { showTeamLink: true } : {})} /></div>
       {operatorEmail ? <OperatorSession email={operatorEmail} memberships={memberships} currentArtistId={currentArtistId} /> : null}
@@ -346,9 +356,9 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
 
   return (
     <>
-      <header className="sticky top-0 z-20 mt-5 flex min-h-16 items-center justify-between border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
+      <header className="sticky top-0 z-20 mt-5 flex min-h-16 min-w-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
         <div className="min-w-0 flex-1 pr-3"><p className="text-sm font-semibold text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <Link href="/approvals" aria-label={`Approvals: ${mobileLabel}`} title={mobileLabel} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold ${approvalAttention?.attentionTotal === 0 ? "border-[var(--border)] bg-[var(--surface-1)] text-[var(--text-muted)]" : attentionTone(approvalAttention)}`}>
             <ShieldCheck className="h-4 w-4" aria-hidden />
             <span data-testid="approval-count-badge" className="whitespace-nowrap">{headerBadge}</span>
@@ -359,6 +369,12 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
             closeButtonRef.current?.focus();
             setOpen(true);
           }}><Menu className="h-5 w-5" aria-hidden /></button>
+          <button type="button" className={chromeIconButtonClass} aria-label="Jump to a page" aria-keyshortcuts="Control+K Meta+K" data-testid="command-palette-trigger" onClick={() => dispatchChrome("storyboard:open-command-palette")}>
+            <Search className="h-5 w-5" aria-hidden />
+          </button>
+          <button type="button" className={chromeIconButtonClass} aria-label="Approval preview" data-testid="approval-preview-trigger" onClick={() => dispatchChrome("storyboard:open-approval-preview")}>
+            <ListChecks className="h-5 w-5" aria-hidden />
+          </button>
         </div>
       </header>
       <dialog ref={dialogRef} id={dialogId} aria-modal="true" aria-labelledby={dialogTitleId}
