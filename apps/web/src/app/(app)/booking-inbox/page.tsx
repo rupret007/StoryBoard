@@ -1,4 +1,4 @@
-import { APP_NAV_LABELS } from "@storyboard/shared";
+import { APP_NAV_LABELS, type OfferCheckView } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue, BookingReply, BookingReplySettings } from "@/lib/types";
@@ -25,6 +25,7 @@ export default async function BookingInboxPage() {
   let triageLoadError = false;
   let deals: DealFlowItem[] | null = null;
   let dealsLoadError = false;
+  let offerChecks: OfferCheckView[] | null = null;
   let voice: ReplyVoiceView | null = null;
   let quiet: QuietVenuesView | null = null;
   let quietLoadError = false;
@@ -41,14 +42,15 @@ export default async function BookingInboxPage() {
       serverApiFetch<ApprovalWorkQueue>("/approvals/work-queue", options).catch(() => null),
       serverApiFetch<HoldList>("/booking/holds", options).catch(() => null),
       serverApiFetch<BookingReply[]>("/booking-replies", options).catch(() => null),
-      serverApiFetch<BookingReplySettings>("/booking-replies/settings", options).catch(() => null)
+      serverApiFetch<BookingReplySettings>("/booking-replies/settings", options).catch(() => null),
+      serverApiFetch<OfferCheckView[]>("/offer-check", options).catch(() => null)
     ]);
     try {
       triage = await serverApiFetch<ReplyTriage>("/reply-triage", { cache: "no-store", artistId });
     } catch {
       triageLoadError = true;
     }
-    [approvals, holds, replies, settings] = await inboxReads;
+    [approvals, holds, replies, settings, offerChecks] = await inboxReads;
     try {
       deals = await serverApiFetch<DealFlowItem[]>("/deal-flow", { cache: "no-store", artistId });
     } catch {
@@ -72,6 +74,13 @@ export default async function BookingInboxPage() {
   } catch {
     loadError = `${APP_NAV_LABELS["/booking-inbox"]} could not be loaded. Reload to verify your band and try again.`;
   }
+  const agentChecks = new Map((offerChecks ?? []).filter(({ source }) => source === "agent").map((check) => [check.id, check]));
+  if (triage && agentChecks.size) {
+    triage = { ...triage, needsYou: triage.needsYou.map((item) => item.source === "agent"
+      ? { ...item, offerCheck: agentChecks.get(item.id) ?? null } : item) };
+  }
+  const dealChecks = new Map((offerChecks ?? []).filter(({ source }) => source === "deal").map((check) => [check.id, check]));
+  deals = deals?.map((deal) => ({ ...deal, offerCoach: dealChecks.get(deal.id) ?? null })) ?? null;
   return (
     <div className="space-y-8">
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
@@ -82,9 +91,10 @@ export default async function BookingInboxPage() {
         <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
         <QuietVenuesCard key={`quiet-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} view={quiet} loadError={quietLoadError} />
+        {offerChecks === null ? <p role="alert" className="text-sm text-amber-100">Offer checks could not be loaded. Refresh Booking Inbox to try again.</p> : null}
         <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         {replies && settings ? (
-          <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} />
+          <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} initialOfferChecks={offerChecks?.filter(({ source }) => source === "campaign") ?? null} />
         ) : (
           <p role="alert" className="text-sm text-rose-200">Tracked replies and settings could not be loaded. Reload to try again.</p>
         )}

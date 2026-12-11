@@ -1,4 +1,4 @@
-import { travelBufferProblems } from "@storyboard/shared";
+import { knownIanaTimeZone, travelBufferProblems } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { activeHoldWhere } from "./active-hold-where";
@@ -91,7 +91,10 @@ export async function sharedMemberBusy(db: Db, artistId: string, dates: readonly
   const settings = db.managerSettings
     ? await db.managerSettings.findMany({ where: { artistId: { in: bands } }, select: { artistId: true, timezone: true } })
     : [];
-  const zones = new Map(settings.map((row) => [row.artistId, row.timezone?.trim() || "America/Chicago"]));
+  const zones = new Map(settings.flatMap((row) => {
+    const zone = knownIanaTimeZone(row.timezone);
+    return zone ? [[row.artistId, zone] as const] : [];
+  }));
   const [shows, bookings, away] = await Promise.all([
     db.bandEvent.findMany({
       where: { artistId: { in: bands }, type: "gig", status: { not: "cancelled" }, startsAt: { gte: new Date(+first - DAY_MS), lt: new Date(+last + 2 * DAY_MS) } },
@@ -113,7 +116,7 @@ export async function sharedMemberBusy(db: Db, artistId: string, dates: readonly
     if (wanted.has(date) && !out.some((row) => row.date === date)) out.push({ kind: "show", date, label: OTHER_BAND_BUSY_LABEL });
   };
   for (const show of shows) {
-    const date = eventLocalDate({ startsAt: show.startsAt, timezone: show.timezone?.trim() || zones.get(show.artistId) || "America/Chicago" });
+    const date = eventLocalDate({ startsAt: show.startsAt, timezone: knownIanaTimeZone(show.timezone) ?? zones.get(show.artistId) ?? null });
     if (date) add(date);
   }
   for (const booking of bookings) {
@@ -156,7 +159,10 @@ export async function sharedMemberTravelBusy(
   const settings = db.managerSettings
     ? await db.managerSettings.findMany({ where: { artistId: { in: bands } }, select: { artistId: true, timezone: true } })
     : [];
-  const zones = new Map(settings.map((row) => [row.artistId, row.timezone?.trim() || "America/Chicago"]));
+  const zones = new Map(settings.flatMap((row) => {
+    const zone = knownIanaTimeZone(row.timezone);
+    return zone ? [[row.artistId, zone] as const] : [];
+  }));
   const [shows, holds] = await Promise.all([
     db.bandEvent.findMany({
       where: { artistId: { in: bands }, type: "gig", status: { not: "cancelled" },
@@ -172,7 +178,7 @@ export async function sharedMemberTravelBusy(
   type Neighbor = { date: string; city: string | null };
   const neighbors: Neighbor[] = [
     ...shows.flatMap((show) => {
-      const date = eventLocalDate({ startsAt: show.startsAt, timezone: show.timezone?.trim() || zones.get(show.artistId) || "America/Chicago" });
+      const date = eventLocalDate({ startsAt: show.startsAt, timezone: knownIanaTimeZone(show.timezone) ?? zones.get(show.artistId) ?? null });
       return date ? [{ date, city: show.venue?.city ?? null }] : [];
     }),
     ...holds.filter((row) => row.targetDate).map((row) => ({ date: dateOnly(row.targetDate!), city: row.venue?.city ?? null }))

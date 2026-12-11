@@ -62,6 +62,7 @@ function load({ onSync }) {
         },
         "@/components/ask-grok-bot": { AskGrokBot: () => null, GROKBOT_LOW_CONFIDENCE: 0 },
         "./reply-read-facts": { ReplyReadFacts: () => null },
+        "./offer-check-card": { OfferCheckCard: () => null },
         react: { useState: (initial) => component.useState(initial) }
       }
     }

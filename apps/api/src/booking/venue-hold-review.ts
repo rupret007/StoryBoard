@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { bandToday, dealDay } from "@storyboard/shared";
+import { dealDay, knownIanaTimeZone, showDateTiming } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingStage } from "../generated/prisma/enums";
 
@@ -49,9 +49,12 @@ export async function assertVenueHoldCanConfirm(
       if (hold.position !== 1) throw new BadRequestException("Ask the venue who has first hold before booking.");
       const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
       const expiresOn = dealDay(opportunity.holdExpiresOn);
+      const timing = expiresOn ? showDateTiming(expiresOn, now, knownIanaTimeZone(settings?.timezone)) : null;
       if (opportunity.stage !== BookingStage.hold || dealDay(opportunity.targetDate) !== date ||
-          !expiresOn || expiresOn < bandToday(now, settings?.timezone ?? "America/Chicago")) {
-        throw new BadRequestException("Confirm the challenge deadline with the venue and record an active hold before booking.");
+          !expiresOn || timing !== "current") {
+        throw new BadRequestException(timing === "uncertain"
+          ? "Set the band timezone before booking this challenged hold. The deadline can't be checked without it."
+          : "Confirm the challenge deadline with the venue and record an active hold before booking.");
       }
     }
     return;

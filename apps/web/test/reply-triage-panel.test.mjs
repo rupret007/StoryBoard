@@ -24,6 +24,7 @@ function load(requests, refreshes, respond = async () => ({ approval: { id: "ap1
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      "./offer-check-card": { OfferCheckCard: "agent-offer-check" },
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -149,4 +150,22 @@ test("an unclear reply is flagged for you too, with no prepare button", () => {
   assert.equal(labels.filter((label) => label === "Prepare an answer for approval").length, 0);
   assert.equal(labels.filter((label) => label === "Start a deal").length, 0);
   assert.deepEqual(bookingCopyLintViolations(words), []);
+});
+
+
+test("the agent money escalation shows the band-scoped Offer check beside its reply", () => {
+  const component = load([], []);
+  const check = { source: "agent", id: "a1", version: "agent-version" };
+  const queue = triage({ needsYou: [
+    item({ source: "agent", id: "a1", category: "offer", canPrepareReply: false, offerCheck: check }),
+    item({ id: "r1" })
+  ] });
+  const tree = component.render({ artistId: "test-band", canManage: true, triage: queue, loadError: false });
+  const row = elements(tree).find(({ props }) => props?.id === "triage-agent-a1");
+  const card = elements(row).find(({ type }) => type === "agent-offer-check");
+  assert.ok(card);
+  assert.equal(card.props.check, check);
+  assert.equal(card.props.artistId, "test-band");
+  assert.equal(card.props.canManage, true);
+  assert.equal(elements(tree).filter(({ type }) => type === "agent-offer-check").length, 1);
 });
