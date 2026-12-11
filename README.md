@@ -134,6 +134,7 @@ Postgres and Redis ports.
 | `pnpm test` | Recovery tests plus shared + compiled API unit tests (no database) |
 | `pnpm test:integration` | Migrates and tests a dedicated DB named by `STORYBOARD_TEST_DATABASE_URL` (must contain `test`) |
 | `pnpm test:e2e` | Resets that test DB, builds production artifacts, and runs Playwright Chromium journeys in `apps/web/e2e` |
+| `pnpm test:e2e:mobile-visual` | Same harness, limited to the 390×844 band-manager visual check. Full-page PNGs go to gitignored `apps/web/e2e-artifacts/mobile-390/` |
 | `pnpm manager:eval` | Build the API and run the offline Manager safety/usefulness gate |
 | `pnpm infra:up` / `infra:down` | Docker Postgres + Redis |
 | `pnpm container:up` / `container:down` | Local container bundle |
@@ -204,6 +205,7 @@ and examples.
 
 - [`docs/README.md`](docs/README.md) — documentation index by task
 - [`AGENTS.md`](AGENTS.md) — concise rules for coding agents
+- [`DESIGN.md`](DESIGN.md) — visual system to read before UI changes
 - [`docs/codex-handoff.md`](docs/codex-handoff.md) — current delivery snapshot
 - [`docs/developer-runbook.md`](docs/developer-runbook.md) — setup, validation, release
 - [`docs/architecture.md`](docs/architecture.md) and

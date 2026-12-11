@@ -27,6 +27,7 @@ alwaysApply: true
 - Domain logic must not call provider SDKs directly
 - Shared schemas and contracts belong in `packages/shared`
 - Reusable UI primitives belong in `packages/ui`
+- Before UI, layout, or styling changes, follow root `DESIGN.md` (existing tokens only, 44px targets, no horizontal overflow at 390px, drafts-only outreach)
 - Queue-backed async work should use BullMQ
 
 ## Testing Expectations

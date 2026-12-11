@@ -1,0 +1,164 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+// `pnpm --filter @storyboard/web` runs Playwright with this package as cwd.
+const artifactDir = path.resolve(process.cwd(), "e2e-artifacts/mobile-390");
+const tapPx = 44;
+
+test.use({
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  timezoneId: "UTC"
+});
+
+test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
+  test.setTimeout(120_000);
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const location = message.location();
+    consoleErrors.push(`${message.text()} (${location.url})`);
+  });
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  await mkdir(artifactDir, { recursive: true });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId, name: "Mobile Visual Band" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  const selected = await page.request.post(`${api}/auth/session/artist`, {
+    headers,
+    data: { artistId }
+  });
+  expect(selected.ok(), await selected.text()).toBe(true);
+
+  const post = async (pathname: string, data: Record<string, string>) => {
+    const result = await page.request.post(`${api}${pathname}`, { headers, data });
+    expect(result.ok(), await result.text()).toBe(true);
+    return result.json();
+  };
+  await post("/venues", { name: "Example Visual Hall", city: "Example City" });
+  const event = await post("/events", {
+    type: "gig",
+    title: "Example Visual Show",
+    startsAt: "2030-06-16T01:00:00Z",
+    timezone: "UTC",
+    locationName: "Example Visual Hall"
+  });
+  drain(consoleErrors, pageErrors, "sign-in");
+
+  const views: { slug: string; path: string; ready: Locator }[] = [
+    {
+      slug: "01-today",
+      path: "/dashboard",
+      ready: page.getByRole("heading", { name: "Today", exact: true })
+    },
+    {
+      slug: "02-deals-offers",
+      path: "/booking-inbox",
+      ready: page.getByRole("heading", { name: "Offers and deals", exact: true })
+    },
+    {
+      slug: "03-shows",
+      path: "/operations?tab=events",
+      ready: page.getByRole("heading", { name: "One clear next move", exact: true })
+    },
+    {
+      slug: "04-show-day",
+      path: `/operations/events/${event.id}`,
+      ready: page.getByRole("heading", { name: "Example Visual Show", exact: true })
+    },
+    {
+      slug: "05-advance-settlement",
+      path: "/operations?tab=deals",
+      ready: page.getByRole("heading", { name: "Advance packet", exact: true })
+    },
+    {
+      slug: "06-venues",
+      path: "/venues",
+      ready: page.getByRole("heading", { name: "Venues", exact: true })
+    }
+  ];
+
+  for (const view of views) {
+    await test.step(view.slug, async () => {
+      await page.goto(view.path);
+      await expect(view.ready).toBeVisible();
+      if (view.slug === "03-shows") {
+        await expect(page.getByText("Example Visual Show", { exact: true }).first()).toBeVisible();
+      }
+      if (view.slug === "05-advance-settlement") {
+        await expect(page.getByRole("heading", { name: "Show-night settlement sheet", exact: true })).toBeVisible();
+        await expect(page.locator("#advance-packet option")).toHaveText(["Pick a show", "Example Visual Show"]);
+        await expect(page.locator("#settlement-sheet select option")).toHaveText(["Choose a show", "Example Visual Show"]);
+      }
+      if (view.slug === "06-venues") {
+        await expect(page.getByText("Example Visual Hall", { exact: true }).first()).toBeVisible();
+      }
+      await expect(page.getByText(/could not be loaded|could not be verified|could not be checked/i)).toHaveCount(0);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      await page.screenshot({
+        path: path.join(artifactDir, `${view.slug}.png`),
+        fullPage: true,
+        animations: "disabled",
+        caret: "hide"
+      });
+      await expectNoHorizontalOverflow(page, view.slug);
+      await expectPrimaryTapTargets(page, view.slug);
+      drain(consoleErrors, pageErrors, view.slug);
+    });
+  }
+});
+
+function drain(consoleErrors: string[], pageErrors: string[], label: string) {
+  const found = [
+    ...consoleErrors.splice(0, consoleErrors.length).map((item) => `console: ${item}`),
+    ...pageErrors.splice(0, pageErrors.length).map((item) => `pageerror: ${item}`)
+  ];
+  expect(found, `${label} console and page errors`).toEqual([]);
+}
+
+async function expectNoHorizontalOverflow(page: Page, label: string) {
+  const size = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth
+  }));
+  expect(
+    size.scrollWidth,
+    `${label} scrollWidth ${size.scrollWidth} clientWidth ${size.clientWidth}`
+  ).toBeLessThanOrEqual(size.clientWidth);
+}
+
+async function expectPrimaryTapTargets(page: Page, label: string) {
+  await expectMinTapTarget(page.getByRole("button", { name: "Open navigation", exact: true }), `${label} Open navigation`);
+  await expectMinTapTarget(page.getByRole("link", { name: /^Approvals:/ }), `${label} Approvals`);
+  const primary = page.locator("main .sb-btn-primary");
+  const count = await primary.count();
+  for (let index = 0; index < count; index += 1) {
+    const item = primary.nth(index);
+    if (!(await item.isVisible())) continue;
+    const name = (await item.innerText()).replace(/\s+/g, " ").trim() || `primary ${index}`;
+    await expectMinTapTarget(item, `${label} ${name}`);
+  }
+}
+
+async function expectMinTapTarget(locator: Locator, label: string) {
+  await expect(locator, label).toBeVisible();
+  const box = await locator.boundingBox();
+  expect(box, `${label} box`).not.toBeNull();
+  if (!box) return;
+  expect(box.height, `${label} height`).toBeGreaterThanOrEqual(tapPx);
+  expect(box.width, `${label} width`).toBeGreaterThanOrEqual(tapPx);
+}

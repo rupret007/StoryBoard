@@ -7,6 +7,7 @@ StoryBoard is a pnpm monorepo: **Next.js** (`apps/web`) + **NestJS** (`apps/api`
 1. **[docs/codex-handoff.md](docs/codex-handoff.md)** — current delivery state, file map, quality gate, boundaries.
 2. **[docs/developer-runbook.md](docs/developer-runbook.md)** — clone, env, Prisma, run, API tables.
 3. **[README.md](README.md)** — product overview, current features, workspace commands.
+4. **[DESIGN.md](DESIGN.md)** — before any UI, layout, or styling change. Tokens, type, 390px tap targets, and drafts-only outreach. Do not invent colors.
 
 ## Rules of engagement
 
@@ -20,6 +21,8 @@ StoryBoard is a pnpm monorepo: **Next.js** (`apps/web`) + **NestJS** (`apps/api`
 ```bash
 pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm manager:eval
 ```
+
+UI changes also run `pnpm test:e2e:mobile-visual` and review gitignored `apps/web/e2e-artifacts/mobile-390/`.
 
 ## Repo
 
