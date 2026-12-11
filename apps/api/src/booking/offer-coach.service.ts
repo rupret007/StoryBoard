@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { bandToday, evaluateOffer, OPEN_DEAL_STATUSES, type OfferCheckView, type OfferCheckSource } from "@storyboard/shared";
+import { evaluateOffer, knownIanaTimeZone, OFFER_DATE_UNCERTAIN, OPEN_DEAL_STATUSES, showDateTiming, type OfferCheckView, type OfferCheckSource } from "@storyboard/shared";
 import { createHash } from "node:crypto";
 import { ApprovalsService } from "../approvals/approvals.service";
 import type { Prisma } from "../generated/prisma/client";
@@ -39,18 +39,21 @@ function openKeys(payload: unknown) {
 export class OfferCoachService {
   constructor(private readonly prisma: PrismaService, private readonly approvals: ApprovalsService) {}
 
+  private async bandZone(db: Db, artistId: string) {
+    const row = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+    return knownIanaTimeZone(row?.timezone);
+  }
+
   private async checks(db: Db, artistId: string, records: OfferSource[], now: Date) {
     if (!records.length) return [];
-    const [scopes, zone] = await Promise.all([
-      loadOfferContexts(db, artistId, records, now),
-      db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })
-    ]);
-    const today = bandToday(now, zone?.timezone ?? "America/Chicago");
+    const scopes = await loadOfferContexts(db, artistId, records, now);
     return records.map((record, index): Omit<OfferCheckView, "draftWaiting"> => {
       const { context, notes } = scopes[index]!;
-      const evaluation = evaluateOffer({ ...context, terms: record.terms });
+      const evaluation = evaluateOffer({ ...context, terms: record.terms, timezoneUncertain: record.timezoneUncertain });
       evaluation.assumptions.push(...notes);
-      const expired = Boolean(record.date && record.date < today);
+      const timing = record.date ? showDateTiming(record.date, now, record.calendarZone) : "current";
+      if (timing === "uncertain") evaluation.assumptions.push(OFFER_DATE_UNCERTAIN);
+      const expired = timing === "passed";
       if (expired) {
         evaluation.risks.push("The recorded show date has passed.");
         evaluation.nextStep = { kind: "clarify", question: "date" };
@@ -65,13 +68,14 @@ export class OfferCoachService {
 
   async list(artistId: string, now = new Date()): Promise<OfferCheckView[]> {
     const db = this.prisma.client;
+    const bandZone = await this.bandZone(db, artistId);
     const [replies, deals, agentRecords, pending] = await Promise.all([
       db.bookingReply.findMany({ where: campaignOfferWhere(artistId), include: campaignOfferInclude, orderBy: recentReplyOrder, take: 200 }),
       db.dealOffer.findMany({
         where: { artistId, status: { in: [...OPEN_DEAL_STATUSES] } },
         include: dealOfferInclude, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: 50
       }),
-      agentOfferSources(db, artistId),
+      agentOfferSources(db, artistId, bandZone),
       db.approvalRequest.findMany({
         where: { artistId, actionType: { in: offerApprovalTypes }, status: { in: [...openApproval] } }, select: { payload: true }
       })
@@ -80,9 +84,9 @@ export class OfferCoachService {
     for (const reply of replies) {
       if (!latest.has(threadKey(reply))) latest.set(threadKey(reply), reply);
     }
-    const sources = [...latest.values()].flatMap((reply) => campaignOfferSource(reply) ?? []);
+    const sources = [...latest.values()].flatMap((reply) => campaignOfferSource(reply, bandZone) ?? []);
     const byId = new Map(sources.map((record) => [record.id, record]));
-    const dealRecords = deals.flatMap((deal) => dealOfferSource(deal, byId.get(dealOriginReplyId(deal) ?? "") ?? null) ?? []);
+    const dealRecords = deals.flatMap((deal) => dealOfferSource(deal, byId.get(dealOriginReplyId(deal) ?? "") ?? null, bandZone) ?? []);
     const dealReplies = new Set(dealRecords.map((record) => record.campaignReplyId).filter(Boolean));
     const records = [...dealRecords, ...sources.filter((record) => !dealReplies.has(record.id)), ...agentRecords];
     const waiting = new Set(pending.flatMap((row) => openKeys(row.payload)));
@@ -93,7 +97,7 @@ export class OfferCoachService {
     });
   }
 
-  private async latestReply(db: Db, artistId: string, id: string) {
+  private async latestReply(db: Db, artistId: string, id: string, bandZone: string | null) {
     const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
     if (!locked.length) return null;
     const where = campaignOfferWhere(artistId);
@@ -103,13 +107,13 @@ export class OfferCoachService {
       where: { ...where, recipientId: reply.recipientId, providerThreadId: reply.providerThreadId },
       orderBy: recentReplyOrder, select: { id: true }
     });
-    return latest?.id === id ? campaignOfferSource(reply) : null;
+    return latest?.id === id ? campaignOfferSource(reply, bandZone) : null;
   }
 
-  private async lockSource(db: Db, artistId: string, source: OfferCheckSource, id: string) {
-    if (source === "campaign") return this.latestReply(db, artistId, id);
+  private async lockSource(db: Db, artistId: string, source: OfferCheckSource, id: string, bandZone: string | null) {
+    if (source === "campaign") return this.latestReply(db, artistId, id, bandZone);
     if (source === "agent") {
-      const result = await lockAgentOffer(db, artistId, id);
+      const result = await lockAgentOffer(db, artistId, id, bandZone);
       if (result.tracked) throw new ConflictException("This offer is in Tracked replies. Open it there to prepare a draft.");
       return result.source;
     }
@@ -118,13 +122,14 @@ export class OfferCoachService {
     const deal = await db.dealOffer.findFirst({ where: { id, artistId }, include: dealOfferInclude });
     if (!deal) return null;
     const replyId = dealOriginReplyId(deal);
-    return dealOfferSource(deal, replyId ? await this.latestReply(db, artistId, replyId) : null);
+    return dealOfferSource(deal, replyId ? await this.latestReply(db, artistId, replyId, bandZone) : null, bandZone);
   }
 
   /** One pending approval, with the draft and its money-review flag stored together. */
   async prepare(artistId: string, source: OfferCheckSource, id: string, version: string, actor: Actor, now = new Date()) {
     return this.prisma.client.$transaction(async (db) => {
-      const record = await this.lockSource(db, artistId, source, id);
+      const bandZone = await this.bandZone(db, artistId);
+      const record = await this.lockSource(db, artistId, source, id, bandZone);
       if (!record) throw new NotFoundException("The current offer could not be found. Refresh Booking Inbox.");
       const [check] = await this.checks(db, artistId, [record], now);
       if (!check || version !== check.version) throw new ConflictException("The offer check changed. Refresh it before preparing a draft.");

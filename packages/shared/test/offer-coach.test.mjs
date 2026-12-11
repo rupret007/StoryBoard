@@ -123,6 +123,13 @@ test("a long weeknight drive is flagged against the recorded limit", () => {
   assert.equal(result.nextStep.kind, "clarify");
 });
 
+test("a show time with no timezone is not called a weeknight", () => {
+  const result = check("$750 guarantee", { date: "2027-03-11", driveMinutes: 100, maxDriveMinutes: 90, timezoneUncertain: true });
+  assert.doesNotMatch(result.risks.join(" "), /weeknight/);
+  assert.match(result.assumptions.join(" "), /no timezone/);
+  assert.equal(result.nextStep.question, "schedule", "the drive limit still needs a look");
+});
+
 test("take-home deducts expenses and previous travel before applying recorded member splits", () => {
   const result = check("$720 guarantee", { driveMinutes: 60, pastTravelMinor: 5000, expensesMinor: 7000, members: [
     { name: "Example A", basisPoints: 6000 }, { name: "Example B", basisPoints: null }

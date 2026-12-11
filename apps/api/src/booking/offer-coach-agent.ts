@@ -1,4 +1,4 @@
-import { dealDay, readCampaignReply, readOfferTerms } from "@storyboard/shared";
+import { knownIanaTimeZone, offerCalendarDay, readCampaignReply, readOfferTerms } from "@storyboard/shared";
 import { bookingContext } from "../booking-agent/negotiation";
 import type { Prisma } from "../generated/prisma/client";
 import { offerVenueSelect } from "./offer-coach-context";
@@ -23,7 +23,7 @@ function candidateTerms(reply: AgentReply) {
   });
 }
 
-async function sourceFromReply(db: Db, reply: AgentReply, terms: NonNullable<ReturnType<typeof candidateTerms>>): Promise<OfferSource | null> {
+async function sourceFromReply(db: Db, reply: AgentReply, terms: NonNullable<ReturnType<typeof candidateTerms>>, bandZone?: string | null): Promise<OfferSource | null> {
   const { action, artistId, fromEmail } = reply;
   const reading = readCampaignReply({ fromEmail, subject: reply.subject, body: reply.snippet, receivedAt: reply.receivedAt ?? reply.createdAt });
   if (notOffers.has(reading.kind)) return null;
@@ -39,18 +39,21 @@ async function sourceFromReply(db: Db, reply: AgentReply, terms: NonNullable<Ret
     ? "Verify the venue contact before preparing a review draft."
     : opportunity?.stage === "closed" || opportunity?.stage === "confirmed"
       ? "This booking is already closed or confirmed." : null;
-  const date = reading.offeredDates.length > 1 ? null : dealDay(reading.proposedDate ?? opportunity?.targetDate);
+  const calendar = offerCalendarDay(reading.proposedDate ?? opportunity?.targetDate, bandZone);
+  const date = reading.offeredDates.length > 1 ? null : calendar.day;
 
   return {
     source: "agent", id: reply.id, title: context?.prospect.name ?? "Booking Agent offer",
-    terms, currency: terms.currency, date, venue, eventId: opportunity?.event?.id ?? null,
+    terms, currency: terms.currency, date, calendarZone: knownIanaTimeZone(bandZone),
+    timezoneUncertain: Boolean(date && calendar.timezoneUncertain),
+    venue, eventId: opportunity?.event?.id ?? null,
     opportunityId: opportunity?.id ?? null, subject: reply.subject, to: recipientMatches ? action!.targetEmail : null,
     threadId: reply.threadId, providerMessageId: reply.providerMessageId, campaignReplyId: null,
     recipientId: context ? action?.recipientId ?? null : null, contactVenueId: venue?.id ?? null, blocked
   };
 }
 
-export async function agentOfferSources(db: Db, artistId: string): Promise<OfferSource[]> {
+export async function agentOfferSources(db: Db, artistId: string, bandZone?: string | null): Promise<OfferSource[]> {
   const rows = await db.bookingAgentReply.findMany({ where: { artistId }, include: agentInclude, orderBy: agentOrder, take: 200 });
   const seen = new Set<string>();
   const candidates = rows.flatMap((reply) => {
@@ -65,11 +68,11 @@ export async function agentOfferSources(db: Db, artistId: string): Promise<Offer
     select: { providerMessageId: true }
   })).map(({ providerMessageId }) => providerMessageId));
   const checks = await Promise.all(candidates.filter(({ reply }) => !tracked.has(reply.providerMessageId)).map(({ reply, terms }) =>
-    sourceFromReply(db, reply, terms)));
+    sourceFromReply(db, reply, terms, bandZone)));
   return checks.flatMap((source) => source ?? []);
 }
 
-export async function lockAgentOffer(db: Db, artistId: string, id: string) {
+export async function lockAgentOffer(db: Db, artistId: string, id: string, bandZone?: string | null) {
   const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingAgentReply" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
   if (!locked.length) return { source: null, tracked: false };
   const reply = await db.bookingAgentReply.findFirst({ where: { id, artistId }, include: agentInclude });
@@ -82,5 +85,5 @@ export async function lockAgentOffer(db: Db, artistId: string, id: string) {
     where: { artistId, threadId: reply.threadId }, orderBy: agentOrder, select: { id: true }
   });
   const terms = latest?.id === id ? candidateTerms(reply) : null;
-  return { source: terms ? await sourceFromReply(db, reply, terms) : null, tracked: false };
+  return { source: terms ? await sourceFromReply(db, reply, terms, bandZone) : null, tracked: false };
 }

@@ -84,6 +84,25 @@ test("a tracked booking uses the verified contact, and a sender change blocks a 
   assert.equal(campaignOfferSource(campaign({ processingStatus: "archived" })), null);
 });
 
+test("stored material conditions do not become pay unless the reply itself or a review recorded them", () => {
+  const hidden = campaignOfferSource(campaign({
+    snippet: "Let us talk about the date.",
+    materialConditions: "We can do $800 flat.",
+    proposedFeeMinor: 80000
+  }));
+  assert.equal(hidden.terms.guaranteeMinor, null);
+  assert.equal(hidden.terms.kind, "unclear");
+  const inTheReply = campaignOfferSource(campaign({ materialConditions: "We can do $800 flat." }));
+  assert.equal(inTheReply.terms.guaranteeMinor, 30000);
+  const reviewed = campaignOfferSource(campaign({
+    snippet: "Let us talk about the date.",
+    materialConditions: "We can do $800 flat.",
+    proposedFeeMinor: 80000,
+    analysisMode: "logged"
+  }));
+  assert.equal(reviewed.terms.guaranteeMinor, 80000);
+});
+
 test("unreviewed extracted amounts and other bands' linked rows cannot supply missing facts", () => {
   const row = campaign({ snippet: "Let us talk about the fee.", proposedDate: null });
   row.recipient.contact.artistId = "other-band";

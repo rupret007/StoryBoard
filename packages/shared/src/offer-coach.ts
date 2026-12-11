@@ -1,5 +1,6 @@
 import { WEEKDAY_NAMES } from "./band-rules";
 import { MONEY_MINOR_MAX } from "./money";
+import { OFFER_TIMEZONE_UNCERTAIN } from "./offer-calendar";
 import { offerNet, offerNetMoney, type OfferNetInput } from "./offer-net";
 import type { OfferQuestion, OfferTerms } from "./offer-coach-terms";
 import { settlementDealGross } from "./settlement-sheet";
@@ -30,6 +31,8 @@ export type OfferEvaluationInput = {
   members?: OfferNetInput["members"];
   history?: OfferHistory | null;
   date?: string | null;
+  /** The show clock had no timezone, so its calendar night may be a day off. */
+  timezoneUncertain?: boolean;
   merchCutPercent?: number | null;
   conflicts?: readonly { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string }[];
 };
@@ -244,11 +247,12 @@ export function evaluateOffer(input: OfferEvaluationInput): OfferEvaluation {
     const labels = [...new Set(input.conflicts.map(({ label }) => label))];
     risks.push(`Calendar: ${labels.slice(0, 3).join(", ")}${labels.length > 3 ? ` and ${labels.length - 3} more` : ""}.`);
   }
-  const weekday = day?.getUTCDay();
+  const weekday = input.timezoneUncertain ? undefined : day?.getUTCDay();
   const weeknight = weekday !== undefined && weekday <= 4;
   const drive = input.driveMinutes ?? 0;
   const overDriveLimit = input.maxDriveMinutes != null && drive > input.maxDriveMinutes;
   const longWeeknightDrive = weeknight && drive > (input.maxDriveMinutes ?? 90);
+  if (input.timezoneUncertain) assumptions.push(OFFER_TIMEZONE_UNCERTAIN);
   if (longWeeknightDrive) risks.push(`${drive} minutes each way on a weeknight.`);
   else if (overDriveLimit) risks.push(`${drive} minutes each way, above the band’s ${input.maxDriveMinutes}-minute limit.`);
   const outsidePreferredNights = weekday !== undefined && Boolean(input.preferredNights?.length) && !input.preferredNights?.includes(weekday);

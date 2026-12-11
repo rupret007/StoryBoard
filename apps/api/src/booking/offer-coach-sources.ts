@@ -1,11 +1,11 @@
-import { bookingOptOutSchema, dealDay, isLoggedReplyThread, isOpenDealStatus, readCampaignReply, readOfferTerms, type OfferTerms, type OfferCheckSource } from "@storyboard/shared";
+import { bookingOptOutSchema, isLoggedReplyThread, isOpenDealStatus, knownIanaTimeZone, offerCalendarDay, readCampaignReply, readOfferTerms, type OfferTerms, type OfferCheckSource } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { offerVenueSelect, type OfferContextSource } from "./offer-coach-context";
 
 const contactSelect = { artistId: true, email: true, venueId: true } satisfies Prisma.ContactSelect;
 const opportunitySelect = {
   id: true, artistId: true, stage: true, targetDate: true, venue: { select: offerVenueSelect },
-  event: { select: { id: true, artistId: true } }
+  event: { select: { id: true, artistId: true, timezone: true } }
 } satisfies Prisma.BookingOpportunitySelect;
 
 export const campaignOfferInclude = {
@@ -19,7 +19,7 @@ export const campaignOfferInclude = {
 
 export const dealOfferInclude = {
   contact: { select: contactSelect },
-  event: { select: { id: true, artistId: true, venue: { select: offerVenueSelect } } },
+  event: { select: { id: true, artistId: true, timezone: true, venue: { select: offerVenueSelect } } },
   opportunity: { select: opportunitySelect },
   memos: { orderBy: { version: "asc" }, take: 1, select: { termsSnapshot: true } }
 } satisfies Prisma.DealOfferInclude;
@@ -40,6 +40,10 @@ export type OfferSource = OfferContextSource & {
   recipientId: string | null;
   contactVenueId: string | null;
   blocked: string | null;
+  /** Zone used to decide whether the show date has passed. Null when neither the event nor the band has one. */
+  calendarZone: string | null;
+  /** A clock time was read without a zone, so the night may be a day off. */
+  timezoneUncertain: boolean;
 };
 
 const nonOffers = new Set(["not_booking", "wrong_contact", "opt_out", "out_of_office", "auto_reply", "bounce"]);
@@ -49,6 +53,16 @@ function normalizeEmail(value: string | null | undefined) {
   return parsed.success ? parsed.data.value : null;
 }
 const blockedStage = (stage: string | undefined) => stage === "closed" || stage === "confirmed";
+
+function datedOffer(value: Date | string | null | undefined, eventZone: string | null | undefined, bandZone: string | null | undefined) {
+  const clockZone = knownIanaTimeZone(eventZone) ?? knownIanaTimeZone(bandZone);
+  const calendar = offerCalendarDay(value, clockZone);
+  return {
+    date: calendar.day,
+    calendarZone: knownIanaTimeZone(bandZone) ?? knownIanaTimeZone(eventZone),
+    timezoneUncertain: Boolean(calendar.day && calendar.timezoneUncertain)
+  };
+}
 
 export function campaignOfferWhere(artistId: string) {
   return { artistId, recipient: { campaign: { artistId }, prospect: { artistId } } } satisfies Prisma.BookingReplyWhereInput;
@@ -64,14 +78,15 @@ export function dealOriginReplyId(deal: DealOfferRow) {
   return snapshot?.source === "reply" && typeof snapshot.replyId === "string" ? snapshot.replyId : null;
 }
 
-export function campaignOfferSource(reply: CampaignOfferRow): OfferSource | null {
+export function campaignOfferSource(reply: CampaignOfferRow, bandZone?: string | null): OfferSource | null {
   if (reply.processingStatus === "archived" || reply.intent === "decline" || reply.intent === "out_of_office") return null;
   const { artistId, recipient } = reply;
   const text = reply.analysisMode === "logged" ? reply.summary ?? reply.snippet : reply.snippet;
+  const reviewed = reply.analysisMode === "logged" || reply.termsAppliedAt !== null;
   const terms = readOfferTerms({
-    text, conditions: reply.materialConditions, recordedFeeMinor: reply.proposedFeeMinor,
+    text, conditions: reviewed ? reply.materialConditions : null, recordedFeeMinor: reply.proposedFeeMinor,
     recordedCurrency: reply.proposedCurrency, indicatedOffer: reply.intent === "offer",
-    reviewedFee: reply.analysisMode === "logged" || reply.termsAppliedAt !== null
+    reviewedFee: reviewed
   });
   if (!terms) return null;
   const reading = text ? readCampaignReply({ fromEmail: reply.fromEmail, subject: reply.subject ?? "", body: text, receivedAt: reply.receivedAt }) : null;
@@ -87,18 +102,20 @@ export function campaignOfferSource(reply: CampaignOfferRow): OfferSource | null
     : !to ? "Add the venue’s contact email before preparing a draft."
     : !logged && from !== to ? "The reply came from a different address. Verify the venue contact before drafting."
     : null;
-  const date = (reading?.offeredDates.length ?? 0) > 1 && !reply.termsAppliedAt ? null
-    : dealDay(reply.proposedDate ?? reading?.proposedDate ?? opportunity?.targetDate);
+  const event = sameBand(artistId, opportunity?.event);
+  const dated = datedOffer(reply.proposedDate ?? reading?.proposedDate ?? opportunity?.targetDate, event?.timezone, bandZone);
+  const date = (reading?.offeredDates.length ?? 0) > 1 && !reply.termsAppliedAt ? null : dated.date;
   return {
     source: "campaign", id: reply.id, title: recipient.prospect.name, terms, currency: terms.currency,
-    date, venue, eventId: sameBand(artistId, opportunity?.event)?.id ?? null,
+    date, calendarZone: dated.calendarZone, timezoneUncertain: Boolean(date && dated.timezoneUncertain),
+    venue, eventId: event?.id ?? null,
     opportunityId: opportunity?.id ?? null, subject: logged ? null : reply.subject, to,
     threadId: isLoggedReplyThread(reply.providerThreadId) ? null : reply.providerThreadId,
     providerMessageId: reply.providerMessageId, campaignReplyId: reply.id, recipientId: reply.recipientId, contactVenueId: contact?.venueId ?? null, blocked
   };
 }
 
-export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null): OfferSource | null {
+export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null, bandZone?: string | null): OfferSource | null {
   if (!isOpenDealStatus(deal.status)) return null;
   const { artistId } = deal;
   const opportunity = sameBand(artistId, deal.opportunity);
@@ -106,7 +123,9 @@ export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null
   const event = sameBand(artistId, deal.event);
   const snapshot = originSnapshot(deal);
   const firstOffer = snapshot?.offer;
-  const dealDate = dealDay(deal.performanceDate);
+  const eventZone = event?.timezone ?? opportunity?.event?.timezone;
+  const dated = datedOffer(deal.performanceDate, eventZone, bandZone);
+  const dealDate = dated.date;
   const edited = firstOffer && typeof firstOffer === "object" && !Array.isArray(firstOffer) && (
     firstOffer.feeMinor !== deal.offerAmountMinor || firstOffer.currency !== deal.currency.toUpperCase() ||
     firstOffer.date !== dealDate || snapshot?.terms !== deal.terms
@@ -121,7 +140,11 @@ export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null
   const recipientChanged = original?.to && dealEmail && original.to !== dealEmail;
   return {
     source: "deal", id: deal.id, title: deal.title, terms: hasMissingReply ? { ...terms, kind: "unclear", guaranteeMinor: null, unclear: "terms" } : terms,
-    currency: terms.currency, date: original && !edited ? original.date : dealDate, to,
+    currency: terms.currency,
+    date: original && !edited ? original.date : dealDate,
+    calendarZone: original && !edited ? original.calendarZone : dated.calendarZone,
+    timezoneUncertain: original && !edited ? original.timezoneUncertain : Boolean((original && !edited ? original.date : dealDate) && dated.timezoneUncertain),
+    to,
     venue: sameBand(artistId, opportunity?.venue) ?? sameBand(artistId, event?.venue) ?? original?.venue ?? null,
     eventId: event?.id ?? sameBand(artistId, opportunity?.event)?.id ?? original?.eventId ?? null,
     opportunityId: opportunity?.id ?? original?.opportunityId ?? null,

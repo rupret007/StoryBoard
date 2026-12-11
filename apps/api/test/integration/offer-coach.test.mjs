@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
+import { readCampaignReply } from "@storyboard/shared";
 import { requireTestDatabaseUrl } from "../../../../scripts/test-database.mjs";
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
@@ -247,4 +248,63 @@ test("offer checks show travel warnings only for venues owned by the band", asyn
   const check = (await coach.list(artistId, now)).find(({ id }) => id === reply.id);
   assert.ok(check);
   assert.deepEqual(check.evaluation.risks, ["Calendar: Travel day: show in Example Touring City the night after."]);
+});
+
+test("a missing timezone does not call a late show a Chicago weeknight or a passed date", async () => {
+  const { artistId } = await band();
+  const boundary = new Date("2027-03-12T04:30:00.000Z");
+  const clock = await offer(artistId, {
+    name: "Example Clock Room", feeMinor: 50000, snippet: "We can do $500 flat.",
+    date: new Date("2027-03-12T04:30:00.000Z")
+  });
+  await client.venue.update({ where: { id: clock.venue.id }, data: { driveMinutesFromBase: 100 } });
+  const dated = await offer(artistId, {
+    name: "Example Dated Room", feeMinor: 50000, snippet: "We can do $500 flat.",
+    date: new Date("2027-03-11T12:00:00.000Z")
+  });
+
+  const open = await coach.list(artistId, boundary);
+  const clockCheck = open.find(({ id }) => id === clock.reply.id);
+  const dateCheck = open.find(({ id }) => id === dated.reply.id);
+  assert.equal(clockCheck.evaluation.date, "2027-03-12");
+  assert.doesNotMatch(clockCheck.evaluation.risks.join(" "), /weeknight/);
+  assert.match(clockCheck.evaluation.assumptions.join(" "), /no timezone/);
+  assert.equal(dateCheck.draftBlocked, null);
+  assert.match(dateCheck.evaluation.assumptions.join(" "), /wasn't marked past or current/);
+  assert.doesNotMatch(dateCheck.evaluation.risks.join(" "), /passed/);
+
+  await client.managerSettings.create({ data: { artistId, timezone: "America/Chicago" } });
+  const chicago = await coach.list(artistId, boundary);
+  const chicagoClock = chicago.find(({ id }) => id === clock.reply.id);
+  const chicagoDate = chicago.find(({ id }) => id === dated.reply.id);
+  assert.equal(chicagoClock.evaluation.date, "2027-03-11");
+  assert.match(chicagoClock.evaluation.risks.join(" "), /100 minutes each way on a weeknight/);
+  assert.equal(chicagoDate.draftBlocked, null, "March 11 is still today in Chicago at this instant");
+
+  await client.managerSettings.update({ where: { artistId }, data: { timezone: "UTC" } });
+  const utc = (await coach.list(artistId, boundary)).find(({ id }) => id === dated.reply.id);
+  assert.match(utc.draftBlocked, /passed/);
+});
+
+test("a newer offer expires a waiting counter draft for that booking", async () => {
+  const { artistId, actor } = await band();
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 50000, approvedAt: now } });
+  const seeded = await offer(artistId, { name: "Example Draft Room", feeMinor: 30000, snippet: "We can do $300 flat." });
+  const check = (await coach.list(artistId, now)).find(({ id }) => id === seeded.reply.id);
+  const draft = await coach.prepare(artistId, "campaign", seeded.reply.id, check.version, actor, now);
+  await deals.start(artistId, { replyId: seeded.reply.id }, actor, now);
+  const body = "We can pay $800.";
+  const newer = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: seeded.reply.recipientId, opportunityId: seeded.opportunity.id,
+      providerMessageId: `example-${randomUUID()}`, providerThreadId: seeded.reply.providerThreadId,
+      fromEmail: seeded.contact.email, subject: "A newer offer", snippet: body,
+      receivedAt: new Date(now.getTime() + 60_000), proposedDate: day, proposedFeeMinor: 80000, proposedCurrency: "USD", intent: "offer"
+    }
+  });
+  const read = readCampaignReply({ fromEmail: newer.fromEmail, subject: newer.subject, body, receivedAt: newer.receivedAt });
+  await client.$transaction((tx) => deals.captureTrackedOffer(tx, artistId, newer, read, actor, new Date(now.getTime() + 60_000)));
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: draft.approvalId } })).status, "expired");
+  assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted" } }), 0);
+  assert.deepEqual(providerWork, []);
 });

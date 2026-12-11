@@ -42,9 +42,13 @@ const DAY_MS = 86_400_000;
 const RECENT_ACCEPTED_DAYS = 30;
 
 type MemoSnapshot = {
-  source?: "reply" | "opportunity" | "tracked_reply";
+  source?: "reply" | "opportunity" | "tracked_reply" | "accept" | "counter" | "pass";
   replyId?: string | null;
   counter?: DealCounter | null;
+  /** A newer offer retired the waiting counter. Older counter memos no longer apply. */
+  counterSuperseded?: boolean;
+  /** Venue wording kept for review. This is not the accepted contract text. */
+  materialConditions?: string | null;
 };
 
 type OfferReply = {
@@ -76,6 +80,10 @@ function prismaErrorCode(error: unknown) {
 
 function offerTerms(deal: { offerAmountMinor: number | null; currency: string; performanceDate: Date | null }): DealTerms {
   return { feeMinor: deal.offerAmountMinor, currency: deal.currency, date: dealDay(deal.performanceDate) };
+}
+
+function payloadObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 /**
@@ -119,18 +127,31 @@ export class DealFlowService {
     return tx.dealMemo.create({ data: { dealOfferId: deal.id, version: (latest._max.version ?? 0) + 1, termsSnapshot: snapshot as Prisma.InputJsonValue } });
   }
 
-  /** The reply this deal started from (for the email thread), and the latest counter. */
+  /**
+   * The reply this deal started from, the latest counter that has not been
+   * superseded, and venue wording that is still waiting for review.
+   * Memos are read newest first.
+   */
   private dealContext(memos: { termsSnapshot: unknown }[]) {
     let replyId: string | null = null;
     let counter: DealCounter | null = null;
     let trackedOffer = false;
+    let counterClosed = false;
+    let materialConditions: string | null = null;
+    let sawMaterial = false;
     for (const memo of memos) {
       const snapshot = memoSnapshot(memo.termsSnapshot);
       trackedOffer ||= snapshot.source === "tracked_reply";
       if (!replyId && snapshot.replyId) replyId = snapshot.replyId;
-      if (!counter && snapshot.counter) counter = snapshot.counter;
+      if (snapshot.counterSuperseded) counterClosed = true;
+      if (!counter && !counterClosed && snapshot.counter) counter = snapshot.counter;
+      if (!sawMaterial && Object.hasOwn(snapshot, "materialConditions")) {
+        sawMaterial = true;
+        const wording = snapshot.materialConditions?.trim();
+        materialConditions = wording ? wording : null;
+      }
     }
-    return { replyId, counter, trackedOffer };
+    return { replyId, counter, trackedOffer, materialConditions };
   }
 
   private async replyThread(tx: Tx, artistId: string, replyId: string | null) {
@@ -195,7 +216,7 @@ export class DealFlowService {
     ]);
     const memberSplits = members.map((member) => ({ name: member.name, basisPoints: member.defaultSplitBasisPoints }));
     return deals.map((deal) => {
-      const { counter, replyId } = this.dealContext(deal.memos);
+      const { counter, replyId, materialConditions } = this.dealContext(deal.memos);
       const counterWaiting = Boolean(counter && waiting.has(counter.approvalId));
       return {
         id: deal.id,
@@ -206,6 +227,7 @@ export class DealFlowService {
         counter,
         counterWaiting,
         terms: deal.terms,
+        materialConditions: isOpenDealStatus(deal.status) ? materialConditions : null,
         buyerName: deal.buyerName ?? deal.contact?.fullName ?? null,
         hasBuyerEmail: Boolean(deal.buyerEmail ?? deal.contact?.email),
         replyId,
@@ -315,14 +337,15 @@ export class DealFlowService {
       if (tracked) return null;
       throw new ConflictException("This booking already has an accepted deal.");
     }
+    let prior: ReturnType<DealFlowService["dealContext"]> | null = null;
     if (existing) {
       if (!tracked || !reply) return { deal: existing, reused: true };
       const memos = await tx.dealMemo.findMany({
         where: { dealOfferId: existing.id }, orderBy: { version: "desc" }, select: { termsSnapshot: true }
       });
-      const { replyId } = this.dealContext(memos);
-      if (replyId) {
-        const previous = await tx.bookingReply.findFirst({ where: { id: replyId, artistId }, select: { receivedAt: true } });
+      prior = this.dealContext(memos);
+      if (prior.replyId) {
+        const previous = await tx.bookingReply.findFirst({ where: { id: prior.replyId, artistId }, select: { receivedAt: true } });
         if (previous && previous.receivedAt >= reply.receivedAt) return { deal: existing, reused: true };
       }
     }
@@ -332,14 +355,22 @@ export class DealFlowService {
       select: { contact: { select: { artistId: true, id: true, fullName: true, email: true } } }
     }) : null;
     const contact = recipient?.contact?.artistId === artistId ? recipient.contact : null;
+    const materialConditions = reply?.materialConditions?.trim() || null;
+    const keptTerms = existing?.terms && existing.terms !== prior?.materialConditions && existing.terms !== materialConditions
+      ? existing.terms
+      : null;
+    const withdrewCounter = existing
+      ? await this.expireWaitingCounter(tx, artistId, opportunityId, prior?.counter?.approvalId ?? null, prior?.replyId ?? null)
+      : false;
     const changes = {
-      offerAmountMinor: tracked && reply?.materialConditions && reply.proposedFeeMinor === null
+      offerAmountMinor: tracked && materialConditions && reply?.proposedFeeMinor === null
         ? null
         : reply?.proposedFeeMinor ?? existing?.offerAmountMinor ?? opportunity.proposedFeeMinor,
       currency: (reply?.proposedCurrency ?? existing?.currency ?? opportunity.proposedCurrency ?? "USD").toUpperCase(),
       performanceDate: reply?.proposedDate ?? existing?.performanceDate ?? opportunity.targetDate,
-      terms: reply?.materialConditions ?? (tracked && existing && reply?.proposedFeeMinor != null
-        ? null : existing?.terms ?? opportunity.negotiationConditions)
+      // Venue wording stays on the memo. It is not written into the contract terms field.
+      terms: reply ? keptTerms : (existing?.terms ?? opportunity.negotiationConditions ?? null),
+      ...(withdrewCounter && existing?.status === DealStatus.negotiating ? { status: DealStatus.proposed } : {})
     };
     const venue = opportunity.venueId ? await tx.venue.findFirst({
       where: { id: opportunity.venueId, artistId }, select: { name: true }
@@ -358,7 +389,9 @@ export class DealFlowService {
     await this.writeMemo(tx, deal, {
       source: tracked ? "tracked_reply" : reply ? "reply" : "opportunity",
       replyId: reply?.id ?? null, status: deal.status,
-      offer: offerTerms(deal), terms: deal.terms, depositDueAt: deal.depositDueAt?.toISOString() ?? null
+      offer: offerTerms(deal), terms: deal.terms, materialConditions,
+      ...(withdrewCounter ? { counterSuperseded: true } : {}),
+      depositDueAt: deal.depositDueAt?.toISOString() ?? null
     });
     const tasks = tracked ? [...DEAL_REVIEW_TASKS, ...TRACKED_OFFER_TASKS] : DEAL_REVIEW_TASKS;
     await tx.task.createMany({
@@ -369,8 +402,37 @@ export class DealFlowService {
       skipDuplicates: true
     });
     await applyStageSignal(tx, artistId, opportunityId, "offer_received", actor, { dealId: deal.id });
-    await this.audit(tx, artistId, deal.id, existing ? "deal.offer_updated" : "deal.started", actor, { opportunityId, replyId: reply?.id ?? null, tracked });
+    await this.audit(tx, artistId, deal.id, existing ? "deal.offer_updated" : "deal.started", actor, { opportunityId, replyId: reply?.id ?? null, tracked, withdrewCounter });
     return { deal, reused: false };
+  }
+
+  /** Expire a counter or offer-coach draft that is still waiting when a newer offer arrives. Nothing is sent. */
+  private async expireWaitingCounter(tx: Tx, artistId: string, opportunityId: string, counterApprovalId: string | null, replyId: string | null) {
+    const expiredCounter = counterApprovalId ? await tx.approvalRequest.updateMany({
+      where: { artistId, id: counterApprovalId, status: { in: OPEN_APPROVAL } },
+      data: { status: ApprovalStatus.expired }
+    }) : { count: 0 };
+    const pending = await tx.approvalRequest.findMany({
+      where: {
+        artistId, status: { in: OPEN_APPROVAL }, actionType: { in: ["outbound_email_batch", "booking_agent_reply_review"] },
+        OR: [
+          { opportunityId },
+          ...(replyId ? [{ payload: { path: ["bookingReplyId"], equals: replyId } }] : [])
+        ]
+      },
+      select: { id: true, payload: true }
+    });
+    const coachIds = pending.flatMap((row) => {
+      if (counterApprovalId && row.id === counterApprovalId) return [];
+      return typeof payloadObject(row.payload).offerCoachKey === "string" ? [row.id] : [];
+    });
+    if (coachIds.length) {
+      await tx.approvalRequest.updateMany({
+        where: { artistId, id: { in: coachIds }, status: { in: OPEN_APPROVAL } },
+        data: { status: ApprovalStatus.expired }
+      });
+    }
+    return expiredCounter.count > 0;
   }
 
   /** Prepare a counter as one pending Gmail-draft approval. Never sends. One open counter per deal. */
@@ -430,7 +492,7 @@ export class DealFlowService {
       if (deal.status === DealStatus.accepted) throw new ConflictException("This deal is already accepted.");
       if (!isOpenDealStatus(deal.status)) throw new BadRequestException(`This deal is already ${deal.status}.`);
       if (!deal.opportunityId) throw new BadRequestException("Link this deal to a booking first.");
-      const { replyId, counter, trackedOffer } = this.dealContext(deal.memos);
+      const { replyId, counter, trackedOffer, materialConditions } = this.dealContext(deal.memos);
       if ((trackedOffer || input.expectedUpdatedAt) &&
           (!input.expectedUpdatedAt || Date.parse(input.expectedUpdatedAt) !== deal.updatedAt.getTime())) {
         throw new ConflictException("The offer changed. Reload and review it before booking.");
@@ -460,7 +522,8 @@ export class DealFlowService {
         where: { id: deal.id },
         data: {
           status: DealStatus.accepted, acceptedAt: now, eventId: booked.event.id,
-          offerAmountMinor: terms.feeMinor, performanceDate: new Date(`${day}T12:00:00.000Z`)
+          offerAmountMinor: terms.feeMinor, performanceDate: new Date(`${day}T12:00:00.000Z`),
+          ...(deal.terms && deal.terms === materialConditions ? { terms: null } : {})
         }
       });
       await this.writeMemo(tx, deal, { source: "accept", basis: input.basis, replyId, status: accepted.status, accepted: terms, counter });

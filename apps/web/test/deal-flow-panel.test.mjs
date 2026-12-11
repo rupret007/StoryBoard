@@ -241,6 +241,18 @@ test("a closed deal shows no net box", () => {
 });
 
 
+test("venue wording is shown for review and is not labeled as accepted terms", () => {
+  const component = load([], []);
+  const tree = component.render({
+    artistId: "test-band", canManage: true, loadError: false,
+    deals: [deal({ terms: null, materialConditions: "80/20 after costs" })]
+  });
+  const all = text(tree);
+  assert.match(all, /In their words, still to review:\s+80\/20 after costs/);
+  assert.doesNotMatch(all, /Terms:/);
+  assert.deepEqual(bookingCopyLintViolations(all), []);
+});
+
 test("a coached door offer keeps the extracted figure out of the flat-fee acceptance path", () => {
   const component = load([], []);
   const coached = deal({

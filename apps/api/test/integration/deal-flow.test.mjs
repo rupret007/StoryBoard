@@ -133,7 +133,8 @@ test("tracked offers update one deal, protect second hold, and book reviewed rev
   assert.equal(revised.id, offer.id);
   assert.notEqual(revised.updatedAt, offer.updatedAt);
   assert.equal(revised.offer.feeMinor, null);
-  assert.equal(revised.terms, "80/20 after costs");
+  assert.equal(revised.terms, null, "door wording is not promoted into contract terms");
+  assert.equal(revised.materialConditions, "80/20 after costs");
   assert.equal((await taskKeys()).length, 7);
   assert.equal(await client.dealMemo.count({ where: { dealOfferId: offer.id } }), 2);
   await assert.rejects(ctx.deals.accept(artistId, offer.id, { basis: "their_offer", expectedUpdatedAt: offer.updatedAt }, ctx.actor), /offer changed/i);
@@ -153,6 +154,7 @@ test("tracked offers update one deal, protect second hold, and book reviewed rev
   assert.equal(booked.opportunity.stage, "confirmed");
   assert.equal(booked.opportunity.holdExpiresOn, null);
   assert.equal(booked.event.guaranteeMinor, null);
+  assert.equal(booked.deal.terms, null, "accepting does not turn venue wording into contract terms");
   assert.equal(booked.deal.eventId, booked.event.id);
   assert.equal(booked.approval.actionType, "outbound_email_batch");
   assert.equal(booked.approval.status, "pending");
@@ -186,7 +188,9 @@ for (const amount of ["-300 bucks", "$21,474,836.48"]) {
     const { deal } = await captureTrackedOffer(ctx, reply, `We can pay ${amount}.`);
     assert.equal(deal.status, "proposed");
     assert.equal(deal.offerAmountMinor, null);
-    assert.ok(deal.terms?.includes(amount));
+    assert.equal(deal.terms, null);
+    const [listed] = await ctx.deals.list(ctx.artist.id);
+    assert.ok(listed.materialConditions?.includes(amount));
     assert.equal((await dealTasks(ctx.artist.id, deal.id)).length, 7);
     assert.equal(await client.approvalRequest.count({ where: { artistId: ctx.artist.id } }), 0);
   });
@@ -206,7 +210,7 @@ test("an offer reply becomes one deal with review tasks and moves the booking to
   assert.equal(deal.offerAmountMinor, 40000);
   assert.equal(deal.currency, "USD");
   assert.equal(deal.performanceDate.toISOString(), "2027-03-13T12:00:00.000Z");
-  assert.equal(deal.terms, "Two sets, house backline");
+  assert.equal(deal.terms, null, "reply conditions stay off the contract terms");
   assert.equal(deal.buyerEmail, "example-hall@example.com");
   assert.equal(deal.title, "Example Hall offer");
   assert.equal(await client.dealMemo.count({ where: { dealOfferId: deal.id } }), 1);
@@ -228,6 +232,7 @@ test("an offer reply becomes one deal with review tasks and moves the booking to
   const listed = await ctx.deals.list(artistId);
   assert.deepEqual(listed.map((row) => [row.id, row.status, row.hasBuyerEmail, row.replyId]), [[deal.id, "proposed", true, reply.id]]);
   assert.deepEqual(listed[0].offer, { feeMinor: 40000, currency: "USD", date: "2027-03-13" });
+  assert.equal(listed[0].materialConditions, "Two sets, house backline");
 
   const unlinked = await offerReply(ctx, "Example Room", { linked: false });
   await assert.rejects(ctx.deals.start(artistId, { replyId: unlinked.reply.id }, ctx.actor), /Link this reply to a booking first/);
@@ -472,5 +477,58 @@ test("open offers carry net math: past travel here beats the drive estimate, mem
   assert.equal(ok.counterFeeMinor, null);
   assert.deepEqual(bookingCopyLintViolations([short.summary, short.travelReason, short.counterReason, ok.summary].join(" ")), []);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "net math never prepares anything");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("a newer offer withdraws a waiting counter and leaves a sent counter recorded", async () => {
+  const ctx = await band("supersede");
+  const artistId = ctx.artist.id;
+  const { reply } = await offerReply(ctx, "Example Newer Hall");
+  const { deal } = await ctx.deals.start(artistId, { replyId: reply.id }, ctx.actor);
+  const countered = await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, ctx.actor);
+  assert.equal((await ctx.deals.list(artistId))[0].counterWaiting, true);
+
+  const newerReply = async (body, feeMinor) => {
+    const row = await client.bookingReply.create({
+      data: {
+        artistId, recipientId: reply.recipientId, opportunityId: reply.opportunityId,
+        providerMessageId: `example-${randomUUID()}`, providerThreadId: reply.providerThreadId,
+        fromEmail: reply.fromEmail, fromName: "Example Booker", subject: reply.subject, snippet: body,
+        receivedAt: new Date(Date.now() + 60_000), intent: "offer", processingStatus: "unread",
+        proposedFeeMinor: feeMinor, proposedCurrency: "USD"
+      }
+    });
+    await captureTrackedOffer(ctx, row, body);
+    return row;
+  };
+  await newerReply("We can pay $700.", 70000);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: countered.approval.id } })).status, "expired");
+  const [revised] = await ctx.deals.list(artistId);
+  assert.equal(revised.status, "proposed");
+  assert.equal(revised.counter, null);
+  assert.equal(revised.counterWaiting, false);
+  assert.equal(revised.offer.feeMinor, 70000);
+  assert.equal(revised.terms, null);
+  const replacement = await ctx.deals.prepareCounter(artistId, deal.id, { feeMinor: 75000 }, ctx.actor);
+  assert.notEqual(replacement.approval.id, countered.approval.id);
+  assert.equal(replacement.approval.status, "pending");
+
+  await client.approvalRequest.update({ where: { id: replacement.approval.id }, data: { status: "executed", executionAttemptedAt: new Date() } });
+  const sentAt = new Date(Date.now() + 120_000);
+  const followUp = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: reply.recipientId, opportunityId: reply.opportunityId,
+      providerMessageId: `example-${randomUUID()}`, providerThreadId: reply.providerThreadId,
+      fromEmail: reply.fromEmail, subject: reply.subject, snippet: "We can pay $800.",
+      receivedAt: sentAt, intent: "offer", processingStatus: "unread", proposedFeeMinor: 80000, proposedCurrency: "USD"
+    }
+  });
+  await captureTrackedOffer(ctx, followUp, "We can pay $800.");
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: replacement.approval.id } })).status, "executed");
+  const [afterSend] = await ctx.deals.list(artistId);
+  assert.equal(afterSend.status, "negotiating");
+  assert.equal(afterSend.counter.feeMinor, 75000);
+  assert.equal(afterSend.counterWaiting, false);
+  assert.equal(afterSend.offer.feeMinor, 80000);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });

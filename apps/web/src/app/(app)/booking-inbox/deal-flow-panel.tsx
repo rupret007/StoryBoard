@@ -20,6 +20,8 @@ export type DealFlowItem = {
   counter: { feeMinor: number | null; date: string | null; note: string | null } | null;
   counterWaiting: boolean;
   terms: string | null;
+  /** Venue wording kept beside the deal. It is not the accepted contract text. */
+  materialConditions?: string | null;
   buyerName: string | null;
   hasBuyerEmail: boolean;
   opportunity: { id: string; title: string; stage: string } | null;
@@ -171,6 +173,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <p className="mt-1 text-sm">Your counter: {termsLine({ feeMinor: deal.counter.feeMinor ?? deal.offer.feeMinor, date: deal.counter.date ?? deal.offer.date }, deal.offer.currency)}</p>
                   ) : null}
                   {deal.terms ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">Terms: {deal.terms}</p> : null}
+                  {deal.materialConditions ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere" data-testid="deal-material-conditions">In their words, still to review: {deal.materialConditions}</p> : null}
                   {open && coached ? <OfferCheckCard key={coached.version} check={coached} artistId={artistId} canManage={canManage} /> : null}
                   {open && !coached && deal.check ? (
                     <div className="mt-2 space-y-1 text-sm" data-testid="offer-check">
