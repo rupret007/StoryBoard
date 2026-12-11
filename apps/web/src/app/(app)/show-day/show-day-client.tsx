@@ -15,6 +15,7 @@ export type ShowDayModel = {
   timeline: ShowDayTimelineSlot[];
   notes: ShowDayNote[];
   advanceLabel: string;
+  advanceHref: string;
   settlement: SettlementPanel;
   fullRecordHref: string;
 };
@@ -71,7 +72,7 @@ export function ShowDayClient({ model }: { model: ShowDayModel }) {
               </ul>
             ) : <p className="mt-2 text-sm text-[var(--text-secondary)]">No contacts or gear notes are recorded.</p>}
             <p className="mt-3 text-sm text-[var(--text-secondary)]">{model.advanceLabel}</p>
-            <a className="sb-btn-secondary mt-2 w-full sm:w-auto" href="/operations?tab=deals#advance-packet">Open advance sheet</a>
+            <a className="sb-btn-secondary mt-2 w-full sm:w-auto" href={model.advanceHref}>Open advance sheet</a>
           </div>
         </section>
         <section id="show-day-panel-settlement" role="tabpanel" aria-labelledby="show-day-tab-settlement" data-testid="show-day-settlement" className={mode === "settlement" ? "min-w-0" : "hidden min-w-0 lg:block"}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ADVANCE_REPLY_LABELS, formatRecordedShowTime, type AdvancePacket, type AdvanceReplyValues, type PaymentReminderSpec } from "@storyboard/shared";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 
@@ -28,8 +28,8 @@ function messageOf(cause: unknown, fallback: string) {
  * drafts it, an owner approves the exact draft, and a person shares it.
  * Payment check-ins are tasks. Nothing here sends, signs or moves money.
  */
-export function AdvancePacketCard({ artistId, canManage, isOwner, shows }: { artistId: string | null; canManage: boolean; isOwner: boolean; shows: Show[] }) {
-  const [eventId, setEventId] = useState("");
+export function AdvancePacketCard({ artistId, canManage, isOwner, shows, initialEventId = null }: { artistId: string | null; canManage: boolean; isOwner: boolean; shows: Show[]; initialEventId?: string | null }) {
+  const [eventId, setEventId] = useState(initialEventId ?? "");
   const [view, setView] = useState<AdvancePacketView | null>(null);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState("");
@@ -64,6 +64,10 @@ export function AdvancePacketCard({ artistId, canManage, isOwner, shows }: { art
     if (!id || !artistId) return;
     void run(() => scopedApiFetch(artistId)<AdvancePacketView>(`/advance-packets/${encodeURIComponent(id)}`), setView, "The packet could not be loaded. Try again.");
   }
+
+  useEffect(() => {
+    if (initialEventId) load(initialEventId);
+  }, [artistId, initialEventId]);
 
   const eventPath = `/events/${encodeURIComponent(eventId)}`;
   const path = `/advance-packets/${encodeURIComponent(eventId)}`;

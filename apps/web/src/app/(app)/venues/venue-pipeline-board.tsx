@@ -67,7 +67,7 @@ export function VenuePipelineBoard({
   }
 
   return (
-    <section aria-labelledby="venue-pipeline-heading" data-testid="venue-pipeline" className="min-w-0 space-y-3">
+    <section aria-labelledby="venue-pipeline-heading" data-testid="pipeline-board" className="min-w-0 space-y-3">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="venue-pipeline-heading" className="text-lg font-semibold">Pipeline</h2>
         <p className="shrink-0 whitespace-nowrap text-[11px] font-semibold uppercase text-[var(--text-muted)]">

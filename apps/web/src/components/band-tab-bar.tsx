@@ -3,7 +3,7 @@
 import { CalendarDays, MapPin, Music, Tag } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 
 const tabs: { href: string; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { href: "/dashboard", label: "Today", icon: CalendarDays },
@@ -20,12 +20,26 @@ function tabActive(href: string, pathname: string | null) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function phoneViewport() {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1023px)").matches;
+}
+
 /** Phone destinations for the band-manager loop. Desktop keeps the full sidebar. */
 export function BandTabBar() {
   const pathname = usePathname();
+  const [phone, setPhone] = useState(phoneViewport);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setPhone(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  if (!phone) return null;
   return (
     <nav
       aria-label="Band manager"
+      data-app-chrome
       data-testid="band-tab-bar"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--canvas)]/95 backdrop-blur lg:hidden"
     >

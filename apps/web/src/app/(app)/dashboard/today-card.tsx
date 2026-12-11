@@ -236,7 +236,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                   onClick={() => setFilter(band.artistId)}>{band.artistName}</button>
               ))}
             </div>
-            <select aria-label="Filter Today by band" className="sb-input mt-2 hidden min-h-11 w-full sm:block sm:max-w-xs"
+            <select aria-label="Filter Today by band" className="sb-input mt-2 min-h-11 w-full sm:max-w-xs"
               value={showing} onChange={(event) => setFilter(event.target.value)}>
               <option value="">All bands</option>
               {bands.map((band) => <option key={band.artistId} value={band.artistId}>{band.artistName}</option>)}

@@ -2,6 +2,7 @@ import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import {
+  advanceSheetHref,
   advanceSheetLabel,
   pickShowDayEvent,
   settlementPanel,
@@ -78,6 +79,7 @@ export default async function ShowDayPage({ searchParams }: {
           stagePlotUrl: dayOf.event.stagePlotUrl,
           inputListUrl: dayOf.event.inputListUrl
         }) : [],
+        advanceHref: advanceSheetHref(picked.id),
         advanceLabel: dayOfResult.status === "rejected"
           ? "The show-day record could not be loaded. Refresh to try again."
           : advanceSheetLabel(packet?.packet ? { status: packet.packet.status, stale: packet.packet.stale } : null, packetResult.status === "rejected"),

@@ -3,6 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  advanceSheetHref,
   advanceSheetLabel,
   countTodayHolds,
   pickShowDayEvent,
@@ -40,6 +41,7 @@ test("show day picks the requested gig, otherwise the next one, and skips cancel
   ];
   assert.equal(pickShowDayEvent(events, "rehearsal", now).id, "rehearsal");
   assert.equal(pickShowDayEvent(events, undefined, now).id, "next");
+  assert.equal(pickShowDayEvent(events, "missing-show", now), null);
   assert.equal(pickShowDayEvent(events.filter((event) => event.id !== "next" && event.id !== "later"), undefined, now).id, "past");
 });
 
@@ -97,6 +99,7 @@ test("advance notes keep recorded contacts and drop unsafe links", () => {
   assert.equal(advanceSheetLabel(null, false), "No advance draft yet. Nothing was sent.");
   assert.match(advanceSheetLabel({ status: "draft", stale: false }, false), /Nothing was sent/);
   assert.match(advanceSheetLabel({ status: "approved", stale: true }, false), /out of date/);
+  assert.equal(advanceSheetHref("show 1"), "/operations?tab=deals&event=show%201#advance-packet");
 });
 
 test("venue pipeline stages come from bookings and never invent a last touch", () => {
@@ -118,6 +121,7 @@ test("venue pipeline stages come from bookings and never invent a last touch", (
   assert.equal(byId.trees.stage, "pitched");
   assert.equal(byId.trees.cityLine, "Dallas · DFW");
   assert.match(byId.trees.lastTouch, /Jun 9/);
+  assert.doesNotMatch(byId.trees.lastTouch, /overdue/);
   assert.match(byId.trees.nextRepitch, /Jun 20/);
   assert.equal(byId.studio.stage, "booked");
   assert.equal(byId.studio.cityLine, "Dallas");
@@ -215,6 +219,7 @@ test("show day toggles settlement without a send or finalize control", () => {
     ],
     notes: [{ label: "Day-of", title: "House engineer", detail: "FOH" }],
     advanceLabel: "Advance draft saved. Nothing was sent.",
+    advanceHref: "/operations?tab=deals&event=show-1#advance-packet",
     settlement: {
       status: "Draft",
       lines: [{ label: "Guarantee", value: "$1,200.00" }, { label: "Net", value: "$1,240.00" }],
@@ -235,6 +240,7 @@ test("show day toggles settlement without a send or finalize control", () => {
   assert.match(markup, /Even split/);
   assert.equal(elements(next).some((node) => node.type === "button" && /send|finalize/i.test(textOf(node))), false);
   assert.equal(elements(next).find(({ type, props }) => type === "a" && props?.href?.includes("focus=money")).props.href, model.settlement.href);
+  assert.equal(elements(next).find((node) => node.type === "a" && textOf(node) === "Open advance sheet").props.href, model.advanceHref);
 });
 
 test("venue stage pills filter real rows and switching bands does not contact a venue", async () => {
@@ -275,15 +281,17 @@ test("venue stage pills filter real rows and switching bands does not contact a 
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ path: "/auth/session/artist", json: { artistId: "b" } }]);
 });
 
-test("the phone tab bar links Today, Offers, Show Day, and Venues", () => {
+test("the phone tab bar links Today, Offers, Show Day, and Venues and yields to stage mode", () => {
   const { BandTabBar } = loadWebModule("../src/components/band-tab-bar.tsx", {
     imports: {
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/show-day" },
       "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" }
-    }
+    },
+    globals: { window: { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) } }
   });
   const markup = renderToStaticMarkup(createElement(BandTabBar));
+  assert.match(markup, /data-app-chrome/);
   assert.match(markup, /href="\/dashboard"/);
   assert.match(markup, /href="\/booking"/);
   assert.match(markup, /href="\/show-day" aria-current="page"/);
@@ -292,6 +300,15 @@ test("the phone tab bar links Today, Offers, Show Day, and Venues", () => {
   assert.match(markup, /Offers/);
   assert.match(markup, /Show Day/);
   assert.match(markup, /Venues/);
+  const hidden = loadWebModule("../src/components/band-tab-bar.tsx", {
+    imports: {
+      "next/link": { default: "a" },
+      "next/navigation": { usePathname: () => "/manager" },
+      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" }
+    },
+    globals: { window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) } }
+  });
+  assert.equal(renderToStaticMarkup(createElement(hidden.BandTabBar)), "");
 });
 
 test("show day and venues pages read the existing records and do not post", async () => {

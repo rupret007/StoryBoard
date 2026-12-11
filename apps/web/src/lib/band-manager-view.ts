@@ -322,11 +322,12 @@ export function settlementPanel(sheet: SettlementSnapshot | null, eventId: strin
   };
 }
 
+export function advanceSheetHref(eventId: string) {
+  return `/operations?tab=deals&event=${encodeURIComponent(eventId)}#advance-packet`;
+}
+
 export function pickShowDayEvent<T extends ShowDayEventPick>(events: readonly T[], requestedId: string | undefined, now: Date): T | null {
-  if (requestedId) {
-    const requested = events.find((event) => event.id === requestedId);
-    if (requested) return requested;
-  }
+  if (requestedId) return events.find((event) => event.id === requestedId) ?? null;
   const gigs = events.filter((event) => event.type === "gig" && event.status !== "cancelled" && event.startsAt && Number.isFinite(Date.parse(event.startsAt)));
   const upcoming = gigs
     .filter((event) => Date.parse(event.endsAt ?? event.startsAt!) >= now.getTime())
@@ -350,10 +351,10 @@ function pipelineStage(venue: VenuePipelineInput, opportunities: readonly VenueP
   return "open";
 }
 
-function touchLabel(value: string | null | undefined, now: Date, empty: string) {
+function touchLabel(value: string | null | undefined, now: Date, empty: string, flagPast = true) {
   const described = describeTaskDueDate(value, now);
   if (!described) return empty;
-  if (described.timing === "past") return `${described.label} (overdue)`;
+  if (described.timing === "past" && flagPast) return `${described.label} (overdue)`;
   if (described.timing === "today") return `${described.label} (today)`;
   return described.label;
 }
@@ -376,7 +377,7 @@ export function venuePipelineRows(
       cityLine: cityLine || "City not recorded",
       stage,
       stageLabel: stage ? STAGE_LABEL[stage] : null,
-      lastTouch: opportunities ? touchLabel(latest, now, "No booking touch") : "Not loaded",
+      lastTouch: opportunities ? touchLabel(latest, now, "No booking touch", false) : "Not loaded",
       nextRepitch: touchLabel(venue.nextContactAt, now, "No re-pitch date"),
       doNotContact: venue.doNotContact === true
     };
