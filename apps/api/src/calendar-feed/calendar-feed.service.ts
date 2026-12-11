@@ -7,10 +7,43 @@ import type { RequestOperator } from "../auth/request-operator";
 import { activeHoldWhere } from "../booking/active-hold-where";
 import { dateOnly } from "../operations/member-unavailability";
 import { PrismaService } from "../prisma/prisma.service";
-import { renderCalendar } from "./ics";
+import { renderCalendar, type CalendarFeedEvent, type CalendarFeedVenue } from "./ics";
 
 const day = 86_400_000;
 const hour = 3_600_000;
+
+/** Safe place fields. Venue notes, contacts, and coordinates stay out of the feed. */
+const publicVenueSelect = { name: true, city: true, addressLine: true, region: true } as const;
+
+type PublicVenue = {
+  name: string;
+  city: string;
+  addressLine?: string | null;
+  region?: string | null;
+};
+
+function publicVenue(venue: PublicVenue | null | undefined): CalendarFeedVenue | null {
+  if (!venue) return null;
+  return {
+    name: venue.name,
+    city: venue.city,
+    addressLine: venue.addressLine ?? null,
+    region: venue.region ?? null
+  };
+}
+
+function isDateOnlyShow(event: {
+  type: string;
+  endsAt: Date | null;
+  startsAt: Date | null;
+  opportunity?: { targetDate: Date | null } | null;
+}) {
+  // A gig whose start is exactly the booking date marker has no show clock.
+  // Keep that calendar day even when the venue zone is west of UTC.
+  return event.type === "gig" && !event.endsAt && Boolean(
+    event.startsAt && event.opportunity?.targetDate && +event.startsAt === +event.opportunity.targetDate
+  );
+}
 
 @Injectable()
 export class CalendarFeedService {
@@ -97,7 +130,8 @@ export class CalendarFeedService {
       select: {
         id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, timezone: true, updatedAt: true,
         opportunity: { where: { artistId }, select: { targetDate: true } },
-        locationName: true, venue: { where: { artistId }, select: { name: true, city: true } }
+        locationName: true, address: true, loadInAt: true, doorsAt: true, setAt: true, curfewAt: true,
+        venue: { where: { artistId }, select: publicVenueSelect }
       },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }]
     }), client.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })]);
@@ -111,15 +145,16 @@ export class CalendarFeedService {
         ]
       },
       select: { id: true, title: true, stage: true, targetDate: true, updatedAt: true,
-        venue: { where: { artistId }, select: { name: true, city: true } }
+        venue: { where: { artistId }, select: publicVenueSelect }
       },
       orderBy: [{ targetDate: "asc" }, { id: "asc" }]
     });
-    const datedBookings = bookingDates.map((booking) => ({
+    const datedBookings: CalendarFeedEvent[] = bookingDates.map((booking) => ({
       id: `booking-${booking.id}`, title: booking.title, type: "gig" as const,
       status: booking.stage === "hold" ? "hold" as const : "confirmed" as const,
-      allDay: true, startsAt: booking.targetDate, endsAt: null, updatedAt: booking.updatedAt,
-      locationName: null, venue: booking.venue
+      allDay: true, startsAt: booking.targetDate, endsAt: null, timezone: null, updatedAt: booking.updatedAt,
+      locationName: null, address: null, loadInAt: null, doorsAt: null, setAt: null, curfewAt: null,
+      venue: publicVenue(booking.venue)
     }));
     const cutoff = new Date(+now - hour);
     if (!feed.lastUsedAt || feed.lastUsedAt <= cutoff) {
@@ -128,11 +163,13 @@ export class CalendarFeedService {
         data: { lastUsedAt: now }
       });
     }
-    const timedEvents = events.map(({ opportunity, timezone, ...event }) => ({
-      ...event,
-      allDay: event.type === "gig" && !event.endsAt && !timezone && Boolean(
-        event.startsAt && opportunity?.targetDate && +event.startsAt === +opportunity.targetDate
-      )
+    const timedEvents: CalendarFeedEvent[] = events.map((event) => ({
+      id: event.id, title: event.title, type: event.type, status: event.status,
+      startsAt: event.startsAt, endsAt: event.endsAt, timezone: event.timezone, updatedAt: event.updatedAt,
+      locationName: event.locationName, address: event.address,
+      loadInAt: event.loadInAt, doorsAt: event.doorsAt, setAt: event.setAt, curfewAt: event.curfewAt,
+      venue: publicVenue(event.venue),
+      allDay: isDateOnlyShow(event)
     }));
     return renderCalendar(feed.artist.name, [...timedEvents, ...datedBookings]);
   }
