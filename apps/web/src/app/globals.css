@@ -26,15 +26,25 @@ body:has([data-stage-view]) #main > div {
     color: #111;
   }
 
-  body:has([data-stage-view]) .stage-screen,
   body:has([data-stage-view]) .stage-setlist,
-  body:has([data-stage-view]) .stage-noprint {
+  body:has([data-stage-view]) .stage-noprint,
+  body:has([data-show-packet]) .stage-screen {
     display: none !important;
   }
 
   /* The stage shell is h-dvh. Leaving it in the print flow inserts a blank first page before the portaled packet. */
   body:has([data-show-packet]) [data-stage-view] {
     display: none !important;
+  }
+
+  /* Packet closed: print the lyrics. Hiding the screen left an empty h-dvh page. */
+  body:has([data-stage-view]):not(:has([data-show-packet])) [data-stage-view],
+  body:has([data-stage-view]):not(:has([data-show-packet])) .stage-screen {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111 !important;
   }
 
   body:has([data-stage-view]) .stage-packet {

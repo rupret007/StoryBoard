@@ -3,6 +3,7 @@ import { PageHeader } from "@storyboard/ui";
 import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
 import { JsonLdExport } from "@/components/json-ld-export";
 import { opsWorkspaceHref, type MusicEventJsonLd } from "@storyboard/shared";
+import { ShowDayLiveTools } from "@/components/show-day-live-tools";
 import { assetDownloadUrl, assetKindLabels, type BandFile } from "../../../assets/asset-links";
 import type { FanCounts } from "../../../fans/fans-client";
 import type { EventDayOfResponse } from "@/lib/types";
@@ -49,9 +50,10 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
     : null;
   return <div className="space-y-6">
     <PageHeader title={data.event.title} description="Run the assigned set from a recorded cursor, keep the show-day checkpoints honest, and record after-show facts without inventing a result." />
-    {data.event.setlistId && (
-      <Link className="sb-btn-secondary mr-3 min-h-11" href={`/setlists/${encodeURIComponent(data.event.setlistId)}/stage`}>Stage mode</Link>
-    )}
+    <ShowDayLiveTools
+      stageHref={data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null}
+      attachHref={opsWorkspaceHref({ eventId: id, focus: "details" })}
+    />
     <Link className="inline-flex min-h-11 items-center text-sm underline" href={`/fans${eventQuery}`}>Fans from this show{fans ? `: ${fans.subscribed + fans.unsubscribed}` : ""}</Link>
     <Link className="ml-3 inline-flex min-h-11 items-center text-sm underline" href="/operations?tab=deals#advance-packet">Open advance packet</Link>
     {showFiles.some(Boolean) && <section className="space-y-2">

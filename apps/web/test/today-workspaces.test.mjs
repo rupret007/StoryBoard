@@ -32,6 +32,8 @@ function mount(nodes, respond) {
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { apiFetch: api(null), scopedApiFetch: api },
       "@/lib/band-manager-view": bandManagerView,
+      "@/components/mobile/BottomSheet": { BottomSheet: "div" },
+      "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } },
       react: { useState: (value) => mounted.useState(value) }
     },
     globals: { window: { location: { assign: (href) => locations.push(href) } } }
@@ -60,8 +62,8 @@ test("Today ranks both bands, shows their due days and switches to the destinati
   }]);
   assert.deepEqual(ui.locations, [secondHref]);
 
-  const filter = elements(ui.render()).find(({ props }) => props?.["aria-label"] === "Filter Today by band");
-  filter.props.onChange({ target: { value: first.artistId } });
+  const filter = elements(ui.render()).find((node) => node.type === "button" && text(node) === "Example Band");
+  filter.props.onClick();
   const filtered = elements(ui.render()).filter(({ type }) => type === "li");
   assert.equal(filtered.length, 1);
   assert.match(text(filtered[0]), /Example task/);
@@ -77,8 +79,8 @@ test("filtering Today to the active band restores the held show's review link be
 
   const allBands = ui.render();
   assert.equal(elements(allBands).some(({ props }) => props?.href === href), false);
-  const filter = elements(allBands).find(({ props }) => props?.["aria-label"] === "Filter Today by band");
-  filter.props.onChange({ target: { value: first.artistId } });
+  const filter = elements(allBands).find((node) => node.type === "button" && text(node) === "Example Band");
+  filter.props.onClick();
 
   const row = elements(ui.render()).find(({ type }) => type === "li");
   assert.match(text(row), /Show on hold: Example held show/);

@@ -185,6 +185,8 @@ test("stage plot and input list render, move, and copy without sending", async (
   assert.match(markup(first), /Lead vox/);
   assert.match(markup(first), /Ch 1 — Kick — Beta 52/);
   assert.match(markup(first), /Draft only\. Copy and print stay on this device\. Nothing is sent\./);
+  assert.match(markup(first), /Stage plot — Starter layout/);
+  assert.match(markup(first), /These markers are a starter layout/);
   assert.equal(first.find((node) => node.props?.["data-testid"] === "stage-marker-drums").type, "g");
   const left = first.find((node) => node.props?.["aria-label"] === "Move Drums left");
   left.props.onClick();
@@ -202,6 +204,18 @@ test("stage plot and input list render, move, and copy without sending", async (
   assert.match(copied, /Draft only\. Nothing is sent\./);
   assert.doesNotMatch(copied, /mailto:|sms:/);
   assert.equal(render().find((node) => node.props?.role === "status").props.children, "Show packet copied. Nothing was sent.");
+  const beforeReset = layout.channels[0].notes;
+  const drumsAcross = layout.markers.find((marker) => marker.id === "drums").x;
+  render().find((node) => node.props?.children === "Reset to starter template").props.onClick();
+  assert.equal(layout.channels[0].notes, beforeReset);
+  const confirming = render();
+  confirming.find((node) => node.props?.children === "Keep my edits").props.onClick();
+  assert.equal(layout.channels[0].notes, beforeReset);
+  render().find((node) => node.props?.children === "Reset to starter template").props.onClick();
+  render().find((node) => node.props?.children === "Reset inputs and monitors").props.onClick();
+  assert.equal(layout.channels[0].notes, "");
+  assert.equal(layout.channels[0].source, "Kick");
+  assert.equal(layout.markers.find((marker) => marker.id === "drums").x, drumsAcross);
   for (const node of render()) {
     if (node.type !== "button" && node.type !== "input" && node.type !== "textarea") continue;
     const style = node.props.style ?? {};
@@ -239,6 +253,7 @@ test("a 390px show packet does not use a horizontal layout wider than the phone"
 test("a custom duo roster replaces the starter lineup and reset restores it", () => {
   const starter = defaultShowPacketLayout();
   const starterText = formatShowPacketText({ title: "Duo", songs: [], layout: starter });
+  assert.match(starterText, /STAGE PLOT — Starter layout/);
   assert.match(starterText, /INPUT LIST — Starter template/);
   assert.match(starterText, /MONITOR MIXES — Starter template/);
   const added = addChannel(starter);
@@ -281,6 +296,9 @@ test("stage mode keeps the phone controls the existing journey uses", () => {
   assert.match(controls, /input, textarea, select, \[contenteditable\]/);
   assert.match(source, /data-show-packet/);
   assert.match(css, /@media print[\s\S]*body:has\(\[data-show-packet\]\) \[data-stage-view\] \{\s*display: none !important;\s*\}/);
+  assert.match(css, /body:has\(\[data-stage-view\]\):not\(:has\(\[data-show-packet\]\)\) \[data-stage-view\]/);
+  assert.match(css, /body:has\(\[data-show-packet\]\) \.stage-screen/);
+  assert.doesNotMatch(css, /body:has\(\[data-stage-view\]\) \.stage-screen,/);
 });
 
 function textOf(node) {

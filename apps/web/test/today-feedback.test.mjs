@@ -12,7 +12,7 @@ const today = (patch) => ({
   ...patch
 });
 
-function load(requests, respond) {
+function load(requests, respond, toasts = []) {
   let component;
   const refreshes = [];
   const loaded = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
@@ -23,6 +23,8 @@ function load(requests, respond) {
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       "@/lib/band-manager-view": bandManagerView,
+      "@/components/mobile/BottomSheet": { BottomSheet: "div" },
+      "@/components/mobile/UndoToastProvider": { showUndoToast(options) { toasts.push(options); return 1; } },
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -47,16 +49,31 @@ test("members can mark items; replies can be snoozed but never muted; viewers ge
   const [chore, reply] = selects(tree);
   assert.deepEqual(options(chore), ["", "done", "snooze1", "snooze3", "never"]);
   assert.deepEqual(options(reply), ["", "done", "snooze1", "snooze3"]);
+  const marks = elements(tree).filter((node) => node.type === "button" && node.props.children === "Mark");
+  assert.equal(marks.length, 2);
+  marks[1].props.onClick();
+  const sheet = component.render({ today: today(), loadError: false });
+  const labels = elements(sheet).filter((node) => node.type === "button").map((node) => node.props.children);
+  assert.ok(labels.includes("Snooze 1 day"));
+  assert.equal(labels.includes("Never suggest"), false);
   assert.equal(selects(component.render({ today: today({ canPrepare: false }), loadError: false })).length, 0);
 });
 
 test("marking an item posts feedback, shows the new list, and a late stale refresh cannot bring it back", async () => {
   const requests = [];
+  const toasts = [];
   const after = today({ generatedAt: "2030-03-10T12:05:00.000Z", items: [item({ kind: "venue_replies", key: "venue_replies", title: "Read 1 venue reply" })],
     hidden: [{ key: "overdue_tasks", kind: "overdue_tasks", title: "Clear 1 overdue task", state: "snoozed", until: "2030-03-13T12:05:00.000Z" }] });
-  const { component, refreshes } = load(requests, async () => after);
+  const { component, refreshes } = load(requests, async () => after, toasts);
   const props = { today: today(), loadError: false };
   selects(component.render(props))[0].props.onChange({ target: { value: "snooze3" } });
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].description, "Undo within 5 seconds to keep it on Today.");
+  assert.deepEqual(sent(requests), []);
+  toasts[0].onUndo();
+  assert.deepEqual(sent(requests), []);
+  selects(component.render(props))[0].props.onChange({ target: { value: "snooze3" } });
+  toasts.at(-1).onCommit();
   await flush();
   assert.deepEqual(sent(requests), [["test-band", "/manager/today/feedback", { key: "overdue_tasks", action: "snooze", days: 3 }]]);
   assert.equal(refreshes.length, 0);
@@ -70,11 +87,12 @@ test("marking an item posts feedback, shows the new list, and a late stale refre
 
 test("undo brings an item back; a refused mark shows why", async () => {
   const requests = [];
+  const toasts = [];
   const hiddenList = today({ items: [], hidden: [{ key: "stalled_conversations", kind: "stalled_conversations", title: "Nudge or close 1 quiet booking", state: "never", until: null }] });
   const { component } = load(requests, async (path) => {
     if (path.endsWith("/undo")) return today({ generatedAt: "2030-03-10T12:10:00.000Z" });
     throw { message: "That item is no longer on Today. Refresh Today." };
-  });
+  }, toasts);
   let tree = component.render({ today: hiddenList, loadError: false });
   assert.match(text(tree), /Never suggested/);
   elements(tree).find(({ type, props }) => type === "button" && props.children === "Undo").props.onClick();
@@ -83,6 +101,7 @@ test("undo brings an item back; a refused mark shows why", async () => {
   tree = component.render({ today: hiddenList, loadError: false });
   assert.match(text(tree), /Back on Today\./);
   selects(tree)[0].props.onChange({ target: { value: "done" } });
+  toasts.at(-1).onCommit();
   await flush();
   assert.match(text(component.render({ today: hiddenList, loadError: false })), /no longer on Today/);
 });

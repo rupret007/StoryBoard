@@ -227,6 +227,42 @@ test("showUndoToast commits after 5 seconds and Undo cancels that commit", () =>
   assert.equal(thirdCommits, 1);
 });
 
+test("stage mode dismisses open toasts and suppresses new ones", () => {
+  const dismissed = [];
+  const toasts = [];
+  const { showUndoToast, syncStageToastSuppression } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
+    imports: {
+      sonner: {
+        toast(message, options) {
+          toasts.push({ message, options });
+          return "toast-stage";
+        },
+        Toaster: "toaster"
+      },
+      react: { useEffect() {} }
+    }
+  });
+  const stage = { querySelector: (selector) => selector === "[data-stage-view]" ? { stage: true } : null };
+  const plain = { querySelector: () => null };
+  let commits = 0;
+  assert.equal(syncStageToastSuppression(plain, () => dismissed.push("dismiss")), false);
+  const shown = showUndoToast({ message: "Snoozed", onUndo() {}, onCommit() { commits += 1; } }, {
+    setTimeout() { return 1; },
+    clearTimeout() {}
+  });
+  assert.equal(shown, "toast-stage");
+  assert.equal(syncStageToastSuppression(stage, () => dismissed.push("dismiss")), true);
+  assert.deepEqual(dismissed, ["dismiss"]);
+  assert.equal(showUndoToast({ message: "Hidden", onUndo() {}, onCommit() { commits += 1; } }), null);
+  assert.equal(toasts.length, 1);
+  assert.equal(commits, 0);
+  assert.equal(syncStageToastSuppression(plain, () => dismissed.push("again")), false);
+  assert.equal(showUndoToast({ message: "Back", onUndo() {}, onCommit() {} }, {
+    setTimeout() { return 2; },
+    clearTimeout() {}
+  }), "toast-stage");
+});
+
 function paletteHarness(requests, pushed, refreshed, window, { document = { querySelector() { return null; } }, pathname = "/dashboard" } = {}) {
   let component;
   const react = {

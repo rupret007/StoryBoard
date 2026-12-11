@@ -154,6 +154,8 @@ function mountToday(nextShows) {
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { apiFetch: async () => ({}), scopedApiFetch: () => async () => ({}) },
       "@/lib/band-manager-view": bandManagerView,
+      "@/components/mobile/BottomSheet": { BottomSheet: "div" },
+      "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } },
       react: { useState: (value) => mounted.useState(value) }
     }
   });
@@ -205,6 +207,7 @@ test("show day toggles settlement without a send or finalize control", () => {
   const { ShowDayClient } = loadWebModule("../src/app/(app)/show-day/show-day-client.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span" },
+      "@/components/show-day-live-tools": { ShowDayLiveTools: "div" },
       react: { useState: (value) => mounted.useState(value) }
     }
   });
@@ -320,6 +323,8 @@ test("show day and venues pages read the existing records and do not post", asyn
   assert.match(showDay, /\/events"/);
   assert.match(showDay, /\/settlement-sheets\//);
   assert.match(showDay, /\/advance-packets\//);
+  assert.match(showDay, /stageHref: setlistId \?/);
+  assert.match(client, /ShowDayLiveTools/);
   assert.doesNotMatch(showDay, /method:\s*"POST"|method:\s*"PUT"/);
   assert.doesNotMatch(client, /apiFetch\(|method:\s*"POST"|method:\s*"PUT"/);
   assert.match(venues, /serverApiFetch<BookingOpportunity\[\]>\("\/booking-opportunities", options\)/);

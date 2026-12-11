@@ -11,6 +11,8 @@ import { ArrowRight, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BottomSheet } from "@/components/mobile/BottomSheet";
+import { showUndoToast } from "@/components/mobile/UndoToastProvider";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
 import {
   commandDate,
@@ -112,6 +114,8 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
   const router = useRouter();
   const [local, setLocal] = useState<Record<string, ManagerToday>>({});
   const [filter, setFilter] = useState("");
+  const [pendingHide, setPendingHide] = useState<Record<string, true>>({});
+  const [markSheet, setMarkSheet] = useState<{ artistId: string; item: ManagerTodayItem } | null>(null);
   const scope = fromServer?.scope;
   const activeArtistId = scope?.activeArtistId ?? fromServer?.artistId;
   const bands = scope?.bands ?? (fromServer ? [{ artistId: fromServer.artistId, artistName: "", list: fromServer }] : []);
@@ -122,7 +126,9 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
   const incomplete = bands.filter((band) => !band.list);
   const showing = filter && bands.some((band) => band.artistId === filter) ? filter : "";
   const filtered = showing ? ready.filter((band) => band.artistId === showing) : ready;
-  const { items, hiddenCount } = rankManagerTodayWorkspaces(filtered.map(({ list }) => list));
+  const ranked = rankManagerTodayWorkspaces(filtered.map(({ list }) => list));
+  const items = ranked.items.filter((item) => !pendingHide[`${item.artistId}:${item.key}`]);
+  const { hiddenCount } = ranked;
   const bandById = new Map(ready.map((band) => [band.artistId, band]));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -176,7 +182,45 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
   function mark(artistId: string, item: ManagerTodayItem, choice: string) {
     const picked = MARKS[choice];
     if (!picked) return;
-    void feedback(artistId, "/manager/today/feedback", { key: item.key, action: picked.action, ...(picked.days ? { days: picked.days } : {}) }, picked.message, item.key);
+    const hideKey = `${artistId}:${item.key}`;
+    setPendingHide((current) => ({ ...current, [hideKey]: true }));
+    setError(null);
+    setMessage(picked.message);
+    setApprovalReview(null);
+    showUndoToast({
+      message: picked.message,
+      description: "Undo within 5 seconds to keep it on Today.",
+      onUndo() {
+        setPendingHide((current) => {
+          const next = { ...current };
+          delete next[hideKey];
+          return next;
+        });
+        setMessage(null);
+      },
+      onCommit() {
+        void feedback(
+          artistId,
+          "/manager/today/feedback",
+          { key: item.key, action: picked.action, ...(picked.days ? { days: picked.days } : {}) },
+          picked.message,
+          item.key
+        ).finally(() => {
+          setPendingHide((current) => {
+            const next = { ...current };
+            delete next[hideKey];
+            return next;
+          });
+        });
+      }
+    });
+  }
+
+  function chooseMark(choice: string) {
+    if (!markSheet) return;
+    const { artistId, item } = markSheet;
+    setMarkSheet(null);
+    mark(artistId, item, choice);
   }
 
   const hidden = ready.flatMap((band) => (band.list.hidden ?? []).map((row) => ({ ...row, band })));
@@ -227,7 +271,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
         </div>
         {showBand ? (
           <div className="mt-3 min-w-0">
-            <div role="group" aria-label="Bands" data-testid="today-band-pills" className="flex gap-2 overflow-x-auto pb-1">
+            <div role="group" aria-label="Filter Today by band" data-testid="today-band-pills" className="flex gap-2 overflow-x-auto pb-1">
               <button type="button" aria-pressed={showing === ""} className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-sm font-medium ${showing === "" ? "bg-[var(--text-primary)] text-[var(--canvas)]" : "bg-[var(--surface-0)] text-[var(--text-secondary)]"}`}
                 onClick={() => setFilter("")}>All bands</button>
               {bands.map((band) => (
@@ -236,11 +280,6 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                   onClick={() => setFilter(band.artistId)}>{band.artistName}</button>
               ))}
             </div>
-            <select aria-label="Filter Today by band" className="sb-input mt-2 min-h-11 w-full sm:max-w-xs"
-              value={showing} onChange={(event) => setFilter(event.target.value)}>
-              <option value="">All bands</option>
-              {bands.map((band) => <option key={band.artistId} value={band.artistId}>{band.artistName}</option>)}
-            </select>
           </div>
         ) : null}
         {!loadError && ready.length > 0 ? (
@@ -308,14 +347,19 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                       ) : null}
                       {workLink(item.artistId, item.href, itemLinkLabel(item, canPrepare), true, !preparing)}
                       {canPrepare ? (
-                        <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11 w-full sm:w-auto" value="" disabled={busyKey !== null}
-                          onChange={(event) => mark(item.artistId, item, event.target.value)}>
-                          <option value="">Mark…</option>
-                          <option value="done">Done</option>
-                          <option value="snooze1">Snooze 1 day</option>
-                          <option value="snooze3">Snooze 3 days</option>
-                          {TODAY_NEVER_BLOCKED.includes(item.kind) ? null : <option value="never">Never suggest</option>}
-                        </select>
+                        <>
+                          <button type="button" className="sb-btn-secondary min-h-11 w-full sm:hidden" disabled={busyKey !== null}
+                            aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`}
+                            onClick={() => setMarkSheet({ artistId: item.artistId, item })}>Mark</button>
+                          <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11 w-full max-sm:hidden sm:w-auto" value="" disabled={busyKey !== null}
+                            onChange={(event) => mark(item.artistId, item, event.target.value)}>
+                            <option value="">Mark…</option>
+                            <option value="done">Done</option>
+                            <option value="snooze1">Snooze 1 day</option>
+                            <option value="snooze3">Snooze 3 days</option>
+                            {TODAY_NEVER_BLOCKED.includes(item.kind) ? null : <option value="never">Never suggest</option>}
+                          </select>
+                        </>
                       ) : null}
                     </div>
                   </li>
@@ -377,6 +421,23 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
         </div> : null}
         {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
       </section>
+      {markSheet ? (
+        <BottomSheet
+          open
+          onOpenChange={(next) => { if (!next) setMarkSheet(null); }}
+          title="Mark"
+          description={`Choose what to do with "${markSheet.item.title}". Undo for 5 seconds. Nothing is sent.`}
+        >
+          <div className="grid gap-2">
+            <button type="button" className="sb-btn-secondary min-h-11 w-full" disabled={busyKey !== null} onClick={() => chooseMark("done")}>Done</button>
+            <button type="button" className="sb-btn-secondary min-h-11 w-full" disabled={busyKey !== null} onClick={() => chooseMark("snooze1")}>Snooze 1 day</button>
+            <button type="button" className="sb-btn-secondary min-h-11 w-full" disabled={busyKey !== null} onClick={() => chooseMark("snooze3")}>Snooze 3 days</button>
+            {TODAY_NEVER_BLOCKED.includes(markSheet.item.kind) ? null : (
+              <button type="button" className="sb-btn-secondary min-h-11 w-full" disabled={busyKey !== null} onClick={() => chooseMark("never")}>Never suggest</button>
+            )}
+          </div>
+        </BottomSheet>
+      ) : null}
     </SurfaceCard>
   );
 }

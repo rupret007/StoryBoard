@@ -31,11 +31,14 @@ test("stage transport leaves Space and arrows to inputs, textareas, selects, and
   const field = (selector) => ({ closest: (query) => query.includes(selector) ? {} : null });
   const plain = { closest: () => null };
   for (const selector of ["input", "textarea", "select", "[contenteditable]"]) {
-    for (const key of [" ", "ArrowLeft", "ArrowRight"]) {
+    for (const key of [" ", "ArrowLeft", "ArrowRight", "PageDown", "PageUp"]) {
       assert.equal(stageTransportStep({ key, target: field(selector) }), 0, `${key} in ${selector}`);
     }
   }
   assert.equal(stageTransportStep({ key: "ArrowRight", target: plain }), 1);
+  assert.equal(stageTransportStep({ key: "PageDown", target: plain }), 1);
+  assert.equal(stageTransportStep({ key: "PageUp", target: plain }), 0);
+  assert.equal(stageTransportStep({ key: "PageDown", target: field("button") }), 1);
   assert.equal(stageTransportStep({ key: "ArrowLeft", target: plain }), -1);
   assert.equal(stageTransportStep({ key: " ", target: plain }), 1);
   assert.equal(stageTransportStep({ key: " ", target: field("button") }), 0);

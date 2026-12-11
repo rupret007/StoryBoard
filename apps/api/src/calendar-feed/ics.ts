@@ -100,8 +100,14 @@ function unique(parts: string[]): string[] {
   return result;
 }
 
+/** Street addresses belong on gigs. Rehearsals and other events keep a name and city only. */
+function streetAddress(event: CalendarFeedEvent): string {
+  if (event.type !== "gig") return "";
+  return event.address?.trim() || event.venue?.addressLine?.trim() || "";
+}
+
 function place(event: CalendarFeedEvent): string | null {
-  const address = event.address?.trim() || event.venue?.addressLine?.trim() || "";
+  const address = streetAddress(event);
   if (event.venue) {
     const parts = unique([event.venue.name.trim(), address, event.venue.city.trim(), event.venue.region?.trim() ?? ""].filter(Boolean));
     return parts.length ? parts.join(", ") : null;

@@ -85,9 +85,10 @@ test("a held date leads from Today, Venues and Holds to an explicit show confirm
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const bandName = `Test Band ${randomUUID()}`;
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
     headers: { origin: web },
-    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band ${randomUUID()}` }
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: bandName }
   });
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
@@ -113,7 +114,7 @@ test("a held date leads from Today, Venues and Holds to an explicit show confirm
   await page.goto("/dashboard");
   const todayCard = page.getByTestId("manager-today");
   // The top seven across all bands can be filled by work from earlier tests.
-  await todayCard.getByRole("combobox", { name: "Filter Today by band" }).selectOption(artistId);
+  await todayCard.getByRole("group", { name: "Filter Today by band" }).getByRole("button", { name: bandName, exact: true }).click();
   const today = todayCard.getByRole("listitem").filter({ hasText: "Show on hold: Example held show" })
     .getByRole("link", { name: "Review and confirm show", exact: true });
   await expect(today).toHaveAttribute("href", href);
