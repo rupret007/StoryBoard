@@ -1571,6 +1571,13 @@ STORYBOARD_TEST_DATABASE_URL='postgresql://storyboard:storyboard@localhost:5432/
   pnpm test:e2e
 ```
 
+The same runner accepts a Playwright file argument. `pnpm test:e2e:mobile-visual`
+runs only `apps/web/e2e/mobile-visual.spec.ts` (390×844 Today, deals/offers,
+shows, show day, advance/settlement, and venues). It writes full-page PNGs to
+gitignored `apps/web/e2e-artifacts/mobile-390/` and still checks horizontal
+overflow, console errors, page errors, and 44px primary targets. The 375×667
+invitation and team-control cases stay in `pilot-phone-controls.spec.ts`.
+
 On Linux CI images, use `playwright install --with-deps chromium` to install
 the operating-system packages as well. macOS needs only the command above.
 Hosted Quality on the pull-request or `main` tip is the authority for the

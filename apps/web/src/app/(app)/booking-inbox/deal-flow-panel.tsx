@@ -1,12 +1,13 @@
 "use client";
 
-import { HOLD_CONFLICT_PREFIX, formatDealDate, formatDealFee } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, formatDealDate, formatDealFee, type OfferCheckView as OfferCoachView } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Handshake } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
+import { OfferCheckCard } from "./offer-check-card";
 
 type Terms = { feeMinor: number | null; currency: string; date: string | null };
 
@@ -19,6 +20,8 @@ export type DealFlowItem = {
   counter: { feeMinor: number | null; date: string | null; note: string | null } | null;
   counterWaiting: boolean;
   terms: string | null;
+  /** Venue wording kept beside the deal. It is not the accepted contract text. */
+  materialConditions?: string | null;
   buyerName: string | null;
   hasBuyerEmail: boolean;
   opportunity: { id: string; title: string; stage: string } | null;
@@ -28,6 +31,7 @@ export type DealFlowItem = {
   check?: OfferCheckView | null;
   /** Net after travel against the floor; open offers only. Older APIs send nothing. */
   net?: OfferNetView | null;
+  offerCoach?: OfferCoachView | null;
 };
 
 export type OfferNetView = {
@@ -141,8 +145,16 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
           <ol className="mt-4 space-y-3">
             {deals.map((deal) => {
               const open = OPEN.has(deal.status);
-              const ruleCounter = deal.check?.counter?.feeMinor ?? null;
-              const netCounter = deal.net?.counterFeeMinor ?? null;
+              const coached = deal.offerCoach;
+              const needsReviewedTerms = Boolean(coached && (
+                coached.evaluation.dealKind !== "guarantee" ||
+                coached.evaluation.date !== deal.offer.date ||
+                coached.evaluation.payout?.lowMinor !== deal.offer.feeMinor ||
+                coached.evaluation.currency !== deal.offer.currency.toUpperCase()
+              ));
+              const counterWaiting = deal.counterWaiting || coached?.draftWaiting;
+              const ruleCounter = coached ? null : deal.check?.counter?.feeMinor ?? null;
+              const netCounter = coached ? null : deal.net?.counterFeeMinor ?? null;
               // The higher of the two suggestions prefills the counter form. It still goes to Approvals.
               const suggestion = netCounter !== null && (ruleCounter === null || netCounter > ruleCounter)
                 ? { feeMinor: netCounter }
@@ -154,12 +166,16 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <span className="font-semibold wrap-anywhere">{deal.title}</span>
                     {deal.buyerName ? <span className="text-[var(--text-secondary)] wrap-anywhere">{deal.buyerName}</span> : null}
                   </div>
-                  <p className="mt-1 text-sm">Their offer: {termsLine(deal.offer, deal.offer.currency)}</p>
+                  <p className="mt-1 text-sm">
+                    {needsReviewedTerms ? (deal.offer.date ? formatDealDate(deal.offer.date) : "No date yet") : `Their offer: ${termsLine(deal.offer, deal.offer.currency)}`}
+                  </p>
                   {deal.counter ? (
                     <p className="mt-1 text-sm">Your counter: {termsLine({ feeMinor: deal.counter.feeMinor ?? deal.offer.feeMinor, date: deal.counter.date ?? deal.offer.date }, deal.offer.currency)}</p>
                   ) : null}
                   {deal.terms ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">Terms: {deal.terms}</p> : null}
-                  {open && deal.check ? (
+                  {deal.materialConditions ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere" data-testid="deal-material-conditions">In their words, still to review: {deal.materialConditions}</p> : null}
+                  {open && coached ? <OfferCheckCard key={coached.version} check={coached} artistId={artistId} canManage={canManage} /> : null}
+                  {open && !coached && deal.check ? (
                     <div className="mt-2 space-y-1 text-sm" data-testid="offer-check">
                       {deal.check.checks.filter((check) => check.status === "warn" || check.status === "ok").map((check) => (
                         <p key={check.rule} className={check.status === "warn" ? "text-amber-100" : "text-[var(--text-secondary)]"}>
@@ -179,30 +195,32 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       {deal.check.counter ? <p className="font-medium">{deal.check.counter.message}</p> : null}
                     </div>
                   ) : null}
-                  {open && deal.net ? (
+                  {open && !coached && deal.net ? (
                     <div className="mt-2 space-y-1 text-sm" data-testid="offer-net">
                       <p className={deal.net.status === "below_floor" ? "text-amber-100" : "text-[var(--text-secondary)]"}>Net: {deal.net.summary}</p>
                       {deal.net.status !== "no_fee" ? <p className="text-[var(--text-secondary)]">{deal.net.travelReason}.</p> : null}
                       {deal.net.counterReason ? <p className="font-medium">{deal.net.counterReason}</p> : null}
                     </div>
                   ) : null}
-                  <p className="mt-2 text-sm font-medium">{deal.nextStep}</p>
+                  {!coached || deal.counterWaiting ? <p className="mt-2 text-sm font-medium">{deal.nextStep}</p> : null}
                   {open && canManage ? (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {!deal.counterWaiting ? (
+                      {!counterWaiting ? (
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => { setCounterFor(counterFor === deal.id ? null : deal.id); setConfirming(null); }}>
                           Counter
                         </button>
                       ) : null}
-                      {!deal.counterWaiting && suggestion ? (
+                      {!counterWaiting && suggestion ? (
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
                           onClick={() => { setFee(String(suggestion.feeMinor / 100)); setCounterFor(deal.id); setConfirming(null); }}>
                           {`Counter at ${formatDealFee(suggestion.feeMinor, deal.offer.currency)}`}
                         </button>
                       ) : null}
-                      <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
-                        Accept their offer
-                      </button>
+                      {!needsReviewedTerms ? (
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
+                          Accept their offer
+                        </button>
+                      ) : null}
                       {deal.counter && !deal.counterWaiting ? (
                         <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
                           They said yes to our counter
@@ -214,7 +232,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       </button>
                     </div>
                   ) : null}
-                  {open && canManage && confirming?.id === deal.id ? (
+                  {open && canManage && confirming?.id === deal.id && (!needsReviewedTerms || confirming.basis === "our_counter") ? (
                     <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-accept-confirm">
                       <p>Accept only when the venue has offered or agreed to these terms. This books the show and prepares a reply{deal.hasBuyerEmail ? " in Approvals" : ""}. Nothing is sent until you approve it.</p>
                       {confirming.schedulingWarning ? <p role="alert" className="mt-2 text-amber-200">{confirming.schedulingWarning}</p> : null}
@@ -235,7 +253,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       </div>
                     </div>
                   ) : null}
-                  {open && canManage && counterFor === deal.id ? (
+                  {open && canManage && !counterWaiting && counterFor === deal.id ? (
                     <form className="mt-3 grid gap-2 text-sm sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); submitCounter(deal); }}>
                       <label className="grid gap-1">Fee ({deal.offer.currency})<input className="sb-input" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} placeholder="500" /></label>
                       <label className="grid gap-1">Date<input className="sb-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>

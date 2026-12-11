@@ -51,8 +51,8 @@ export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string
   }
 
   return (
-    <section aria-labelledby="calendar-feed-heading" className="min-w-0 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
-      <h2 id="calendar-feed-heading" className="font-semibold">Subscribe on your phone</h2>
+    <section id="subscribe-calendar" aria-labelledby="calendar-feed-heading" className="min-w-0 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4">
+      <h2 id="calendar-feed-heading" className="font-semibold">Subscribe to Calendar (.ics)</h2>
       {status === null ? <p role="alert" className="text-sm">Could not load your private link status. Reload the calendar to try again.</p>
         : status.active ? (
           <>
@@ -66,7 +66,7 @@ export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string
             </div>
           </>
         ) : <>
-          <p className="text-sm text-[var(--text-secondary)]">Add this band&apos;s shows and rehearsals to your phone&apos;s calendar. The link is private to you, read-only, and you can turn it off anytime.</p>
+          <p className="text-sm text-[var(--text-secondary)]">Subscribe once on iPhone or Google Calendar. Holds show as tentative and confirmed shows stay confirmed, including load-in, doors, set time, curfew, and the venue address when those are recorded. The link is private to you and this band, read-only, and you can turn it off anytime.</p>
           <button type="button" className="sb-btn-ghost min-h-11" disabled={pending} onClick={() => change("POST")}>Create private link</button>
         </>}
       {url ? (
@@ -76,7 +76,7 @@ export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string
             <input id="private-calendar-link" type="text" readOnly value={url} className="sb-input min-w-0 flex-1" />
             <button type="button" className="sb-btn-ghost min-h-11 shrink-0" onClick={copy}>Copy</button>
           </div>
-          <p>Anyone with this link can see your band&apos;s show times and places. Don&apos;t share it. You can turn it off anytime.</p>
+          <p>Anyone with this link can see your band&apos;s show times and places. Don&apos;t share it. Copy it now. StoryBoard stores only a hash, so this link cannot be shown again. Deal terms, promoter contacts, and internal notes are left out. You can turn it off anytime.</p>
           <p>iPhone: Settings &gt; Calendar &gt; Accounts &gt; Add Subscribed Calendar</p>
           <p>Google Calendar: Other calendars &gt; From URL</p>
         </div>

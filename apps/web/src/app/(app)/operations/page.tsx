@@ -19,6 +19,7 @@ import type {
   Song,
   Venue
 } from "@/lib/types";
+import { CalendarFeedCard, type FeedStatus } from "../calendar/calendar-feed-card";
 import { OperationsClient } from "./operations-client";
 import { MerchInventory, type MerchItem } from "./merch-cards";
 
@@ -30,6 +31,7 @@ export default async function OperationsPage({
   searchParams: Promise<{ tab?: string; event?: string; focus?: string }>;
 }) {
   const params = await searchParams;
+  const tab = parseOpsWorkspaceTab(params.tab);
   let events: BandEvent[] = [];
   let readiness: ShowReadiness[] = [];
   let songs: Song[] = [];
@@ -95,7 +97,8 @@ export default async function OperationsPage({
     bookingRows,
     timeOffRows,
     timeOffRuleRows,
-    merchRows
+    merchRows,
+    calendarFeedRows
   ] = await Promise.allSettled([
     serverApiFetch<BandEvent[]>("/events", readOptions),
     serverApiFetch<ShowReadiness[]>("/events/readiness?days=120", readOptions),
@@ -113,7 +116,8 @@ export default async function OperationsPage({
     serverApiFetch<BookingOpportunity[]>("/booking-opportunities", readOptions),
     artistId ? serverApiFetch<MemberUnavailability[]>(`/members/unavailability?from=${new Date().toISOString().slice(0, 10)}`, readOptions) : null,
     artistId ? serverApiFetch<MemberUnavailabilityRule[]>("/time-off/rules", readOptions) : null,
-    artistId ? serverApiFetch<MerchItem[]>("/merch/items", readOptions) : Promise.resolve(null)
+    artistId ? serverApiFetch<MerchItem[]>("/merch/items", readOptions) : Promise.resolve(null),
+    artistId && tab === "events" ? serverApiFetch<FeedStatus>("/calendar-feed", readOptions) : Promise.resolve(null)
   ]);
 
   if (eventRows.status === "fulfilled") {
@@ -184,11 +188,18 @@ export default async function OperationsPage({
         title={APP_NAV_LABELS["/operations"]}
         description={NO_AUTO_PITCH_COPY}
       />
+      {artistId && tab === "events" ? (
+        <CalendarFeedCard
+          key={`${currentOperatorId ?? ""}:${artistId}`}
+          artistId={artistId}
+          initialStatus={calendarFeedRows.status === "fulfilled" ? calendarFeedRows.value : null}
+        />
+      ) : null}
       {artistId ? <a href="#merch" className="sb-btn-secondary min-h-11 w-fit">Merch inventory</a> : null}
       <OperationsClient
         artistId={artistId}
         currentOperatorId={currentOperatorId}
-        initialTab={parseOpsWorkspaceTab(params.tab)}
+        initialTab={tab}
         focusEventId={params.event?.trim() || null}
         focusField={parseOpsWorkspaceFocus(params.focus)}
         eventsAvailable={eventsAvailable}

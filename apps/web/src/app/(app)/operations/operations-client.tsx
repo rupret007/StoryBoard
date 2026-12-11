@@ -114,7 +114,7 @@ export function OperationsClient({ artistId, currentOperatorId, initialTab = "ev
       </div> : null}
     </fieldset>
     {tab === "deals" && artistId && <SettlementSheetCard key={`sheet-${artistId}-${focus === "money" ? focusEvent : ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initialEventId={focus === "money" ? focusEvent : null} shows={initialEvents} settlements={initialSettlements} onSaved={() => router.refresh()} />}
-    {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} />}
+    {tab === "deals" && artistId && <AdvancePacketCard key={`advance-${artistId}-${focusEvent ?? ""}`} artistId={artistId} canManage={canManage} isOwner={isOwner} shows={initialEvents} initialEventId={focusEvent} />}
     {tab === "deals" && artistId && <LedgerCard key={artistId} artistId={artistId} canManage={canManage} settlements={initialSettlements} />}
     {tab === "deals" && artistId && <PayoutsCard key={`payouts-${artistId}`} artistId={artistId} canManage={canManage} isOwner={isOwner} settlements={initialSettlements} onPayoutChanged={() => router.refresh()} />}
   </div>;

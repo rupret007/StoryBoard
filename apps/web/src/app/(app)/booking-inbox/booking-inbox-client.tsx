@@ -1,12 +1,13 @@
 "use client";
 
-import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction, bookingReplySyncNotice } from "@storyboard/shared";
+import { BOOKING_TERMS_APPLIED_COPY, bookingReplyNextAction, bookingReplySyncNotice, type OfferCheckView } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { AskGrokBot, GROKBOT_LOW_CONFIDENCE } from "@/components/ask-grok-bot";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
+import { OfferCheckCard } from "./offer-check-card";
 import { ReplyReadFacts } from "./reply-read-facts";
 
 export function BookingInboxClient({
@@ -14,23 +15,32 @@ export function BookingInboxClient({
   canManage,
   isOwner,
   initialReplies,
-  initialSettings
+  initialSettings,
+  initialOfferChecks
 }: {
   artistId: string | null;
   canManage: boolean;
   isOwner: boolean;
   initialReplies: BookingReply[];
   initialSettings: BookingReplySettings;
+  initialOfferChecks?: OfferCheckView[] | null;
 }) {
   const apiFetch = scopedApiFetch(artistId);
   const [replies, setReplies] = useState(initialReplies);
   const [settings, setSettings] = useState(initialSettings);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [localChecks, setLocalChecks] = useState<{ initial: typeof initialOfferChecks; checks: OfferCheckView[] | null } | null>(null);
+  const checks = localChecks && localChecks.initial === initialOfferChecks ? localChecks.checks : initialOfferChecks;
+  const checksByReply = new Map((checks ?? []).map((check) => [check.id, check]));
 
   async function reload() {
     setReplies(await apiFetch<BookingReply[]>("/booking-replies"));
     setSettings(await apiFetch<BookingReplySettings>("/booking-replies/settings"));
+    if (initialOfferChecks !== undefined) {
+      const current = await apiFetch<OfferCheckView[]>("/offer-check").catch(() => null);
+      setLocalChecks({ initial: initialOfferChecks, checks: current?.filter(({ source }) => source === "campaign") ?? null });
+    }
   }
 
   async function sync() {
@@ -189,6 +199,7 @@ export function BookingInboxClient({
               key={reply.id}
               artistId={artistId}
               reply={reply}
+              offerCheck={checksByReply.get(reply.id) ?? null}
               canManage={canManage}
               busy={busy}
               aiEnabled={settings.aiAnalysisEnabled}
@@ -204,6 +215,7 @@ export function BookingInboxClient({
 function ReplyCard({
   artistId,
   reply,
+  offerCheck,
   canManage,
   busy,
   aiEnabled,
@@ -211,6 +223,7 @@ function ReplyCard({
 }: {
   artistId: string | null;
   reply: BookingReply;
+  offerCheck: OfferCheckView | null;
   canManage: boolean;
   busy: string | null;
   aiEnabled: boolean;
@@ -258,6 +271,8 @@ function ReplyCard({
       <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)]">
         {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
       </p>
+
+      {offerCheck ? <OfferCheckCard key={offerCheck.version} check={offerCheck} artistId={artistId} canManage={canManage} /> : null}
 
       <ReplyReadFacts
         reply={{ ...reply, contactName: reply.recipient.contact?.fullName ?? null }}

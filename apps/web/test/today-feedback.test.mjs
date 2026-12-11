@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TODAY_NEVER_BLOCKED_KINDS } from "@storyboard/shared";
+import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const item = (patch) => ({ kind: "overdue_tasks", key: "overdue_tasks", rank: 1, title: "Clear 1 overdue task", detail: "x", href: "/tasks", ...patch });
@@ -21,6 +22,7 @@ function load(requests, respond) {
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
+      "@/lib/band-manager-view": bandManagerView,
       react: { useState: (initial) => component.useState(initial) }
     }
   });

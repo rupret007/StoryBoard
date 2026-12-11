@@ -48,6 +48,64 @@ test("ICS escapes text, folds at 75 UTF-8 octets and emits only the allowed fiel
   assert.doesNotMatch(unfolded, /Private notes|999999|contact@example.com/);
 });
 
+const clock = (instant, timeZone) => new Intl.DateTimeFormat("en-US", {
+  timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+}).format(instant);
+const escaped = (value) => value.replace(/[,;]/g, "\\$&");
+
+test("holds and confirmed shows keep venue time, address, and schedule without private fields", () => {
+  const zone = "America/Chicago";
+  const loadInAt = new Date("2040-06-15T20:00:00Z");
+  const doorsAt = new Date("2040-06-16T00:00:00Z");
+  const setAt = new Date("2040-06-16T01:00:00Z");
+  const curfewAt = new Date("2040-06-16T04:00:00Z");
+  const dateOnly = new Date("2040-06-16T00:00:00Z");
+  const rendered = renderCalendar("Rad Dad", [
+    {
+      ...example, id: "confirmed-show", title: "Example Confirmed Show", status: "confirmed",
+      startsAt: setAt, endsAt: curfewAt, timezone: zone, address: "100 Main Street",
+      loadInAt, doorsAt, setAt, curfewAt,
+      venue: { name: "Example Hall", city: "Chicago", addressLine: "999 Billing Dock", region: "IL", notes: "venue secret notes" },
+      guaranteeMinor: 250000, depositMinor: 50000, currency: "USD",
+      productionNotes: "Offer Coach: never print this", hospitalityNotes: "private rider caviar",
+      travelNotes: "van lock code 4242", cancellationTerms: "fifty percent kill fee",
+      contact: { email: "promoter@secret.test", phone: "+1-555-0199" },
+      paymentTerms: "wire the guarantee"
+    },
+    {
+      ...example, id: "hold-show", title: "Example Hold", status: "hold", allDay: true,
+      startsAt: dateOnly, endsAt: null, timezone: "America/Los_Angeles",
+      opportunity: { targetDate: dateOnly, proposedFeeMinor: 800000, marketNotes: "Offer Coach: lowball" }
+    },
+    {
+      ...example, id: "bad-zone", title: "Example Bad Zone", status: "confirmed",
+      startsAt: new Date("2040-03-01T18:00:00Z"), endsAt: new Date("2040-03-01T20:00:00Z"),
+      timezone: "Not/AZone", loadInAt: new Date("2040-03-01T16:00:00Z"),
+      buyerEmail: "buyer@secret.test"
+    }
+  ]);
+  const unfolded = rendered.replaceAll("\r\n ", "");
+  assert.ok(rendered.split("\r\n").every((line) => Buffer.byteLength(line) <= 75));
+  const confirmed = unfolded.split("BEGIN:VEVENT\r\n").find((block) => block.includes("UID:confirmed-show@storyboard"));
+  assert.match(confirmed, /DTSTART:20400616T010000Z\r\nDTEND:20400616T040000Z/);
+  assert.match(confirmed, /STATUS:CONFIRMED/);
+  assert.doesNotMatch(confirmed, /TRANSP:TRANSPARENT/);
+  assert.match(confirmed, /LOCATION:Example Hall\\, 100 Main Street\\, Chicago\\, IL/);
+  assert.match(confirmed, new RegExp(`Times are in America/Chicago\\.\\\\nLoad-in: ${escaped(clock(loadInAt, zone)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  for (const [instant, label] of [[doorsAt, "Doors"], [setAt, "Set time"], [curfewAt, "Curfew"]]) {
+    assert.ok(confirmed.includes(`${label}: ${escaped(clock(instant, zone))}`));
+  }
+  const hold = unfolded.split("BEGIN:VEVENT\r\n").find((block) => block.includes("UID:hold-show@storyboard"));
+  assert.match(hold, /DTSTART;VALUE=DATE:20400616\r\nDTEND;VALUE=DATE:20400617/);
+  assert.match(hold, /STATUS:TENTATIVE\r\nTRANSP:TRANSPARENT/);
+  assert.doesNotMatch(hold, /DTSTART:2040061|T170000|20400615/);
+  const badZone = unfolded.split("BEGIN:VEVENT\r\n").find((block) => block.includes("UID:bad-zone@storyboard"));
+  assert.match(badZone, /DTSTART:20400301T180000Z\r\nDTEND:20400301T200000Z/);
+  assert.match(badZone, /Times are in UTC\./);
+  assert.doesNotMatch(badZone, /Not\/AZone/);
+  assert.doesNotMatch(unfolded, /250000|50000|800000|promoter@secret\.test|buyer@secret\.test|\+1-555-0199|Offer Coach|caviar|4242|kill fee|wire the guarantee|lowball|venue secret|999 Billing|ATTENDEE|ORGANIZER|mailto/i);
+});
+
 test("ICS summary does not repeat the event type when the title is just the type", () => {
   const unfolded = renderCalendar("Test Band", [
     { ...example, type: "rehearsal", title: "Rehearsal" }, { ...example, type: "rehearsal", title: " rehearsal " },
@@ -60,8 +118,26 @@ test("ICS summary does not repeat the event type when the title is just the type
 test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP log redaction", async () => {
   const tokens = [], audits = [], logs = [];
   const dateOnlyShow = new Date("2040-02-07T12:00:00Z");
+  const scheduled = {
+    ...example, id: "scheduled-show", title: "Example Scheduled Show", status: "confirmed",
+    startsAt: new Date("2040-06-16T01:00:00Z"), endsAt: new Date("2040-06-16T04:00:00Z"),
+    timezone: "America/Chicago", address: null,
+    loadInAt: new Date("2040-06-15T20:00:00Z"), doorsAt: new Date("2040-06-16T00:00:00Z"),
+    setAt: new Date("2040-06-16T01:00:00Z"), curfewAt: new Date("2040-06-16T04:00:00Z"),
+    venue: { name: "Schedule Hall", city: "Chicago", addressLine: "100 Main Street", region: "IL" },
+    guaranteeMinor: 250000, productionNotes: "Offer Coach: never print this",
+    contact: { email: "promoter@secret.test", phone: "+1-555-0199" }
+  };
+  const zonedDate = {
+    ...example, id: "zoned-date", title: "Example Zoned Date", status: "hold",
+    startsAt: new Date("2040-06-16T00:00:00Z"), endsAt: null, timezone: "America/Los_Angeles",
+    opportunity: { targetDate: new Date("2040-06-16T00:00:00Z"), proposedFeeMinor: 800000 },
+    productionNotes: "private rider caviar"
+  };
   const events = [
     example,
+    scheduled,
+    zonedDate,
     { ...example, id: "confirmed-date", title: "Example Date Only", status: "confirmed", startsAt: dateOnlyShow,
       opportunity: { targetDate: dateOnlyShow } },
     ...[[-30, "Test Lower Boundary"], [365, "Test Upper Boundary"], [-31, "Test Too Old"], [366, "Test Too New"]]
@@ -75,7 +151,12 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
     bookingDate,
     { ...bookingDate, id: "test-confirmed", stage: "confirmed", title: "Example Confirmed Booking" },
     { ...bookingDate, id: "test-expired", title: "Example Expired Hold", holdExpiresOn: new Date("2040-01-30") },
-    { ...bookingDate, id: "test-foreign", title: "Foreign Tentative Show", artistId: "band-b" }
+    { ...bookingDate, id: "test-foreign", title: "Foreign Tentative Show", artistId: "band-b" },
+    { ...bookingDate, id: "test-midnight", stage: "hold", title: "Example Midnight Hold",
+      targetDate: new Date("2040-06-16T00:00:00Z"), holdExpiresOn: new Date("2040-06-20") },
+    { ...bookingDate, id: "test-address", stage: "confirmed", title: "Example Address Show",
+      venue: { name: "Confirmed Room", city: "Nashville", addressLine: "50 Broadway", region: "TN", notes: "do not print venue notes", phone: "+1-555-0100" },
+      proposedFeeMinor: 800000, paymentTerms: "wire the guarantee", marketNotes: "Offer Coach: lowball" }
   ];
   const matches = (row, where) => Object.entries(where).every(([key, value]) => row[key] === value);
   const client = {
@@ -102,15 +183,24 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
       }
     },
     bandEvent: { findMany: async ({ where, select }) => {
-      assert.deepEqual(Object.keys(select).sort(), ["endsAt", "id", "locationName", "opportunity", "startsAt", "status", "timezone", "title", "type", "updatedAt", "venue"]);
+      assert.deepEqual(Object.keys(select).sort(), ["address", "curfewAt", "doorsAt", "endsAt", "id", "loadInAt", "locationName", "opportunity", "setAt", "startsAt", "status", "timezone", "title", "type", "updatedAt", "venue"]);
       assert.deepEqual(select.venue.where, { artistId: "band-a" });
+      assert.deepEqual(select.venue.select, { name: true, city: true, addressLine: true, region: true });
+      assert.deepEqual(select.opportunity.select, { targetDate: true });
       assert.deepEqual(select.opportunity.where, { artistId: "band-a" });
+      for (const key of ["guaranteeMinor", "depositMinor", "productionNotes", "hospitalityNotes", "travelNotes", "cancellationTerms", "contact", "contactId", "grossRevenueMinor", "postShowNotes", "soundcheckAt"]) {
+        assert.equal(select[key], undefined);
+      }
       return events.filter((row) => row.artistId === where.artistId && row.startsAt >= where.startsAt.gte && row.startsAt <= where.startsAt.lte);
     } },
     managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) },
-    bookingOpportunity: { findMany: async ({ where }) => {
+    bookingOpportunity: { findMany: async ({ where, select }) => {
       const hold = where.AND[0].OR[1];
       assert.equal(where.AND[1].event.isNot.artistId, where.artistId);
+      assert.deepEqual(select.venue.select, { name: true, city: true, addressLine: true, region: true });
+      for (const key of ["proposedFeeMinor", "paymentTerms", "negotiationConditions", "marketNotes", "depositDueAt"]) {
+        assert.equal(select[key], undefined);
+      }
       return bookingDates.filter((row) => row.artistId === where.artistId && row.targetDate >= where.targetDate.gte && row.targetDate < where.targetDate.lt &&
         (row.stage === "confirmed" || (row.stage === hold.stage && row.holdExpiresOn >= hold.OR[1].holdExpiresOn.gte)));
     } }
@@ -132,6 +222,21 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
   assert.match(calendar, /SUMMARY:Example Confirmed Booking \(Gig\)\r\nSTATUS:CONFIRMED/);
   assert.match(calendar, /DTSTART;VALUE=DATE:20400207\r\nDTEND;VALUE=DATE:20400208\r\nSUMMARY:Example Date Only/);
   assert.doesNotMatch(calendar, /Example Expired Hold|Foreign Tentative Show/);
+  const unfolded = calendar.replaceAll("\r\n ", "");
+  const scheduledBlock = unfolded.split("BEGIN:VEVENT\r\n").find((block) => block.includes("UID:scheduled-show@storyboard"));
+  assert.match(scheduledBlock, /DTSTART:20400616T010000Z\r\nDTEND:20400616T040000Z/);
+  assert.match(scheduledBlock, /STATUS:CONFIRMED/);
+  assert.match(scheduledBlock, /LOCATION:Schedule Hall\\, 100 Main Street\\, Chicago\\, IL/);
+  assert.ok(scheduledBlock.includes(`Load-in: ${escaped(clock(scheduled.loadInAt, "America/Chicago"))}`));
+  assert.ok(scheduledBlock.includes(`Curfew: ${escaped(clock(scheduled.curfewAt, "America/Chicago"))}`));
+  const zonedBlock = unfolded.split("BEGIN:VEVENT\r\n").find((block) => block.includes("UID:zoned-date@storyboard"));
+  assert.match(zonedBlock, /DTSTART;VALUE=DATE:20400616\r\nDTEND;VALUE=DATE:20400617/);
+  assert.match(zonedBlock, /STATUS:TENTATIVE\r\nTRANSP:TRANSPARENT/);
+  assert.doesNotMatch(zonedBlock, /20400615|T000000Z|T170000/);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20400616\r\nDTEND;VALUE=DATE:20400617\r\nSUMMARY:Example Midnight Hold/);
+  assert.match(unfolded, /SUMMARY:Example Address Show \(Gig\)/);
+  assert.match(unfolded, /LOCATION:Confirmed Room\\, 50 Broadway\\, Nashville\\, TN/);
+  assert.doesNotMatch(unfolded, /Private notes|999999|contact@example.com|promoter@secret\.test|\+1-555-0199|\+1-555-0100|Offer Coach|caviar|wire the guarantee|lowball|do not print venue notes|800000|250000/);
   await feed.read(old, new Date(+now + 3_599_999));
   assert.equal(touches, 1);
   await feed.read(old, new Date(+now + 3_600_000));

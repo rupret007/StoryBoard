@@ -276,7 +276,9 @@ test("stage mode keeps the phone controls the existing journey uses", () => {
     assert.match(source, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
   assert.match(css, /body:has\(\[data-stage-view\]\) \[data-app-chrome\]/);
-  assert.match(source, /closest\("input, textarea, select, \[contenteditable\]"\)/);
+  assert.match(source, /stageTransportStep/);
+  const controls = readFileSync(new URL(`${folder}/stage-controls.ts`, import.meta.url), "utf8");
+  assert.match(controls, /input, textarea, select, \[contenteditable\]/);
   assert.match(source, /data-show-packet/);
   assert.match(css, /@media print[\s\S]*body:has\(\[data-show-packet\]\) \[data-stage-view\] \{\s*display: none !important;\s*\}/);
 });

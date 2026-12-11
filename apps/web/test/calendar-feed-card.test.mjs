@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
@@ -23,6 +24,8 @@ test("the card reveals a new link once and confirms replacement and revocation",
   harness = mountComponent(CalendarFeedCard);
   const button = (label) => elements(harness.render(props)).find((element) => element.type === "button" && element.props.children === label);
   const html = () => renderToStaticMarkup(harness.render(props));
+  assert.match(html(), /Subscribe to Calendar \(\.ics\)/);
+  assert.match(html(), /Holds show as tentative/);
   assert.doesNotMatch(html(), /example.com|Turn off/);
   await button("Create private link").props.onClick();
   assert.match(html(), /readonly.*example-1\.ics/i);
@@ -43,4 +46,14 @@ test("the card reveals a new link once and confirms replacement and revocation",
   const reopened = renderToStaticMarkup(harness.render({ ...props, initialStatus: active }));
   assert.match(reopened, /Replace link/);
   assert.doesNotMatch(reopened, /example.com|Create private link/);
+});
+
+test("the shows list offers the subscribe control and the day-of page does not", () => {
+  const shows = readFileSync(new URL("../src/app/(app)/operations/page.tsx", import.meta.url), "utf8");
+  const dayOf = readFileSync(new URL("../src/app/(app)/operations/events/[id]/page.tsx", import.meta.url), "utf8");
+  const dayOfClient = readFileSync(new URL("../src/app/(app)/operations/events/[id]/day-of-client.tsx", import.meta.url), "utf8");
+  assert.match(shows, /CalendarFeedCard/);
+  assert.match(shows, /tab === "events"/);
+  assert.doesNotMatch(dayOf, /CalendarFeedCard|calendar-feed/);
+  assert.doesNotMatch(dayOfClient, /CalendarFeedCard|calendar-feed/);
 });

@@ -118,7 +118,10 @@ execFileSync("pnpm", ["build"], {
   env,
   stdio: "inherit"
 });
-execFileSync("pnpm", ["--filter", "@storyboard/web", "test:e2e"], {
+const playwrightArgs = process.argv.slice(2);
+const playwrightCommand = ["--filter", "@storyboard/web", "test:e2e"];
+if (playwrightArgs.length > 0) playwrightCommand.push("--", ...playwrightArgs);
+execFileSync("pnpm", playwrightCommand, {
   cwd: root,
   env,
   stdio: "inherit"

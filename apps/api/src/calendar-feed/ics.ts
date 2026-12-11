@@ -1,6 +1,21 @@
+import { isValidIanaTimeZone } from "@storyboard/shared";
 import type { BandEventStatus, BandEventType } from "../generated/prisma/enums";
 
-type FeedEvent = {
+/**
+ * RFC 5545 text escaping and 75-octet line folding follow the approach in
+ * blindpassasjer/gigboy `server/lib/ics.ts` (Apache-2.0). StoryBoard owns the
+ * feed rules: date-only shows stay `VALUE=DATE` on the stored UTC calendar
+ * day, timed shows are converted to UTC instants, and deal terms stay out.
+ */
+
+export type CalendarFeedVenue = {
+  name: string;
+  city: string;
+  addressLine?: string | null;
+  region?: string | null;
+};
+
+export type CalendarFeedEvent = {
   id: string;
   type: BandEventType;
   status: BandEventStatus;
@@ -8,15 +23,28 @@ type FeedEvent = {
   startsAt: Date | null;
   allDay?: boolean;
   endsAt: Date | null;
+  timezone?: string | null;
   updatedAt: Date;
   locationName: string | null;
-  venue: { name: string; city: string } | null;
+  address?: string | null;
+  loadInAt?: Date | null;
+  doorsAt?: Date | null;
+  setAt?: Date | null;
+  curfewAt?: Date | null;
+  venue: CalendarFeedVenue | null;
 };
 
 const statuses: Record<BandEventStatus, string> = {
   draft: "TENTATIVE", hold: "TENTATIVE", confirmed: "CONFIRMED",
   completed: "CONFIRMED", cancelled: "CANCELLED"
 };
+
+const scheduleFields = [
+  ["loadInAt", "Load-in"],
+  ["doorsAt", "Doors"],
+  ["setAt", "Set time"],
+  ["curfewAt", "Curfew"]
+] as const;
 
 function escapeText(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/[,;]/g, "\\$&")
@@ -40,27 +68,81 @@ function fold(line: string): string {
 }
 
 const utc = (instant: Date) => instant.toISOString().replace(/[-:]|\.\d{3}/g, "");
-const day = (instant: Date) => utc(instant).slice(0, 8);
 
-export function renderCalendar(artistName: string, events: FeedEvent[]): string {
+/** Date markers are UTC calendar days. Converting them through a US zone would show the previous day. */
+const calendarDay = (instant: Date) => utc(instant).slice(0, 8);
+
+function zoneOf(timezone: string | null | undefined): string | null {
+  const zone = timezone?.trim() ?? "";
+  return zone && isValidIanaTimeZone(zone) ? zone : null;
+}
+
+function formatWhen(instant: Date, zone: string | null): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: zone ?? "UTC",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short"
+  }).format(instant);
+}
+
+function unique(parts: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of parts) {
+    const key = part.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(part);
+  }
+  return result;
+}
+
+function place(event: CalendarFeedEvent): string | null {
+  const address = event.address?.trim() || event.venue?.addressLine?.trim() || "";
+  if (event.venue) {
+    const parts = unique([event.venue.name.trim(), address, event.venue.city.trim(), event.venue.region?.trim() ?? ""].filter(Boolean));
+    return parts.length ? parts.join(", ") : null;
+  }
+  const parts = unique([event.locationName?.trim() ?? "", address].filter(Boolean));
+  return parts.length ? parts.join(", ") : null;
+}
+
+function scheduleText(event: CalendarFeedEvent): string | null {
+  const zone = zoneOf(event.timezone);
+  const lines: string[] = [];
+  for (const [key, label] of scheduleFields) {
+    const value = event[key];
+    if (!(value instanceof Date) || Number.isNaN(+value)) continue;
+    lines.push(`${label}: ${formatWhen(value, zone)}`);
+  }
+  if (!lines.length) return null;
+  lines.unshift(zone ? `Times are in ${zone}.` : "Times are in UTC.");
+  return lines.join("\n");
+}
+
+export function renderCalendar(artistName: string, events: CalendarFeedEvent[]): string {
   const lines = [
     "BEGIN:VCALENDAR", "PRODID:-//StoryBoard//Band Calendar//EN", "VERSION:2.0",
     "CALSCALE:GREGORIAN", `X-WR-CALNAME:${escapeText(artistName)} (StoryBoard)`
   ];
   for (const event of events) {
-    if (!event.startsAt) continue;
+    if (!event.startsAt || Number.isNaN(+event.startsAt)) continue;
+    const end = event.endsAt && !Number.isNaN(+event.endsAt) ? event.endsAt : new Date(+event.startsAt + 7_200_000);
     const timeLines = event.allDay
-      ? [`DTSTART;VALUE=DATE:${day(event.startsAt)}`, `DTEND;VALUE=DATE:${day(new Date(+event.startsAt + 86_400_000))}`]
-      : [`DTSTART:${utc(event.startsAt)}`, `DTEND:${utc(event.endsAt ?? new Date(+event.startsAt + 7_200_000))}`];
+      ? [`DTSTART;VALUE=DATE:${calendarDay(event.startsAt)}`, `DTEND;VALUE=DATE:${calendarDay(new Date(+event.startsAt + 86_400_000))}`]
+      : [`DTSTART:${utc(event.startsAt)}`, `DTEND:${utc(end)}`];
     const type = event.type.charAt(0).toUpperCase() + event.type.slice(1);
-    const location = event.venue
-      ? [event.venue.name, event.venue.city].filter(Boolean).join(", ")
-      : event.locationName;
+    const location = place(event);
+    const description = scheduleText(event);
     lines.push(
       "BEGIN:VEVENT", `UID:${escapeText(event.id)}@storyboard`, `DTSTAMP:${utc(event.updatedAt)}`,
       ...timeLines, `SUMMARY:${escapeText(event.title.trim().toLowerCase() === event.type ? type : `${event.title} (${type})`)}`
     );
     if (location) lines.push(`LOCATION:${escapeText(location)}`);
+    if (description) lines.push(`DESCRIPTION:${escapeText(description)}`);
     lines.push(`STATUS:${statuses[event.status]}`);
     if (event.status === "hold") lines.push("TRANSP:TRANSPARENT");
     lines.push("END:VEVENT");

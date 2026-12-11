@@ -47,8 +47,9 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
     return { start, next: new Date(+start + dayMs), before: new Date(+start - dayMs), after: new Date(+start + 2 * dayMs) };
   });
   const activeMember = { artistId, active: true };
-  const bandZone = await configuredBookingTimezone(db, artistId) ?? "America/Chicago";
-  const activeHold = activeHoldWhere(now, bandZone);
+  const bandZone = await configuredBookingTimezone(db, artistId);
+  // The holds board names Central when the band has not saved a zone. Conflict checks use that same day, so a hold the board calls expired does not keep blocking the night.
+  const activeHold = activeHoldWhere(now, bandZone ?? "America/Chicago");
   const [shows, opportunities, blocks, ruleRows] = await Promise.all([
     db.bandEvent.findMany({
       where: { artistId, type: "gig", status: { not: "cancelled" }, OR: windows.map(({ before, after }) => ({
@@ -84,10 +85,12 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
       orderBy: { id: "asc" }
     })
   ]);
-  const datedShows = shows.map((show) => {
-    const zone = show.timezone?.trim();
-    return { ...show, date: eventLocalDate({ ...show, timezone: zone && isValidIanaTimeZone(zone) ? zone : bandZone }) };
-  });
+  const showZone = (timezone: string | null | undefined) => {
+    const eventZone = timezone?.trim();
+    if (eventZone && isValidIanaTimeZone(eventZone)) return eventZone;
+    return bandZone;
+  };
+  const datedShows = shows.map((show) => ({ ...show, date: eventLocalDate({ ...show, timezone: showZone(show.timezone) ?? null }) }));
   const rules = ruleRows.map((rule) => ruleDates({ ...rule, note: null }));
   const byDate = new Map(dates.map((date) => {
     const away = new Map(schedulingConflicts(artistId, date, [...blocks, ...expandRules(rules, date, date)])
@@ -136,15 +139,16 @@ type TravelNeighbors = {
  * resolves each input's city once so the cross-band travel check can reuse it.
  */
 async function travelNeighbors(
-  db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string, activeHold: ReturnType<typeof activeHoldWhere>
+  db: ConflictDB, artistId: string, inputs: ConflictDate[], bandZone: string | undefined, activeHold: ReturnType<typeof activeHoldWhere>
 ): Promise<TravelNeighbors> {
   const noOwnBand = { conflictsFor: () => [] as Conflict[] };
   if (!db.artistBookingProfile) return { homeCity: null, inputsWithCity: [], ...noOwnBand };
+  const ownVenueCity = { where: { artistId }, select: { city: true } };
   const lookup = inputs.filter((row) => row.city === undefined && row.excludeOpportunityId).map((row) => row.excludeOpportunityId!);
   const [profile, own] = await Promise.all([
     db.artistBookingProfile.findUnique({ where: { artistId }, select: { homeCity: true } }),
     lookup.length
-      ? db.bookingOpportunity.findMany({ where: { artistId, id: { in: lookup } }, select: { id: true, venue: { select: { city: true } } } })
+      ? db.bookingOpportunity.findMany({ where: { artistId, id: { in: lookup } }, select: { id: true, venue: ownVenueCity } })
       : Promise.resolve([])
   ]);
   const ownCity = new Map(own.map((row) => [row.id, row.venue?.city ?? null]));
@@ -159,21 +163,21 @@ async function travelNeighbors(
   const [shows, holds] = await Promise.all([
     db.bandEvent.findMany({
       where: { artistId, type: "gig", status: { not: "cancelled" }, OR: windows.map(({ from, to }) => ({ startsAt: { gte: from, lt: to } })) },
-      select: { id: true, startsAt: true, timezone: true, opportunityId: true, venue: { select: { city: true } } }
+      select: { id: true, startsAt: true, timezone: true, opportunityId: true, venue: ownVenueCity }
     }),
     db.bookingOpportunity.findMany({
       where: {
         artistId, AND: [{ OR: [{ stage: "confirmed" }, activeHold] }],
         OR: windows.map(({ start }) => ({ targetDate: { gte: new Date(+start - dayMs), lt: new Date(+start + 2 * dayMs) } }))
       },
-      select: { id: true, targetDate: true, venue: { select: { city: true } } }
+      select: { id: true, targetDate: true, venue: ownVenueCity }
     })
   ]);
   type Neighbor = TravelBooking & { opportunityId: string | null; eventId: string | null };
   const neighbors: Neighbor[] = [
     ...shows.flatMap((show) => {
-      const zone = show.timezone?.trim();
-      const date = eventLocalDate({ ...show, timezone: zone && isValidIanaTimeZone(zone) ? zone : bandZone });
+      const eventZone = show.timezone?.trim();
+      const date = eventLocalDate({ ...show, timezone: (eventZone && isValidIanaTimeZone(eventZone) ? eventZone : bandZone) ?? null });
       return date ? [{ date, city: show.venue?.city ?? null, opportunityId: show.opportunityId, eventId: show.id }] : [];
     }),
     ...holds.filter((row) => row.targetDate).map((row) => ({ date: dateOnly(row.targetDate!), city: row.venue?.city ?? null, opportunityId: row.id, eventId: null }))

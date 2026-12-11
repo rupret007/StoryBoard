@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
+import { BandTabBar } from "@/components/band-tab-bar";
 import { CommandBar } from "@/components/command-bar";
 import { IntegrationStatusStrip } from "@/components/integration-status-strip";
+import { ApprovalPreviewSheet } from "@/components/mobile/ApprovalPreviewSheet";
+import { CommandPalette } from "@/components/mobile/CommandPalette";
+import { MobileChromeGate } from "@/components/mobile/MobileChromeGate";
 import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
 
@@ -32,6 +36,15 @@ export function AppShell({
       >
         Skip to content
       </a>
+      <MobileChromeGate>
+        <CommandPalette
+          artistId={artistId ?? null}
+          bands={memberships ?? []}
+          currentArtistId={currentArtistId ?? null}
+          showTeamLink={showTeamLink === true}
+        />
+        <ApprovalPreviewSheet artistId={artistId ?? null} />
+      </MobileChromeGate>
       <div className="contents" data-app-chrome>
         <AppSidebar
           approvalAttention={approvalAttention}
@@ -64,11 +77,12 @@ export function AppShell({
             </div>
           </div>
         ) : null}
-        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 py-3 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12">
+        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-3 pb-20 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-3">
           <div className="mx-auto max-w-6xl">
             <CommandBar {...(artistId ? { artistId } : {})} />
           </div>
         </div>
+        <BandTabBar />
       </div>
     </div>
   );
