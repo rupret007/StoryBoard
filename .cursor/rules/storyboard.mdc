@@ -30,6 +30,14 @@ alwaysApply: true
 - Before UI, layout, or styling changes, follow root `DESIGN.md` (existing tokens only, 44px targets, no horizontal overflow at 390px, drafts-only outreach)
 - Queue-backed async work should use BullMQ
 
+## Ship guardrails
+
+- Drafts only: zero auto-send and zero auto-post. A person approves before anything leaves the building
+- New dependencies: MIT, BSD, Apache-2.0, or ISC only
+- UI uses `DESIGN.md` tokens and at least 44px touch targets (`min-h-11`, and `min-w-11` when the control is icon-sized)
+- Stage Mode: mark persistent shell chrome with `data-app-chrome` so `[data-stage-view]` hides it and locks body scroll
+- Before a PR: `pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm manager:eval`
+
 ## Testing Expectations
 
 - Add focused tests for real workflow behavior
