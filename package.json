@@ -17,6 +17,7 @@
     "test:e2e-env": "node --test scripts/test/e2e-environment.test.mjs",
     "test:integration": "pnpm --filter @storyboard/api test:integration",
     "test:e2e": "node scripts/run-e2e.mjs",
+    "test:e2e:mobile-visual": "node scripts/run-e2e.mjs e2e/mobile-visual.spec.ts",
     "infra:up": "docker compose up -d postgres redis",
     "infra:down": "docker compose down",
     "infra:logs": "docker compose logs -f postgres redis",
