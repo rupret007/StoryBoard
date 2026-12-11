@@ -12,9 +12,12 @@ export type StageMarkerId = "drums" | "bass" | "guitar-l" | "guitar-r" | "keys" 
 
 export type StageMarker = { id: StageMarkerId; label: string; x: number; y: number };
 
-export type InputChannel = { channel: number; source: string; micDi: string; stand: string; notes: string };
+export type InputChannel = { id: string; channel: number; source: string; micDi: string; stand: string; notes: string };
 
-export type MonitorMix = { mix: string; who: string; notes: string };
+export type MonitorMix = { id: string; mix: string; who: string; notes: string };
+
+export const STAGE_PACKET_CHANNEL_LIMIT = 40;
+export const STAGE_PACKET_MONITOR_LIMIT = 24;
 
 export type StagePacketLayout = {
   version: 1;
@@ -62,25 +65,25 @@ const MARKER_DEFAULTS: readonly StageMarker[] = [
   { id: "monitors", label: "Monitors", x: 50, y: 80 }
 ];
 
-const CHANNEL_DEFAULTS: readonly InputChannel[] = [
-  { channel: 1, source: "Kick", micDi: "Beta 52", stand: "Short boom", notes: "" },
-  { channel: 2, source: "Snare", micDi: "SM57", stand: "Clip", notes: "" },
-  { channel: 3, source: "Hat", micDi: "SM81", stand: "Short boom", notes: "" },
-  { channel: 4, source: "Rack tom", micDi: "e604", stand: "Clip", notes: "" },
-  { channel: 5, source: "Floor tom", micDi: "e604", stand: "Clip", notes: "" },
-  { channel: 6, source: "OH L", micDi: "SM81", stand: "Tall boom", notes: "" },
-  { channel: 7, source: "OH R", micDi: "SM81", stand: "Tall boom", notes: "" },
-  { channel: 8, source: "Bass", micDi: "DI", stand: "—", notes: "XLR from pedalboard" },
-  { channel: 9, source: "Guitar L", micDi: "SM57", stand: "Short boom", notes: "Amp mic" },
-  { channel: 10, source: "Guitar R", micDi: "SM57", stand: "Short boom", notes: "Amp mic" },
-  { channel: 11, source: "Keys L", micDi: "DI", stand: "—", notes: "Stereo left" },
-  { channel: 12, source: "Keys R", micDi: "DI", stand: "—", notes: "Stereo right" },
-  { channel: 13, source: "Lead vox", micDi: "SM58", stand: "Tall boom", notes: "" },
-  { channel: 14, source: "BV Guitar L", micDi: "SM58", stand: "Tall boom", notes: "" },
-  { channel: 15, source: "BV Bass", micDi: "SM58", stand: "Tall boom", notes: "" }
+const CHANNEL_DEFAULTS: readonly Omit<InputChannel, "id" | "channel">[] = [
+  { source: "Kick", micDi: "Beta 52", stand: "Short boom", notes: "" },
+  { source: "Snare", micDi: "SM57", stand: "Clip", notes: "" },
+  { source: "Hat", micDi: "SM81", stand: "Short boom", notes: "" },
+  { source: "Rack tom", micDi: "e604", stand: "Clip", notes: "" },
+  { source: "Floor tom", micDi: "e604", stand: "Clip", notes: "" },
+  { source: "OH L", micDi: "SM81", stand: "Tall boom", notes: "" },
+  { source: "OH R", micDi: "SM81", stand: "Tall boom", notes: "" },
+  { source: "Bass", micDi: "DI", stand: "—", notes: "XLR from pedalboard" },
+  { source: "Guitar L", micDi: "SM57", stand: "Short boom", notes: "Amp mic" },
+  { source: "Guitar R", micDi: "SM57", stand: "Short boom", notes: "Amp mic" },
+  { source: "Keys L", micDi: "DI", stand: "—", notes: "Stereo left" },
+  { source: "Keys R", micDi: "DI", stand: "—", notes: "Stereo right" },
+  { source: "Lead vox", micDi: "SM58", stand: "Tall boom", notes: "" },
+  { source: "BV Guitar L", micDi: "SM58", stand: "Tall boom", notes: "" },
+  { source: "BV Bass", micDi: "SM58", stand: "Tall boom", notes: "" }
 ];
 
-const MONITOR_DEFAULTS: readonly MonitorMix[] = [
+const MONITOR_DEFAULTS: readonly Omit<MonitorMix, "id">[] = [
   { mix: "Mix 1", who: "Lead vox", notes: "Vocal, kick, guitar" },
   { mix: "Mix 2", who: "Guitar L", notes: "Guitar, kick, vocal" },
   { mix: "Mix 3", who: "Guitar R", notes: "Guitar, kick, vocal" },
@@ -92,12 +95,30 @@ function copyMarkers() {
   return MARKER_DEFAULTS.map((marker) => ({ ...marker }));
 }
 
-function copyChannels() {
-  return CHANNEL_DEFAULTS.map((row) => ({ ...row }));
+function copyChannels(): InputChannel[] {
+  return CHANNEL_DEFAULTS.map((row, index) => ({ id: `starter-ch-${index + 1}`, channel: index + 1, ...row }));
 }
 
-function copyMonitors() {
-  return MONITOR_DEFAULTS.map((mix) => ({ ...mix }));
+function copyMonitors(): MonitorMix[] {
+  return MONITOR_DEFAULTS.map((row, index) => ({ id: `starter-mix-${index + 1}`, ...row }));
+}
+
+function clip(value: unknown, max: number) {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+function rowId(value: unknown, fallback: string) {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim().slice(0, 40);
+  return trimmed || fallback;
+}
+
+function renumberChannels(rows: InputChannel[]) {
+  return rows.slice(0, STAGE_PACKET_CHANNEL_LIMIT).map((row, index) => ({ ...row, channel: index + 1 }));
+}
+
+function newRowId(prefix: string) {
+  return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function defaultShowPacketLayout(): StagePacketLayout {
@@ -131,24 +152,46 @@ function sanitizeMarkers(value: unknown, defaults: StageMarker[]) {
   });
 }
 
-function sanitizeNotes(value: unknown, key: (row: { notes: string }) => string) {
-  const notes = new Map<string, string>();
-  if (!Array.isArray(value)) return notes;
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object" || typeof (entry as { notes?: unknown }).notes !== "string") continue;
-    notes.set(key(entry as { notes: string }), (entry as { notes: string }).notes.slice(0, 240));
-  }
-  return notes;
+function sanitizeChannels(value: unknown) {
+  if (!Array.isArray(value)) return copyChannels();
+  const seen = new Set<string>();
+  const rows: InputChannel[] = [];
+  value.forEach((entry, index) => {
+    if (!entry || typeof entry !== "object" || rows.length >= STAGE_PACKET_CHANNEL_LIMIT) return;
+    const record = entry as { id?: unknown; source?: unknown; micDi?: unknown; stand?: unknown; notes?: unknown };
+    let id = rowId(record.id, `row-${index + 1}`);
+    while (seen.has(id)) id = `${id}-${index + 1}`;
+    seen.add(id);
+    rows.push({
+      id,
+      channel: index + 1,
+      source: clip(record.source, 80),
+      micDi: clip(record.micDi, 80),
+      stand: clip(record.stand, 80),
+      notes: clip(record.notes, 240)
+    });
+  });
+  return renumberChannels(rows);
 }
 
-function sanitizeChannels(value: unknown, defaults: InputChannel[]) {
-  const notes = sanitizeNotes(value, (row) => String((row as { channel?: unknown }).channel ?? ""));
-  return defaults.map((row) => ({ ...row, notes: notes.get(String(row.channel)) ?? row.notes }));
-}
-
-function sanitizeMonitors(value: unknown, defaults: MonitorMix[]) {
-  const notes = sanitizeNotes(value, (row) => String((row as { mix?: unknown }).mix ?? ""));
-  return defaults.map((row) => ({ ...row, notes: notes.get(row.mix) ?? row.notes }));
+function sanitizeMonitors(value: unknown) {
+  if (!Array.isArray(value)) return copyMonitors();
+  const seen = new Set<string>();
+  const rows: MonitorMix[] = [];
+  value.forEach((entry, index) => {
+    if (!entry || typeof entry !== "object" || rows.length >= STAGE_PACKET_MONITOR_LIMIT) return;
+    const record = entry as { id?: unknown; mix?: unknown; who?: unknown; notes?: unknown };
+    let id = rowId(record.id, `mix-${index + 1}`);
+    while (seen.has(id)) id = `${id}-${index + 1}`;
+    seen.add(id);
+    rows.push({
+      id,
+      mix: clip(record.mix, 40),
+      who: clip(record.who, 80),
+      notes: clip(record.notes, 240)
+    });
+  });
+  return rows;
 }
 
 function sanitizeTunings(value: unknown) {
@@ -170,8 +213,8 @@ export function normalizeShowPacket(value: unknown): StagePacketLayout {
   return {
     version: 1,
     markers: sanitizeMarkers(record.markers, base.markers),
-    channels: sanitizeChannels(record.channels, base.channels),
-    monitors: sanitizeMonitors(record.monitors, base.monitors),
+    channels: sanitizeChannels(record.channels),
+    monitors: sanitizeMonitors(record.monitors),
     tunings: sanitizeTunings(record.tunings)
   };
 }
@@ -205,6 +248,72 @@ export function setChannelNotes(layout: StagePacketLayout, channel: number, note
     ...layout,
     channels: layout.channels.map((row) => row.channel === channel ? { ...row, notes: notes.slice(0, 240) } : row)
   };
+}
+
+export function updateChannel(layout: StagePacketLayout, id: string, field: "source" | "micDi" | "stand" | "notes", value: string): StagePacketLayout {
+  const max = field === "notes" ? 240 : 80;
+  return {
+    ...layout,
+    channels: layout.channels.map((row) => row.id === id ? { ...row, [field]: value.slice(0, max) } : row)
+  };
+}
+
+export function addChannel(layout: StagePacketLayout): StagePacketLayout {
+  if (layout.channels.length >= STAGE_PACKET_CHANNEL_LIMIT) return layout;
+  return {
+    ...layout,
+    channels: renumberChannels([...layout.channels, { id: newRowId("ch"), channel: 0, source: "", micDi: "", stand: "", notes: "" }])
+  };
+}
+
+export function removeChannel(layout: StagePacketLayout, id: string): StagePacketLayout {
+  return { ...layout, channels: renumberChannels(layout.channels.filter((row) => row.id !== id)) };
+}
+
+export function updateMonitor(layout: StagePacketLayout, id: string, field: "mix" | "who" | "notes", value: string): StagePacketLayout {
+  const max = field === "notes" ? 240 : field === "mix" ? 40 : 80;
+  return {
+    ...layout,
+    monitors: layout.monitors.map((row) => row.id === id ? { ...row, [field]: value.slice(0, max) } : row)
+  };
+}
+
+export function addMonitor(layout: StagePacketLayout): StagePacketLayout {
+  if (layout.monitors.length >= STAGE_PACKET_MONITOR_LIMIT) return layout;
+  return {
+    ...layout,
+    monitors: [...layout.monitors, { id: newRowId("mix"), mix: `Mix ${layout.monitors.length + 1}`, who: "", notes: "" }]
+  };
+}
+
+export function removeMonitor(layout: StagePacketLayout, id: string): StagePacketLayout {
+  return { ...layout, monitors: layout.monitors.filter((row) => row.id !== id) };
+}
+
+export function resetShowPacketRoster(layout: StagePacketLayout): StagePacketLayout {
+  return { ...layout, channels: copyChannels(), monitors: copyMonitors() };
+}
+
+function sameChannelContent(left: InputChannel[], right: InputChannel[]) {
+  return left.length === right.length && left.every((row, index) => {
+    const other = right[index];
+    return !!other && row.source === other.source && row.micDi === other.micDi && row.stand === other.stand && row.notes === other.notes;
+  });
+}
+
+function sameMonitorContent(left: MonitorMix[], right: MonitorMix[]) {
+  return left.length === right.length && left.every((row, index) => {
+    const other = right[index];
+    return !!other && row.mix === other.mix && row.who === other.who && row.notes === other.notes;
+  });
+}
+
+export function isStarterChannelList(channels: InputChannel[]) {
+  return sameChannelContent(channels, copyChannels());
+}
+
+export function isStarterMonitorList(monitors: MonitorMix[]) {
+  return sameMonitorContent(monitors, copyMonitors());
 }
 
 export function setSongTuning(layout: StagePacketLayout, songId: string, tuning: string): StagePacketLayout {
@@ -291,10 +400,10 @@ export function formatShowPacketText(input: { title: string; songs: StagePacketS
     "STAGE PLOT",
     ...input.layout.markers.map(formatMarkerLine),
     "",
-    "INPUT LIST",
+    isStarterChannelList(input.layout.channels) ? "INPUT LIST — Starter template" : "INPUT LIST",
     ...input.layout.channels.map(formatChannelLine),
     "",
-    "MONITOR MIXES",
+    isStarterMonitorList(input.layout.monitors) ? "MONITOR MIXES — Starter template" : "MONITOR MIXES",
     ...input.layout.monitors.map((mix) => `${mix.mix} — ${mix.who} — ${mix.notes.trim()}`),
     "",
     "Draft only. Nothing is sent."

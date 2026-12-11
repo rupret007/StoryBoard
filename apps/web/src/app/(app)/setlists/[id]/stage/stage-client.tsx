@@ -95,7 +95,7 @@ function StagePerformance({
     }
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select")) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
       // Keep native Space activation on controls reached by keyboard.
       if (event.key === " " && event.target instanceof HTMLElement && event.target.closest("button, a")) return;
       const step = event.key === "ArrowLeft" ? -1 : ["ArrowRight", " ", "PageDown"].includes(event.key) ? 1 : 0;
@@ -181,7 +181,7 @@ function StagePerformance({
       </section>
     </StagePortal> : null}
     {drawer === "packet" ? <StagePortal>
-      <section className="stage-packet max-w-full" style={overlayStyle} aria-label="Show packet">
+      <section className="stage-packet max-w-full" style={overlayStyle} aria-label="Show packet" data-show-packet="">
         <div className="mx-auto w-full min-w-0 max-w-3xl">
           <button type="button" className={`${textButton} stage-noprint mb-4`} style={stageTapStyle} onClick={() => onDrawer(null)}>Close</button>
           <h2 className="mb-3 text-2xl font-bold [overflow-wrap:anywhere]">{setlist.name}</h2>
@@ -285,7 +285,7 @@ export function StageClient({ artistId, id }: { artistId: string | null; id: str
       </section>}
     </div>
     {emptySetlist && drawer === "packet" ? <StagePortal>
-      <section className="stage-packet max-w-full" style={overlayStyle} aria-label="Show packet">
+      <section className="stage-packet max-w-full" style={overlayStyle} aria-label="Show packet" data-show-packet="">
         <div className="mx-auto w-full min-w-0 max-w-3xl">
           <button type="button" className={`${textButton} stage-noprint mb-4`} style={stageTapStyle} onClick={() => setDrawer(null)}>Close</button>
           <StagePacket title={emptySetlist.name} songs={[]} layout={layout} onLayout={setLayout} />

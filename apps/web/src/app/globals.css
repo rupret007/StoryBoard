@@ -32,6 +32,11 @@ body:has([data-stage-view]) #main > div {
     display: none !important;
   }
 
+  /* The stage shell is h-dvh. Leaving it in the print flow inserts a blank first page before the portaled packet. */
+  body:has([data-show-packet]) [data-stage-view] {
+    display: none !important;
+  }
+
   body:has([data-stage-view]) .stage-packet {
     display: block !important;
     position: static !important;

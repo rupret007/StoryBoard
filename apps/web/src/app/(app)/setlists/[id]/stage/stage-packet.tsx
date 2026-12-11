@@ -2,9 +2,10 @@
 
 import { useState, type PointerEvent } from "react";
 import {
-  formatChannelLine, formatMarkerLine, formatShowPacketText, formatSongBlock, moveStageMarker,
-  nudgeStageMarker, setChannelNotes, stageRuntimeLabel, stageRuntimeSummary, stageTapStyle,
-  type StagePacketLayout, type StagePacketSong
+  addChannel, addMonitor, formatChannelLine, formatMarkerLine, formatShowPacketText, formatSongBlock,
+  isStarterChannelList, isStarterMonitorList, moveStageMarker, nudgeStageMarker, removeChannel,
+  removeMonitor, resetShowPacketRoster, stageRuntimeLabel, stageRuntimeSummary, stageTapStyle,
+  updateChannel, updateMonitor, type StagePacketLayout, type StagePacketSong
 } from "./show-packet";
 
 const textButton = "inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-lg border border-zinc-500 px-3 text-left text-sm font-semibold [overflow-wrap:anywhere]";
@@ -126,33 +127,62 @@ export function StagePacket({
         </ul>
       </section>
 
+      <div className="stage-noprint mt-4">
+        <button type="button" className={textButton} style={stageTapStyle} onClick={() => onLayout(resetShowPacketRoster(layout))}>Reset to starter template</button>
+      </div>
+
       <section className="mt-5 min-w-0" aria-labelledby="input-list-heading">
-        <h2 id="input-list-heading" className="text-xl font-bold">Input list</h2>
+        <h2 id="input-list-heading" className="text-xl font-bold">Input list{isStarterChannelList(layout.channels) ? " — Starter template" : ""}</h2>
         <ul className="mt-3 space-y-3">
           {layout.channels.map((row) => (
-            <li key={row.channel} className="min-w-0 rounded-lg border border-zinc-700 bg-[#111827] p-3" data-testid={`input-channel-${row.channel}`}>
+            <li key={row.id} className="min-w-0 rounded-lg border border-zinc-700 bg-[#111827] p-3" data-testid={`input-channel-${row.channel}`}>
               <p className="font-semibold [overflow-wrap:anywhere]">{formatChannelLine(row)}</p>
               <label className="stage-noprint mt-2 block text-sm font-semibold">
-                Notes
-                <input
-                  className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3"
-                  style={stageTapStyle}
-                  aria-label={`Notes for channel ${row.channel} ${row.source}`}
-                  value={row.notes}
-                  maxLength={240}
-                  onChange={(event) => onLayout(setChannelNotes(layout, row.channel, event.target.value))}
-                />
+                Source
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Source for channel ${row.channel}`} value={row.source} maxLength={80} onChange={(event) => onLayout(updateChannel(layout, row.id, "source", event.target.value))} />
               </label>
+              <label className="stage-noprint mt-2 block text-sm font-semibold">
+                Mic/DI
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Mic/DI for channel ${row.channel}`} value={row.micDi} maxLength={80} onChange={(event) => onLayout(updateChannel(layout, row.id, "micDi", event.target.value))} />
+              </label>
+              <label className="stage-noprint mt-2 block text-sm font-semibold">
+                Stand
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Stand for channel ${row.channel}`} value={row.stand} maxLength={80} onChange={(event) => onLayout(updateChannel(layout, row.id, "stand", event.target.value))} />
+              </label>
+              <label className="stage-noprint mt-2 block text-sm font-semibold">
+                Notes
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Notes for channel ${row.channel} ${row.source}`} value={row.notes} maxLength={240} onChange={(event) => onLayout(updateChannel(layout, row.id, "notes", event.target.value))} />
+              </label>
+              <button type="button" className={`${textButton} stage-noprint mt-2`} style={stageTapStyle} aria-label={`Remove channel ${row.channel}`} onClick={() => onLayout(removeChannel(layout, row.id))}>Remove</button>
             </li>
           ))}
         </ul>
+        <button type="button" className={`${textButton} stage-noprint mt-3`} style={stageTapStyle} onClick={() => onLayout(addChannel(layout))}>Add channel</button>
       </section>
 
       <section className="mt-5" aria-labelledby="monitor-heading">
-        <h2 id="monitor-heading" className="text-xl font-bold">Monitor mixes</h2>
-        <ul className="mt-3 space-y-1 text-sm [overflow-wrap:anywhere]">
-          {layout.monitors.map((mix) => <li key={mix.mix}>{mix.mix} — {mix.who} — {mix.notes}</li>)}
+        <h2 id="monitor-heading" className="text-xl font-bold">Monitor mixes{isStarterMonitorList(layout.monitors) ? " — Starter template" : ""}</h2>
+        <ul className="mt-3 space-y-3">
+          {layout.monitors.map((mix) => (
+            <li key={mix.id} className="min-w-0 rounded-lg border border-zinc-700 bg-[#111827] p-3">
+              <p className="[overflow-wrap:anywhere]">{mix.mix} — {mix.who} — {mix.notes}</p>
+              <label className="stage-noprint mt-2 block text-sm font-semibold">
+                Mix
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Mix name for ${mix.mix || "monitor"}`} value={mix.mix} maxLength={40} onChange={(event) => onLayout(updateMonitor(layout, mix.id, "mix", event.target.value))} />
+              </label>
+              <label className="stage-noprint mt-2 block text-sm font-semibold">
+                Who
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Who for ${mix.mix || "monitor"}`} value={mix.who} maxLength={80} onChange={(event) => onLayout(updateMonitor(layout, mix.id, "who", event.target.value))} />
+              </label>
+              <label className="stage-noprint mt-2 block text-sm font-semibold">
+                Notes
+                <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Notes for ${mix.mix || "monitor"}`} value={mix.notes} maxLength={240} onChange={(event) => onLayout(updateMonitor(layout, mix.id, "notes", event.target.value))} />
+              </label>
+              <button type="button" className={`${textButton} stage-noprint mt-2`} style={stageTapStyle} aria-label={`Remove ${mix.mix || "monitor mix"}`} onClick={() => onLayout(removeMonitor(layout, mix.id))}>Remove</button>
+            </li>
+          ))}
         </ul>
+        <button type="button" className={`${textButton} stage-noprint mt-3`} style={stageTapStyle} onClick={() => onLayout(addMonitor(layout))}>Add monitor mix</button>
       </section>
 
       <section className="mt-5" aria-labelledby="packet-setlist-heading">

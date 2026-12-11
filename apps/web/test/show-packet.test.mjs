@@ -8,9 +8,9 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 const folder = "../src/app/(app)/setlists/[id]/stage";
 const packetModule = loadWebModule(`${folder}/show-packet.ts`);
 const {
-  clampStagePercent, defaultShowPacketLayout, formatShowPacketText, normalizeShowPacket,
-  nudgeStageMarker, readShowPacket, setChannelNotes, stageRuntimeLabel, stageRuntimeSummary,
-  stageSongs, stageTapStyle
+  addChannel, clampStagePercent, defaultShowPacketLayout, formatShowPacketText, isStarterChannelList,
+  isStarterMonitorList, normalizeShowPacket, nudgeStageMarker, readShowPacket, removeChannel,
+  resetShowPacketRoster, setChannelNotes, stageRuntimeLabel, stageRuntimeSummary, stageSongs, stageTapStyle
 } = packetModule;
 
 const items = [
@@ -78,6 +78,8 @@ test("show packet copy is a draft of the setlist, plot, and input list", () => {
   assert.match(text, /Lead vox — 50% across, 66% from upstage/);
   assert.match(text, /Ch 1 — Kick — Beta 52 — Short boom — pad the kick/);
   assert.match(text, /Ch 8 — Bass — DI — — — XLR from pedalboard/);
+  assert.doesNotMatch(text, /INPUT LIST — Starter template/);
+  assert.match(text, /MONITOR MIXES — Starter template/);
   assert.match(text, /Mix 1 — Lead vox — Vocal, kick, guitar/);
   assert.match(text, /Draft only\. Nothing is sent\.$/);
   assert.doesNotMatch(text, /mailto:|sms:|tel:/);
@@ -94,16 +96,29 @@ test("stage plot positions clamp and a saved packet survives a round trip", () =
   assert.equal(nudged.markers[0].y, 24);
   const saved = normalizeShowPacket({
     markers: [{ id: "bass", x: 400, y: 1 }, { id: "not-a-player", x: 10, y: 10 }],
-    channels: [{ channel: 13, notes: "wireless" }, { channel: 99, notes: "ignore" }],
-    monitors: [{ mix: "Mix 5", notes: "more click" }],
+    channels: [
+      { source: "Vocal", micDi: "SM58", stand: "Straight", notes: "wireless" },
+      { id: "gtr", source: "Guitar", micDi: "DI", stand: "", notes: "" }
+    ],
+    monitors: [{ mix: "Mix A", who: "Both", notes: "more click" }],
     tunings: { house: " Eb ", "__proto__": "nope", bad: 12 }
   });
   assert.equal(saved.markers.find((marker) => marker.id === "bass").x, 92);
   assert.equal(saved.markers.find((marker) => marker.id === "bass").y, 8);
   assert.equal(saved.markers.find((marker) => marker.id === "drums").x, 50);
-  assert.equal(saved.channels.find((row) => row.channel === 13).notes, "wireless");
-  assert.equal(saved.channels.some((row) => row.channel === 99), false);
-  assert.equal(saved.monitors.find((mix) => mix.mix === "Mix 5").notes, "more click");
+  assert.equal(saved.channels.length, 2);
+  assert.equal(saved.channels[0].channel, 1);
+  assert.equal(saved.channels[0].source, "Vocal");
+  assert.equal(saved.channels[0].notes, "wireless");
+  assert.equal(saved.channels[1].id, "gtr");
+  assert.equal(saved.monitors.length, 1);
+  assert.equal(saved.monitors[0].who, "Both");
+  assert.equal(saved.monitors[0].notes, "more click");
+  assert.equal(isStarterChannelList(saved.channels), false);
+  const untouched = normalizeShowPacket({ tunings: {} });
+  assert.equal(untouched.channels.length, 15);
+  assert.equal(isStarterChannelList(untouched.channels), true);
+  assert.equal(isStarterMonitorList(untouched.monitors), true);
   assert.equal(JSON.stringify(saved.tunings), JSON.stringify({ house: "Eb" }));
   assert.equal(readShowPacket("{").markers[0].id, "drums");
   const roundTrip = readShowPacket(JSON.stringify(nudged));
@@ -221,6 +236,39 @@ test("a 390px show packet does not use a horizontal layout wider than the phone"
   assert.match(html, /w-full/);
 });
 
+test("a custom duo roster replaces the starter lineup and reset restores it", () => {
+  const starter = defaultShowPacketLayout();
+  const starterText = formatShowPacketText({ title: "Duo", songs: [], layout: starter });
+  assert.match(starterText, /INPUT LIST — Starter template/);
+  assert.match(starterText, /MONITOR MIXES — Starter template/);
+  const added = addChannel(starter);
+  assert.equal(added.channels.length, 16);
+  assert.equal(added.channels[15].channel, 16);
+  assert.equal(isStarterChannelList(added.channels), false);
+  const removed = removeChannel(added, added.channels[15].id);
+  assert.equal(removed.channels.length, 15);
+  const duo = {
+    ...starter,
+    channels: [
+      { id: "v", channel: 1, source: "Vocal", micDi: "SM58", stand: "Straight", notes: "" },
+      { id: "g", channel: 2, source: "Guitar", micDi: "DI", stand: "", notes: "" }
+    ],
+    monitors: [{ id: "m", mix: "Mix 1", who: "Both", notes: "vocal" }]
+  };
+  const text = formatShowPacketText({ title: "Duo", songs: [], layout: duo });
+  assert.doesNotMatch(text, /Starter template/);
+  assert.match(text, /Ch 1 — Vocal — SM58 — Straight/);
+  assert.equal(text.includes("Kick"), false);
+  const restored = resetShowPacketRoster(duo);
+  assert.equal(isStarterChannelList(restored.channels), true);
+  assert.equal(isStarterMonitorList(restored.monitors), true);
+  assert.equal(restored.markers[0].id, starter.markers[0].id);
+  const stored = readShowPacket(JSON.stringify(duo));
+  assert.equal(stored.channels.length, 2);
+  assert.equal(stored.channels[1].source, "Guitar");
+  assert.equal(stored.monitors[0].who, "Both");
+});
+
 test("stage mode keeps the phone controls the existing journey uses", () => {
   const source = readFileSync(new URL(`${folder}/stage-client.tsx`, import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
@@ -228,6 +276,9 @@ test("stage mode keeps the phone controls the existing journey uses", () => {
     assert.match(source, new RegExp(marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
   assert.match(css, /body:has\(\[data-stage-view\]\) \[data-app-chrome\]/);
+  assert.match(source, /closest\("input, textarea, select, \[contenteditable\]"\)/);
+  assert.match(source, /data-show-packet/);
+  assert.match(css, /@media print[\s\S]*body:has\(\[data-show-packet\]\) \[data-stage-view\] \{\s*display: none !important;\s*\}/);
 });
 
 function textOf(node) {
