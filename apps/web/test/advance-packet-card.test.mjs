@@ -19,7 +19,7 @@ function load(requests, respond) {
     imports: {
       "@storyboard/shared": { ADVANCE_REPLY_LABELS, formatRecordedShowTime },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
-      react: { useState: (initial) => component.useState(initial) }
+      react: { useState: (initial) => component.useState(initial), useEffect: () => {} }
     }
   });
   component = mountComponent(AdvancePacketCard);
@@ -127,4 +127,25 @@ test("venue advance opens a pending email approval and reviews pasted fields bef
   assert.deepEqual(sent(requests).find((request) => request[1].endsWith("/reply-apply")), [
     "test-band", "/advance-packets/e1/reply-apply", "POST", { body: raw, review: "show-review" }
   ]);
+});
+
+test("an event in the address opens that show's advance sheet", async () => {
+  const requests = [];
+  let component;
+  let started = false;
+  const { AdvancePacketCard } = loadWebModule("../src/app/(app)/operations/advance-packet-card.tsx", {
+    imports: {
+      "@storyboard/shared": { ADVANCE_REPLY_LABELS, formatRecordedShowTime },
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return view(); } },
+      react: {
+        useState: (initial) => component.useState(initial),
+        useEffect: (effect) => { if (!started) { started = true; effect(); } }
+      }
+    }
+  });
+  component = mountComponent(AdvancePacketCard);
+  const tree = component.render({ artistId: "test-band", canManage: true, isOwner: false, shows, initialEventId: "e1" });
+  await flush();
+  assert.equal(elements(tree).find(({ type }) => type === "select").props.value, "e1");
+  assert.deepEqual(sent(requests), [["test-band", "/advance-packets/e1", "GET", null]]);
 });

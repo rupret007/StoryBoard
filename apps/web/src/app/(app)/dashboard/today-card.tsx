@@ -12,6 +12,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
+import {
+  commandDate,
+  commandDateValue,
+  countTodayHolds,
+  showDayDate,
+  showDayKicker,
+  soonestNextShow,
+  todayKpis,
+  type TodayNextShow
+} from "@/lib/band-manager-view";
+
+export type { TodayNextShow };
 
 export type ManagerTodayItem = RankedItem;
 
@@ -72,7 +84,31 @@ function itemLinkLabel(item: ManagerTodayItem, canPrepare: boolean) {
     default: return "Open";
   }
 }
-export function TodayCard({ today: fromServer, loadError }: { today: ManagerToday | null; loadError: boolean }) {
+const KIND_BADGE: Record<string, string> = {
+  reconcile_approvals: "Check",
+  venue_replies: "Reply",
+  agent_replies: "Reply",
+  approval_decisions: "Decide",
+  ready_to_execute: "Draft",
+  offer_waiting: "Offer",
+  booking_next_action: "Next",
+  settle_shows: "Settle",
+  follow_ups_due: "Follow up",
+  advance_due: "Advance",
+  hold_expiring: "Hold",
+  promotion_due: "Promo",
+  campaign_ready: "Pitch",
+  overdue_tasks: "Task",
+  stalled_conversations: "Stalled"
+};
+
+function cardAccent(kind: string) {
+  if (kind === "hold_expiring") return "border-l-[var(--warning)]";
+  if (kind === "offer_waiting" || kind === "approval_decisions" || kind === "ready_to_execute") return "border-l-[var(--accent)]";
+  return "border-l-[var(--border-strong)]";
+}
+
+export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { today: ManagerToday | null; loadError: boolean; nextShows?: TodayNextShow[] }) {
   const router = useRouter();
   const [local, setLocal] = useState<Record<string, ManagerToday>>({});
   const [filter, setFilter] = useState("");
@@ -159,8 +195,8 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
     }
   }
 
-  function workLink(artistId: string, href: string, label: string, withArrow = false) {
-    const className = "sb-btn-secondary inline-flex min-h-11 items-center gap-2";
+  function workLink(artistId: string, href: string, label: string, withArrow = false, primary = false) {
+    const className = `${primary ? "sb-btn-primary" : "sb-btn-secondary"} inline-flex min-h-11 w-full items-center justify-center gap-2 sm:w-auto`;
     const arrow = withArrow ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : null;
     return artistId === activeArtistId
       ? <Link href={href} className={className}>{label}{arrow}</Link>
@@ -168,22 +204,55 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
         onClick={() => void openBandLink(artistId, href)}>{label}{arrow}</button>;
   }
 
+  const now = new Date();
+  const holdCount = countTodayHolds(filtered.map((band) => ({ artistId: band.artistId, items: band.list.items })), showing);
+  const upcomingPool = showing ? nextShows.filter((show) => show.artistId === showing) : nextShows;
+  const kpis = todayKpis(items.length, holdCount, upcomingPool.length);
+  const nextShow = soonestNextShow(nextShows, showing);
+  const waitingTotal = items.length + hiddenCount;
+
+  const nextShowHref = nextShow ? `/show-day?event=${encodeURIComponent(nextShow.id)}` : null;
+  const nextShowWhenLabel = nextShow ? showDayDate(nextShow.startsAt, nextShow.timezone) : null;
+  const nextShowKicker = nextShow ? showDayKicker(nextShow.startsAt, nextShow.timezone, now) : null;
+
   return (
-    <SurfaceCard elevated>
-      <section aria-labelledby="today-heading" data-testid="manager-today">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ListChecks className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            <h2 id="today-heading" className="text-lg font-semibold text-[var(--text-primary)]">Today</h2>
+    <SurfaceCard elevated padding="sm">
+      <section aria-labelledby="today-heading" data-testid="manager-today" className="min-w-0">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <ListChecks className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <h2 id="today-heading" className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Today</h2>
           </div>
-          {showBand ? (
-            <select aria-label="Filter Today by band" className="sb-input min-h-11 max-w-full"
+          <time dateTime={commandDateValue(now)} className="shrink-0 whitespace-nowrap pt-1 text-sm text-[var(--text-muted)]">{commandDate(now)}</time>
+        </div>
+        {showBand ? (
+          <div className="mt-3 min-w-0">
+            <div role="group" aria-label="Bands" data-testid="today-band-pills" className="flex gap-2 overflow-x-auto pb-1">
+              <button type="button" aria-pressed={showing === ""} className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-sm font-medium ${showing === "" ? "bg-[var(--text-primary)] text-[var(--canvas)]" : "bg-[var(--surface-0)] text-[var(--text-secondary)]"}`}
+                onClick={() => setFilter("")}>All bands</button>
+              {bands.map((band) => (
+                <button key={band.artistId} type="button" aria-pressed={showing === band.artistId}
+                  className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-sm font-medium ${showing === band.artistId ? "bg-[var(--text-primary)] text-[var(--canvas)]" : "bg-[var(--surface-0)] text-[var(--text-secondary)]"}`}
+                  onClick={() => setFilter(band.artistId)}>{band.artistName}</button>
+              ))}
+            </div>
+            <select aria-label="Filter Today by band" className="sb-input mt-2 min-h-11 w-full sm:max-w-xs"
               value={showing} onChange={(event) => setFilter(event.target.value)}>
               <option value="">All bands</option>
               {bands.map((band) => <option key={band.artistId} value={band.artistId}>{band.artistName}</option>)}
             </select>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
+        {!loadError && ready.length > 0 ? (
+          <div data-testid="today-kpis" className="mt-3 grid grid-cols-3 gap-2 sm:max-w-md">
+            {kpis.map((kpi) => (
+              <div key={kpi.id} data-kpi={kpi.id} className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] px-1.5 py-2.5 text-center">
+                <p className={`text-2xl font-semibold tabular-nums leading-none ${kpi.id === "holds" && kpi.value > 0 ? "text-[var(--warning)]" : "text-[var(--text-primary)]"}`}>{kpi.value}</p>
+                <p className="mt-1 whitespace-nowrap text-[11px] font-semibold text-[var(--text-muted)]">{kpi.label}</p>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {scope?.contextUnavailable ? (
           <p role="alert" className="mt-3 text-sm text-amber-100">Band access could not be checked. Refresh to see work from all your bands.</p>
         ) : null}
@@ -204,37 +273,42 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
           </p>
         ) : (
           <>
+            <div className="mt-4 flex items-baseline justify-between gap-3">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Needs your tap</h3>
+              <p className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-[var(--text-muted)]">{items.length} of {waitingTotal}</p>
+            </div>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               Most important first. Prepare adds requests to Approvals, where you can review them.
             </p>
-            <ol className="mt-4 space-y-3">
+            <ol className="mt-3 space-y-3">
               {items.map((item) => {
                 const band = bandById.get(item.artistId)!;
                 const canPrepare = band.list.canPrepare;
                 const key = `${item.artistId}:${item.key}`;
+                const action = item.action;
+                const preparing = Boolean(action && canPrepare);
                 return (
-                  <li key={key} className="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] p-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-sm font-semibold text-[var(--text-primary)] wrap-anywhere">
-                        <Badge variant="neutral">{item.rank}</Badge> {item.title}
-                      </p>
-                      {showBand || item.dueOn ? <p className="flex flex-wrap gap-x-3 text-xs text-[var(--text-secondary)] wrap-anywhere">
-                        {showBand ? <span className="font-semibold">{band.artistName}</span> : null}
-                        {item.dueOn ? <span>{item.dueType === "suggested" ? "Suggested date" : item.dueType === "show_date" ? "Show date" : "Due"}{" "}
-                          <time dateTime={item.dueOn}>{dueDate.format(new Date(`${item.dueOn}T00:00:00Z`))}</time>
-                        </span> : null}
-                      </p> : null}
-                      <p className="text-sm text-[var(--text-secondary)] wrap-anywhere">{item.detail}</p>
+                  <li key={key} className={`min-w-0 rounded-xl border border-[var(--border)] border-l-4 bg-[var(--surface-0)] p-3 ${cardAccent(item.kind)}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 text-base font-semibold text-[var(--text-primary)] wrap-anywhere">{item.title}</p>
+                      <Badge variant={item.kind === "hold_expiring" ? "warning" : "neutral"} className="shrink-0">{KIND_BADGE[item.kind] ?? "Open"}</Badge>
                     </div>
-                    <div className="flex flex-wrap gap-2 lg:max-w-[45%] lg:justify-end">
-                      {item.action && canPrepare ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busyKey !== null} onClick={() => void prepare(item.artistId, item)}>
-                          {busyKey === key ? "Preparing…" : item.action.label}
+                    {showBand || item.dueOn ? <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-[var(--text-secondary)] wrap-anywhere">
+                      {showBand ? <span className="font-semibold">{band.artistName}</span> : null}
+                      {item.dueOn ? <span>{item.dueType === "suggested" ? "Suggested date" : item.dueType === "show_date" ? "Show date" : "Due"}{" "}
+                        <time dateTime={item.dueOn}>{dueDate.format(new Date(`${item.dueOn}T00:00:00Z`))}</time>
+                      </span> : null}
+                    </p> : null}
+                    <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.detail}</p>
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                      {preparing ? (
+                        <button type="button" className="sb-btn-primary min-h-11 w-full sm:w-auto" disabled={busyKey !== null} onClick={() => void prepare(item.artistId, item)}>
+                          {busyKey === key ? "Preparing…" : action?.label}
                         </button>
                       ) : null}
-                      {workLink(item.artistId, item.href, itemLinkLabel(item, canPrepare), true)}
+                      {workLink(item.artistId, item.href, itemLinkLabel(item, canPrepare), true, !preparing)}
                       {canPrepare ? (
-                        <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11" value="" disabled={busyKey !== null}
+                        <select aria-label={`Mark: ${item.title}${showBand ? ` (${band.artistName})` : ""}`} className="sb-input min-h-11 w-full sm:w-auto" value="" disabled={busyKey !== null}
                           onChange={(event) => mark(item.artistId, item, event.target.value)}>
                           <option value="">Mark…</option>
                           <option value="done">Done</option>
@@ -255,6 +329,30 @@ export function TodayCard({ today: fromServer, loadError }: { today: ManagerToda
             ) : null}
           </>
         )}
+        {nextShow && nextShowHref ? (
+          <div className="mt-4" data-testid="today-next-show">
+            {nextShow.artistId === activeArtistId ? (
+              <Link href={nextShowHref} className="flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-0)] px-4 py-3">
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">{nextShowKicker}</span>
+                  <span className="mt-0.5 block font-semibold wrap-anywhere">{nextShow.title}</span>
+                  <span className="mt-0.5 block text-xs text-[var(--text-secondary)] wrap-anywhere">{[nextShowWhenLabel, nextShow.locationName].filter(Boolean).join(" · ")}</span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              </Link>
+            ) : (
+              <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-0)] px-4 py-3 text-left" disabled={busyKey !== null}
+                onClick={() => void openBandLink(nextShow.artistId, nextShowHref)}>
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">{nextShowKicker}</span>
+                  <span className="mt-0.5 block font-semibold wrap-anywhere">{nextShow.artistName ? `${nextShow.artistName} · ` : ""}{nextShow.title}</span>
+                  <span className="mt-0.5 block text-xs text-[var(--text-secondary)] wrap-anywhere">{[nextShowWhenLabel, nextShow.locationName].filter(Boolean).join(" · ")}</span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        ) : null}
         {hidden.length > 0 ? (
           <details className="mt-3 text-sm text-[var(--text-secondary)]">
             <summary>Hidden by you ({hidden.length})</summary>

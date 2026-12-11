@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
+import { BandTabBar } from "@/components/band-tab-bar";
 import { CommandBar } from "@/components/command-bar";
 import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
@@ -64,11 +65,12 @@ export function AppShell({
             </div>
           </div>
         ) : null}
-        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 py-3 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12">
+        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-3 pb-20 backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-3">
           <div className="mx-auto max-w-6xl">
             <CommandBar {...(artistId ? { artistId } : {})} />
           </div>
         </div>
+        <BandTabBar />
       </div>
     </div>
   );

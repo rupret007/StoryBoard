@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { bookingCopyLintViolations } from "@storyboard/shared";
+import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 function alertCopy(tree) {
@@ -24,6 +25,7 @@ function todayCard(respond) {
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { scopedApiFetch: () => respond },
+      "@/lib/band-manager-view": bandManagerView,
       react: { useState: (initial) => mounted.useState(initial) }
     }
   });
