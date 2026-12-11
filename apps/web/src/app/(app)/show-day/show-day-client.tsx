@@ -2,6 +2,7 @@
 
 import { Badge } from "@storyboard/ui";
 import { useState } from "react";
+import { ShowDayLiveTools } from "@/components/show-day-live-tools";
 import type { SettlementPanel, ShowDayNote, ShowDayTimelineSlot } from "@/lib/band-manager-view";
 
 export type ShowDayModel = {
@@ -18,6 +19,10 @@ export type ShowDayModel = {
   advanceHref: string;
   settlement: SettlementPanel;
   fullRecordHref: string;
+  /** Assigned set list. Missing means the show still needs one before Stage mode. */
+  stageHref?: string | null;
+  /** Where to attach a set list when Stage mode has nothing to open. */
+  attachHref?: string;
 };
 
 /** One show-day screen: recorded run of show, then the saved settlement. Nothing here sends or finalizes. */
@@ -34,6 +39,7 @@ export function ShowDayClient({ model }: { model: ShowDayModel }) {
         <h1 className="mt-2 text-2xl font-semibold tracking-tight wrap-anywhere">{model.title}</h1>
         {model.subtitle ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{model.subtitle}</p> : null}
       </header>
+      <ShowDayLiveTools stageHref={model.stageHref ?? null} attachHref={model.attachHref ?? model.fullRecordHref} />
       <div role="tablist" aria-label="Show day" data-testid="show-day-toggle" className="flex gap-2 lg:hidden">
         <button type="button" role="tab" id="show-day-tab-run" aria-selected={mode === "run"} aria-controls="show-day-panel-run"
           className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-3 text-sm font-semibold ${mode === "run" ? "bg-[var(--text-primary)] text-[var(--canvas)]" : "bg-[var(--surface-2)] text-[var(--text-secondary)]"}`}

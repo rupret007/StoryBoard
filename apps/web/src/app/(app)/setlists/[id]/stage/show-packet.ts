@@ -397,7 +397,7 @@ export function formatShowPacketText(input: { title: string; songs: StagePacketS
     "SETLIST",
     ...input.songs.flatMap((song) => formatSongBlock(song)),
     "",
-    "STAGE PLOT",
+    "STAGE PLOT — Starter layout",
     ...input.layout.markers.map(formatMarkerLine),
     "",
     isStarterChannelList(input.layout.channels) ? "INPUT LIST — Starter template" : "INPUT LIST",

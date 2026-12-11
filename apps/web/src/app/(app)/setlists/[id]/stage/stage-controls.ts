@@ -18,6 +18,7 @@ export function stepStageTextScale(scale: number, step: number) {
 }
 
 const STAGE_FIELD = "input, textarea, select, [contenteditable]";
+const STAGE_FIELD_KEYS = new Set([" ", "ArrowLeft", "ArrowRight", "PageDown", "PageUp"]);
 
 type StageKeyTarget = { closest?: (selector: string) => unknown } | null | undefined;
 
@@ -33,7 +34,8 @@ export function stageTransportStep(event: {
 }): -1 | 0 | 1 {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return 0;
   const closest = event.target?.closest;
-  if (typeof closest === "function" && closest.call(event.target, STAGE_FIELD) && (event.key === " " || event.key === "ArrowLeft" || event.key === "ArrowRight")) return 0;
+  const inField = typeof closest === "function" && closest.call(event.target, STAGE_FIELD);
+  if (inField && STAGE_FIELD_KEYS.has(event.key)) return 0;
   if (event.key === " " && typeof closest === "function" && closest.call(event.target, "button, a")) return 0;
   if (event.key === "ArrowLeft") return -1;
   if (event.key === "ArrowRight" || event.key === " " || event.key === "PageDown") return 1;

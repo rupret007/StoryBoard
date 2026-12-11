@@ -31,6 +31,8 @@ function load(requests, refreshes, respond = async () => ({ message: "3 follow-u
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
       "@/lib/band-manager-view": bandManagerView,
+      "@/components/mobile/BottomSheet": { BottomSheet: "div" },
+      "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } },
       react: { useState: (initial) => component.useState(initial) }
     }
   });
@@ -49,10 +51,12 @@ test("today lists ranked items with a link each and prepares only approvals", as
   assert.equal(elements(tree).filter(({ type }) => type === "li").length, 3);
   assert.deepEqual(elements(tree).filter(({ type }) => type === "a").map(({ props: p }) => p.href), ["/booking-inbox", "/booking-campaigns", "/booking-campaigns"]);
   const buttons = elements(tree).filter(({ type }) => type === "button");
-  assert.equal(buttons.length, 2, "only items with a prepare action get a button");
-  buttons[0].props.onClick();
+  const prepare = buttons.filter((button) => /Prepare/.test(text(button)));
+  assert.equal(prepare.length, 2, "only items with a prepare action get a prepare button");
+  assert.equal(buttons.filter((button) => text(button) === "Mark").length, 3);
+  prepare[0].props.onClick();
   await new Promise(setImmediate);
-  buttons[1].props.onClick();
+  prepare[1].props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ scope, path, init }) => [scope, path, init.method, init.json]))), [
     ["test-band", "/manager/today/prepare", "POST", { type: "prepare_follow_ups" }],
@@ -81,7 +85,9 @@ test("a held show opens its own booking for review without preparing or sending 
     assert.equal(links.length, 1);
     assert.equal(links[0].props.href, href);
     assert.match(text(links[0]), canPrepare ? /Review and confirm show/ : /View held booking/);
-    assert.equal(elements(tree).find(({ type }) => type === "button"), undefined);
+    const mark = elements(tree).filter(({ type }) => type === "button");
+    assert.equal(mark.length, canPrepare ? 1 : 0);
+    if (canPrepare) assert.equal(text(mark[0]), "Mark");
   }
   assert.deepEqual(requests, []);
 });
@@ -99,7 +105,8 @@ test("a failed load never looks like an empty day", () => {
 test("a failed prepare says nothing was sent", async () => {
   const component = load([], [], async () => { throw new Error("That campaign is no longer waiting to be prepared. Refresh Today."); });
   const props = { today: today(), loadError: false };
-  elements(component.render(props)).find(({ type }) => type === "button").props.onClick();
+  const view = component.render(props);
+  elements(view).find((node) => node.type === "button" && /Prepare/.test(text(node))).props.onClick();
   await new Promise(setImmediate);
   const alert = elements(component.render(props)).find(({ props: p }) => p?.role === "alert");
   assert.match(text(alert), /no longer waiting/);

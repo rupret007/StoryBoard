@@ -26,6 +26,8 @@ function todayCard(respond) {
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { scopedApiFetch: () => respond },
       "@/lib/band-manager-view": bandManagerView,
+      "@/components/mobile/BottomSheet": { BottomSheet: "div" },
+      "@/components/mobile/UndoToastProvider": { showUndoToast(options) { options.onCommit?.(); return 1; } },
       react: { useState: (initial) => mounted.useState(initial) }
     }
   });

@@ -24,6 +24,7 @@ export function StagePacket({
   const [selected, setSelected] = useState<string>(layout.markers[0]?.id ?? "drums");
   const [dragging, setDragging] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const [confirmReset, setConfirmReset] = useState(false);
   const summary = formatShowPacketText({ title, songs, layout });
   const selectedMarker = layout.markers.find((marker) => marker.id === selected) ?? layout.markers[0];
 
@@ -61,11 +62,12 @@ export function StagePacket({
       ) : null}
 
       <section className="mt-5 min-w-0" aria-labelledby="stage-plot-heading">
-        <h2 id="stage-plot-heading" className="text-xl font-bold">Stage plot</h2>
+        <h2 id="stage-plot-heading" className="text-xl font-bold">Stage plot — Starter layout</h2>
+        <p className="mt-1 text-sm">These markers are a starter layout. Move them to match this show.</p>
         <svg
           viewBox="0 0 100 100"
           role="img"
-          aria-label="Stage plot"
+          aria-label="Stage plot starter layout"
           className="mt-3 h-auto w-full max-w-full touch-none rounded-lg bg-[#111827]"
           onPointerDown={(event) => {
             const id = event.target instanceof Element ? event.target.getAttribute("data-marker") : null;
@@ -128,7 +130,15 @@ export function StagePacket({
       </section>
 
       <div className="stage-noprint mt-4">
-        <button type="button" className={textButton} style={stageTapStyle} onClick={() => onLayout(resetShowPacketRoster(layout))}>Reset to starter template</button>
+        {confirmReset ? (
+          <div role="group" aria-label="Reset starter template" className="grid max-w-full gap-2">
+            <p className="text-sm [overflow-wrap:anywhere]">Reset inputs and monitors to the starter template? Custom channel and monitor text on this phone is replaced. Stage plot positions stay.</p>
+            <button type="button" className={textButton} style={stageTapStyle} onClick={() => { onLayout(resetShowPacketRoster(layout)); setConfirmReset(false); }}>Reset inputs and monitors</button>
+            <button type="button" className={textButton} style={stageTapStyle} onClick={() => setConfirmReset(false)}>Keep my edits</button>
+          </div>
+        ) : (
+          <button type="button" className={textButton} style={stageTapStyle} onClick={() => setConfirmReset(true)}>Reset to starter template</button>
+        )}
       </div>
 
       <section className="mt-5 min-w-0" aria-labelledby="input-list-heading">

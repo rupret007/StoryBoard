@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { Toaster, toast } from "sonner";
 
 export const UNDO_TOAST_MS = 5000;
@@ -34,12 +34,47 @@ type UndoClock = {
   clearTimeout: typeof globalThis.clearTimeout;
 };
 
+let stageToastSuppressed = false;
+
+function stageToastsBlocked() {
+  if (stageToastSuppressed) return true;
+  return typeof document !== "undefined" && document.querySelector("[data-stage-view]") != null;
+}
+
+/** Dismiss and suppress toasts while Stage Mode is on screen. Returns whether it is. */
+export function syncStageToastSuppression(
+  root: { querySelector(selector: string): unknown } | null,
+  dismiss: () => void
+) {
+  const active = root?.querySelector("[data-stage-view]") != null;
+  const entered = active && !stageToastSuppressed;
+  stageToastSuppressed = active;
+  if (entered) dismiss();
+  return active;
+}
+
+function StageToastGuard() {
+  useEffect(() => {
+    const dismiss = () => syncStageToastSuppression(document, () => toast.dismiss());
+    dismiss();
+    const observer = new MutationObserver(dismiss);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      stageToastSuppressed = false;
+    };
+  }, []);
+  return null;
+}
+
 /**
  * Show a dark bottom toast with an Undo action.
  * Swipe-away or the 5 second timer commits. Undo reverts and skips the commit.
- * Returns the Sonner toast id.
+ * Stage Mode (`[data-stage-view]`) suppresses the toast and does not commit.
+ * Returns the Sonner toast id, or null when suppressed.
  */
 export function showUndoToast(options: ShowUndoToastOptions, clock?: UndoClock) {
+  if (stageToastsBlocked()) return null;
   const timers = clock ?? {
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis)
@@ -82,6 +117,7 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
+      <StageToastGuard />
       <Toaster
         theme="dark"
         position="bottom-center"

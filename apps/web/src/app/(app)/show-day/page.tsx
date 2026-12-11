@@ -1,3 +1,4 @@
+import { opsWorkspaceHref } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
@@ -49,6 +50,7 @@ export default async function ShowDayPage({ searchParams }: {
         ? dayOf.event.venue?.city || dayOf.event.locationName || dayOf.event.venue?.name || null
         : null;
       const when = showDayDate(startsAt, timezone);
+      const setlistId = dayOf?.event.setlistId || picked.setlistId || "";
       model = {
         eventId: picked.id,
         title: "title" in event ? event.title : picked.id,
@@ -84,7 +86,9 @@ export default async function ShowDayPage({ searchParams }: {
           ? "The show-day record could not be loaded. Refresh to try again."
           : advanceSheetLabel(packet?.packet ? { status: packet.packet.status, stale: packet.packet.stale } : null, packetResult.status === "rejected"),
         settlement: settlementPanel(sheetResult.status === "fulfilled" ? sheetResult.value : null, picked.id, sheetResult.status === "rejected"),
-        fullRecordHref: `/operations/events/${encodeURIComponent(picked.id)}`
+        fullRecordHref: `/operations/events/${encodeURIComponent(picked.id)}`,
+        stageHref: setlistId ? `/setlists/${encodeURIComponent(setlistId)}/stage` : null,
+        attachHref: opsWorkspaceHref({ eventId: picked.id, focus: "details" })
       };
       if (dayOfResult.status === "rejected") {
         model = { ...model, timeline: showDayTimeline({ timezone }), notes: [] };

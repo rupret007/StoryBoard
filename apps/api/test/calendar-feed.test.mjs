@@ -115,6 +115,30 @@ test("ICS summary does not repeat the event type when the title is just the type
   assert.deepEqual(summaries, ["SUMMARY:Rehearsal", "SUMMARY:Rehearsal", "SUMMARY:Example Rehearsal (Rehearsal)"]);
 });
 
+test("street addresses are included for gigs only", () => {
+  const unfolded = renderCalendar("Rad Dad", [
+    {
+      ...example, id: "gig-address", type: "gig", title: "Gig With Address", address: "100 Main Street",
+      venue: { name: "Hall", city: "Austin", addressLine: "999 Dock", region: "TX" }
+    },
+    {
+      ...example, id: "rehearsal-address", type: "rehearsal", title: "Private Rehearsal", address: "12 Home Lane",
+      locationName: "Garage", venue: { name: "Home", city: "Austin", addressLine: "12 Home Lane", region: "TX" }
+    },
+    {
+      ...example, id: "studio-address", type: "studio", title: "Studio Day", address: "400 Secret Ave",
+      venue: null, locationName: "Studio A"
+    }
+  ]).replaceAll("\r\n ", "");
+  const block = (id) => unfolded.split("BEGIN:VEVENT\r\n").find((entry) => entry.includes(`UID:${id}@storyboard`));
+  assert.match(block("gig-address"), /LOCATION:Hall\\, 100 Main Street\\, Austin\\, TX/);
+  assert.match(block("rehearsal-address"), /LOCATION:Home\\, Austin\\, TX/);
+  assert.doesNotMatch(block("rehearsal-address"), /12 Home Lane|999 Dock/);
+  assert.match(block("studio-address"), /LOCATION:Studio A/);
+  assert.doesNotMatch(block("studio-address"), /400 Secret Ave/);
+  assert.doesNotMatch(unfolded, /12 Home Lane|400 Secret Ave|999 Dock/);
+});
+
 test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP log redaction", async () => {
   const tokens = [], audits = [], logs = [];
   const dateOnlyShow = new Date("2040-02-07T12:00:00Z");
