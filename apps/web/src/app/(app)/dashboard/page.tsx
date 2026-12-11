@@ -18,6 +18,7 @@ import {
   Sparkles
 } from "lucide-react";
 import Link from "next/link";
+import type { TodayNextShow } from "@/lib/band-manager-view";
 import { ComingUpCard } from "./coming-up-card";
 import { TodayCard, type ManagerToday } from "./today-card";
 
@@ -34,6 +35,7 @@ export default async function DashboardPage() {
   let insights: DashboardInsights | null = null;
   let today: ManagerToday | null = null;
   let todayLoadError = false;
+  let nextShows: TodayNextShow[] = [];
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -89,12 +91,43 @@ export default async function DashboardPage() {
         today = null;
         todayLoadError = true;
       }
+      const weekResults = await Promise.allSettled(memberships.map(({ artistId }) =>
+        serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store", artistId })
+      ));
+      nextShows = memberships.flatMap((membership, index) => {
+        const result = weekResults[index];
+        const show = result?.status === "fulfilled" ? result.value.nextShow : null;
+        if (!show?.id || !show.startsAt) return [];
+        return [{
+          artistId: membership.artistId,
+          artistName: membership.artistName,
+          id: show.id,
+          title: show.title,
+          startsAt: show.startsAt,
+          timezone: show.timezone,
+          locationName: show.locationName,
+          status: show.status
+        }];
+      });
     } else if (today) {
       today = { ...today, scope: {
         activeArtistId: today.artistId,
         bands: [{ artistId: today.artistId, list: today, artistName: "" }],
         contextUnavailable: true
       } };
+    }
+    if (nextShows.length === 0 && bandWeek?.nextShow?.id && bandWeek.nextShow.startsAt && today?.artistId) {
+      const show = bandWeek.nextShow;
+      nextShows = [{
+        artistId: today.artistId,
+        artistName: "",
+        id: show.id,
+        title: show.title,
+        startsAt: show.startsAt,
+        timezone: show.timezone,
+        locationName: show.locationName,
+        status: show.status
+      }];
     }
   } catch {
     dashboardLoadError = true;
@@ -123,7 +156,7 @@ export default async function DashboardPage() {
         />
         {setupCard}
         <ComingUpCard week={bandWeek} />
-        <TodayCard today={today} loadError={todayLoadError} />
+        <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -169,7 +202,7 @@ export default async function DashboardPage() {
         }
       />
 
-      <TodayCard today={today} loadError={todayLoadError} />
+      <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       <ComingUpCard week={bandWeek} />
       {setupCard}
       <p className="text-sm text-[var(--text-secondary)]">

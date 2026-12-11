@@ -20,7 +20,16 @@ export async function serverBandAccess() {
   if (!membership) throw new Error("Your band could not be verified. Reload this page before trying again.");
   const canManage = membership.role === "owner" || membership.role === "member";
   const accessState: "manage" | "read_only" | "unavailable" = canManage ? "manage" : membership.role === "viewer" ? "read_only" : "unavailable";
-  return { operatorId: me.operator.id, artistId: membership.artistId, artistName: membership.artistName, role: membership.role, canManage, isOwner: membership.role === "owner", accessState };
+  return {
+    operatorId: me.operator.id,
+    artistId: membership.artistId,
+    artistName: membership.artistName,
+    role: membership.role,
+    canManage,
+    isOwner: membership.role === "owner",
+    accessState,
+    memberships: me.memberships.map(({ artistId, artistName }) => ({ artistId, artistName }))
+  };
 }
 
 /**

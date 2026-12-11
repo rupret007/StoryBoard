@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MANAGER_TODAY_LIMIT, rankManagerToday } from "@storyboard/shared";
+import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const at = "2030-06-16T02:00:00.000Z";
@@ -30,6 +31,7 @@ function mount(nodes, respond) {
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { apiFetch: api(null), scopedApiFetch: api },
+      "@/lib/band-manager-view": bandManagerView,
       react: { useState: (value) => mounted.useState(value) }
     },
     globals: { window: { location: { assign: (href) => locations.push(href) } } }
@@ -114,7 +116,7 @@ test("one band's error does not hide the other band or claim it has no work", ()
 test("Today appears before Coming up on a loaded Command center", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} \/>\s*<ComingUpCard week=\{bandWeek\} \/>/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*<ComingUpCard week=\{bandWeek\} \/>/);
 });
 
 test("the dashboard loads other lists with the artist header and keeps unavailable bands visible", async () => {
