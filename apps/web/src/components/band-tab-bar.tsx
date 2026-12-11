@@ -20,14 +20,15 @@ function tabActive(href: string, pathname: string | null) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function phoneViewport() {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1023px)").matches;
-}
-
-/** Phone destinations for the band-manager loop. Desktop keeps the full sidebar. */
+/**
+ * Phone destinations for the band-manager loop. Desktop keeps the full sidebar.
+ * Start hidden so the server HTML matches the first client render; the effect
+ * shows the bar only on a phone. Reading matchMedia in the initial state
+ * hydrates a different tree on a phone and throws React 418.
+ */
 export function BandTabBar() {
   const pathname = usePathname();
-  const [phone, setPhone] = useState(phoneViewport);
+  const [phone, setPhone] = useState(false);
   useEffect(() => {
     const query = window.matchMedia("(max-width: 1023px)");
     const sync = () => setPhone(query.matches);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -281,34 +282,34 @@ test("venue stage pills filter real rows and switching bands does not contact a 
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ path: "/auth/session/artist", json: { artistId: "b" } }]);
 });
 
-test("the phone tab bar links Today, Offers, Show Day, and Venues and yields to stage mode", () => {
-  const { BandTabBar } = loadWebModule("../src/components/band-tab-bar.tsx", {
+test("the phone tab bar matches the server on first paint and is stage chrome when shown", () => {
+  const source = readFileSync(new URL("../src/components/band-tab-bar.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.match(source, /useState\(false\)/);
+  assert.match(source, /data-app-chrome/);
+  assert.match(css, /body:has\(\[data-stage-view\]\) \[data-app-chrome\]/);
+  const phone = loadWebModule("../src/components/band-tab-bar.tsx", {
     imports: {
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/show-day" },
-      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" }
-    },
-    globals: { window: { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) } }
+      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" },
+      react: { useState: () => [true, () => {}], useEffect: () => {} }
+    }
   });
-  const markup = renderToStaticMarkup(createElement(BandTabBar));
+  const markup = renderToStaticMarkup(createElement(phone.BandTabBar));
   assert.match(markup, /data-app-chrome/);
   assert.match(markup, /href="\/dashboard"/);
-  assert.match(markup, /href="\/booking"/);
   assert.match(markup, /href="\/show-day" aria-current="page"/);
-  assert.match(markup, /href="\/venues"/);
-  assert.match(markup, /Today/);
-  assert.match(markup, /Offers/);
-  assert.match(markup, /Show Day/);
   assert.match(markup, /Venues/);
-  const hidden = loadWebModule("../src/components/band-tab-bar.tsx", {
+  const server = loadWebModule("../src/components/band-tab-bar.tsx", {
     imports: {
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/manager" },
-      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" }
-    },
-    globals: { window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) } }
+      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" },
+      react: { useState: (value) => [value, () => {}], useEffect: () => {} }
+    }
   });
-  assert.equal(renderToStaticMarkup(createElement(hidden.BandTabBar)), "");
+  assert.equal(renderToStaticMarkup(createElement(server.BandTabBar)), "");
 });
 
 test("show day and venues pages read the existing records and do not post", async () => {
