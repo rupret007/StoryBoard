@@ -19,6 +19,53 @@ body:has([data-stage-view]) #main > div {
   max-width: none;
 }
 
+@media print {
+  body:has([data-stage-view]) {
+    overflow: visible;
+    background: #fff;
+    color: #111;
+  }
+
+  body:has([data-stage-view]) .stage-screen,
+  body:has([data-stage-view]) .stage-setlist,
+  body:has([data-stage-view]) .stage-noprint {
+    display: none !important;
+  }
+
+  /* The stage shell is h-dvh. Leaving it in the print flow inserts a blank first page before the portaled packet. */
+  body:has([data-show-packet]) [data-stage-view] {
+    display: none !important;
+  }
+
+  body:has([data-stage-view]) .stage-packet {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    overflow: visible !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  body:has([data-stage-view]) .stage-packet :is(h2, p, li, pre) {
+    color: #111 !important;
+    background: transparent !important;
+  }
+
+  body:has([data-stage-view]) .stage-packet svg circle {
+    fill: #fff !important;
+    stroke: #111 !important;
+  }
+
+  body:has([data-stage-view]) .stage-packet svg text {
+    fill: #111 !important;
+  }
+}
+
 :root {
   color-scheme: dark;
   --canvas: #090b10;
