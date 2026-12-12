@@ -157,18 +157,39 @@ test("bottom sheet exposes a 44px close control, drag handle, and desktop dialog
   assert.match(walk(desktop).map(text).join(" "), /Centered on a wide screen/);
 });
 
-test("showUndoToast commits after 5 seconds and Undo cancels that commit", () => {
+function sonnerDouble(id) {
   const toasts = [];
+  const closed = [];
+  const toast = (message, options) => {
+    toasts.push({ message, options });
+    return typeof id === "function" ? id(toasts.length) : id;
+  };
+  toast.dismiss = (toastId) => { closed.push(toastId ?? "all"); };
+  return { toasts, closed, sonner: { toast, Toaster: "toaster" } };
+}
+
+function undoClock() {
+  const timers = [];
+  let now = 0;
+  return {
+    timers,
+    advance(ms) { now += ms; },
+    live: () => timers.filter((timer) => !timer.cleared),
+    setTimeout(fn, ms) {
+      timers.push({ fn, ms, cleared: false });
+      return timers.length;
+    },
+    clearTimeout(id) {
+      timers[id - 1].cleared = true;
+    },
+    now: () => now
+  };
+}
+
+test("showUndoToast commits after 5 seconds and Undo cancels that commit", () => {
+  const { toasts, closed, sonner } = sonnerDouble("toast-1");
   const { showUndoToast, UndoToastProvider, UNDO_TOAST_MS } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
-    imports: {
-      sonner: {
-        toast(message, options) {
-          toasts.push({ message, options });
-          return "toast-1";
-        },
-        Toaster: "toaster"
-      }
-    }
+    imports: { sonner }
   });
   assert.equal(UNDO_TOAST_MS, 5000);
   const provider = UndoToastProvider({ children: "app" });
@@ -222,45 +243,74 @@ test("showUndoToast commits after 5 seconds and Undo cancels that commit", () =>
 
   let thirdCommits = 0;
   showUndoToast({ message: "Still pending", onUndo() {}, onCommit() { thirdCommits += 1; } }, clock);
+  assert.deepEqual(closed, []);
   pending[2].fn();
+  assert.deepEqual(closed, ["toast-1"], "a committed change takes its Undo button off screen");
   toasts[2].options.onDismiss();
+  toasts[2].options.onAutoClose();
+  toasts[2].options.action.onClick();
   assert.equal(thirdCommits, 1);
 });
 
-test("stage mode dismisses open toasts and suppresses new ones", () => {
+test("stage mode hides open Undo toasts without committing them and brings them back with a full window", () => {
   const dismissed = [];
-  const toasts = [];
-  const { showUndoToast, syncStageToastSuppression } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
-    imports: {
-      sonner: {
-        toast(message, options) {
-          toasts.push({ message, options });
-          return "toast-stage";
-        },
-        Toaster: "toaster"
-      },
-      react: { useEffect() {} }
-    }
+  const { toasts, closed, sonner } = sonnerDouble("toast-stage");
+  const { showUndoToast, syncStageToastSuppression, UNDO_TOAST_MS } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
+    imports: { sonner, react: { useEffect() {} } }
   });
   const stage = { querySelector: (selector) => selector === "[data-stage-view]" ? { stage: true } : null };
   const plain = { querySelector: () => null };
+  const clock = undoClock();
   let commits = 0;
+  let undos = 0;
   assert.equal(syncStageToastSuppression(plain, () => dismissed.push("dismiss")), false);
-  const shown = showUndoToast({ message: "Snoozed", onUndo() {}, onCommit() { commits += 1; } }, {
-    setTimeout() { return 1; },
-    clearTimeout() {}
-  });
+  const shown = showUndoToast({ message: "Snoozed", onUndo() { undos += 1; }, onCommit() { commits += 1; } }, clock);
   assert.equal(shown, "toast-stage");
+  clock.advance(4000);
+
   assert.equal(syncStageToastSuppression(stage, () => dismissed.push("dismiss")), true);
   assert.deepEqual(dismissed, ["dismiss"]);
-  assert.equal(showUndoToast({ message: "Hidden", onUndo() {}, onCommit() { commits += 1; } }), null);
+  assert.deepEqual(closed, ["toast-stage"]);
+  assert.equal(clock.live().length, 0, "the Undo window stops while Stage Mode is on screen");
+  toasts[0].options.onDismiss();
+  toasts[0].options.onAutoClose();
+  assert.equal(commits, 0, "hiding the toast for Stage Mode must not save the change");
+  assert.equal(syncStageToastSuppression(stage, () => dismissed.push("again")), true);
+  assert.deepEqual(dismissed, ["dismiss"]);
+
+  assert.equal(showUndoToast({ message: "Hidden", onUndo() {}, onCommit() { commits += 1; } }, clock), null);
   assert.equal(toasts.length, 1);
   assert.equal(commits, 0);
+
   assert.equal(syncStageToastSuppression(plain, () => dismissed.push("again")), false);
-  assert.equal(showUndoToast({ message: "Back", onUndo() {}, onCommit() {} }, {
-    setTimeout() { return 2; },
-    clearTimeout() {}
-  }), "toast-stage");
+  assert.deepEqual(dismissed, ["dismiss"]);
+  assert.deepEqual(toasts.map(({ message }) => message), ["Snoozed", "Snoozed", "Hidden"]);
+  assert.deepEqual(clock.live().map(({ ms }) => ms), [UNDO_TOAST_MS, UNDO_TOAST_MS], "each held change gets a full Undo window back");
+  toasts[1].options.action.onClick();
+  assert.equal(undos, 1);
+  clock.live()[0].fn();
+  assert.equal(commits, 1);
+  assert.equal(clock.live().length, 0);
+  assert.equal(showUndoToast({ message: "Back", onUndo() {}, onCommit() {} }, clock), "toast-stage");
+});
+
+test("the Undo window only runs while the page is visible", () => {
+  const { sonner } = sonnerDouble((count) => `toast-${count}`);
+  const { showUndoToast, syncUndoToastVisibility } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
+    imports: { sonner }
+  });
+  const clock = undoClock();
+  let commits = 0;
+  showUndoToast({ message: "Marked done", onUndo() {}, onCommit() { commits += 1; } }, clock);
+  clock.advance(3000);
+  syncUndoToastVisibility(true);
+  assert.equal(clock.live().length, 0);
+  clock.advance(60_000);
+  syncUndoToastVisibility(false);
+  assert.deepEqual(clock.live().map(({ ms }) => ms), [2000], "time away from the tab does not use up the Undo window");
+  assert.equal(commits, 0);
+  clock.live()[0].fn();
+  assert.equal(commits, 1);
 });
 
 function paletteHarness(requests, pushed, refreshed, window, { document = { querySelector() { return null; } }, pathname = "/dashboard" } = {}) {
