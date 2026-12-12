@@ -11,6 +11,8 @@ import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
 import { apiLogger } from "./config/api-logger";
 import { attachStripeWebhookRawBody } from "./integrations/stripe-webhook-raw-body";
 import { attachGrokBotRawBody } from "./grokbot/grokbot-raw-body";
+import { ReportExceptionsFilter } from "./observability/report-exceptions.filter";
+import { startApiObservability } from "./observability/sentry";
 import { SocialMediaUploadAdapter } from "./social/social-media-upload-adapter";
 
 async function bootstrap() {
@@ -22,6 +24,13 @@ async function bootstrap() {
   );
 
   const config = app.get(ConfigService);
+  if (startApiObservability({
+    SENTRY_DSN: config.get<string>("SENTRY_DSN"),
+    SENTRY_ENVIRONMENT: config.get<string>("SENTRY_ENVIRONMENT"),
+    NODE_ENV: config.get<string>("NODE_ENV")
+  })) {
+    app.useGlobalFilters(new ReportExceptionsFilter(app.getHttpAdapter()));
+  }
   const webUrl = config.getOrThrow<string>("WEB_URL");
   const corsOrigins = Array.from(new Set([webUrl, "http://localhost:3000"]));
 

@@ -86,11 +86,27 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
     expectedUpdatedAt: string | undefined;
     schedulingWarning?: string;
   } | null>(null);
+  const [passing, setPassing] = useState<string | null>(null);
+  /** The deal the typed counter belongs to, so one venue's terms never carry into another's counter. */
+  const [draftFor, setDraftFor] = useState<string | null>(null);
   const [fee, setFee] = useState("");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  function openCounter(dealId: string, suggestedFee?: string) {
+    if (draftFor !== dealId) {
+      setDraftFor(dealId);
+      setFee("");
+      setDate("");
+      setNote("");
+    }
+    if (suggestedFee !== undefined) setFee(suggestedFee);
+    setCounterFor(dealId);
+    setConfirming(null);
+    setPassing(null);
+  }
 
   type RunResult = { draftSkipped?: string | null } | null;
   async function run(key: string, path: string, json: unknown, done: string | ((result: RunResult) => string)) {
@@ -102,6 +118,11 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
       setMessage(typeof done === "function" ? done(result) : done);
       setCounterFor(null);
       setConfirming(null);
+      setPassing(null);
+      setDraftFor(null);
+      setFee("");
+      setDate("");
+      setNote("");
       router.refresh();
     } catch (cause) {
       if (confirming && key === `accept-${confirming.id}` && cause instanceof ApiHttpError &&
@@ -206,30 +227,45 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                   {open && canManage ? (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {!counterWaiting ? (
-                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => { setCounterFor(counterFor === deal.id ? null : deal.id); setConfirming(null); }}>
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => { if (counterFor === deal.id) setCounterFor(null); else openCounter(deal.id); }}>
                           Counter
                         </button>
                       ) : null}
                       {!counterWaiting && suggestion ? (
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
-                          onClick={() => { setFee(String(suggestion.feeMinor / 100)); setCounterFor(deal.id); setConfirming(null); }}>
+                          onClick={() => openCounter(deal.id, String(suggestion.feeMinor / 100))}>
                           {`Counter at ${formatDealFee(suggestion.feeMinor, deal.offer.currency)}`}
                         </button>
                       ) : null}
                       {!needsReviewedTerms ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "their_offer", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); setPassing(null); }}>
                           Accept their offer
                         </button>
                       ) : null}
                       {deal.counter && !deal.counterWaiting ? (
-                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); }}>
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null} onClick={() => { setConfirming({ id: deal.id, basis: "our_counter", expectedUpdatedAt: deal.updatedAt }); setCounterFor(null); setPassing(null); }}>
                           They said yes to our counter
                         </button>
                       ) : null}
                       <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null}
-                        onClick={() => void run(`pass-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/pass`, {}, `Passed on ${deal.title}. Nothing was sent.`)}>
+                        onClick={() => { setPassing(deal.id); setConfirming(null); setCounterFor(null); }}>
                         Pass
                       </button>
+                    </div>
+                  ) : null}
+                  {open && canManage && passing === deal.id ? (
+                    <div className="mt-3 rounded-lg border border-[var(--border-subtle)] p-3 text-sm" data-testid="deal-pass-confirm">
+                      <p>
+                        Pass on {deal.title}? This marks the offer passed{deal.opportunity?.stage === "hold" ? ", releases the hold on that date," : ""} and
+                        closes its open tasks. Nothing is sent to the venue.
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
+                          onClick={() => void run(`pass-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/pass`, {}, `Passed on ${deal.title}. Nothing was sent.`)}>
+                          {busy === `pass-${deal.id}` ? "Passing…" : "Yes, pass"}
+                        </button>
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => setPassing(null)}>Not yet</button>
+                      </div>
                     </div>
                   ) : null}
                   {open && canManage && confirming?.id === deal.id && (!needsReviewedTerms || confirming.basis === "our_counter") ? (

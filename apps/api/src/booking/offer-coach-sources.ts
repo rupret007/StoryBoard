@@ -21,7 +21,11 @@ export const dealOfferInclude = {
   contact: { select: contactSelect },
   event: { select: { id: true, artistId: true, timezone: true, venue: { select: offerVenueSelect } } },
   opportunity: { select: opportunitySelect },
-  memos: { orderBy: { version: "asc" }, take: 1, select: { termsSnapshot: true } }
+  // The newest memo written from a venue reply, whether a person started the deal from it or reply sync tracked it.
+  memos: {
+    where: { OR: [{ termsSnapshot: { path: ["source"], equals: "reply" } }, { termsSnapshot: { path: ["source"], equals: "tracked_reply" } }] },
+    orderBy: { version: "desc" }, take: 1, select: { termsSnapshot: true }
+  }
 } satisfies Prisma.DealOfferInclude;
 
 export const recentReplyOrder = [{ receivedAt: "desc" }, { id: "asc" }] satisfies Prisma.BookingReplyOrderByWithRelationInput[];
@@ -68,14 +72,15 @@ export function campaignOfferWhere(artistId: string) {
   return { artistId, recipient: { campaign: { artistId }, prospect: { artistId } } } satisfies Prisma.BookingReplyWhereInput;
 }
 
-function originSnapshot(deal: DealOfferRow) {
+function replySnapshot(deal: DealOfferRow) {
   const snapshot = deal.memos[0]?.termsSnapshot;
   return snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? snapshot : null;
 }
 
-export function dealOriginReplyId(deal: DealOfferRow) {
-  const snapshot = originSnapshot(deal);
-  return snapshot?.source === "reply" && typeof snapshot.replyId === "string" ? snapshot.replyId : null;
+/** The venue reply the deal's current terms came from. */
+export function dealReplyId(deal: DealOfferRow) {
+  const snapshot = replySnapshot(deal);
+  return (snapshot?.source === "reply" || snapshot?.source === "tracked_reply") && typeof snapshot.replyId === "string" ? snapshot.replyId : null;
 }
 
 export function campaignOfferSource(reply: CampaignOfferRow, bandZone?: string | null): OfferSource | null {
@@ -115,13 +120,17 @@ export function campaignOfferSource(reply: CampaignOfferRow, bandZone?: string |
   };
 }
 
-export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null, bandZone?: string | null): OfferSource | null {
+/**
+ * `original` is the deal's reply while it is still the newest message in its thread and still reads as an offer.
+ * `superseded` means a newer message arrived in that thread, so the recorded terms may be out of date.
+ */
+export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null, bandZone: string | null | undefined, superseded: boolean): OfferSource | null {
   if (!isOpenDealStatus(deal.status)) return null;
   const { artistId } = deal;
   const opportunity = sameBand(artistId, deal.opportunity);
   const contact = sameBand(artistId, deal.contact);
   const event = sameBand(artistId, deal.event);
-  const snapshot = originSnapshot(deal);
+  const snapshot = replySnapshot(deal);
   const firstOffer = snapshot?.offer;
   const eventZone = event?.timezone ?? opportunity?.event?.timezone;
   const dated = datedOffer(deal.performanceDate, eventZone, bandZone);
@@ -134,7 +143,7 @@ export function dealOfferSource(deal: DealOfferRow, original: OfferSource | null
     conditions: deal.terms, recordedFeeMinor: deal.offerAmountMinor, recordedCurrency: deal.currency, indicatedOffer: true
   })!;
   const terms = original && !edited ? original.terms : recorded;
-  const hasMissingReply = Boolean(dealOriginReplyId(deal) && !original);
+  const hasMissingReply = superseded && !original;
   const dealEmail = normalizeEmail(deal.buyerEmail ?? contact?.email);
   const to = original?.to ?? dealEmail;
   const recipientChanged = original?.to && dealEmail && original.to !== dealEmail;

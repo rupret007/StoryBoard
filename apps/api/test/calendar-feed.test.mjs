@@ -133,10 +133,36 @@ test("street addresses are included for gigs only", () => {
   const block = (id) => unfolded.split("BEGIN:VEVENT\r\n").find((entry) => entry.includes(`UID:${id}@storyboard`));
   assert.match(block("gig-address"), /LOCATION:Hall\\, 100 Main Street\\, Austin\\, TX/);
   assert.match(block("rehearsal-address"), /LOCATION:Home\\, Austin\\, TX/);
-  assert.doesNotMatch(block("rehearsal-address"), /12 Home Lane|999 Dock/);
-  assert.match(block("studio-address"), /LOCATION:Studio A/);
-  assert.doesNotMatch(block("studio-address"), /400 Secret Ave/);
+  assert.doesNotMatch(block("rehearsal-address"), /12 Home Lane|999 Dock|Garage/);
+  assert.doesNotMatch(block("studio-address"), /LOCATION:|Studio A|400 Secret Ave/);
   assert.doesNotMatch(unfolded, /12 Home Lane|400 Secret Ave|999 Dock/);
+});
+
+test("typed places stay out of the feed for every event that is not a gig, while gigs keep them", () => {
+  const typed = "Sam's place, 12 Elm Street, Apt 4";
+  const others = ["rehearsal", "studio", "release", "promotion", "travel", "meeting"];
+  const events = others.flatMap((type) => ["confirmed", "hold"].map((status) => ({
+    ...example, id: `${type}-${status}`, type, status, title: `Private ${type}`,
+    venue: null, locationName: typed, address: "77 Hidden Road"
+  })));
+  events.push(
+    { ...example, id: "typed-gig", type: "gig", status: "confirmed", title: "Example Hall Show", venue: null,
+      locationName: "Example Hall", address: "1 Stage Street" },
+    { ...example, id: "typed-gig-hold", type: "gig", status: "hold", title: "Held Show", venue: null,
+      locationName: "Example Room", address: null }
+  );
+  const unfolded = renderCalendar("Rad Dad", events).replaceAll("\r\n ", "");
+  const block = (id) => unfolded.split("BEGIN:VEVENT\r\n").find((entry) => entry.includes(`UID:${id}@storyboard`));
+  for (const type of others) {
+    for (const status of ["confirmed", "hold"]) {
+      const entry = block(`${type}-${status}`);
+      assert.ok(entry, `${type} ${status} is still listed`);
+      assert.doesNotMatch(entry, /LOCATION:/, `${type} ${status} has no typed place`);
+    }
+  }
+  assert.doesNotMatch(unfolded, /Sam's place|12 Elm Street|Apt 4|77 Hidden Road/);
+  assert.match(block("typed-gig"), /LOCATION:Example Hall\\, 1 Stage Street/);
+  assert.match(block("typed-gig-hold"), /LOCATION:Example Room/);
 });
 
 test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP log redaction", async () => {

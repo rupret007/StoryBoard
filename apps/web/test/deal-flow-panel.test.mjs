@@ -108,6 +108,71 @@ test("a counter goes to Approvals with the fee in cents; one waiting counter hid
   assert.deepEqual(sent(requests).at(-1), ["test-band", "/deal-flow/d1/accept", "POST", { basis: "our_counter" }]);
 });
 
+test("a counter typed for one venue never carries into another venue's counter", async () => {
+  const requests = [];
+  const component = load(requests, []);
+  const props = {
+    artistId: "test-band", canManage: true, loadError: false,
+    deals: [deal(), deal({ id: "d2", title: "Example Room offer", opportunity: { id: "o2", title: "Example Room show", stage: "offer" } })]
+  };
+  const counterButtons = (tree) => elements(tree).filter(({ type, props: p }) => type === "button" && text({ props: p }) === "Counter");
+  const fields = (tree) => elements(elements(tree).find(({ type }) => type === "form")).filter(({ type }) => type === "input" || type === "textarea");
+  counterButtons(component.render(props))[0].props.onClick();
+  let [fee, date, note] = fields(component.render(props));
+  fee.props.onChange({ target: { value: "500" } });
+  date.props.onChange({ target: { value: "2027-03-20" } });
+  note.props.onChange({ target: { value: "Example Hall only: we bring backline." } });
+
+  counterButtons(component.render(props))[0].props.onClick();
+  counterButtons(component.render(props))[0].props.onClick();
+  assert.deepEqual(fields(component.render(props)).map(({ props: p }) => p.value), ["500", "2027-03-20", "Example Hall only: we bring backline."],
+    "closing and reopening the same deal keeps what was typed");
+
+  counterButtons(component.render(props))[1].props.onClick();
+  [fee, date, note] = fields(component.render(props));
+  assert.deepEqual([fee, date, note].map(({ props: p }) => p.value), ["", "", ""], "another deal starts with a blank counter");
+  fee.props.onChange({ target: { value: "300" } });
+  elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d2/prepare-counter", "POST", { feeMinor: 30000 }]]);
+
+  counterButtons(component.render(props))[0].props.onClick();
+  assert.deepEqual(fields(component.render(props)).map(({ props: p }) => p.value), ["", "", ""], "a sent counter clears the form");
+});
+
+test("passing asks first, says what it releases, and only then passes", async () => {
+  const requests = [];
+  const refreshes = [];
+  const component = load(requests, refreshes);
+  const held = deal({ opportunity: { id: "o1", title: "Example Hall show", stage: "hold" } });
+  const props = { artistId: "test-band", canManage: true, deals: [held], loadError: false };
+  button(component.render(props), "Pass").props.onClick();
+  assert.deepEqual(requests, [], "the first tap only asks");
+  let tree = component.render(props);
+  const confirm = text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "deal-pass-confirm"));
+  assert.match(confirm, /Pass on\s+Example Hall offer\s*\?/);
+  assert.match(confirm, /releases the hold on that date/);
+  assert.match(confirm, /Nothing is sent to the venue\./);
+  assert.deepEqual(bookingCopyLintViolations(confirm), []);
+  for (const label of ["Yes, pass", "Not yet"]) assert.match(button(tree, label).props.className, /\bmin-h-11\b/);
+
+  button(tree, "Not yet").props.onClick();
+  tree = component.render(props);
+  assert.equal(elements(tree).find(({ props: p }) => p?.["data-testid"] === "deal-pass-confirm"), undefined);
+  assert.deepEqual(requests, []);
+
+  button(tree, "Pass").props.onClick();
+  button(component.render(props), "Yes, pass").props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/pass", "POST", {}]]);
+  assert.equal(refreshes.length, 1);
+  assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /Passed on Example Hall offer\.\s+Nothing was sent\./);
+
+  const plain = load([], []);
+  button(plain.render({ ...props, deals: [deal()] }), "Pass").props.onClick();
+  assert.doesNotMatch(text(plain.render({ ...props, deals: [deal()] })), /releases the hold/, "no hold, no hold copy");
+});
+
 test("an offer conflict is shown before the operator can explicitly book anyway", async () => {
   const requests = [];
   const component = load(requests, [], async () => {

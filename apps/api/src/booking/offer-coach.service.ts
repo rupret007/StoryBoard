@@ -8,8 +8,8 @@ import { agentOfferSources, lockAgentOffer } from "./offer-coach-agent";
 import { loadOfferContexts } from "./offer-coach-context";
 import { OFFER_COACH_REVIEW, offerCoachDraft } from "./offer-coach-draft";
 import {
-  campaignOfferInclude, campaignOfferSource, campaignOfferWhere, dealOfferInclude, dealOfferSource, dealOriginReplyId, recentReplyOrder,
-  type CampaignOfferRow, type OfferSource
+  campaignOfferInclude, campaignOfferSource, campaignOfferWhere, dealOfferInclude, dealOfferSource, dealReplyId, recentReplyOrder,
+  type CampaignOfferRow, type DealOfferRow, type OfferSource
 } from "./offer-coach-sources";
 import { assertOutboundStillContactable, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
@@ -31,9 +31,12 @@ function openKeys(payload: unknown) {
     ...(typeof value.offerCoachKey === "string" ? [value.offerCoachKey] : []),
     ...(typeof value.bookingReplyId === "string" ? [`campaign:${value.bookingReplyId}`] : []),
     ...(typeof value.replyId === "string" ? [`agent:${value.replyId}`] : []),
+    ...(typeof value.dealCounterFor === "string" ? [`deal:${value.dealCounterFor}`] : []),
     ...(typeof value.offerCoachMessageId === "string" ? [messageKey(value.offerCoachMessageId)] : [])
   ];
 }
+
+type LinkedReply = { source: OfferSource | null; superseded: boolean };
 
 @Injectable()
 export class OfferCoachService {
@@ -86,7 +89,19 @@ export class OfferCoachService {
     }
     const sources = [...latest.values()].flatMap((reply) => campaignOfferSource(reply, bandZone) ?? []);
     const byId = new Map(sources.map((record) => [record.id, record]));
-    const dealRecords = deals.flatMap((deal) => dealOfferSource(deal, byId.get(dealOriginReplyId(deal) ?? "") ?? null, bandZone) ?? []);
+    const fetched = new Map(replies.map((reply) => [reply.id, reply]));
+    const linked = async (deal: DealOfferRow): Promise<LinkedReply> => {
+      const replyId = dealReplyId(deal);
+      if (!replyId) return { source: null, superseded: false };
+      const reply = fetched.get(replyId);
+      if (!reply) return this.linkedReply(db, artistId, replyId, bandZone, false);
+      // Replies are fetched newest first, so anything newer in this reply's thread was fetched too.
+      return latest.get(threadKey(reply))?.id === reply.id ? { source: byId.get(reply.id) ?? null, superseded: false } : { source: null, superseded: true };
+    };
+    const dealRecords = (await Promise.all(deals.map(async (deal) => {
+      const { source, superseded } = await linked(deal);
+      return dealOfferSource(deal, source, bandZone, superseded);
+    }))).flatMap((record) => record ?? []);
     const dealReplies = new Set(dealRecords.map((record) => record.campaignReplyId).filter(Boolean));
     const records = [...dealRecords, ...sources.filter((record) => !dealReplies.has(record.id)), ...agentRecords];
     const waiting = new Set(pending.flatMap((row) => openKeys(row.payload)));
@@ -97,21 +112,27 @@ export class OfferCoachService {
     });
   }
 
-  private async latestReply(db: Db, artistId: string, id: string, bandZone: string | null) {
-    const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
-    if (!locked.length) return null;
+  /**
+   * The reply as an offer while it is the newest message in its thread. An archived or declined reply
+   * gives no offer but is not superseded; only a newer message in the thread supersedes it.
+   */
+  private async linkedReply(db: Db, artistId: string, id: string, bandZone: string | null, lock: boolean): Promise<LinkedReply> {
+    if (lock) {
+      const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingReply" WHERE id = ${id} AND "artistId" = ${artistId} FOR UPDATE`;
+      if (!locked.length) return { source: null, superseded: true };
+    }
     const where = campaignOfferWhere(artistId);
     const reply = await db.bookingReply.findFirst({ where: { ...where, id }, include: campaignOfferInclude });
-    if (!reply) return null;
+    if (!reply) return { source: null, superseded: true };
     const latest = await db.bookingReply.findFirst({
       where: { ...where, recipientId: reply.recipientId, providerThreadId: reply.providerThreadId },
       orderBy: recentReplyOrder, select: { id: true }
     });
-    return latest?.id === id ? campaignOfferSource(reply, bandZone) : null;
+    return latest?.id === id ? { source: campaignOfferSource(reply, bandZone), superseded: false } : { source: null, superseded: true };
   }
 
   private async lockSource(db: Db, artistId: string, source: OfferCheckSource, id: string, bandZone: string | null) {
-    if (source === "campaign") return this.latestReply(db, artistId, id, bandZone);
+    if (source === "campaign") return (await this.linkedReply(db, artistId, id, bandZone, true)).source;
     if (source === "agent") {
       const result = await lockAgentOffer(db, artistId, id, bandZone);
       if (result.tracked) throw new ConflictException("This offer is in Tracked replies. Open it there to prepare a draft.");
@@ -121,8 +142,11 @@ export class OfferCoachService {
     if (!locked.length) return null;
     const deal = await db.dealOffer.findFirst({ where: { id, artistId }, include: dealOfferInclude });
     if (!deal) return null;
-    const replyId = dealOriginReplyId(deal);
-    return dealOfferSource(deal, replyId ? await this.latestReply(db, artistId, replyId, bandZone) : null, bandZone);
+    const replyId = dealReplyId(deal);
+    const { source: original, superseded } = replyId
+      ? await this.linkedReply(db, artistId, replyId, bandZone, true)
+      : { source: null, superseded: false };
+    return dealOfferSource(deal, original, bandZone, superseded);
   }
 
   /** One pending approval, with the draft and its money-review flag stored together. */
@@ -167,6 +191,7 @@ export class OfferCoachService {
             { payload: { path: ["offerCoachKey"], equals: checkKey(record) } },
             ...(record.providerMessageId ? [{ payload: { path: ["offerCoachMessageId"], equals: record.providerMessageId } }] : []),
             ...(agent ? [{ payload: { path: ["replyId"], equals: record.id } }] : []),
+            ...(record.source === "deal" ? [{ payload: { path: ["dealCounterFor"], equals: record.id } }] : []),
             ...(record.campaignReplyId ? [{ payload: { path: ["bookingReplyId"], equals: record.campaignReplyId } }] : [])
           ]
         },

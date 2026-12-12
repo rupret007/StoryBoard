@@ -25,6 +25,7 @@ import { TodayCard, type ManagerToday } from "./today-card";
 type TodayMemberships = {
   currentArtistId: string | null;
   memberships: { artistId: string; artistName: string }[];
+  operator?: { id?: string | null } | null;
 };
 
 export default async function DashboardPage() {
@@ -70,7 +71,7 @@ export default async function DashboardPage() {
     else todayLoadError = true;
 
     if (membershipsResult.status === "fulfilled" && Array.isArray(membershipsResult.value.memberships)) {
-      const { memberships, currentArtistId } = membershipsResult.value;
+      const { memberships, currentArtistId, operator } = membershipsResult.value;
       const activeArtistId = memberships.find(({ artistId }) => artistId === currentArtistId)?.artistId
         ?? memberships[0]?.artistId ?? null;
       const bandResults = await Promise.allSettled(memberships.map(async ({ artistId }) =>
@@ -85,7 +86,12 @@ export default async function DashboardPage() {
       });
       const first = scopedToday.find((band) => band.list)?.list;
       if (first) {
-        today = { ...first, scope: { activeArtistId, bands: scopedToday, contextUnavailable: false } };
+        today = { ...first, scope: {
+          activeArtistId,
+          bands: scopedToday,
+          contextUnavailable: false,
+          operatorId: typeof operator?.id === "string" ? operator.id : null
+        } };
         todayLoadError = false;
       } else {
         today = null;

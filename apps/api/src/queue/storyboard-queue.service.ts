@@ -7,6 +7,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
+import { reportFailedJob } from "../observability/sentry";
 import { WorkflowJobProcessorService } from "../workflow-automation/workflow-job-processor.service";
 import {
   approvalNotifyJobId,
@@ -141,6 +142,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
         : this.jobProcessor.process(job),
       { connection: this.connection }
     );
+    this.worker.on("failed", reportFailedJob);
   }
 
   bookingAgentSchedulerEnabled() {

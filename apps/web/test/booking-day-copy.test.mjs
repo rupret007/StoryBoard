@@ -4,6 +4,7 @@ import test from "node:test";
 import { bookingCopyLintViolations } from "@storyboard/shared";
 import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { loadTodayMarks, todayReact } from "./today-marks-harness.mjs";
 
 function alertCopy(tree) {
   const alert = elements(tree).find(({ props }) => props?.role === "alert");
@@ -18,17 +19,21 @@ function assertRecovery(copy, nextStep) {
 
 function todayCard(respond) {
   let mounted;
+  const doubles = {
+    "@/lib/api": { scopedApiFetch: () => respond },
+    "@/components/mobile/UndoToastProvider": { showUndoToast(options) { options.onCommit?.(); return 1; } }
+  };
   const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
     imports: {
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
-      "@/lib/api": { scopedApiFetch: () => respond },
       "@/lib/band-manager-view": bandManagerView,
       "@/components/mobile/BottomSheet": { BottomSheet: "div" },
-      "@/components/mobile/UndoToastProvider": { showUndoToast(options) { options.onCommit?.(); return 1; } },
-      react: { useState: (initial) => mounted.useState(initial) }
+      ...doubles,
+      "./today-marks": loadTodayMarks(doubles),
+      react: todayReact(() => mounted)
     }
   });
   mounted = mountComponent(TodayCard);

@@ -10,9 +10,8 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 import { ArrowRight, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { BottomSheet } from "@/components/mobile/BottomSheet";
-import { showUndoToast } from "@/components/mobile/UndoToastProvider";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
 import {
   commandDate,
@@ -24,6 +23,20 @@ import {
   todayKpis,
   type TodayNextShow
 } from "@/lib/band-manager-view";
+import {
+  adoptStoredTodayMarks,
+  clearSettledTodayNotice,
+  clearTodayNotice,
+  markTodayItem,
+  newestTodayList,
+  rememberTodayList,
+  subscribeTodayMarks,
+  TODAY_MARKS,
+  todayMarkId,
+  todayMarksServerSnapshot,
+  todayMarksSnapshot,
+  type TodayMarkChoice
+} from "./today-marks";
 
 export type { TodayNextShow };
 
@@ -40,7 +53,8 @@ export type ManagerToday = {
   generatedAt: string;
   /** Items a person marked done, snoozed or never-suggest. Always listed back with an undo. */
   hidden?: ManagerTodayHidden[];
-  scope?: { activeArtistId: string | null; bands: TodayBand[]; contextUnavailable: boolean };
+  /** `operatorId` lets an unfinished mark survive a reload for the person who made it. */
+  scope?: { activeArtistId: string | null; bands: TodayBand[]; contextUnavailable: boolean; operatorId?: string | null };
 };
 
 export type TodayBand = {
@@ -52,24 +66,10 @@ export type TodayBand = {
 /** Work in flight can be snoozed but never muted. Mirrors TODAY_NEVER_BLOCKED_KINDS in shared. */
 export const TODAY_NEVER_BLOCKED = TODAY_NEVER_BLOCKED_KINDS;
 
-const MARKS: Record<string, { action: "done" | "snooze" | "never"; days?: number; message: string }> = {
-  done: { action: "done", message: "Marked done. It comes back if something new shows up." },
-  snooze1: { action: "snooze", days: 1, message: "Snoozed for a day." },
-  snooze3: { action: "snooze", days: 3, message: "Snoozed for 3 days." },
-  never: { action: "never", message: "Won't suggest this again. Undo it under Hidden by you." }
-};
-
 function hiddenText(row: ManagerTodayHidden) {
   if (row.state === "never") return "Never suggested";
   if (row.state === "done") return "Marked done";
   return row.until ? `Snoozed until ${new Date(row.until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Snoozed";
-}
-
-/** Newest list wins, so a late page refresh never brings back an item you just hid. */
-function newest(a: ManagerToday | null, b: ManagerToday | null) {
-  if (!a) return b;
-  if (!b) return a;
-  return Date.parse(b.generatedAt) > Date.parse(a.generatedAt) ? b : a;
 }
 
 const dueDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
@@ -112,34 +112,53 @@ function cardAccent(kind: string) {
 
 export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { today: ManagerToday | null; loadError: boolean; nextShows?: TodayNextShow[] }) {
   const router = useRouter();
-  const [local, setLocal] = useState<Record<string, ManagerToday>>({});
+  const marks = useSyncExternalStore(subscribeTodayMarks, todayMarksSnapshot, todayMarksServerSnapshot);
   const [filter, setFilter] = useState("");
-  const [pendingHide, setPendingHide] = useState<Record<string, true>>({});
   const [markSheet, setMarkSheet] = useState<{ artistId: string; item: ManagerTodayItem } | null>(null);
   const scope = fromServer?.scope;
   const activeArtistId = scope?.activeArtistId ?? fromServer?.artistId;
+  const operatorId = scope?.operatorId ?? null;
   const bands = scope?.bands ?? (fromServer ? [{ artistId: fromServer.artistId, artistName: "", list: fromServer }] : []);
   const ready = bands.flatMap((band) => {
     if (!band.list) return [];
-    return [{ ...band, list: newest(band.list, local[band.artistId] ?? null)! }];
+    return [{ ...band, list: newestTodayList(band.list, marks.lists[band.artistId] ?? null)! }];
   });
   const incomplete = bands.filter((band) => !band.list);
   const showing = filter && bands.some((band) => band.artistId === filter) ? filter : "";
   const filtered = showing ? ready.filter((band) => band.artistId === showing) : ready;
   const ranked = rankManagerTodayWorkspaces(filtered.map(({ list }) => list));
-  const items = ranked.items.filter((item) => !pendingHide[`${item.artistId}:${item.key}`]);
+  const items = ranked.items.filter((item) => !marks.pending[todayMarkId(item.artistId, item.key)]);
   const { hiddenCount } = ranked;
   const bandById = new Map(ready.map((band) => [band.artistId, band]));
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvalReview, setApprovalReview] = useState<{ artistId: string; href: string } | null>(null);
+  const status = message ?? (marks.notice?.tone === "status" ? marks.notice.text : null);
+  const failure = error ?? (marks.notice?.tone === "error" ? marks.notice.text : null);
+
+  const restoreKey = JSON.stringify([
+    operatorId,
+    ready.map((band) => band.artistId),
+    ready.filter((band) => band.list.canPrepare)
+      .flatMap((band) => band.list.items.map((item) => [todayMarkId(band.artistId, item.key), item.title]))
+  ]);
+  useEffect(() => {
+    const [operator, loaded, listed] = JSON.parse(restoreKey) as [string | null, string[], [string, string][]];
+    adoptStoredTodayMarks({ operatorId: operator, listed: new Map(listed), loadedBands: new Set(loaded) });
+  }, [restoreKey]);
+  useEffect(() => clearSettledTodayNotice, []);
+
+  function startAction() {
+    setError(null);
+    setMessage(null);
+    clearTodayNotice();
+  }
 
   async function prepare(artistId: string, item: ManagerTodayItem) {
     if (!item.action) return;
     setBusyKey(`${artistId}:${item.key}`);
-    setError(null);
-    setMessage(null);
+    startAction();
     const json = item.action.type === "prepare_campaign"
       ? { type: item.action.type, campaignId: item.action.campaignId }
       : { type: item.action.type };
@@ -159,14 +178,13 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
     }
   }
 
-  async function feedback(artistId: string, path: string, json: object, done: string, key: string) {
+  async function undoHidden(artistId: string, key: string) {
     setBusyKey(`${artistId}:${key}`);
-    setError(null);
-    setMessage(null);
+    startAction();
     try {
-      const result = await scopedApiFetch(artistId)<ManagerToday>(path, { method: "POST", json });
-      setLocal((current) => ({ ...current, [artistId]: result }));
-      setMessage(done);
+      const result = await scopedApiFetch(artistId)<ManagerToday>("/manager/today/feedback/undo", { method: "POST", json: { key } });
+      rememberTodayList(artistId, result);
+      setMessage("Back on Today.");
       setApprovalReview(null);
     } catch (cause) {
       setError(operatorActionErrorMessage(cause,
@@ -180,40 +198,10 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
   }
 
   function mark(artistId: string, item: ManagerTodayItem, choice: string) {
-    const picked = MARKS[choice];
-    if (!picked) return;
-    const hideKey = `${artistId}:${item.key}`;
-    setPendingHide((current) => ({ ...current, [hideKey]: true }));
-    setError(null);
-    setMessage(picked.message);
+    if (!Object.hasOwn(TODAY_MARKS, choice)) return;
+    startAction();
     setApprovalReview(null);
-    showUndoToast({
-      message: picked.message,
-      description: "Undo within 5 seconds to keep it on Today.",
-      onUndo() {
-        setPendingHide((current) => {
-          const next = { ...current };
-          delete next[hideKey];
-          return next;
-        });
-        setMessage(null);
-      },
-      onCommit() {
-        void feedback(
-          artistId,
-          "/manager/today/feedback",
-          { key: item.key, action: picked.action, ...(picked.days ? { days: picked.days } : {}) },
-          picked.message,
-          item.key
-        ).finally(() => {
-          setPendingHide((current) => {
-            const next = { ...current };
-            delete next[hideKey];
-            return next;
-          });
-        });
-      }
-    });
+    markTodayItem({ operatorId, artistId, key: item.key, title: item.title, choice: choice as TodayMarkChoice });
   }
 
   function chooseMark(choice: string) {
@@ -229,6 +217,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
   async function openBandLink(artistId: string, href: string) {
     setBusyKey(artistId);
     setError(null);
+    clearTodayNotice();
     try {
       await apiFetch("/auth/session/artist", { method: "POST", json: { artistId } });
       window.location.assign(href);
@@ -406,7 +395,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
                   <span className="wrap-anywhere">{showBand ? `${row.band.artistName} · ` : ""}{row.title} · {hiddenText(row)}</span>
                   {row.band.list.canPrepare ? (
                     <button type="button" className="sb-btn-secondary min-h-11" disabled={busyKey !== null}
-                      onClick={() => void feedback(row.band.artistId, "/manager/today/feedback/undo", { key: row.key }, "Back on Today.", row.key)}>
+                      onClick={() => void undoHidden(row.band.artistId, row.key)}>
                       Undo
                     </button>
                   ) : null}
@@ -415,11 +404,11 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
             </ul>
           </details>
         ) : null}
-        {message ? <div className="mt-3 space-y-2">
-          <p role="status" className="text-sm font-semibold">{message}</p>
+        {status ? <div className="mt-3 space-y-2">
+          <p role="status" className="text-sm font-semibold">{status}</p>
           {approvalReview ? workLink(approvalReview.artistId, approvalReview.href, "Open prepared approval") : null}
         </div> : null}
-        {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
+        {failure ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{failure}</p> : null}
       </section>
       {markSheet ? (
         <BottomSheet

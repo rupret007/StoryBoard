@@ -7,9 +7,10 @@ import { scopedApiFetch } from "@/lib/api";
 import type { ApprovalWorkQueue } from "@/lib/types";
 import { OPEN_APPROVAL_PREVIEW_EVENT } from "./command-palette-items";
 import { BottomSheet } from "./BottomSheet";
-import { showUndoToast } from "./UndoToastProvider";
+import { showUndoToast, undoPendingChange, type ShowUndoToastOptions } from "./UndoToastProvider";
 
 type LocalAction = "defer" | "archive";
+type PendingChange = { action: LocalAction; change: ShowUndoToastOptions };
 
 const actionCopy: Record<LocalAction, string> = {
   defer: "Deferred",
@@ -21,7 +22,7 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
   const [queue, setQueue] = useState<ApprovalWorkQueue | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [pending, setPending] = useState<Record<string, LocalAction>>({});
+  const [pending, setPending] = useState<Record<string, PendingChange>>({});
   const [hidden, setHidden] = useState<Record<string, LocalAction>>({});
 
   useEffect(() => {
@@ -58,26 +59,24 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
 
   function stage(id: string, title: string, action: LocalAction) {
     if (pending[id] || hidden[id]) return;
-    setPending((current) => ({ ...current, [id]: action }));
-    showUndoToast({
+    const settle = () => {
+      setPending((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    };
+    const change: ShowUndoToastOptions = {
       message: `${actionCopy[action]}: ${title}`,
       description: "Nothing is sent and no decision is recorded.",
-      onUndo: () => {
-        setPending((current) => {
-          const next = { ...current };
-          delete next[id];
-          return next;
-        });
-      },
+      onUndo: settle,
       onCommit: () => {
-        setPending((current) => {
-          const next = { ...current };
-          delete next[id];
-          return next;
-        });
+        settle();
         setHidden((current) => ({ ...current, [id]: action }));
       }
-    });
+    };
+    setPending((current) => ({ ...current, [id]: { action, change } }));
+    showUndoToast(change);
   }
 
   const cards = (queue?.pendingDecision ?? []).filter((item) => !hidden[item.id]);
@@ -109,9 +108,14 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
                 {view.subject ? <p className="mt-1 text-sm [overflow-wrap:anywhere]">{view.subject}</p> : null}
                 {view.excerpt ? <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{view.excerpt}</p> : null}
                 {waiting ? (
-                  <p role="status" className="mt-3 text-sm font-semibold">
-                    {actionCopy[waiting]}. Use Undo within 5 seconds to cancel. Nothing is sent.
-                  </p>
+                  <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <p role="status" className="min-w-0 flex-1 text-sm font-semibold">
+                      {actionCopy[waiting.action]}. Use Undo within 5 seconds to cancel. Nothing is sent.
+                    </p>
+                    <button type="button" className="sb-btn-secondary min-h-11 min-w-11" onClick={() => undoPendingChange(waiting.change)}>
+                      Undo
+                    </button>
+                  </div>
                 ) : (
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <button type="button" className="sb-btn-secondary min-h-11" onClick={() => stage(item.id, view.title, "defer")}>

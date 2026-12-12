@@ -3,6 +3,7 @@ import test from "node:test";
 import { bookingCopyLintViolations } from "@storyboard/shared";
 import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { loadTodayMarks, todayReact } from "./today-marks-harness.mjs";
 
 const item = (patch) => ({
   kind: "venue_replies", key: "venue_replies", rank: 1, title: "Read 2 venue replies",
@@ -23,17 +24,21 @@ const today = (patch) => ({
 
 function load(requests, refreshes, respond = async () => ({ message: "3 follow-ups waiting in Approvals. Nothing was sent." })) {
   let component;
+  const doubles = {
+    "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+    "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } }
+  };
   const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
     imports: {
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
-      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
       "@/lib/band-manager-view": bandManagerView,
       "@/components/mobile/BottomSheet": { BottomSheet: "div" },
-      "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } },
-      react: { useState: (initial) => component.useState(initial) }
+      ...doubles,
+      "./today-marks": loadTodayMarks(doubles),
+      react: todayReact(() => component)
     }
   });
   component = mountComponent(TodayCard);

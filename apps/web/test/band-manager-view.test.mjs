@@ -19,6 +19,7 @@ import {
 } from "../src/lib/band-manager-view.ts";
 import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { loadTodayMarks, todayReact } from "./today-marks-harness.mjs";
 
 const now = new Date("2030-06-16T18:00:00.000Z");
 
@@ -146,17 +147,21 @@ test("venue pipeline stages come from bookings and never invent a last touch", (
 
 function mountToday(nextShows) {
   let mounted;
+  const doubles = {
+    "@/lib/api": { apiFetch: async () => ({}), scopedApiFetch: () => async () => ({}) },
+    "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } }
+  };
   const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span", SurfaceCard: "section" },
       "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
-      "@/lib/api": { apiFetch: async () => ({}), scopedApiFetch: () => async () => ({}) },
       "@/lib/band-manager-view": bandManagerView,
       "@/components/mobile/BottomSheet": { BottomSheet: "div" },
-      "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } },
-      react: { useState: (value) => mounted.useState(value) }
+      ...doubles,
+      "./today-marks": loadTodayMarks(doubles),
+      react: todayReact(() => mounted)
     }
   });
   mounted = mountComponent(TodayCard);

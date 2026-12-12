@@ -150,6 +150,14 @@ test("inline lyrics stay collapsed until opened and the setlist shows the runtim
   const tuning = open.find((node) => node.props?.["aria-label"] === "Tuning for House Lights Down");
   tuning.props.onChange({ target: { value: "Drop D" } });
   assert.equal(layout.tunings.house, "Drop D");
+  layout = defaultShowPacketLayout();
+  const tuningInput = () => view.render(props()).find((node) => node.props?.["aria-label"] === "Tuning for House Lights Down");
+  for (const key of "Half step down") {
+    const input = tuningInput();
+    input.props.onChange({ target: { value: `${input.props.value}${key}` } });
+  }
+  assert.equal(tuningInput().props.value, "Half step down", "spaces survive typing one key at a time");
+  assert.equal(stageSongs(items, layout.tunings)[0].tuning, "Half step down");
   for (const node of open) {
     if (node.type !== "button" && node.type !== "input") continue;
     assert.ok(node.props.style.minHeight >= 44);
