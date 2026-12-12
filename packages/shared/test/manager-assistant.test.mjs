@@ -85,6 +85,8 @@ test("a custom LLM base URL never receives the OpenAI API key", () => {
 });
 
 test("Ask Manager starters stay short enough for a phone chip", () => {
-  assert.equal(shared.ASK_MANAGER_STARTERS.length, 4);
+  assert.equal(shared.ASK_MANAGER_STARTERS.length, 6);
+  assert.equal(shared.ASK_MANAGER_STARTERS.includes("What do we make on the next show?"), true);
+  assert.equal(shared.ASK_MANAGER_STARTERS.includes("Which songs are missing lyrics?"), true);
   for (const prompt of shared.ASK_MANAGER_STARTERS) assert.ok(prompt.length < 80, prompt);
 });

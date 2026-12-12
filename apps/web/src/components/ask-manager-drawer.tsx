@@ -218,12 +218,12 @@ export function AskManagerDrawer({
           ) : null}
           <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto" aria-live="polite">
             {turns.length === 0 ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2">
                 {ASK_MANAGER_STARTERS.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
-                    className="min-h-11 rounded-full border border-[var(--border)] px-3 py-2 text-left text-sm text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-45"
+                    className="min-h-11 min-w-0 max-w-full wrap-anywhere rounded-full border border-[var(--border)] px-3 py-2 text-left text-sm text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] disabled:opacity-45"
                     disabled={!asking || busy}
                     onClick={() => void send(prompt)}
                   >

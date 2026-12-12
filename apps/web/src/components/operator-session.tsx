@@ -5,6 +5,7 @@ import { useState } from "react";
 import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
+import { clearAllCachedStageSetlists } from "@/lib/stage-setlist-cache";
 
 export function BandSwitcher({
   memberships,
@@ -88,6 +89,7 @@ export function OperatorSession({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Sign-out could not be confirmed. Try again.");
     } finally {
+      clearAllCachedStageSetlists();
       setBusy(false);
     }
   }

@@ -17,6 +17,8 @@ const operator = { id: "op1", email: "travis@example.test" };
 
 test("assistant routing keeps reads, drafts, chat, and outside research apart", () => {
   assert.equal(route.classifyManagerAssistant("What's our next show?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("What do we make on the next show?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("Which songs are missing lyrics?").route, "ask");
   assert.equal(route.classifyManagerAssistant("Who hasn't replied in 7 days?").route, "ask");
   assert.equal(route.classifyManagerAssistant("Who hasn't replied in 7 days?").suggestGrokBot, false);
   const draft = route.classifyManagerAssistant("Draft a venue follow-up");

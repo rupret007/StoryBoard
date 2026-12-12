@@ -4,6 +4,8 @@ import type { StructuredCommandIntent } from "./schemas/command-execute";
 /** Starter prompts for the global Ask Manager drawer. */
 export const ASK_MANAGER_STARTERS = [
   "What's our next show?",
+  "What do we make on the next show?",
+  "Which songs are missing lyrics?",
   "Who hasn't replied in 7 days?",
   "Add a rehearsal Thursday",
   "Draft a venue follow-up"

@@ -42,8 +42,10 @@ export type CachedStageEnvelope = {
   payload: CachedStageSetlist;
 };
 
+const STAGE_SETLIST_CACHE_PREFIX = "storyboard:stage-setlist:v1:";
+
 export function stageSetlistCacheKey(artistId: string, setlistId: string) {
-  return `storyboard:stage-setlist:v1:${artistId}:${setlistId}`;
+  return `${STAGE_SETLIST_CACHE_PREFIX}${artistId}:${setlistId}`;
 }
 
 /** 401/403/404 must not use the cache. Network, abort, and 5xx may. */
@@ -101,6 +103,14 @@ export function readCachedStageSetlist(artistId: string, setlistId: string): Cac
     return null;
   }
   if (!raw) return null;
+  if (raw.length > STAGE_SETLIST_CACHE_LIMIT) {
+    try {
+      stageStorage()?.removeItem(stageSetlistCacheKey(artist, setlist));
+    } catch {
+      // The oversized value is still unreadable.
+    }
+    return null;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -118,6 +128,30 @@ export function clearCachedStageSetlist(artistId: string, setlistId: string) {
     stageStorage()?.removeItem(stageSetlistCacheKey(artist, setlist));
   } catch {
     // Private mode and blocked storage leave the screen on the error state.
+  }
+}
+
+/** Drop every cached stage setlist. Other localStorage keys stay. Safe when storage throws or is missing. */
+export function clearAllCachedStageSetlists() {
+  try {
+    const storage = stageStorage();
+    if (!storage || typeof storage.key !== "function") return;
+    const keys: string[] = [];
+    const total = storage.length;
+    if (typeof total !== "number" || !Number.isFinite(total) || total < 0) return;
+    for (let index = 0; index < total; index += 1) {
+      const key = storage.key(index);
+      if (typeof key === "string" && key.startsWith(STAGE_SETLIST_CACHE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) {
+      try {
+        storage.removeItem(key);
+      } catch {
+        // One blocked key does not keep the rest of the cache.
+      }
+    }
+  } catch {
+    // Private mode, SSR, and blocked storage still finish sign-out.
   }
 }
 
