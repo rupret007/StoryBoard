@@ -43,6 +43,9 @@ test("assistant routing keeps reads, drafts, chat, and outside research apart", 
   assert.equal(route.classifyManagerAssistant("What do we still need to do?").route, "ask");
   assert.equal(route.classifyManagerAssistant("open tasks").route, "ask");
   assert.equal(route.classifyManagerAssistant("Delete the overdue task").route, "chat");
+  assert.equal(route.classifyManagerAssistant("Could you please mark the overdue tasks done").route, "chat");
+  assert.equal(route.classifyManagerAssistant("What's overdue on invoices?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("What's overdue on invoices?").commandIntent, null);
   assert.equal(route.classifyManagerAssistant("Cancel the next rehearsal").route, "chat");
   assert.equal(route.classifyManagerAssistant("overdue").commandIntent, "list_overdue_tasks");
 });

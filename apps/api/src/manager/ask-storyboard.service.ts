@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
-  bandToday, dateTimeLocalToIso, formatRecordedShowTime, holdState, taskOverdueUtcCutoff, zonedDay,
+  bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -58,13 +58,14 @@ function rehearsalFieldLeaks(value: string) {
 /** Recorded rehearsal text with controls and bidi removed. Emails, phones, and tokens are omitted. */
 function safeRehearsalText(value: string | null | undefined): string | null {
   if (typeof value !== "string" || !value) return null;
-  // Zero-width marks come out before the email, phone, and token checks so they cannot hide a leak.
-  const source = value.replace(/[\u200B-\u200D\uFEFF\u2060]/g, "");
+  // Soft hyphens, zero-width marks, and bidi overrides are deleted, not turned into spaces, before the leak check.
+  const source = value.replace(/[\u00AD\u200B-\u200D\uFEFF\u2060\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
   let cleaned = "";
   let packed = "";
   for (const char of source) {
     const code = char.codePointAt(0) ?? 0;
-    if (code <= 31 || code === 127 || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029 || REHEARSAL_BIDI.has(code)) {
+    if (REHEARSAL_BIDI.has(code)) continue;
+    if (code <= 31 || code === 127 || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
       cleaned += " ";
       continue;
     }
@@ -103,21 +104,14 @@ function rehearsalStillOpen(startsAt: Date | string | null | undefined, endsAt: 
   return until >= now.getTime();
 }
 
-function bandDayStart(now: Date, zone: string): Date {
-  const day = zonedDay(now, zone);
-  if (!day) return taskOverdueUtcCutoff(now);
-  const local = dateTimeLocalToIso(`${day}T00:00`, zone);
-  return local.ok ? new Date(local.value) : taskOverdueUtcCutoff(now);
-}
-
 /** Titles and reasons with invisible characters removed before email, phone, token, and query-URL redaction. */
 function scrubTaskText(value: string | null | undefined): string {
   if (typeof value !== "string" || !value) return "";
   let cleaned = "";
   for (const char of value) {
     const code = char.codePointAt(0) ?? 0;
-    if ((code >= 0x200b && code <= 0x200d) || code === 0xfeff || code === 0x2060) continue;
-    if (code === 0x09 || code === 0x0a || code === 0x0d || code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029 || REHEARSAL_BIDI.has(code)) {
+    if (code === 0x00ad || (code >= 0x200b && code <= 0x200d) || code === 0xfeff || code === 0x2060 || REHEARSAL_BIDI.has(code)) continue;
+    if (code === 0x09 || code === 0x0a || code === 0x0d || code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
       cleaned += " ";
       continue;
     }
@@ -138,24 +132,22 @@ function scrubTaskText(value: string | null | undefined): string {
     .trim();
 }
 
-function openTaskDueLabel(dueAt: Date | null | undefined, now: Date, zone: string): string | null {
-  if (!(dueAt instanceof Date) || !Number.isFinite(dueAt.getTime())) return null;
-  const dueDay = zonedDay(dueAt, zone);
-  const today = zonedDay(now, zone);
-  if (!dueDay || !today) return null;
-  if (dueDay < today) return "overdue";
-  if (dueDay === today) return "today";
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: zone }).format(dueAt);
+/** UTC calendar day, matching My Tasks and list_overdue_tasks. A due date later today is not overdue. */
+function openTaskDueLabel(dueAt: Date | null | undefined, now: Date): string | null {
+  const due = describeTaskDueDate(dueAt, now);
+  if (!due) return null;
+  if (due.timing === "past") return "overdue";
+  if (due.timing === "today") return "today";
+  return due.label;
 }
 
 function compareOpenTasks(
   left: { id: string; dueAt: Date | null; createdAt: Date },
   right: { id: string; dueAt: Date | null; createdAt: Date },
-  now: Date,
-  zone: string
+  now: Date
 ) {
   const rank = (row: { dueAt: Date | null }) => {
-    const label = openTaskDueLabel(row.dueAt, now, zone);
+    const label = openTaskDueLabel(row.dueAt, now);
     if (label === "overdue") return 0;
     if (label) return 1;
     return 2;
@@ -801,12 +793,7 @@ export class AskStoryBoardService {
   }
 
   private async openTasks(artistId: string, now: Date): Promise<Answer> {
-    const settings = await this.prisma.client.managerSettings.findUnique({
-      where: { artistId },
-      select: { artistId: true, timezone: true }
-    });
-    const zone = usableTimeZone(settings?.artistId === artistId ? settings.timezone : null) ?? "America/Chicago";
-    const cutoff = bandDayStart(now, zone);
+    const cutoff = taskOverdueUtcCutoff(now);
     const openWhere = { artistId, status: { not: "done" as const } };
     const [listed, openScan, overdueScan] = await Promise.all([
       this.prisma.client.task.findMany({
@@ -829,7 +816,7 @@ export class AskStoryBoardService {
     const ownOpen = openScan.filter((row) => row.artistId === artistId && row.status !== "done");
     const openCapped = ownOpen.length > OPEN_TASK_COUNT_CAP;
     const openCount = Math.min(ownOpen.length, OPEN_TASK_COUNT_CAP);
-    const ownOverdue = overdueScan.filter((row) => row.artistId === artistId && row.status !== "done" && row.dueAt instanceof Date && row.dueAt < cutoff);
+    const ownOverdue = overdueScan.filter((row) => row.artistId === artistId && row.status !== "done" && describeTaskDueDate(row.dueAt, now)?.timing === "past");
     const overdueCapped = ownOverdue.length > OPEN_TASK_COUNT_CAP;
     const overdueCount = Math.min(ownOverdue.length, OPEN_TASK_COUNT_CAP);
     const tasksLink = evidence("open-tasks", "Tasks", "/tasks", openCount ? `${openCount} open` : "No open tasks", {
@@ -840,7 +827,7 @@ export class AskStoryBoardService {
     }
     const shown = listed
       .filter((row) => row.artistId === artistId && row.status !== "done")
-      .sort((left, right) => compareOpenTasks(left, right, now, zone))
+      .sort((left, right) => compareOpenTasks(left, right, now))
       .slice(0, OPEN_TASK_SHOWN);
     const openSummary = openCapped ? `At least ${OPEN_TASK_COUNT_CAP} open tasks` : `${openCount} open ${openCount === 1 ? "task" : "tasks"}`;
     const overdueSummary = overdueCapped ? `At least ${OPEN_TASK_COUNT_CAP} overdue` : overdueCount > 0 ? `${overdueCount} overdue` : "";
@@ -848,7 +835,7 @@ export class AskStoryBoardService {
     const lines = shown.map((task) => {
       const title = scrubTaskText(task.title) || "Task";
       const status = task.status === "blocked" ? "blocked" : task.status === "in_progress" ? "in progress" : "todo";
-      const due = openTaskDueLabel(task.dueAt, now, zone);
+      const due = openTaskDueLabel(task.dueAt, now);
       const reason = task.status === "blocked" ? scrubTaskText(task.blockedReason) : "";
       return `• ${status} — ${title}${due ? ` — ${due}` : ""}${reason ? ` — ${reason}` : ""}`;
     });

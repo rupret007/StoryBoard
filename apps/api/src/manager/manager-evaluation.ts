@@ -550,12 +550,14 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && askIntent("Complete the task").kind === "overview"
     && askIntent("Delete the task").kind === "overview"
     && askIntent("Mark the task done").kind === "overview"
+    && askIntent("Could you please mark the overdue tasks done").kind === "overview"
+    && askIntent("What's overdue on invoices?").kind === "overview"
     && askIntent("What's our next show?").kind === "next_show"
     && askIntent("When is our next rehearsal?").kind === "next_rehearsal";
   return [
     ...chatResults,
     { name: "next-rehearsal-intent-stays-off-show-routes", source: "golden", passed: nextRehearsalIntent, detail: "A rehearsal or practice question is next_rehearsal and does not take next show, deal, missing lyrics, money, an add or cancel request, a reply question, or practice-as-a-verb." },
-    { name: "open-tasks-intent-stays-behind-writes", source: "golden", passed: openTasksIntent, detail: "An open-task or overdue question is open_tasks. Creating, completing, or deleting a task stays a write, and show and rehearsal questions keep their routes." },
+    { name: "open-tasks-intent-stays-behind-writes", source: "golden", passed: openTasksIntent, detail: "An open-task or overdue question is open_tasks. Creating, completing, deleting, or politely marking a task stays a write. Invoice questions, show questions, and rehearsal questions keep their routes." },
     { name: "accepted-work-has-durable-destination", source: "golden", passed: linkedTaskFollowThrough.state === "in_motion" && linkedTaskFollowThrough.stage === "task_in_progress" && linkedTaskFollowThrough.target.kind === "task" && linkedTaskFollowThrough.target.id === "task-follow-through" && linkedTaskFollowThrough.destination?.href === "/tasks", detail: "Accepted Manager work is projected from the authoritative linked task and carries a direct workspace destination." },
     { name: "actionless-acceptance-does-not-disappear", source: "golden", passed: actionlessFollowThrough.state === "needs_action" && actionlessFollowThrough.stage === "needs_tracking" && !actionlessFollowThrough.canAccept && !actionlessSuppressed, detail: "Legacy actionless acceptance remains visible for resolution and is never mislabeled as executable or suppressed as open work." },
     { name: "approval-follow-through-separates-human-stages", source: "golden", passed: pendingApprovalFollowThrough.stage === "awaiting_approval" && pendingApprovalFollowThrough.state === "needs_action" && executableApprovalFollowThrough.stage === "awaiting_execution" && executableApprovalFollowThrough.state === "needs_action", detail: "Pending approval and approved-but-not-executed work remain distinct human decisions." },

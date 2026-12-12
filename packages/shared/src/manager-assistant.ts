@@ -20,9 +20,10 @@ export const ASK_MANAGER_INTENTS_BEFORE_REHEARSAL = ["money", "missing_lyrics", 
 const nextShowQuestion = /\bnext (?:confirmed )?(?:show|gig)\b/i;
 const nextRehearsalQuestion = /\b(?:next|upcoming)\s+(?:rehearsals?|practices?)\b|\b(?:rehearsal|practice)\s+schedules?\b|\b(?:when|what time)\b[^?\n]{0,80}\b(?:rehearsals?|practices?)\b(?!\s+(?:the|a|an|our|some|scales|songs|parts|licks|solos|chops|riffs|tunes|music)\b)/i;
 const openTasksQuestion = /\b(?:open|overdue|band) tasks?\b|\btasks? (?:are|is) (?:still )?open\b|\bwhat(?:'s| is) overdue\b|\bwhat do we (?:still )?need to do\b/i;
+const invoiceQuestion = /\b(?:invoices?|bills?)\b/i;
 const unansweredQuestion = /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i;
 const inviteQuestion = /\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i;
-const recordWrite = /^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:add|create|make|schedule|draft|record|book|cancel|delete|remove|complete|finish|mark|start|begin|resume|unblock|block|move|reschedule|postpone|update|change|clear|assign|set)\b/i;
+const recordWrite = /^(?:(?:please|kindly)\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:add|create|make|schedule|draft|record|book|cancel|delete|remove|complete|finish|mark|start|begin|resume|unblock|block|move|reschedule|postpone|update|change|clear|assign|set)\b/i;
 
 function askText(question: string) {
   return question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
@@ -59,6 +60,7 @@ export function asksAboutNextRehearsal(question: string): boolean {
 export function asksAboutOpenTasks(question: string): boolean {
   const value = askText(question);
   if (!value || asksToChangeRecords(value)) return false;
+  if (invoiceQuestion.test(value)) return false;
   if (nextShowQuestion.test(value) || asksAboutNextRehearsal(value)) return false;
   return openTasksQuestion.test(value);
 }

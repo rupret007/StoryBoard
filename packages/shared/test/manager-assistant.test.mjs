@@ -117,6 +117,9 @@ test("open task questions stay reads and writes stay out of the list", () => {
   assert.equal(shared.asksAboutOpenTasks("Complete the task"), false);
   assert.equal(shared.asksAboutOpenTasks("Delete the task"), false);
   assert.equal(shared.asksAboutOpenTasks("Mark the task done"), false);
+  assert.equal(shared.asksAboutOpenTasks("Could you please mark the overdue tasks done"), false);
+  assert.equal(shared.asksToChangeRecords("Could you please mark the overdue tasks done"), true);
+  assert.equal(shared.asksAboutOpenTasks("What's overdue on invoices?"), false);
   assert.equal(shared.asksAboutOpenTasks("What's our next show?"), false);
   assert.equal(shared.asksAboutOpenTasks("When is our next rehearsal?"), false);
   assert.equal(shared.asksAboutOpenTasks("Cancel the next rehearsal"), false);

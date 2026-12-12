@@ -14,21 +14,21 @@ function isControl(code: number) {
   return code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029;
 }
 
-function isZeroWidth(code: number) {
-  return (code >= 0x200b && code <= 0x200d) || code === 0xfeff || code === 0x2060;
+function isHiddenFormat(code: number) {
+  return code === 0x00ad || (code >= 0x200b && code <= 0x200d) || code === 0xfeff || code === 0x2060 || BIDI.has(code);
 }
 
 /**
- * Drop invisible characters before redaction so a zero-width mark cannot split an email or phone.
- * Control characters and bidi overrides become spaces and do not survive into the clipboard text.
+ * Soft hyphens, zero-width marks, and bidi overrides are deleted before redaction so they cannot split an email or phone.
+ * Other control characters become spaces and do not survive into the clipboard text.
  */
 function scrubTaskCopy(value: string | null | undefined): string {
   if (typeof value !== "string" || !value) return "";
   let cleaned = "";
   for (const char of value) {
     const code = char.codePointAt(0) ?? 0;
-    if (isZeroWidth(code)) continue;
-    if (isControl(code) || BIDI.has(code)) {
+    if (isHiddenFormat(code)) continue;
+    if (isControl(code)) {
       cleaned += " ";
       continue;
     }

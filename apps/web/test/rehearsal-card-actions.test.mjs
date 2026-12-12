@@ -91,16 +91,49 @@ test("copy text keeps recorded rehearsal fields and drops contact details", () =
   assert.equal(hiddenEmail.includes("@"), false);
   assert.equal(hiddenEmail.includes("555"), false);
   assert.match(hiddenEmail, /^Rehearsal\n/);
+
+  const softHyphen = formatRehearsalCopyText({
+    title: "bob@exa\u00ADmple.com",
+    startsAt: START,
+    timezone: "America/Chicago",
+    locationName: "214\u00AD555\u00AD1234"
+  });
+  assertPlain(softHyphen);
+  assert.equal(softHyphen.includes("bob@"), false);
+  assert.equal(softHyphen.includes("@"), false);
+  assert.equal(softHyphen.includes("214"), false);
+  assert.match(softHyphen, /^Rehearsal\n/);
+
+  const bidiEmail = formatRehearsalCopyText({
+    title: "bob@exa\u202Emple.com",
+    startsAt: START,
+    timezone: "America/Chicago",
+    locationName: "Room A"
+  });
+  assert.equal(bidiEmail.includes("bob@"), false);
+  assert.equal(bidiEmail.includes("@"), false);
+  assert.match(bidiEmail, /^Rehearsal\n/);
+  assert.match(bidiEmail, /Room A/);
 });
 
 test("calendar visibility checks the start without building the file", () => {
-  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: START }), true);
-  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: "  2026-12-09T01:00:00.000Z  " }), true);
-  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: "not-a-date" }), false);
-  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: "   " }), false);
-  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: null }), false);
+  const starts = [
+    { startsAt: START },
+    { startsAt: "  2026-12-09T01:00:00.000Z  " },
+    { startsAt: "not-a-date" },
+    { startsAt: "   " },
+    { startsAt: null }
+  ];
+  assert.equal(canBuildRehearsalCalendarIcs(starts[0]), true);
+  assert.equal(canBuildRehearsalCalendarIcs(starts[1]), false);
+  assert.equal(canBuildRehearsalCalendarIcs(starts[2]), false);
+  assert.equal(canBuildRehearsalCalendarIcs(starts[3]), false);
+  assert.equal(canBuildRehearsalCalendarIcs(starts[4]), false);
   assert.equal(canBuildRehearsalCalendarIcs(null), false);
   assert.equal(canBuildRehearsalCalendarIcs({}), false);
+  for (const row of starts) {
+    assert.equal(canBuildRehearsalCalendarIcs(row), buildRehearsalCalendarIcs(row) != null);
+  }
   const client = readFileSync(fileURLToPath(new URL("../src/app/(app)/rehearsals/rehearsals-client.tsx", import.meta.url)), "utf8");
   assert.equal(client.includes("canBuildRehearsalCalendarIcs(row)"), true);
   assert.equal(client.includes("Boolean(buildRehearsalCalendarIcs(row))"), false);

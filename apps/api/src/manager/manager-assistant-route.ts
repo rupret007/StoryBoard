@@ -56,7 +56,7 @@ function matchCommand(text: string, original: string): { intent: StructuredComma
   if (text.includes("venue") && (text.includes("rank") || text.includes("fit") || text.includes("driving") || text.includes("distance"))) {
     return { intent: "rank_venues_by_fit" };
   }
-  if (text.includes("overdue") && askIntent(original).kind !== "open_tasks" && !asksToChangeRecords(original)) {
+  if (text.includes("overdue") && !/\b(?:invoices?|bills?)\b/.test(text) && askIntent(original).kind !== "open_tasks" && !asksToChangeRecords(original)) {
     return { intent: "list_overdue_tasks" };
   }
   if (text.includes("follow up") || text.includes("follow-up") || text.includes("stale")) {

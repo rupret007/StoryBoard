@@ -73,6 +73,18 @@ test("open task copy text strips hidden characters, redacts contact details, and
   assert.equal(undated, "Open tasks\n• todo — Confirm doors");
   assert.equal(undated.includes("overdue"), false);
   assert.equal(undated.includes("today"), false);
+
+  const hidden = formatOpenTasksCopyText([
+    { title: "Email bob@exa\u00ADmple.com about the plot", status: "todo", blockedReason: "Call 214\u00AD555\u00AD1234" },
+    { title: "Email bob@exa\u202Emple.com", status: "blocked", blockedReason: "214\u00AD555\u00AD1234" }
+  ], NOW);
+  assertPlain(hidden);
+  assert.equal(hidden.includes("bob@"), false);
+  assert.equal(hidden.includes("example.com"), false);
+  assert.equal(hidden.includes("214"), false);
+  assert.equal(hidden.includes("@"), false);
+  assert.match(hidden, /Email \[redacted\] about the plot — Call \[redacted\]/);
+  assert.match(hidden, /Email \[redacted\] — \[redacted\]/);
 });
 
 function createHooks() {
