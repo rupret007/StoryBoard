@@ -21,6 +21,13 @@ import Link from "next/link";
 import type { TodayNextShow } from "@/lib/band-manager-view";
 import { BandmateQuickStart } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
+import { NextShowReadiness } from "./next-show-readiness";
+import {
+  buildNextShowReadiness,
+  pickNextShowForReadiness,
+  settledData,
+  type NextShowReadinessModel
+} from "./next-show-readiness-model";
 import { TodayCard, type ManagerToday } from "./today-card";
 
 type TodayMemberships = {
@@ -38,6 +45,7 @@ export default async function DashboardPage() {
   let today: ManagerToday | null = null;
   let todayLoadError = false;
   let nextShows: TodayNextShow[] = [];
+  let readiness: NextShowReadinessModel | null = null;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -141,6 +149,26 @@ export default async function DashboardPage() {
         status: show.status
       }];
     }
+    try {
+      const activeArtistId = today?.scope?.activeArtistId ?? today?.artistId ?? null;
+      const show = pickNextShowForReadiness(nextShows, activeArtistId);
+      if (show) {
+        const options = { cache: "no-store" as const, artistId: show.artistId };
+        const [eventResult, songsResult, dealsResult] = await Promise.allSettled([
+          serverApiFetch<unknown>(`/events/${encodeURIComponent(show.id)}`, options),
+          serverApiFetch<unknown>("/songs", options),
+          serverApiFetch<unknown>("/deals", options)
+        ]);
+        readiness = buildNextShowReadiness({
+          show,
+          event: settledData(eventResult),
+          songs: settledData(songsResult),
+          deals: settledData(dealsResult)
+        });
+      }
+    } catch {
+      readiness = null;
+    }
   } catch {
     dashboardLoadError = true;
   }
@@ -169,6 +197,7 @@ export default async function DashboardPage() {
         {setupCard}
         <ComingUpCard week={bandWeek} />
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
+        {readiness ? <NextShowReadiness model={readiness} /> : null}
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -215,6 +244,7 @@ export default async function DashboardPage() {
       />
 
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
+      {readiness ? <NextShowReadiness model={readiness} /> : null}
       <ComingUpCard week={bandWeek} />
       <BandmateQuickStart bands={bandNames} />
       {setupCard}

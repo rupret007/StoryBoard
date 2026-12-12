@@ -431,6 +431,11 @@ function MusicWorkspace({ available, ...props }: MusicSnapshot & { available: bo
   </div>;
 }
 
+/** Active songs only. Returns a new list and does not change the server snapshot. */
+export function activeSongsForLyricLibrary<T extends { active?: boolean | null }>(songs: readonly T[]): T[] {
+  return songs.filter((song) => song.active !== false);
+}
+
 function Music({ artistId, canManage, songs, setlists, events, readiness, busy, create, openWorkspace }: { artistId: string | null; canManage: boolean; songs: Song[]; setlists: Setlist[]; events: BandEvent[]; readiness: ShowReadiness[]; busy: boolean; create: Mutate; openWorkspace: OpenWorkspace }) {
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState("");
@@ -444,7 +449,8 @@ function Music({ artistId, canManage, songs, setlists, events, readiness, busy, 
     setlists: setlists.map((setlist) => ({ sourceKey: setlist.sourceKey ?? null }))
   });
   const vaultFraming = catalogWorkspaceUsesVaultFraming(catalogStatus);
-  const lyricGapCount = missingLyricsCount(songs);
+  const lyricSongs = activeSongsForLyricLibrary(songs);
+  const lyricGapCount = missingLyricsCount(lyricSongs);
   if (lyricsBandId !== artistId) {
     setLyricsBandId(artistId);
     if (missingLyricsOnly) setMissingLyricsOnly(false);
@@ -453,7 +459,7 @@ function Music({ artistId, canManage, songs, setlists, events, readiness, busy, 
   }
   const missingLyricsOnlyActive = lyricsBandId === artistId && lyricGapCount > 0 && missingLyricsOnly;
   const librarySongs = missingLyricsOnlyActive
-    ? songs.filter((song) => {
+    ? lyricSongs.filter((song) => {
       const coverage = songLyricCoverage(song);
       return !coverage.hasLyrics && !coverage.hasDoc;
     })

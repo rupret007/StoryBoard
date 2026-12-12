@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   setSongTuning, stageRuntimeLabel, stageRuntimeSummary, stageSongs, stageTapStyle,
   type StagePacketItem, type StagePacketLayout
@@ -31,10 +31,14 @@ export function StageSetlist({
   onLayout: (layout: StagePacketLayout) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const rowRef = useRef<HTMLLIElement | null>(null);
   const songs = stageSongs(items, layout.tunings);
   const runtime = stageRuntimeLabel(stageRuntimeSummary(songs));
   const requested = typeof currentIndex === "number" ? currentIndex : songs.findIndex((song) => song.id === activeId);
   const jumpIndex = clampItemIndex(requested, songs.length);
+  useEffect(() => {
+    rowRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [activeId]);
 
   return (
     <div className="min-w-0 max-w-full" style={{ maxWidth: "100%", overflowX: "hidden", overflowWrap: "anywhere" }} data-testid="stage-setlist">
@@ -63,6 +67,8 @@ export function StageSetlist({
           return (
             <li
               key={song.id}
+              ref={active ? rowRef : undefined}
+              aria-current={active ? "true" : undefined}
               className={active ? "min-w-0 rounded-lg border border-[#22d3ee] bg-[#111827] p-3" : "min-w-0 rounded-lg border border-zinc-700 bg-[#111827] p-3"}
               data-active={active ? "true" : "false"}
             >

@@ -20,11 +20,15 @@ import type { BandEvent, EventDayOfResponse } from "@/lib/types";
 import type { AdvancePacketView } from "../operations/advance-packet-card";
 import { ShowDayClient, type ShowDayModel } from "./show-day-client";
 
+function showDayEventQuery(value: string | string[] | undefined) {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
 export default async function ShowDayPage({ searchParams }: {
-  searchParams?: Promise<{ event?: string | string[] }>;
+  searchParams?: Promise<{ event?: string | string[]; eventId?: string | string[] }>;
 } = {}) {
   const query = await searchParams;
-  const requested = typeof query?.event === "string" ? query.event : undefined;
+  const requested = showDayEventQuery(query?.eventId) ?? showDayEventQuery(query?.event);
   let model: ShowDayModel | null = null;
   let empty = "No show is recorded yet.";
   let loadError = "";

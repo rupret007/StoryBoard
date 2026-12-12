@@ -37,7 +37,11 @@ function mount(componentPath, exportName) {
   let mounted;
   const loaded = loadWebModule(componentPath, {
     imports: {
-      react: { useState: (initial) => mounted.useState(initial) },
+      react: {
+        useState: (initial) => mounted.useState(initial),
+        useRef(initial) { return { current: initial }; },
+        useEffect() {}
+      },
       "./show-packet": packetModule
     }
   });

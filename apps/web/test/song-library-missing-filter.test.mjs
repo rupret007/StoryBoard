@@ -210,3 +210,30 @@ test("the missing-lyrics toggle hides at zero, resets when the band changes, and
   assert.match(source, /aria-pressed=\{missingLyricsOnlyActive\}/);
   assert.match(source, /canManage=\{props\.canManage && available\}/);
 });
+
+test("missing-lyrics count and toggle ignore inactive songs and leave the server list unchanged", () => {
+  const library = loadLibrary();
+  const songs = [
+    song("active-covered", "Chorus"),
+    song("active-missing", null, null),
+    { ...song("inactive-missing", null, "http://docs.example.test/nope"), active: false },
+    { ...song("inactive-covered", "Verse"), active: false },
+    { ...song("unset-active", null, "https://user:secret@docs.example.test/lyrics"), active: undefined }
+  ];
+  const snapshot = songs.map((song) => ({ ...song }));
+  const music = openMusic(library, songs, "band-a");
+  const initial = music.render();
+  assert.match(elements(initial).map((node) => node.props?.children).flat().join(" "), /2 songs have no lyrics/);
+  assert.deepEqual(songIds(initial), ["active-covered", "active-missing", "inactive-missing", "inactive-covered", "unset-active"]);
+
+  toggle(initial).props.onClick();
+  const filtered = music.render();
+  assert.equal(toggle(filtered).props["aria-pressed"], true);
+  assert.deepEqual(songIds(filtered), ["active-missing", "unset-active"]);
+  assert.deepEqual(songs.map((song) => song.id), snapshot.map((song) => song.id));
+  assert.equal(songs[2].active, false);
+  assert.equal(songs.length, snapshot.length);
+
+  toggle(filtered).props.onClick();
+  assert.deepEqual(songIds(music.render()), snapshot.map((song) => song.id));
+});
