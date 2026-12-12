@@ -503,6 +503,11 @@ test("a newer offer withdraws a waiting counter and leaves a sent counter record
   };
   await newerReply("We can pay $700.", 70000);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: countered.approval.id } })).status, "expired");
+  const withdrawn = await client.auditEvent.findFirstOrThrow({
+    where: { artistId, aggregateId: deal.id, action: "deal.offer_updated" }, orderBy: { createdAt: "asc" }
+  });
+  assert.equal(withdrawn.metadata.withdrewCounter, true);
+  assert.deepEqual(withdrawn.metadata.expiredApprovalIds, [countered.approval.id]);
   const [revised] = await ctx.deals.list(artistId);
   assert.equal(revised.status, "proposed");
   assert.equal(revised.counter, null);
@@ -565,5 +570,41 @@ test("a newer offer leaves an approved in-flight counter for reconciliation and 
   assert.equal(inflight.status, "approved");
   assert.ok(inflight.executionAttemptedAt);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: waiting.id } })).status, "expired");
+  const updated = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: deal.id, action: "deal.offer_updated" } });
+  assert.equal(updated.metadata.withdrewCounter, false);
+  assert.deepEqual(updated.metadata.expiredApprovalIds, [waiting.id], "the audit names drafts expired without a counter");
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
+
+test("deciding an offer withdraws drafts still waiting to answer it, and the audit names them", async () => {
+  const ctx = await band("decide");
+  const artistId = ctx.artist.id;
+  const draft = (opportunity, reply, payload) => client.approvalRequest.create({
+    data: {
+      artistId, opportunityId: opportunity.id, title: "Example draft", status: "pending", actionType: "outbound_email_batch",
+      payload: { bookingReplyId: reply.id, drafts: [], ...payload }
+    }
+  });
+  const status = async (id) => (await client.approvalRequest.findUniqueOrThrow({ where: { id } })).status;
+  const audited = async (dealId, action) => (await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: dealId, action } })).metadata;
+
+  const passing = await offerReply(ctx, "Example Pass Hall", { date: "2027-04-03" });
+  const { deal: passed } = await ctx.deals.start(artistId, { replyId: passing.reply.id }, ctx.actor);
+  const counter = await ctx.deals.prepareCounter(artistId, passed.id, { feeMinor: 50000 }, ctx.actor);
+  const offerCheck = await draft(passing.opportunity, passing.reply, { offerCoachKey: `campaign:${passing.reply.id}` });
+  const confirmation = await draft(passing.opportunity, passing.reply, {});
+  await ctx.deals.pass(artistId, passed.id, ctx.actor);
+  assert.equal(await status(counter.approval.id), "expired", "a counter cannot go out after the band passed");
+  assert.equal(await status(offerCheck.id), "expired");
+  assert.equal(await status(confirmation.id), "pending", "drafts that do not answer this offer stay for a person to decide");
+  assert.deepEqual((await audited(passed.id, "deal.passed")).expiredApprovalIds.toSorted(), [counter.approval.id, offerCheck.id].toSorted());
+
+  const accepting = await offerReply(ctx, "Example Accept Hall", { date: "2027-04-10" });
+  const { deal: accepted } = await ctx.deals.start(artistId, { replyId: accepting.reply.id }, ctx.actor);
+  const staleCounter = await ctx.deals.prepareCounter(artistId, accepted.id, { feeMinor: 60000 }, ctx.actor);
+  const booked = await ctx.deals.accept(artistId, accepted.id, { basis: "their_offer" }, ctx.actor);
+  assert.equal(await status(staleCounter.approval.id), "expired", "a counter cannot go out after the band took their offer");
+  assert.equal(await status(booked.approval.id), "pending", "the acceptance draft still waits for a person");
+  assert.deepEqual((await audited(accepted.id, "deal.accepted")).expiredApprovalIds, [staleCounter.approval.id]);
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
