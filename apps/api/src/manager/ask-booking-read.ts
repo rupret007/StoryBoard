@@ -1,4 +1,5 @@
 import {
+  bandToday,
   bookingStageNextAction,
   bookingStages,
   describeBookingTarget,
@@ -44,7 +45,7 @@ const HOLD_STATUS: Record<HoldState, string> = {
   active: "Held",
   expiring: "Ends soon",
   no_expiry: "No last day",
-  expired: "Ran out"
+  expired: "expired — ran out"
 };
 
 function rowsOf<T>(rows: readonly T[] | null | undefined): T[] {
@@ -84,10 +85,11 @@ function stageOf(stage: string | null | undefined): BookingStageValue {
   return (bookingStages as readonly string[]).includes(stage ?? "") ? stage as BookingStageValue : "target";
 }
 
-function dateLabel(value: Date | string | null | undefined, now: Date): string | null {
-  const instant = parseInstant(value);
-  if (!instant) return null;
-  const described = describeTaskDueDate(instant, now);
+/** Label the stored calendar day against the band's local today. */
+function dateLabel(value: Date | string | null | undefined, today: string): string | null {
+  const key = utcDayKey(value);
+  if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return null;
+  const described = describeTaskDueDate(`${key}T12:00:00.000Z`, new Date(`${today}T12:00:00.000Z`));
   if (!described) return null;
   const flag = described.timing === "past" ? " (passed)" : described.timing === "today" ? " (today)" : "";
   return `${described.label}${flag}`;
@@ -163,75 +165,106 @@ function compareDeals(left: BookingPipelineDeal, right: BookingPipelineDeal, now
   return left.id.localeCompare(right.id);
 }
 
-type ActiveHold = HoldReadRow & { state: Exclude<HoldState, "expired"> };
+type ListedHold = HoldReadRow & { state: HoldState };
 
-/** Active, expiring, and no-expiry holds. Dates use the UTC calendar day. Nothing is sent. */
+/**
+ * Holds for this band, including expired holds that still need a confirm or release.
+ * "Today" is the band's local calendar day, matching the Holds panel. Nothing is sent.
+ */
 export function presentHoldsRead(
   artistId: string,
   rows: readonly HoldReadRow[] | null | undefined,
-  now: Date
-): BookingRead & { active: number; expiring: number } {
-  const today = utcDayKey(now) ?? "1970-01-01";
-  const active = rowsOf(rows).flatMap((row) => {
+  now: Date,
+  timeZone = "UTC"
+): BookingRead & { active: number; expiring: number; expired: number } {
+  const today = bandToday(now, timeZone);
+  const seen = new Set<string>();
+  const listed = rowsOf(rows).flatMap((row) => {
     if (row.artistId !== artistId) return [];
     if (row.stage && row.stage !== "hold") return [];
-    const state = holdState(utcDayKey(row.holdExpiresOn), today);
-    if (state === "expired") return [];
-    return [{ ...row, state }];
+    if (seen.has(row.id)) return [];
+    seen.add(row.id);
+    return [{ ...row, state: holdState(utcDayKey(row.holdExpiresOn), today) }];
   });
-  if (!active.length) {
+  const preferred = preferHolds(listed);
+  if (!preferred.length) {
     return {
       answer: "This band has no active holds.\nOpen booking at /booking.",
       summary: "No active holds",
       total: 0,
       active: 0,
       expiring: 0,
+      expired: 0,
       href: BOOKING_HREF
     };
   }
-  const capped = active.length > HOLD_CAP;
-  const counted = capped ? active.slice(0, HOLD_CAP) : active;
+  const capped = preferred.length > HOLD_CAP;
+  const counted = capped ? preferred.slice(0, HOLD_CAP) : preferred;
   counted.sort(compareHolds);
   const expiring = counted.filter((row) => row.state === "expiring").length;
+  const expired = counted.filter((row) => row.state === "expired").length;
+  const live = counted.length - expired;
   const shown = counted.slice(0, HOLD_SHOWN);
-  const noun = capped ? `At least ${HOLD_CAP} active holds` : `${counted.length} active ${counted.length === 1 ? "hold" : "holds"}`;
-  const soon = expiring === 0 ? "" : expiring === 1 ? " 1 ends soon." : ` ${expiring} end soon.`;
+  const headline = holdsHeadline(live, expiring, expired, capped);
   const answer = [
-    `${noun}.${soon}`.trim(),
-    ...shown.map((row) => holdLine(row, now)),
-    ...(counted.length > HOLD_SHOWN ? ["Open booking at /booking for the rest."] : []),
-    "Open booking at /booking."
+    headline,
+    ...shown.map((row) => holdLine(row, today)),
+    counted.length > HOLD_SHOWN ? "Open booking at /booking for the rest." : "Open booking at /booking."
   ].join("\n");
   return {
     answer,
-    summary: noun,
+    summary: headline.replace(/\.$/, ""),
     total: capped ? HOLD_CAP : counted.length,
-    active: capped ? HOLD_CAP : counted.length,
+    active: live,
     expiring,
+    expired,
     href: BOOKING_HREF
   };
 }
 
-function compareHolds(left: ActiveHold, right: ActiveHold) {
-  const order = { expiring: 0, no_expiry: 1, active: 2 } as const;
+/** Live holds first, then the most recently expired, so ancient rows cannot crowd them out. */
+function preferHolds(rows: ListedHold[]): ListedHold[] {
+  const live = rows.filter((row) => row.state !== "expired");
+  const expired = rows.filter((row) => row.state === "expired").sort((left, right) => {
+    const leftDay = utcDayKey(left.holdExpiresOn) ?? "0000-01-01";
+    const rightDay = utcDayKey(right.holdExpiresOn) ?? "0000-01-01";
+    return rightDay.localeCompare(leftDay) || left.id.localeCompare(right.id);
+  });
+  return [...live, ...expired];
+}
+
+function holdsHeadline(live: number, expiring: number, expired: number, capped: boolean): string {
+  if (!live && expired) {
+    if (capped) return `At least ${HOLD_CAP} expired holds need a decision.`;
+    return `${expired} expired ${expired === 1 ? "hold needs" : "holds need"} a decision.`;
+  }
+  const noun = capped ? `At least ${HOLD_CAP} holds` : `${live} active ${live === 1 ? "hold" : "holds"}`;
+  const soon = expiring === 0 ? "" : expiring === 1 ? " 1 ends soon." : ` ${expiring} end soon.`;
+  const ran = expired === 0 ? "" : expired === 1 ? " 1 expired." : ` ${expired} expired.`;
+  return `${noun}.${soon}${ran}`.replace(/[ \t]+/g, " ").trim();
+}
+
+function compareHolds(left: ListedHold, right: ListedHold) {
+  const order = { expiring: 0, no_expiry: 1, active: 2, expired: 3 } as const;
   const group = order[left.state] - order[right.state];
   if (group) return group;
-  const leftDay = utcDayKey(left.holdExpiresOn) ?? "9999-12-31";
-  const rightDay = utcDayKey(right.holdExpiresOn) ?? "9999-12-31";
+  const leftDay = utcDayKey(left.holdExpiresOn) ?? (left.state === "expired" ? "0000-01-01" : "9999-12-31");
+  const rightDay = utcDayKey(right.holdExpiresOn) ?? (right.state === "expired" ? "0000-01-01" : "9999-12-31");
+  if (left.state === "expired" && leftDay !== rightDay) return rightDay.localeCompare(leftDay);
   if (leftDay !== rightDay) return leftDay.localeCompare(rightDay);
   return left.id.localeCompare(right.id);
 }
 
-function holdLine(row: ActiveHold, now: Date): string {
+function holdLine(row: ListedHold, today: string): string {
   const title = scrubCopiedField(row.title) || "Hold";
   const venue = row.venue && row.artistId && row.venue.artistId === row.artistId ? scrubCopiedField(row.venue.name) : "";
   const name = venue ? `${title} at ${venue}` : title;
-  const show = dateLabel(row.targetDate, now);
-  const last = dateLabel(row.holdExpiresOn, now);
+  const show = dateLabel(row.targetDate, today);
+  const last = dateLabel(row.holdExpiresOn, today);
   return [
     `• ${name}`,
     HOLD_STATUS[row.state],
     show ? `show ${show}` : "show date not set",
-    row.state === "no_expiry" ? "no last day" : last ? `last day ${last}` : "last day not set"
-  ].join(" — ");
+    row.state === "no_expiry" ? null : last ? `last day ${last}` : "last day not set"
+  ].filter((part): part is string => Boolean(part)).join(" — ");
 }

@@ -149,6 +149,23 @@ test("booking pipeline and hold questions stay reads and writes stay out", () =>
   assert.equal(shared.asksAboutHolds("Text a hold"), false);
   assert.equal(shared.asksAboutHolds("What's our next show?"), false);
   assert.equal(shared.asksAboutHolds("What tasks are open?"), false);
+  assert.equal(shared.asksToChangeDealOrHold("put a hold on the 20th"), true);
+  assert.equal(shared.asksToChangeDealOrHold("hold the date Dec 20"), true);
+  assert.equal(shared.asksToChangeDealOrHold("hold Dec 20 for Trees"), true);
+  assert.equal(shared.asksToChangeDealOrHold("put the show on hold"), true);
+  assert.equal(shared.asksToChangeDealOrHold("renew the hold"), true);
+  assert.equal(shared.asksToChangeDealOrHold("would you mind confirming the hold"), true);
+  assert.equal(shared.asksToChangeDealOrHold("reply to the hold"), true);
+  assert.equal(shared.asksToChangeDealOrHold("reset the pipeline"), true);
+  assert.equal(shared.asksToChangeDealOrHold("pipeline: add Example Hall"), true);
+  assert.equal(shared.asksToChangeDealOrHold("How many deals did we drop this year?"), false);
+  assert.equal(shared.asksToChangeDealOrHold("Which deals are we waiting to confirm?"), false);
+  assert.equal(shared.asksToChangeDealOrHold("What holds should we release?"), false);
+  assert.equal(shared.asksAboutHolds("What holds should we release?"), true);
+  assert.equal(shared.asksAboutHolds("Who holds the keys?"), false);
+  assert.equal(shared.asksAboutHolds("payout for the hold"), false);
+  assert.equal(shared.asksAboutBookingPipeline("reset the pipeline"), false);
+  assert.equal(shared.asksAboutBookingPipeline("pipeline: add Example Hall"), false);
 });
 
 test("Ask Manager starters stay short enough for a phone chip", () => {

@@ -843,16 +843,27 @@ export class AskStoryBoardService {
   }
 
   private async bandHolds(artistId: string, now: Date): Promise<Answer> {
-    const rows = await this.prisma.client.bookingOpportunity.findMany({
-      where: { artistId, stage: "hold" },
-      select: {
-        id: true, artistId: true, title: true, stage: true, targetDate: true, holdExpiresOn: true,
-        venue: { select: { artistId: true, name: true } }
-      },
+    const zone = await venueTimeZone(this.prisma.client, artistId);
+    const today = new Date(`${bandToday(now, zone)}T00:00:00.000Z`);
+    const select = {
+      id: true, artistId: true, title: true, stage: true, targetDate: true, holdExpiresOn: true,
+      venue: { select: { artistId: true, name: true } }
+    } as const;
+    const db = this.prisma.client.bookingOpportunity;
+    const live = await db.findMany({
+      where: { artistId, stage: "hold", OR: [{ holdExpiresOn: null }, { holdExpiresOn: { gte: today } }] },
+      select,
       orderBy: [{ holdExpiresOn: "asc" }, { id: "asc" }],
       take: 101
     });
-    const read = presentHoldsRead(artistId, rows, now);
+    const room = 101 - live.length;
+    const expired = room > 0 ? await db.findMany({
+      where: { artistId, stage: "hold", holdExpiresOn: { lt: today } },
+      select,
+      orderBy: [{ holdExpiresOn: "desc" }, { id: "asc" }],
+      take: room
+    }) : [];
+    const read = presentHoldsRead(artistId, [...live, ...expired], now, zone);
     return {
       answer: read.answer,
       evidence: [evidence("holds", "Booking", read.href, read.summary, { type: "booking", active: read.active, expiring: read.expiring })]

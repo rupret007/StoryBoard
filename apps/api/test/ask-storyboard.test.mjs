@@ -125,6 +125,18 @@ test("booking questions pick the relevant records and the requested reply window
   assert.equal(askIntent("Email a deal").kind, "overview");
   assert.equal(askIntent("Text a hold").kind, "overview");
   assert.equal(askIntent("Could you please release the hold").kind, "overview");
+  assert.equal(askIntent("put a hold on the 20th").kind, "overview");
+  assert.equal(askIntent("hold the date Dec 20").kind, "overview");
+  assert.equal(askIntent("hold Dec 20 for Trees").kind, "overview");
+  assert.equal(askIntent("put the show on hold").kind, "overview");
+  assert.equal(askIntent("renew the hold").kind, "overview");
+  assert.equal(askIntent("would you mind confirming the hold").kind, "overview");
+  assert.equal(askIntent("reply to the hold").kind, "overview");
+  assert.equal(askIntent("reset the pipeline").kind, "overview");
+  assert.equal(askIntent("pipeline: add Example Hall").kind, "overview");
+  assert.equal(askIntent("What holds should we release?").kind, "holds");
+  assert.equal(askIntent("Who holds the keys?").kind, "overview");
+  assert.equal(askIntent("payout for the hold").kind, "overview");
   assert.deepEqual(askIntent("who hasn't accepted their invite?"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("pending invites"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("outstanding band invites"), { kind: "pending_invites" });
@@ -938,7 +950,7 @@ test("a task due at UTC midnight is today for a Chicago band, not overdue", asyn
   assert.equal(response.answer.includes("task-midnight"), false);
 });
 
-test("booking pipeline and holds stay on this band, use UTC days, and refuse deal writes", async () => {
+test("booking pipeline and holds stay on this band, use the band's day, and refuse deal writes", async () => {
   const artistId = "band-a";
   const now = new Date("2026-12-12T18:00:00.000Z");
   const operator = { id: "example-operator", email: "operator@example.test" };
@@ -962,6 +974,7 @@ test("booking pipeline and holds stay on this band, use UTC days, and refuse dea
   ];
   const client = {
     artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) },
     bookingOpportunity: { findMany: async (query) => { queries.push(query); return deals; } }
   };
   const pipeline = await askService(client).ask(artistId, operator, "What's in the booking pipeline?", now);
@@ -989,17 +1002,27 @@ test("booking pipeline and holds stay on this band, use UTC days, and refuse dea
   assert.equal(queries[1].where.artistId, artistId);
   assert.equal(queries[1].where.stage, "hold");
   assert.equal(queries[1].take, 101);
+  assert.equal(queries[1].where.OR.length, 2);
+  assert.equal(queries[2].where.holdExpiresOn.lt.toISOString(), "2026-12-12T00:00:00.000Z");
+  assert.equal(queries[2].orderBy[0].holdExpiresOn, "desc");
   assert.match(holds.answer, /1 active hold/);
   assert.match(holds.answer, /Ends soon/);
   assert.match(holds.answer, /Example Hall/);
   assert.match(holds.answer, /Dec 12/);
   assert.match(holds.answer, /\(today\)/);
+  assert.equal((holds.answer.match(/Open booking at \/booking/g) ?? []).length, 1);
   assert.equal(holds.answer.includes("Dec 11"), false);
   assert.equal(holds.answer.includes("Other band"), false);
   assert.equal(holds.answer.includes("Secret Room"), false);
   assert.equal(holds.answer.includes("deal-hold"), false);
   assert.equal(holds.citations[0].href, "/booking");
   assert.equal(holds.mode, "deterministic");
+
+  const evening = await askService(client).ask(artistId, operator, "What holds do we have?", new Date("2026-12-13T01:00:00.000Z"));
+  assert.match(evening.answer, /Ends soon/);
+  assert.match(evening.answer, /Dec 12/);
+  assert.equal(/no active holds/i.test(evening.answer), false);
+  assert.equal(evening.answer.includes("expired"), false);
 
   deals.splice(0, deals.length);
   const emptyPipeline = await askService(client).ask(artistId, operator, "summarize booking", now);
@@ -1012,5 +1035,10 @@ test("booking pipeline and holds stay on this band, use UTC days, and refuse dea
   const released = await askService(client).ask(artistId, operator, "Release the hold", now);
   assert.match(released.answer, /Nothing was changed/);
   assert.equal(released.answer.includes("Example Hall"), false);
-  assert.equal(queries.length, 4);
+  const placed = await askService(client).ask(artistId, operator, "put a hold on the 20th", now);
+  assert.match(placed.answer, /Nothing was changed/);
+  assert.equal(placed.answer.includes("Example Hall"), false);
+  const counted = queries.length;
+  await askService(client).ask(artistId, operator, "pipeline: add Example Hall", now);
+  assert.equal(queries.length, counted);
 });

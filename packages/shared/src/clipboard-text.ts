@@ -28,7 +28,7 @@ export function scrubClipboardText(value: string | null | undefined): string {
   }
   const email = /[A-Z0-9._%+-]+\s*@\s*[A-Z0-9.-]+\.[A-Z]{2,}/gi;
   const token = /\b(?:sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|Bearer\s+\S{8,})/gi;
-  const phone = /(?:\+?\d{1,3}[\s.-])?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b|\b\d{10,}\b/g;
+  const phone = /(?:\+?\d{1,3}[\s.-])?(?:\(\d{3}\)\s*|\d{3}[\s.-])\d{3}[\s.-]\d{4}\b|\b\d{10,}\b/g;
   const queryUrl = /\b(?:https?:\/\/|www\.)\S*\?\S*/gi;
   return cleaned
     .replace(queryUrl, "[redacted]")

@@ -40,7 +40,16 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copy, setCopy] = useState<{ mode: "copied" | "manual"; text: string; artistId: string | null; token: object } | null>(null);
+  const [copyBand, setCopyBand] = useState(artistId);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  if (copyBand !== artistId) {
+    setCopyBand(artistId);
+    setCopy(null);
+    if (copyTimer.current != null) {
+      clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+  }
   const shownCopy = copy && copy.artistId === artistId ? copy : null;
 
   useEffect(() => () => {
@@ -57,7 +66,7 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
   async function copySummary() {
     clearCopyTimer();
     const requested = artistId;
-    const text = formatHoldsCopyText(holds?.holds ?? [], new Date());
+    const text = formatHoldsCopyText(holds?.holds ?? [], new Date(), holds?.timeZone || "UTC");
     const token = {};
     try {
       if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) throw new Error("clipboard unavailable");

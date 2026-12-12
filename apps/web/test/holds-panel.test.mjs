@@ -172,7 +172,5 @@ test("copy holds summary is a 44px read and falls back without sending", async (
   const switched = rejected.render({ artistId: "other-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
   assert.equal(elements(switched).find(({ props: p }) => p?.["data-testid"] === "copy-holds-fallback"), undefined);
   const back = rejected.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
-  await button(back, "Dismiss").props.onClick();
-  fallback = rejected.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
-  assert.equal(elements(fallback).find(({ props: p }) => p?.["data-testid"] === "copy-holds-fallback"), undefined);
+  assert.equal(elements(back).find(({ props: p }) => p?.["data-testid"] === "copy-holds-fallback"), undefined);
 });

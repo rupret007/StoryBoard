@@ -14,7 +14,7 @@ function assertPlain(text) {
   assert.equal(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/.test(text), false);
 }
 
-test("holds copy keeps UTC days and redacts notes, priority, and contact details", () => {
+test("holds copy uses the band's day, keeps expired holds, and redacts contact details", () => {
   const text = formatHoldsCopyText([
     {
       id: "hold-secret",
@@ -23,7 +23,7 @@ test("holds copy keeps UTC days and redacts notes, priority, and contact details
       date: "2026-12-12",
       expiresOn: "2026-12-12",
       priority: "Call 214\u200B555\u200B1234",
-      notes: "See https://notes.example/a?token=secret and sk-abcdefghijklmnop"
+      notes: "See https://notes.example/a?token=secret and sk-abcdefghijklmnop. Call (214)555-1234"
     },
     {
       id: "hold-old",
@@ -40,7 +40,7 @@ test("holds copy keeps UTC days and redacts notes, priority, and contact details
       expiresOn: null,
       notes: "Door code 1234"
     }
-  ], NOW);
+  ], NOW, "America/Chicago");
   assertPlain(text);
   assert.match(text, /^Holds/);
   assert.match(text, /Email \[redacted\] at Example Hall/);
@@ -48,13 +48,15 @@ test("holds copy keeps UTC days and redacts notes, priority, and contact details
   assert.match(text, /Dec 12/);
   assert.match(text, /\(today\)/);
   assert.match(text, /priority Call \[redacted\]/);
-  assert.match(text, /notes See \[redacted\] and \[redacted\]/);
+  assert.match(text, /notes See \[redacted\] and \[redacted\]. Call \[redacted\]/);
+  assert.match(text, /Old date at Gone Room/);
+  assert.match(text, /expired — ran out/);
+  assert.match(text, /Dec 11/);
   assert.match(text, /Undated room — No last day/);
-  assert.equal(text.includes("Old date"), false);
-  assert.equal(text.includes("Gone Room"), false);
-  assert.equal(text.includes("Dec 11"), false);
+  assert.equal((text.match(/no last day/gi) ?? []).length, 1);
   assert.equal(text.includes("bob@"), false);
   assert.equal(text.includes("214"), false);
+  assert.equal(text.includes("555-1234"), false);
   assert.equal(text.includes("token=secret"), false);
   assert.equal(text.includes("sk-"), false);
   assert.equal(text.includes("hold-secret"), false);
@@ -62,5 +64,18 @@ test("holds copy keeps UTC days and redacts notes, priority, and contact details
 
   assert.equal(formatHoldsCopyText([], NOW), "No active holds.");
   assert.equal(formatHoldsCopyText(null, NOW), "No active holds.");
-  assert.equal(formatHoldsCopyText([{ title: "Past", expiresOn: "2026-12-01", date: "2026-12-01" }], NOW), "No active holds.");
+  const past = formatHoldsCopyText([{ title: "Past", expiresOn: "2026-12-01", date: "2026-12-01" }], NOW, "America/Chicago");
+  assert.match(past, /1 expired hold needs a decision/);
+  assert.match(past, /Past/);
+  assert.match(past, /expired — ran out/);
+
+  const evening = new Date("2026-12-13T01:00:00.000Z");
+  const stillHeld = formatHoldsCopyText([
+    { title: "Trees", venueName: "Example Hall", date: "2026-12-12", expiresOn: "2026-12-12" }
+  ], evening, "America/Chicago");
+  assert.match(stillHeld, /Ends soon/);
+  assert.match(stillHeld, /Dec 12/);
+  assert.match(stillHeld, /\(today\)/);
+  assert.equal(/no active holds/i.test(stillHeld), false);
+  assert.equal(stillHeld.includes("expired"), false);
 });

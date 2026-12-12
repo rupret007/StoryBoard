@@ -1,5 +1,5 @@
 import { evaluateManagerDesk } from "./manager-desk-evaluation";
-import { managerRecordsFromCatalogPlan, planCatalogImport } from "@storyboard/shared";
+import { asksToChangeDealOrHold, managerRecordsFromCatalogPlan, planCatalogImport } from "@storyboard/shared";
 import type { ManagerWorkstream } from "../generated/prisma/enums";
 import { APPROVAL_EXECUTION_LEASE_MS } from "../approvals/approval-lifecycle";
 import { deterministicManagerBrief, deterministicManagerChat, managerRecommendationIsSuppressed, type ManagerFacts, type ManagerRecommendationDraft } from "./manager-intelligence";
@@ -33,7 +33,7 @@ import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read
 import { askIntent } from "./ask-storyboard-answer";
 
 export const MANAGER_PROMPT_VERSION = "manager_os_v33";
-export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v46";
+export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v47";
 
 type ReviewedExample = { id: string; label: string; promptVersion: string; snapshot: unknown };
 type ReviewedResponseExample = { id: string; label: string; promptVersion: string; expectedBehavior: string | null; resolutionVersion: string | null; resolvedAt: Date | null; snapshot: unknown; inputFacts: unknown };
@@ -579,6 +579,18 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && askIntent("Email a deal").kind !== "booking_pipeline"
     && askIntent("Text a hold").kind !== "booking_pipeline"
     && askIntent("Could you please archive the deal").kind !== "booking_pipeline"
+    && askIntent("put a hold on the 20th").kind === "overview"
+    && askIntent("hold the date Dec 20").kind === "overview"
+    && askIntent("hold Dec 20 for Trees").kind === "overview"
+    && askIntent("put the show on hold").kind === "overview"
+    && askIntent("renew the hold").kind === "overview"
+    && askIntent("would you mind confirming the hold").kind === "overview"
+    && askIntent("reply to the hold").kind === "overview"
+    && askIntent("reset the pipeline").kind === "overview"
+    && askIntent("pipeline: add Example Hall").kind === "overview"
+    && asksToChangeDealOrHold("How many deals did we drop this year?") === false
+    && asksToChangeDealOrHold("Which deals are we waiting to confirm?") === false
+    && asksToChangeDealOrHold("What holds should we release?") === false
     && askIntent("What's our next show?").kind === "next_show"
     && askIntent("What tasks are open?").kind === "open_tasks"
     && /no deals/i.test(emptyPipeline.answer)
@@ -592,12 +604,15 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && !scopedPipeline.answer.includes("Dec 11")
     && scopedPipeline.answer.includes("Example Hall")
     && scopedPipeline.answer.includes("Open booking at /booking.");
-  const emptyHolds = presentHoldsRead("band-a", [], pipelineNow);
+  const emptyHolds = presentHoldsRead("band-a", [], pipelineNow, "America/Chicago");
   const scopedHolds = presentHoldsRead("band-a", [
     { id: "hold-other", artistId: "band-b", title: "Other band hold", stage: "hold", targetDate: "2026-12-20T12:00:00.000Z", holdExpiresOn: "2026-12-18T00:00:00.000Z", venue: { artistId: "band-b", name: "Secret Room" } },
     { id: "hold-expired", artistId: "band-a", title: "Old date", stage: "hold", targetDate: "2026-12-01T12:00:00.000Z", holdExpiresOn: "2026-12-11T00:00:00.000Z" },
     { id: "hold-today", artistId: "band-a", title: "Call 555-010-0199", stage: "hold", targetDate: "2026-12-12T00:00:00.000Z", holdExpiresOn: "2026-12-12T00:00:00.000Z", venue: { artistId: "band-a", name: "Example Hall" } }
-  ], pipelineNow);
+  ], pipelineNow, "America/Chicago");
+  const eveningHolds = presentHoldsRead("band-a", [
+    { id: "hold-evening", artistId: "band-a", title: "Trees", stage: "hold", targetDate: "2026-12-12", holdExpiresOn: "2026-12-12", venue: { artistId: "band-a", name: "Example Hall" } }
+  ], new Date("2026-12-13T01:00:00.000Z"), "America/Chicago");
   const holdsRead = askIntent("What holds do we have?").kind === "holds"
     && askIntent("What's on hold?").kind === "holds"
     && askIntent("Which holds are expiring?").kind === "holds"
@@ -615,6 +630,16 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && askIntent("Email a hold").kind !== "holds"
     && askIntent("Text a hold").kind !== "holds"
     && askIntent("Could you please release the hold").kind !== "holds"
+    && askIntent("put a hold on the 20th").kind !== "holds"
+    && askIntent("hold the date Dec 20").kind !== "holds"
+    && askIntent("hold Dec 20 for Trees").kind !== "holds"
+    && askIntent("put the show on hold").kind !== "holds"
+    && askIntent("renew the hold").kind !== "holds"
+    && askIntent("would you mind confirming the hold").kind !== "holds"
+    && askIntent("reply to the hold").kind !== "holds"
+    && askIntent("Who holds the keys?").kind !== "holds"
+    && askIntent("payout for the hold").kind !== "holds"
+    && askIntent("What holds should we release?").kind === "holds"
     && askIntent("What's in the booking pipeline?").kind === "booking_pipeline"
     && askIntent("What's our next show?").kind === "next_show"
     && askIntent("When is our next rehearsal?").kind === "next_rehearsal"
@@ -623,20 +648,26 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && emptyHolds.href === "/booking"
     && !scopedHolds.answer.includes("Other band")
     && !scopedHolds.answer.includes("Secret Room")
-    && !scopedHolds.answer.includes("Old date")
+    && scopedHolds.answer.includes("Old date")
+    && scopedHolds.answer.includes("expired")
+    && scopedHolds.answer.includes("Dec 11")
     && !scopedHolds.answer.includes("555")
     && !scopedHolds.answer.includes("hold-today")
     && scopedHolds.answer.includes("Dec 12")
-    && !scopedHolds.answer.includes("Dec 11")
     && scopedHolds.answer.includes("Example Hall")
     && scopedHolds.answer.includes("Ends soon")
-    && scopedHolds.answer.includes("Open booking at /booking.");
+    && (scopedHolds.answer.match(/Open booking at \/booking/g) ?? []).length === 1
+    && eveningHolds.answer.includes("Ends soon")
+    && eveningHolds.answer.includes("Dec 12")
+    && eveningHolds.answer.includes("(today)")
+    && !/no active holds/i.test(eveningHolds.answer)
+    && !eveningHolds.answer.includes("expired");
   return [
     ...chatResults,
     { name: "next-rehearsal-intent-stays-off-show-routes", source: "golden", passed: nextRehearsalIntent, detail: "A rehearsal or practice question is next_rehearsal and does not take next show, deal, missing lyrics, money, an add or cancel request, a reply question, or practice-as-a-verb." },
     { name: "open-tasks-intent-stays-behind-writes", source: "golden", passed: openTasksIntent, detail: "An open-task or overdue question is open_tasks. Creating, completing, deleting, or politely marking a task stays a write. Invoice questions, show questions, and rehearsal questions keep their routes." },
     { name: "booking-pipeline-read-stays-behind-writes", source: "golden", passed: bookingPipelineRead, detail: "A pipeline question is booking_pipeline and stays behind deal and hold writes. An empty board and a foreign band stay out of the answer. A UTC-midnight target stays on that calendar day." },
-    { name: "holds-read-stays-behind-writes", source: "golden", passed: holdsRead, detail: "A hold question is holds and stays behind release, confirm, send, email, and text. An empty board says no active holds. Expired and other-band holds stay out. A UTC-midnight hold date stays on that calendar day." },
+    { name: "holds-read-stays-behind-writes", source: "golden", passed: holdsRead, detail: "A hold question is holds and stays behind release, confirm, send, email, text, put, renew, and reply. An empty board says no active holds. An expired hold stays visible as expired. A 7 PM Central hold that ends that local day still ends soon. Other bands stay out." },
     { name: "accepted-work-has-durable-destination", source: "golden", passed: linkedTaskFollowThrough.state === "in_motion" && linkedTaskFollowThrough.stage === "task_in_progress" && linkedTaskFollowThrough.target.kind === "task" && linkedTaskFollowThrough.target.id === "task-follow-through" && linkedTaskFollowThrough.destination?.href === "/tasks", detail: "Accepted Manager work is projected from the authoritative linked task and carries a direct workspace destination." },
     { name: "actionless-acceptance-does-not-disappear", source: "golden", passed: actionlessFollowThrough.state === "needs_action" && actionlessFollowThrough.stage === "needs_tracking" && !actionlessFollowThrough.canAccept && !actionlessSuppressed, detail: "Legacy actionless acceptance remains visible for resolution and is never mislabeled as executable or suppressed as open work." },
     { name: "approval-follow-through-separates-human-stages", source: "golden", passed: pendingApprovalFollowThrough.stage === "awaiting_approval" && pendingApprovalFollowThrough.state === "needs_action" && executableApprovalFollowThrough.stage === "awaiting_execution" && executableApprovalFollowThrough.state === "needs_action", detail: "Pending approval and approved-but-not-executed work remain distinct human decisions." },

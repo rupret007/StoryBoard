@@ -94,7 +94,7 @@ test("member-bound questions cite only their selected band's records and write s
   assert.deepEqual(who.citations.map(({ id }) => id), [venue.id, contact.id]);
 
   const holds = await ask("Which holds need a decision?");
-  assert.match(holds.answer, /no active holds/i);
+  assert.match(holds.answer, /expired/);
   assert.match(holds.answer, /Open booking at \/booking/);
   assert.equal(holds.mode, "deterministic");
   assert.equal(holds.citations[0].href, "/booking");

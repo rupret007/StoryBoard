@@ -21,9 +21,16 @@ const nextShowQuestion = /\bnext (?:confirmed )?(?:show|gig)\b/i;
 const nextRehearsalQuestion = /\b(?:next|upcoming)\s+(?:rehearsals?|practices?)\b|\b(?:rehearsal|practice)\s+schedules?\b|\b(?:when|what time)\b[^?\n]{0,80}\b(?:rehearsals?|practices?)\b(?!\s+(?:the|a|an|our|some|scales|songs|parts|licks|solos|chops|riffs|tunes|music)\b)/i;
 const openTasksQuestion = /\b(?:open|overdue|band) tasks?\b|\btasks? (?:are|is) (?:still )?open\b|\bwhat(?:'s| is) overdue\b|\bwhat do we (?:still )?need to do\b/i;
 const bookingPipelineQuestion = /\b(?:booking pipeline|pipeline health|booking health|summarize booking)\b|\bpipeline\b|\bstage counts?\b/i;
-const holdsQuestion = /\b(?:on hold|active holds?|expiring holds?|holds?)\b/i;
+/** Booking holds as a noun. "Who holds the keys" and "payout for the hold" stay out. */
+const holdsQuestion = /\b(?:on hold|active holds?|expiring holds?|(?:what|which|any|our|my|current|open) holds?|holds? (?:do|are|need|expir))\b/i;
 const dealHoldVerb = "add|create|make|update|delete|remove|archive|release|confirm|cancel|send|email|e-mail|text|sms|book|place|extend|drop";
 const dealHoldNoun = "deals?|holds?|bookings?|opportunit(?:y|ies)|pipelines?";
+const infoQuestion = /^(?:how many|how much|which|what|who|when|where|why)\b/i;
+const politeLead = "^(?:(?:please|kindly)\\s+)?(?:(?:can|could|would)\\s+you\\s+(?:please\\s+)?)?(?:please\\s+)?(?:mind\\s+)?";
+const leadingHoldChange = new RegExp(`${politeLead}(?:renew(?:ing)?|reply(?:ing)?|reset(?:ting)?|put(?:ting)?|confirming|releasing|archiving|updating|cancelling|canceling|sending|emailing|texting|placing|extending|dropping|adding|creating|deleting|removing|making)\\b`, "i");
+const holdDateCommand = new RegExp(`${politeLead}hold\\s+(?:(?:the|a|this|that)\\s+)?date\\b`, "i");
+const holdCalendarCommand = new RegExp(`${politeLead}hold\\s+(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2}|\\d{1,2}(?:st|nd|rd|th)\\b|\\d{4}-\\d{2}-\\d{2})\\b`, "i");
+const pipelineColonCommand = /\bpipeline\s*:\s*(?:add|create|update|delete|remove|archive|reset|drop|cancel|confirm)\b/i;
 const invoiceQuestion = /\b(?:invoices?|bills?)\b/i;
 const unansweredQuestion = /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i;
 const inviteQuestion = /\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i;
@@ -49,10 +56,15 @@ export function asksToChangeRecords(question: string): boolean {
 export function asksToChangeDealOrHold(question: string): boolean {
   const value = askText(question);
   if (!value) return false;
+  // "How many deals did we drop?" and "What holds should we release?" are reads.
+  if (infoQuestion.test(value)) return false;
+  const noun = new RegExp(`\\b(?:${dealHoldNoun})\\b`, "i");
+  if (holdDateCommand.test(value) || holdCalendarCommand.test(value) || pipelineColonCommand.test(value)) return true;
+  if (leadingHoldChange.test(value) && noun.test(value)) return true;
   const verbThenNoun = new RegExp(`\\b(?:${dealHoldVerb})\\b(?:\\s+\\S+){0,5}\\s+(?:a |an |the |our |this |that |my )?(?:${dealHoldNoun})\\b`, "i");
   const nounThenVerb = new RegExp(`\\b(?:${dealHoldNoun})\\b(?:\\s+\\S+){0,4}\\s+(?:${dealHoldVerb})\\b`, "i");
   if (verbThenNoun.test(value) || nounThenVerb.test(value)) return true;
-  return asksToChangeRecords(value) && new RegExp(`\\b(?:${dealHoldNoun})\\b`, "i").test(value);
+  return asksToChangeRecords(value) && noun.test(value);
 }
 
 /**
