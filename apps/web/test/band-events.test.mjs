@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { loadWebModule } from "./component-harness.mjs";
+
+const events = loadWebModule("../src/lib/observability/band-events.ts", { globals: { process } });
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const {
+  BAND_EVENTS,
+  bandEventProperties,
+  bandTelemetryEnabled,
+  bindBandEventTransport,
+  captureBandEvent
+} = events;
+
+const pii = {
+  surface: "booking",
+  action: "create",
+  email: "travis@example.com",
+  name: "Travis Worsham",
+  body: "Hi, we would love to play your room next month.",
+  message: "Please reply with a hold.",
+  venueContact: "booker@venue.example",
+  artistName: "Rad Dad",
+  phone: "+1 214 555 0100"
+};
+
+test("band telemetry is a no-op without a key, without a window, and in tests", () => {
+  for (const env of [
+    {},
+    { posthogKey: "  ", hasWindow: true, nodeEnv: "production" },
+    { posthogKey: "phc_project", hasWindow: false, nodeEnv: "production" },
+    { posthogKey: "phc_project", hasWindow: true, nodeEnv: "test" }
+  ]) {
+    assert.equal(bandTelemetryEnabled(env), false);
+  }
+  assert.equal(bandTelemetryEnabled({ posthogKey: " phc_project ", hasWindow: true, nodeEnv: "production" }), true);
+
+  const calls = [];
+  const disabled = captureBandEvent("calendar_ics_copied", { ...pii, surface: "calendar", action: "copy" }, {
+    enabled: false,
+    capture: (event, properties) => calls.push({ event, properties })
+  });
+  assert.equal(disabled.sent, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(plain(disabled.properties), { surface: "calendar", action: "copy" });
+  assert.equal(JSON.stringify(disabled).includes("travis@example.com"), false);
+
+  bindBandEventTransport(null);
+  const unbound = captureBandEvent("stage_mode_opened", pii);
+  assert.equal(unbound.sent, false);
+  assert.equal(JSON.stringify(unbound).includes("travis"), false);
+  assert.equal(JSON.stringify(unbound).includes("@"), false);
+});
+
+test("band events send only structural tokens and never PII fields", () => {
+  const calls = [];
+  const client = {
+    enabled: true,
+    capture: (event, properties) => calls.push({ event, properties })
+  };
+  const sent = captureBandEvent("booking_draft_created", {
+    ...pii,
+    surface: "  Booking  ",
+    action: "Create"
+  }, client);
+  assert.equal(sent.sent, true);
+  assert.deepEqual(plain(calls), [{
+    event: "booking_draft_created",
+    properties: { surface: "booking", action: "create" }
+  }]);
+  const payload = JSON.stringify(calls);
+  for (const secret of ["travis@example.com", "Travis", "Worsham", "booker@venue.example", "214", "love to play", "Rad Dad"]) {
+    assert.equal(payload.includes(secret), false, secret);
+  }
+
+  calls.length = 0;
+  const dropped = captureBandEvent("band_switched", {
+    surface: "travis@example.com",
+    action: "Travis Worsham",
+    email: "travis@example.com"
+  }, client);
+  assert.equal(dropped.sent, true);
+  assert.deepEqual(plain(dropped.properties), {});
+  assert.deepEqual(plain(calls), [{ event: "band_switched", properties: {} }]);
+
+  calls.length = 0;
+  assert.equal(captureBandEvent("person_identified", pii, client).sent, false);
+  assert.deepEqual(plain(calls), []);
+  assert.deepEqual(plain(BAND_EVENTS), [
+    "band_switched",
+    "booking_draft_created",
+    "setlist_edited",
+    "stage_mode_opened",
+    "calendar_ics_copied"
+  ]);
+  assert.deepEqual(plain(bandEventProperties({ surface: "setlist", action: "save", body: "lyrics" })), {
+    surface: "setlist",
+    action: "save"
+  });
+});
+
+test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {
+  const sent = [];
+  const bound = [];
+  const client = loadWebModule("../src/lib/observability/client.ts", {
+    imports: {
+      "./band-events": {
+        bindBandEventTransport(capture) {
+          bound.push(capture);
+        }
+      }
+    }
+  });
+  const posthog = {
+    init() {},
+    capture(event, properties) {
+      sent.push({ event, properties });
+    }
+  };
+  assert.deepEqual([...(await client.startClientObservability({ posthogKey: " phc_project " }, {
+    sentry: async () => { throw new Error("sentry should stay unloaded"); },
+    posthog: async () => ({ default: posthog })
+  }))], ["posthog"]);
+  assert.equal(bound.length, 1);
+  bound[0]("setlist_edited", { surface: "setlist", action: "save" });
+  assert.deepEqual(sent, [{ event: "setlist_edited", properties: { surface: "setlist", action: "save" } }]);
+
+  bound.length = 0;
+  assert.deepEqual([...(await client.startClientObservability({}, {
+    sentry: async () => { throw new Error("sentry should stay unloaded"); },
+    posthog: async () => { throw new Error("posthog should stay unloaded"); }
+  }))], []);
+  assert.deepEqual(bound, []);
+});
+
+test("the web image can bake optional Sentry and PostHog keys", () => {
+  const dockerfile = readFileSync(new URL("../../../Dockerfile.web", import.meta.url), "utf8");
+  for (const name of [
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "NEXT_PUBLIC_SENTRY_ENVIRONMENT",
+    "NEXT_PUBLIC_POSTHOG_KEY",
+    "NEXT_PUBLIC_POSTHOG_HOST"
+  ]) {
+    assert.match(dockerfile, new RegExp(`ARG ${name}=`));
+    assert.match(dockerfile, new RegExp(`ENV ${name}=\\$${name}`));
+  }
+  const buildAt = dockerfile.indexOf("pnpm --filter @storyboard/web build");
+  const hostAt = dockerfile.indexOf("ARG NEXT_PUBLIC_POSTHOG_HOST=");
+  assert.ok(hostAt > -1 && hostAt < buildAt, "observability args are available to next build");
+});

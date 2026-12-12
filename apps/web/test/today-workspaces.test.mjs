@@ -144,7 +144,8 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
         return list(first, true, []);
       } },
       "./coming-up-card": { ComingUpCard: "coming-up" },
-      "./today-card": { TodayCard: "today-card" }
+      "./today-card": { TodayCard: "today-card" },
+      "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
   });
   const card = elements(await DashboardPage()).find(({ type }) => type === "today-card");

@@ -5,6 +5,26 @@ import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 
+const telemetryStub = {
+  captureBandEvent() {
+    return { sent: false, properties: {} };
+  },
+  bindBandEventTransport() {},
+  bandTelemetryEnabled() {
+    return false;
+  },
+  bandEventProperties() {
+    return {};
+  }
+};
+
+function defaultImport(name) {
+  if (name === "@/lib/observability/band-events" || name === "./band-events" || name.endsWith("/observability/band-events")) {
+    return telemetryStub;
+  }
+  return undefined;
+}
+
 export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
   const source = readFileSync(new URL(path, import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -13,7 +33,7 @@ export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
   const exports = {};
   runInNewContext(outputText, {
     exports,
-    require: (name) => imports[name] ?? require(name),
+    require: (name) => imports[name] ?? defaultImport(name) ?? require(name),
     ...globals
   }, { filename: path });
   return exports;

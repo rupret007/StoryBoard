@@ -46,6 +46,9 @@ services:
         fromDatabase:
           name: storyboard-pilot-database
           property: connectionString
+      # Neon alternative: set DATABASE_URL to the pooled URL and add
+      # DIRECT_DATABASE_URL (sync: false) as the direct URL. migrate deploy
+      # uses the direct URL when it is set. The API keeps DATABASE_URL.
       - key: REDIS_URL
         fromService:
           type: keyvalue
@@ -109,6 +112,9 @@ services:
       # Render supplies this to the Dockerfile's existing ARG during build.
       - key: NEXT_PUBLIC_API_URL
         value: https://band-api.example.com
+      # Optional build args on Dockerfile.web. Leave unset to keep Sentry and
+      # PostHog off. NEXT_PUBLIC_SENTRY_DSN, NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+      # NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST.
       - key: STORYBOARD_API_HOSTPORT
         fromService:
           type: web

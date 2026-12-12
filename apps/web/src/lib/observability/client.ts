@@ -2,6 +2,7 @@ import type { BrowserOptions, breadcrumbsIntegration as BreadcrumbsIntegration, 
 import type { ExhaustiveDataCollection } from "@sentry/core";
 import type { CaptureResult, PostHogConfig, Properties } from "posthog-js";
 import { scrubAnalyticsProperties, scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@storyboard/shared";
+import { bindBandEventTransport } from "./band-events";
 
 export type ClientObservabilityEnv = {
   sentryDsn?: string | undefined;
@@ -16,7 +17,12 @@ type SentryBrowser = {
   breadcrumbsIntegration: typeof BreadcrumbsIntegration;
 };
 
-type PostHogModule = { default: { init: (token: string, config: Partial<PostHogConfig>) => unknown } };
+type PostHogModule = {
+  default: {
+    init: (token: string, config: Partial<PostHogConfig>) => unknown;
+    capture: (event: string, properties?: Record<string, string>) => void;
+  };
+};
 
 export type ClientObservabilityLoaders = {
   sentry: () => Promise<SentryBrowser>;
@@ -121,6 +127,9 @@ export async function startClientObservability(env: ClientObservabilityEnv, load
     try {
       const { default: posthog } = await loaders.posthog();
       posthog.init(posthogKey, posthogOptions(env.posthogHost));
+      bindBandEventTransport((event, properties) => {
+        posthog.capture(event, properties);
+      });
       started.push("posthog");
     } catch (error) {
       console.warn("StoryBoard analytics did not start.", error);

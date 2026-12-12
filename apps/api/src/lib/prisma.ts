@@ -38,6 +38,7 @@ class PrismaPgWithSerialTransactions extends PrismaPg {
 }
 
 export function createPrismaClient(): PrismaClient {
+  // Pooled DATABASE_URL serves the app. DIRECT_DATABASE_URL is for Prisma CLI only.
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error("DATABASE_URL is not set");

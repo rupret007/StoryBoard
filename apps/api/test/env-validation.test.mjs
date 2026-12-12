@@ -120,6 +120,15 @@ test("production requires a Stripe webhook secret when the Stripe secret key is 
   assert.equal(config.STRIPE_WEBHOOK_SECRET, "whsec_test");
 });
 
+test("DIRECT_DATABASE_URL is optional and blank means the pooled URL stays in charge", () => {
+  assert.equal(envMod.validateEnv(base()).DIRECT_DATABASE_URL, undefined);
+  assert.equal(envMod.validateEnv(base({ DIRECT_DATABASE_URL: "  " })).DIRECT_DATABASE_URL, undefined);
+  assert.equal(
+    envMod.validateEnv(base({ DIRECT_DATABASE_URL: " postgresql://direct.example/storyboard " })).DIRECT_DATABASE_URL,
+    "postgresql://direct.example/storyboard"
+  );
+});
+
 test("development can keep Stripe inbound optional at boot without a webhook secret", () => {
   const config = envMod.validateEnv(base({
     NODE_ENV: "development",

@@ -3,6 +3,9 @@ generator client {
   output   = "../apps/api/src/generated/prisma"
 }
 
+// Runtime queries use DATABASE_URL (pooled on Neon). The Prisma CLI uses
+// DIRECT_DATABASE_URL when it is set, and DATABASE_URL otherwise.
+// See prisma.config.ts. This comment does not change the data model.
 datasource db {
   provider = "postgresql"
 }

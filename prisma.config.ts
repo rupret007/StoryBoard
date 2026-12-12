@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
+import { resolvePrismaDatasourceUrl } from "./prisma/datasource-url.mjs";
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
@@ -7,6 +8,7 @@ export default defineConfig({
     path: "prisma/migrations"
   },
   datasource: {
-    url: env("DATABASE_URL")
+    // Neon: pooled DATABASE_URL for the app, direct URL here for migrate deploy.
+    url: resolvePrismaDatasourceUrl(process.env)
   }
 });

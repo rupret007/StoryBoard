@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { BottomSheet } from "@/components/mobile/BottomSheet";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import {
   commandDate,
   commandDateValue,
@@ -220,6 +221,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
     clearTodayNotice();
     try {
       await apiFetch("/auth/session/artist", { method: "POST", json: { artistId } });
+      captureBandEvent("band_switched", { surface: "workspace", action: "switch" });
       window.location.assign(href);
     } catch (cause) {
       setError(operatorActionErrorMessage(cause, "Could not open that band. Reload Today and try again."));

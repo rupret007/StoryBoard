@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 
 export function OperatorSession({
   email,
@@ -43,6 +44,7 @@ export function OperatorSession({
         method: "POST",
         json: { artistId }
       });
+      captureBandEvent("band_switched", { surface: "workspace", action: "switch" });
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not switch bands");

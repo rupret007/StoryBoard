@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 
 export type FeedStatus = { active: boolean; createdAt: string | null; lastUsedAt: string | null };
 const inactive: FeedStatus = { active: false, createdAt: null, lastUsedAt: null };
@@ -44,6 +45,7 @@ export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
+      captureBandEvent("calendar_ics_copied", { surface: "calendar", action: "copy" });
       setMessage("Private link copied.");
     } catch {
       setMessage("Select the private calendar link and copy it manually.");

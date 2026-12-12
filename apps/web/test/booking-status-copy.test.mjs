@@ -75,7 +75,8 @@ test("the dashboard directs the operator to review saved approval results", asyn
         throw new Error("unavailable");
       } },
       "./coming-up-card": { ComingUpCard: "div" },
-      "./today-card": { TodayCard: "div" }
+      "./today-card": { TodayCard: "div" },
+      "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
   });
   const tree = elements(await DashboardPage());

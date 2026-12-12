@@ -41,8 +41,16 @@ The API validates required vars at startup (see `apps/api/src/config/env.validat
 `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, and `NEXT_PUBLIC_POSTHOG_KEY` are unset
 in `.env.example` and stay commented. Leave them unset for local dev and CI:
 nothing loads and nothing is sent. `NEXT_PUBLIC_*` values are baked in at
-`next build`. Reports scrub tokens, emails, and phone numbers, and page-view
-titles are section names rather than gig or venue names. See the root README.
+`next build`, including Docker builds of `Dockerfile.web` (pass the same names
+as build args). Reports scrub tokens, emails, and phone numbers, and page-view
+titles are section names rather than gig or venue names. Optional PostHog
+bandmate events send only structural tokens such as `surface` and `action`.
+See the root README.
+
+`DIRECT_DATABASE_URL` is optional. Set it to a direct Postgres URL (Neon’s
+non-pooled host) so `prisma migrate deploy` avoids the pooler. When it is
+unset, migrations use `DATABASE_URL`. The API process always uses
+`DATABASE_URL`.
 
 ## 4. Start PostgreSQL and Redis
 
