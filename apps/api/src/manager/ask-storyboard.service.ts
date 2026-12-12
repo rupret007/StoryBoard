@@ -18,6 +18,9 @@ import { ManagerService } from "./manager.service";
 
 const DAY_MS = 86_400_000;
 const LIST_LIMIT = 8;
+const SONG_LIBRARY_LIMIT = 500;
+const INACTIVE_DEAL_STATUSES = new Set(["cancelled", "canceled", "declined"]);
+const CONFIRMED_DEAL_STATUSES = new Set(["accepted", "completed"]);
 const OPEN_STAGES = ["target", "outreach", "conversation", "offer", "hold"] as const;
 const PENDING_APPROVALS = ["proposed", "pending"] as const;
 const RECENT = [{ updatedAt: "desc" }, { id: "asc" }] as const;
@@ -47,6 +50,10 @@ function oneLine(value: string | null | undefined, fallback: string) {
   }
   const collapsed = cleaned.replace(/\s+/g, " ").trim();
   return collapsed || fallback;
+}
+
+function dealStatusLabel(status: string | null | undefined) {
+  return oneLine(status, "unrecorded").replaceAll("_", " ").toLowerCase();
 }
 
 function documentLine(kind: "Agreement" | "Invoice", label: string | null | undefined, status: string | null | undefined) {
@@ -338,12 +345,22 @@ export class AskStoryBoardService {
     const when = event.startsAt ? formatAskBandDate(event.startsAt, event.timezone) : "Date unavailable";
     const heading = `${title} · ${when}`;
     const deals = event.deals.filter((deal) => deal.artistId === artistId).sort((left, right) => left.id.localeCompare(right.id));
+    const active = deals.filter((deal) => !INACTIVE_DEAL_STATUSES.has(dealStatusLabel(deal.status)));
+    const inactive = deals.filter((deal) => INACTIVE_DEAL_STATUSES.has(dealStatusLabel(deal.status)));
     const lines = [heading];
     const seenInvoices = new Set<string>();
     if (!deals.length) lines.push("No deal is recorded for this show.");
-    for (const deal of deals) {
+    else if (!active.length) {
+      lines.push("No active deal is on file.");
+      for (const deal of inactive) {
+        lines.push(`${oneLine(deal.title, "Deal")} — recorded status: ${dealStatusLabel(deal.status)}.`);
+      }
+    }
+    for (const deal of active) {
       const fee = deal.offerAmountMinor != null ? `Fee: ${amount(deal.offerAmountMinor, deal.currency)}` : "No fee is recorded on the deal.";
-      lines.push(`${oneLine(deal.title, "Deal")} — ${fee}`);
+      const label = oneLine(deal.title, "Deal");
+      const status = dealStatusLabel(deal.status);
+      lines.push(CONFIRMED_DEAL_STATUSES.has(status) ? `${label} — ${fee}` : `${label} — ${status} — ${fee}`);
       const agreements = [...deal.agreements].filter((row) => row.artistId === artistId).sort((left, right) => left.version - right.version || left.id.localeCompare(right.id));
       for (const agreement of agreements) {
         const line = documentLine("Agreement", agreement.title, agreement.status);
@@ -352,11 +369,12 @@ export class AskStoryBoardService {
       lines.push(...this.invoiceStatusLines(deal.invoices, artistId, seenInvoices));
     }
     lines.push(...this.invoiceStatusLines(event.invoices, artistId, seenInvoices));
+    const cited = active.length ? active : inactive.map((deal) => ({ ...deal, offerAmountMinor: null }));
     return {
       answer: lines.join("\n"),
       evidence: [
         evidence(event.id, title, showHref(event.id), heading, { type: "show", status: event.status }),
-        ...deals.map((deal) => this.dealEvidence(deal))
+        ...cited.map((deal) => this.dealEvidence(deal))
       ]
     };
   }
@@ -388,21 +406,24 @@ export class AskStoryBoardService {
       : !setlist
         ? "No setlist is recorded on the next show. Checked the song library."
         : "No songs are recorded on the next show’s setlist. Checked the song library.";
-    const songs = await this.librarySongs(artistId);
-    if (!songs.length) return { answer: `${note}\nThe song library has no songs.`, evidence: [] };
-    const report = this.lyricsReport("the song library", "song-library", songs);
-    return { answer: `${note}\n${report.answer}`, evidence: report.evidence };
+    const library = await this.librarySongs(artistId);
+    if (!library.songs.length) return { answer: `${note}\nThe song library has no songs.`, evidence: [] };
+    const report = this.lyricsReport("the song library", "song-library", library.songs);
+    const limitNote = library.hasMore ? "\nThe song library check stopped at 500 active songs." : "";
+    return { answer: `${note}\n${report.answer}${limitNote}`, evidence: report.evidence };
   }
 
   private async librarySongs(artistId: string) {
     const rows = await this.prisma.client.song.findMany({
-      where: { artistId },
+      where: { artistId, active: true },
       select: { id: true, artistId: true, title: true, lyrics: true, lyricsUrl: true, active: true },
-      orderBy: [{ active: "desc" }, { title: "asc" }, { id: "asc" }]
+      orderBy: [{ title: "asc" }, { id: "asc" }],
+      take: SONG_LIBRARY_LIMIT + 1
     });
-    return rows
-      .filter((song) => song.artistId === artistId)
-      .sort((left, right) => (left.active === false ? 1 : 0) - (right.active === false ? 1 : 0) || left.title.localeCompare(right.title) || left.id.localeCompare(right.id));
+    const songs = rows
+      .filter((song) => song.artistId === artistId && song.active !== false)
+      .sort((left, right) => (left.title ?? "").localeCompare(right.title ?? "") || left.id.localeCompare(right.id));
+    return { songs: songs.slice(0, SONG_LIBRARY_LIMIT), hasMore: songs.length > SONG_LIBRARY_LIMIT };
   }
 
   private lyricsReport(scopeName: string, scopeId: string, songs: LyricSong[]): Answer {

@@ -53,6 +53,22 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
     <ShowDayLiveTools
       stageHref={data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null}
       attachHref={opsWorkspaceHref({ eventId: id, focus: "details" })}
+      calendar={{
+        id: data.event.id,
+        title: data.event.title,
+        startsAt: data.event.startsAt ?? null,
+        endsAt: data.event.endsAt ?? null,
+        curfewAt: data.event.curfewAt ?? null,
+        timezone: data.event.timezone ?? null,
+        loadInAt: data.event.loadInAt ?? null,
+        doorsAt: data.event.doorsAt ?? null,
+        setAt: data.event.setAt ?? null,
+        stagePath: data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null,
+        venueName: data.event.venue?.name ?? null,
+        address: data.event.address?.trim() ? data.event.address : data.event.venue?.addressLine ?? null,
+        city: data.event.venue?.city ?? null,
+        state: data.event.venue?.region ?? null
+      }}
     />
     <Link className="inline-flex min-h-11 items-center text-sm underline" href={`/fans${eventQuery}`}>Fans from this show{fans ? `: ${fans.subscribed + fans.unsubscribed}` : ""}</Link>
     <Link className="ml-3 inline-flex min-h-11 items-center text-sm underline" href="/operations?tab=deals#advance-packet">Open advance packet</Link>

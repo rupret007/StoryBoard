@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
+import { clearAllCachedStageSetlists } from "@/lib/stage-setlist-cache";
 
 type InvitePreview = {
   artistName: string;
@@ -84,7 +85,10 @@ export function InviteClient({ email }: { email: string }) {
       window.location.href = `/onboarding?invite=${encodeURIComponent(token)}`;
     } catch {
       setError("Sign-out could not be confirmed. Try again; your invitation stays here.");
-    } finally { setBusy(false); }
+    } finally {
+      clearAllCachedStageSetlists();
+      setBusy(false);
+    }
   }
 
   return (
