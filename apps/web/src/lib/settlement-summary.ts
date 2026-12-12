@@ -21,10 +21,52 @@ export type SettlementSummaryInput = {
   splits?: readonly { name?: string | null | undefined; basisPoints?: number | null | undefined; amountMinor?: number | null | undefined }[] | null;
 };
 
+function leaks(value: string) {
+  return EMAIL.test(value) || TOKEN.test(value) || PHONE.test(value);
+}
+
+function isAsciiControl(code: number) {
+  return code <= 31 || code === 127;
+}
+
+function collapseControls(value: string) {
+  let collapsed = "";
+  let inControl = false;
+  for (const char of value) {
+    if (isAsciiControl(char.charCodeAt(0))) {
+      inControl = true;
+      continue;
+    }
+    if (inControl) {
+      collapsed += " ";
+      inControl = false;
+    }
+    collapsed += char;
+  }
+  return collapsed.replace(/ {2,}/g, " ").trim();
+}
+
+function stripControls(value: string) {
+  let packed = "";
+  for (const char of value) {
+    if (!isAsciiControl(char.charCodeAt(0))) packed += char;
+  }
+  return packed.trim();
+}
+
 function safeText(value: string | null | undefined) {
-  const trimmed = value?.trim();
-  if (!trimmed || EMAIL.test(trimmed) || TOKEN.test(trimmed) || PHONE.test(trimmed)) return null;
-  return trimmed;
+  if (typeof value !== "string") return null;
+  let controlled = false;
+  for (const char of value) {
+    if (isAsciiControl(char.charCodeAt(0))) {
+      controlled = true;
+      break;
+    }
+  }
+  const collapsed = controlled ? collapseControls(value) : value.trim();
+  const packed = controlled ? stripControls(value) : collapsed;
+  if (!collapsed || leaks(collapsed) || leaks(packed)) return null;
+  return collapsed;
 }
 
 function money(minor: number, currency: string) {

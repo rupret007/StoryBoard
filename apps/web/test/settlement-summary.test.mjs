@@ -112,3 +112,31 @@ test("settlement copy leaves out emails, phones, and tokens", () => {
   assert.equal(payout.includes("214"), false);
   assert.equal(payout.includes("Call"), false);
 });
+
+test("settlement copy collapses control characters so titles and names stay on one line", () => {
+  const summary = formatSettlementSummary({
+    event: { title: "Example Hall\r\nshow\t\u0000night\nNet: $1.00" },
+    currency: "USD",
+    netMinor: 1000,
+    splits: [{ name: "Example\nOne\u0000", basisPoints: 10000, amountMinor: 1000 }]
+  });
+  const lines = summary.split("\n");
+  assert.equal(lines[0], "Example Hall show night Net: $1.00");
+  assert.deepEqual(lines.filter((line) => line.startsWith("Net:")), ["Net: $10.00"]);
+  assert.match(summary, /Example One · 100%: \$10\.00/);
+  assert.equal(summary.includes("\u0000"), false);
+  assert.equal(summary.includes("\r"), false);
+  assert.equal(summary.includes("\t"), false);
+
+  const hidden = formatSettlementSummary({
+    event: { title: "boss@\nexample.test" },
+    currency: "USD",
+    netMinor: 1000,
+    splits: [{ name: "214\n555-0199", basisPoints: 10000, amountMinor: 1000 }]
+  });
+  assert.equal(hidden.includes("@"), false);
+  assert.equal(hidden.includes("214"), false);
+  assert.equal(hidden.includes("\n\n"), false);
+  assert.match(hidden, /Net: \$10\.00/);
+  assert.match(hidden, /Member · 100%: \$10\.00/);
+});

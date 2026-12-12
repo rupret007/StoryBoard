@@ -119,4 +119,11 @@ test("stage mode is a full URL only for a safe relative path", () => {
   const blocked = showSheetForClipboard("Trees\nStage mode: //evil.example", "//evil.example", "https://storyboard.example");
   assert.equal(blocked.includes("evil.example"), false);
   assert.equal(blocked.includes("https://"), false);
+
+  for (const stagePath of ["/setlists/set-1/stage\u0000", "/setlists/\u0001set-1/stage", "/setlists/set-1/stage\u007f"]) {
+    assert.equal(resolveStageModeUrl(stagePath, "https://storyboard.example"), null, stagePath);
+    const sheet = formatShowSheet({ title: "Trees", stagePath, appOrigin: "https://storyboard.example" });
+    assert.equal(sheet, "Trees");
+    assert.equal(sheet.includes("stage"), false);
+  }
 });
