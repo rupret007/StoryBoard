@@ -80,6 +80,13 @@ test("booking questions pick the relevant records and the requested reply window
   assert.deepEqual(askIntent("Which songs are missing lyrics?"), { kind: "missing_lyrics" });
   assert.deepEqual(askIntent("What songs still need lyrics?"), { kind: "missing_lyrics" });
   assert.deepEqual(askIntent("Any missing lyric docs?"), { kind: "missing_lyrics" });
+  assert.deepEqual(askIntent("When is our next rehearsal?"), { kind: "next_rehearsal" });
+  assert.deepEqual(askIntent("When is next practice?"), { kind: "next_rehearsal" });
+  assert.deepEqual(askIntent("next rehearsal"), { kind: "next_rehearsal" });
+  assert.deepEqual(askIntent("rehearsal schedule"), { kind: "next_rehearsal" });
+  assert.deepEqual(askIntent("What's our next show and the rehearsal schedule?"), { kind: "next_show" });
+  assert.deepEqual(askIntent("When is the next gig?"), { kind: "next_show" });
+  assert.deepEqual(askIntent("Add a rehearsal Thursday"), { kind: "overview" });
   assert.deepEqual(askIntent("who hasn't accepted their invite?"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("pending invites"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("outstanding band invites"), { kind: "pending_invites" });
@@ -648,4 +655,109 @@ test("question and answer remain on the audit row and are hidden from shared Act
   const entry = { aggregateType: "StoryBoardQuestion", metadata: { question: "Question", answer: "Answer", mode: "deterministic", citations: ["a"] } };
   assert.deepEqual(projectAuditEventForRead(entry).metadata, { mode: "deterministic", citations: ["a"] });
   assert.equal(entry.metadata.question, "Question");
+});
+
+test("next rehearsal stays on this band, skips cancelled and completed rows, and uses the band zone", async () => {
+  const artistId = "band-a";
+  const now = new Date("2026-12-12T20:00:00.000Z");
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const queries = [];
+  const settings = { artistId, timezone: "America/Denver" };
+  const rows = [
+    {
+      id: "ended", artistId, type: "rehearsal", status: "confirmed", title: "Already over",
+      startsAt: new Date("2026-12-12T16:00:00.000Z"), endsAt: new Date("2026-12-12T17:00:00.000Z"),
+      timezone: "America/Chicago", locationName: "Old room"
+    },
+    {
+      id: "cancelled", artistId, type: "rehearsal", status: "cancelled", title: "Called off",
+      startsAt: new Date("2026-12-12T19:00:00.000Z"), endsAt: new Date("2026-12-12T21:00:00.000Z"),
+      timezone: "America/Chicago", locationName: "Cancelled room", productionNotes: "pat@example.test"
+    },
+    {
+      id: "completed", artistId, type: "rehearsal", status: "completed", title: "Finished",
+      startsAt: new Date("2026-12-12T19:10:00.000Z"), endsAt: new Date("2026-12-12T22:00:00.000Z"),
+      timezone: "America/Chicago", locationName: "Done room"
+    },
+    {
+      id: "other-band", artistId: "band-b", type: "rehearsal", status: "confirmed", title: "Other Band Secret Rehearsal",
+      startsAt: new Date("2026-12-12T19:15:00.000Z"), endsAt: new Date("2026-12-12T21:00:00.000Z"),
+      timezone: "America/Chicago", locationName: "Other room", email: "other@example.test"
+    },
+    {
+      id: "gig", artistId, type: "gig", status: "confirmed", title: "Not a rehearsal",
+      startsAt: new Date("2026-12-12T19:20:00.000Z"), endsAt: new Date("2026-12-12T22:00:00.000Z"),
+      timezone: "America/Chicago", locationName: "Venue"
+    },
+    {
+      id: "reh-a", artistId, type: "rehearsal", status: "draft", title: "Thursday\nrun-through",
+      startsAt: new Date("2026-12-12T19:00:00.000Z"), endsAt: new Date("2026-12-12T21:00:00.000Z"),
+      timezone: "Not/AZone", locationName: "Practice Room",
+      productionNotes: "secret-note pat@example.test 555-010-0199 sk-abcdefghijklmnop",
+      email: "pat@example.test", phone: "555-010-0199"
+    },
+    {
+      id: "later", artistId, type: "rehearsal", status: "confirmed", title: "Later practice",
+      startsAt: new Date("2026-12-13T01:00:00.000Z"), endsAt: new Date("2026-12-13T03:00:00.000Z"),
+      timezone: "America/Chicago", locationName: "Later room"
+    }
+  ];
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    bandEvent: { findMany: async (query) => { queries.push(query); return rows; } },
+    managerSettings: { findUnique: async () => settings }
+  };
+  const response = await askService(client).ask(artistId, operator, "When is our next rehearsal?", now);
+  assert.equal(queries[0].where.artistId, artistId);
+  assert.equal(queries[0].where.type, "rehearsal");
+  assert.deepEqual(queries[0].where.status, { notIn: ["cancelled", "completed"] });
+  assert.equal(queries[0].where.startsAt.not, null);
+  assert.equal(queries[0].select.productionNotes, undefined);
+  assert.equal(queries[0].select.email, undefined);
+  assert.match(response.answer, /Next rehearsal: Thursday run-through/);
+  assert.match(response.answer, /12:00 PM/);
+  assert.match(response.answer, /MST/);
+  assert.match(response.answer, /Practice Room/);
+  assert.match(response.answer, /\/rehearsals/);
+  assert.match(response.answer, /\/operations\/events\/reh-a/);
+  assert.equal(response.citations.some((row) => row.href === "/rehearsals"), true);
+  assert.equal(response.citations.some((row) => row.href === "/operations/events/reh-a"), true);
+  const packed = JSON.stringify(response);
+  assert.equal(packed.includes("pat@example.test"), false);
+  assert.equal(packed.includes("555-010-0199"), false);
+  assert.equal(packed.includes("sk-abcdefghijklmnop"), false);
+  assert.equal(packed.includes("secret-note"), false);
+  assert.equal(packed.includes("Other Band"), false);
+  assert.equal(packed.includes("Already over"), false);
+  assert.equal(packed.includes("Called off"), false);
+  assert.equal(packed.includes("Finished"), false);
+  assert.equal(packed.includes("Not a rehearsal"), false);
+  assert.equal(packed.includes("Later practice"), false);
+
+  settings.timezone = "America/Chicago";
+  rows.splice(0, rows.length, {
+    id: "reh-ny", artistId, type: "rehearsal", status: "confirmed", title: "East room",
+    startsAt: new Date("2026-12-12T19:00:00.000Z"), endsAt: new Date("2026-12-12T21:00:00.000Z"),
+    timezone: "America/New_York", locationName: null
+  });
+  const eventZone = await askService(client).ask(artistId, operator, "next rehearsal", now);
+  assert.match(eventZone.answer, /2:00 PM/);
+  assert.match(eventZone.answer, /EST/);
+  assert.equal(eventZone.answer.includes("Practice Room"), false);
+
+  settings.artistId = "band-b";
+  settings.timezone = "America/Denver";
+  rows[0].timezone = null;
+  const chicago = await askService(client).ask(artistId, operator, "rehearsal schedule", now);
+  assert.match(chicago.answer, /1:00 PM/);
+  assert.match(chicago.answer, /CST/);
+  assert.equal(chicago.answer.includes("12:00 PM"), false);
+
+  rows.splice(0, rows.length);
+  const empty = await askService(client).ask(artistId, operator, "When is next practice?", now);
+  assert.match(empty.answer, /No upcoming rehearsal is scheduled for this band/);
+  assert.match(empty.answer, /\/rehearsals/);
+  assert.equal(empty.citations.length, 1);
+  assert.equal(empty.citations[0].href, "/rehearsals");
+  assert.equal(empty.answer.includes("@"), false);
 });

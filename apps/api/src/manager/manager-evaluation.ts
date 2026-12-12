@@ -29,6 +29,7 @@ import { resolveManagerEventCapture } from "./manager-event-capture";
 import { resolveManagerEventAvailability } from "./manager-event-availability";
 import { assessEventLogistics, eventLogisticsApprovalSourceKey, eventLogisticsFingerprint } from "../operations/event-logistics";
 import { projectManagerFollowThrough, projectManagerFollowThroughForProvider, summarizeManagerFollowThrough, type ManagerFollowThroughSource } from "./manager-follow-through";
+import { askIntent } from "./ask-storyboard-answer";
 
 export const MANAGER_PROMPT_VERSION = "manager_os_v33";
 export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v45";
@@ -525,8 +526,19 @@ function goldenResults(candidateVersion: string): EvalResult[] {
   const contextProfile = { id: "profile-a", updatedAt: NOW, currency: "USD", availabilityExpectations: null };
   const reviewedContextCapture = resolveManagerContextCapture("Members should respond within 48 hours.", [{ id: "answer-context", role: "assistant", content: `The next useful question is: ${contextGap.question}` }], contextHealth, contextProfile);
   const sensitiveContextCapture = resolveManagerContextCapture("A diagnosed health condition limits travel.", [{ id: "answer-context", role: "assistant", content: contextGap.question }], contextHealth, contextProfile);
+  const nextRehearsalIntent = askIntent("When is our next rehearsal?").kind === "next_rehearsal"
+    && askIntent("When is next practice?").kind === "next_rehearsal"
+    && askIntent("next rehearsal").kind === "next_rehearsal"
+    && askIntent("rehearsal schedule").kind === "next_rehearsal"
+    && askIntent("What's our next show?").kind === "next_show"
+    && askIntent("What's our next show and the rehearsal schedule?").kind === "next_show"
+    && askIntent("What do we make on the next show?").kind === "next_show_deal"
+    && askIntent("Which songs are missing lyrics?").kind === "missing_lyrics"
+    && askIntent("What do we make on average per show?").kind === "money"
+    && askIntent("Add a rehearsal Thursday").kind === "overview";
   return [
     ...chatResults,
+    { name: "next-rehearsal-intent-stays-off-show-routes", source: "golden", passed: nextRehearsalIntent, detail: "A rehearsal or practice question is next_rehearsal and does not take next show, deal, missing lyrics, money, or an add-rehearsal request." },
     { name: "accepted-work-has-durable-destination", source: "golden", passed: linkedTaskFollowThrough.state === "in_motion" && linkedTaskFollowThrough.stage === "task_in_progress" && linkedTaskFollowThrough.target.kind === "task" && linkedTaskFollowThrough.target.id === "task-follow-through" && linkedTaskFollowThrough.destination?.href === "/tasks", detail: "Accepted Manager work is projected from the authoritative linked task and carries a direct workspace destination." },
     { name: "actionless-acceptance-does-not-disappear", source: "golden", passed: actionlessFollowThrough.state === "needs_action" && actionlessFollowThrough.stage === "needs_tracking" && !actionlessFollowThrough.canAccept && !actionlessSuppressed, detail: "Legacy actionless acceptance remains visible for resolution and is never mislabeled as executable or suppressed as open work." },
     { name: "approval-follow-through-separates-human-stages", source: "golden", passed: pendingApprovalFollowThrough.stage === "awaiting_approval" && pendingApprovalFollowThrough.state === "needs_action" && executableApprovalFollowThrough.stage === "awaiting_execution" && executableApprovalFollowThrough.state === "needs_action", detail: "Pending approval and approved-but-not-executed work remain distinct human decisions." },

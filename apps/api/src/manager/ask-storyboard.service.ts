@@ -17,6 +17,7 @@ import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { ManagerService } from "./manager.service";
 
 const DAY_MS = 86_400_000;
+const REHEARSAL_OPEN_MS = 2 * 60 * 60 * 1000;
 const LIST_LIMIT = 8;
 const SONG_LIBRARY_LIMIT = 500;
 const INACTIVE_DEAL_STATUSES = new Set(["cancelled", "canceled", "declined"]);
@@ -39,6 +40,61 @@ type Answer = { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoar
 
 function evidence(id: string, label: string, href: string, summary: string, facts: AskEvidence["facts"]): AskEvidence {
   return { id, label, href, summary, facts };
+}
+
+const REHEARSAL_BIDI = new Set([0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]);
+const REHEARSAL_EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const REHEARSAL_TOKEN = /\b(?:sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|Bearer\s+\S{8,})/i;
+const REHEARSAL_PHONE = /(?:\+?\d{1,3}[\s.-])?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b|\b\d{10,}\b/;
+
+function rehearsalFieldLeaks(value: string) {
+  return REHEARSAL_EMAIL.test(value) || REHEARSAL_TOKEN.test(value) || REHEARSAL_PHONE.test(value) || /mailto:|sms:/i.test(value);
+}
+
+/** Recorded rehearsal text with controls and bidi removed. Emails, phones, and tokens are omitted. */
+function safeRehearsalText(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || !value) return null;
+  let cleaned = "";
+  let packed = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 31 || code === 127 || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029 || REHEARSAL_BIDI.has(code)) {
+      cleaned += " ";
+      continue;
+    }
+    cleaned += char;
+    packed += char;
+  }
+  const text = cleaned.replace(/\s+/g, " ").trim();
+  if (!text || rehearsalFieldLeaks(text) || rehearsalFieldLeaks(packed)) return null;
+  return text;
+}
+
+function usableTimeZone(zone: string | null | undefined): string | null {
+  const trimmed = zone?.trim() ?? "";
+  if (!trimmed) return null;
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function rehearsalInstant(value: Date | string | null | undefined): Date | null {
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const instant = new Date(value);
+  return Number.isFinite(instant.getTime()) ? instant : null;
+}
+
+/** In progress or still upcoming. An end before the start occupies two hours from the start. */
+function rehearsalStillOpen(startsAt: Date | string | null | undefined, endsAt: Date | string | null | undefined, now: Date) {
+  const start = rehearsalInstant(startsAt);
+  if (!start) return false;
+  const end = rehearsalInstant(endsAt);
+  const until = end && end.getTime() >= start.getTime() ? end.getTime() : start.getTime() + REHEARSAL_OPEN_MS;
+  return until >= now.getTime();
 }
 
 function oneLine(value: string | null | undefined, fallback: string) {
@@ -130,6 +186,7 @@ export class AskStoryBoardService {
       case "money": read = await this.money(artistId); break;
       case "next_show_deal": read = await this.nextShowDeal(artistId, now); break;
       case "next_show": read = await this.nextShow(artistId, now); break;
+      case "next_rehearsal": read = await this.nextRehearsal(artistId, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
@@ -332,6 +389,64 @@ export class AskStoryBoardService {
         ...(packet ? [evidence(packet.id, "Show advance packet", showHref(event.id), packet.status, { type: "advance", status: packet.status })] : []),
         ...shownTasks.map((task) => this.taskEvidence(task)),
         ...event.deals.filter((deal) => readiness.evidenceIds.includes(deal.id)).map((deal) => this.dealEvidence(deal))
+      ]
+    };
+  }
+
+  private async nextRehearsal(artistId: string, now: Date): Promise<Answer> {
+    const recentStart = new Date(now.getTime() - REHEARSAL_OPEN_MS);
+    const [rows, settings] = await Promise.all([
+      this.prisma.client.bandEvent.findMany({
+        where: {
+          artistId,
+          type: "rehearsal",
+          status: { notIn: ["cancelled", "completed"] },
+          startsAt: { not: null },
+          OR: [
+            { endsAt: { gte: now } },
+            { startsAt: { gte: recentStart } }
+          ]
+        },
+        select: {
+          id: true, artistId: true, type: true, status: true, title: true,
+          startsAt: true, endsAt: true, timezone: true, locationName: true
+        },
+        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+        take: 50
+      }),
+      this.prisma.client.managerSettings.findUnique({ where: { artistId }, select: { artistId: true, timezone: true } })
+    ]);
+    const bandZone = settings?.artistId === artistId ? settings.timezone : null;
+    const event = rows
+      .filter((row) => row.artistId === artistId && row.type === "rehearsal" && row.status !== "cancelled" && row.status !== "completed" && rehearsalStillOpen(row.startsAt, row.endsAt, now))
+      .sort((left, right) => {
+        const start = (rehearsalInstant(left.startsAt)?.getTime() ?? 0) - (rehearsalInstant(right.startsAt)?.getTime() ?? 0);
+        return start || left.id.localeCompare(right.id);
+      })[0];
+    const rehearsals = evidence("rehearsals", "Rehearsals", "/rehearsals", "Rehearsals", { type: "rehearsal" });
+    if (!event?.startsAt) {
+      return {
+        answer: "No upcoming rehearsal is scheduled for this band.\nOpen /rehearsals to schedule one.",
+        evidence: [rehearsals]
+      };
+    }
+    const start = rehearsalInstant(event.startsAt);
+    if (!start) {
+      return {
+        answer: "No upcoming rehearsal is scheduled for this band.\nOpen /rehearsals to schedule one.",
+        evidence: [rehearsals]
+      };
+    }
+    const zone = usableTimeZone(event.timezone) ?? usableTimeZone(bandZone) ?? "America/Chicago";
+    const title = safeRehearsalText(event.title) ?? "Rehearsal";
+    const location = safeRehearsalText(event.locationName);
+    const when = formatRecordedShowTime(start.toISOString(), zone).replaceAll("\u202f", " ").replaceAll("\u00a0", " ");
+    const heading = `Next rehearsal: ${title} · ${when}${location ? ` · ${location}` : ""}.`;
+    return {
+      answer: `${heading}\nOpen rehearsals at /rehearsals or this event at ${showHref(event.id)}.`,
+      evidence: [
+        evidence(event.id, title, showHref(event.id), heading, { type: "rehearsal", status: event.status }),
+        rehearsals
       ]
     };
   }

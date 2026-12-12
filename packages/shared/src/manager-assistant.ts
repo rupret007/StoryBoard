@@ -11,6 +11,28 @@ export const ASK_MANAGER_STARTERS = [
   "Draft a venue follow-up"
 ] as const;
 
+/**
+ * Ask Manager reads that stay ahead of a rehearsal lookup.
+ * Show, deal, lyric, and money questions must not become `next_rehearsal`.
+ */
+export const ASK_MANAGER_INTENTS_BEFORE_REHEARSAL = ["money", "missing_lyrics", "next_show_deal", "next_show"] as const;
+
+const nextShowQuestion = /\bnext (?:confirmed )?(?:show|gig)\b/i;
+const nextRehearsalQuestion = /\b(?:next|upcoming)\s+(?:rehearsals?|practices?)\b|\b(?:rehearsal|practice)\s+schedules?\b|\b(?:when|what time)\b[^?\n]{0,80}\b(?:rehearsals?|practices?)\b/i;
+
+/**
+ * A lookup for the band's next rehearsal or practice.
+ * Creating a rehearsal ("Add a rehearsal Thursday") stays false so chat can keep that request.
+ */
+export function asksAboutNextRehearsal(question: string): boolean {
+  const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
+  if (!value || /^(?:please\s+)?(?:add|create|schedule|draft|record|book)\b/i.test(value)) return false;
+  if (nextShowQuestion.test(value)) return false;
+  if (/\b(?:lyrics|lyric docs?)\b/i.test(value) && /\b(?:missing|need|needs|needed|without|lacking)\b/i.test(value)) return false;
+  if (/\b(?:average|avg|typical)\b/i.test(value) && /\b(?:show|gig|settlements?|earnings?|gross|net|make)\b/i.test(value)) return false;
+  return nextRehearsalQuestion.test(value);
+}
+
 export const managerAssistantSchema = z.object({
   message: z.string().trim().min(1).max(4000),
   conversationId: z.string().trim().min(1).max(80).nullable().optional()
