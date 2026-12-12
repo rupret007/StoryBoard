@@ -16,7 +16,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { buildBandGrokBotBriefing } from "./grokbot-briefing";
 import { readGrokBotSuggestions } from "./grokbot-suggestions";
-import { buildGrokBotPayload, grokBotDeepLink, type GrokBotBrief, type GrokBotKind } from "./grokbot-payload";
+import { GROKBOT_ESCALATION_EVENT, buildGrokBotPayload, grokBotDeepLink, type GrokBotBrief, type GrokBotKind } from "./grokbot-payload";
 import { GROKBOT_CALLBACK_PATH, GROKBOT_HUB_SIGNATURE_HEADER, signGrokBotBody, signGrokBotHubBody } from "./grokbot-signature";
 
 const DISPATCH_TIMEOUT_MS = 10_000;
@@ -393,7 +393,7 @@ export class GrokBotEscalationsService {
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-storyboard-event": "grokbot.escalation", "x-storyboard-timestamp": String(ts), "x-storyboard-signature": signGrokBotBody(secret, ts, body), [GROKBOT_HUB_SIGNATURE_HEADER]: signGrokBotHubBody(secret, body) },
+        headers: { "content-type": "application/json", "x-storyboard-event": GROKBOT_ESCALATION_EVENT, "x-storyboard-timestamp": String(ts), "x-storyboard-signature": signGrokBotBody(secret, ts, body), [GROKBOT_HUB_SIGNATURE_HEADER]: signGrokBotHubBody(secret, body) },
         body,
         redirect: "error",
         signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS)

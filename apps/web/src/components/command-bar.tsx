@@ -9,7 +9,7 @@ import {
   Sparkles,
   Terminal
 } from "lucide-react";
-import { COMMAND_HELPER_COPY } from "@storyboard/shared";
+import { COMMAND_HELPER_COPY, presentCommandResult } from "@storyboard/shared";
 import { apiFetch } from "@/lib/api";
 
 export function CommandBar({ artistId }: { artistId?: string }) {
@@ -44,14 +44,13 @@ export function CommandBar({ artistId }: { artistId?: string }) {
     parsed["result"] !== null &&
     "approvalId" in (parsed["result"] as object);
   const hasError = parsed && "error" in parsed;
-  const intent =
-    parsed && typeof parsed["intent"] === "string" ? parsed["intent"] : null;
-  const providerModes =
-    parsed &&
-    typeof parsed["providerModes"] === "object" &&
-    parsed["providerModes"] !== null
-      ? (parsed["providerModes"] as Record<string, string>)
-      : null;
+  const presented = parsed && !hasError
+    ? presentCommandResult({
+        intent: typeof parsed["intent"] === "string" ? parsed["intent"] : undefined,
+        result: parsed["result"] && typeof parsed["result"] === "object" ? parsed["result"] as Record<string, unknown> : undefined
+      })
+    : null;
+  const errorText = hasError && typeof parsed?.["error"] === "string" ? parsed["error"] : "The command could not run.";
 
   return (
     <section
@@ -120,28 +119,25 @@ export function CommandBar({ artistId }: { artistId?: string }) {
                 <CheckCircle2 className="h-3.5 w-3.5" /> Completed
               </span>
             )}
-            {intent ? (
-              <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent)]">
-                {intent}
-              </span>
-            ) : null}
             {hasApproval ? (
               <span className="inline-flex items-center gap-1 rounded-md bg-[var(--secondary-muted)] px-2 py-0.5 text-[11px] font-medium text-violet-200">
                 <Shield className="h-3 w-3" />
                 Routed to approvals
               </span>
             ) : null}
-            {providerModes ? (
-              <span className="rounded-md bg-[var(--surface-0)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                gmail:{providerModes["gmail"]} · cal:{providerModes["calendar"]} ·
-                drive:{providerModes["drive"]} · bit:{providerModes["bandsintown"]}{" "}
-                · tm:{providerModes["ticketmaster"]}
-              </span>
+          </div>
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] p-4 text-sm leading-relaxed text-[var(--text-secondary)]">
+            <p className="whitespace-pre-line break-words">{hasError ? errorText : presented?.answer}</p>
+            {presented?.records.length ? (
+              <ul className="mt-3 space-y-1">
+                {presented.records.map((record) => (
+                  <li key={record.id}>
+                    <a className="break-words text-[var(--accent)] underline" href={record.href}>{record.label}</a>
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
-          <pre className="max-h-72 overflow-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] p-4 text-xs leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words">
-            {JSON.stringify(result, null, 2)}
-          </pre>
         </div>
       ) : null}
     </section>

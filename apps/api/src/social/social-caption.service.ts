@@ -12,6 +12,7 @@ import {
   type DraftCaptionsInput,
   type SocialCaptionDraftResult
 } from "@storyboard/shared";
+import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai-sdk";
 import { SocialCaptionBudgetService } from "./social-caption-budget.service";
 
 export type SocialCaptionResponsesClient = {
@@ -37,8 +38,9 @@ export type SocialCaptionResponsesClient = {
 export function socialCaptionLlmReady(env: {
   OPENAI_ENABLED?: boolean | undefined;
   OPENAI_API_KEY?: string | undefined;
+  LLM_API_KEY?: string | undefined;
 }): boolean {
-  const key = env.OPENAI_API_KEY?.trim();
+  const key = env.LLM_API_KEY?.trim() || env.OPENAI_API_KEY?.trim();
   return Boolean(env.OPENAI_ENABLED && key && key !== "replace-me");
 }
 
@@ -65,7 +67,8 @@ export class SocialCaptionService {
   llmReady(): boolean {
     return socialCaptionLlmReady({
       OPENAI_ENABLED: this.config.get<boolean>("OPENAI_ENABLED"),
-      OPENAI_API_KEY: this.config.get<string>("OPENAI_API_KEY")
+      OPENAI_API_KEY: this.config.get<string>("OPENAI_API_KEY"),
+      LLM_API_KEY: this.config.get<string>("LLM_API_KEY")
     });
   }
 
@@ -82,13 +85,9 @@ export class SocialCaptionService {
       // Reserve before constructing/calling the provider. Failed calls still
       // consume their slot; missing or unavailable storage never permits a call.
       await this.budget.reserve();
-      const llm = client ?? new OpenAI({
-        apiKey: this.config.getOrThrow<string>("OPENAI_API_KEY"),
-        timeout: 30_000,
-        maxRetries: 0
-      });
+      const llm = client ?? new OpenAI(openAiSdkOptions(this.config, { timeout: 30_000, maxRetries: 0 }));
       const response = await llm.responses.create({
-        model: this.config.get<string>("OPENAI_MANAGER_MODEL") ?? "gpt-5.6-terra",
+        model: configuredManagerModel(this.config),
         store: false,
         max_output_tokens: 2000,
         instructions: socialCaptionLlmInstructions(input.voice),

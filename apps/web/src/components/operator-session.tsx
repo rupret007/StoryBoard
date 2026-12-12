@@ -6,14 +6,73 @@ import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
 
+export function BandSwitcher({
+  memberships,
+  currentArtistId,
+  busy: busyProp = false,
+  onSwitch
+}: {
+  memberships: { artistId: string; artistName: string }[];
+  currentArtistId: string | null;
+  busy?: boolean;
+  onSwitch?: (artistId: string) => void;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const caption = memberships.length === 2
+    ? `${memberships[0]?.artistName ?? "Band"} ↔ ${memberships[1]?.artistName ?? "Band"}`
+    : "Band";
+
+  async function switchArtist(artistId: string) {
+    if (onSwitch) {
+      onSwitch(artistId);
+      return;
+    }
+    if (artistId === currentArtistId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch("/auth/session/artist", { method: "POST", json: { artistId } });
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not switch bands");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <label className="block min-w-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+      <span className="block truncate" title={caption}>{caption}</span>
+      <select
+        aria-label="Switch band"
+        className="mt-1 min-h-11 w-full max-w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 text-sm font-medium normal-case tracking-normal text-[var(--text-primary)]"
+        value={currentArtistId ?? memberships[0]?.artistId ?? ""}
+        disabled={busy || busyProp}
+        onChange={(event) => void switchArtist(event.target.value)}
+      >
+        {memberships.map((membership) => (
+          <option key={membership.artistId} value={membership.artistId}>
+            {membership.artistName}
+          </option>
+        ))}
+      </select>
+      {error ? <span role="alert" className="mt-1 block text-xs font-medium normal-case tracking-normal text-rose-300">{error}</span> : null}
+    </label>
+  );
+}
+
 export function OperatorSession({
   email,
   memberships,
-  currentArtistId
+  currentArtistId,
+  showBandSwitcher = true
 }: {
   email: string;
   memberships: { artistId: string; artistName: string }[];
   currentArtistId: string | null;
+  showBandSwitcher?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -58,22 +117,8 @@ export function OperatorSession({
       <p className="truncate text-xs text-[var(--text-muted)]" title={email}>
         {email}
       </p>
-      {memberships.length > 1 ? (
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-          Band
-          <select
-            className="mt-1 min-h-11 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 text-sm text-[var(--text-primary)]"
-            value={currentArtistId ?? memberships[0]?.artistId ?? ""}
-            disabled={busy}
-            onChange={(e) => void switchArtist(e.target.value)}
-          >
-            {memberships.map((m) => (
-              <option key={m.artistId} value={m.artistId}>
-                {m.artistName}
-              </option>
-            ))}
-          </select>
-        </label>
+      {showBandSwitcher && memberships.length > 1 ? (
+        <BandSwitcher memberships={memberships} currentArtistId={currentArtistId} busy={busy} onSwitch={switchArtist} />
       ) : null}
       {error ? (
         <p role="alert" className="text-xs text-rose-300">

@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarDays, MapPin, Music, Tag } from "lucide-react";
+import { CalendarDays, MapPin, MessageSquare, Music, Tag } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType } from "react";
+import { OPEN_ASK_MANAGER_EVENT } from "@/components/mobile/command-palette-items";
 
 const tabs: { href: string; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { href: "/dashboard", label: "Today", icon: CalendarDays },
@@ -61,6 +62,18 @@ export function BandTabBar() {
             </li>
           );
         })}
+        <li className="min-w-0 flex-1">
+          <button
+            type="button"
+            data-testid="band-tab-ask"
+            aria-label="Open Ask Manager"
+            className="flex min-h-11 w-full flex-col items-center justify-center gap-0.5 border-t-2 border-transparent px-1 text-[11px] font-semibold text-[var(--text-secondary)]"
+            onClick={() => window.dispatchEvent(new Event(OPEN_ASK_MANAGER_EVENT))}
+          >
+            <MessageSquare className="h-5 w-5 shrink-0" aria-hidden />
+            <span className="whitespace-nowrap">Ask</span>
+          </button>
+        </li>
       </ul>
     </nav>
   );

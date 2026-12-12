@@ -13,6 +13,7 @@ import {
   TaskStatus,
   TodayFeedbackState
 } from "../generated/prisma/enums";
+import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai-sdk";
 import {
   bandToday,
   cadenceExhaustedWithoutReply,
@@ -611,19 +612,22 @@ export class ManagerDigestService {
       stopDoing: report.stopDoing,
       upcomingAdvance: report.lists.upcomingAdvance.length
     });
-    if (!aiEnabled || !this.config?.get<boolean>("OPENAI_ENABLED")) {
+    const config = this.config;
+    if (!aiEnabled || !config || !config.get<boolean>("OPENAI_ENABLED")) {
       report.summarySource = "deterministic";
       return fallback;
     }
-    const apiKey = this.config.get<string>("OPENAI_API_KEY");
-    if (!apiKey) {
+    let clientOptions: ReturnType<typeof openAiSdkOptions>;
+    try {
+      clientOptions = openAiSdkOptions(config);
+    } catch {
       report.summarySource = "deterministic";
       return fallback;
     }
     try {
       const OpenAI = (await import("openai")).default;
-      const client = new OpenAI({ apiKey });
-      const model = this.config.get<string>("OPENAI_MANAGER_MODEL") ?? "gpt-5.6-terra";
+      const client = new OpenAI(clientOptions);
+      const model = configuredManagerModel(config);
       const response = await client.responses.create({
         model,
         store: false,

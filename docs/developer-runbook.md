@@ -301,6 +301,20 @@ The limiter takes the address directly from the socket, so clients behind the
 same proxy or NAT share that address's per-route limits. CORS preflight and
 the Stripe, Telegram, and Grok Bot delivery routes are exempt.
 
+## Ask Manager (`POST /manager/assistant`)
+
+Owners and members send `{ "message": string, "conversationId"?: string }` with
+`x-artist-id`. Viewers are rejected. The reply is one object: `answer`, `mode`,
+`records`, `proposals`, `suggestGrokBot`, `grokKind`, and `conversationId`.
+Band questions use the existing ask path. Directions use manager chat.
+Structured command reads run immediately. Drafts and research queues come back
+as confirmation cards and are not executed until the person confirms. Outside
+web or call requests set `suggestGrokBot` so the app can create a Grok Bot
+handoff that still waits for owner approval. With `OPENAI_ENABLED` off, answers
+stay deterministic. Optional `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`
+point the OpenAI SDK at a compatible endpoint and fall back to the existing
+OpenAI settings when unset.
+
 ## Commands (`POST /commands/execute`)
 
 The body is JSON validated with Zod. Provide **either** natural language **`text`** or a structured **`intent`** (optional **`payload`**). If **both** are present, **`intent`** takes precedence over substring parsing on **`text`**.

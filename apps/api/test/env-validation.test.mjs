@@ -136,3 +136,27 @@ test("development can keep Stripe inbound optional at boot without a webhook sec
   }));
   assert.equal(config.STRIPE_WEBHOOK_SECRET, undefined);
 });
+
+test("an OpenAI-compatible endpoint is optional and a blank base URL stays unset", () => {
+  const plain = envMod.validateEnv(base());
+  assert.equal(plain.LLM_BASE_URL, undefined);
+  assert.equal(plain.LLM_API_KEY, undefined);
+  assert.equal(plain.LLM_MODEL, undefined);
+  assert.equal(envMod.validateEnv(base({ LLM_BASE_URL: "  " })).LLM_BASE_URL, undefined);
+  assert.equal(
+    envMod.validateEnv(base({ LLM_BASE_URL: "https://api.x.ai/v1", LLM_API_KEY: "xai-test", LLM_MODEL: "grok-4" })).LLM_BASE_URL,
+    "https://api.x.ai/v1"
+  );
+  assert.throws(() => envMod.validateEnv(base({ LLM_BASE_URL: "not a url" })), /LLM_BASE_URL/);
+});
+
+test("OPENAI_ENABLED accepts either a real OpenAI key or an LLM_API_KEY", () => {
+  assert.throws(
+    () => envMod.validateEnv(base({ OPENAI_ENABLED: "true", OPENAI_API_KEY: "replace-me" })),
+    /OPENAI_API_KEY or LLM_API_KEY/
+  );
+  const viaLlm = envMod.validateEnv(base({ OPENAI_ENABLED: "true", OPENAI_API_KEY: "replace-me", LLM_API_KEY: "xai-test-key" }));
+  assert.equal(viaLlm.LLM_API_KEY, "xai-test-key");
+  const viaOpenAi = envMod.validateEnv(base({ OPENAI_ENABLED: "true", OPENAI_API_KEY: "sk-existing" }));
+  assert.equal(viaOpenAi.OPENAI_API_KEY, "sk-existing");
+});

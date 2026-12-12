@@ -9,6 +9,7 @@ import { TasksModule } from "../tasks/tasks.module";
 @Module({
   imports: [AuthModule, ApprovalsModule, TasksModule, QueueModule],
   controllers: [CommandsController],
-  providers: [CommandsService]
+  providers: [CommandsService],
+  exports: [CommandsService]
 })
 export class CommandsModule {}

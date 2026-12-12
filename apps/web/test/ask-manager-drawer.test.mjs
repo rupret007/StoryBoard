@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const drawer = readFileSync(join(root, "src/components/ask-manager-drawer.tsx"), "utf8");
+const shell = readFileSync(join(root, "src/components/app-shell.tsx"), "utf8");
+const bar = readFileSync(join(root, "src/components/command-bar.tsx"), "utf8");
+const sidebar = readFileSync(join(root, "src/components/app-sidebar.tsx"), "utf8");
+const manager = readFileSync(join(root, "src/app/(app)/manager/manager-client.tsx"), "utf8");
+
+test("Ask Manager is a 44px control on every signed-in page and hides with stage chrome", () => {
+  assert.match(drawer, /aria-label="Ask Manager"/);
+  assert.match(drawer, /min-h-11/);
+  assert.match(drawer, /Send to Grok Bot/);
+  assert.match(drawer, /aria-label="Send to the manager"/);
+  assert.match(drawer, /Read only/);
+  assert.match(shell, /<AskManagerDrawer/);
+  assert.ok(shell.indexOf("<MobileChromeGate>") < shell.indexOf("<AskManagerDrawer"));
+  assert.match(shell, /data-app-chrome/);
+  assert.doesNotMatch(drawer, /<pre|JSON\.stringify|gmail:/);
+  assert.doesNotMatch(bar, /<pre|JSON\.stringify|gmail:/);
+  assert.match(bar, /presentCommandResult/);
+  assert.match(bar, /aria-live="polite"/);
+});
+
+test("the phone header shows the band switcher and the drawer does not bury it", () => {
+  assert.match(sidebar, /memberships\.length > 1 \? \(\s*<BandSwitcher/);
+  assert.match(sidebar, /showBandSwitcher=\{false\}/);
+  assert.match(readFileSync(join(root, "src/components/operator-session.tsx"), "utf8"), /aria-label="Switch band"/);
+  assert.match(readFileSync(join(root, "src/components/operator-session.tsx"), "utf8"), /↔/);
+});
+
+test("Manager chat is available before intake, and intake is a collapsed card", () => {
+  const intake = manager.slice(manager.indexOf("if (!profile?.intakeCompletedAt)"), manager.indexOf("const firstPriorityFactors"));
+  assert.match(intake, /Talk it through/);
+  assert.match(intake, /<summary[^>]*>Band setup<\/summary>[\s\S]*<Intake /);
+  assert.match(intake, /Read only/);
+  const workspace = manager.slice(manager.indexOf("const firstPriorityFactors"));
+  assert.ok(workspace.indexOf("Talk it through") < workspace.indexOf("90-day plan"));
+});
