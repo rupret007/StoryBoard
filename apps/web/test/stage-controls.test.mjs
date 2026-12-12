@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWebModule } from "./component-harness.mjs";
 
-const { clampStagePosition, positionFromHash, textScaleFromStorage, stepStageTextScale, stageTransportStep, STAGE_TEXT_SIZES } =
+const { clampStagePosition, positionFromHash, preservedStageHash, textScaleFromStorage, stepStageTextScale, stageTransportStep, STAGE_TEXT_SIZES } =
   loadWebModule("../src/app/(app)/setlists/[id]/stage/stage-controls.ts");
 
 test("stage positions are one-based and stay inside the saved set", () => {
@@ -14,6 +14,20 @@ test("stage positions are one-based and stay inside the saved set", () => {
   assert.equal(positionFromHash("#3", 0), 1);
   assert.equal(clampStagePosition(0, 14), 1);
   assert.equal(clampStagePosition(15, 14), 14);
+});
+
+test("a refreshed setlist keeps the current entry, then the song, and clamps when both are gone", () => {
+  const items = [
+    { id: "e1", song: { id: "s1" } },
+    { id: "e2", song: { id: "s2" } },
+    { id: "e3", song: { id: "s3" } }
+  ];
+  const reordered = [items[2], items[0], items[1]];
+  assert.equal(preservedStageHash("#2", items, reordered), "#3");
+  assert.equal(preservedStageHash("#2", items, [{ id: "e9", song: { id: "s2" } }, items[0]]), "#1");
+  assert.equal(preservedStageHash("#3", items, [items[0], items[1]]), "#2");
+  assert.equal(preservedStageHash("#1", [], reordered), null);
+  assert.equal(preservedStageHash("", items, reordered), "#2");
 });
 
 test("stage text has three bounded steps and defaults to the middle size", () => {

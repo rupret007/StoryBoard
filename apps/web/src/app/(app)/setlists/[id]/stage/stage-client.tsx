@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { scopedApiFetch } from "@/lib/api";
+import { formatBandLocalDateTime } from "@/lib/band-local-time";
 import { captureBandEvent } from "@/lib/observability/band-events";
+import { clearCachedStageSetlist, readCachedStageSetlist, stageLoadFailure, writeCachedStageSetlist, type CachedStageSetlist } from "@/lib/stage-setlist-cache";
 import type { Song } from "@/lib/types";
 import {
-  clampStagePosition, positionFromHash, STAGE_TEXT_SCALE_KEY, STAGE_TEXT_SIZES,
+  clampStagePosition, positionFromHash, preservedStageHash, STAGE_TEXT_SCALE_KEY, STAGE_TEXT_SIZES,
   stageTransportStep, stepStageTextScale, textScaleFromStorage
 } from "./stage-controls";
 import { openableLyricDocUrl, readShowPacket, stagePacketStorageKey, stageRuntimeLabel, stageRuntimeSummary, stageSongs, stageTapStyle, type StagePacketLayout } from "./show-packet";
@@ -24,7 +26,7 @@ type StageItem = {
   transitionNotes: string | null;
   song: Required<Pick<Song, "id" | "title" | "musicalKey" | "bpm" | "durationSeconds" | "leadVocalist" | "notes" | "lyrics" | "lyricsUrl">> | null;
 };
-type StageSetlistRecord = { id: string; name: string; items: StageItem[] };
+type StageSetlistRecord = CachedStageSetlist;
 type StageDrawer = "songs" | "packet" | null;
 
 const textButton = "inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-lg border border-zinc-500 px-2 font-semibold disabled:opacity-50";
@@ -54,13 +56,26 @@ function StagePortal({ children }: { children: ReactNode }) {
   return createPortal(children, document.body);
 }
 
+function StageOfflineNotice({ savedAt, onRetry }: { savedAt: string; onRetry: () => void }) {
+  const when = formatBandLocalDateTime(savedAt);
+  const label = when === "Date unavailable" ? "Offline copy" : `Offline copy · saved ${when}`;
+  return (
+    <div className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2" data-testid="stage-offline-copy" role="status">
+      <p className="min-w-0 [overflow-wrap:anywhere] text-sm font-semibold">{label}</p>
+      <button type="button" className={textButton} style={stageTapStyle} onClick={onRetry}>Retry</button>
+    </div>
+  );
+}
+
 function StagePerformance({
   setlist,
   layout,
   onLayout,
   drawer,
   onDrawer,
-  wake
+  wake,
+  offlineSavedAt,
+  onRetry
 }: {
   setlist: StageSetlistRecord;
   layout: StagePacketLayout;
@@ -68,8 +83,11 @@ function StagePerformance({
   drawer: StageDrawer;
   onDrawer: (drawer: StageDrawer) => void;
   wake: ReturnType<typeof useWakeLock>;
+  offlineSavedAt: string | null;
+  onRetry: () => void;
 }) {
   const count = setlist.items.length;
+  const itemKey = setlist.items.map((entry) => entry.id).join("\n");
   const [position, setPosition] = useState(() => positionFromHash(window.location.hash, count));
   const [scale, setScale] = useState(() => {
     try {
@@ -78,10 +96,16 @@ function StagePerformance({
       return textScaleFromStorage(null);
     }
   });
-  const item = setlist.items[position - 1]!;
+  const [trackedItems, setTrackedItems] = useState(itemKey);
+  const place = trackedItems === itemKey ? position : positionFromHash(window.location.hash, count);
+  if (trackedItems !== itemKey) {
+    setTrackedItems(itemKey);
+    setPosition(place);
+  }
+  const item = setlist.items[place - 1]!;
   const song = item.itemType === "song" ? item.song : null;
-  const nextSong = setlist.items.slice(position).find((entry) => entry.itemType === "song");
-  const nextItem = setlist.items[position];
+  const nextSong = setlist.items.slice(place).find((entry) => entry.itemType === "song");
+  const nextItem = setlist.items[place];
   const songs = stageSongs(setlist.items, layout.tunings);
   const runtime = stageRuntimeLabel(stageRuntimeSummary(songs));
   const chips = [
@@ -133,13 +157,14 @@ function StagePerformance({
   return <>
     <header className="min-w-0 border-b border-zinc-700 pb-2">
       <div className="flex items-center justify-between gap-2">
-        <Link className="inline-flex min-h-11 items-center underline" href="/operations?tab=music">Exit stage</Link>
-        <p className="font-semibold tabular-nums" aria-live="polite">{position} / {count}</p>
+        <Link className="inline-flex min-h-11 min-w-0 items-center underline" href="/operations?tab=music">Exit stage</Link>
+        <p className="font-semibold tabular-nums" aria-live="polite">{place} / {count}</p>
         <div className="flex gap-1">
           <button type="button" className={textButton} aria-label="Decrease text size" disabled={scale === 0} onClick={() => resizeText(-1)}>A-</button>
           <button type="button" className={textButton} aria-label="Increase text size" disabled={scale === STAGE_TEXT_SIZES.length - 1} onClick={() => resizeText(1)}>A+</button>
         </div>
       </div>
+      {offlineSavedAt ? <StageOfflineNotice savedAt={offlineSavedAt} onRetry={onRetry} /> : null}
       <p className="truncate font-medium" title={setlist.name}>{setlist.name}</p>
       <p className="truncate text-zinc-200">{nextSong ? `Next song · ${itemTitle(nextSong)}` : nextItem ? `Next · ${itemTitle(nextItem)}` : "End of set"}</p>
       <div className="mt-2 flex max-w-full flex-wrap items-center gap-2">
@@ -165,8 +190,8 @@ function StagePerformance({
       </section>
     </div>
     <nav aria-label="Setlist position" className="grid grid-cols-2 gap-3 border-t border-zinc-700 pt-2">
-      <button type="button" className={positionButton} disabled={position === 1} onClick={() => moveStagePosition(-1, count, setPosition)}>Prev</button>
-      <button type="button" className={positionButton} disabled={position === count} onClick={() => moveStagePosition(1, count, setPosition)}>Next</button>
+      <button type="button" className={positionButton} disabled={place === 1} onClick={() => moveStagePosition(-1, count, setPosition)}>Prev</button>
+      <button type="button" className={positionButton} disabled={place === count} onClick={() => moveStagePosition(1, count, setPosition)}>Next</button>
     </nav>
     {drawer === "songs" ? <StagePortal>
       <section className="stage-setlist" style={overlayStyle} aria-label="Setlist lyrics">
@@ -234,13 +259,27 @@ function itemTitle(item: StageItem) {
     ?? item.label ?? (item.itemType === "song" ? "Song unavailable" : item.itemType);
 }
 
+function rememberStageSong(previous: StageSetlistRecord | null, next: StageSetlistRecord) {
+  if (!previous?.items.length) return;
+  try {
+    const hash = preservedStageHash(window.location.hash, previous.items, next.items);
+    if (!hash || window.location.hash === hash) return;
+    window.history.replaceState(null, "", hash);
+  } catch {
+    // The song already on screen stays put when history is blocked.
+  }
+}
+
 export function StageClient({ artistId, id }: { artistId: string | null; id: string }) {
   const router = useRouter();
   const [result, setResult] = useState<StageSetlistRecord | null>();
   const [attempt, setAttempt] = useState(0);
+  const [offlineSavedAt, setOfflineSavedAt] = useState<string | null>(null);
   const [layout, setLayout] = useState<StagePacketLayout>(() => readShowPacket(null));
   const [drawer, setDrawer] = useState<StageDrawer>(null);
   const skipPersist = useRef(true);
+  const displayed = useRef<StageSetlistRecord | null>(null);
+  displayed.current = result ?? null;
   const wake = useWakeLock(true);
   useEffect(() => {
     captureBandEvent("stage_mode_opened", { surface: "stage", action: "open" });
@@ -253,9 +292,31 @@ export function StageClient({ artistId, id }: { artistId: string | null; id: str
     void scopedApiFetch(artistId)<StageSetlistRecord>(`/setlists/${encodeURIComponent(id)}/stage`, {
       cache: "no-store", signal: controller.signal
     }).then((setlist) => {
-      if (active) setResult(setlist);
-    }).catch(() => {
-      if (active) setResult(null);
+      if (!active) return;
+      rememberStageSong(displayed.current, setlist);
+      writeCachedStageSetlist(artistId, id, setlist);
+      setOfflineSavedAt(null);
+      setResult(setlist);
+    }).catch((error: unknown) => {
+      if (!active) return;
+      const failure = stageLoadFailure(error);
+      if (failure === "deny") {
+        clearCachedStageSetlist(artistId, id);
+        setOfflineSavedAt(null);
+        setResult(null);
+        return;
+      }
+      if (failure === "offline") {
+        const cached = readCachedStageSetlist(artistId, id);
+        if (cached) {
+          setOfflineSavedAt(cached.savedAt);
+          setResult((current) => current?.items.length ? current : cached.payload);
+          return;
+        }
+        if (displayed.current?.items.length) return;
+      }
+      setOfflineSavedAt(null);
+      setResult(null);
     }).finally(() => window.clearTimeout(timeout));
     return () => {
       active = false;
@@ -263,6 +324,13 @@ export function StageClient({ artistId, id }: { artistId: string | null; id: str
       window.clearTimeout(timeout);
     };
   }, [artistId, id, attempt]);
+
+  useEffect(() => {
+    if (!offlineSavedAt) return;
+    const onOnline = () => setAttempt((value) => value + 1);
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [offlineSavedAt]);
 
   useEffect(() => {
     if (!result?.id) return;
@@ -294,22 +362,29 @@ export function StageClient({ artistId, id }: { artistId: string | null; id: str
 
   const emptySetlist = result && result.items.length === 0 ? result : null;
 
+  function quietRetry() {
+    if (!artistId) router.refresh();
+    else setAttempt((value) => value + 1);
+  }
+
   return <div data-stage-view className="relative h-dvh w-full max-w-full overflow-x-hidden bg-[#090d16] text-zinc-50" style={{ maxWidth: "100%", overflowX: "hidden" }} onClick={(event) => {
     // A tapped control should not consume the next Space from a foot pedal.
     if (event.detail > 0 && event.target instanceof HTMLButtonElement) event.target.blur();
   }}>
     <div className="stage-screen mx-auto grid h-full w-full min-w-0 max-w-3xl grid-rows-[auto_minmax(0,1fr)_auto] pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
-      {result?.items.length ? <StagePerformance setlist={result} layout={layout} onLayout={setLayout} drawer={drawer} onDrawer={setDrawer} wake={wake} /> : <section className="space-y-4">
+      {result?.items.length ? <StagePerformance setlist={result} layout={layout} onLayout={setLayout} drawer={drawer} onDrawer={setDrawer} wake={wake} offlineSavedAt={offlineSavedAt} onRetry={quietRetry} /> : <section className="min-w-0 space-y-4">
         <Link className="inline-flex min-h-11 items-center underline" href="/operations?tab=music">Exit stage</Link>
         <h1 className="text-[2rem] font-bold">Stage mode</h1>
         <WakeLockPill status={wake.status} onRequest={wake.request} />
+        {offlineSavedAt ? <StageOfflineNotice savedAt={offlineSavedAt} onRetry={quietRetry} /> : null}
         {!artistId || result === null ? <>
           <p role="alert">Couldn't load this setlist</p>
           <button type="button" className={textButton} style={stageTapStyle} onClick={() => {
             if (!artistId) router.refresh();
             else {
               setResult(undefined);
-              setAttempt(attempt + 1);
+              setOfflineSavedAt(null);
+              setAttempt((value) => value + 1);
             }
           }}>Retry</button>
         </> : <p role="status">{result ? "This setlist has no songs yet" : "Loading setlist…"}</p>}

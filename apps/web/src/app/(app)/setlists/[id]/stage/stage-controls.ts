@@ -9,6 +9,23 @@ export function positionFromHash(hash: string, count: number) {
   return clampStagePosition(/^#\d+$/.test(hash) ? Number(hash.slice(1)) : 1, count);
 }
 
+/** Keep the song on screen when a refreshed setlist arrives. Match the entry, then the song, otherwise clamp. */
+export function preservedStageHash(
+  hash: string,
+  previousItems: readonly { id?: string | null; song?: { id?: string | null } | null }[],
+  nextItems: readonly { id?: string | null; song?: { id?: string | null } | null }[]
+) {
+  if (!previousItems.length) return null;
+  const previousPosition = positionFromHash(hash, previousItems.length);
+  const current = previousItems[previousPosition - 1];
+  const entryId = current?.id;
+  const songId = current?.song?.id;
+  let found = typeof entryId === "string" && entryId ? nextItems.findIndex((item) => item.id === entryId) : -1;
+  if (found < 0 && typeof songId === "string" && songId) found = nextItems.findIndex((item) => item.song?.id === songId);
+  const position = found >= 0 ? found + 1 : clampStagePosition(previousPosition, Math.max(nextItems.length, 1));
+  return `#${position}`;
+}
+
 export function textScaleFromStorage(value: string | null) {
   return value === "0" ? 0 : value === "2" ? 2 : 1;
 }

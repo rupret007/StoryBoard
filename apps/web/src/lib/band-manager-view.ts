@@ -256,6 +256,14 @@ function recordedSheetLine(value: string | null | undefined) {
 
 const STAGE_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/;
 
+function hasAsciiControl(value: string) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+
 /**
  * Turn a same-app Stage Mode path into a link for a group text.
  * Only a single-slash relative path may receive an http(s) origin.
@@ -263,7 +271,7 @@ const STAGE_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/;
  */
 export function resolveStageModeUrl(stagePath: string | null | undefined, appOrigin?: string | null) {
   const path = recordedSheetLine(stagePath);
-  if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /\s/.test(path) || path.includes("://")) return null;
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /\s/.test(path) || path.includes("://") || hasAsciiControl(path)) return null;
   const origin = appOrigin?.trim().replace(/\/+$/, "") ?? "";
   if (!origin) return path;
   if (!STAGE_ORIGIN.test(origin)) return path;
