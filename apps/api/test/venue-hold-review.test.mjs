@@ -23,3 +23,16 @@ test("a challenged hold is not expired by assuming America/Chicago when the band
   await assertVenueHoldCanConfirm(tx("America/Chicago"), "band", opportunity, "2027-03-11", now);
   await assert.rejects(assertVenueHoldCanConfirm(tx("UTC"), "band", opportunity, "2027-03-11", now), /challenge deadline/);
 });
+
+test("the band timezone is asked for only when the deadline timing is the one thing missing", async () => {
+  for (const unrecorded of [
+    { ...opportunity, stage: "offer" },
+    { ...opportunity, targetDate: new Date("2027-03-12T12:00:00.000Z") },
+    { ...opportunity, holdExpiresOn: null }
+  ]) {
+    await assert.rejects(
+      assertVenueHoldCanConfirm(tx(null), "band", unrecorded, "2027-03-11", now),
+      (error) => /challenge deadline/.test(error.message) && !/timezone/.test(error.message)
+    );
+  }
+});
