@@ -199,16 +199,61 @@ export class InvitesService {
         throw new ConflictException("Invite is no longer pending");
       }
 
+    await this.audit.log({
+      artistId,
+      aggregateType: "membership_invite",
+      aggregateId: inviteId,
+      action: "membership_invite.revoked",
+      actorLabel,
+      actorOperatorId,
+      metadata: { email: invite.email }
+    }, tx);
+    });
+  }
+
+  /**
+   * Rotates a pending invite token and refreshes expiry. The previous token
+   * stops working. Nothing is emailed; the caller copies the new link.
+   */
+  async reissue(
+    inviteId: string,
+    artistId: string,
+    actorOperatorId: string,
+    actorLabel: string
+  ): Promise<{ inviteId: string; acceptUrl: string; expiresAt: Date }> {
+    await this.roles.assertOwner(actorOperatorId, artistId);
+    const invite = await this.prisma.client.artistMembershipInvite.findFirst({
+      where: { id: inviteId, artistId }
+    });
+    if (!invite) throw new NotFoundException("Invite not found");
+    if (invite.status !== MembershipInviteStatus.pending) {
+      throw new BadRequestException("Invite is not pending");
+    }
+    const webUrl = this.config.getOrThrow<string>("WEB_URL");
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = hashOpaqueToken(rawToken);
+    const expiresAt = new Date(Date.now() + this.expiryMs());
+    const previousHash = invite.tokenHash;
+
+    await this.prisma.client.$transaction(async (tx) => {
+      const claimed = await tx.artistMembershipInvite.updateMany({
+        where: { id: inviteId, artistId, status: MembershipInviteStatus.pending, tokenHash: previousHash },
+        data: { tokenHash, expiresAt }
+      });
+      if (claimed.count !== 1) throw new ConflictException("Invite is no longer pending");
       await this.audit.log({
         artistId,
         aggregateType: "membership_invite",
         aggregateId: inviteId,
-        action: "membership_invite.revoked",
+        action: "membership_invite.reissued",
         actorLabel,
         actorOperatorId,
-        metadata: { email: invite.email }
+        metadata: { email: invite.email, expiresAt: expiresAt.toISOString() }
       }, tx);
     });
+
+    const acceptUrl = `${webUrl.replace(/\/$/, "")}/onboarding?invite=${encodeURIComponent(rawToken)}`;
+    return { inviteId, acceptUrl, expiresAt };
   }
 
   async accept(

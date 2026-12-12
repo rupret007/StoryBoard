@@ -10,6 +10,7 @@ import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
+import { buildAgreementPdf } from "./agreement-pdf";
 import { renderTextPdf } from "./simple-pdf";
 import { defaultEventDurationMs, effectiveEnd, eventOverlapConflicts, openRehearsalSlots, rehearsalCandidates, type RehearsalCreate, type RehearsalQuery, type RehearsalSlot, type RehearsalSuggestionQuery } from "./rehearsal-schedule";
 import { calendarCandidateStarts, type EventCalendarQuery } from "./event-calendar";
@@ -682,7 +683,7 @@ export class OperationsService {
               where: { artistId },
               select: {
                 id: true, title: true, musicalKey: true, bpm: true,
-                durationSeconds: true, leadVocalist: true, notes: true, lyrics: true
+                durationSeconds: true, leadVocalist: true, notes: true, lyrics: true, lyricsUrl: true
               }
             }
           }
@@ -946,6 +947,34 @@ export class OperationsService {
     const agreement = await this.prisma.client.agreement.create({ data: { artistId, dealOfferId: dealId, templateId: template.id, version, title, renderedText: rendered, signerName: deal.buyerName, signerEmail: deal.buyerEmail, snapshots: { create: { artistId, kind: "agreement", version, sha256, contentBase64: bytes.toString("base64") } } }, include: { snapshots: true } });
     await this.auditWrite(artistId, "Agreement", agreement.id, "agreement.generated", actorLabel, actorOperatorId, { dealId, templateId: template.id, version, sha256 });
     return agreement;
+  }
+  async agreementPdf(artistId: string, dealId: string, agreementId: string) {
+    const deal = await this.prisma.client.dealOffer.findFirst({ where: { id: dealId, artistId }, select: { id: true } });
+    if (!deal) throw new NotFoundException("Deal not found");
+    const agreement = await this.prisma.client.agreement.findFirst({
+      where: { id: agreementId, artistId, dealOfferId: dealId },
+      include: {
+        dealOffer: {
+          include: {
+            artist: { select: { name: true } },
+            event: { select: { startsAt: true, locationName: true, venue: { select: { name: true, city: true } } } }
+          }
+        }
+      }
+    });
+    if (!agreement || agreement.dealOffer.artistId !== artistId) throw new NotFoundException("Agreement not found");
+    const event = agreement.dealOffer.event;
+    const venueName = [event?.venue?.name, event?.venue?.city].filter(Boolean).join(", ") || event?.locationName || null;
+    const recordedDate = agreement.dealOffer.performanceDate ?? event?.startsAt ?? null;
+    return buildAgreementPdf({
+      title: agreement.title,
+      status: agreement.status,
+      renderedText: agreement.renderedText,
+      bandName: agreement.dealOffer.artist.name,
+      venueName,
+      performanceDate: recordedDate ? `${recordedDate.toISOString().slice(0, 10)} (UTC)` : null,
+      buyerName: agreement.dealOffer.buyerName
+    });
   }
   async prepareDealDelivery(artistId: string, dealId: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, dealId); const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId }, include: { agreements: { include: { snapshots: true }, orderBy: { version: "desc" }, take: 1 } } }); const agreement = deal.agreements[0]; if (!agreement) throw new BadRequestException("Generate and review an agreement first"); if (!deal.buyerEmail) throw new BadRequestException("Buyer email is required"); return this.approvals.create(artistId, { title: `Prepare delivery of ${agreement.title}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: deal.buyerEmail, subject: agreement.title, body: `Please review the attached agreement. StoryBoard document snapshot: ${agreement.snapshots[0]?.id ?? "unavailable"}. A human must attach the approved PDF before sending.` } }] }, opportunityId: deal.opportunityId, proposedBy: actorLabel, actorOperatorId, status: ApprovalStatus.pending }); }
 

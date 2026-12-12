@@ -131,6 +131,29 @@ export class MembershipsController {
     return { ok: true as const };
   }
 
+  @Post("invites/:id/reissue")
+  async reissueInvite(
+    @Param("id") inviteId: string,
+    @Body() body: { artistId?: string },
+    @CurrentOperator() operator: RequestOperator
+  ) {
+    const artistId = body.artistId?.trim();
+    if (!artistId) {
+      throw new BadRequestException("artistId required");
+    }
+    const reissued = await this.invites.reissue(
+      inviteId,
+      artistId,
+      operator.id,
+      operator.email
+    );
+    return {
+      inviteId: reissued.inviteId,
+      acceptUrl: reissued.acceptUrl,
+      expiresAt: reissued.expiresAt.toISOString()
+    };
+  }
+
   @Patch()
   async patchMembership(
     @Body()

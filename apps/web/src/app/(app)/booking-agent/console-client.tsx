@@ -59,6 +59,7 @@ export function BookingAgentTabs({ tabs, activeTab, children }: {
 export type AgentStatus = {
   settings: Pick<BookingAgentSettings, "enabled" | "killSwitchEngaged" | "autonomyLevel" | "timeZone" | "dailySendCap">;
   realSendingEnabled: boolean; schedulerEnabled: boolean; openEscalations: number; dueFollowUps: number;
+  mailboxOauthConfigured?: boolean;
   today: { pitched: number; drafted: number; approval_requested: number; sent: number; blocked: number };
 };
 export type ActionRow = {
@@ -142,6 +143,13 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
     </>}
     {overview && isOwner && <button type="button" className="sb-btn-secondary" disabled={!ready || runBusy || switchBusy}
       onClick={() => void runOnce()}>{runBusy ? "Running…" : "Run once now"}</button>}
+    {overview && isOwner && status?.mailboxOauthConfigured === false ? (
+      <div>
+        <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Preview</span>
+        <button type="button" className="sb-btn-secondary ml-2 min-h-11" disabled>Connect Gmail</button>
+        <p>Credentials are not configured on this server yet.</p>
+      </div>
+    ) : null}
     {switchFeedback && <p aria-hidden="true">{switchFeedback}</p>}
     {runFeedback && <p aria-hidden="true">{runFeedback}</p>}
   </SurfaceCard>;

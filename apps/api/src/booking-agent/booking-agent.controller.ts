@@ -11,6 +11,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { BookingAgentActionKind, BookingAgentActionStatus } from "../generated/prisma/enums";
 import { BookingAgentScheduler } from "./booking-agent.scheduler";
 import { SendingHealthService } from "./sending-health.service";
+import { googleOauthConnectConfigured } from "../integrations/oauth-configured";
 import { BookingAgentService } from "./booking-agent.service";
 
 const killSwitchBody = z.strictObject({ engaged: z.boolean() });
@@ -81,7 +82,13 @@ export class BookingAgentController {
   async status(@CurrentOperator() actor: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     return { ...await this.agent.status(await this.artistId(actor, req, header)),
       realSendingEnabled: this.config.get<boolean>("BOOKING_AGENT_REAL_SEND_ENABLED") === true,
-      schedulerEnabled: this.config.get<boolean>("BOOKING_AGENT_SCHEDULER_ENABLED") === true };
+      schedulerEnabled: this.config.get<boolean>("BOOKING_AGENT_SCHEDULER_ENABLED") === true,
+      mailboxOauthConfigured: googleOauthConnectConfigured({
+        GOOGLE_CLIENT_ID: this.config.get<string>("GOOGLE_CLIENT_ID"),
+        GOOGLE_CLIENT_SECRET: this.config.get<string>("GOOGLE_CLIENT_SECRET"),
+        GOOGLE_REDIRECT_URI: this.config.get<string>("GOOGLE_REDIRECT_URI"),
+        INTEGRATION_SECRETS_ENCRYPTION_KEY: this.config.get<string>("INTEGRATION_SECRETS_ENCRYPTION_KEY")
+      }) };
   }
 
   @Get("audit")

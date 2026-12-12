@@ -71,6 +71,17 @@ export function StageSetlist({
                 <div id={`stage-lyrics-${song.id}`} className="mt-3 space-y-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {song.cue ? <p><strong>Stage cue</strong>{"\n"}{song.cue}</p> : <p>No stage cue yet.</p>}
                   {song.lyrics ? <p>{song.lyrics}</p> : null}
+                  {song.lyricsUrl ? (
+                    <a
+                      className="inline-flex min-h-11 items-center rounded-lg border border-zinc-500 px-3 font-semibold underline"
+                      style={stageTapStyle}
+                      href={song.lyricsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open lyric Doc
+                    </a>
+                  ) : null}
                   <label className="block text-sm font-semibold">
                     Tuning
                     <input
