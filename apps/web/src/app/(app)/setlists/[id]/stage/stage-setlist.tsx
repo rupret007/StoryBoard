@@ -77,7 +77,7 @@ export function StageSetlist({
                       className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3"
                       style={stageTapStyle}
                       aria-label={`Tuning for ${song.title}`}
-                      value={song.tuning ?? ""}
+                      value={layout.tunings[song.id] ?? ""}
                       maxLength={40}
                       onChange={(event) => onLayout(setSongTuning(layout, song.id, event.target.value))}
                     />

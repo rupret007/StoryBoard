@@ -316,10 +316,11 @@ export function isStarterMonitorList(monitors: MonitorMix[]) {
   return sameMonitorContent(monitors, copyMonitors());
 }
 
+/** Keeps what is typed, spaces included, so "Drop D" can be entered a key at a time. Display and print trim it. */
 export function setSongTuning(layout: StagePacketLayout, songId: string, tuning: string): StagePacketLayout {
   const tunings = { ...layout.tunings };
-  const cleaned = tuning.trim().slice(0, 40);
-  if (cleaned) tunings[songId] = cleaned;
+  const typed = tuning.slice(0, 40);
+  if (typed.trim()) tunings[songId] = typed;
   else delete tunings[songId];
   return { ...layout, tunings };
 }
