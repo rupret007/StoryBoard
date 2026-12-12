@@ -1,4 +1,4 @@
-import { formatSetlistDuration, summarizeSetlist, type SetlistSummary } from "@storyboard/shared";
+import { formatSetlistDuration, isStrictHttpsUrl, summarizeSetlist, type SetlistSummary } from "@storyboard/shared";
 
 export const stageTapStyle = { minHeight: 44, minWidth: 44 } as const;
 
@@ -39,6 +39,7 @@ export type StagePacketItem = {
     durationSeconds?: number | null;
     notes?: string | null;
     lyrics?: string | null;
+    lyricsUrl?: string | null;
   } | null;
 };
 
@@ -53,6 +54,7 @@ export type StagePacketSong = {
   durationSeconds: number | null;
   cue: string | null;
   lyrics: string | null;
+  lyricsUrl: string | null;
 };
 
 const MARKER_DEFAULTS: readonly StageMarker[] = [
@@ -347,7 +349,8 @@ export function stageSongs(items: StagePacketItem[], tunings: Record<string, str
       bpm: typeof item.song?.bpm === "number" && Number.isFinite(item.song.bpm) ? item.song.bpm : null,
       durationSeconds: Number.isInteger(duration) && (duration ?? 0) > 0 ? duration! : null,
       cue: cue || null,
-      lyrics: item.song?.lyrics && item.song.lyrics.trim() ? item.song.lyrics : null
+      lyrics: item.song?.lyrics && item.song.lyrics.trim() ? item.song.lyrics : null,
+      lyricsUrl: item.song?.lyricsUrl && isStrictHttpsUrl(item.song.lyricsUrl.trim()) ? item.song.lyricsUrl.trim() : null
     };
   });
 }

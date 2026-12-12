@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nullableSafeHttpUrl, safeHttpUrl } from "../operator-href";
+import { nullableHttpsUrl, nullableSafeHttpUrl, safeHttpUrl } from "../operator-href";
 
 const nullableId = z.string().trim().min(1).max(128).nullable().optional();
 const nullableDate = z.string().datetime({ offset: true }).nullable().optional();
@@ -50,7 +50,7 @@ export const eventScheduleItemPatchSchema = z.object(eventScheduleFields).partia
   validateScheduleRange(value, context);
 });
 const songLyrics = z.string().max(20000).transform((value) => value.trim() ? value : null).nullable().optional();
-export const songCreateSchema = z.object({ title: z.string().trim().min(1).max(240), durationSeconds: z.number().int().positive().max(7200).nullable().optional(), musicalKey: z.string().trim().max(30).nullable().optional(), bpm: z.number().int().min(20).max(400).nullable().optional(), leadVocalist: z.string().trim().max(160).nullable().optional(), genre: z.string().trim().max(100).nullable().optional(), notes: z.string().trim().max(2000).nullable().optional(), lyrics: songLyrics, lyricsUrl: nullableSafeHttpUrl, chartUrl: nullableSafeHttpUrl, active: z.boolean().default(true) }).strict();
+export const songCreateSchema = z.object({ title: z.string().trim().min(1).max(240), durationSeconds: z.number().int().positive().max(7200).nullable().optional(), musicalKey: z.string().trim().max(30).nullable().optional(), bpm: z.number().int().min(20).max(400).nullable().optional(), leadVocalist: z.string().trim().max(160).nullable().optional(), genre: z.string().trim().max(100).nullable().optional(), notes: z.string().trim().max(2000).nullable().optional(), lyrics: songLyrics, lyricsUrl: nullableHttpsUrl, chartUrl: nullableSafeHttpUrl, active: z.boolean().default(true) }).strict();
 export const songPatchSchema = songCreateSchema.partial().extend({ active: z.boolean().optional() }).strict();
 const setlistItemSchema = z.object({ songId: z.string().trim().min(1).nullable().optional(), itemType: z.enum(["song","break","note"]).default("song"), label: z.string().trim().max(240).nullable().optional(), transitionNotes: z.string().trim().max(1000).nullable().optional() }).strict().superRefine((value, context) => {
   if (value.itemType === "song" && !value.songId && !value.label) context.addIssue({ code: "custom", path: ["songId"], message: "A setlist song needs a saved song or a label" });

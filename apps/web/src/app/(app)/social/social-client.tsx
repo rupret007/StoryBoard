@@ -734,15 +734,25 @@ export function SocialClient({
             <div key={row.provider} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <dt className="text-sm font-medium">{row.label}</dt>
               <dd className="mt-1 text-xs text-[var(--text-muted)]">
-                {row.ready ? "App credentials are configured." : "Needs app credentials in env."}
+                {row.ready ? "App credentials are configured." : "Credentials are not configured on this server yet."}
               </dd>
-              {isOwner ? (
+              {isOwner && row.ready ? (
                 <a className="sb-btn-secondary mt-3 inline-flex min-h-11 items-center px-3 text-sm" href={connectHref(row.provider)}>
                   Connect
                 </a>
-              ) : (
+              ) : null}
+              {isOwner && !row.ready ? (
+                <div className="mt-3">
+                  <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Preview</span>
+                  <button type="button" className="sb-btn-secondary mt-2 min-h-11" disabled>
+                    Connect
+                  </button>
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">Credentials are not configured on this server yet.</p>
+                </div>
+              ) : null}
+              {!isOwner ? (
                 <p className="mt-3 text-xs text-[var(--text-muted)]">Owner only</p>
-              )}
+              ) : null}
             </div>
           ))}
         </dl>

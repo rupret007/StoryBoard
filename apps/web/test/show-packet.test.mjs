@@ -147,6 +147,7 @@ test("inline lyrics stay collapsed until opened and the setlist shows the runtim
   assert.match(textOf(open.find((node) => node.props?.id === "stage-lyrics-house")), /Count in — lights down/);
   assert.match(textOf(open.find((node) => node.props?.id === "stage-lyrics-house")), /Count the band in on 4/);
   assert.match(textOf(open.find((node) => node.props?.id === "stage-lyrics-house")), /Watch the drummer/);
+  assert.equal(open.some((node) => node.props?.children === "Open lyric Doc"), false);
   const tuning = open.find((node) => node.props?.["aria-label"] === "Tuning for House Lights Down");
   tuning.props.onChange({ target: { value: "Drop D" } });
   assert.equal(layout.tunings.house, "Drop D");
@@ -163,6 +164,48 @@ test("inline lyrics stay collapsed until opened and the setlist shows the runtim
     assert.ok(node.props.style.minHeight >= 44);
     assert.ok(node.props.style.minWidth >= 44);
   }
+});
+
+test("stage lyric doc links render only for https urls inside the open song row", () => {
+  const withUrl = (lyricsUrl) => [{
+    id: "house",
+    itemType: "song",
+    song: { title: "House Lights Down", lyrics: "Count in", lyricsUrl }
+  }];
+  assert.equal(stageSongs(withUrl("https://docs.example.test/lyrics"), {})[0].lyricsUrl, "https://docs.example.test/lyrics");
+  assert.equal(stageSongs(withUrl("  https://docs.example.test/lyrics  "), {})[0].lyricsUrl, "https://docs.example.test/lyrics");
+  for (const bad of ["javascript:alert(1)", "http://docs.example.test/lyrics", "data:text/html,hi", "notaurl", ""]) {
+    assert.equal(stageSongs(withUrl(bad), {})[0].lyricsUrl, null, bad);
+  }
+
+  const view = mount(`${folder}/stage-setlist.tsx`, "StageSetlist");
+  const layout = defaultShowPacketLayout();
+  const props = {
+    items: withUrl("https://docs.example.test/lyrics"),
+    layout,
+    activeId: "house",
+    onJump() {},
+    onLayout() {}
+  };
+  const closed = view.render(props);
+  assert.equal(closed.some((node) => node.props?.children === "Open lyric Doc"), false);
+  closed.find((node) => node.props?.["aria-label"] === "Lyrics for House Lights Down").props.onClick();
+  const open = view.render(props);
+  const link = open.find((node) => node.props?.children === "Open lyric Doc");
+  assert.equal(link.type, "a");
+  assert.equal(link.props.href, "https://docs.example.test/lyrics");
+  assert.equal(link.props.target, "_blank");
+  assert.equal(link.props.rel, "noopener noreferrer");
+  assert.match(link.props.className, /min-h-11/);
+  assert.equal(link.props.style.minHeight, 44);
+  assert.equal(link.props.style.minWidth, 44);
+  assert.equal(open.find((node) => node.props?.id === "stage-lyrics-house").props.id, "stage-lyrics-house");
+
+  const blocked = mount(`${folder}/stage-setlist.tsx`, "StageSetlist");
+  const blockedProps = { ...props, items: withUrl("javascript:alert(1)") };
+  blocked.render(blockedProps).find((node) => node.props?.["aria-label"] === "Lyrics for House Lights Down").props.onClick();
+  const unsafe = blocked.render(blockedProps);
+  assert.equal(unsafe.some((node) => node.type === "a"), false);
 });
 
 test("stage plot and input list render, move, and copy without sending", async () => {

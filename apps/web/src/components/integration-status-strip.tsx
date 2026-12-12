@@ -11,6 +11,7 @@ type StatusResponse = {
     hasEncryptedSecrets: boolean;
     reconnectRequired?: boolean;
   };
+  googleOauthConfigured?: boolean;
 };
 
 function providerStatus(mode: string | undefined) {
@@ -67,6 +68,7 @@ export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistI
   const gc = data.googleConnection;
   const reconnect = gc.reconnectRequired || gc.status === "reconnect_required";
   const gConnected = !reconnect && gc.status === "active" && gc.hasEncryptedSecrets;
+  const oauthOff = data.googleOauthConfigured === false;
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-lg)] border border-cyan-500/15 bg-[var(--surface-1)]/80 px-3 py-2 text-[11px] text-[var(--text-secondary)]">
@@ -80,7 +82,16 @@ export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistI
       <span className="text-[var(--text-muted)]">
         {reconnect ? "Google connection expired" : gConnected ? "Google account connected" : "Google account needed"}
       </span>
-      {!gConnected && canConnectGoogle ? (
+      {!gConnected && canConnectGoogle && oauthOff ? (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Preview</span>
+          <button type="button" disabled className="inline-flex min-h-11 items-center rounded-md border border-cyan-500/30 px-3 font-medium text-cyan-200 opacity-60">
+            {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
+          </button>
+          <span>Credentials are not configured on this server yet.</span>
+        </span>
+      ) : null}
+      {!gConnected && canConnectGoogle && !oauthOff ? (
         <a
           href={connectHref}
           className="inline-flex min-h-11 items-center rounded-md border border-cyan-500/30 px-3 font-medium text-cyan-200 transition hover:border-cyan-400/50 hover:text-cyan-100"

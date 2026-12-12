@@ -22,7 +22,7 @@ type StageItem = {
   itemType: string;
   label: string | null;
   transitionNotes: string | null;
-  song: Required<Pick<Song, "id" | "title" | "musicalKey" | "bpm" | "durationSeconds" | "leadVocalist" | "notes" | "lyrics">> | null;
+  song: Required<Pick<Song, "id" | "title" | "musicalKey" | "bpm" | "durationSeconds" | "leadVocalist" | "notes" | "lyrics" | "lyricsUrl">> | null;
 };
 type StageSetlistRecord = { id: string; name: string; items: StageItem[] };
 type StageDrawer = "songs" | "packet" | null;

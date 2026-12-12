@@ -69,6 +69,8 @@ export function TeamClient({
   const [error, setError] = useState<string | null>(null);
   const [inviteResult, setInviteResult] = useState<{ url: string; email: string; expires: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [reissued, setReissued] = useState<{ id: string; url: string; email: string; expires: string } | null>(null);
+  const [reissueCopied, setReissueCopied] = useState(false);
   const [createdBand, setCreatedBand] = useState<string | null>(null);
 
   async function refresh() {
@@ -132,6 +134,24 @@ export function TeamClient({
     } catch (err) {
       setError(`${err instanceof Error ? err.message : "Could not confirm the new workspace"}. Check the band selector before trying again.`);
     } finally { setBusy(false); }
+  }
+
+  async function reissueInvite(invite: InviteRow) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ inviteId: string; acceptUrl: string; expiresAt: string }>(
+        `/memberships/invites/${invite.id}/reissue`,
+        { method: "POST", json: { artistId }, artistId }
+      );
+      setReissued({ id: invite.id, url: res.acceptUrl, email: invite.email, expires: res.expiresAt });
+      setReissueCopied(false);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create a new invite link");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function revokeInvite(id: string) {
@@ -300,15 +320,48 @@ export function TeamClient({
                     {deliveryLabel(inv)}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={`Revoke invitation for ${inv.email}`}
-                  onClick={() => void revokeInvite(inv.id)}
-                  className="min-h-11 px-2 text-xs font-medium text-amber-200 hover:underline disabled:opacity-50"
-                >
-                  Revoke
-                </button>
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  {reissued?.id === inv.id ? (
+                    <div role="status" className="w-full space-y-2 text-sm">
+                      <p>No email was sent. The previous link no longer works. Share this new link with {inv.email}.</p>
+                      <input
+                        aria-label={`Refreshed invitation link for ${inv.email}`}
+                        readOnly
+                        value={reissued.url}
+                        onFocus={(event) => event.target.select()}
+                        className="min-h-11 w-full rounded bg-[var(--surface-0)] p-2 text-xs"
+                      />
+                      <button
+                        type="button"
+                        className="min-h-11 underline"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(reissued.url).then(() => setReissueCopied(true)).catch(() => setError("Select the invitation link and copy it manually."));
+                        }}
+                      >
+                        {reissueCopied ? "Link copied" : "Copy new invite link"}
+                      </button>
+                      <p className="text-xs">Expires {new Date(reissued.expires).toLocaleDateString()}.</p>
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`New invite link for ${inv.email}`}
+                    onClick={() => void reissueInvite(inv)}
+                    className="min-h-11 px-2 text-xs font-medium text-[var(--text-primary)] underline disabled:opacity-50"
+                  >
+                    New invite link
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`Revoke invitation for ${inv.email}`}
+                    onClick={() => void revokeInvite(inv.id)}
+                    className="min-h-11 px-2 text-xs font-medium text-amber-200 hover:underline disabled:opacity-50"
+                  >
+                    Revoke
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

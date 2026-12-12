@@ -8,6 +8,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdapterRegistryResolver } from "./adapter-registry.resolver";
 import { cred, providerModes } from "./build-registry";
+import { googleOauthConnectConfigured } from "./oauth-configured";
 import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "./google-auth-health";
 
@@ -73,7 +74,13 @@ export class IntegrationsStatusController {
         gmail: gmailEnvReady,
         bandsintown: bitReady,
         ticketmaster: tmReady
-      }
+      },
+      googleOauthConfigured: googleOauthConnectConfigured({
+        GOOGLE_CLIENT_ID: c.get<string>("GOOGLE_CLIENT_ID"),
+        GOOGLE_CLIENT_SECRET: c.get<string>("GOOGLE_CLIENT_SECRET"),
+        GOOGLE_REDIRECT_URI: c.get<string>("GOOGLE_REDIRECT_URI"),
+        INTEGRATION_SECRETS_ENCRYPTION_KEY: c.get<string>("INTEGRATION_SECRETS_ENCRYPTION_KEY")
+      })
     };
   }
 }

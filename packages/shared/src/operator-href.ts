@@ -47,3 +47,24 @@ export const safeHttpUrl = z
   .refine(isSafeHttpUrl, "Use an http(s) URL without credentials");
 
 export const nullableSafeHttpUrl = safeHttpUrl.nullable().optional();
+
+/** Lyric docs are opened from Stage Mode, so only https links are accepted. */
+export function isStrictHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:") return false;
+    if (url.username || url.password) return false;
+    if (!url.hostname.trim()) return false;
+    return value.length <= MAX_OPERATOR_HREF;
+  } catch {
+    return false;
+  }
+}
+
+export const nullableHttpsUrl = z.preprocess((value) => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}, z.string().max(MAX_OPERATOR_HREF).refine(isStrictHttpsUrl, "Use an https:// URL without credentials").nullable().optional());

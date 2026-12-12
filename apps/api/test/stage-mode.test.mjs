@@ -24,7 +24,8 @@ test("stage view selects the ordered running order in one scoped read", async ()
   const artistId = "test-band-a";
   const song = {
     id: "test-song", title: "Example Song", musicalKey: "Am", bpm: 120,
-    durationSeconds: 180, leadVocalist: "Test Member", notes: "Example cue", lyrics: "Example verse"
+    durationSeconds: 180, leadVocalist: "Test Member", notes: "Example cue", lyrics: "Example verse",
+    lyricsUrl: "https://docs.example.test/lyrics"
   };
   const opener = { id: "opener", itemType: "song", label: null, transitionNotes: "Example transition" };
   const pause = { id: "pause", itemType: "break", label: "Example Break", transitionNotes: null, song: null };

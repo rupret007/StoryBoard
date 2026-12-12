@@ -6,6 +6,7 @@ import { apiBaseUrl, apiFetch } from "@/lib/api";
 
 type StatusResponse = {
   googleConnection: { status: string; hasEncryptedSecrets: boolean; reconnectRequired?: boolean };
+  googleOauthConfigured?: boolean;
 };
 
 type GmailState = "connected" | "absent" | "reconnect";
@@ -22,14 +23,21 @@ export function gmailBannerState(conn: StatusResponse["googleConnection"]): Gmai
  * connects or reconnects.
  */
 export function ConnectGmailBanner({ artistId, artistName }: { artistId: string; artistName: string }) {
-  const [result, setResult] = useState<{ artistId: string; state: GmailState | "unavailable" } | null>(null);
+  const [result, setResult] = useState<{ artistId: string; state: GmailState | "unavailable"; oauthConfigured?: boolean } | null>(null);
   const state = result?.artistId === artistId ? result.state : null;
+  const oauthConfigured = result?.artistId === artistId ? result.oauthConfigured : undefined;
 
   useEffect(() => {
     let cancelled = false;
     apiFetch<StatusResponse>(`/integrations/status?artistId=${encodeURIComponent(artistId)}`, { cache: "no-store" })
       .then((res) => {
-        if (!cancelled) setResult({ artistId, state: gmailBannerState(res.googleConnection) });
+        if (!cancelled) {
+          setResult({
+            artistId,
+            state: gmailBannerState(res.googleConnection),
+            ...(typeof res.googleOauthConfigured === "boolean" ? { oauthConfigured: res.googleOauthConfigured } : {})
+          });
+        }
       })
       .catch(() => {
         if (!cancelled) setResult({ artistId, state: "unavailable" });
@@ -48,6 +56,7 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
     );
   }
   const reconnect = state === "reconnect";
+  const oauthOff = oauthConfigured === false;
 
   const connectHref = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
   return (
@@ -73,12 +82,22 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
           )}
         </span>
       </span>
-      <a
-        href={connectHref}
-        className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-md bg-[var(--accent)] px-4 font-semibold text-[var(--on-accent)] sm:w-auto"
-      >
-        {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
-      </a>
+      {oauthOff ? (
+        <span className="inline-flex w-full shrink-0 flex-col gap-2 sm:w-auto">
+          <span className="inline-flex w-fit items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Preview</span>
+          <button type="button" disabled className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-[var(--accent)] px-4 font-semibold text-[var(--on-accent)] opacity-60 sm:w-auto">
+            {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
+          </button>
+          <span className="text-xs text-[var(--text-secondary)]">Credentials are not configured on this server yet.</span>
+        </span>
+      ) : (
+        <a
+          href={connectHref}
+          className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-md bg-[var(--accent)] px-4 font-semibold text-[var(--on-accent)] sm:w-auto"
+        >
+          {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
+        </a>
+      )}
     </aside>
   );
 }
