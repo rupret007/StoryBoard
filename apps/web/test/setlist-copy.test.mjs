@@ -279,8 +279,30 @@ function mountBuilder(clipboard, timers, initialSetlist = setlist()) {
     props,
     render(next = props) {
       return elements(hooks.render(SetlistBuilder, next));
+    },
+    root(next = props) {
+      return hooks.render(SetlistBuilder, next);
     }
   };
+}
+
+function locate(node, pred, ancestors = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = locate(child, pred, ancestors);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  if (pred(node)) return { node, ancestors };
+  const children = node.props?.children;
+  const list = Array.isArray(children) ? children : [children];
+  for (const child of list) {
+    const found = locate(child, pred, [...ancestors, node]);
+    if (found) return found;
+  }
+  return null;
 }
 
 const textOf = (node) => elements(node).flatMap(({ props }) => [props?.children].flat()).filter((child) => typeof child === "string").join("");
@@ -359,4 +381,38 @@ test("a rejected clipboard shows the manual setlist text and unmount clears the 
   const builder = readFileSync(new URL("../src/app/(app)/operations/setlist-builder.tsx", import.meta.url), "utf8");
   assert.equal(builder.includes("window.open"), false);
   assert.equal(builder.includes("navigator.clipboard.writeText"), true);
+});
+
+test("the copy fallback sits outside summary and Dismiss clears it", async () => {
+  const view = mountBuilder({ writeText: async () => { throw new Error("clipboard unavailable"); } }, []);
+  view.render().find((node) => node.props?.["data-testid"] === "copy-setlist").props.onClick({ preventDefault() {}, stopPropagation() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  const tree = view.root();
+  const box = locate(tree, (node) => node.props?.["data-testid"] === "copy-setlist-fallback");
+  assert.ok(box, "fallback textarea");
+  assert.equal(box.ancestors.some((node) => node.type === "summary"), false);
+  assert.equal(box.ancestors.some((node) => node.type === "details"), false);
+  const card = box.ancestors.find((node) => [node.props?.children].flat(2).some((child) => child?.type === "details"));
+  assert.ok(card, "fallback stays in the setlist card");
+  const details = [card.props.children].flat().find((node) => node?.type === "details");
+  assert.equal(details?.type, "details");
+  assert.match(details.props["data-testid"], /^setlist-/);
+  assert.equal(details.props.open, undefined);
+  assert.equal(box.node.type, "textarea");
+  assert.match(box.node.props.value, /House Lights/);
+  let stopped = false;
+  box.node.props.onClick({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+
+  const dismiss = locate(tree, (node) => node.props?.["data-testid"] === "copy-setlist-dismiss");
+  assert.equal(dismiss.node.type, "button");
+  assert.equal(dismiss.node.props.type, "button");
+  assert.equal(textOf(dismiss.node), "Dismiss");
+  assert.match(dismiss.node.props.className, /min-h-\[44px\]/);
+  assert.equal(dismiss.ancestors.some((node) => node.type === "summary"), false);
+  assert.equal(dismiss.ancestors.some((node) => node.type === "details"), false);
+  dismiss.node.props.onClick({ preventDefault() {}, stopPropagation() {} });
+  const cleared = view.root();
+  assert.equal(locate(cleared, (node) => node.props?.["data-testid"] === "copy-setlist-fallback"), null);
+  assert.equal(locate(cleared, (node) => node.props?.["data-testid"] === "copy-setlist-dismiss"), null);
 });

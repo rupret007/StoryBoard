@@ -8,13 +8,21 @@ import ts from "typescript";
 const require = createRequire(import.meta.url);
 const webSrc = fileURLToPath(new URL("../src/", import.meta.url));
 
-function aliasFile(name) {
-  if (!name.startsWith("@/")) return null;
-  const base = join(webSrc, name.slice(2));
+function existingSource(base) {
   for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
     if (existsSync(candidate)) return candidate;
   }
   return null;
+}
+
+function aliasFile(name) {
+  if (!name.startsWith("@/")) return null;
+  return existingSource(join(webSrc, name.slice(2)));
+}
+
+function relativeSource(name, sourceUrl) {
+  if (!name.startsWith(".")) return null;
+  return existingSource(fileURLToPath(new URL(name, sourceUrl)));
 }
 
 const telemetryStub = {
@@ -38,7 +46,8 @@ function defaultImport(name) {
 }
 
 export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8");
+  const sourceUrl = new URL(path, import.meta.url);
+  const source = readFileSync(sourceUrl, "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
   });
@@ -50,7 +59,7 @@ export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
       if (provided) return provided;
       const fallback = defaultImport(name);
       if (fallback) return fallback;
-      const aliased = aliasFile(name);
+      const aliased = aliasFile(name) ?? relativeSource(name, sourceUrl);
       if (aliased) return loadWebModule(aliased);
       return require(name);
     },

@@ -100,7 +100,11 @@ function mountSetlist() {
   let mounted;
   const loaded = loadWebModule(`${folder}/stage-setlist.tsx`, {
     imports: {
-      react: { useState: (initial) => mounted.useState(initial) },
+      react: {
+        useState: (initial) => mounted.useState(initial),
+        useRef(initial) { return { current: initial }; },
+        useEffect() {}
+      },
       "./show-packet": packet
     }
   });

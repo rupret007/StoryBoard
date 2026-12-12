@@ -123,7 +123,7 @@ test("one band's error does not hide the other band or claim it has no work", ()
 test("Today appears before Coming up on a loaded Command center", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*<ComingUpCard week=\{bandWeek\} \/>/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*(?:\{readiness \? <NextShowReadiness model=\{readiness\} \/> : null\}\s*)?<ComingUpCard week=\{bandWeek\} \/>/);
 });
 
 test("the dashboard loads other lists with the artist header and keeps unavailable bands visible", async () => {
