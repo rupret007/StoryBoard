@@ -2,10 +2,11 @@ import "reflect-metadata";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { ForbiddenException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 
 const require = createRequire(import.meta.url);
 const { InvitesService } = require("../dist/memberships/invites.service.js");
+const { MembershipsController } = require("../dist/memberships/memberships.controller.js");
 const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
 const { hashOpaqueToken } = require("../dist/auth/opaque-token.js");
 
@@ -102,6 +103,22 @@ test("an owner reissue rotates the token, refreshes expiry, and sends nothing", 
     (error) => error instanceof NotFoundException && /Invalid or expired invite/.test(error.message)
   );
   assert.equal(f.invite.status, "pending");
+});
+
+test("reissue with an empty or missing body returns 400 and does not rotate the invite", async () => {
+  let called = false;
+  const controller = new MembershipsController(
+    { reissue: async () => { called = true; } },
+    {},
+    {}
+  );
+  for (const body of [undefined, null, {}]) {
+    await assert.rejects(
+      () => controller.reissueInvite("invite-1", body, { id: "op-1", email: "op@example.test" }),
+      (error) => error instanceof BadRequestException && error.getStatus() === 400 && /artistId required/.test(error.message)
+    );
+  }
+  assert.equal(called, false);
 });
 
 test("reissue cannot rotate an invite that belongs to another band", async () => {

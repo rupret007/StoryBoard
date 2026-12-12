@@ -6,6 +6,7 @@ import { CommandsModule } from "../commands/commands.module";
 import { AskStoryBoardController } from "./ask-storyboard.controller";
 import { AskStoryBoardService } from "./ask-storyboard.service";
 import { ManagerAssistantController } from "./manager-assistant.controller";
+import { ManagerAssistantRateLimiter } from "./manager-assistant-rate-limit";
 import { ManagerAssistantService } from "./manager-assistant.service";
 import { ManagerController } from "./manager.controller";
 import { ManagerService } from "./manager.service";
@@ -13,7 +14,7 @@ import { ManagerService } from "./manager.service";
 @Module({
   imports: [AuthModule, ApprovalsModule, BookingModule, CommandsModule],
   controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController],
-  providers: [ManagerService, AskStoryBoardService, ManagerAssistantService],
+  providers: [ManagerService, AskStoryBoardService, ManagerAssistantService, ManagerAssistantRateLimiter],
   exports: [ManagerService]
 })
 export class ManagerModule {}

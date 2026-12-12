@@ -122,5 +122,53 @@ test("deal agreement pdf route requires a session and band membership", async ()
   assert.equal(headers["Content-Type"], "application/pdf");
   assert.equal(headers["Content-Disposition"], "attachment; filename=\"agreement.pdf\"");
   assert.equal(headers["Cache-Control"], "private, no-store");
+  assert.equal(headers["X-Content-Type-Options"], "nosniff");
   assert.equal(sent[0].subarray(0, 5).toString("latin1"), "%PDF-");
+});
+
+test("an evening Central show keeps that day's date and includes the legal disclaimer", async () => {
+  const evening = {
+    ...agreement,
+    renderedText: "Pay on arrival.",
+    template: { legalDisclaimer: "Not legal advice — review before signing." },
+    dealOffer: {
+      ...agreement.dealOffer,
+      performanceDate: new Date("2030-06-15T00:00:00.000Z"),
+      event: {
+        ...agreement.dealOffer.event,
+        startsAt: new Date("2030-06-15T00:00:00.000Z"),
+        timezone: "America/Chicago"
+      }
+    }
+  };
+  const fallback = {
+    ...evening,
+    dealOffer: {
+      ...evening.dealOffer,
+      performanceDate: null,
+      event: { ...evening.dealOffer.event, timezone: null }
+    }
+  };
+  const clientFor = (row) => ({
+    dealOffer: {
+      findFirst: async ({ where }) => (where.id === "deal-1" && where.artistId === "band-a" ? { id: "deal-1" } : null)
+    },
+    agreement: {
+      findFirst: async ({ where }) => (
+        where.id === "agr-1" && where.artistId === "band-a" && where.dealOfferId === "deal-1" ? row : null
+      )
+    }
+  });
+  for (const row of [evening, fallback]) {
+    const operations = new OperationsService({ client: clientFor(row) }, { log: async () => {} }, {});
+    await assert.rejects(() => operations.agreementPdf("band-b", "deal-1", "agr-1"), NotFoundException);
+    await assert.rejects(() => operations.agreementPdf("band-a", "deal-other", "agr-1"), NotFoundException);
+    const pdf = await operations.agreementPdf("band-a", "deal-1", "agr-1");
+    const body = pdf.bytes.toString("latin1");
+    assert.match(body, /2030-06-14/);
+    assert.doesNotMatch(body, /2030-06-15/);
+    assert.doesNotMatch(body, /UTC/);
+    assert.match(body, /Not legal advice -- review before signing/);
+    assert.doesNotMatch(body, /\?/);
+  }
 });

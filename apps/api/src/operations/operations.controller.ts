@@ -163,7 +163,7 @@ export class DealsController extends ArtistController {
   @Get(":id/agreements/:agreementId/pdf")
   async agreementPdf(@Param("id") id: string, @Param("agreementId") agreementId: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Res() reply: FastifyReply, @Headers("x-artist-id") h?: string) {
     const pdf = await this.operations.agreementPdf(await this.artistId(op.id, req, h), id, agreementId);
-    return reply.header("Cache-Control", "private, no-store").header("Content-Disposition", pdf.disposition).type("application/pdf").send(pdf.bytes);
+    return reply.header("Cache-Control", "private, no-store").header("X-Content-Type-Options", "nosniff").header("Content-Disposition", pdf.disposition).type("application/pdf").send(pdf.bytes);
   }
   @Post(":id/generate-document") async generate(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); const input = this.parse(generateDocumentSchema, body); return this.operations.generateDealDocument(artistId, id, input.templateId, op.email, op.id); }
   @Post(":id/prepare-delivery") async delivery(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.prepareDealDelivery(artistId, id, op.email, op.id); }
