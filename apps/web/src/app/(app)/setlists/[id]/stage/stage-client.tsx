@@ -13,7 +13,7 @@ import {
   clampStagePosition, positionFromHash, preservedStageHash, STAGE_TEXT_SCALE_KEY, STAGE_TEXT_SIZES,
   stageTransportStep, stepStageTextScale, textScaleFromStorage
 } from "./stage-controls";
-import { openableLyricDocUrl, readShowPacket, stagePacketStorageKey, stageRuntimeLabel, stageRuntimeSummary, stageSongs, stageTapStyle, type StagePacketLayout } from "./show-packet";
+import { openableLyricDocUrl, readShowPacket, stagePacketStorageKey, stageRuntimeLabel, stageRuntimeRemaining, stageRuntimeSummary, stageSongs, stageTapStyle, type StagePacketLayout } from "./show-packet";
 import { StagePacket } from "./stage-packet";
 import { StageSetlist } from "./stage-setlist";
 import { useWakeLock } from "./use-wake-lock";
@@ -108,6 +108,7 @@ function StagePerformance({
   const nextItem = setlist.items[place];
   const songs = stageSongs(setlist.items, layout.tunings);
   const runtime = stageRuntimeLabel(stageRuntimeSummary(songs));
+  const remaining = stageRuntimeRemaining(songs, place - 1);
   const chips = [
     song?.musicalKey && `Key ${song.musicalKey}`,
     song?.bpm && `${song.bpm} BPM`,
@@ -173,6 +174,7 @@ function StagePerformance({
         <button type="button" className={textButton} style={stageTapStyle} aria-expanded={drawer === "packet"} onClick={() => toggleDrawer("packet")}>Show packet</button>
       </div>
       <p className="text-sm text-zinc-300 [overflow-wrap:anywhere]" data-testid="stage-runtime">{runtime}</p>
+      {remaining ? <p className="text-sm text-zinc-300 [overflow-wrap:anywhere]" data-testid="stage-runtime-remaining">{remaining}</p> : null}
     </header>
     <div key={item.id} className="min-h-0 overflow-y-auto overscroll-contain py-3 [overflow-wrap:anywhere]">
       <section className={item.itemType === "song" ? "space-y-4 border-l-4 border-[#22d3ee] pl-3" : "space-y-3 rounded-xl border border-[#22d3ee] bg-[#111827] p-4"}>
@@ -202,6 +204,7 @@ function StagePerformance({
             items={setlist.items}
             layout={layout}
             activeId={item.id}
+            currentIndex={place - 1}
             onJump={(index) => {
               moveStagePosition(index + 1 - positionFromHash(window.location.hash, count), count, setPosition);
               onDrawer(null);
