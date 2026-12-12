@@ -359,9 +359,9 @@ export class DealFlowService {
     const keptTerms = existing?.terms && existing.terms !== prior?.materialConditions && existing.terms !== materialConditions
       ? existing.terms
       : null;
-    const withdrewCounter = existing
-      ? await this.expireWaitingCounter(tx, artistId, opportunityId, prior?.counter?.approvalId ?? null, prior?.replyId ?? null)
-      : false;
+    const { withdrewCounter, expiredApprovalIds } = existing
+      ? await this.expireWaitingDrafts(tx, artistId, opportunityId, prior?.counter?.approvalId ?? null, prior?.replyId ?? null)
+      : { withdrewCounter: false, expiredApprovalIds: [] };
     const changes = {
       offerAmountMinor: tracked && materialConditions && reply?.proposedFeeMinor === null
         ? null
@@ -402,42 +402,45 @@ export class DealFlowService {
       skipDuplicates: true
     });
     await applyStageSignal(tx, artistId, opportunityId, "offer_received", actor, { dealId: deal.id });
-    await this.audit(tx, artistId, deal.id, existing ? "deal.offer_updated" : "deal.started", actor, { opportunityId, replyId: reply?.id ?? null, tracked, withdrewCounter });
+    await this.audit(tx, artistId, deal.id, existing ? "deal.offer_updated" : "deal.started", actor, {
+      opportunityId, replyId: reply?.id ?? null, tracked, withdrewCounter, expiredApprovalIds
+    });
     return { deal, reused: false };
   }
 
   /**
-   * Expire a counter or offer-coach draft that is still waiting when a newer offer arrives.
+   * Expire a counter or offer-coach draft that is still waiting once a newer offer
+   * replaces the one it answers, or the band accepts or passes on it.
    * An approved row with executionAttemptedAt set is mid-send and stays for reconciliation.
    * Nothing is sent.
    */
-  private async expireWaitingCounter(tx: Tx, artistId: string, opportunityId: string, counterApprovalId: string | null, replyId: string | null) {
+  private async expireWaitingDrafts(
+    tx: Tx, artistId: string, opportunityId: string | null, counterApprovalId: string | null, replyId: string | null
+  ) {
     const stillWaiting = { status: { in: OPEN_APPROVAL }, executionAttemptedAt: null };
-    const expiredCounter = counterApprovalId ? await tx.approvalRequest.updateMany({
+    const counter = counterApprovalId ? await tx.approvalRequest.updateManyAndReturn({
       where: { artistId, id: counterApprovalId, ...stillWaiting },
-      data: { status: ApprovalStatus.expired }
-    }) : { count: 0 };
-    const pending = await tx.approvalRequest.findMany({
-      where: {
-        artistId, ...stillWaiting, actionType: { in: ["outbound_email_batch", "booking_agent_reply_review"] },
-        OR: [
-          { opportunityId },
-          ...(replyId ? [{ payload: { path: ["bookingReplyId"], equals: replyId } }] : [])
-        ]
-      },
+      data: { status: ApprovalStatus.expired },
+      select: { id: true }
+    }) : [];
+    const sameOffer = [
+      ...(opportunityId ? [{ opportunityId }] : []),
+      ...(replyId ? [{ payload: { path: ["bookingReplyId"], equals: replyId } }] : [])
+    ];
+    const pending = sameOffer.length ? await tx.approvalRequest.findMany({
+      where: { artistId, ...stillWaiting, actionType: { in: ["outbound_email_batch", "booking_agent_reply_review"] }, OR: sameOffer },
       select: { id: true, payload: true }
-    });
+    }) : [];
     const coachIds = pending.flatMap((row) => {
       if (counterApprovalId && row.id === counterApprovalId) return [];
       return typeof payloadObject(row.payload).offerCoachKey === "string" ? [row.id] : [];
     });
-    if (coachIds.length) {
-      await tx.approvalRequest.updateMany({
-        where: { artistId, id: { in: coachIds }, ...stillWaiting },
-        data: { status: ApprovalStatus.expired }
-      });
-    }
-    return expiredCounter.count > 0;
+    const coach = coachIds.length ? await tx.approvalRequest.updateManyAndReturn({
+      where: { artistId, id: { in: coachIds }, ...stillWaiting },
+      data: { status: ApprovalStatus.expired },
+      select: { id: true }
+    }) : [];
+    return { withdrewCounter: counter.length > 0, expiredApprovalIds: [...counter, ...coach].map(({ id }) => id) };
   }
 
   /** Prepare a counter as one pending Gmail-draft approval. Never sends. One open counter per deal. */
@@ -543,6 +546,7 @@ export class DealFlowService {
           ...(deal.terms && deal.terms === materialConditions ? { terms: null } : {})
         }
       });
+      const { expiredApprovalIds } = await this.expireWaitingDrafts(tx, artistId, deal.opportunityId, counter?.approvalId ?? null, replyId);
       await this.writeMemo(tx, deal, { source: "accept", basis: input.basis, replyId, status: accepted.status, accepted: terms, counter });
       await this.finishReviewTasks(tx, artistId, deal.id);
       if (trackedOffer) {
@@ -594,7 +598,7 @@ export class DealFlowService {
       }
       await this.audit(tx, artistId, deal.id, "deal.accepted", actor, {
         basis: input.basis, opportunityId: deal.opportunityId, eventId: booked.event.id, approvalId: approval?.id ?? null,
-        draftSkipped: draftSkipped ? "do_not_contact" : null
+        draftSkipped: draftSkipped ? "do_not_contact" : null, expiredApprovalIds
       });
       const tasks = await tx.task.findMany({
         where: { artistId, OR: [{ sourceKey: { startsWith: dealTaskKey(deal.id, "") } }, { id: { in: booked.tasks.map((task) => task.id) } }] },
@@ -612,16 +616,18 @@ export class DealFlowService {
     return this.serializable(async (tx) => {
       const deal = await this.lockDeal(tx, artistId, dealId);
       if (!isOpenDealStatus(deal.status)) throw new BadRequestException(`This deal is already ${deal.status}.`);
+      const { replyId, counter } = this.dealContext(deal.memos);
       const updated = await tx.dealOffer.update({ where: { id: deal.id }, data: { status: DealStatus.declined } });
       if (deal.opportunity?.artistId === artistId && deal.opportunity.stage === BookingStage.hold) {
         await releaseBookingHold(tx, artistId, deal.opportunity.id, actor);
       }
-      await this.writeMemo(tx, deal, { source: "pass", replyId: this.dealContext(deal.memos).replyId, status: updated.status, offer: offerTerms(deal) });
+      const { expiredApprovalIds } = await this.expireWaitingDrafts(tx, artistId, deal.opportunityId, counter?.approvalId ?? null, replyId);
+      await this.writeMemo(tx, deal, { source: "pass", replyId, status: updated.status, offer: offerTerms(deal) });
       await tx.task.updateMany({
         where: { artistId, sourceKey: { startsWith: dealTaskKey(deal.id, "") }, status: { not: TaskStatus.done } },
         data: { status: TaskStatus.done }
       });
-      await this.audit(tx, artistId, deal.id, "deal.passed", actor, { opportunityId: deal.opportunityId });
+      await this.audit(tx, artistId, deal.id, "deal.passed", actor, { opportunityId: deal.opportunityId, expiredApprovalIds });
       return { deal: updated };
     });
   }
