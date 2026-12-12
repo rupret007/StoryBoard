@@ -84,6 +84,22 @@ test("a custom LLM base URL never receives the OpenAI API key", () => {
   }
 });
 
+test("next rehearsal questions stay off show, deal, lyric, and money routes", () => {
+  assert.deepEqual(shared.ASK_MANAGER_INTENTS_BEFORE_REHEARSAL, ["money", "missing_lyrics", "next_show_deal", "next_show"]);
+  assert.equal(shared.asksAboutNextRehearsal("When is our next rehearsal?"), true);
+  assert.equal(shared.asksAboutNextRehearsal("When is next practice?"), true);
+  assert.equal(shared.asksAboutNextRehearsal("next rehearsal"), true);
+  assert.equal(shared.asksAboutNextRehearsal("rehearsal schedule"), true);
+  assert.equal(shared.asksAboutNextRehearsal("What's our next show?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("What's our next show and the rehearsal schedule?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("What do we make on the next show?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Which songs are missing lyrics?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Which songs are missing lyrics before the next rehearsal?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("What do we make on average per show?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Add a rehearsal Thursday"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Schedule a rehearsal Friday"), false);
+});
+
 test("Ask Manager starters stay short enough for a phone chip", () => {
   assert.equal(shared.ASK_MANAGER_STARTERS.length, 6);
   assert.equal(shared.ASK_MANAGER_STARTERS.includes("What do we make on the next show?"), true);
