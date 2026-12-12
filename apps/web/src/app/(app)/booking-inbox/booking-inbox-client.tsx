@@ -30,16 +30,24 @@ export function BookingInboxClient({
   const [settings, setSettings] = useState(initialSettings);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [localChecks, setLocalChecks] = useState<{ initial: typeof initialOfferChecks; checks: OfferCheckView[] | null } | null>(null);
-  const checks = localChecks && localChecks.initial === initialOfferChecks ? localChecks.checks : initialOfferChecks;
+  const [localChecks, setLocalChecks] = useState<{ initial: typeof initialOfferChecks; checks: OfferCheckView[] | null; stale: boolean } | null>(null);
+  const refreshed = localChecks && localChecks.initial === initialOfferChecks ? localChecks : null;
+  const checks = refreshed ? refreshed.checks : initialOfferChecks;
+  const checksStale = Boolean(refreshed?.stale && checks);
   const checksByReply = new Map((checks ?? []).map((check) => [check.id, check]));
 
   async function reload() {
     setReplies(await apiFetch<BookingReply[]>("/booking-replies"));
     setSettings(await apiFetch<BookingReplySettings>("/booking-replies/settings"));
     if (initialOfferChecks !== undefined) {
-      const current = await apiFetch<OfferCheckView[]>("/offer-check").catch(() => null);
-      setLocalChecks({ initial: initialOfferChecks, checks: current?.filter(({ source }) => source === "campaign") ?? null });
+      const fresh = await apiFetch<OfferCheckView[]>("/offer-check").catch(() => null);
+      setLocalChecks((current) => fresh
+        ? { initial: initialOfferChecks, checks: fresh.filter(({ source }) => source === "campaign"), stale: false }
+        : {
+            initial: initialOfferChecks,
+            checks: current && current.initial === initialOfferChecks ? current.checks : initialOfferChecks ?? null,
+            stale: true
+          });
     }
   }
 
@@ -186,6 +194,12 @@ export function BookingInboxClient({
         ) : null}
       </SurfaceCard>
 
+      {checksStale ? (
+        <p role="alert" className="text-sm text-amber-100">
+          Offer checks could not be refreshed, so they may be out of date. Refresh Booking Inbox to try again.
+        </p>
+      ) : null}
+
       {replies.length === 0 ? (
         <EmptyState
           title="No tracked replies yet"
@@ -242,7 +256,7 @@ function ReplyCard({
   return (
     <SurfaceCard id={`reply-${reply.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h2 className="font-semibold text-[var(--text-primary)]">
               {reply.recipient.prospect.name}
@@ -251,7 +265,7 @@ function ReplyCard({
               {reply.intent ?? reply.processingStatus}
             </Badge>
           </div>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
+          <p className="mt-1 text-xs text-[var(--text-muted)] wrap-anywhere">
             {reply.fromName ?? reply.fromEmail} · {new Date(reply.receivedAt).toLocaleString()} · {reply.recipient.campaign.name}
           </p>
         </div>
@@ -268,7 +282,7 @@ function ReplyCard({
         ) : null}
       </div>
 
-      <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)]">
+      <p className="mt-4 rounded-lg bg-[var(--surface-0)] p-3 text-sm text-[var(--text-secondary)] wrap-anywhere">
         {reply.snippet ?? "Open the tracked thread in Gmail to read the complete message."}
       </p>
 

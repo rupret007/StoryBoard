@@ -76,7 +76,7 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
       {evaluation.risks.map((risk) => <p key={risk} className="text-amber-100">{risk}</p>)}
       {evaluation.assumptions.length || evaluation.members.length ? (
         <details className="text-[var(--text-secondary)]">
-          <summary className="cursor-pointer font-medium">Estimate details{evaluation.members.length ? " and member shares" : ""}</summary>
+          <summary className="min-h-11 cursor-pointer content-center font-medium">Estimate details{evaluation.members.length ? " and member shares" : ""}</summary>
           <div className="mt-1 space-y-1">
             {evaluation.assumptions.map((line) => <p key={line}>{line}</p>)}
             {currency && evaluation.members.length ? (
