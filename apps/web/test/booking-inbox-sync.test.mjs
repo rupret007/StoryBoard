@@ -27,8 +27,8 @@ const button = (tree, label) =>
   elements(tree).find(({ type, props }) => type === "button" && text({ props }).includes(label));
 const settle = () => new Promise(setImmediate);
 
-function load({ onSync }) {
-  let component;
+function load({ onSync, onOfferCheck = async () => [], initialReplies = [], initialOfferChecks }) {
+  let active;
   const requests = [];
   const { BookingInboxClient } = loadWebModule(
     "../src/app/(app)/booking-inbox/booking-inbox-client.tsx",
@@ -55,33 +55,57 @@ function load({ onSync }) {
           scopedApiFetch: () => async (path, options) => {
             requests.push({ path, options });
             if (path === "/booking-replies/sync") return onSync();
-            if (path === "/booking-replies") return [];
+            if (path === "/booking-replies") return initialReplies;
             if (path === "/booking-replies/settings") return settings;
+            if (path === "/offer-check") return onOfferCheck();
             return {};
           }
         },
         "@/components/ask-grok-bot": { AskGrokBot: () => null, GROKBOT_LOW_CONFIDENCE: 0 },
         "./reply-read-facts": { ReplyReadFacts: () => null },
         "./offer-check-card": { OfferCheckCard: () => null },
-        react: { useState: (initial) => component.useState(initial) }
+        react: { useState: (initial) => active.useState(initial) }
       }
     }
   );
-  component = mountComponent(BookingInboxClient);
-  return {
-    requests,
-    render: () =>
-      component.render({
-        artistId: "band-a",
-        canManage: true,
-        isOwner: true,
-        initialReplies: [],
-        initialSettings: settings
-      })
+  const mount = (Component) => {
+    const mounted = mountComponent(Component);
+    return (props) => {
+      active = mounted;
+      return mounted.render(props);
+    };
   };
+  const renderInbox = mount(BookingInboxClient);
+  const props = {
+    artistId: "band-a",
+    canManage: true,
+    isOwner: true,
+    initialReplies,
+    initialSettings: settings,
+    ...(initialOfferChecks === undefined ? {} : { initialOfferChecks })
+  };
+  return { requests, mount, render: () => renderInbox(props) };
 }
 
 const status = (tree) => elements(tree).find((node) => node.props?.role === "status");
+const alert = (tree) => elements(tree).find((node) => node.props?.role === "alert");
+const longReply = {
+  id: "reply-1",
+  subject: "Re: Booking",
+  suggestedReplySubject: null,
+  suggestedReplyBody: null,
+  summary: null,
+  confidence: null,
+  fromName: null,
+  fromEmail: "bookings.department.for.the.example.venue@example-venue-with-a-long-domain-name.test",
+  receivedAt: "2027-03-01T15:00:00.000Z",
+  processingStatus: "unread",
+  intent: "offer",
+  analyzedAt: null,
+  termsAppliedAt: null,
+  snippet: `See https://example.test/${"a".repeat(140)} for the hold calendar`,
+  recipient: { prospect: { name: "Example Hall" }, opportunity: null, contact: null, campaign: { name: "Example spring run" } }
+};
 
 test("surfaces both the created and the failed counts after a partial sync", async () => {
   const { render, requests } = load({
@@ -111,4 +135,60 @@ test("a zero-created, failed-only sync does not claim 0 new replies and asks for
   assert.match(notice, /1 tracked thread could not be checked\./);
   assert.match(notice, /Check for replies to try again\./);
   assert.deepEqual(bookingCopyLintViolations(notice), []);
+});
+
+test("a failed offer check refresh keeps the last checks on their replies and says so", async () => {
+  const initialOfferChecks = [{ id: longReply.id, source: "campaign", version: "first" }];
+  let offline = true;
+  const { render } = load({
+    onSync: async () => ({ checkedThreads: 1, created: 0, failed: 0 }),
+    onOfferCheck: async () => {
+      if (offline) throw new Error("Network request failed");
+      return [{ id: longReply.id, source: "campaign", version: "second" }, { id: "agent-1", source: "agent", version: "first" }];
+    },
+    initialReplies: [longReply],
+    initialOfferChecks
+  });
+  const shownCheck = (tree) => elements(tree).find((node) => node.props?.reply === longReply)?.props.offerCheck;
+  const refresh = async () => {
+    button(render(), "Check for replies").props.onClick();
+    for (let step = 0; step < 4; step++) await settle();
+  };
+  assert.equal(shownCheck(render())?.version, "first");
+  assert.equal(alert(render()), undefined);
+
+  await refresh();
+  assert.equal(shownCheck(render())?.version, "first", "the check does not vanish when its refresh fails");
+  const warning = text(alert(render()));
+  assert.match(warning, /Offer checks could not be refreshed/);
+  assert.deepEqual(bookingCopyLintViolations(warning), []);
+
+  offline = false;
+  await refresh();
+  assert.equal(shownCheck(render())?.version, "second");
+  assert.equal(alert(render()), undefined);
+});
+
+test("a failed refresh warns even before any offer has a check, but never repeats the page's own load error", async () => {
+  for (const [initialOfferChecks, warns] of [[[], true], [null, false]]) {
+    const { render } = load({
+      onSync: async () => ({ checkedThreads: 1, created: 1, failed: 0 }),
+      onOfferCheck: async () => { throw new Error("Network request failed"); },
+      initialReplies: [longReply],
+      initialOfferChecks
+    });
+    button(render(), "Check for replies").props.onClick();
+    for (let step = 0; step < 4; step++) await settle();
+    assert.equal(Boolean(alert(render())), warns, `initial checks ${JSON.stringify(initialOfferChecks)}`);
+  }
+});
+
+test("long reply text and sender addresses wrap inside the card at phone width", () => {
+  const { render, mount } = load({ onSync: async () => ({}), initialReplies: [longReply] });
+  const card = elements(render()).find((node) => node.props?.reply === longReply);
+  const tree = mount(card.type)(card.props);
+  const snippet = elements(tree).find((node) => node.type === "p" && text(node) === longReply.snippet);
+  assert.match(snippet.props.className, /\bwrap-anywhere\b/);
+  const sender = elements(tree).find((node) => node.type === "p" && text(node).includes(longReply.fromEmail));
+  assert.match(sender.props.className, /\bwrap-anywhere\b/);
 });

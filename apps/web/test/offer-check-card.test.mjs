@@ -57,6 +57,13 @@ test("the offer card shows a range, its assumptions, member shares and a single 
   assert.equal(button(component.render(props)), undefined);
 });
 
+test("the estimate details toggle is a full 44px tap target", () => {
+  const component = mount([]);
+  const summary = elements(component.render({ check, artistId: "example-band", canManage: true })).find(({ type }) => type === "summary");
+  assert.match(text(summary), /Estimate details\s+and member shares/);
+  assert.match(summary.props.className, /\bmin-h-11\b/);
+});
+
 test("strong advice has no acceptance action, and viewers cannot draft", () => {
   const requests = [];
   const component = mount(requests);
