@@ -354,7 +354,7 @@ test("next show payout prints the recorded fee, agreement, and invoice without a
   assert.equal(queries[0].include.deals.include.invoices.where.artistId, artistId);
   assert.match(response.answer, /Trees · Dec 12, 2026/);
   assert.match(response.answer, /Trees guarantee — Fee: USD 1500\.00/);
-  assert.match(response.answer, /Door split — No fee is recorded on the deal\./);
+  assert.match(response.answer, /Door split — proposed — No fee is recorded on the deal\./);
   assert.match(response.answer, /Agreement: Performance agreement · signed/);
   assert.match(response.answer, /Invoice: INV-1 · issued/);
   assert.match(response.answer, /Invoice: INV-2 · partially paid/);
@@ -491,15 +491,20 @@ test("missing lyrics uses the next show setlist, then the song library, and igno
   };
   const library = await askService(libraryClient).ask(artistId, operator, "Any missing lyric docs?", now);
   assert.equal(libraryQueries[0].where.artistId, artistId);
+  assert.equal(libraryQueries[0].where.active, true);
+  assert.equal(libraryQueries[0].take, 500);
+  assert.deepEqual(libraryQueries[0].orderBy, [{ title: "asc" }, { id: "asc" }]);
+  assert.deepEqual(libraryQueries[0].select, { id: true, artistId: true, title: true, lyrics: true, lyricsUrl: true, active: true });
   assert.match(library.answer, /No setlist is recorded on the next show\. Checked the song library\./);
-  assert.match(library.answer, /3 songs in the song library are missing lyrics\./);
+  assert.match(library.answer, /2 songs in the song library are missing lyrics\./);
   assert.equal(library.answer.includes("Secret Set"), false);
   assert.equal(library.answer.includes("Foreign"), false);
   assert.equal(library.answer.includes("Library Doc"), false);
   assert.equal(library.answer.includes("http://"), false);
   assert.equal(library.answer.includes("javascript:"), false);
   const libraryBullets = library.answer.split("\n").filter((line) => line.startsWith("• ")).map((line) => line.slice(2));
-  assert.deepEqual(libraryBullets, ["Library Http", "Library Newline", "Library Script"]);
+  assert.deepEqual(libraryBullets, ["Library Http", "Library Newline"]);
+  assert.equal(library.answer.includes("Library Script"), false);
   assert.equal(library.citations.every((row) => row.href === "/operations?tab=music"), true);
   assert.equal(library.citations.some((row) => row.id === "lib-foreign"), false);
 
@@ -512,6 +517,122 @@ test("missing lyrics uses the next show setlist, then the song library, and igno
   assert.match(empty.answer, /The song library has no songs\./);
   assert.equal(empty.citations.length, 0);
   assert.equal(empty.answer.includes("Secret"), false);
+});
+
+test("next show payout skips cancelled and declined amounts and labels a draft", async () => {
+  const artistId = "band-a";
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const now = new Date("2026-12-01T18:00:00.000Z");
+  const deal = (id, status, offerAmountMinor, extra = {}) => ({
+    id,
+    artistId,
+    title: extra.title ?? "Trees guarantee",
+    status,
+    offerAmountMinor,
+    currency: "USD",
+    agreements: extra.agreements ?? [],
+    invoices: extra.invoices ?? []
+  });
+  const ask = (deals) => askService({
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    bandEvent: { findFirst: async () => ({
+      id: "show-1",
+      artistId,
+      title: "Trees",
+      status: "confirmed",
+      startsAt: new Date("2026-12-13T01:00:00.000Z"),
+      timezone: "America/Chicago",
+      deals,
+      invoices: []
+    }) }
+  }).ask(artistId, operator, "What do we make on the next show?", now);
+
+  const cancelled = await ask([deal("deal-cancelled", "cancelled", 250000, {
+    title: "Called off",
+    agreements: [{ id: "ag-off", artistId, title: "Void contract", status: "signed", version: 1 }]
+  })]);
+  assert.match(cancelled.answer, /No active deal is on file\./);
+  assert.match(cancelled.answer, /Called off — recorded status: cancelled\./);
+  assert.equal(cancelled.answer.includes("2500"), false);
+  assert.equal(cancelled.answer.includes("USD"), false);
+  assert.equal(cancelled.answer.includes("Fee:"), false);
+  assert.equal(cancelled.answer.includes("Void contract"), false);
+  assert.equal(cancelled.citations.some((row) => row.id === "deal-cancelled"), true);
+
+  const declined = await ask([deal("deal-no", "declined", 180000, { title: "Passed offer" })]);
+  assert.match(declined.answer, /No active deal is on file\./);
+  assert.match(declined.answer, /Passed offer — recorded status: declined\./);
+  assert.equal(declined.answer.includes("1800"), false);
+  assert.equal(declined.answer.includes("Fee:"), false);
+
+  const canceled = await ask([deal("deal-us", "canceled", 9900, { title: "US spelling" })]);
+  assert.match(canceled.answer, /recorded status: canceled\./);
+  assert.equal(canceled.answer.includes("99"), false);
+  assert.equal(canceled.answer.includes("Fee:"), false);
+
+  const draft = await ask([deal("deal-draft", "draft", 150000)]);
+  assert.match(draft.answer, /Trees guarantee — draft — Fee: USD 1500\.00/);
+  assert.equal(draft.answer.includes("No active deal"), false);
+
+  const proposed = await ask([deal("deal-proposed", "proposed", 40000, { title: "Door split" })]);
+  assert.match(proposed.answer, /Door split — proposed — Fee: USD 400\.00/);
+
+  const negotiating = await ask([deal("deal-talk", "negotiating", 50000)]);
+  assert.match(negotiating.answer, /Trees guarantee — negotiating — Fee: USD 500\.00/);
+
+  const confirmed = await ask([
+    deal("deal-cancelled", "cancelled", 999900, { title: "Old guarantee" }),
+    deal("deal-ok", "accepted", 80000, { title: "Trees guarantee" }),
+    deal("deal-done", "completed", 100, { title: "Settled door" })
+  ]);
+  assert.match(confirmed.answer, /Trees guarantee — Fee: USD 800\.00/);
+  assert.match(confirmed.answer, /Settled door — Fee: USD 1\.00/);
+  assert.equal(confirmed.answer.includes("9999"), false);
+  assert.equal(confirmed.answer.includes("Old guarantee"), false);
+  assert.equal(confirmed.answer.includes("No active deal"), false);
+  assert.equal(confirmed.answer.includes("draft"), false);
+  assert.equal(confirmed.citations.some((row) => row.id === "deal-ok"), true);
+  assert.equal(confirmed.citations.some((row) => row.id === "deal-cancelled"), false);
+});
+
+test("missing lyrics library fallback ignores inactive songs and stops at 500", async () => {
+  const artistId = "band-a";
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const now = new Date("2026-12-01T18:00:00.000Z");
+  const queries = [];
+  const songs = Array.from({ length: 500 }, (_, index) => ({
+    id: `song-${String(index).padStart(3, "0")}`,
+    artistId,
+    title: `Song ${String(index).padStart(3, "0")}`,
+    lyrics: null,
+    lyricsUrl: null,
+    active: true
+  }));
+  songs.push({ id: "parked", artistId, title: "Parked Song", lyrics: null, lyricsUrl: null, active: false });
+  songs.push({ id: "foreign", artistId: "band-b", title: "Foreign Library", lyrics: null, lyricsUrl: null, active: true });
+  const response = await askService({
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    bandEvent: { findFirst: async () => null },
+    song: {
+      findMany: async (query) => {
+        queries.push(query);
+        return songs;
+      }
+    }
+  }).ask(artistId, operator, "Which songs are missing lyrics?", now);
+  assert.equal(queries[0].where.artistId, artistId);
+  assert.equal(queries[0].where.active, true);
+  assert.equal(queries[0].take, 500);
+  assert.deepEqual(queries[0].orderBy, [{ title: "asc" }, { id: "asc" }]);
+  assert.equal(queries[0].select.notes, undefined);
+  assert.equal(queries[0].select.durationSeconds, undefined);
+  assert.match(response.answer, /500 songs in the song library are missing lyrics\./);
+  assert.match(response.answer, /The song library check stopped at 500 active songs\./);
+  assert.equal(response.answer.includes("Parked Song"), false);
+  assert.equal(response.answer.includes("Foreign Library"), false);
+  const bullets = response.answer.split("\n").filter((line) => line.startsWith("• ")).map((line) => line.slice(2));
+  assert.equal(bullets[0], "Song 000");
+  assert.equal(bullets.length, 8);
 });
 
 test("question and answer remain on the audit row and are hidden from shared Activity and exports", () => {

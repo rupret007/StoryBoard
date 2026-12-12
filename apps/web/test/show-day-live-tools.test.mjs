@@ -9,14 +9,14 @@ function Link() {
   return null;
 }
 
-function mountTools(navigatorStub = { clipboard: { writeText: async () => { throw new Error("clipboard unavailable"); } } }, windowStub) {
+function mountTools(navigatorStub = { clipboard: { writeText: async () => { throw new Error("clipboard unavailable"); } } }, windowStub, extraGlobals = {}) {
   let mounted;
   const { ShowDayLiveTools } = loadWebModule("../src/components/show-day-live-tools.tsx", {
     imports: {
       "next/link": { default: Link },
       react: { useState: (initial) => mounted.useState(initial) }
     },
-    globals: { navigator: navigatorStub, ...(windowStub ? { window: windowStub } : {}) }
+    globals: { navigator: navigatorStub, ...(windowStub ? { window: windowStub } : {}), ...extraGlobals }
   });
   mounted = mountComponent(ShowDayLiveTools);
   return {
@@ -107,4 +107,96 @@ test("copy show sheet turns a relative stage path into this site's full URL", as
   await elements(evil.render(poisoned)).find((node) => node.props?.["data-testid"] === "copy-show-sheet").props.onClick();
   assert.equal(blocked.includes("evil.example"), false);
   assert.equal(blocked.includes("https://"), false);
+});
+
+test("add to calendar downloads an ics file and directions stay a maps link", async () => {
+  const created = [];
+  const revoked = [];
+  const clicked = [];
+  const documentStub = {
+    body: { appendChild() {} },
+    createElement() {
+      const node = {
+        href: "",
+        download: "",
+        rel: "",
+        click() { clicked.push({ href: node.href, download: node.download }); },
+        remove() {}
+      };
+      return node;
+    }
+  };
+  const view = mountTools(
+    { clipboard: { writeText: async () => {} } },
+    { location: { origin: "https://storyboard.example" } },
+    {
+      document: documentStub,
+      URL: {
+        createObjectURL(blob) {
+          const url = `blob:calendar-${created.length}`;
+          created.push(blob);
+          return url;
+        },
+        revokeObjectURL(url) { revoked.push(url); }
+      },
+      Blob
+    }
+  );
+  const calendar = {
+    id: "show-1",
+    title: "Trees",
+    bandName: "Rad Dad",
+    startsAt: "2026-12-13T01:00:00.000Z",
+    timezone: "America/Chicago",
+    setAt: "2026-12-13T01:00:00.000Z",
+    stagePath: "/setlists/set-1/stage",
+    venueName: "Trees",
+    address: "2709 Elm St",
+    city: "Dallas",
+    state: "TX"
+  };
+  const tree = view.render({
+    stageHref: "/setlists/set-1/stage",
+    attachHref: "/operations",
+    sheet: "Trees",
+    calendar
+  });
+  const nodes = elements(tree);
+  const copy = nodes.find((node) => node.props?.["data-testid"] === "copy-show-sheet");
+  const add = nodes.find((node) => node.props?.["data-testid"] === "add-to-calendar");
+  const directions = nodes.find((node) => node.props?.["data-testid"] === "show-directions");
+  assert.equal(copy.type, "button");
+  assert.equal(add.type, "button");
+  assert.match(copy.props.className, /min-h-\[44px\]/);
+  assert.match(add.props.className, /min-h-\[44px\]/);
+  assert.match(copy.props.className, /min-w-0/);
+  assert.match(add.props.className, /min-w-0/);
+  assert.equal(directions.type, "a");
+  assert.equal(directions.props.target, "_blank");
+  assert.equal(directions.props.rel, "noopener noreferrer");
+  assert.match(directions.props.className, /min-h-\[44px\]/);
+  assert.equal(directions.props.href, `https://maps.google.com/?q=${encodeURIComponent("Trees, 2709 Elm St, Dallas, TX")}`);
+  assert.equal(new URL(directions.props.href).hostname, "maps.google.com");
+  const row = nodes.find((node) => typeof node.props?.className === "string" && node.props.className.includes("grid-cols-2") && node.props.className.includes("min-w-0"));
+  assert.ok(row);
+
+  add.props.onClick();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].type, "text/calendar;charset=utf-8");
+  assert.equal(clicked[0].download, "2026-12-12-trees.ics");
+  assert.equal(revoked[0], clicked[0].href);
+  const body = await created[0].text();
+  assert.match(body, /BEGIN:VCALENDAR\r\n/);
+  assert.match(body.replace(/\r\n[ \t]/g, ""), /Stage mode: https:\/\/storyboard\.example\/setlists\/set-1\/stage/);
+  assert.equal(body.includes("evil.example"), false);
+  assert.equal(body.includes("mailto:"), false);
+
+  const hidden = view.render({
+    stageHref: null,
+    attachHref: "/operations",
+    sheet: "Trees",
+    calendar: { ...calendar, startsAt: "not-a-date", venueName: " \n ", address: null, city: null, state: null }
+  });
+  assert.equal(elements(hidden).some((node) => node.props?.["data-testid"] === "add-to-calendar"), false);
+  assert.equal(elements(hidden).some((node) => node.props?.["data-testid"] === "show-directions"), false);
 });

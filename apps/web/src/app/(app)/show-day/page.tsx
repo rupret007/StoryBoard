@@ -43,6 +43,7 @@ export default async function ShowDayPage({ searchParams }: {
       ]);
       const dayOf = dayOfResult.status === "fulfilled" ? dayOfResult.value : null;
       const event = dayOf?.event ?? picked;
+      const recordedAddress = event.address?.trim() ? event.address : event.venue?.addressLine ?? null;
       const packet = packetResult.status === "fulfilled" ? packetResult.value : null;
       const status = showDayStatus("status" in event ? event.status : picked.status);
       const startsAt = "startsAt" in event ? event.startsAt : picked.startsAt;
@@ -106,7 +107,24 @@ export default async function ShowDayPage({ searchParams }: {
           parkingNotes: dayOf?.event.parkingNotes ?? packet?.fieldNotes.parkingNotes,
           showNotes: dayOf?.event.productionNotes,
           stagePath: setlistId ? `/setlists/${encodeURIComponent(setlistId)}/stage` : null
-        })
+        }),
+        calendar: {
+          id: picked.id,
+          title: "title" in event ? event.title : picked.id,
+          bandName: access.artistName,
+          startsAt: startsAt ?? null,
+          endsAt: event.endsAt ?? null,
+          curfewAt: event.curfewAt ?? null,
+          timezone,
+          loadInAt: event.loadInAt ?? null,
+          doorsAt: event.doorsAt ?? null,
+          setAt: event.setAt ?? null,
+          stagePath: setlistId ? `/setlists/${encodeURIComponent(setlistId)}/stage` : null,
+          venueName: event.venue?.name ?? null,
+          address: recordedAddress,
+          city: event.venue?.city ?? null,
+          state: event.venue?.region ?? null
+        }
       };
       if (dayOfResult.status === "rejected") {
         model = { ...model, timeline: showDayTimeline({ timezone }), notes: [] };

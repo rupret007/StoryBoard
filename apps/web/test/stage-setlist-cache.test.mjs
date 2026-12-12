@@ -261,6 +261,63 @@ test("sign-out clears every cached stage setlist even when logout fails", async 
   assert.deepEqual(succeeded.marksCleared, [true]);
 });
 
+test("invite sign-out clears cached stage setlists even when logout fails", async () => {
+  const source = readFileSync(new URL("../src/app/(standalone)/onboarding/invite-client.tsx", import.meta.url), "utf8");
+  const logout = source.indexOf("async function changeAccount()");
+  const body = source.slice(logout, source.indexOf("return (", logout));
+  const api = body.indexOf('"/auth/logout"');
+  const fin = body.indexOf("finally");
+  const clear = body.indexOf("clearAllCachedStageSetlists()");
+  assert.ok(api > -1 && fin > api && clear > fin, body);
+
+  async function signOut(apiFetch) {
+    const storage = memoryStorage();
+    const cache = loadCache(storage);
+    storage.data.set(key("band-a", "set-1"), "{\"version\":1}");
+    storage.data.set(key("band-b", "set-9"), "{\"version\":1}");
+    storage.data.set("storyboard:today-marks", "keep");
+    storage.data.set("unrelated", "keep");
+    const location = { href: "" };
+    const marksCleared = [];
+    let component;
+    const { InviteClient } = loadWebModule("../src/app/(standalone)/onboarding/invite-client.tsx", {
+      imports: {
+        "next/link": { default: function Link() { return null; } },
+        "next/navigation": {
+          useRouter: () => ({ push() {}, refresh() {} }),
+          useSearchParams: () => ({ get: () => "", has: () => false })
+        },
+        "@/lib/api": { apiFetch },
+        "@/lib/stage-setlist-cache": cache,
+        "@/app/(app)/dashboard/today-marks": { clearStoredTodayMarks() { marksCleared.push(true); } },
+        react: { useState: (initial) => component.useState(initial), useEffect() {} }
+      },
+      globals: { window: { location } }
+    });
+    component = mountComponent(InviteClient);
+    const tree = component.render({ email: "player@example.test" });
+    const button = elements(tree).find((node) => node.type === "button" && String(node.props?.children).includes("Use another account"));
+    button.props.onClick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { storage, location, marksCleared };
+  }
+
+  const failed = await signOut(async () => { throw new Error("offline"); });
+  assert.equal(failed.storage.data.has(key("band-a", "set-1")), false);
+  assert.equal(failed.storage.data.has(key("band-b", "set-9")), false);
+  assert.equal(failed.storage.data.get("storyboard:today-marks"), "keep");
+  assert.equal(failed.storage.data.get("unrelated"), "keep");
+  assert.equal(failed.location.href, "");
+  assert.deepEqual(failed.marksCleared, []);
+
+  const succeeded = await signOut(async () => ({ ok: true }));
+  assert.equal(succeeded.storage.data.has(key("band-a", "set-1")), false);
+  assert.equal(succeeded.storage.data.has(key("band-b", "set-9")), false);
+  assert.equal(succeeded.storage.data.get("unrelated"), "keep");
+  assert.match(succeeded.location.href, /^\/onboarding\?invite=/);
+  assert.deepEqual(succeeded.marksCleared, [true]);
+});
+
 test("clearing a stage setlist removes only that band's copy", () => {
   const storage = memoryStorage();
   const cache = loadCache(storage);
