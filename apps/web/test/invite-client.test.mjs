@@ -41,6 +41,9 @@ function invitation(inviteToken) {
           requests.push({ path, ...structuredClone(options) });
           return path.endsWith("/preview") ? preview.promise : Promise.resolve({});
         }
+      },
+      "@/app/(app)/dashboard/today-marks": {
+        clearStoredTodayMarks() {}
       }
     }
   });

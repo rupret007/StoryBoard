@@ -47,6 +47,7 @@ export const VENUE_PIPELINE_FILTERS = [
 export type VenuePipelineFilter = (typeof VENUE_PIPELINE_FILTERS)[number]["id"];
 
 export type VenuePipelineOpportunity = {
+  artistId?: string | null;
   venueId?: string | null;
   stage: string;
   updatedAt?: string | null;
@@ -54,6 +55,7 @@ export type VenuePipelineOpportunity = {
 
 export type VenuePipelineInput = {
   id: string;
+  artistId?: string | null;
   name: string;
   city?: string | null;
   region?: string | null;
@@ -74,6 +76,7 @@ export type VenuePipelineRow = {
 
 export type ShowDayEventPick = {
   id: string;
+  artistId?: string | null;
   type: string;
   status: string;
   startsAt?: string | null;
@@ -326,9 +329,10 @@ export function advanceSheetHref(eventId: string) {
   return `/operations?tab=deals&event=${encodeURIComponent(eventId)}#advance-packet`;
 }
 
-export function pickShowDayEvent<T extends ShowDayEventPick>(events: readonly T[], requestedId: string | undefined, now: Date): T | null {
-  if (requestedId) return events.find((event) => event.id === requestedId) ?? null;
-  const gigs = events.filter((event) => event.type === "gig" && event.status !== "cancelled" && event.startsAt && Number.isFinite(Date.parse(event.startsAt)));
+export function pickShowDayEvent<T extends ShowDayEventPick>(events: readonly T[], requestedId: string | undefined, now: Date, artistId?: string | null): T | null {
+  const scoped = artistId ? events.filter((event) => sameOpenBand(event.artistId, artistId)) : events;
+  if (requestedId) return scoped.find((event) => event.id === requestedId) ?? null;
+  const gigs = scoped.filter((event) => event.type === "gig" && event.status !== "cancelled" && event.startsAt && Number.isFinite(Date.parse(event.startsAt)));
   const upcoming = gigs
     .filter((event) => Date.parse(event.endsAt ?? event.startsAt!) >= now.getTime())
     .sort((a, b) => Date.parse(a.startsAt!) - Date.parse(b.startsAt!) || a.id.localeCompare(b.id));
@@ -359,16 +363,26 @@ function touchLabel(value: string | null | undefined, now: Date, empty: string, 
   return described.label;
 }
 
+function sameOpenBand(recordArtistId: string | null | undefined, bandId: string | null | undefined) {
+  if (!bandId || recordArtistId == null || recordArtistId === "") return true;
+  return recordArtistId === bandId;
+}
+
 /** Join saved venues to their latest booking stage. `opportunities === null` means the stage list failed. */
 export function venuePipelineRows(
   venues: readonly VenuePipelineInput[],
   opportunities: readonly VenuePipelineOpportunity[] | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  artistId?: string | null
 ): VenuePipelineRow[] {
-  const rows = venues.map((venue) => {
-    const related = opportunities?.filter((row) => row.venueId === venue.id) ?? [];
+  const scopedVenues = artistId ? venues.filter((venue) => sameOpenBand(venue.artistId, artistId)) : venues;
+  const scopedOpportunities = artistId && opportunities
+    ? opportunities.filter((row) => sameOpenBand(row.artistId, artistId))
+    : opportunities;
+  const rows = scopedVenues.map((venue) => {
+    const related = scopedOpportunities?.filter((row) => row.venueId === venue.id) ?? [];
     const latest = related.map((row) => row.updatedAt).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
-    const stage = opportunities ? pipelineStage(venue, opportunities) : null;
+    const stage = scopedOpportunities ? pipelineStage(venue, scopedOpportunities) : null;
     const place = [venue.city?.trim(), venue.region?.trim()].filter((part): part is string => Boolean(part));
     const cityLine = place.filter((part, index) => place.indexOf(part) === index).join(" · ");
     return {
@@ -377,7 +391,7 @@ export function venuePipelineRows(
       cityLine: cityLine || "City not recorded",
       stage,
       stageLabel: stage ? STAGE_LABEL[stage] : null,
-      lastTouch: opportunities ? touchLabel(latest, now, "No booking touch", false) : "Not loaded",
+      lastTouch: scopedOpportunities ? touchLabel(latest, now, "No booking touch", false) : "Not loaded",
       nextRepitch: touchLabel(venue.nextContactAt, now, "No re-pitch date"),
       doNotContact: venue.doNotContact === true
     };

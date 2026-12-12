@@ -129,6 +129,16 @@ function update(next: TodayMarksState) {
   Array.from(listeners).forEach((listener) => listener());
 }
 
+/**
+ * Drop Today marks from this tab. Titles and operator ids live in sessionStorage
+ * so a reload can restore an Undo window; sign-out must not leave them behind.
+ * Call this only after logout succeeds, so a failed sign-out keeps the marks.
+ */
+export function clearStoredTodayMarks() {
+  unclaimed = [];
+  update(empty);
+}
+
 function release(id: string) {
   if (!state.pending[id]) return;
   update({ ...state, pending: without(state.pending, id), notice: state.notice?.markId === id ? null : state.notice });

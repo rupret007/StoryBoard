@@ -267,6 +267,33 @@ test("analytics properties keep page paths but lose queries, referrer paths, IPs
   });
 });
 
+test("PostHog page titles keep a section name and drop gig and venue names", () => {
+  assert.equal(
+    scrubAnalyticsProperties({
+      $title: "Lincoln Hall — Saturday gig",
+      $pathname: "/show-day",
+      $current_url: "https://web.storyboard.test/show-day?event=secret"
+    }).$title,
+    "Show day"
+  );
+  assert.equal(
+    scrubAnalyticsProperties({
+      $title: "Rad Dad at The Empty Bottle",
+      $current_url: "https://web.storyboard.test/setlists/cm9secret/stage"
+    }).$title,
+    "Stage"
+  );
+  assert.equal(scrubAnalyticsProperties({ $title: "StoryBoard", $pathname: "/" }).$title, "StoryBoard");
+  assert.equal(scrubAnalyticsProperties({ $title: "Show day", $pathname: "/venues" }).$title, "Show day");
+  assert.equal(
+    scrubAnalyticsProperties({ $title: "booker@venue.example at a private house", $pathname: "/calendar-feed/tok.ics" }).$title,
+    "StoryBoard"
+  );
+  const once = scrubAnalyticsProperties({ $title: "Example Hall hold", $pathname: "/booking" });
+  assert.equal(once.$title, "Venue pipeline");
+  assert.equal(scrubAnalyticsProperties(once).$title, "Venue pipeline");
+});
+
 test("PostHog session entry properties are read by what they hold, not by the word session", () => {
   assert.deepEqual(
     scrubAnalyticsProperties({

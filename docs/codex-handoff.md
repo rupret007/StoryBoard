@@ -2,6 +2,10 @@
 
 This document orients an autonomous coding agent so work continues without losing context. **Authoritative run instructions** remain in [`developer-runbook.md`](developer-runbook.md) and the root [`README.md`](../README.md); use the [`documentation index`](README.md) to find narrower references.
 
+## Current product
+
+StoryBoard is a phone-first manager for any band. The open band is the workspace: Today, the venue pipeline, offer check and holds, show day, stage mode (wake lock, inline lyrics, printable show packet), and the private per-member `.ics` feed stay on that band. A second band starts empty. Named pilot bands are preparation notes in [`band-pilot.md`](band-pilot.md), not hardcoded product defaults. Observability (Sentry, PostHog) is off until a key is set. Drafts only: nothing auto-sends. The sections below are the delivery log, not the product overview.
+
 ## Product and remote
 
 - **Product name:** StoryBoard (use everywhere; not a codename).

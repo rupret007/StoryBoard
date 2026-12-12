@@ -1,22 +1,31 @@
 # Band manager quickstart
 
-One page. Use this every day. Pick the open band in the header first — Rad Dad
-and Stalemate are separate workspaces. Nothing emails, texts, posts, or writes
-to a calendar until you approve it in **Approvals** and then Execute.
+One page. Use this every day. The band named in the header is the workspace
+you are changing. Switch bands before you book, spend, or approve. Nothing
+emails, texts, posts, or writes to a calendar until you approve it in
+**Approvals** and then Execute.
+
+Pilot notes for two named bands are in [`band-pilot.md`](band-pilot.md). A
+new band starts empty and does not inherit another band's songs, shows, or
+money.
 
 ## Morning
 
-1. Open **Dashboard**. The **Today** list ranks work across your bands. Tap an
-   item to go to it. **Prepare** only creates approvals; it does not send.
+1. Open **Dashboard**. **Today** ranks work for the bands you belong to. Tap
+   an item to go to it. **Prepare** only creates approvals; it does not send.
+   Done, snooze, and hide can be undone for 5 seconds.
 2. Open **Digest** for the weekly report: what StoryBoard did this week, the
    **3 things that need you** (each linked to the draft or record), upcoming
    shows missing advance facts, money, and venues to park until next season.
-   If you own both bands, a combined block is at the bottom. For owners,
-   **Email me this report (draft)** puts the open band's report
-   in Approvals as a draft addressed to you. Review it there. Nothing is sent.
+   If you own more than one band, a combined block is at the bottom. For
+   owners, **Email me this report (draft)** puts the open band's report in
+   Approvals as a draft addressed to you. Review it there. Nothing is sent.
 
 If Gmail signed StoryBoard out, reconnect from the amber banner. See
 [Reconnect Gmail](MORNING.md). Nothing is sent while you reconnect.
+
+`Cmd+K` (or `Ctrl+K`) jumps to a page, venue, show, or band. It does not
+send anything.
 
 ## A venue replies
 
@@ -24,13 +33,13 @@ If Gmail signed StoryBoard out, reconnect from the amber banner. See
    (interested, offer, question, decline, and so on) from the message.
 2. If they offered a date, place a **hold** from the inbox (last day required).
    Confirm with **Booked it** when the show is real, or release the date.
-3. If they sent terms, record the offer on the booking. Money and contract
-   language always wait for you; StoryBoard will not agree for you.
+   Holds stay tentative. Nothing is written to a calendar until you approve it.
+3. If they sent terms, the **Offer check** on that reply compares the offer
+   with this band's numbers. A counter or a question is a draft in Approvals.
+   Money and contract language always wait for you.
 4. Answers you write are **Approvals** drafts. Approve, then Execute, to create
    a Gmail draft. You still send from Gmail unless you choose **Approve and
    send** on a pitch you have reviewed.
-
-Hold language in the venue's own words is **coming** ([#312](https://github.com/rupret007/StoryBoard/pull/312)).
 
 ## Follow-ups and pitches
 
@@ -42,27 +51,28 @@ season, with a re-pitch date.
 ## A show is confirmed
 
 1. **Booked it** on the hold or offer. That creates the gig in **Band admin**.
-2. Put the night on the calendar through **Approvals** (a calendar hold or
-   confirmed event is a draft until you approve and execute). Calendar drafts
-   from the confirmed-show flow are **coming** ([#313](https://github.com/rupret007/StoryBoard/pull/313)).
-3. Open the gig → generate the **advance** checklist and fill missing facts
-   (load-in, set time, day-of contact, production). Approve the advance packet
-   when it is ready; approving sends nothing.
-4. Promote the show from **Social** after you approve the post. A promotion
-   kit (assets + captions in one place) is **coming**
-   ([#315](https://github.com/rupret007/StoryBoard/pull/315)). Event SEO export
-   is **coming** ([#314](https://github.com/rupret007/StoryBoard/pull/314)).
-5. After the night, wrap up the gig, open a **settlement**, check the numbers,
+   A confirmed show queues a calendar approval. It is a draft until you
+   approve and execute it.
+2. Open **Show day** for the run of show, advance, and settlement on this
+   band. Fill missing facts (load-in, set time, day-of contact, production).
+   Approving the advance packet sends nothing.
+3. Open the set's **Stage Mode** for the running order, inline lyrics, and
+   the show packet. Print stays on this device. The screen wake lock holds
+   while Stage Mode is open.
+4. Promote the show from the promotion kit on the gig (Band admin → show
+   control). Prepare drafts and tasks, then review them in Approvals.
+   Promotion approvals cannot execute. Structured-data export for the show
+   is on the same show record; copy it out, StoryBoard does not publish it.
+5. Subscribe your phone calendar from **Calendar**. The `.ics` link is
+   private to you and this band. Do not forward it.
+6. After the night, wrap up the gig, open a **settlement**, check the numbers,
    finalize, then record member payouts. StoryBoard records money; it never
    moves it.
 
 ## Questions
 
-Ask in **Manager** (the chat on that page). It uses this band's records. It
-will not send mail or change a deal for you.
-
-**Ask StoryBoard** (a dedicated question box on more screens) is **coming**
-([#310](https://github.com/rupret007/StoryBoard/pull/310)).
+**Ask StoryBoard** on **Manager** answers from this band's records. It will not
+send mail or change a deal for you.
 
 ## When to hand off to Grok Bot
 
@@ -72,11 +82,16 @@ Grok Bot brings a note back; it does not email the venue or agree to dates
 or fees. Do not hand off money, contracts, or legal questions — those stay
 with you.
 
-## Two bands
+## More than one band
 
-Switch bands in the header. Approvals and money follow the open band. Use
-**Filter Today by band** to focus the Today list. Digest shows the open band's
-report. Combined weekly numbers are available to owners of more than one band.
+Switch bands in the header, or from the band chips on Venues. Approvals and
+money follow the open band. Use **Filter Today by band** to focus the Today
+list. Digest shows the open band's report. Combined weekly numbers are
+available to owners of more than one band.
+
+Start another band from **Team → Start another band**. It is empty. Invite
+that band's people after you switch to it. Share the invitation link; StoryBoard
+does not email it for you.
 
 ## What never happens by itself
 

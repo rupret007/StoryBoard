@@ -4,6 +4,7 @@ import { parseInviteInput, TEAM_ROLE_HINTS, type TeamInviteRole } from "@storybo
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
 
 type InvitePreview = {
@@ -79,6 +80,7 @@ export function InviteClient({ email }: { email: string }) {
     setError(null);
     try {
       await apiFetch("/auth/logout", { method: "POST" });
+      clearStoredTodayMarks();
       window.location.href = `/onboarding?invite=${encodeURIComponent(token)}`;
     } catch {
       setError("Sign-out could not be confirmed. Try again; your invitation stays here.");

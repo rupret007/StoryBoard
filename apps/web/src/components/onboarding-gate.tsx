@@ -60,7 +60,7 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
           </h1>
           <p className="mt-2 text-sm text-[var(--text-secondary)]">
             {canCreateFirstWorkspace
-              ? "Set up your band workspace or accept an invitation from a bandmate."
+              ? "Each band is its own workspace. Name yours to start, or paste an invitation to join one. Invite bandmates after the band exists. Nothing is emailed until you share a link."
               : "StoryBoard is invite-only. Ask a band owner for an invitation link, then paste it below."}
           </p>
         </div>
@@ -71,7 +71,10 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
             className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6"
           >
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              New band
+              Start a band
+            </p>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              You become the owner. Songs, shows, and money stay in this band.
             </p>
             <label className="mt-3 block text-sm text-[var(--text-secondary)]">
               Band name
@@ -79,7 +82,7 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 text-[var(--text-primary)]"
+                className="mt-1 min-h-11 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 text-base text-[var(--text-primary)]"
                 placeholder="Your band name"
                 autoComplete="organization"
               />
@@ -99,15 +102,18 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
           className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6"
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Have an invite?
+            Join a band
+          </p>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
+            Paste the invitation link a band owner shared. You join only that band.
           </p>
           <label className="mt-3 block text-sm text-[var(--text-secondary)]">
-            Invite token
+            Invitation link
             <input
               required
               value={token}
               onChange={(e) => setToken(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
+              className="mt-1 min-h-11 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-3 font-mono text-sm text-[var(--text-primary)]"
               placeholder="Paste an invite link or token"
               autoComplete="off"
             />
@@ -115,7 +121,7 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
           <button
             type="submit"
             disabled={busy !== null}
-            className="mt-4 w-full rounded-lg border border-[var(--control-border)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-2)] disabled:opacity-50"
+            className="mt-4 min-h-11 w-full rounded-lg border border-[var(--control-border)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-2)] disabled:opacity-50"
           >
             {busy === "invite" ? "Accepting…" : "Accept invitation"}
           </button>

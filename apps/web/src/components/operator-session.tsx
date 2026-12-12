@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
 
 export function OperatorSession({
@@ -22,6 +23,7 @@ export function OperatorSession({
     setError(null);
     try {
       await apiFetch("/auth/logout", { method: "POST" });
+      clearStoredTodayMarks();
       window.location.href = "/";
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Sign-out could not be confirmed. Try again.");
@@ -58,7 +60,7 @@ export function OperatorSession({
         <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
           Band
           <select
-            className="mt-1 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+            className="mt-1 min-h-11 w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 text-sm text-[var(--text-primary)]"
             value={currentArtistId ?? memberships[0]?.artistId ?? ""}
             disabled={busy}
             onChange={(e) => void switchArtist(e.target.value)}

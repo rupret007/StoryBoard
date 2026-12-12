@@ -9,7 +9,10 @@ detail.
 
 | I want to… | Read |
 | --- | --- |
-| Activate the Rad Dad + Stalemate pilot | [`band-pilot.md`](band-pilot.md), [`pilot-hosting-choice.md`](pilot-hosting-choice.md), [`pilot-evidence.md`](pilot-evidence.md) |
+| Run a band day to day (Today, venue pipeline, offer check, show day, stage) | [`band-manager-quickstart.md`](band-manager-quickstart.md) |
+| Start StoryBoard on a laptop (Postgres 16, Redis 7, demo seed) | [`../README.md`](../README.md), [`developer-runbook.md`](developer-runbook.md) |
+| Turn on optional error reporting or page-view analytics | [`../README.md`](../README.md#privacy-first-observability), [`.env.example`](../.env.example) |
+| Prepare the named two-band pilot | [`band-pilot.md`](band-pilot.md), [`pilot-hosting-choice.md`](pilot-hosting-choice.md), [`pilot-evidence.md`](pilot-evidence.md) |
 | Back up and verify database recovery | [`backup-restore.md`](backup-restore.md) |
 | Run StoryBoard locally | [`developer-runbook.md`](developer-runbook.md) |
 | Understand the current shipped state | [`codex-handoff.md`](codex-handoff.md) |
@@ -19,7 +22,6 @@ detail.
 | Find a package or code entry point | [`package-map.md`](package-map.md) |
 | Configure local infrastructure and environment variables | [`environment-setup-plan.md`](environment-setup-plan.md) |
 | Configure Google OAuth and connected Google tools | [`integrations-google-oauth.md`](integrations-google-oauth.md) |
-| Run a band day to day (Today, replies, shows, Digest) | [`band-manager-quickstart.md`](band-manager-quickstart.md) |
 | Reconnect Gmail on a booking morning | [`MORNING.md`](MORNING.md) |
 | Review a Grok Bot handoff or send a structured result | [`grok-bot-handoff.md`](grok-bot-handoff.md) |
 | Understand provider and adapter limits | [`integration-plan.md`](integration-plan.md) |

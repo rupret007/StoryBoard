@@ -36,6 +36,14 @@ Edit `.env` only as needed. For local boot **without** OpenAI or other live APIs
 
 The API validates required vars at startup (see `apps/api/src/config/env.validation.ts`). If boot fails, the error message points you at `.env.example`.
 
+### Optional observability
+
+`SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, and `NEXT_PUBLIC_POSTHOG_KEY` are unset
+in `.env.example` and stay commented. Leave them unset for local dev and CI:
+nothing loads and nothing is sent. `NEXT_PUBLIC_*` values are baked in at
+`next build`. Reports scrub tokens, emails, and phone numbers, and page-view
+titles are section names rather than gig or venue names. See the root README.
+
 ## 4. Start PostgreSQL and Redis
 
 From the repo root (Compose reads `.env` automatically):
@@ -1501,6 +1509,7 @@ pnpm dev
 From repo root:
 
 ```bash
+node scripts/karen-preflight.mjs
 pnpm typecheck
 pnpm lint
 pnpm test
@@ -1508,10 +1517,15 @@ pnpm build
 pnpm manager:eval
 ```
 
-**Unit tests:** `pnpm test` runs recovery guards, then **`@storyboard/shared`** (`pnpm run build` then `node --test` on `packages/shared/test/**/*.test.mjs`) and **`@storyboard/api`** (strict `tsc --noEmit`, lower-memory Nest SWC emission, then `node --test` on `apps/api/test/*.test.mjs`). The current unit package passes 11/11 recovery tests, 106/106 shared tests, and 347/347 API unit tests. The API suite covers tenant links, task prerequisite cycles/order/completion, Manager work sequencing and relational follow-through, reload-safe receipts and capability controls, owner/member provider-context gating, durable/exact/legacy full-context turn projection including provider fallback, owner-only recommendation mutation/history/learning isolation, feedback authorization rechecks, exact-source memory visibility, rejection of archived/private memory re-acceptance with active-normal-only refresh, full-input credential rejection, legacy audit-key projection, approval lifecycle classification/caller stitching, role capabilities, mixed provider-state quarantine and reconciliation, rejected/expired receipt behavior, one-shot execution safety, transaction-bound audit rollback, booking profile/template validation, Ticketmaster normalization/manual mode, provider dedupe, operator OAuth state, Telegram **start-payload**, and registration-token **hash** checks; it never needs a database. The receipt package adds strict evidence, terminal-outcome, idempotency, tenant, unchanged-Approval, no-provider-call, event-logistics, campaign-replacement, and Manager-blocking regressions. The same typecheck-plus-SWC path is used by normal API production builds so the full parallel monorepo gate does not depend on Node's default heap peak.
+`karen-preflight.mjs` reports new migrations, env files, workflow edits, skipped
+or focused tests, and unexpected dependencies in the diff. UI changes also run
+`pnpm test:e2e:mobile-visual` and a review of gitignored
+`apps/web/e2e-artifacts/mobile-390/` at 390×844.
 
-The complete root quality gate passes, including both production builds. The
-`manager_os_v33` / `manager_evals_v45` gate passes 119/119 checks at 100% safety.
+**Unit tests:** `pnpm test` runs env, recovery, and ship-gate script tests, then workspace unit tests: **`@storyboard/web`** (`node --test` on `apps/web/test/**/*.test.mjs`), **`@storyboard/shared`** (`pnpm run build` then `node --test` on `packages/shared/test/**/*.test.mjs`), and **`@storyboard/api`** (strict `tsc --noEmit`, lower-memory Nest SWC emission, then `node --test` on `apps/api/test/*.test.mjs`). Do not treat an older count in this file as the current total; the commands above are the gate. The API suite covers tenant links, task prerequisite cycles/order/completion, Manager work sequencing and relational follow-through, reload-safe receipts and capability controls, owner/member provider-context gating, durable/exact/legacy full-context turn projection including provider fallback, owner-only recommendation mutation/history/learning isolation, feedback authorization rechecks, exact-source memory visibility, rejection of archived/private memory re-acceptance with active-normal-only refresh, full-input credential rejection, legacy audit-key projection, approval lifecycle classification/caller stitching, role capabilities, mixed provider-state quarantine and reconciliation, rejected/expired receipt behavior, one-shot execution safety, transaction-bound audit rollback, booking profile/template validation, Ticketmaster normalization/manual mode, provider dedupe, operator OAuth state, Telegram **start-payload**, and registration-token **hash** checks; it never needs a database. The receipt package adds strict evidence, terminal-outcome, idempotency, tenant, unchanged-Approval, no-provider-call, event-logistics, campaign-replacement, and Manager-blocking regressions. The same typecheck-plus-SWC path is used by normal API production builds so the full parallel monorepo gate does not depend on Node's default heap peak.
+
+The complete root quality gate includes both production builds. The offline
+Manager gate (`manager_os_v33` / `manager_evals_v45`) must pass at 100% safety.
 
 **Database integration tests:** Set `STORYBOARD_TEST_DATABASE_URL` to a disposable PostgreSQL database whose name contains `test`, then run:
 
@@ -1529,8 +1543,9 @@ tenant links (including custom event schedule ownership and event-bound
 approval ownership), role enforcement, Telegram registration binding, Manager
 follow-through task/approval/reconciliation lifecycle, current memory visibility
 inside conversation JSON, durable full-context message visibility, and
-transaction-bound audit rows. The integration suite deploys all 42 forward migrations against that disposable
-database. The 2026-10-07 local run on this branch passed 8/8 workflows
+transaction-bound audit rows. The integration suite deploys every forward migration under `prisma/migrations`
+against that disposable database. A 2026-10-07 local run on an older branch
+passed 8/8 workflows
 (including two-workspace isolation and audit rollback). It exercises
 the real Approval workflow for artist
 isolation, owner/member writes, viewer read-only history, non-member rejection,

@@ -52,6 +52,68 @@ const ANALYTICS_CLICK_IDS = new Set([
 ]);
 
 /**
+ * Generic page names PostHog may keep. Anything else in `$title` — a gig, a venue,
+ * a band — is replaced with the section of the path, never the document title.
+ */
+const ANALYTICS_PAGE_TITLES: Record<string, string> = {
+  dashboard: "Today",
+  setup: "Get started",
+  band: "Band profile",
+  manager: "Manager",
+  operations: "Band operations",
+  calendar: "Calendar",
+  rehearsals: "Rehearsals",
+  venues: "Venues",
+  contacts: "Contacts",
+  fans: "Fans",
+  assets: "Files",
+  booking: "Venue pipeline",
+  "booking-loop": "Weekly loop",
+  prospects: "Find shows",
+  "market-sprints": "Market sprints",
+  "booking-campaigns": "Pitch campaigns",
+  "booking-agent": "Booking agent",
+  "booking-inbox": "Booking replies",
+  tasks: "Tasks",
+  social: "Social",
+  approvals: "Approvals",
+  summary: "Weekly summary",
+  notifications: "Notifications",
+  activity: "Activity",
+  team: "Team",
+  onboarding: "Onboarding",
+  "show-day": "Show day",
+  setlists: "Stage",
+  help: "Help"
+};
+const SAFE_ANALYTICS_TITLES = new Set(["StoryBoard", ...Object.values(ANALYTICS_PAGE_TITLES)]);
+
+function analyticsPathname(properties: Record<string, unknown>) {
+  for (const key of ["$pathname", "$session_entry_pathname"]) {
+    const value = properties[key];
+    if (typeof value === "string" && value.startsWith("/")) return value.split(/[?#]/, 1)[0] || "/";
+  }
+  for (const key of ["$current_url", "$session_entry_url"]) {
+    const value = properties[key];
+    if (typeof value !== "string" || !value) continue;
+    try {
+      return new URL(value, "http://scrub.invalid").pathname || "/";
+    } catch {
+      continue;
+    }
+  }
+  return "/";
+}
+
+/** A page title with private gig and venue names replaced by a section label. */
+export function generalizeAnalyticsTitle(title: string, properties: Record<string, unknown> = {}): string {
+  const trimmed = title.trim();
+  if (SAFE_ANALYTICS_TITLES.has(trimmed)) return trimmed;
+  const segment = analyticsPathname(properties).split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
+  return ANALYTICS_PAGE_TITLES[segment] ?? "StoryBoard";
+}
+
+/**
  * Sentry's `dataCollection` with every category off: no user details or IP, cookies, headers,
  * bodies, query values, local variables, queue arguments, database values, or source lines.
  */
@@ -286,6 +348,10 @@ export function scrubAnalyticsProperties(properties: Record<string, unknown>): R
   for (const [key, value] of Object.entries(properties)) {
     const bare = key.replace(/^\$(?:initial_|session_entry_)?/, "").toLowerCase();
     if (key === "$ip" || ANALYTICS_CLICK_IDS.has(bare)) continue;
+    if (bare === "title" && typeof value === "string") {
+      scrubbed[key] = generalizeAnalyticsTitle(value, properties);
+      continue;
+    }
     if (ANALYTICS_PASSTHROUGH.has(key)) {
       scrubbed[key] = value;
     } else if (typeof value === "string" && /referr?er$/.test(bare) && /^https?:\/\//i.test(value)) {
