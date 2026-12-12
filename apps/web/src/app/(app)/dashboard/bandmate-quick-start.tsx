@@ -77,7 +77,7 @@ export function BandmateQuickStart({ bands = [] }: { bands?: readonly string[] }
             <p className="sb-kicker">10-second start</p>
             <h2 id="bandmate-quick-start-title" className="text-lg font-semibold">Quick Start for Bandmates</h2>
           </div>
-          <button type="button" className="sb-btn-ghost min-h-11 shrink-0" onClick={dismiss}>Dismiss</button>
+          <button type="button" className="sb-btn-ghost min-h-11 shrink-0" aria-label="Dismiss quick start" onClick={dismiss}>Dismiss</button>
         </div>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
           Four things to try. Drafts stay drafts until someone approves them.
@@ -96,7 +96,7 @@ export function BandmateQuickStart({ bands = [] }: { bands?: readonly string[] }
           <li className="min-w-0">
             <button type="button" className="sb-btn-secondary h-auto min-h-11 w-full whitespace-normal text-left" onClick={openBands}>
               <span className="min-w-0">
-                <span className="block">{switchLabel}</span>
+                <span className="block [overflow-wrap:anywhere]">{switchLabel}</span>
                 <span className="block text-xs font-normal text-[var(--text-muted)]">Open the band list</span>
               </span>
             </button>

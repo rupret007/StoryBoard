@@ -80,7 +80,7 @@ test("the quick start renders four bandmate paths and stays dismissed", () => {
 
   const buttons = elements(tree).filter(({ type }) => type === "button");
   const switchButton = buttons.find((button) => text(button).includes("Rad Dad"));
-  const dismiss = buttons.find((button) => text(button).trim() === "Dismiss");
+  const dismiss = buttons.find((button) => button.props["aria-label"] === "Dismiss quick start");
   assert.match(text(switchButton), /Switch between Rad Dad and Stalemate/);
   assert.match(switchButton.props.className, /min-h-11/);
   assert.match(dismiss.props.className, /min-h-11/);
