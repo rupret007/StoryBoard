@@ -38,6 +38,13 @@ test("assistant routing keeps reads, drafts, chat, and outside research apart", 
   const stale = route.classifyManagerAssistant("stale follow-ups after 14 days");
   assert.equal(stale.commandIntent, "list_stale_followups");
   assert.equal(stale.commandPayload.days, 14);
+  assert.equal(route.classifyManagerAssistant("What's overdue?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("What tasks are open?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("What do we still need to do?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("open tasks").route, "ask");
+  assert.equal(route.classifyManagerAssistant("Delete the overdue task").route, "chat");
+  assert.equal(route.classifyManagerAssistant("Cancel the next rehearsal").route, "chat");
+  assert.equal(route.classifyManagerAssistant("overdue").commandIntent, "list_overdue_tasks");
 });
 
 test("assistant replies stay deterministic when the model is off and do not execute drafts", async () => {

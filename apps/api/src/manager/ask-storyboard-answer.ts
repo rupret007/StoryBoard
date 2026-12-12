@@ -1,4 +1,4 @@
-import { asksAboutNextRehearsal, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { asksAboutNextRehearsal, asksAboutOpenTasks, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -8,7 +8,7 @@ type AskIntent =
   | { kind: "contact"; search: string; weekday: string | null }
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
-  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "overview" };
+  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "overview" };
 
 export const ASK_EVIDENCE_LIMIT = 12;
 
@@ -63,13 +63,15 @@ export function askIntent(question: string): AskIntent {
   if (asksAboutMissingLyrics(value)) return { kind: "missing_lyrics" };
   if (asksAboutNextShowDeal(value)) return { kind: "next_show_deal" };
   if (nextGig.test(value)) return { kind: "next_show" };
-  // After money, lyrics, deal, and show so a rehearsal phrase cannot take those questions.
-  if (asksAboutNextRehearsal(value)) return { kind: "next_rehearsal" };
+  // Invite and reply reads stay ahead of rehearsal and task lookups.
   if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
   if (/\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
     const days = Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);
     return { kind: "silence", days: Math.max(1, Math.min(365, days)) };
   }
+  // After money, lyrics, deal, show, invites, and replies. Writes stay overview via asksToChangeRecords.
+  if (asksAboutNextRehearsal(value)) return { kind: "next_rehearsal" };
+  if (asksAboutOpenTasks(value)) return { kind: "open_tasks" };
   const pending = /\bpending (?:for|in|with)\s+(.+)$/i.exec(value);
   if (pending?.[1]) {
     const search = unquote(pending[1]);

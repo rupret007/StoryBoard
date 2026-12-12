@@ -1,4 +1,4 @@
-import type { StructuredCommandIntent } from "@storyboard/shared";
+import { asksToChangeRecords, type StructuredCommandIntent } from "@storyboard/shared";
 import { askIntent } from "./ask-storyboard-answer";
 
 export type AssistantRoutePlan = {
@@ -21,7 +21,7 @@ export function classifyManagerAssistant(message: string): AssistantRoutePlan {
   const lowered = text.toLowerCase();
   const grokKind = outsideCall.test(text) ? "other" as const : "research" as const;
   let suggestGrokBot = outsideCall.test(text) || outsideWeb.test(text);
-  const command = matchCommand(lowered);
+  const command = matchCommand(lowered, text);
   if (command) {
     if (command.intent === "research_booking_intel" || command.intent === "enqueue_research_refresh") suggestGrokBot = true;
     return {
@@ -43,7 +43,7 @@ export function classifyManagerAssistant(message: string): AssistantRoutePlan {
   return { route: "chat", commandIntent: null, suggestGrokBot, grokKind };
 }
 
-function matchCommand(text: string): { intent: StructuredCommandIntent; payload?: Record<string, number> } | null {
+function matchCommand(text: string, original: string): { intent: StructuredCommandIntent; payload?: Record<string, number> } | null {
   if (text.includes("draft") && (text.includes("email") || text.includes("outreach") || text.includes("venue"))) {
     return { intent: "draft_venue_outreach" };
   }
@@ -56,7 +56,9 @@ function matchCommand(text: string): { intent: StructuredCommandIntent; payload?
   if (text.includes("venue") && (text.includes("rank") || text.includes("fit") || text.includes("driving") || text.includes("distance"))) {
     return { intent: "rank_venues_by_fit" };
   }
-  if (text.includes("overdue")) return { intent: "list_overdue_tasks" };
+  if (text.includes("overdue") && askIntent(original).kind !== "open_tasks" && !asksToChangeRecords(original)) {
+    return { intent: "list_overdue_tasks" };
+  }
   if (text.includes("follow up") || text.includes("follow-up") || text.includes("stale")) {
     const days = Number(/\b(\d{1,3})\b/.exec(text)?.[1] ?? 7);
     return { intent: "list_stale_followups", payload: { days: Math.max(1, Math.min(365, Number.isFinite(days) ? days : 7)) } };

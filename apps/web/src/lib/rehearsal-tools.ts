@@ -33,9 +33,11 @@ function leaks(value: string) {
 /** C0/C1/CR/LF become spaces. Bidi marks are dropped. A field that still carries an email, phone, or token is omitted. */
 export function cleanRehearsalField(value: string | null | undefined): string | null {
   if (typeof value !== "string" || !value) return null;
+  // Zero-width marks come out before the email, phone, and token checks so they cannot hide a leak.
+  const source = value.replace(/[\u200B-\u200D\uFEFF\u2060]/g, "");
   let cleaned = "";
   let packed = "";
-  for (const char of value) {
+  for (const char of source) {
     const code = char.codePointAt(0) ?? 0;
     if (isControl(code)) {
       cleaned += " ";
@@ -122,6 +124,14 @@ function rehearsalCalendarEvent(row: RehearsalCopyInput): ShowCalendarEvent {
     timezone: rehearsalDisplayZone(row.timezone),
     venueName: cleanRehearsalField(row.locationName)
   };
+}
+
+/** True when a rehearsal has a start the calendar file can use. Does not build the file. */
+export function canBuildRehearsalCalendarIcs(row: { startsAt?: string | null } | null | undefined): boolean {
+  if (!row || typeof row.startsAt !== "string") return false;
+  const startsAt = row.startsAt.trim();
+  if (!startsAt) return false;
+  return Number.isFinite(Date.parse(startsAt));
 }
 
 /** RFC 5545 file for one rehearsal. `null` when the start is missing or invalid. Nothing is sent. */

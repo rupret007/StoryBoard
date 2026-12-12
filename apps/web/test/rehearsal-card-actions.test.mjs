@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { elements, loadWebModule } from "./component-harness.mjs";
 
-const { buildRehearsalCalendarIcs, formatRehearsalCopyText, rehearsalDirectionsUrl, rehearsalStillListed } = loadWebModule("../src/lib/rehearsal-tools.ts");
+const { buildRehearsalCalendarIcs, canBuildRehearsalCalendarIcs, formatRehearsalCopyText, rehearsalDirectionsUrl, rehearsalStillListed } = loadWebModule("../src/lib/rehearsal-tools.ts");
 
 const START = "2026-12-09T01:00:00.000Z";
 const NOW_MS = Date.parse("2026-12-12T20:00:00.000Z");
@@ -77,6 +79,32 @@ test("copy text keeps recorded rehearsal fields and drops contact details", () =
   });
   assert.equal(leakedLocation.includes("555"), false);
   assert.match(leakedLocation, /^Run-through\n/);
+
+  const hiddenEmail = formatRehearsalCopyText({
+    title: "pat\u200B@example.test",
+    startsAt: START,
+    timezone: "America/Chicago",
+    locationName: "Call 555\u200B-010-0199"
+  });
+  assertPlain(hiddenEmail);
+  assert.equal(hiddenEmail.includes("pat@example.test"), false);
+  assert.equal(hiddenEmail.includes("@"), false);
+  assert.equal(hiddenEmail.includes("555"), false);
+  assert.match(hiddenEmail, /^Rehearsal\n/);
+});
+
+test("calendar visibility checks the start without building the file", () => {
+  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: START }), true);
+  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: "  2026-12-09T01:00:00.000Z  " }), true);
+  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: "not-a-date" }), false);
+  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: "   " }), false);
+  assert.equal(canBuildRehearsalCalendarIcs({ startsAt: null }), false);
+  assert.equal(canBuildRehearsalCalendarIcs(null), false);
+  assert.equal(canBuildRehearsalCalendarIcs({}), false);
+  const client = readFileSync(fileURLToPath(new URL("../src/app/(app)/rehearsals/rehearsals-client.tsx", import.meta.url)), "utf8");
+  assert.equal(client.includes("canBuildRehearsalCalendarIcs(row)"), true);
+  assert.equal(client.includes("Boolean(buildRehearsalCalendarIcs(row))"), false);
+  assert.equal(client.includes("buildRehearsalCalendarIcs(row, new Date())"), true);
 });
 
 test("an in-progress rehearsal stays listed until its end, or two hours when the end is unusable", () => {
