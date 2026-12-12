@@ -50,9 +50,9 @@ export async function assertVenueHoldCanConfirm(
       const settings = await tx.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
       const expiresOn = dealDay(opportunity.holdExpiresOn);
       const timing = expiresOn ? showDateTiming(expiresOn, now, knownIanaTimeZone(settings?.timezone)) : null;
-      if (opportunity.stage !== BookingStage.hold || dealDay(opportunity.targetDate) !== date ||
-          !expiresOn || timing !== "current") {
-        throw new BadRequestException(timing === "uncertain"
+      const recorded = opportunity.stage === BookingStage.hold && dealDay(opportunity.targetDate) === date && expiresOn;
+      if (!recorded || timing !== "current") {
+        throw new BadRequestException(recorded && timing === "uncertain"
           ? "Set the band timezone before booking this challenged hold. The deadline can't be checked without it."
           : "Confirm the challenge deadline with the venue and record an active hold before booking.");
       }
