@@ -76,7 +76,7 @@ export function CalendarFeedCard({ artistId, initialStatus }: { artistId: string
             <input id="private-calendar-link" type="text" readOnly value={url} className="sb-input min-w-0 flex-1" />
             <button type="button" className="sb-btn-ghost min-h-11 shrink-0" onClick={copy}>Copy</button>
           </div>
-          <p>Anyone with this link can see your band&apos;s show times and places. Don&apos;t share it. Copy it now. StoryBoard stores only a hash, so this link cannot be shown again. Deal terms, promoter contacts, and internal notes are left out. You can turn it off anytime.</p>
+          <p>Anyone with this link can see your band&apos;s show times and places. Don&apos;t share it. Copy it now. StoryBoard stores only a hash, so this link cannot be shown again. Deal terms, promoter contacts, and internal notes are left out. Rehearsals and other non-show events list only a saved venue&apos;s name and city, never a typed address. You can turn it off anytime.</p>
           <p>iPhone: Settings &gt; Calendar &gt; Accounts &gt; Add Subscribed Calendar</p>
           <p>Google Calendar: Other calendars &gt; From URL</p>
         </div>
