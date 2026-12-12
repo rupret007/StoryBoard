@@ -1,4 +1,4 @@
-import type { AskStoryBoardCitation } from "@storyboard/shared";
+import { isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -8,7 +8,7 @@ type AskIntent =
   | { kind: "contact"; search: string; weekday: string | null }
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
-  | { kind: "money" | "next_show" | "overview" };
+  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "overview" };
 
 export const ASK_EVIDENCE_LIMIT = 12;
 
@@ -20,6 +20,33 @@ export type AskEvidence = AskStoryBoardCitation & {
 
 const weekday = /\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)s?\b/i;
 const unquote = (value: string) => value.trim().replace(/^["“']|["”']$/g, "");
+const nextGig = /\bnext (?:confirmed )?(?:show|gig)\b/i;
+
+function lyricDocControlChar(value: string) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+
+/** Inline lyrics, or an https lyric Doc. http, javascript, blanks, and credentialed URLs do not count. */
+export function songHasRecordedLyrics(song: { lyrics?: string | null; lyricsUrl?: string | null }) {
+  if (song.lyrics?.trim()) return true;
+  const url = song.lyricsUrl;
+  if (typeof url !== "string" || lyricDocControlChar(url)) return false;
+  const trimmed = url.trim();
+  return Boolean(trimmed) && isStrictHttpsUrl(trimmed);
+}
+
+function asksAboutNextShowDeal(value: string) {
+  if (!nextGig.test(value)) return false;
+  return /\b(?:payouts?|fees?|get paid|how much|what do we (?:make|get|earn))\b/i.test(value);
+}
+
+function asksAboutMissingLyrics(value: string) {
+  return /\b(?:lyrics|lyric docs?)\b/i.test(value) && /\b(?:missing|need|needs|needed|without|lacking)\b/i.test(value);
+}
 
 export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
@@ -33,7 +60,9 @@ export function askIntent(question: string): AskIntent {
   }
 
   if (/\b(?:average|avg|typical)\b/i.test(value) && /\b(?:show|gig|settlements?|earnings?|gross|net|make)\b/i.test(value)) return { kind: "money" };
-  if (/\bnext (?:confirmed )?(?:show|gig)\b/i.test(value)) return { kind: "next_show" };
+  if (asksAboutMissingLyrics(value)) return { kind: "missing_lyrics" };
+  if (asksAboutNextShowDeal(value)) return { kind: "next_show_deal" };
+  if (nextGig.test(value)) return { kind: "next_show" };
   if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
   if (/\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
     const days = Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);

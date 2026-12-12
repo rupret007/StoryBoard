@@ -12,7 +12,7 @@ import { ArtistMembershipRole, MembershipInviteStatus } from "../generated/prism
 import { deterministicShowReadiness } from "../operations/event-readiness";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
-import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
+import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, songHasRecordedLyrics, type AskEvidence } from "./ask-storyboard-answer";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { ManagerService } from "./manager.service";
 
@@ -30,11 +30,62 @@ const bookingHref = (id: string) => `/booking?opportunity=${idPath(id)}#opportun
 const showHref = (id: string) => `/operations/events/${idPath(id)}`;
 const moneyHref = (kind: "deal" | "settlement", id: string) => `/operations?tab=deals#${kind}-${idPath(id)}`;
 const venueHref = (id: string) => `/venues?venue=${idPath(id)}`;
+const musicHref = "/operations?tab=music";
 
 type Answer = { answer: string; evidence: AskEvidence[]; proposal?: AskStoryBoardProposal; useProvider?: boolean };
 
 function evidence(id: string, label: string, href: string, summary: string, facts: AskEvidence["facts"]): AskEvidence {
   return { id, label, href, summary, facts };
+}
+
+function oneLine(value: string | null | undefined, fallback: string) {
+  let cleaned = "";
+  const raw = value ?? "";
+  for (let index = 0; index < raw.length; index += 1) {
+    const code = raw.charCodeAt(index);
+    cleaned += code <= 31 || code === 127 ? " " : raw.charAt(index);
+  }
+  const collapsed = cleaned.replace(/\s+/g, " ").trim();
+  return collapsed || fallback;
+}
+
+function documentLine(kind: "Agreement" | "Invoice", label: string | null | undefined, status: string | null | undefined) {
+  if (!status?.trim()) return null;
+  const recorded = status.trim().replaceAll("_", " ");
+  const name = label?.trim();
+  return name ? `${kind}: ${name} · ${recorded}` : `${kind}: ${recorded}`;
+}
+
+type LyricSong = {
+  id: string;
+  artistId?: string | null;
+  title?: string | null;
+  lyrics?: string | null;
+  lyricsUrl?: string | null;
+  active?: boolean;
+};
+
+function bandSetlistSongs(setlist: {
+  artistId?: string | null;
+  items?: {
+    id: string;
+    sortOrder?: number | null;
+    itemType?: string | null;
+    song?: LyricSong | null;
+  }[] | null;
+} | null | undefined, artistId: string) {
+  if (!setlist || setlist.artistId !== artistId) return [];
+  const items = [...(setlist.items ?? [])].sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0) || left.id.localeCompare(right.id));
+  const seen = new Set<string>();
+  const songs: LyricSong[] = [];
+  for (const item of items) {
+    if (item.itemType === "break" || item.itemType === "note") continue;
+    const song = item.song;
+    if (!song || song.artistId !== artistId || seen.has(song.id)) continue;
+    seen.add(song.id);
+    songs.push(song);
+  }
+  return songs;
 }
 
 function listed(heading: string, rows: AskEvidence[], maximum = LIST_LIMIT): Answer {
@@ -70,7 +121,9 @@ export class AskStoryBoardService {
       case "pending": read = await this.pending(artistId, intent.search, intent.alias, now); break;
       case "silence": read = await this.silence(artistId, intent.days, now); break;
       case "money": read = await this.money(artistId); break;
+      case "next_show_deal": read = await this.nextShowDeal(artistId, now); break;
       case "next_show": read = await this.nextShow(artistId, now); break;
+      case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
       case "follow_up": read = await this.followUp(artistId, intent.search, now); break;
@@ -200,23 +253,40 @@ export class AskStoryBoardService {
     };
   }
 
+  private nextConfirmedShow(artistId: string, now: Date) {
+    return this.prisma.client.bandEvent.findFirst({
+      where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      include: {
+        venue: { select: { id: true, artistId: true, name: true } },
+        contact: { select: { id: true, artistId: true } },
+        participants: { where: { bandMember: { artistId } } },
+        tasks: { where: { artistId }, orderBy: [{ dueAt: "asc" }, { id: "asc" }] },
+        setlist: {
+          include: {
+            items: {
+              orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+              select: {
+                id: true, sortOrder: true, itemType: true, label: true,
+                song: {
+                  where: { artistId },
+                  select: { artistId: true, id: true, title: true, durationSeconds: true, lyrics: true, lyricsUrl: true }
+                }
+              }
+            }
+          }
+        },
+        deals: { where: { artistId }, include: { agreements: { where: { artistId } }, invoices: { where: { artistId } } } },
+        invoices: { where: { artistId } },
+        advancePacket: { select: { artistId: true, id: true, status: true, content: true } }
+      }
+    });
+  }
+
   private async nextShow(artistId: string, now: Date): Promise<Answer> {
     const db = this.prisma.client;
     const [event, members] = await Promise.all([
-      db.bandEvent.findFirst({
-        where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
-        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-        include: {
-          venue: { select: { id: true, artistId: true, name: true } },
-          contact: { select: { id: true, artistId: true } },
-          participants: { where: { bandMember: { artistId } } },
-          tasks: { where: { artistId }, orderBy: [{ dueAt: "asc" }, { id: "asc" }] },
-          setlist: { include: { items: { select: { id: true, itemType: true, label: true, song: { select: { artistId: true, id: true, durationSeconds: true } } } } } },
-          deals: { where: { artistId }, include: { agreements: { where: { artistId } }, invoices: { where: { artistId } } } },
-          invoices: { where: { artistId } },
-          advancePacket: { select: { artistId: true, id: true, status: true, content: true } }
-        }
-      }),
+      this.nextConfirmedShow(artistId, now),
       db.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } })
     ]);
     if (!event) return { answer: "No upcoming confirmed show with a recorded start is on this band’s calendar.", evidence: [] };
@@ -257,6 +327,105 @@ export class AskStoryBoardService {
         ...event.deals.filter((deal) => readiness.evidenceIds.includes(deal.id)).map((deal) => this.dealEvidence(deal))
       ]
     };
+  }
+
+  private async nextShowDeal(artistId: string, now: Date): Promise<Answer> {
+    const event = await this.nextConfirmedShow(artistId, now);
+    if (!event || event.artistId !== artistId) {
+      return { answer: "No upcoming confirmed show with a recorded start is on this band’s calendar.", evidence: [] };
+    }
+    const title = oneLine(event.title, "Show title is not recorded");
+    const when = event.startsAt ? formatAskBandDate(event.startsAt, event.timezone) : "Date unavailable";
+    const heading = `${title} · ${when}`;
+    const deals = event.deals.filter((deal) => deal.artistId === artistId).sort((left, right) => left.id.localeCompare(right.id));
+    const lines = [heading];
+    const seenInvoices = new Set<string>();
+    if (!deals.length) lines.push("No deal is recorded for this show.");
+    for (const deal of deals) {
+      const fee = deal.offerAmountMinor != null ? `Fee: ${amount(deal.offerAmountMinor, deal.currency)}` : "No fee is recorded on the deal.";
+      lines.push(`${oneLine(deal.title, "Deal")} — ${fee}`);
+      const agreements = [...deal.agreements].filter((row) => row.artistId === artistId).sort((left, right) => left.version - right.version || left.id.localeCompare(right.id));
+      for (const agreement of agreements) {
+        const line = documentLine("Agreement", agreement.title, agreement.status);
+        if (line) lines.push(line);
+      }
+      lines.push(...this.invoiceStatusLines(deal.invoices, artistId, seenInvoices));
+    }
+    lines.push(...this.invoiceStatusLines(event.invoices, artistId, seenInvoices));
+    return {
+      answer: lines.join("\n"),
+      evidence: [
+        evidence(event.id, title, showHref(event.id), heading, { type: "show", status: event.status }),
+        ...deals.map((deal) => this.dealEvidence(deal))
+      ]
+    };
+  }
+
+  private invoiceStatusLines(rows: { id: string; artistId: string; number: string; status: string }[], artistId: string, seen: Set<string>) {
+    const lines: string[] = [];
+    const own = rows.filter((row) => row.artistId === artistId).sort((left, right) => left.id.localeCompare(right.id));
+    for (const row of own) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      const line = documentLine("Invoice", row.number, row.status);
+      if (line) lines.push(line);
+    }
+    return lines;
+  }
+
+  private async missingLyrics(artistId: string, now: Date): Promise<Answer> {
+    const event = await this.nextConfirmedShow(artistId, now);
+    const ownEvent = event?.artistId === artistId ? event : null;
+    const setlist = ownEvent?.setlist?.artistId === artistId ? ownEvent.setlist : null;
+    const setlistSongs = bandSetlistSongs(setlist, artistId);
+    if (setlistSongs.length) {
+      const name = oneLine(setlist?.name, "the setlist");
+      const report = this.lyricsReport(name, setlist?.id ?? "setlist", setlistSongs);
+      return { answer: `Checked ${name} on the next show.\n${report.answer}`, evidence: report.evidence };
+    }
+    const note = !ownEvent
+      ? "No upcoming confirmed show is recorded. Checked the song library."
+      : !setlist
+        ? "No setlist is recorded on the next show. Checked the song library."
+        : "No songs are recorded on the next show’s setlist. Checked the song library.";
+    const songs = await this.librarySongs(artistId);
+    if (!songs.length) return { answer: `${note}\nThe song library has no songs.`, evidence: [] };
+    const report = this.lyricsReport("the song library", "song-library", songs);
+    return { answer: `${note}\n${report.answer}`, evidence: report.evidence };
+  }
+
+  private async librarySongs(artistId: string) {
+    const rows = await this.prisma.client.song.findMany({
+      where: { artistId },
+      select: { id: true, artistId: true, title: true, lyrics: true, lyricsUrl: true, active: true },
+      orderBy: [{ active: "desc" }, { title: "asc" }, { id: "asc" }]
+    });
+    return rows
+      .filter((song) => song.artistId === artistId)
+      .sort((left, right) => (left.active === false ? 1 : 0) - (right.active === false ? 1 : 0) || left.title.localeCompare(right.title) || left.id.localeCompare(right.id));
+  }
+
+  private lyricsReport(scopeName: string, scopeId: string, songs: LyricSong[]): Answer {
+    const name = oneLine(scopeName, "the setlist");
+    const missing = songs.filter((song) => !songHasRecordedLyrics(song));
+    if (!missing.length) {
+      const answer = songs.length === 1
+        ? `All 1 song in ${name} has lyrics or a lyric Doc.`
+        : `All ${songs.length} songs in ${name} have lyrics or a lyric Doc.`;
+      return {
+        answer,
+        evidence: [evidence(scopeId, name, musicHref, answer, { type: "setlist", missingLyrics: 0, songCount: songs.length })]
+      };
+    }
+    const heading = missing.length === 1
+      ? `1 song in ${name} is missing lyrics.`
+      : `${missing.length} songs in ${name} are missing lyrics.`;
+    const report = listed(heading, missing.map((song) => {
+      const label = oneLine(song.title, "Song title is not recorded");
+      return evidence(song.id, label, musicHref, label, { type: "song", missingLyrics: true });
+    }));
+    report.evidence.unshift(evidence(scopeId, name, musicHref, heading, { type: "setlist", missingLyrics: missing.length, songCount: songs.length }));
+    return report;
   }
 
   /** Timezone of the next confirmed gig. Central when that show has no usable zone. */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadWebModule } from "./component-harness.mjs";
+import { readFileSync } from "node:fs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const savedAt = "2026-12-12T18:00:00.000Z";
 const now = new Date(savedAt);
@@ -49,6 +50,14 @@ function memoryStorage(fail) {
     removeItem(key) {
       if (fail === "remove" || fail === "all") throw new Error("blocked");
       data.delete(key);
+    },
+    get length() {
+      if (fail === "length" || fail === "all") throw new Error("blocked");
+      return data.size;
+    },
+    key(index) {
+      if (fail === "key" || fail === "all") throw new Error("blocked");
+      return [...data.keys()][index] ?? null;
     }
   };
   return storage;
@@ -132,6 +141,124 @@ test("stage setlist cache skips oversized payloads and blocked storage", () => {
   assert.equal(blocked.writeCachedStageSetlist("band-a", "set-1", setlist(), now), false);
   assert.equal(blocked.readCachedStageSetlist("band-a", "set-1"), null);
   assert.doesNotThrow(() => blocked.clearCachedStageSetlist("band-a", "set-1"));
+});
+
+test("an oversized stage setlist is removed on read before it can be parsed", () => {
+  const storage = memoryStorage();
+  const cache = loadCache(storage);
+  const payload = setlist();
+  payload.items[0].song.lyrics = "x".repeat(cache.STAGE_SETLIST_CACHE_LIMIT);
+  const raw = JSON.stringify({ version: 1, artistId: "band-a", setlistId: "set-1", savedAt, payload });
+  assert.ok(raw.length > cache.STAGE_SETLIST_CACHE_LIMIT);
+  storage.data.set(key("band-a", "set-1"), raw);
+  storage.data.set("storyboard:today-marks", "keep");
+  assert.equal(cache.readCachedStageSetlist("band-a", "set-1"), null);
+  assert.equal(storage.data.has(key("band-a", "set-1")), false);
+  assert.equal(storage.data.get("storyboard:today-marks"), "keep");
+
+  const atLimit = "x".repeat(cache.STAGE_SETLIST_CACHE_LIMIT);
+  storage.data.set(key("band-a", "set-1"), atLimit);
+  assert.equal(cache.readCachedStageSetlist("band-a", "set-1"), null);
+  assert.equal(storage.data.get(key("band-a", "set-1")), atLimit);
+
+  const removeStorage = memoryStorage("remove");
+  removeStorage.data.set(key("band-a", "set-1"), raw);
+  const removeCache = loadCache(removeStorage);
+  assert.doesNotThrow(() => removeCache.readCachedStageSetlist("band-a", "set-1"));
+  assert.equal(removeCache.readCachedStageSetlist("band-a", "set-1"), null);
+  assert.equal(removeStorage.data.has(key("band-a", "set-1")), true);
+});
+
+test("clearAllCachedStageSetlists removes only stage setlist keys", () => {
+  const storage = memoryStorage();
+  const cache = loadCache(storage);
+  cache.writeCachedStageSetlist("band-a", "set-1", setlist("A"), now);
+  cache.writeCachedStageSetlist("band-b", "set-2", { ...setlist("B"), id: "set-2" }, now);
+  storage.data.set("storyboard:stage-setlist:v1", "keep-shorter-key");
+  storage.data.set("storyboard:today-marks", "keep");
+  storage.data.set("unrelated", "keep");
+  cache.clearAllCachedStageSetlists();
+  assert.equal(storage.data.has(key("band-a", "set-1")), false);
+  assert.equal(storage.data.has(key("band-b", "set-2")), false);
+  assert.equal(storage.data.get("storyboard:stage-setlist:v1"), "keep-shorter-key");
+  assert.equal(storage.data.get("storyboard:today-marks"), "keep");
+  assert.equal(storage.data.get("unrelated"), "keep");
+
+  const blocked = loadCache(memoryStorage("all"));
+  assert.doesNotThrow(() => blocked.clearAllCachedStageSetlists());
+  const noStorage = loadWebModule("../src/lib/stage-setlist-cache.ts", { globals: {} });
+  assert.doesNotThrow(() => noStorage.clearAllCachedStageSetlists());
+
+  const partial = memoryStorage();
+  partial.data.set(key("band-a", "set-1"), "a");
+  partial.data.set(key("band-b", "set-2"), "b");
+  const original = partial.removeItem.bind(partial);
+  partial.removeItem = (name) => {
+    if (name === key("band-a", "set-1")) throw new Error("blocked");
+    original(name);
+  };
+  const partialCache = loadCache(partial);
+  assert.doesNotThrow(() => partialCache.clearAllCachedStageSetlists());
+  assert.equal(partial.data.has(key("band-a", "set-1")), true);
+  assert.equal(partial.data.has(key("band-b", "set-2")), false);
+});
+
+test("sign-out clears every cached stage setlist even when logout fails", async () => {
+  const source = readFileSync(new URL("../src/components/operator-session.tsx", import.meta.url), "utf8");
+  const logout = source.indexOf("async function logout()");
+  const body = source.slice(logout, source.indexOf("async function switchArtist", logout));
+  const api = body.indexOf('"/auth/logout"');
+  const marks = body.indexOf("clearStoredTodayMarks()");
+  const fin = body.indexOf("finally");
+  const clear = body.indexOf("clearAllCachedStageSetlists()");
+  assert.ok(api > -1 && marks > api && fin > marks && clear > fin, body);
+
+  async function signOut(apiFetch) {
+    const storage = memoryStorage();
+    const cache = loadCache(storage);
+    storage.data.set(key("band-a", "set-1"), "{\"version\":1}");
+    storage.data.set(key("band-b", "set-9"), "{\"version\":1}");
+    storage.data.set("storyboard:today-marks", "keep");
+    storage.data.set("unrelated", "keep");
+    const location = { href: "" };
+    const marksCleared = [];
+    let component;
+    const { OperatorSession } = loadWebModule("../src/components/operator-session.tsx", {
+      imports: {
+        "next/navigation": { useRouter: () => ({ refresh() {} }) },
+        "@/lib/api": { apiFetch },
+        "@/lib/stage-setlist-cache": cache,
+        "@/app/(app)/dashboard/today-marks": { clearStoredTodayMarks() { marksCleared.push(true); } },
+        react: { useState: (initial) => component.useState(initial) }
+      },
+      globals: { window: { location } }
+    });
+    component = mountComponent(OperatorSession);
+    const tree = component.render({
+      email: "player@example.test",
+      memberships: [{ artistId: "band-a", artistName: "Example" }],
+      currentArtistId: "band-a"
+    });
+    const button = elements(tree).find((node) => node.type === "button" && String(node.props?.children).includes("Sign out"));
+    button.props.onClick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { storage, location, marksCleared };
+  }
+
+  const failed = await signOut(async () => { throw new Error("offline"); });
+  assert.equal(failed.storage.data.has(key("band-a", "set-1")), false);
+  assert.equal(failed.storage.data.has(key("band-b", "set-9")), false);
+  assert.equal(failed.storage.data.get("storyboard:today-marks"), "keep");
+  assert.equal(failed.storage.data.get("unrelated"), "keep");
+  assert.equal(failed.location.href, "");
+  assert.deepEqual(failed.marksCleared, []);
+
+  const succeeded = await signOut(async () => ({ ok: true }));
+  assert.equal(succeeded.storage.data.has(key("band-a", "set-1")), false);
+  assert.equal(succeeded.storage.data.has(key("band-b", "set-9")), false);
+  assert.equal(succeeded.storage.data.get("unrelated"), "keep");
+  assert.equal(succeeded.location.href, "/");
+  assert.deepEqual(succeeded.marksCleared, [true]);
 });
 
 test("clearing a stage setlist removes only that band's copy", () => {

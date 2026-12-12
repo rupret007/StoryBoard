@@ -38,6 +38,20 @@ test("the phone header shows the band switcher and the current band name", () =>
   assert.match(session, /min-w-0/);
 });
 
+test("Ask Manager starter chips stay 44px and wrap inside a phone width", () => {
+  const chip = (source, marker) => {
+    const start = source.indexOf(marker);
+    return source.slice(Math.max(0, start - 180), source.indexOf("</div>", start));
+  };
+  for (const source of [chip(drawer, "ASK_MANAGER_STARTERS.map"), chip(manager, "ASK_MANAGER_STARTERS.map")]) {
+    assert.match(source, /min-h-11/);
+    assert.match(source, /min-w-0/);
+    assert.match(source, /max-w-full/);
+    assert.match(source, /wrap-anywhere/);
+    assert.match(source, /flex-wrap/);
+  }
+});
+
 test("Manager chat is available before intake, and setup stays visible under the chat", () => {
   const intake = manager.slice(manager.indexOf("if (!profile?.intakeCompletedAt)"), manager.indexOf("const firstPriorityFactors"));
   assert.match(intake, /Talk it through/);
