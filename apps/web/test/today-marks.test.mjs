@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
@@ -227,6 +228,37 @@ test("reloading Today inside the Undo window keeps the item hidden and offers Un
   assert.equal(storage.getItem(STORAGE_KEY), null);
   tree = after.render(props);
   assert.match(text(tree), /Hidden by you \(\s*1\s*\)/);
+});
+
+test("signing out clears stored titles and operator ids so the next page cannot restore them", () => {
+  const storage = memoryStorage();
+  const first = loadStore({ storage });
+  first.marks.markTodayItem(mark({ title: "Private gig at Example Hall", operatorId: "op-1" }));
+  assert.equal(stored(storage)[0].title, "Private gig at Example Hall");
+  assert.equal(stored(storage)[0].operatorId, "op-1");
+  first.marks.clearStoredTodayMarks();
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+  assert.deepEqual(Object.keys(first.marks.todayMarksSnapshot().pending), []);
+  assert.equal(first.marks.todayMarksSnapshot().notice, null);
+
+  const second = loadStore({ storage });
+  second.marks.adoptStoredTodayMarks({
+    operatorId: "op-1",
+    listed: listed(["band-a:overdue_tasks", "Private gig at Example Hall"]),
+    loadedBands: new Set(["band-a"])
+  });
+  assert.deepEqual(second.toasts, []);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+});
+
+test("sign-out clears Today marks only after logout succeeds", () => {
+  const session = readFileSync(new URL("../src/components/operator-session.tsx", import.meta.url), "utf8");
+  const invite = readFileSync(new URL("../src/app/(standalone)/onboarding/invite-client.tsx", import.meta.url), "utf8");
+  for (const source of [session, invite]) {
+    const logout = source.indexOf('"/auth/logout"');
+    const clear = source.indexOf("clearStoredTodayMarks()");
+    assert.ok(logout > -1 && clear > logout, source.slice(0, 80));
+  }
 });
 
 test("a different person signing in on the same tab never inherits a mark", () => {

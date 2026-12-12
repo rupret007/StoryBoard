@@ -7,7 +7,7 @@ const load = async (file) => {
   const module = await import(`../dist/booking/${file}.js`);
   return module.default ?? module;
 };
-const [{ OfferCoachController }, { offerCoachDraft }, { campaignOfferSource }] = await Promise.all([
+const [{ OfferCoachController }, { offerCoachDraft }, { campaignOfferSource, campaignOfferWhere }] = await Promise.all([
   load("offer-coach.controller"), load("offer-coach-draft"), load("offer-coach-sources")
 ]);
 
@@ -101,6 +101,13 @@ test("stored material conditions do not become pay unless the reply itself or a 
     analysisMode: "logged"
   }));
   assert.equal(reviewed.terms.guaranteeMinor, 80000);
+});
+
+test("offer checks read replies only for the open band", () => {
+  assert.deepEqual(campaignOfferWhere("band-a"), {
+    artistId: "band-a",
+    recipient: { campaign: { artistId: "band-a" }, prospect: { artistId: "band-a" } }
+  });
 });
 
 test("unreviewed extracted amounts and other bands' linked rows cannot supply missing facts", () => {

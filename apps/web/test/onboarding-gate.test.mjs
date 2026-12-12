@@ -69,6 +69,12 @@ test("eligible operators see the new band and accept-invite forms", () => {
   assert.ok(gate.form("Create workspace"));
   assert.ok(gate.form("Accept invitation"));
   assert.ok(!findElements(gate.render(), "p").some(({ props }) => props.children === inviteOnlyNote));
+  for (const label of ["Create workspace", "Accept invitation"]) {
+    assert.match(findElements(gate.form(label), "button")[0].props.className, /\bmin-h-11\b/);
+  }
+  for (const input of findElements(gate.render(), "input")) {
+    assert.match(input.props.className, /\bmin-h-11\b/);
+  }
 });
 
 test("ineligible operators see the invite-only note and can still accept an invite", () => {

@@ -69,6 +69,7 @@ export function TeamClient({
   const [error, setError] = useState<string | null>(null);
   const [inviteResult, setInviteResult] = useState<{ url: string; email: string; expires: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [createdBand, setCreatedBand] = useState<string | null>(null);
 
   async function refresh() {
     router.refresh();
@@ -78,7 +79,7 @@ export function TeamClient({
     return (
       <EmptyState
         title="Owner only"
-        description="Only artist owners can manage team members and invitations."
+        description="Only a band owner can invite bandmates or start another band."
       />
     );
   }
@@ -121,10 +122,12 @@ export function TeamClient({
     setBusy(true);
     setError(null);
     try {
+      const name = bandName.trim();
       await apiFetch("/onboarding/additional-artist", {
-        method: "POST", artistId, json: { name: bandName.trim(), sourceArtistId: artistId }
+        method: "POST", artistId, json: { name, sourceArtistId: artistId }
       });
       setBandName("");
+      setCreatedBand(name);
       router.refresh();
     } catch (err) {
       setError(`${err instanceof Error ? err.message : "Could not confirm the new workspace"}. Check the band selector before trying again.`);
@@ -389,15 +392,24 @@ export function TeamClient({
         )}
       </section>
       <section className="rounded-2xl border border-[var(--border)] p-6">
-        <h2 className="text-sm font-semibold">Manage another band</h2>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">Create a separate workspace. Members, songs, shows, and tasks are not copied.</p>
+        <h2 className="text-sm font-semibold">Start another band</h2>
+        <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          A new band starts empty. Members, songs, shows, and money stay with this band. Switch to it from the band menu, then invite its bandmates here.
+        </p>
         <form onSubmit={(e) => void createBand(e)} className="mt-4 space-y-3">
           <label className="block text-sm">New band name
             <input required value={bandName} onChange={(e) => setBandName(e.target.value)}
-              className="mt-1 block w-full rounded border border-[var(--border)] bg-[var(--surface-0)] p-2" />
+              placeholder="Band name"
+              autoComplete="organization"
+              className="mt-1 block min-h-11 w-full rounded border border-[var(--border)] bg-[var(--surface-0)] px-3 text-base" />
           </label>
-          <button type="submit" disabled={busy || !bandName.trim()} className="rounded bg-[var(--accent)] px-4 py-2 text-[#05080d] disabled:opacity-50">Create separate band</button>
+          <button type="submit" disabled={busy || !bandName.trim()} className="inline-flex min-h-11 items-center rounded bg-[var(--accent)] px-4 text-sm font-semibold text-[#05080d] disabled:opacity-50">Create separate band</button>
         </form>
+        {createdBand ? (
+          <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">
+            {createdBand} is ready. Open the band menu and switch to it. It starts empty — invite bandmates from Team once you are in it.
+          </p>
+        ) : null}
       </section>
     </div>
   );

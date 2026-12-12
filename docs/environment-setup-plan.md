@@ -69,6 +69,18 @@ Compose injects `POSTGRES_*` into the container; your app uses **`DATABASE_URL`*
 - `MANAGER_SCHEDULE_SCAN_MS` — optional Manager schedule scan interval; minimum
   one minute and 15 minutes by default
 
+### Observability (off unless set)
+
+Leave these commented. Nothing is loaded or sent until a value is set.
+`NEXT_PUBLIC_*` is baked in at `next build`.
+
+- `SENTRY_DSN`, `SENTRY_ENVIRONMENT` — API 5xx responses and failed jobs
+- `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT` — web errors
+- `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` — anonymous page views
+
+Page-view titles are section names. Tokens, emails, and phone numbers are
+scrubbed. See the root README.
+
 ### Integrations (not required for boot)
 
 - Google operator OAuth signs users in. Per-artist Google OAuth stores encrypted

@@ -31,7 +31,7 @@ export default async function ShowDayPage({ searchParams }: {
     const access = await serverBandAccess();
     const options = { cache: "no-store" as const, artistId: access.artistId };
     const events = await serverApiFetch<BandEvent[]>("/events", options);
-    const picked = pickShowDayEvent(events, requested, new Date());
+    const picked = pickShowDayEvent(events, requested, new Date(), access.artistId);
     if (!picked) {
       empty = requested ? "That show is not on this band's list." : "No show is recorded yet.";
     } else {

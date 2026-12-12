@@ -27,7 +27,9 @@
 
 ## Onboarding without seed
 
-- **`POST /onboarding/artist`** — body `{ name, slug? }`. Allowed only when the operator has **no** `ArtistMembership` rows. Creates **`Artist`** + **owner** membership, audits, and sets **`currentArtistId`** on the session cookie.
+- **`POST /onboarding/artist`** — body `{ name, slug? }`. Allowed only when the operator has **no** `ArtistMembership` rows. Creates **`Artist`** + **owner** membership, audits, and sets **`currentArtistId`** on the session cookie. The onboarding screen calls this **Create workspace**. The operator is the owner and invites bandmates next.
+- **`POST /onboarding/additional-artist`** — body `{ name, sourceArtistId }`. An owner starts another empty band from **Team → Start another band**. Members, songs, shows, and money are not copied. Switch to the new band, then invite its people.
+- **Accept invitation** on onboarding pastes a link or token. **Team → Invite a bandmate** shows the link to share. A Gmail draft may be prepared; nothing is sent until a person approves and executes it. The screen says when no email has gone out.
 
 ## Security notes
 

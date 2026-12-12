@@ -48,7 +48,7 @@ export function VenuePipelineBoard({
   const [filter, setFilter] = useState<VenuePipelineFilter>("all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const rows = venuePipelineRows(venues, opportunitiesLoadError ? null : opportunities);
+  const rows = venuePipelineRows(venues, opportunitiesLoadError ? null : opportunities, new Date(), currentArtistId);
   const visible = filter === "all" ? rows : rows.filter((row) => row.stage === filter);
   const stagesUnknown = opportunitiesLoadError || opportunities === null;
 

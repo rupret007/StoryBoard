@@ -12,12 +12,31 @@ PostgreSQL is the system of record. Redis is used for queue-backed coordination
 and async workloads through BullMQ. All integration traffic must pass through an
 adapter layer rather than leaking into domain modules.
 
+## Phone-first band manager
+
+The operator UI is one workspace per band, used from a phone. The open artist
+id pins Today, show day, the venue pipeline, offer check, stage mode, and the
+private `.ics` feed. Creating another band does not copy members, songs, shows,
+or money.
+
+Day-to-day surfaces:
+
+- **Today** (`/dashboard`) ranks work and keeps a 5-second undo for done, snooze, and hide.
+- **Venue pipeline** (`/venues`) shows saved rooms and booking stage. Opening a card does not contact the venue.
+- **Offer check and holds** live on booking replies and the booking board. A counter or question is an approval draft.
+- **Show day** (`/show-day`) is the run of show, advance, and settlement for a gig on the open band.
+- **Stage Mode** (`/setlists/:id/stage`) is the running order: screen wake lock, inline lyrics, and a show packet that prints on one page. The shell chrome is hidden.
+- **Calendar feed** is a per-member token for the open band. The token is the secret.
+- **Jump palette** (`Cmd+K` / `Ctrl+K`) and bottom sheets are navigation and review. They do not send.
+
+Optional Sentry and PostHog stay off until `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, or `NEXT_PUBLIC_POSTHOG_KEY` is set. Reports are scrubbed and page-view titles are section names, not gig or venue names. See the root README.
+
 ## High-Level Components
 
-- `apps/web`: Next.js operator UI (dashboard shell, CRM/booking/task views,
-  approval center, command bar, weekly summary, audit activity feed; talks to the
-  API over HTTP with **`credentials: "include"`** and server-side cookie forward;
-  operator identity from session / `GET /auth/me`)
+- `apps/web`: Next.js operator UI (Today, show day, venue pipeline, stage mode,
+  CRM/booking/task views, approval center, jump palette, weekly summary, audit
+  activity feed; talks to the API over HTTP with **`credentials: "include"`** and
+  server-side cookie forward; operator identity from session / `GET /auth/me`)
 - `apps/api`: NestJS application layer and structured-action execution
 - `prisma`: shared PostgreSQL schema
 - `packages/shared`: Zod schemas, contracts, domain types

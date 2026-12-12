@@ -145,6 +145,25 @@ test("venue pipeline stages come from bookings and never invent a last touch", (
   ], "").artistId, "b");
 });
 
+test("show day and the venue pipeline ignore another band's records", () => {
+  const foreign = { id: "other-show", artistId: "band-b", type: "gig", status: "confirmed", startsAt: "2030-06-16T18:00:00.000Z" };
+  const own = { id: "own-show", artistId: "band-a", type: "gig", status: "confirmed", startsAt: "2030-06-20T18:00:00.000Z" };
+  assert.equal(pickShowDayEvent([foreign, own], undefined, now, "band-a").id, "own-show");
+  assert.equal(pickShowDayEvent([foreign], "other-show", now, "band-a"), null);
+  assert.equal(pickShowDayEvent([own], undefined, now).id, "own-show");
+
+  const rows = venuePipelineRows([
+    { id: "hall-a", artistId: "band-a", name: "Own Hall", city: "Austin" },
+    { id: "hall-b", artistId: "band-b", name: "Other Hall", city: "Austin" }
+  ], [
+    { venueId: "hall-a", artistId: "band-b", stage: "hold", updatedAt: "2030-06-10T12:00:00.000Z" },
+    { venueId: "hall-a", artistId: "band-a", stage: "outreach", updatedAt: "2030-06-09T12:00:00.000Z" }
+  ], now, "band-a");
+  assert.deepEqual(rows.map((row) => row.id), ["hall-a"]);
+  assert.equal(rows[0].stage, "pitched");
+  assert.equal(rows[0].name, "Own Hall");
+});
+
 function mountToday(nextShows) {
   let mounted;
   const doubles = {

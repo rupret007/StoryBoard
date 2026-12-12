@@ -58,3 +58,18 @@ test("stage view selects the ordered running order in one scoped read", async ()
   });
   assert.equal(reads, 1);
 });
+
+test("stage view refuses a setlist that is not on this band", async () => {
+  let where = null;
+  const service = new OperationsService({ client: { setlist: {
+    async findFirst(query) {
+      where = query.where;
+      return null;
+    }
+  } } });
+  await assert.rejects(
+    () => service.setlistStage("band-b", "other-band-setlist"),
+    (error) => error.getStatus() === 404 && error.message === "Setlist not found"
+  );
+  assert.deepEqual(where, { artistId: "band-b", id: "other-band-setlist" });
+});

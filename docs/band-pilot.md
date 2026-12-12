@@ -60,9 +60,10 @@ but does not substitute for rehearsal, show-day or money field validation.
 
 ## Five-minute band onboarding
 
-1. Jeff signs in at the approved URL, creates Rad Dad, then uses **Team → Manage
-   another band** to create Stalemate. This creates empty, separate workspaces.
-   Use the **Band** selector to check which workspace is open.
+1. Jeff signs in at the approved URL, creates Rad Dad, then uses **Team → Start
+   another band** (**Create separate band**) to create Stalemate. This creates
+   empty, separate workspaces. Use the **Band** selector to check which workspace
+   is open.
 2. In each band's **Team**, create the correct email-bound invitation and copy
    its link. Share it personally. The app explicitly says no email was sent;
    an optional Gmail draft must still be sent by its human owner.
