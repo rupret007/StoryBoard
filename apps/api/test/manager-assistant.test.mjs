@@ -38,6 +38,13 @@ test("assistant routing keeps reads, drafts, chat, and outside research apart", 
   const stale = route.classifyManagerAssistant("stale follow-ups after 14 days");
   assert.equal(stale.commandIntent, "list_stale_followups");
   assert.equal(stale.commandPayload.days, 14);
+  assert.equal(route.classifyManagerAssistant("What's in the booking pipeline?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("What's in the booking pipeline?").commandIntent, null);
+  assert.equal(route.classifyManagerAssistant("summarize booking").route, "ask");
+  assert.equal(route.classifyManagerAssistant("What holds do we have?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("Add a deal to the pipeline").route, "chat");
+  assert.equal(route.classifyManagerAssistant("Add a deal to the pipeline").commandIntent, null);
+  assert.equal(route.classifyManagerAssistant("Release the hold").route, "chat");
   assert.equal(route.classifyManagerAssistant("What's overdue?").route, "ask");
   assert.equal(route.classifyManagerAssistant("What tasks are open?").route, "ask");
   assert.equal(route.classifyManagerAssistant("What do we still need to do?").route, "ask");

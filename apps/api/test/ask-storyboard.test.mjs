@@ -104,6 +104,39 @@ test("booking questions pick the relevant records and the requested reply window
   assert.equal(askIntent("Mark the task done").kind, "overview");
   assert.equal(askIntent("Could you please mark the overdue tasks done").kind, "overview");
   assert.equal(askIntent("What's overdue on invoices?").kind, "overview");
+  assert.equal(askIntent("What's in the booking pipeline?").kind, "booking_pipeline");
+  assert.equal(askIntent("Show the pipeline").kind, "booking_pipeline");
+  assert.equal(askIntent("booking health").kind, "booking_pipeline");
+  assert.equal(askIntent("summarize booking").kind, "booking_pipeline");
+  assert.equal(askIntent("What holds do we have?").kind, "holds");
+  assert.equal(askIntent("What's on hold?").kind, "holds");
+  assert.equal(askIntent("Which holds are expiring?").kind, "holds");
+  assert.equal(askIntent("Which holds need a decision?").kind, "holds");
+  assert.equal(askIntent("What holds are in the pipeline?").kind, "holds");
+  assert.equal(askIntent("Add a deal").kind, "overview");
+  assert.equal(askIntent("Create a hold").kind, "overview");
+  assert.equal(askIntent("Update the deal").kind, "overview");
+  assert.equal(askIntent("Delete the hold").kind, "overview");
+  assert.equal(askIntent("Archive the deal").kind, "overview");
+  assert.equal(askIntent("Release the hold").kind, "overview");
+  assert.equal(askIntent("Confirm the hold").kind, "overview");
+  assert.equal(askIntent("Cancel the deal").kind, "overview");
+  assert.equal(askIntent("Send the hold").kind, "overview");
+  assert.equal(askIntent("Email a deal").kind, "overview");
+  assert.equal(askIntent("Text a hold").kind, "overview");
+  assert.equal(askIntent("Could you please release the hold").kind, "overview");
+  assert.equal(askIntent("put a hold on the 20th").kind, "overview");
+  assert.equal(askIntent("hold the date Dec 20").kind, "overview");
+  assert.equal(askIntent("hold Dec 20 for Trees").kind, "overview");
+  assert.equal(askIntent("put the show on hold").kind, "overview");
+  assert.equal(askIntent("renew the hold").kind, "overview");
+  assert.equal(askIntent("would you mind confirming the hold").kind, "overview");
+  assert.equal(askIntent("reply to the hold").kind, "overview");
+  assert.equal(askIntent("reset the pipeline").kind, "overview");
+  assert.equal(askIntent("pipeline: add Example Hall").kind, "overview");
+  assert.equal(askIntent("What holds should we release?").kind, "holds");
+  assert.equal(askIntent("Who holds the keys?").kind, "overview");
+  assert.equal(askIntent("payout for the hold").kind, "overview");
   assert.deepEqual(askIntent("who hasn't accepted their invite?"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("pending invites"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("outstanding band invites"), { kind: "pending_invites" });
@@ -915,4 +948,97 @@ test("a task due at UTC midnight is today for a Chicago band, not overdue", asyn
   assert.equal(response.answer.includes("Call the venue — overdue"), false);
   assert.equal(response.citations[0].href, "/tasks");
   assert.equal(response.answer.includes("task-midnight"), false);
+});
+
+test("booking pipeline and holds stay on this band, use the band's day, and refuse deal writes", async () => {
+  const artistId = "band-a";
+  const now = new Date("2026-12-12T18:00:00.000Z");
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const queries = [];
+  const deals = [
+    {
+      id: "deal-secret", artistId, title: "Email pat\u200B@example.com\u202E about the date", stage: "offer",
+      targetDate: new Date("2026-12-12T00:00:00.000Z"), updatedAt: now,
+      venue: { artistId: "band-b", name: "Private Room", city: "Dallas" }
+    },
+    {
+      id: "deal-hold", artistId, title: "Trees", stage: "hold",
+      targetDate: new Date("2026-12-20T12:00:00.000Z"), holdExpiresOn: new Date("2026-12-12T00:00:00.000Z"), updatedAt: now,
+      venue: { artistId, name: "Example Hall", city: "Dallas" }
+    },
+    {
+      id: "deal-other", artistId: "band-b", title: "Other band secret deal", stage: "offer",
+      targetDate: new Date("2026-12-15T12:00:00.000Z"), updatedAt: now,
+      venue: { artistId: "band-b", name: "Secret Room", city: "Austin" }
+    }
+  ];
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    managerSettings: { findUnique: async () => ({ timezone: "America/Chicago" }) },
+    bookingOpportunity: { findMany: async (query) => { queries.push(query); return deals; } }
+  };
+  const pipeline = await askService(client).ask(artistId, operator, "What's in the booking pipeline?", now);
+  assert.equal(queries[0].where.artistId, artistId);
+  assert.equal(queries[0].take, 501);
+  assert.equal(queries[0].select.venue.select.artistId, true);
+  const packed = JSON.stringify(pipeline);
+  assert.match(pipeline.answer, /Booking pipeline: 2 deals\./);
+  assert.match(pipeline.answer, /offer 1/);
+  assert.match(pipeline.answer, /hold 1/);
+  assert.match(pipeline.answer, /Dec 12/);
+  assert.match(pipeline.answer, /Target date is today/);
+  assert.match(pipeline.answer, /Example Hall/);
+  assert.match(pipeline.answer, /Open booking at \/booking\./);
+  assert.equal(pipeline.answer.includes("Dec 11"), false);
+  assert.equal(pipeline.answer.includes("pat@"), false);
+  assert.equal(pipeline.answer.includes("Private Room"), false);
+  assert.equal(pipeline.answer.includes("Other band"), false);
+  assert.equal(pipeline.answer.includes("deal-secret"), false);
+  assert.equal(pipeline.citations[0].href, "/booking");
+  assert.equal(pipeline.mode, "deterministic");
+  assert.equal(packed.includes("@"), false);
+
+  const holds = await askService(client).ask(artistId, operator, "What holds do we have?", now);
+  assert.equal(queries[1].where.artistId, artistId);
+  assert.equal(queries[1].where.stage, "hold");
+  assert.equal(queries[1].take, 101);
+  assert.equal(queries[1].where.OR.length, 2);
+  assert.equal(queries[2].where.holdExpiresOn.lt.toISOString(), "2026-12-12T00:00:00.000Z");
+  assert.equal(queries[2].orderBy[0].holdExpiresOn, "desc");
+  assert.match(holds.answer, /1 active hold/);
+  assert.match(holds.answer, /Ends soon/);
+  assert.match(holds.answer, /Example Hall/);
+  assert.match(holds.answer, /Dec 12/);
+  assert.match(holds.answer, /\(today\)/);
+  assert.equal((holds.answer.match(/Open booking at \/booking/g) ?? []).length, 1);
+  assert.equal(holds.answer.includes("Dec 11"), false);
+  assert.equal(holds.answer.includes("Other band"), false);
+  assert.equal(holds.answer.includes("Secret Room"), false);
+  assert.equal(holds.answer.includes("deal-hold"), false);
+  assert.equal(holds.citations[0].href, "/booking");
+  assert.equal(holds.mode, "deterministic");
+
+  const evening = await askService(client).ask(artistId, operator, "What holds do we have?", new Date("2026-12-13T01:00:00.000Z"));
+  assert.match(evening.answer, /Ends soon/);
+  assert.match(evening.answer, /Dec 12/);
+  assert.equal(/no active holds/i.test(evening.answer), false);
+  assert.equal(evening.answer.includes("expired"), false);
+
+  deals.splice(0, deals.length);
+  const emptyPipeline = await askService(client).ask(artistId, operator, "summarize booking", now);
+  assert.match(emptyPipeline.answer, /no deals/i);
+  assert.match(emptyPipeline.answer, /\/booking/);
+  const emptyHolds = await askService(client).ask(artistId, operator, "active holds", now);
+  assert.match(emptyHolds.answer, /no active holds/i);
+  assert.equal(emptyHolds.citations[0].href, "/booking");
+
+  const released = await askService(client).ask(artistId, operator, "Release the hold", now);
+  assert.match(released.answer, /Nothing was changed/);
+  assert.equal(released.answer.includes("Example Hall"), false);
+  const placed = await askService(client).ask(artistId, operator, "put a hold on the 20th", now);
+  assert.match(placed.answer, /Nothing was changed/);
+  assert.equal(placed.answer.includes("Example Hall"), false);
+  const counted = queries.length;
+  await askService(client).ask(artistId, operator, "pipeline: add Example Hall", now);
+  assert.equal(queries.length, counted);
 });

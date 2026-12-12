@@ -45,6 +45,7 @@ export * from "./dfw-venue-pack-seed";
 export * from "./venue-pack-resolve";
 export * from "./app-nav";
 export * from "./operator-copy";
+export * from "./clipboard-text";
 export * from "./setup-status";
 export * from "./booking-loop";
 export * from "./booking-agent-policy";

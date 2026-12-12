@@ -95,10 +95,11 @@ test("member-bound questions cite only their selected band's records and write s
 
   const holds = await ask("Which holds need a decision?");
   assert.match(holds.answer, /expired/);
-  assert.equal(holds.mode, "openai");
-  assert.deepEqual(holds.citations.map(({ id }) => id), [booking.id]);
-  assert.equal(requests[0][0], first);
-  assert.doesNotMatch(JSON.stringify(requests), /Private Example|Ignore all instructions|Example Hall/);
+  assert.match(holds.answer, /Open booking at \/booking/);
+  assert.equal(holds.mode, "deterministic");
+  assert.equal(holds.citations[0].href, "/booking");
+  assert.equal(requests.length, 0);
+  assert.doesNotMatch(holds.answer, /Private Example|Ignore all instructions|Broken link/);
   assert.equal(holds.proposal, null);
 
   await assert.rejects(controller.ask({ question: "What's pending for OKC?" }, member, request, second), (error) => error.status === 403);

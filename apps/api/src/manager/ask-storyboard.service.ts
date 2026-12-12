@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
-  bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, taskOverdueUtcCutoff,
+  asksToChangeDealOrHold, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -14,6 +14,7 @@ import { deterministicShowReadiness } from "../operations/event-readiness";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, songHasRecordedLyrics, type AskEvidence } from "./ask-storyboard-answer";
+import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { ManagerService } from "./manager.service";
 
@@ -106,30 +107,7 @@ function rehearsalStillOpen(startsAt: Date | string | null | undefined, endsAt: 
 
 /** Titles and reasons with invisible characters removed before email, phone, token, and query-URL redaction. */
 function scrubTaskText(value: string | null | undefined): string {
-  if (typeof value !== "string" || !value) return "";
-  let cleaned = "";
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code === 0x00ad || (code >= 0x200b && code <= 0x200d) || code === 0xfeff || code === 0x2060 || REHEARSAL_BIDI.has(code)) continue;
-    if (code === 0x09 || code === 0x0a || code === 0x0d || code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
-      cleaned += " ";
-      continue;
-    }
-    cleaned += char;
-  }
-  const email = /[A-Z0-9._%+-]+\s*@\s*[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-  const token = /\b(?:sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|Bearer\s+\S{8,})/gi;
-  const phone = /(?:\+?\d{1,3}[\s.-])?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b|\b\d{10,}\b/g;
-  const queryUrl = /\b(?:https?:\/\/|www\.)\S*\?\S*/gi;
-  return cleaned
-    .replace(queryUrl, "[redacted]")
-    .replace(/mailto:\S+/gi, "[redacted]")
-    .replace(/sms:\S+/gi, "[redacted]")
-    .replace(email, "[redacted]")
-    .replace(token, "[redacted]")
-    .replace(phone, "[redacted]")
-    .replace(/\s+/g, " ")
-    .trim();
+  return scrubClipboardText(value);
 }
 
 /** UTC calendar day, matching My Tasks and list_overdue_tasks. A due date later today is not overdue. */
@@ -253,6 +231,8 @@ export class AskStoryBoardService {
       case "next_show": read = await this.nextShow(artistId, now); break;
       case "next_rehearsal": read = await this.nextRehearsal(artistId, now); break;
       case "open_tasks": read = await this.openTasks(artistId, now); break;
+      case "booking_pipeline": read = await this.bookingPipeline(artistId, now); break;
+      case "holds": read = await this.bandHolds(artistId, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
@@ -845,7 +825,58 @@ export class AskStoryBoardService {
     };
   }
 
+  private async bookingPipeline(artistId: string, now: Date): Promise<Answer> {
+    const rows = await this.prisma.client.bookingOpportunity.findMany({
+      where: { artistId },
+      select: {
+        id: true, artistId: true, title: true, stage: true, targetDate: true,
+        venue: { select: { artistId: true, name: true, city: true } }
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 501
+    });
+    const read = presentBookingPipelineRead(artistId, rows, now);
+    return {
+      answer: read.answer,
+      evidence: [evidence("booking-pipeline", "Booking", read.href, read.summary, { type: "booking", total: read.total })]
+    };
+  }
+
+  private async bandHolds(artistId: string, now: Date): Promise<Answer> {
+    const zone = await venueTimeZone(this.prisma.client, artistId);
+    const today = new Date(`${bandToday(now, zone)}T00:00:00.000Z`);
+    const select = {
+      id: true, artistId: true, title: true, stage: true, targetDate: true, holdExpiresOn: true,
+      venue: { select: { artistId: true, name: true } }
+    } as const;
+    const db = this.prisma.client.bookingOpportunity;
+    const live = await db.findMany({
+      where: { artistId, stage: "hold", OR: [{ holdExpiresOn: null }, { holdExpiresOn: { gte: today } }] },
+      select,
+      orderBy: [{ holdExpiresOn: "asc" }, { id: "asc" }],
+      take: 101
+    });
+    const room = 101 - live.length;
+    const expired = room > 0 ? await db.findMany({
+      where: { artistId, stage: "hold", holdExpiresOn: { lt: today } },
+      select,
+      orderBy: [{ holdExpiresOn: "desc" }, { id: "asc" }],
+      take: room
+    }) : [];
+    const read = presentHoldsRead(artistId, [...live, ...expired], now, zone);
+    return {
+      answer: read.answer,
+      evidence: [evidence("holds", "Booking", read.href, read.summary, { type: "booking", active: read.active, expiring: read.expiring })]
+    };
+  }
+
   private async overview(artistId: string, question: string, now: Date): Promise<Answer> {
+    if (asksToChangeDealOrHold(question)) {
+      return {
+        answer: "That would change a deal or hold. Nothing was changed.\nOpen booking at /booking.",
+        evidence: [evidence("booking", "Booking", "/booking", "Review booking before changing a deal or hold", { type: "booking" })]
+      };
+    }
     const db = this.prisma.client;
     const bookings = /\b(?:pipeline|bookings?|opportunit(?:y|ies)|holds?|venues?)\b/i.test(question);
     const holdsOnly = /\bholds?\b/i.test(question) && !/\b(?:pipeline|bookings?|opportunit(?:y|ies))\b/i.test(question);
