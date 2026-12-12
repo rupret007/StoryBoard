@@ -18,19 +18,51 @@ export const ASK_MANAGER_STARTERS = [
 export const ASK_MANAGER_INTENTS_BEFORE_REHEARSAL = ["money", "missing_lyrics", "next_show_deal", "next_show"] as const;
 
 const nextShowQuestion = /\bnext (?:confirmed )?(?:show|gig)\b/i;
-const nextRehearsalQuestion = /\b(?:next|upcoming)\s+(?:rehearsals?|practices?)\b|\b(?:rehearsal|practice)\s+schedules?\b|\b(?:when|what time)\b[^?\n]{0,80}\b(?:rehearsals?|practices?)\b/i;
+const nextRehearsalQuestion = /\b(?:next|upcoming)\s+(?:rehearsals?|practices?)\b|\b(?:rehearsal|practice)\s+schedules?\b|\b(?:when|what time)\b[^?\n]{0,80}\b(?:rehearsals?|practices?)\b(?!\s+(?:the|a|an|our|some|scales|songs|parts|licks|solos|chops|riffs|tunes|music)\b)/i;
+const openTasksQuestion = /\b(?:open|overdue|band) tasks?\b|\btasks? (?:are|is) (?:still )?open\b|\bwhat(?:'s| is) overdue\b|\bwhat do we (?:still )?need to do\b/i;
+const invoiceQuestion = /\b(?:invoices?|bills?)\b/i;
+const unansweredQuestion = /\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i;
+const inviteQuestion = /\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i;
+const recordWrite = /^(?:(?:please|kindly)\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:add|create|make|schedule|draft|record|book|cancel|delete|remove|complete|finish|mark|start|begin|resume|unblock|block|move|reschedule|postpone|update|change|clear|assign|set)\b/i;
+
+function askText(question: string) {
+  return question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
+}
+
+/**
+ * A create, complete, delete, cancel, or reschedule request.
+ * Read intents stay behind this so chat can review the change instead of answering a list.
+ */
+export function asksToChangeRecords(question: string): boolean {
+  const value = askText(question);
+  return Boolean(value) && recordWrite.test(value);
+}
 
 /**
  * A lookup for the band's next rehearsal or practice.
- * Creating a rehearsal ("Add a rehearsal Thursday") stays false so chat can keep that request.
+ * Creating, cancelling, or moving a rehearsal stays false so chat can keep that request.
+ * "When should we practice scales?" is practice as a verb, not the rehearsal schedule.
  */
 export function asksAboutNextRehearsal(question: string): boolean {
-  const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
-  if (!value || /^(?:please\s+)?(?:add|create|schedule|draft|record|book)\b/i.test(value)) return false;
+  const value = askText(question);
+  if (!value || asksToChangeRecords(value)) return false;
+  if (unansweredQuestion.test(value) || inviteQuestion.test(value)) return false;
   if (nextShowQuestion.test(value)) return false;
   if (/\b(?:lyrics|lyric docs?)\b/i.test(value) && /\b(?:missing|need|needs|needed|without|lacking)\b/i.test(value)) return false;
   if (/\b(?:average|avg|typical)\b/i.test(value) && /\b(?:show|gig|settlements?|earnings?|gross|net|make)\b/i.test(value)) return false;
   return nextRehearsalQuestion.test(value);
+}
+
+/**
+ * A read of this band's open tasks.
+ * Creating, completing, or deleting a task stays false so that request is not answered as a list.
+ */
+export function asksAboutOpenTasks(question: string): boolean {
+  const value = askText(question);
+  if (!value || asksToChangeRecords(value)) return false;
+  if (invoiceQuestion.test(value)) return false;
+  if (nextShowQuestion.test(value) || asksAboutNextRehearsal(value)) return false;
+  return openTasksQuestion.test(value);
 }
 
 export const managerAssistantSchema = z.object({

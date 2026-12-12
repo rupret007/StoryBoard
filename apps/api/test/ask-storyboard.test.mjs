@@ -87,6 +87,23 @@ test("booking questions pick the relevant records and the requested reply window
   assert.deepEqual(askIntent("What's our next show and the rehearsal schedule?"), { kind: "next_show" });
   assert.deepEqual(askIntent("When is the next gig?"), { kind: "next_show" });
   assert.deepEqual(askIntent("Add a rehearsal Thursday"), { kind: "overview" });
+  assert.equal(askIntent("Cancel the next rehearsal").kind, "overview");
+  assert.equal(askIntent("Move the next rehearsal").kind, "overview");
+  assert.equal(askIntent("Reschedule next rehearsal").kind, "overview");
+  assert.equal(askIntent("When should we practice scales?").kind, "overview");
+  assert.deepEqual(askIntent("Who hasn't replied about the next rehearsal?"), { kind: "silence", days: 7 });
+  assert.equal(askIntent("who hasn't accepted their invite for the next rehearsal?").kind, "pending_invites");
+  assert.equal(askIntent("What tasks are open?").kind, "open_tasks");
+  assert.equal(askIntent("What's overdue?").kind, "open_tasks");
+  assert.equal(askIntent("What do we still need to do?").kind, "open_tasks");
+  assert.equal(askIntent("open tasks").kind, "open_tasks");
+  assert.equal(askIntent("band tasks").kind, "open_tasks");
+  assert.equal(askIntent("Create a task to call the venue").kind, "overview");
+  assert.equal(askIntent("Complete the task").kind, "overview");
+  assert.equal(askIntent("Delete the overdue task").kind, "overview");
+  assert.equal(askIntent("Mark the task done").kind, "overview");
+  assert.equal(askIntent("Could you please mark the overdue tasks done").kind, "overview");
+  assert.equal(askIntent("What's overdue on invoices?").kind, "overview");
   assert.deepEqual(askIntent("who hasn't accepted their invite?"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("pending invites"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("outstanding band invites"), { kind: "pending_invites" });
@@ -760,4 +777,142 @@ test("next rehearsal stays on this band, skips cancelled and completed rows, and
   assert.equal(empty.citations.length, 1);
   assert.equal(empty.citations[0].href, "/rehearsals");
   assert.equal(empty.answer.includes("@"), false);
+});
+
+test("open tasks stay on this band, count overdue by UTC day, and redact hidden contact text", async () => {
+  const artistId = "band-a";
+  const now = new Date("2026-12-12T18:00:00.000Z");
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const queries = [];
+  const settings = { artistId, timezone: "America/Denver" };
+  const rows = [
+    {
+      id: "task-secret", artistId, title: "Email bob@exa\u00ADmple.com\u202E and pat\u200B@example.com about the plot", status: "todo",
+      dueAt: new Date("2026-12-11T12:00:00.000Z"), blockedReason: "Call 555\u200B-010-0199",
+      createdAt: new Date("2026-12-01T00:00:00.000Z"), email: "pat@example.test"
+    },
+    {
+      id: "task-today", artistId, title: "Print the setlist", status: "in_progress",
+      dueAt: new Date("2026-12-12T06:30:00.000Z"), blockedReason: null,
+      createdAt: new Date("2026-12-02T00:00:00.000Z")
+    },
+    {
+      id: "task-later", artistId, title: "Open https://files.example/a?token=secret", status: "todo",
+      dueAt: new Date("2026-12-15T12:00:00.000Z"), blockedReason: "sk-abcdefghijklmnop",
+      createdAt: new Date("2026-12-03T00:00:00.000Z")
+    },
+    {
+      id: "task-open", artistId, title: "Confirm doors", status: "blocked",
+      dueAt: null, blockedReason: "Call 214\u00AD555\u00AD1234",
+      createdAt: new Date("2026-12-04T00:00:00.000Z")
+    },
+    {
+      id: "task-done", artistId, title: "Finished secret task", status: "done",
+      dueAt: new Date("2026-12-01T12:00:00.000Z"), blockedReason: null,
+      createdAt: new Date("2026-11-01T00:00:00.000Z")
+    },
+    {
+      id: "task-other", artistId: "band-b", title: "Other band secret task", status: "todo",
+      dueAt: new Date("2026-12-10T12:00:00.000Z"), blockedReason: "other@example.test",
+      createdAt: new Date("2026-12-01T00:00:00.000Z")
+    }
+  ];
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    managerSettings: { findUnique: async (query) => { queries.push(query); return settings; } },
+    task: { findMany: async (query) => { queries.push(query); return rows; } }
+  };
+  const response = await askService(client).ask(artistId, operator, "What tasks are open?", now);
+  const taskQueries = queries.filter((query) => query.where?.status);
+  assert.equal(taskQueries.length, 3);
+  for (const query of taskQueries) {
+    assert.equal(query.where.artistId, artistId);
+    assert.equal(query.where.status.not, "done");
+  }
+  assert.equal(taskQueries[0].take, 25);
+  assert.equal(taskQueries[1].take, 501);
+  assert.equal(taskQueries[2].take, 501);
+  assert.equal(taskQueries[2].where.dueAt.lt.toISOString(), "2026-12-12T00:00:00.000Z");
+  assert.equal(taskQueries[0].select.email, undefined);
+  assert.equal(taskQueries[0].select.blockedReason, true);
+  const packed = JSON.stringify(response);
+  assert.match(response.answer, /4 open tasks\. 1 overdue\./);
+  assert.match(response.answer, /todo — Email \[redacted\] and \[redacted\] about the plot — overdue/);
+  assert.match(response.answer, /in progress — Print the setlist — today/);
+  assert.match(response.answer, /todo — Open \[redacted\] — Tue, Dec 15/);
+  assert.match(response.answer, /blocked — Confirm doors — Call \[redacted\]/);
+  assert.match(response.answer, /Open tasks at \/tasks\./);
+  assert.equal(response.citations.length, 1);
+  assert.equal(response.citations[0].href, "/tasks");
+  assert.equal(packed.includes("bob@"), false);
+  assert.equal(packed.includes("214"), false);
+  assert.equal(packed.includes("pat@example.com"), false);
+  assert.equal(packed.includes("pat@example.test"), false);
+  assert.equal(packed.includes("555"), false);
+  assert.equal(packed.includes("sk-abcdefghijklmnop"), false);
+  assert.equal(packed.includes("token=secret"), false);
+  assert.equal(packed.includes("task-secret"), false);
+  assert.equal(packed.includes("Finished secret"), false);
+  assert.equal(packed.includes("Other band"), false);
+  assert.equal(packed.includes("other@example.test"), false);
+  assert.equal(response.answer.includes("@"), false);
+
+  settings.artistId = "band-b";
+  settings.timezone = "America/New_York";
+  const chicago = await askService(client).ask(artistId, operator, "What's overdue?", now);
+  assert.match(chicago.answer, /4 open tasks\. 1 overdue\./);
+  assert.match(chicago.answer, /Print the setlist — today/);
+  assert.equal(chicago.answer.includes("task-secret"), false);
+
+  rows.splice(0, rows.length);
+  const empty = await askService(client).ask(artistId, operator, "open tasks", now);
+  assert.match(empty.answer, /This band has no open tasks/);
+  assert.match(empty.answer, /\/tasks/);
+  assert.equal(empty.citations[0].href, "/tasks");
+  assert.equal(empty.answer.includes("@"), false);
+
+  const capped = Array.from({ length: 501 }, (_, index) => ({
+    id: `cap-${index}`, artistId, title: `Task ${index}`, status: "todo",
+    dueAt: new Date("2026-12-01T12:00:00.000Z"), blockedReason: null,
+    createdAt: new Date("2026-12-01T00:00:00.000Z")
+  }));
+  rows.push(...capped);
+  const overflow = await askService(client).ask(artistId, operator, "band tasks", now);
+  assert.match(overflow.answer, /At least 500 open tasks\. At least 500 overdue\./);
+  assert.equal(overflow.answer.includes("cap-0"), false);
+  const bullets = overflow.answer.split("\n").filter((line) => line.startsWith("• "));
+  assert.equal(bullets.length, 5);
+});
+
+test("a task due at UTC midnight is today for a Chicago band, not overdue", async () => {
+  const artistId = "band-a";
+  const now = new Date("2026-12-12T18:00:00.000Z");
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const queries = [];
+  const rows = [
+    {
+      id: "task-midnight", artistId, title: "Call the venue", status: "todo",
+      dueAt: new Date("2026-12-12T00:00:00.000Z"), blockedReason: null,
+      createdAt: new Date("2026-12-02T00:00:00.000Z")
+    },
+    {
+      id: "task-past", artistId, title: "Load the van", status: "todo",
+      dueAt: new Date("2026-12-11T00:00:00.000Z"), blockedReason: null,
+      createdAt: new Date("2026-12-01T00:00:00.000Z")
+    }
+  ];
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    managerSettings: { findUnique: async () => ({ artistId, timezone: "America/Chicago" }) },
+    task: { findMany: async (query) => { queries.push(query); return rows; } }
+  };
+  const response = await askService(client).ask(artistId, operator, "What tasks are open?", now);
+  const overdueQuery = queries.find((query) => query.where?.dueAt);
+  assert.equal(overdueQuery.where.dueAt.lt.toISOString(), "2026-12-12T00:00:00.000Z");
+  assert.match(response.answer, /2 open tasks\. 1 overdue\./);
+  assert.match(response.answer, /todo — Call the venue — today/);
+  assert.match(response.answer, /todo — Load the van — overdue/);
+  assert.equal(response.answer.includes("Call the venue — overdue"), false);
+  assert.equal(response.citations[0].href, "/tasks");
+  assert.equal(response.answer.includes("task-midnight"), false);
 });

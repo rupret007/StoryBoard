@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } fro
 import { dateTimeLocalToIso, formatRecordedShowTime, instantToDateTimeLocal } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { apiFetch } from "@/lib/api";
-import { buildRehearsalCalendarIcs, formatRehearsalCopyText, rehearsalCalendarFilename, rehearsalDirectionsUrl, rehearsalStillListed } from "@/lib/rehearsal-tools";
+import { buildRehearsalCalendarIcs, canBuildRehearsalCalendarIcs, formatRehearsalCopyText, rehearsalCalendarFilename, rehearsalDirectionsUrl, rehearsalStillListed } from "@/lib/rehearsal-tools";
 import { rehearsalEndsAt, rehearsalQueryRange, rsvpSummary, type Rehearsal, type RehearsalConflict, type RehearsalSuggestion } from "@/lib/rehearsals";
 import { ConflictWarning } from "../operations/conflict-warning";
 import { FindRehearsalTime } from "./rehearsal-suggestions";
@@ -208,7 +208,7 @@ export function RehearsalsClient({ artistId, canManage }: { artistId: string; ca
       {!loadError && rows?.length === 0 ? <p className="text-sm">{canManage ? "No rehearsals scheduled. Pick a time above — StoryBoard will flag anyone who's away." : "No rehearsals scheduled."}</p> : null}
       {rows?.map((row) => {
         const directions = rehearsalDirectionsUrl(row.locationName);
-        const calendarReady = Boolean(buildRehearsalCalendarIcs(row));
+        const calendarReady = canBuildRehearsalCalendarIcs(row);
         return <article key={row.id} className={`min-w-0 ${wrap}`}><SurfaceCard>
         <h3 className="font-medium"><Link className="inline-flex min-h-11 items-center underline [overflow-wrap:anywhere]" href={`/operations/events/${encodeURIComponent(row.id)}`}>{row.title}</Link></h3>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">{formatRecordedShowTime(row.startsAt, row.timezone)}</p>

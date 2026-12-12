@@ -98,6 +98,31 @@ test("next rehearsal questions stay off show, deal, lyric, and money routes", ()
   assert.equal(shared.asksAboutNextRehearsal("What do we make on average per show?"), false);
   assert.equal(shared.asksAboutNextRehearsal("Add a rehearsal Thursday"), false);
   assert.equal(shared.asksAboutNextRehearsal("Schedule a rehearsal Friday"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Cancel the next rehearsal"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Move the next rehearsal"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Reschedule next rehearsal"), false);
+  assert.equal(shared.asksAboutNextRehearsal("When should we practice scales?"), false);
+  assert.equal(shared.asksAboutNextRehearsal("Who hasn't replied about the next rehearsal?"), false);
+  assert.equal(shared.asksToChangeRecords("Cancel the next rehearsal"), true);
+  assert.equal(shared.asksToChangeRecords("When is our next rehearsal?"), false);
+});
+
+test("open task questions stay reads and writes stay out of the list", () => {
+  assert.equal(shared.asksAboutOpenTasks("What tasks are open?"), true);
+  assert.equal(shared.asksAboutOpenTasks("What's overdue?"), true);
+  assert.equal(shared.asksAboutOpenTasks("What do we still need to do?"), true);
+  assert.equal(shared.asksAboutOpenTasks("open tasks"), true);
+  assert.equal(shared.asksAboutOpenTasks("band tasks"), true);
+  assert.equal(shared.asksAboutOpenTasks("Create a task to call the venue"), false);
+  assert.equal(shared.asksAboutOpenTasks("Complete the task"), false);
+  assert.equal(shared.asksAboutOpenTasks("Delete the task"), false);
+  assert.equal(shared.asksAboutOpenTasks("Mark the task done"), false);
+  assert.equal(shared.asksAboutOpenTasks("Could you please mark the overdue tasks done"), false);
+  assert.equal(shared.asksToChangeRecords("Could you please mark the overdue tasks done"), true);
+  assert.equal(shared.asksAboutOpenTasks("What's overdue on invoices?"), false);
+  assert.equal(shared.asksAboutOpenTasks("What's our next show?"), false);
+  assert.equal(shared.asksAboutOpenTasks("When is our next rehearsal?"), false);
+  assert.equal(shared.asksAboutOpenTasks("Cancel the next rehearsal"), false);
 });
 
 test("Ask Manager starters stay short enough for a phone chip", () => {

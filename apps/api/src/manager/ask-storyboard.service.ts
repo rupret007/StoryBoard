@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
-  bandToday, formatRecordedShowTime, holdState, type AskStoryBoardAnswer, type AskStoryBoardProposal
+  bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, taskOverdueUtcCutoff,
+  type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -19,6 +20,9 @@ import { ManagerService } from "./manager.service";
 const DAY_MS = 86_400_000;
 const REHEARSAL_OPEN_MS = 2 * 60 * 60 * 1000;
 const LIST_LIMIT = 8;
+const OPEN_TASK_LIST = 25;
+const OPEN_TASK_COUNT_CAP = 500;
+const OPEN_TASK_SHOWN = 5;
 const SONG_LIBRARY_LIMIT = 500;
 const INACTIVE_DEAL_STATUSES = new Set(["cancelled", "canceled", "declined"]);
 const CONFIRMED_DEAL_STATUSES = new Set(["accepted", "completed"]);
@@ -54,11 +58,14 @@ function rehearsalFieldLeaks(value: string) {
 /** Recorded rehearsal text with controls and bidi removed. Emails, phones, and tokens are omitted. */
 function safeRehearsalText(value: string | null | undefined): string | null {
   if (typeof value !== "string" || !value) return null;
+  // Soft hyphens, zero-width marks, and bidi overrides are deleted, not turned into spaces, before the leak check.
+  const source = value.replace(/[\u00AD\u200B-\u200D\uFEFF\u2060\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
   let cleaned = "";
   let packed = "";
-  for (const char of value) {
+  for (const char of source) {
     const code = char.codePointAt(0) ?? 0;
-    if (code <= 31 || code === 127 || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029 || REHEARSAL_BIDI.has(code)) {
+    if (REHEARSAL_BIDI.has(code)) continue;
+    if (code <= 31 || code === 127 || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
       cleaned += " ";
       continue;
     }
@@ -95,6 +102,64 @@ function rehearsalStillOpen(startsAt: Date | string | null | undefined, endsAt: 
   const end = rehearsalInstant(endsAt);
   const until = end && end.getTime() >= start.getTime() ? end.getTime() : start.getTime() + REHEARSAL_OPEN_MS;
   return until >= now.getTime();
+}
+
+/** Titles and reasons with invisible characters removed before email, phone, token, and query-URL redaction. */
+function scrubTaskText(value: string | null | undefined): string {
+  if (typeof value !== "string" || !value) return "";
+  let cleaned = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code === 0x00ad || (code >= 0x200b && code <= 0x200d) || code === 0xfeff || code === 0x2060 || REHEARSAL_BIDI.has(code)) continue;
+    if (code === 0x09 || code === 0x0a || code === 0x0d || code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
+      cleaned += " ";
+      continue;
+    }
+    cleaned += char;
+  }
+  const email = /[A-Z0-9._%+-]+\s*@\s*[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+  const token = /\b(?:sk-[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|xox[baprs]-[A-Za-z0-9-]{8,}|Bearer\s+\S{8,})/gi;
+  const phone = /(?:\+?\d{1,3}[\s.-])?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b|\b\d{10,}\b/g;
+  const queryUrl = /\b(?:https?:\/\/|www\.)\S*\?\S*/gi;
+  return cleaned
+    .replace(queryUrl, "[redacted]")
+    .replace(/mailto:\S+/gi, "[redacted]")
+    .replace(/sms:\S+/gi, "[redacted]")
+    .replace(email, "[redacted]")
+    .replace(token, "[redacted]")
+    .replace(phone, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** UTC calendar day, matching My Tasks and list_overdue_tasks. A due date later today is not overdue. */
+function openTaskDueLabel(dueAt: Date | null | undefined, now: Date): string | null {
+  const due = describeTaskDueDate(dueAt, now);
+  if (!due) return null;
+  if (due.timing === "past") return "overdue";
+  if (due.timing === "today") return "today";
+  return due.label;
+}
+
+function compareOpenTasks(
+  left: { id: string; dueAt: Date | null; createdAt: Date },
+  right: { id: string; dueAt: Date | null; createdAt: Date },
+  now: Date
+) {
+  const rank = (row: { dueAt: Date | null }) => {
+    const label = openTaskDueLabel(row.dueAt, now);
+    if (label === "overdue") return 0;
+    if (label) return 1;
+    return 2;
+  };
+  const group = rank(left) - rank(right);
+  if (group) return group;
+  const leftDue = left.dueAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  const rightDue = right.dueAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  if (leftDue !== rightDue) return leftDue - rightDue;
+  const created = left.createdAt.getTime() - right.createdAt.getTime();
+  if (created) return created;
+  return left.id.localeCompare(right.id);
 }
 
 function oneLine(value: string | null | undefined, fallback: string) {
@@ -187,6 +252,7 @@ export class AskStoryBoardService {
       case "next_show_deal": read = await this.nextShowDeal(artistId, now); break;
       case "next_show": read = await this.nextShow(artistId, now); break;
       case "next_rehearsal": read = await this.nextRehearsal(artistId, now); break;
+      case "open_tasks": read = await this.openTasks(artistId, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
@@ -724,6 +790,59 @@ export class AskStoryBoardService {
     return evidence(row.id, row.title, moneyHref("deal", row.id),
       `${row.title} · ${row.status}${row.offerAmountMinor != null ? ` · ${amount(row.offerAmountMinor, row.currency)}` : ""}`,
       { type: "deal", status: row.status, feeMinor: row.offerAmountMinor, currency: currencyCode(row.currency) });
+  }
+
+  private async openTasks(artistId: string, now: Date): Promise<Answer> {
+    const cutoff = taskOverdueUtcCutoff(now);
+    const openWhere = { artistId, status: { not: "done" as const } };
+    const [listed, openScan, overdueScan] = await Promise.all([
+      this.prisma.client.task.findMany({
+        where: openWhere,
+        select: { id: true, artistId: true, title: true, status: true, dueAt: true, blockedReason: true, createdAt: true },
+        orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }],
+        take: OPEN_TASK_LIST
+      }),
+      this.prisma.client.task.findMany({
+        where: openWhere,
+        select: { id: true, artistId: true, status: true },
+        take: OPEN_TASK_COUNT_CAP + 1
+      }),
+      this.prisma.client.task.findMany({
+        where: { artistId, status: { not: "done" }, dueAt: { lt: cutoff } },
+        select: { id: true, artistId: true, status: true, dueAt: true },
+        take: OPEN_TASK_COUNT_CAP + 1
+      })
+    ]);
+    const ownOpen = openScan.filter((row) => row.artistId === artistId && row.status !== "done");
+    const openCapped = ownOpen.length > OPEN_TASK_COUNT_CAP;
+    const openCount = Math.min(ownOpen.length, OPEN_TASK_COUNT_CAP);
+    const ownOverdue = overdueScan.filter((row) => row.artistId === artistId && row.status !== "done" && describeTaskDueDate(row.dueAt, now)?.timing === "past");
+    const overdueCapped = ownOverdue.length > OPEN_TASK_COUNT_CAP;
+    const overdueCount = Math.min(ownOverdue.length, OPEN_TASK_COUNT_CAP);
+    const tasksLink = evidence("open-tasks", "Tasks", "/tasks", openCount ? `${openCount} open` : "No open tasks", {
+      type: "task", open: openCount, overdue: overdueCount
+    });
+    if (!openCount) {
+      return { answer: "This band has no open tasks.\nOpen tasks at /tasks.", evidence: [tasksLink] };
+    }
+    const shown = listed
+      .filter((row) => row.artistId === artistId && row.status !== "done")
+      .sort((left, right) => compareOpenTasks(left, right, now))
+      .slice(0, OPEN_TASK_SHOWN);
+    const openSummary = openCapped ? `At least ${OPEN_TASK_COUNT_CAP} open tasks` : `${openCount} open ${openCount === 1 ? "task" : "tasks"}`;
+    const overdueSummary = overdueCapped ? `At least ${OPEN_TASK_COUNT_CAP} overdue` : overdueCount > 0 ? `${overdueCount} overdue` : "";
+    const summary = overdueSummary ? `${openSummary}. ${overdueSummary}.` : `${openSummary}.`;
+    const lines = shown.map((task) => {
+      const title = scrubTaskText(task.title) || "Task";
+      const status = task.status === "blocked" ? "blocked" : task.status === "in_progress" ? "in progress" : "todo";
+      const due = openTaskDueLabel(task.dueAt, now);
+      const reason = task.status === "blocked" ? scrubTaskText(task.blockedReason) : "";
+      return `• ${status} — ${title}${due ? ` — ${due}` : ""}${reason ? ` — ${reason}` : ""}`;
+    });
+    return {
+      answer: [summary, ...lines, "Open tasks at /tasks."].join("\n"),
+      evidence: [tasksLink]
+    };
   }
 
   private async overview(artistId: string, question: string, now: Date): Promise<Answer> {
