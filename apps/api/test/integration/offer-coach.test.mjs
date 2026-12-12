@@ -286,6 +286,90 @@ test("a missing timezone does not call a late show a Chicago weeknight or a pass
   assert.match(utc.draftBlocked, /passed/);
 });
 
+test("a tracked offer is one check on its deal, drafts in the venue's thread, and waits on one draft at a time", async () => {
+  const { artistId, actor } = await band();
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 50000, approvedAt: now } });
+  const body = "We can do $300 flat. March 13 works for us.";
+  const seeded = await offer(artistId, { name: "Example Tracked Room", feeMinor: 30000, snippet: body });
+  const track = (reply, text, at) => client.$transaction((tx) => deals.captureTrackedOffer(tx, artistId, reply,
+    readCampaignReply({ fromEmail: reply.fromEmail, subject: reply.subject, body: text, receivedAt: reply.receivedAt }), actor, at));
+  await track(seeded.reply, body, now);
+  const deal = await client.dealOffer.findFirstOrThrow({ where: { artistId, opportunityId: seeded.opportunity.id } });
+  const checks = async (at) => (await coach.list(artistId, at)).map(({ source, id, draftBlocked, draftWaiting, evaluation, version }) =>
+    ({ key: [source, id], draftBlocked, draftWaiting, evaluation, version }));
+
+  let listed = await checks(now);
+  assert.deepEqual(listed.map(({ key }) => key), [["deal", deal.id]], "the reply and its tracked deal are one offer check");
+  assert.equal(listed[0].draftBlocked, null);
+  assert.deepEqual(listed[0].evaluation.nextStep, { kind: "counter", amountMinor: 50000 });
+  const draft = await coach.prepare(artistId, "deal", deal.id, listed[0].version, actor, now);
+  const review = await client.approvalRequest.findUniqueOrThrow({ where: { id: draft.approvalId } });
+  assert.equal(review.payload.bookingReplyId, seeded.reply.id);
+  assert.equal(review.payload.drafts[0].message.threadId, seeded.reply.providerThreadId, "the draft answers in the venue's thread");
+  assert.equal((await checks(now))[0].draftWaiting, true);
+  await assert.rejects(deals.prepareCounter(artistId, deal.id, { feeMinor: 60000 }, actor, now),
+    (error) => error.status === 409 && /already waiting/.test(error.message));
+
+  const later = new Date(now.getTime() + 60_000);
+  const newerBody = "We can pay $400. March 13 still works.";
+  const newer = await client.bookingReply.create({
+    data: {
+      artistId, recipientId: seeded.reply.recipientId, opportunityId: seeded.opportunity.id, providerMessageId: `example-${randomUUID()}`,
+      providerThreadId: seeded.reply.providerThreadId, fromEmail: seeded.contact.email, subject: "Re: An offer", snippet: newerBody,
+      receivedAt: later, proposedDate: day, proposedFeeMinor: 40000, proposedCurrency: "USD", intent: "offer"
+    }
+  });
+  await track(newer, newerBody, later);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: draft.approvalId } })).status, "expired");
+  listed = await checks(later);
+  assert.deepEqual(listed.map(({ key, draftBlocked }) => [key, draftBlocked]), [[["deal", deal.id], null]], "the deal follows the newest offer in its thread");
+  assert.equal(listed[0].evaluation.payout.lowMinor, 40000);
+
+  await client.bookingReply.update({ where: { id: newer.id }, data: { processingStatus: "archived" } });
+  listed = await checks(later);
+  assert.deepEqual(listed.map(({ key, draftBlocked }) => [key, draftBlocked]), [[["deal", deal.id], null]], "archiving the reply keeps the deal's offer usable");
+  assert.equal(listed[0].evaluation.payout.lowMinor, 40000);
+  await coach.prepare(artistId, "deal", deal.id, listed[0].version, actor, later);
+  await assert.rejects(deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, actor, later),
+    (error) => error.status === 409 && /already waiting/.test(error.message));
+
+  const latest = new Date(later.getTime() + 60_000);
+  await client.bookingReply.create({
+    data: {
+      artistId, recipientId: seeded.reply.recipientId, opportunityId: seeded.opportunity.id, providerMessageId: `example-${randomUUID()}`,
+      providerThreadId: seeded.reply.providerThreadId, fromEmail: seeded.contact.email, subject: "Re: An offer",
+      snippet: "Can you send your stage plot?", receivedAt: latest, intent: "needs_info"
+    }
+  });
+  const stale = (await checks(latest)).find(({ key }) => key[0] === "deal");
+  assert.match(stale.draftBlocked, /Open the latest venue reply/, "a newer message in the thread still needs review first");
+  assert.equal(await client.approvalRequest.count({ where: { artistId, status: { in: ["pending", "approved"] } } }), 1);
+  assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted" } }), 0);
+  assert.deepEqual(providerWork, []);
+});
+
+test("a counter on a booking-only deal is the waiting draft for that offer's check", async () => {
+  const { artistId, actor } = await band();
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 50000, approvedAt: now } });
+  const venue = await client.venue.create({
+    data: { artistId, name: "Example Phone Room", city: "Example City", region: "Example Region", capacity: 100, driveMinutesFromBase: 0 }
+  });
+  const opportunity = await client.bookingOpportunity.create({
+    data: { artistId, venueId: venue.id, title: "Example Phone Room show", stage: "offer", targetDate: day, proposedFeeMinor: 30000, proposedCurrency: "USD" }
+  });
+  const { deal } = await deals.start(artistId, { opportunityId: opportunity.id }, actor, now);
+  await client.dealOffer.update({ where: { id: deal.id }, data: { buyerEmail: "booker-phone@example.test" } });
+  assert.equal((await coach.list(artistId, now)).find(({ id }) => id === deal.id).draftWaiting, false);
+
+  const counter = await deals.prepareCounter(artistId, deal.id, { feeMinor: 50000 }, actor, now);
+  const waiting = (await coach.list(artistId, now)).find(({ id }) => id === deal.id);
+  assert.equal(waiting.draftWaiting, true, "the counter is this offer's waiting draft");
+  await assert.rejects(coach.prepare(artistId, "deal", deal.id, waiting.version, actor, now),
+    (error) => error.status === 409 && /already waiting/.test(error.message));
+  assert.deepEqual((await client.approvalRequest.findMany({ where: { artistId }, select: { id: true } })).map(({ id }) => id), [counter.approval.id]);
+  assert.deepEqual(providerWork.splice(0), ["notification"], "only the in-app approval notice; no provider was touched");
+});
+
 test("a newer offer expires a waiting counter draft for that booking", async () => {
   const { artistId, actor } = await band();
   await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 50000, approvedAt: now } });

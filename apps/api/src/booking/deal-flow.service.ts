@@ -451,6 +451,17 @@ export class DealFlowService {
         const open = await tx.approvalRequest.count({ where: { artistId, id: previous.approvalId, status: { in: OPEN_APPROVAL } } });
         if (open) throw new ConflictException("A counter for this deal is already waiting in Approvals.");
       }
+      const sameOffer = [
+        ...(deal.opportunityId ? [{ opportunityId: deal.opportunityId }] : []),
+        ...(replyId ? [{ payload: { path: ["bookingReplyId"], equals: replyId } }] : [])
+      ];
+      const reviews = sameOffer.length ? await tx.approvalRequest.findMany({
+        where: { artistId, status: { in: OPEN_APPROVAL }, actionType: { in: ["outbound_email_batch", "booking_agent_reply_review"] }, OR: sameOffer },
+        select: { payload: true }
+      }) : [];
+      if (reviews.some((row) => typeof payloadObject(row.payload).offerCoachKey === "string")) {
+        throw new ConflictException("A draft for this offer is already waiting in Approvals. Review it there before writing a counter.");
+      }
       const to = deal.buyerEmail ?? deal.contact?.email;
       if (!to) throw new BadRequestException("Add the venue's email to the deal first.");
       await assertVenuesContactable(tx, artistId, [deal.opportunity?.venueId, deal.contact?.venueId]);
@@ -464,7 +475,8 @@ export class DealFlowService {
         actionType: "outbound_email_batch",
         payload: {
           drafts: [{ message: { to, subject: draft.subject, body: draft.body, ...(thread ? { threadId: thread.providerThreadId } : {}) } }],
-          ...(thread ? { bookingReplyId: thread.id } : {})
+          ...(thread ? { bookingReplyId: thread.id } : {}),
+          dealCounterFor: deal.id
         },
         opportunityId: deal.opportunityId,
         proposedBy: actor.actorLabel,
