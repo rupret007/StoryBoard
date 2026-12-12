@@ -164,6 +164,29 @@ test("show day and the venue pipeline ignore another band's records", () => {
   assert.equal(rows[0].name, "Own Hall");
 });
 
+test("last touch at 7 PM Central stays on that Central day and re-pitch dates stay UTC", () => {
+  const sevenPmCentral = new Date("2026-12-13T01:00:00.000Z");
+  const rows = venuePipelineRows([
+    { id: "hall", name: "Hall", city: "Dallas", nextContactAt: "2026-12-20T00:00:00.000Z" }
+  ], [
+    { venueId: "hall", stage: "outreach", updatedAt: "2026-12-13T01:00:00.000Z" },
+    { venueId: "hall", stage: "conversation", updatedAt: "2026-12-12T23:30:00.000Z" }
+  ], sevenPmCentral, null, "America/Chicago");
+  assert.match(rows[0].lastTouch, /Dec 12/);
+  assert.match(rows[0].lastTouch, /\(today\)/);
+  assert.doesNotMatch(rows[0].lastTouch, /Dec 13/);
+  assert.match(rows[0].nextRepitch, /Dec 20/);
+  assert.doesNotMatch(rows[0].nextRepitch, /\(today\)/);
+
+  const fallback = venuePipelineRows([
+    { id: "hall", name: "Hall", city: "Dallas" }
+  ], [
+    { venueId: "hall", stage: "outreach", updatedAt: "2026-12-13T01:00:00.000Z" }
+  ], sevenPmCentral);
+  assert.match(fallback[0].lastTouch, /Dec 12/);
+  assert.match(fallback[0].lastTouch, /\(today\)/);
+});
+
 function mountToday(nextShows) {
   let mounted;
   const doubles = {
@@ -307,6 +330,45 @@ test("venue stage pills filter real rows and switching bands does not contact a 
   elements(booked).find((node) => node.type === "button" && textOf(node) === "Stalemate").props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ path: "/auth/session/artist", json: { artistId: "b" } }]);
+});
+
+test("another band's name on Venues stays in the switcher, and booking inbox does not print memberships", () => {
+  let mounted;
+  const { VenuePipelineBoard } = loadWebModule("../src/app/(app)/venues/venue-pipeline-board.tsx", {
+    imports: {
+      "@storyboard/ui": { Badge: "span" },
+      "next/navigation": { useRouter: () => ({ refresh() {} }) },
+      "@/lib/api": { apiFetch: async () => ({}) },
+      "@/lib/band-manager-view": bandManagerView,
+      react: { useState: (value) => mounted.useState(value) }
+    }
+  });
+  mounted = mountComponent(VenuePipelineBoard);
+  const view = mounted.render({
+    venues: [
+      { id: "own", artistId: "stale", name: "Stalemate Hall", city: "Dallas" },
+      { id: "other", artistId: "rad", name: "Rad Dad Hall", city: "Austin" }
+    ],
+    opportunities: [
+      { venueId: "own", artistId: "stale", stage: "outreach", updatedAt: "2030-06-09T12:00:00.000Z" },
+      { venueId: "other", artistId: "rad", stage: "hold", updatedAt: "2030-06-10T12:00:00.000Z" }
+    ],
+    opportunitiesLoadError: false,
+    memberships: [{ artistId: "rad", artistName: "Rad Dad" }, { artistId: "stale", artistName: "Stalemate" }],
+    currentArtistId: "stale"
+  });
+  const cards = elements(view).filter(({ type }) => type === "li");
+  assert.equal(cards.length, 1);
+  assert.match(textOf(cards[0]), /Stalemate Hall/);
+  assert.doesNotMatch(textOf(cards[0]), /Rad Dad/);
+  const switcher = elements(view).find((node) => node.props?.["aria-label"] === "Band");
+  assert.match(textOf(switcher), /Rad Dad/);
+  assert.match(textOf(switcher), /Stalemate/);
+
+  const inbox = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  assert.match(inbox, /artistId/);
+  assert.doesNotMatch(inbox, /artistName/);
+  assert.doesNotMatch(inbox, /memberships/);
 });
 
 test("the phone tab bar matches the server on first paint and is stage chrome when shown", () => {

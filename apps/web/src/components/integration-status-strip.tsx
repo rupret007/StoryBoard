@@ -83,7 +83,7 @@ export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistI
       {!gConnected && canConnectGoogle ? (
         <a
           href={connectHref}
-          className="rounded-md border border-cyan-500/30 px-2 py-0.5 font-medium text-cyan-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
+          className="inline-flex min-h-11 items-center rounded-md border border-cyan-500/30 px-3 font-medium text-cyan-200 transition hover:border-cyan-400/50 hover:text-cyan-100"
         >
           {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
         </a>

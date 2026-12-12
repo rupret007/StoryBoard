@@ -2,8 +2,8 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PageHeader } from "@storyboard/ui";
 import { isValidIanaTimeZone } from "@storyboard/shared";
-import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import { calendarMonthRange, calendarMonthWeeks, groupCalendarEvents, isCalendarMonth, shiftCalendarMonth } from "@/lib/calendar";
+import { serverApiFetch, serverBandAccess, serverBandZone } from "@/lib/api-server";
+import { calendarMonthRange, calendarMonthWeeks, calendarToday, groupCalendarEvents, isCalendarMonth, shiftCalendarMonth } from "@/lib/calendar";
 import type { BandEvent, Venue } from "@/lib/types";
 import { CalendarFeedCard, type FeedStatus } from "./calendar-feed-card";
 
@@ -119,14 +119,15 @@ export default async function CalendarPage({ searchParams }: {
   searchParams: Promise<{ view?: string | string[]; month?: string | string[] }>;
 }) {
   const params = await searchParams;
-  const today = new Date().toISOString().slice(0, 10);
+  const band = await serverBandAccess().catch(() => null);
+  const zone = band ? await serverBandZone(band.artistId) : null;
+  const today = calendarToday(new Date(), zone);
   const month = isCalendarMonth(params.month) ? params.month : today.slice(0, 7);
   const view: View = params.view === "month" ? "month" : "agenda";
   const { from, to } = calendarMonthRange(month);
   const label = monthLabel.format(new Date(from));
   const previous = shiftCalendarMonth(month, -1);
   const next = shiftCalendarMonth(month, 1);
-  const band = await serverBandAccess().catch(() => null);
   const [events, feed] = band ? await Promise.all([
     serverApiFetch<CalendarEvent[]>(`/events/calendar?from=${from}&to=${to}`, { artistId: band.artistId, cache: "no-store" }).catch(() => null),
     serverApiFetch<FeedStatus>("/calendar-feed", { artistId: band.artistId, cache: "no-store" }).catch(() => null)
@@ -146,7 +147,7 @@ export default async function CalendarPage({ searchParams }: {
         <nav aria-label="Calendar view" className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-0.5">
           {(["month", "agenda"] as const).map((option) => (
             <Link key={option} href={calendarHref(option, month)} aria-current={view === option ? "page" : undefined}
-              className={`inline-flex min-h-10 items-center rounded-md px-2 text-sm font-medium sm:px-3 ${view === option ? "bg-[var(--accent-muted)] text-[var(--accent)]" : "text-[var(--text-secondary)] hover:bg-[var(--surface-2)]"}`}>{option === "month" ? "Month" : "Agenda"}</Link>
+              className={`inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium sm:px-3 ${view === option ? "bg-[var(--accent-muted)] text-[var(--accent)]" : "text-[var(--text-secondary)] hover:bg-[var(--surface-2)]"}`}>{option === "month" ? "Month" : "Agenda"}</Link>
           ))}
         </nav>
       </div>

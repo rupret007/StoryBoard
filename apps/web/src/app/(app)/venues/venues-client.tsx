@@ -562,7 +562,7 @@ function VenueRow({
       <td role="cell" className="min-w-0 px-4 py-3">
         <input
           disabled={!canManage}
-          className="w-full rounded-md border border-transparent bg-transparent px-1 py-1 font-medium text-[var(--text-primary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          className="min-h-11 w-full rounded-md border border-transparent bg-transparent px-2 font-medium text-[var(--text-primary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
           aria-label="Venue name"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -570,7 +570,7 @@ function VenueRow({
         />
         <input
           disabled={!canManage}
-          className="mt-1 w-full rounded-md border border-transparent bg-transparent px-1 py-1 text-xs text-[var(--text-secondary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          className="mt-1 min-h-11 w-full rounded-md border border-transparent bg-transparent px-2 text-xs text-[var(--text-secondary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
           aria-label={`Genres for ${venue.name}`}
           placeholder="Genres, comma separated"
           value={genres}
@@ -583,7 +583,7 @@ function VenueRow({
       <td role="cell" className="min-w-0 px-4 py-3">
         <input
           disabled={!canManage}
-          className="w-full rounded-md border border-transparent bg-transparent px-1 py-1 text-[var(--text-primary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
+          className="min-h-11 w-full rounded-md border border-transparent bg-transparent px-2 text-[var(--text-primary)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)]"
           aria-label="Venue city"
           value={city}
           onChange={(e) => setCity(e.target.value)}

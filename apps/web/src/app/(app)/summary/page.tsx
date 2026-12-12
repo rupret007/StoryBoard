@@ -192,7 +192,7 @@ export default async function SummaryPage() {
               Decisions, explicit execution, and provider reconciliation are separate steps.
             </p>
           </div>
-          <Link href="/approvals" className="text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]">
+          <Link href="/approvals" className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]">
             Open approval center
           </Link>
         </div>
@@ -301,7 +301,7 @@ function ApprovalSummaryList({
           <li key={approval.id}>
             <Link
               href={href}
-              className="line-clamp-2 hover:text-[var(--text-primary)]"
+              className="block min-h-11 min-w-0 py-2 [overflow-wrap:anywhere] hover:text-[var(--text-primary)]"
             >
               {approval.title}
             </Link>

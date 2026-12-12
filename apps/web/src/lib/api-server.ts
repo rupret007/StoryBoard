@@ -32,6 +32,20 @@ export async function serverBandAccess() {
   };
 }
 
+/** Recorded booking-agent zone, or null when it cannot be read. Does not create settings. */
+export async function serverBandZone(artistId: string) {
+  try {
+    const settings = await serverApiFetch<{ timeZone?: string | null }>("/booking-agent/settings", {
+      artistId,
+      cache: "no-store"
+    });
+    const zone = settings.timeZone?.trim();
+    return zone || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Forward the browser cookie jar to the StoryBoard API during RSC fetches
  * so session auth works on the server.

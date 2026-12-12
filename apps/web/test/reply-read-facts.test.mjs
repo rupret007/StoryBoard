@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWebModule } from "./component-harness.mjs";
 
-const { ReplyReadFacts, replyDayLabel, replyMoneyLabel, replyOfferedDates } = loadWebModule("../src/app/(app)/booking-inbox/reply-read-facts.tsx", {
+const { ReplyReadFacts, replyDayLabel, replyHoldExpiresOn, replyMoneyLabel, replyOfferedDates } = loadWebModule("../src/app/(app)/booking-inbox/reply-read-facts.tsx", {
   imports: { "react/jsx-runtime": undefined }
 });
 
@@ -60,6 +60,14 @@ test("model and hand-logged reads keep their own labels; low confidence says to 
   assert.equal(ReplyReadFacts({ reply: { summary: null }, id: "r2" }), null);
   // Bad stored shapes never throw.
   assert.doesNotMatch(render({ analysisMode: "rules", summary: "Ok.", questions: "not a list", evidence: [1, null, ""] }), /They asked|Why it was read/);
+});
+
+test("a hold expiry a week out uses the Central day at 7 PM Central, not the next UTC day", () => {
+  const sevenPmCentral = new Date("2026-12-13T01:00:00.000Z");
+  assert.equal(replyHoldExpiresOn("2026-12-20", undefined, sevenPmCentral, "America/Chicago"), "2026-12-19");
+  assert.equal(replyHoldExpiresOn("2026-12-20", undefined, sevenPmCentral, null), "2026-12-19");
+  assert.equal(replyHoldExpiresOn("2026-12-20", undefined, sevenPmCentral, "UTC"), "2026-12-20");
+  assert.equal(replyHoldExpiresOn("2026-12-18", "2026-12-15", sevenPmCentral, "America/Chicago"), "2026-12-15");
 });
 
 test("labels read the stored day in UTC and money in plain dollars", () => {

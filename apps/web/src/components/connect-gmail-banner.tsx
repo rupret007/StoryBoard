@@ -75,7 +75,7 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
       </span>
       <a
         href={connectHref}
-        className="inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--accent)] px-4 font-semibold text-[var(--on-accent)]"
+        className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-md bg-[var(--accent)] px-4 font-semibold text-[var(--on-accent)] sm:w-auto"
       >
         {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
       </a>

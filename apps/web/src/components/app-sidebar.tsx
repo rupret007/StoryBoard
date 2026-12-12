@@ -278,7 +278,7 @@ function ApprovalAttentionSummary({ approvalAttention, onNavigate }: { approvalA
           <div className="rounded-md bg-cyan-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-cyan-100/75">Execute</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-cyan-100">{approvalAttention.readyToExecute}</dd></div>
         </dl>
       )}
-      <Link href="/approvals" {...(onNavigate ? { onClick: onNavigate } : {})} className="mt-2 inline-block text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]">
+      <Link href="/approvals" {...(onNavigate ? { onClick: onNavigate } : {})} className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]">
         Open approval center
       </Link>
     </div>

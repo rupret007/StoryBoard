@@ -5,7 +5,7 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react
 import { dateTimeLocalToIso, formatRecordedShowTime, instantToDateTimeLocal } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { apiFetch } from "@/lib/api";
-import { rehearsalEndsAt, rsvpSummary, type Rehearsal, type RehearsalConflict, type RehearsalSuggestion } from "@/lib/rehearsals";
+import { rehearsalEndsAt, rehearsalQueryRange, rsvpSummary, type Rehearsal, type RehearsalConflict, type RehearsalSuggestion } from "@/lib/rehearsals";
 import { ConflictWarning } from "../operations/conflict-warning";
 import { FindRehearsalTime } from "./rehearsal-suggestions";
 
@@ -36,9 +36,7 @@ export function RehearsalsClient({ artistId, canManage }: { artistId: string; ca
   useEffect(() => {
     if (!browserZone) return;
     const controller = new AbortController();
-    const local = instantToDateTimeLocal(new Date(), browserZone);
-    const from = (local.ok ? local.value : new Date().toISOString()).slice(0, 10);
-    const to = new Date(Date.parse(from) + 91 * 86_400_000).toISOString().slice(0, 10);
+    const { from, to } = rehearsalQueryRange(new Date(), browserZone, 91);
     void apiFetch<Rehearsal[]>(`/rehearsals?from=${from}&to=${to}`, { artistId, signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;

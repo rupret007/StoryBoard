@@ -1,4 +1,5 @@
 import {
+  describeInstantDay,
   describeTaskDueDate,
   sanitizeMailtoHref,
   sanitizeOperatorHref,
@@ -355,10 +356,19 @@ function pipelineStage(venue: VenuePipelineInput, opportunities: readonly VenueP
   return "open";
 }
 
+/** Noon-UTC calendar dates (re-pitch). Real timestamps use `instantTouchLabel`. */
 function touchLabel(value: string | null | undefined, now: Date, empty: string, flagPast = true) {
   const described = describeTaskDueDate(value, now);
   if (!described) return empty;
   if (described.timing === "past" && flagPast) return `${described.label} (overdue)`;
+  if (described.timing === "today") return `${described.label} (today)`;
+  return described.label;
+}
+
+/** Last touch is an instant. Compare the band's calendar day, not the UTC day. */
+function instantTouchLabel(value: string | null | undefined, now: Date, empty: string, timeZone?: string | null) {
+  const described = describeInstantDay(value, now, timeZone);
+  if (!described) return empty;
   if (described.timing === "today") return `${described.label} (today)`;
   return described.label;
 }
@@ -373,7 +383,8 @@ export function venuePipelineRows(
   venues: readonly VenuePipelineInput[],
   opportunities: readonly VenuePipelineOpportunity[] | null,
   now: Date = new Date(),
-  artistId?: string | null
+  artistId?: string | null,
+  timeZone?: string | null
 ): VenuePipelineRow[] {
   const scopedVenues = artistId ? venues.filter((venue) => sameOpenBand(venue.artistId, artistId)) : venues;
   const scopedOpportunities = artistId && opportunities
@@ -391,7 +402,7 @@ export function venuePipelineRows(
       cityLine: cityLine || "City not recorded",
       stage,
       stageLabel: stage ? STAGE_LABEL[stage] : null,
-      lastTouch: scopedOpportunities ? touchLabel(latest, now, "No booking touch", false) : "Not loaded",
+      lastTouch: scopedOpportunities ? instantTouchLabel(latest, now, "No booking touch", timeZone) : "Not loaded",
       nextRepitch: touchLabel(venue.nextContactAt, now, "No re-pitch date"),
       doNotContact: venue.doNotContact === true
     };

@@ -1,3 +1,4 @@
+import { zonedDay } from "@storyboard/shared";
 import type { BookingReply } from "@/lib/types";
 
 type ReadReply = Pick<BookingReply, "summary" | "confidence" | "proposedDate" | "proposedDates" | "proposedFeeMinor" | "proposedCurrency" | "materialConditions" | "questions" | "analysisMode" | "evidence" | "intent"> & {
@@ -37,6 +38,15 @@ export function replyDayLabel(value: string | null | undefined) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** A week from the band's calendar day, never after the show date. Central when no zone is recorded. */
+export function replyHoldExpiresOn(showDate: string, holdExpiresOn: string | undefined, now: Date, timeZone?: string | null) {
+  const today = zonedDay(now, timeZone);
+  const soon = today
+    ? new Date(Date.parse(`${today}T00:00:00.000Z`) + 7 * 86_400_000).toISOString().slice(0, 10)
+    : showDate;
+  return holdExpiresOn && holdExpiresOn <= showDate ? holdExpiresOn : (soon <= showDate ? soon : showDate);
 }
 
 export function replyMoneyLabel(minor: number | null | undefined, currency: string | null | undefined) {
@@ -82,12 +92,7 @@ export function ReplyReadFacts({ reply, id, canHold, onHold, busy, holdExpiresOn
   if (money) facts.push(["Money", money]);
   if (reply.materialConditions) facts.push(["Deal in their words", reply.materialConditions]);
   const holdLike = Boolean(firstOffered) && (reply.intent === "interested" || reply.intent === "offer");
-  const defaultExpiry = (date: string) => {
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const soon = new Date(today.getTime() + 7 * 86_400_000).toISOString().slice(0, 10);
-    return holdExpiresOn && holdExpiresOn <= date ? holdExpiresOn : (soon <= date ? soon : date);
-  };
+  const defaultExpiry = (date: string) => replyHoldExpiresOn(date, holdExpiresOn, new Date());
   return (
     <section aria-labelledby={`reply-read-${id}`} className="mt-4 rounded-lg border border-[var(--border)] p-3" data-testid={`reply-read-${id}`}>
       <h3 id={`reply-read-${id}`} className="text-sm font-medium">{heading}</h3>
