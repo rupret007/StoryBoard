@@ -49,7 +49,11 @@ test("desktop navigation and phone More reveal Advanced on an active nested rout
     const defaultNav = renderNav("/band", options);
     assert.match(defaultNav, /href="\/band" aria-current="page"/);
     assert.match(defaultNav, /aria-expanded="false"[^>]*>[^]*?Advanced<\/button>/);
-    assert.doesNotMatch(defaultNav, /href="\/(?:operations|booking-agent)"/);
+    assert.doesNotMatch(defaultNav, /href="\/operations"(?!\?)/);
+    assert.doesNotMatch(defaultNav, /href="\/booking-agent"/);
+    assert.match(defaultNav, /href="\/show-day"/);
+    assert.match(defaultNav, /href="\/operations\?tab=music"/);
+    assert.match(defaultNav, /href="\/grok-bot"/);
     assert.match(renderNav("/booking-agent", options), /href="\/booking-agent" aria-current="page"[^>]*>[^]*?Booking agent/);
     assert.equal([...defaultNav.matchAll(/href="\/help\/glossary"/g)].length, 1);
 

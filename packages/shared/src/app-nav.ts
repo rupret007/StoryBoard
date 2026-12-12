@@ -30,6 +30,9 @@ const navLinks = [
   { href: "/setup", label: "Get started" },
   { href: "/band", label: "Band profile" },
   { href: "/manager", label: "Manager" },
+  { href: "/show-day", label: "Show Day" },
+  { href: "/operations?tab=music", label: "Setlists" },
+  { href: "/grok-bot", label: "Grok Bot" },
   { href: "/operations", label: APP_NAV_LABELS["/operations"] },
   { href: "/calendar", label: "Calendar" },
   { href: "/rehearsals", label: "Rehearsals" },
@@ -63,7 +66,8 @@ export type AppNavLink = {
 };
 
 const coreHrefs = new Set<AppNavHref>([
-  "/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/fans",
+  "/dashboard", "/setup", "/band", "/manager", "/show-day", "/operations?tab=music", "/grok-bot",
+  "/venues", "/contacts", "/fans",
   "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"
 ]);
 
@@ -125,8 +129,20 @@ export function mobileNavClusterActive(
   return mobileNavClusterRows(screen, showTeamLink).some((item) => navPathActive(item.href, pathname));
 }
 
-export function navPathActive(href: string, pathname: string | null): boolean {
+export function navPathActive(href: string, pathname: string | null, search?: string | null): boolean {
   if (!pathname) return false;
+  const queryIndex = href.indexOf("?");
+  const params = new URLSearchParams((search ?? "").replace(/^\?/, ""));
+  if (queryIndex >= 0) {
+    const path = href.slice(0, queryIndex);
+    if (pathname !== path) return false;
+    const wanted = new URLSearchParams(href.slice(queryIndex + 1));
+    for (const [key, value] of wanted) {
+      if (params.get(key) !== value) return false;
+    }
+    return true;
+  }
   if (href === "/dashboard") return pathname === "/dashboard" || pathname === "/";
+  if (href === "/operations" && pathname === "/operations" && params.get("tab") === "music") return false;
   return pathname === href || pathname.startsWith(`${href}/`);
 }

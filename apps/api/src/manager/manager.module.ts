@@ -2,15 +2,18 @@ import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
 import { BookingModule } from "../booking/booking.module";
+import { CommandsModule } from "../commands/commands.module";
 import { AskStoryBoardController } from "./ask-storyboard.controller";
 import { AskStoryBoardService } from "./ask-storyboard.service";
+import { ManagerAssistantController } from "./manager-assistant.controller";
+import { ManagerAssistantService } from "./manager-assistant.service";
 import { ManagerController } from "./manager.controller";
 import { ManagerService } from "./manager.service";
 
 @Module({
-  imports: [AuthModule, ApprovalsModule, BookingModule],
-  controllers: [ManagerController, AskStoryBoardController],
-  providers: [ManagerService, AskStoryBoardService],
+  imports: [AuthModule, ApprovalsModule, BookingModule, CommandsModule],
+  controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController],
+  providers: [ManagerService, AskStoryBoardService, ManagerAssistantService],
   exports: [ManagerService]
 })
 export class ManagerModule {}

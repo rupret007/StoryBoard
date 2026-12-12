@@ -1,0 +1,102 @@
+import "reflect-metadata";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const route = await import(pathToFileURL(join(dir, "../dist/manager/manager-assistant-route.js")).href);
+const serviceMod = await import(pathToFileURL(join(dir, "../dist/manager/manager-assistant.service.js")).href);
+const controllerSrc = readFileSync(join(dir, "../src/manager/manager-assistant.controller.ts"), "utf8");
+
+const operator = { id: "op1", email: "travis@example.test" };
+
+test("assistant routing keeps reads, drafts, chat, and outside research apart", () => {
+  assert.equal(route.classifyManagerAssistant("What's our next show?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("Who hasn't replied in 7 days?").route, "ask");
+  assert.equal(route.classifyManagerAssistant("Who hasn't replied in 7 days?").suggestGrokBot, false);
+  const draft = route.classifyManagerAssistant("Draft a venue follow-up");
+  assert.equal(draft.route, "command");
+  assert.equal(draft.commandIntent, "draft_venue_outreach");
+  assert.equal(route.classifyManagerAssistant("show pending approvals").commandIntent, "list_pending_approvals");
+  assert.equal(route.classifyManagerAssistant("Add a rehearsal Thursday").route, "chat");
+  const outside = route.classifyManagerAssistant("Look up the venue website");
+  assert.equal(outside.route, "outside");
+  assert.equal(outside.suggestGrokBot, true);
+  assert.equal(outside.grokKind, "research");
+  const call = route.classifyManagerAssistant("Call the venue about Friday");
+  assert.equal(call.route, "outside");
+  assert.equal(call.grokKind, "other");
+  const stale = route.classifyManagerAssistant("stale follow-ups after 14 days");
+  assert.equal(stale.commandIntent, "list_stale_followups");
+  assert.equal(stale.commandPayload.days, 14);
+});
+
+test("assistant replies stay deterministic when the model is off and do not execute drafts", async () => {
+  const calls = [];
+  const service = new serviceMod.ManagerAssistantService(
+    { ask: async (_artistId, _operator, question) => {
+      calls.push(["ask", question]);
+      return {
+        bandName: "Rad Dad",
+        answer: "Next show is Friday at Example Hall.",
+        citations: [{ id: "show-1", label: "Friday at Example Hall", href: "/operations/events/show-1" }],
+        proposal: null,
+        mode: "deterministic"
+      };
+    } },
+    { execute: async (_artistId, body) => {
+      calls.push(["execute", body.intent]);
+      return { intent: body.intent, dryRun: true, result: { count: 0, pendingApprovals: [] }, commandRunId: "run-1" };
+    } },
+    { chat: async (_artistId, input) => {
+      calls.push(["chat", input.message]);
+      return {
+        conversationId: "conv-1",
+        message: {
+          content: "I can add that rehearsal after you confirm the date and time.",
+          evidenceLinks: [{ id: "rehearsals", label: "Rehearsals", href: "/rehearsals" }],
+          proposedActions: [{ recommendationId: "rec-1", nextAction: "Add the rehearsal" }]
+        }
+      };
+    } }
+  );
+
+  const show = await service.reply("band-1", operator, { message: "What's our next show?" }, false);
+  assert.equal(show.mode, "deterministic");
+  assert.match(show.answer, /Friday at Example Hall/);
+  assert.equal(show.records[0].href, "/operations/events/show-1");
+  assert.equal(show.suggestGrokBot, false);
+
+  const draft = await service.reply("band-1", operator, { message: "Draft a venue follow-up" }, false);
+  assert.equal(draft.proposals[0].kind, "command");
+  assert.equal(draft.proposals[0].intent, "draft_venue_outreach");
+  assert.doesNotMatch(JSON.stringify(calls), /execute/);
+
+  const approvals = await service.reply("band-1", operator, { message: "show pending approvals" }, false);
+  assert.equal(approvals.mode, "command");
+  assert.match(approvals.answer, /Nothing is waiting/);
+
+  const rehearsal = await service.reply("band-1", operator, { message: "Add a rehearsal Thursday" }, true);
+  assert.equal(rehearsal.mode, "chat");
+  assert.equal(rehearsal.conversationId, "conv-1");
+  assert.equal(rehearsal.proposals[0].recommendationId, "rec-1");
+
+  const web = await service.reply("band-1", operator, { message: "Look up the venue website" }, false);
+  assert.equal(web.suggestGrokBot, true);
+  assert.equal(web.grokKind, "research");
+  assert.match(web.answer, /owner approves/);
+
+  await assert.rejects(
+    () => service.reply("band-1", operator, { message: "api_key=sk-live-secret" }, false),
+    /credentials/
+  );
+});
+
+test("POST /manager/assistant stays owner and member only", () => {
+  assert.match(controllerSrc, /@Controller\("manager\/assistant"\)/);
+  assert.match(controllerSrc, /assertCanMutateWorkflow/);
+  assert.match(controllerSrc, /x-artist-id/);
+  assert.match(controllerSrc, /managerAssistantSchema/);
+});

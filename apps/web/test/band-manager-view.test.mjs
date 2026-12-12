@@ -381,7 +381,8 @@ test("the phone tab bar matches the server on first paint and is stage chrome wh
     imports: {
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/show-day" },
-      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" },
+      "@/components/mobile/command-palette-items": { OPEN_ASK_MANAGER_EVENT: "storyboard:open-ask-manager" },
+      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg", MessageSquare: "svg" },
       react: { useState: () => [true, () => {}], useEffect: () => {} }
     }
   });
@@ -390,11 +391,14 @@ test("the phone tab bar matches the server on first paint and is stage chrome wh
   assert.match(markup, /href="\/dashboard"/);
   assert.match(markup, /href="\/show-day" aria-current="page"/);
   assert.match(markup, /Venues/);
+  assert.match(markup, /aria-label="Open Ask Manager"/);
+  assert.match(markup, />Ask</);
   const server = loadWebModule("../src/components/band-tab-bar.tsx", {
     imports: {
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/manager" },
-      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg" },
+      "@/components/mobile/command-palette-items": { OPEN_ASK_MANAGER_EVENT: "storyboard:open-ask-manager" },
+      "lucide-react": { CalendarDays: "svg", MapPin: "svg", Music: "svg", Tag: "svg", MessageSquare: "svg" },
       react: { useState: (value) => [value, () => {}], useEffect: () => {} }
     }
   });

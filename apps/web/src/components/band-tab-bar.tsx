@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarDays, MapPin, Music, Tag } from "lucide-react";
+import { CalendarDays, MapPin, MessageSquare, Music, Tag } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType } from "react";
+import { OPEN_ASK_MANAGER_EVENT } from "@/components/mobile/command-palette-items";
 
 const tabs: { href: string; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { href: "/dashboard", label: "Today", icon: CalendarDays },
@@ -42,7 +43,7 @@ export function BandTabBar() {
       aria-label="Band manager"
       data-app-chrome
       data-testid="band-tab-bar"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--canvas)]/95 backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 overflow-x-hidden border-t border-[var(--border)] bg-[var(--canvas)]/95 backdrop-blur lg:hidden"
     >
       <ul className="mx-auto flex max-w-lg">
         {tabs.map((tab) => {
@@ -53,14 +54,26 @@ export function BandTabBar() {
               <Link
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 border-t-2 px-1 text-[11px] font-semibold ${active ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--text-secondary)]"}`}
+                className={`flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-0.5 border-t-2 px-1 text-[11px] font-semibold ${active ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--text-secondary)]"}`}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                <span className="whitespace-nowrap">{tab.label}</span>
+                <span className="max-w-full truncate">{tab.label}</span>
               </Link>
             </li>
           );
         })}
+        <li className="min-w-0 flex-1">
+          <button
+            type="button"
+            data-testid="band-tab-ask"
+            aria-label="Open Ask Manager"
+            className="flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-0.5 border-t-2 border-transparent px-1 text-[11px] font-semibold text-[var(--text-secondary)]"
+            onClick={() => window.dispatchEvent(new Event(OPEN_ASK_MANAGER_EVENT))}
+          >
+            <MessageSquare className="h-5 w-5 shrink-0" aria-hidden />
+            <span className="max-w-full truncate">Ask</span>
+          </button>
+        </li>
       </ul>
     </nav>
   );

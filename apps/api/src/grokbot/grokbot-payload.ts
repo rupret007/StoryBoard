@@ -1,6 +1,8 @@
 import { GROKBOT_HANDOFF_KINDS, type GrokBotHandoffPacket, type GrokBotPlan } from "@storyboard/shared";
 
 export const GROKBOT_KINDS = GROKBOT_HANDOFF_KINDS;
+/** Outbound event name. Matches docs/grok-bot-handoff.md (`x-storyboard-event` and the JSON `event`). */
+export const GROKBOT_ESCALATION_EVENT = "storyboard.grokbot.escalation" as const;
 export type GrokBotKind = (typeof GROKBOT_KINDS)[number];
 
 /** The approved review-only packet plus the existing human-readable plan. */
@@ -11,7 +13,7 @@ export const GROKBOT_LOW_CONFIDENCE = 0.6;
 
 export type GrokBotEscalationPayloadV1 = {
   version: 1;
-  event: "storyboard.grokbot.escalation";
+  event: typeof GROKBOT_ESCALATION_EVENT;
   escalationId: string;
   createdAt: string;
   workspace: { id: string; slug: string };
@@ -55,7 +57,7 @@ export function buildGrokBotPayload(input: {
     : null;
   return {
     version: 1,
-    event: "storyboard.grokbot.escalation",
+    event: GROKBOT_ESCALATION_EVENT,
     escalationId: input.escalationId,
     createdAt: input.createdAt.toISOString(),
     workspace: { id: input.artist.id, slug: input.artist.slug },

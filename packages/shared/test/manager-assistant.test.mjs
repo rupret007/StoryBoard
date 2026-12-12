@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+
+const shared = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "../dist/index.js")).href);
+
+test("command results are sentences and links, never provider mode labels", () => {
+  const pending = shared.presentCommandResult({
+    intent: "list_pending_approvals",
+    result: {
+      count: 1,
+      pendingApprovals: [{ id: "ap1", title: "Draft outreach" }],
+      providerModes: { gmail: "mock", calendar: "mock" }
+    }
+  });
+  assert.equal(pending.answer, "1 approval waiting for a person.");
+  assert.equal(pending.records[0].href, "/approvals#approval-ap1");
+  assert.doesNotMatch(JSON.stringify(pending), /gmail:|mock|providerModes/);
+
+  const pipeline = shared.presentCommandResult({
+    intent: "booking_pipeline_health",
+    result: { stageCounts: { offer: 2, hold: 1 }, total: 3, providerModes: { gmail: "mock" } }
+  });
+  assert.match(pipeline.answer, /offer 2/);
+  assert.equal(pipeline.records[0].href, "/booking");
+
+  const ranked = shared.presentCommandResult({
+    intent: "rank_venues_by_fit",
+    result: { rankedVenues: [{ id: "v1", name: "Example Hall" }], providerModes: { ticketmaster: "mock" } }
+  });
+  assert.match(ranked.answer, /Example Hall/);
+  assert.equal(ranked.records[0].href, "/venues?venue=v1");
+
+  const unknown = shared.presentCommandResult({ intent: "unknown", result: { message: "No matching intent.", providerModes: { gmail: "mock" } } });
+  assert.match(unknown.answer, /Nothing is sent/);
+  assert.equal(unknown.records.length, 0);
+});
+
+test("draft commands stay confirmation cards until a person confirms", () => {
+  assert.equal(shared.commandNeedsConfirmation("draft_venue_outreach"), true);
+  assert.equal(shared.commandNeedsConfirmation("list_pending_approvals"), false);
+  const copy = shared.commandConfirmationCopy("draft_venue_outreach");
+  assert.match(copy.answer, /Nothing is emailed/);
+  assert.match(copy.label, /Prepare venue follow-up drafts/);
+});
+
+test("Grok handoff summaries carry the question and stay bounded", () => {
+  const summary = shared.grokHandoffSummary("Who books Friday?", "x".repeat(3000));
+  assert.match(summary, /^Question: Who books Friday\?/);
+  assert.ok(summary.length <= 2000);
+});
+
+test("OpenAI-compatible settings fall back without changing the default client", () => {
+  assert.deepEqual(shared.openAiCompatibleClientOptions({}), { apiKey: null });
+  assert.deepEqual(
+    shared.openAiCompatibleClientOptions({ OPENAI_API_KEY: "sk-existing", LLM_API_KEY: "replace-me", LLM_BASE_URL: "  " }),
+    { apiKey: "sk-existing" }
+  );
+  assert.deepEqual(
+    shared.openAiCompatibleClientOptions({ OPENAI_API_KEY: "sk-existing", LLM_API_KEY: "xai-key", LLM_BASE_URL: "https://api.x.ai/v1" }),
+    { apiKey: "xai-key", baseURL: "https://api.x.ai/v1" }
+  );
+  assert.equal(shared.managerLlmModel({}), "gpt-5.6-terra");
+  assert.equal(shared.managerLlmModel({ OPENAI_MODEL: "gpt-5.4", OPENAI_MANAGER_MODEL: "gpt-5.6-terra" }), "gpt-5.6-terra");
+  assert.equal(shared.managerLlmModel({ LLM_MODEL: "grok-4", OPENAI_MANAGER_MODEL: "gpt-5.6-terra" }), "grok-4");
+  assert.equal(shared.scopedLlmModel({}, "gpt-5.4", "gpt-5-mini"), "gpt-5.4");
+  assert.equal(shared.scopedLlmModel({ LLM_MODEL: "grok-4" }, "gpt-5.4", "gpt-5-mini"), "grok-4");
+  assert.equal(shared.scopedLlmModel({}, undefined, "gpt-5-mini"), "gpt-5-mini");
+});
+
+test("a custom LLM base URL never receives the OpenAI API key", () => {
+  const secret = "sk-existing";
+  for (const llmKey of [undefined, null, "", "   ", "replace-me"]) {
+    const options = shared.openAiCompatibleClientOptions({
+      OPENAI_API_KEY: secret,
+      LLM_BASE_URL: "https://api.x.ai/v1",
+      LLM_API_KEY: llmKey
+    });
+    assert.equal(options.apiKey, null);
+    assert.equal(options.baseURL, "https://api.x.ai/v1");
+    assert.equal(JSON.stringify(options).includes(secret), false);
+  }
+});
+
+test("Ask Manager starters stay short enough for a phone chip", () => {
+  assert.equal(shared.ASK_MANAGER_STARTERS.length, 4);
+  for (const prompt of shared.ASK_MANAGER_STARTERS) assert.ok(prompt.length < 80, prompt);
+});

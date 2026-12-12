@@ -36,6 +36,12 @@ const envSchema = z
     OPENAI_MODEL: z.string().optional(),
     OPENAI_ADVISOR_CONTEXT: z.enum(["aggregate", "full"]).default("aggregate"),
     OPENAI_MANAGER_MODEL: z.string().optional(),
+    LLM_BASE_URL: z.preprocess(
+      (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+      z.string().url().optional()
+    ),
+    LLM_API_KEY: z.string().optional(),
+    LLM_MODEL: z.string().optional(),
     BOOKING_SENDING_DOMAIN: z.string().trim().optional(),
     BOOKING_SENDING_DKIM_SELECTOR: z.string().trim().optional(),
     BOOKING_SENDING_IP: z.string().trim().optional(),
@@ -185,15 +191,55 @@ const envSchema = z
         });
       }
     }
+    if (data.LLM_BASE_URL) {
+      const llmKey = data.LLM_API_KEY?.trim();
+      if (!llmKey || llmKey === "replace-me") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "LLM_API_KEY is required when LLM_BASE_URL is set",
+          path: ["LLM_API_KEY"]
+        });
+      }
+      let endpoint: URL | null = null;
+      try {
+        endpoint = new URL(data.LLM_BASE_URL);
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "LLM_BASE_URL must be a valid absolute URL",
+          path: ["LLM_BASE_URL"]
+        });
+      }
+      if (endpoint) {
+        const localHttp = endpoint.protocol === "http:" && (endpoint.hostname === "localhost" || endpoint.hostname === "127.0.0.1");
+        if (data.NODE_ENV === "production") {
+          if (endpoint.protocol !== "https:") {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "LLM_BASE_URL must use https: in production",
+              path: ["LLM_BASE_URL"]
+            });
+          }
+        } else if (endpoint.protocol !== "https:" && !localHttp) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "LLM_BASE_URL may use http: only for localhost or 127.0.0.1 outside production",
+            path: ["LLM_BASE_URL"]
+          });
+        }
+      }
+    }
     if (!data.OPENAI_ENABLED) {
       return;
     }
-    const key = data.OPENAI_API_KEY?.trim();
-    if (!key || key === "replace-me") {
+    const key = [data.LLM_API_KEY, data.OPENAI_API_KEY]
+      .map((value) => value?.trim())
+      .find((value) => value && value !== "replace-me");
+    if (!key) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message:
-          "OPENAI_API_KEY must be set to a real key when OPENAI_ENABLED=true",
+          "OPENAI_API_KEY or LLM_API_KEY must be set to a real key when OPENAI_ENABLED=true",
         path: ["OPENAI_API_KEY"]
       });
     }

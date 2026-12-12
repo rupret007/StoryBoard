@@ -1,6 +1,7 @@
 /** Quick-jump targets for the phone command palette. Pure data — no fetches or writes. */
 
 export const OPEN_COMMAND_PALETTE_EVENT = "storyboard:open-command-palette";
+export const OPEN_ASK_MANAGER_EVENT = "storyboard:open-ask-manager";
 export const OPEN_APPROVAL_PREVIEW_EVENT = "storyboard:open-approval-preview";
 export const PALETTE_RECORD_LIMIT = 40;
 
@@ -70,6 +71,10 @@ export function buildPaletteItems(input: {
     page({ id: "page-today", label: "Today", href: "/dashboard", keywords: ["today", "dashboard", "home"] }),
     page({ id: "page-inbox", label: "Inbox / Approvals", href: "/approvals", keywords: ["inbox", "approvals", "decisions"] }),
     page({ id: "page-shows", label: "Shows", href: "/operations", keywords: ["shows", "gigs", "events", "band admin"] }),
+    page({ id: "page-show-day", label: "Show Day", href: "/show-day", keywords: ["show day", "day of", "advance"] }),
+    page({ id: "page-setlists", label: "Setlists", href: "/operations?tab=music", keywords: ["setlists", "setlist", "music", "songs"] }),
+    page({ id: "page-grok-bot", label: "Grok Bot", href: "/grok-bot", keywords: ["grok", "grok bot", "handoff", "research"] }),
+    page({ id: "page-manager", label: "Manager", href: "/manager", keywords: ["manager", "ask"] }),
     page({ id: "page-venues", label: "Venues", href: "/venues", keywords: ["venues", "rooms"] }),
     page({ id: "page-bands", label: "Bands", href: "/band", keywords: ["bands", "band profile"] }),
     page({

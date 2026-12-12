@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AskManagerDrawer } from "@/components/ask-manager-drawer";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
 import { BandTabBar } from "@/components/band-tab-bar";
 import { CommandBar } from "@/components/command-bar";
@@ -16,7 +17,8 @@ export function AppShell({
   operatorEmail,
   memberships,
   currentArtistId,
-  showTeamLink
+  showTeamLink,
+  membershipRole = "viewer"
 }: {
   children: ReactNode;
   approvalAttention: ApprovalLifecycleCounts | null;
@@ -26,6 +28,7 @@ export function AppShell({
   currentArtistId?: string | null;
   /** Owners see Team / membership admin */
   showTeamLink?: boolean;
+  membershipRole?: string;
 }) {
   return (
     <div className="flex min-h-screen">
@@ -44,6 +47,7 @@ export function AppShell({
           showTeamLink={showTeamLink === true}
         />
         <ApprovalPreviewSheet artistId={artistId ?? null} />
+        <AskManagerDrawer artistId={artistId ?? null} membershipRole={membershipRole} />
       </MobileChromeGate>
       <div className="contents" data-app-chrome>
         <AppSidebar

@@ -57,7 +57,7 @@ test("navigation has one labeled, tiered entry per href and the expected core ro
   assert.equal(new Set(APP_NAV_LINKS.map(({ href }) => href)).size, APP_NAV_LINKS.length);
   assert.deepEqual(
     APP_NAV_LINKS.filter(({ tier }) => tier === "core").map(({ href }) => href),
-    ["/dashboard", "/setup", "/band", "/manager", "/venues", "/contacts", "/fans", "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"]
+    ["/dashboard", "/setup", "/band", "/manager", "/show-day", "/operations?tab=music", "/grok-bot", "/venues", "/contacts", "/fans", "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"]
   );
   for (const { href, label, tier } of APP_NAV_LINKS) {
     assert.ok(tier === "core" || tier === "advanced", href);
@@ -99,6 +99,15 @@ test("the phone drawer puts advanced routes in More and each available href appe
   assert.equal(shared.mobileNavClusterActive("more", "/operations/events/example"), true);
   assert.equal(shared.mobileNavClusterActive("more", "/team"), false);
   assert.equal(shared.mobileNavClusterActive("more", "/team", true), true);
+  assert.equal(shared.navPathActive("/show-day", "/show-day"), true);
+  assert.equal(shared.navPathActive("/operations?tab=music", "/operations", "tab=music"), true);
+  assert.equal(shared.navPathActive("/operations?tab=music", "/operations", ""), false);
+  assert.equal(shared.navPathActive("/operations", "/operations", "?tab=music"), false);
+  assert.equal(shared.navPathActive("/operations", "/operations"), true);
+  assert.equal(shared.navPathActive("/grok-bot", "/grok-bot"), true);
+  assert.ok(shared.mobileNavClusterRows("more").some((item) => item.href === "/show-day" && item.label === "Show Day"));
+  assert.ok(shared.mobileNavClusterRows("more").some((item) => item.href === "/operations?tab=music" && item.label === "Setlists"));
+  assert.ok(shared.mobileNavClusterRows("more").some((item) => item.href === "/grok-bot" && item.label === "Grok Bot"));
 });
 
 test("S07 muted text at 14px or smaller meets 4.5:1 on app surfaces", () => {

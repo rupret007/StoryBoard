@@ -1,0 +1,217 @@
+import { z } from "zod";
+import type { StructuredCommandIntent } from "./schemas/command-execute";
+
+/** Starter prompts for the global Ask Manager drawer. */
+export const ASK_MANAGER_STARTERS = [
+  "What's our next show?",
+  "Who hasn't replied in 7 days?",
+  "Add a rehearsal Thursday",
+  "Draft a venue follow-up"
+] as const;
+
+export const managerAssistantSchema = z.object({
+  message: z.string().trim().min(1).max(4000),
+  conversationId: z.string().trim().min(1).max(80).nullable().optional()
+}).strict();
+
+export type ManagerAssistantRecord = { id: string; label: string; href: string };
+
+export type ManagerAssistantProposal =
+  | { kind: "command"; intent: StructuredCommandIntent; label: string; payload?: Record<string, number> }
+  | { kind: "campaign_follow_up"; recipientId: string; label: string }
+  | { kind: "quiet_venue_follow_up"; opportunityId: string; label: string }
+  | { kind: "recommendation"; recommendationId: string; label: string };
+
+export type ManagerAssistantMode = "deterministic" | "openai" | "command" | "chat";
+
+export type ManagerAssistantResponse = {
+  answer: string;
+  mode: ManagerAssistantMode;
+  records: ManagerAssistantRecord[];
+  proposals: ManagerAssistantProposal[];
+  suggestGrokBot: boolean;
+  /** research for outside lookup; other for a call or anything that is not a lookup. */
+  grokKind: "research" | "other";
+  conversationId: string | null;
+};
+
+const DEVELOPER_LABEL = /\b(?:gmail|cal|calendar|drive|bit|tm|bandsintown|ticketmaster)\s*:/i;
+
+export function grokHandoffSummary(question: string, answer: string): string {
+  return `Question: ${question.trim()}\n\nStoryBoard: ${answer.trim()}`.trim().slice(0, 2000);
+}
+
+function readable(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || DEVELOPER_LABEL.test(trimmed)) return null;
+  return trimmed;
+}
+
+function finiteCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function approvalHref(id: string) {
+  return `/approvals#approval-${encodeURIComponent(id)}`;
+}
+
+/**
+ * Human reply for a command run. Drops provider mode maps and other developer labels.
+ */
+export function presentCommandResult(payload: { intent?: unknown; result?: unknown }): { answer: string; records: ManagerAssistantRecord[] } {
+  const intent = typeof payload.intent === "string" ? payload.intent : "unknown";
+  const result = payload.result && typeof payload.result === "object" && !Array.isArray(payload.result)
+    ? payload.result as Record<string, unknown>
+    : {};
+  const records: ManagerAssistantRecord[] = [];
+  const approvalId = readable(result["approvalId"]);
+  if (approvalId) records.push({ id: approvalId, label: "Review the draft in Approvals", href: approvalHref(approvalId) });
+  const note = readable(result["note"]) ?? readable(result["message"]);
+
+  if (intent === "list_pending_approvals") {
+    const rows = Array.isArray(result["pendingApprovals"]) ? result["pendingApprovals"] : [];
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const item = row as Record<string, unknown>;
+      const id = readable(item["id"]);
+      const label = readable(item["title"]) ?? "Approval";
+      if (id) records.push({ id, label, href: approvalHref(id) });
+    }
+    const shown = finiteCount(result["count"]) ?? rows.length;
+    return {
+      answer: shown === 0 ? "Nothing is waiting in Approvals." : `${shown} approval${shown === 1 ? "" : "s"} waiting for a person.`,
+      records
+    };
+  }
+
+  if (intent === "list_overdue_tasks") {
+    const count = finiteCount(result["count"]) ?? (Array.isArray(result["overdueTasks"]) ? result["overdueTasks"].length : 0);
+    return {
+      answer: count === 0 ? "No tasks are overdue." : `${count} task${count === 1 ? " is" : "s are"} overdue.`,
+      records: [{ id: "tasks", label: "Open tasks", href: "/tasks" }]
+    };
+  }
+
+  if (intent === "list_stale_followups") {
+    const days = finiteCount(result["days"]) ?? 7;
+    const count = finiteCount(result["count"]) ?? 0;
+    return {
+      answer: count === 0
+        ? `Nobody on the follow-up list has gone quiet for ${days} days.`
+        : `${count} follow-up${count === 1 ? " has" : "s have"} been quiet for ${days} days.`,
+      records: [{ id: "tasks", label: "Open tasks", href: "/tasks" }]
+    };
+  }
+
+  if (intent === "booking_pipeline_health") {
+    const counts = result["stageCounts"] && typeof result["stageCounts"] === "object" ? result["stageCounts"] as Record<string, unknown> : {};
+    const parts = Object.entries(counts).flatMap(([stage, value]) => typeof value === "number" ? [`${stage} ${value}`] : []);
+    const total = finiteCount(result["total"]);
+    return {
+      answer: parts.length
+        ? `Booking pipeline${total != null ? ` (${total})` : ""}: ${parts.join(", ")}.`
+        : "The booking pipeline has no stage counts yet.",
+      records: [{ id: "booking", label: "Open the booking pipeline", href: "/booking" }]
+    };
+  }
+
+  if (intent === "rank_venues_by_fit") {
+    const ranked = Array.isArray(result["rankedVenues"]) ? result["rankedVenues"] : [];
+    const names: string[] = [];
+    for (const row of ranked.slice(0, 8)) {
+      if (!row || typeof row !== "object") continue;
+      const item = row as Record<string, unknown>;
+      const id = readable(item["id"]);
+      const name = readable(item["name"]);
+      if (!name) continue;
+      names.push(name);
+      if (id) records.push({ id, label: name, href: `/venues?venue=${encodeURIComponent(id)}` });
+    }
+    return {
+      answer: names.length ? `Venues by fit: ${names.join(", ")}.` : "No venues are stored for this band yet.",
+      records
+    };
+  }
+
+  if (intent === "draft_venue_outreach" || intent === "draft_release_checklist") {
+    return {
+      answer: note ?? "The draft is waiting in Approvals. Nothing is sent until a person approves it.",
+      records
+    };
+  }
+
+  if (intent === "research_booking_intel" || intent === "enqueue_research_refresh") {
+    return {
+      answer: note ?? "StoryBoard checked the records it already has. Outside research can go to Grok Bot after an owner approves.",
+      records: records.length ? records : [{ id: "grok-bot", label: "Grok Bot handoffs", href: "/grok-bot" }]
+    };
+  }
+
+  if (intent === "unknown") {
+    return { answer: "I can answer from this band's records, or you can confirm an action. Nothing is sent on its own.", records };
+  }
+
+  return { answer: note ?? "Done. Open the linked records to review.", records };
+}
+
+export function commandNeedsConfirmation(intent: StructuredCommandIntent): boolean {
+  return intent === "draft_venue_outreach" || intent === "draft_release_checklist" || intent === "enqueue_research_refresh";
+}
+
+export function commandConfirmationCopy(intent: StructuredCommandIntent): { answer: string; label: string } {
+  if (intent === "draft_venue_outreach") {
+    return {
+      answer: "I can prepare venue follow-up drafts for Approvals. Nothing is emailed until a person approves the draft.",
+      label: "Prepare venue follow-up drafts"
+    };
+  }
+  if (intent === "draft_release_checklist") {
+    return {
+      answer: "I can prepare a release checklist draft. It stays in Approvals until someone accepts it.",
+      label: "Prepare the release checklist"
+    };
+  }
+  return {
+    answer: "I can queue a research refresh. It does not contact venues or send email.",
+    label: "Queue a research refresh"
+  };
+}
+
+function realKey(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed === "replace-me") return null;
+  return trimmed;
+}
+
+/**
+ * OpenAI SDK options.
+ * A custom LLM_BASE_URL uses only LLM_API_KEY. A blank key stays unconfigured
+ * and must not fall back to OPENAI_API_KEY, or that secret would be sent to the other host.
+ * With no custom base URL, LLM_API_KEY still wins and the SDK keeps its default host.
+ */
+export function openAiCompatibleClientOptions(env: {
+  LLM_BASE_URL?: string | null | undefined;
+  LLM_API_KEY?: string | null | undefined;
+  OPENAI_API_KEY?: string | null | undefined;
+}): { apiKey: string | null; baseURL?: string } {
+  const baseURL = env.LLM_BASE_URL?.trim() || undefined;
+  if (baseURL) {
+    return { apiKey: realKey(env.LLM_API_KEY), baseURL };
+  }
+  return { apiKey: realKey(env.LLM_API_KEY) ?? realKey(env.OPENAI_API_KEY) };
+}
+
+/** Manager, assistant, and caption model. LLM_MODEL, then OPENAI_MANAGER_MODEL, then OPENAI_MODEL. */
+export function managerLlmModel(env: {
+  LLM_MODEL?: string | null | undefined;
+  OPENAI_MANAGER_MODEL?: string | null | undefined;
+  OPENAI_MODEL?: string | null | undefined;
+}, fallback = "gpt-5.6-terra"): string {
+  return env.LLM_MODEL?.trim() || env.OPENAI_MANAGER_MODEL?.trim() || env.OPENAI_MODEL?.trim() || fallback;
+}
+
+/** Feature-specific model. LLM_MODEL overrides it; otherwise the feature's own setting is unchanged. */
+export function scopedLlmModel(env: { LLM_MODEL?: string | null | undefined }, configured: string | null | undefined, fallback: string): string {
+  return env.LLM_MODEL?.trim() || configured?.trim() || fallback;
+}

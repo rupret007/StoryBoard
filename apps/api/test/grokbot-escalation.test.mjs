@@ -45,6 +45,12 @@ test("outbound webhook also carries a GitHub-style X-Hub-Signature-256 over the 
   const src = readFileSync(join(dir, "..", "src", "grokbot", "grokbot-escalations.service.ts"), "utf8");
   assert.match(src, /\[GROKBOT_HUB_SIGNATURE_HEADER\]: signGrokBotHubBody\(secret, body\)/);
   assert.match(src, /"x-storyboard-signature": signGrokBotBody\(secret, ts, body\)/);
+  assert.match(src, /"x-storyboard-event": GROKBOT_ESCALATION_EVENT/);
+  const payload = readFileSync(join(dir, "..", "src", "grokbot", "grokbot-payload.ts"), "utf8");
+  const docs = readFileSync(join(dir, "..", "..", "..", "docs", "grok-bot-handoff.md"), "utf8");
+  assert.match(payload, /GROKBOT_ESCALATION_EVENT = "storyboard\.grokbot\.escalation"/);
+  assert.match(docs, /x-storyboard-event: storyboard\.grokbot\.escalation/);
+  assert.doesNotMatch(src, /"x-storyboard-event": "grokbot\.escalation"/);
 });
 
 test("payload carries the documented fields and only a call includes the public phone", () => {
