@@ -84,3 +84,28 @@ test("a non-owner does not see the new invite link action", () => {
   }));
   assert.equal(tree.some((node) => String(node.props?.["aria-label"] ?? "").startsWith("New invite link")), false);
 });
+
+test("invite expiry stays on the band's evening when UTC has already turned the page", () => {
+  let component;
+  const { TeamClient } = loadWebModule("../src/app/(app)/team/team-client.tsx", {
+    imports: {
+      react: { useState: (initial) => component.useState(initial) },
+      "next/navigation": { useRouter: () => ({ refresh() {} }) },
+      "@/lib/api": { apiFetch: async () => { throw new Error("unused"); } },
+      "@storyboard/ui": { EmptyState: "p" }
+    }
+  });
+  component = mountComponent(TeamClient);
+  const tree = elements(component.render({
+    artistId: "band-a",
+    isOwner: true,
+    initialMembers: [],
+    initialInvites: [{ ...invite, expiresAt: "2026-12-13T01:30:00.000Z", deliveredAt: "2026-12-13T01:30:00.000Z", deliveryChannel: "gmail_draft" }],
+    currentOperatorId: "op-1",
+    timeZone: "America/Chicago"
+  }));
+  const body = text(tree);
+  assert.match(body, /Dec 12, 2026/);
+  assert.equal(body.includes("Dec 13"), false);
+  assert.match(body, /Draft ready — not sent · Dec 12, 2026/);
+});

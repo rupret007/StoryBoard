@@ -244,12 +244,40 @@ export type ShowSheetInput = {
   parkingNotes?: string | null | undefined;
   showNotes?: string | null | undefined;
   stagePath?: string | null | undefined;
+  /** Browser origin only. Never a request Host header. */
+  appOrigin?: string | null | undefined;
 };
 
 function recordedSheetLine(value: string | null | undefined) {
   const trimmed = value?.trim();
   if (!trimmed || trimmed === "undefined" || trimmed === "null") return null;
   return trimmed;
+}
+
+const STAGE_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/;
+
+/**
+ * Turn a same-app Stage Mode path into a link for a group text.
+ * Only a single-slash relative path may receive an http(s) origin.
+ * Protocol-relative paths such as `//evil.example` stay out of the sheet.
+ */
+export function resolveStageModeUrl(stagePath: string | null | undefined, appOrigin?: string | null) {
+  const path = recordedSheetLine(stagePath);
+  if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /\s/.test(path) || path.includes("://")) return null;
+  const origin = appOrigin?.trim().replace(/\/+$/, "") ?? "";
+  if (!origin) return path;
+  if (!STAGE_ORIGIN.test(origin)) return path;
+  return `${origin}${path}`;
+}
+
+/** Swap a relative Stage Mode line for a full URL when the browser origin is known. */
+export function showSheetForClipboard(sheet: string, stagePath: string | null | undefined, appOrigin?: string | null) {
+  const rows = sheet.split("\n").filter((row) => !row.startsWith("Stage mode: //"));
+  const relative = resolveStageModeUrl(stagePath, "");
+  const absolute = resolveStageModeUrl(stagePath, appOrigin);
+  if (!relative || !absolute || absolute === relative) return rows.join("\n");
+  const line = `Stage mode: ${relative}`;
+  return rows.map((row) => (row === line ? `Stage mode: ${absolute}` : row)).join("\n");
 }
 
 /** Plain-text show sheet for a group text. Missing fields are omitted. Nothing is sent. */
@@ -285,7 +313,7 @@ export function formatShowSheet(input: ShowSheetInput) {
   if (parking) lines.push(`Parking: ${parking}`);
   const notes = recordedSheetLine(input.showNotes);
   if (notes) lines.push(`Show notes: ${notes}`);
-  const stage = recordedSheetLine(input.stagePath);
+  const stage = resolveStageModeUrl(input.stagePath, input.appOrigin);
   if (stage) lines.push(`Stage mode: ${stage}`);
   return lines.join("\n");
 }
@@ -422,6 +450,7 @@ export function pickShowDayEvent<T extends ShowDayEventPick>(events: readonly T[
   if (requestedId) return scoped.find((event) => event.id === requestedId) ?? null;
   const gigs = scoped.filter((event) => event.type === "gig" && event.status !== "cancelled" && event.startsAt && Number.isFinite(Date.parse(event.startsAt)));
   const upcoming = gigs
+    .filter((event) => event.status !== "completed")
     .filter((event) => {
       const ends = showDayEffectiveEndMs(event);
       return ends != null && ends >= now.getTime();

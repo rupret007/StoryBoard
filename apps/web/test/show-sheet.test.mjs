@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatShowSheet } from "../src/lib/band-manager-view.ts";
+import { formatShowSheet, resolveStageModeUrl, showSheetForClipboard } from "../src/lib/band-manager-view.ts";
 
 test("the show sheet prints recorded fields and skips anything missing", () => {
   const full = formatShowSheet({
@@ -77,4 +77,46 @@ test("a 7 PM Central evening show stays on that Central date", () => {
   assert.equal(sheet.includes("Load-in"), false);
   assert.equal(sheet.includes("Doors"), false);
   assert.equal(sheet.includes("Curfew"), false);
+});
+
+test("stage mode is a full URL only for a safe relative path", () => {
+  const full = formatShowSheet({
+    title: "Trees",
+    stagePath: "/setlists/set-1/stage",
+    appOrigin: "https://storyboard.example"
+  });
+  assert.equal(full, ["Trees", "Stage mode: https://storyboard.example/setlists/set-1/stage"].join("\n"));
+
+  const relative = formatShowSheet({ title: "Trees", stagePath: "/setlists/set-1/stage", appOrigin: "" });
+  assert.equal(relative, ["Trees", "Stage mode: /setlists/set-1/stage"].join("\n"));
+  assert.equal(formatShowSheet({ title: "Trees", stagePath: "/setlists/set-1/stage" }).includes("http"), false);
+  assert.equal(resolveStageModeUrl("/setlists/set-1/stage", "   "), "/setlists/set-1/stage");
+
+  const evil = formatShowSheet({
+    title: "Trees",
+    stagePath: "//evil.example/stage",
+    appOrigin: "https://storyboard.example"
+  });
+  assert.equal(evil, "Trees");
+  assert.equal(evil.includes("evil.example"), false);
+  assert.equal(evil.includes("http"), false);
+  assert.equal(resolveStageModeUrl("//evil.example", "https://storyboard.example"), null);
+
+  const spoofed = formatShowSheet({
+    title: "Trees",
+    stagePath: "/setlists/set-1/stage",
+    appOrigin: "//evil.example"
+  });
+  assert.equal(spoofed.includes("evil.example"), false);
+  assert.match(spoofed, /Stage mode: \/setlists\/set-1\/stage$/);
+
+  const copied = showSheetForClipboard(
+    "Trees\nStage mode: /setlists/set-1/stage",
+    "/setlists/set-1/stage",
+    "https://storyboard.example"
+  );
+  assert.equal(copied, "Trees\nStage mode: https://storyboard.example/setlists/set-1/stage");
+  const blocked = showSheetForClipboard("Trees\nStage mode: //evil.example", "//evil.example", "https://storyboard.example");
+  assert.equal(blocked.includes("evil.example"), false);
+  assert.equal(blocked.includes("https://"), false);
 });

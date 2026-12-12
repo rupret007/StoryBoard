@@ -13,7 +13,7 @@ const sheet = (patch = {}) => ({
 });
 const shows = [{ id: "e1", title: "Example Hall show", type: "gig" }, { id: "r1", title: "Example rehearsal", type: "rehearsal" }];
 
-function load(requests, respond) {
+function load(requests, respond, globals = {}) {
   let component;
   let effect;
   let cleanup;
@@ -24,7 +24,7 @@ function load(requests, respond) {
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       react: { useState: (initial) => component.useState(initial), useEffect: (callback) => { effect = callback; } }
     },
-    globals: { Intl }
+    globals: { Intl, ...globals }
   });
   component = mountComponent(module.SettlementSheetCard);
   return {
@@ -216,4 +216,42 @@ test("post-show terms and merch prefill the draft while the actual door take is 
   await new Promise(setImmediate);
   assert.equal(sent(requests).at(-1)[3].includeRecordedMerch, true);
   assert.equal(sent(requests).at(-1)[3].deal.bonusMinor, 7500);
+});
+
+test("copy settlement summary is a 44px clipboard action with a manual fallback", async () => {
+  let copied = "";
+  const requests = [];
+  const recorded = sheet({
+    event: { id: "e1", title: "Example Hall show", startsAt: "2026-12-13T01:30:00.000Z", timezone: "America/Chicago" }
+  });
+  const card = load(requests, async () => recorded, {
+    navigator: { clipboard: { writeText: async (value) => { copied = value; } } }
+  });
+  const props = { artistId: "test-band", canManage: false, shows, settlements: [], onSaved() {} };
+  let tree = await card.loadSheet(props);
+  const button = elements(tree).find((node) => node.props?.["data-testid"] === "copy-settlement-summary");
+  assert.equal(text(button), "Copy settlement summary");
+  assert.match(button.props.className, /min-h-11/);
+  assert.equal(button.props.type, "button");
+  await button.props.onClick();
+  tree = card.component.render(props);
+  assert.match(copied, /Example Hall show/);
+  assert.match(copied, /Dec 12, 2026/);
+  assert.match(copied, /Net: \$375\.00/);
+  assert.equal(copied.includes("@"), false);
+  assert.match(text(tree), /Settlement summary copied\. Nothing was sent\./);
+  assert.equal(requests.length, 1);
+
+  const manual = load([], async () => recorded, {
+    navigator: { clipboard: { writeText: async () => { throw new Error("clipboard unavailable"); } } }
+  });
+  const blocked = await manual.loadSheet(props);
+  await elements(blocked).find((node) => node.props?.["data-testid"] === "copy-settlement-summary").props.onClick();
+  const fallback = manual.component.render(props);
+  const box = elements(fallback).find((node) => node.type === "textarea");
+  assert.match(text(fallback), /Select and copy the settlement summary\. Nothing was sent\./);
+  assert.match(box.props.value, /Net: \$375\.00/);
+  assert.match(box.props.className, /min-h-11/);
+  assert.match(box.props.className, /min-w-0/);
+  assert.equal(box.props.readOnly, true);
 });

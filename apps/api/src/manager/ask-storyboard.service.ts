@@ -12,7 +12,7 @@ import { ArtistMembershipRole, MembershipInviteStatus } from "../generated/prism
 import { deterministicShowReadiness } from "../operations/event-readiness";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
-import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, formatAskShowSchedule, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
+import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { ManagerService } from "./manager.service";
 
@@ -259,6 +259,17 @@ export class AskStoryBoardService {
     };
   }
 
+  /** Timezone of the next confirmed gig. Central when that show has no usable zone. */
+  private async nextShowTimeZone(artistId: string, now: Date) {
+    const event = await this.prisma.client.bandEvent.findFirst({
+      where: { artistId, type: "gig", status: "confirmed", startsAt: { gte: now } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      select: { artistId: true, timezone: true }
+    });
+    if (!event || event.artistId !== artistId) return askShowTimeZone(null);
+    return askShowTimeZone(event.timezone);
+  }
+
   private async pendingInvites(artistId: string, operatorId: string, now: Date): Promise<Answer> {
     const [membership, invites] = await Promise.all([
       this.prisma.client.artistMembership.findUnique({
@@ -292,9 +303,8 @@ export class AskStoryBoardService {
         evidence: [team]
       };
     }
-    const expiry = (value: Date) => new Intl.DateTimeFormat("en-US", {
-      month: "short", day: "numeric", year: "numeric", timeZone: "UTC"
-    }).format(value);
+    const zone = await this.nextShowTimeZone(artistId, now);
+    const expiry = (value: Date) => formatAskBandDate(value, zone);
     const lines = rows.map((invite) => `• ${invite.email} · expires ${expiry(invite.expiresAt)}`);
     return {
       answer: [
