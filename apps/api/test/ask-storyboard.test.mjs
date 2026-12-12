@@ -204,7 +204,8 @@ test("pending invites stay on this band and hide invitee details from non-owners
         assert.equal(where.expiresAt.gt.toISOString(), now.toISOString());
         return invites.filter((invite) => invite.artistId === where.artistId || invite.artistId === "band-b");
       }
-    }
+    },
+    bandEvent: { findFirst: async () => ({ artistId: "band-a", timezone: "America/Chicago" }) }
   };
   const service = askService(client);
   const member = await service.ask("band-a", { id: "member-1", email: "member@example.test" }, "who hasn't accepted their invite?", now);
@@ -226,6 +227,51 @@ test("pending invites stay on this band and hide invitee details from non-owners
   assert.match(empty.answer, /No pending invites are waiting for this band/);
   assert.match(empty.answer, /\/team/);
   assert.equal(JSON.stringify(empty).includes("@"), false);
+});
+
+test("pending invite expiry uses the next show's timezone, not UTC", async () => {
+  const now = new Date("2026-12-12T18:00:00.000Z");
+  const expiresAt = new Date("2026-12-13T01:30:00.000Z");
+  const queries = [];
+  const clientFor = (timezone) => ({
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    artistMembership: { findUnique: async () => ({ role: "owner", artistId: "band-a" }) },
+    artistMembershipInvite: {
+      findMany: async () => [{ id: "invite-1", artistId: "band-a", email: "player@example.test", expiresAt }]
+    },
+    bandEvent: {
+      findFirst: async (query) => {
+        queries.push(query);
+        assert.equal(query.where.artistId, "band-a");
+        assert.equal(query.where.type, "gig");
+        assert.equal(query.where.status, "confirmed");
+        assert.equal(query.where.startsAt.gte.toISOString(), now.toISOString());
+        if (timezone === "missing") return null;
+        if (timezone === "foreign") return { artistId: "band-b", timezone: "UTC" };
+        return { artistId: "band-a", timezone };
+      }
+    }
+  });
+  const owner = { id: "owner-1", email: "owner@example.test" };
+  const chicago = await askService(clientFor("America/Chicago")).ask("band-a", owner, "pending invites", now);
+  assert.match(chicago.answer, /Dec 12, 2026/);
+  assert.equal(chicago.answer.includes("Dec 13"), false);
+
+  const utc = await askService(clientFor("UTC")).ask("band-a", owner, "pending invites", now);
+  assert.match(utc.answer, /Dec 13, 2026/);
+
+  const fallback = await askService(clientFor("missing")).ask("band-a", owner, "pending invites", now);
+  assert.match(fallback.answer, /Dec 12, 2026/);
+  assert.equal(fallback.answer.includes("Dec 13"), false);
+
+  const invalid = await askService(clientFor("Not/AZone")).ask("band-a", owner, "pending invites", now);
+  assert.match(invalid.answer, /Dec 12, 2026/);
+  assert.equal(invalid.answer.includes("Dec 13"), false);
+
+  const foreign = await askService(clientFor("foreign")).ask("band-a", owner, "pending invites", now);
+  assert.match(foreign.answer, /Dec 12, 2026/);
+  assert.equal(foreign.answer.includes("Dec 13"), false);
+  assert.ok(queries.length >= 1);
 });
 
 test("question and answer remain on the audit row and are hidden from shared Activity and exports", () => {

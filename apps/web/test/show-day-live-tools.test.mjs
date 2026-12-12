@@ -9,14 +9,14 @@ function Link() {
   return null;
 }
 
-function mountTools(navigatorStub = { clipboard: { writeText: async () => { throw new Error("clipboard unavailable"); } } }) {
+function mountTools(navigatorStub = { clipboard: { writeText: async () => { throw new Error("clipboard unavailable"); } } }, windowStub) {
   let mounted;
   const { ShowDayLiveTools } = loadWebModule("../src/components/show-day-live-tools.tsx", {
     imports: {
       "next/link": { default: Link },
       react: { useState: (initial) => mounted.useState(initial) }
     },
-    globals: { navigator: navigatorStub }
+    globals: { navigator: navigatorStub, ...(windowStub ? { window: windowStub } : {}) }
   });
   mounted = mountComponent(ShowDayLiveTools);
   return {
@@ -85,4 +85,26 @@ test("copy show sheet writes the recorded text and falls back to a selectable bo
   assert.equal(box.props.value, sheet);
   assert.match(box.props.className, /min-h-\[44px\]/);
   assert.equal(box.props.readOnly, true);
+});
+
+test("copy show sheet turns a relative stage path into this site's full URL", async () => {
+  let copied = "";
+  const sheet = "Trees\nStage mode: /setlists/set-1/stage";
+  const view = mountTools(
+    { clipboard: { writeText: async (value) => { copied = value; } } },
+    { location: { origin: "https://storyboard.example" } }
+  );
+  const props = { stageHref: "/setlists/set-1/stage", attachHref: "/operations", sheet };
+  await elements(view.render(props)).find((node) => node.props?.["data-testid"] === "copy-show-sheet").props.onClick();
+  assert.equal(copied, "Trees\nStage mode: https://storyboard.example/setlists/set-1/stage");
+
+  let blocked = "";
+  const evil = mountTools(
+    { clipboard: { writeText: async (value) => { blocked = value; } } },
+    { location: { origin: "https://storyboard.example" } }
+  );
+  const poisoned = { stageHref: "//evil.example", attachHref: "/operations", sheet: "Trees\nStage mode: //evil.example" };
+  await elements(evil.render(poisoned)).find((node) => node.props?.["data-testid"] === "copy-show-sheet").props.onClick();
+  assert.equal(blocked.includes("evil.example"), false);
+  assert.equal(blocked.includes("https://"), false);
 });

@@ -51,7 +51,8 @@ export function askIntent(question: string): AskIntent {
 const ASK_SCHEDULE_LABELS = ["Load-in", "Doors", "Set", "Curfew"] as const;
 type AskScheduleLabel = (typeof ASK_SCHEDULE_LABELS)[number];
 
-function askZone(timezone: string | null | undefined) {
+/** Next-show zone, or Central when the stored zone is missing or not a real IANA name. */
+export function askShowTimeZone(timezone: string | null | undefined) {
   const zone = timezone?.trim() || "America/Chicago";
   try {
     Intl.DateTimeFormat("en-US", { timeZone: zone });
@@ -59,6 +60,16 @@ function askZone(timezone: string | null | undefined) {
   } catch {
     return "America/Chicago";
   }
+}
+
+export function formatAskBandDate(value: Date, timezone: string | null | undefined) {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: askShowTimeZone(timezone)
+  }).format(value);
 }
 
 function askClock(value: Date | string | null | undefined, zone: string) {
@@ -106,7 +117,7 @@ export function formatAskShowSchedule(input: {
   curfewAt?: Date | string | null;
   packetLines?: readonly string[] | null;
 }) {
-  const zone = askZone(input.timezone);
+  const zone = askShowTimeZone(input.timezone);
   const recorded: Record<AskScheduleLabel, Date | string | null | undefined> = {
     "Load-in": input.loadInAt,
     Doors: input.doorsAt,

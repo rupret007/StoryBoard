@@ -169,6 +169,26 @@ test("an in-progress show without an end stays on show day until curfew or two h
   assert.equal(pickShowDayEvent([finished, nextWeek], undefined, new Date("2030-06-16T21:00:00.000Z")).id, "next-week");
 });
 
+test("a completed gig without an end does not hold Show Day ahead of the next show", () => {
+  const completed = {
+    id: "done",
+    type: "gig",
+    status: "completed",
+    startsAt: "2030-06-16T20:00:00.000Z",
+    endsAt: null,
+    curfewAt: null
+  };
+  const next = { id: "next", type: "gig", status: "confirmed", startsAt: "2030-06-17T02:00:00.000Z" };
+  const during = new Date("2030-06-16T21:00:00.000Z");
+  assert.equal(pickShowDayEvent([completed, next], undefined, during).id, "next");
+  assert.equal(pickShowDayEvent([completed, next], "done", during).id, "done");
+  assert.equal(pickShowDayEvent([completed], undefined, during).id, "done");
+
+  const untilCurfew = { ...completed, id: "curfew-done", curfewAt: "2030-06-16T23:30:00.000Z" };
+  assert.equal(pickShowDayEvent([untilCurfew, next], undefined, during).id, "next");
+  assert.equal(pickShowDayEvent([untilCurfew], undefined, during).id, "curfew-done");
+});
+
 test("show day and the venue pipeline ignore another band's records", () => {
   const foreign = { id: "other-show", artistId: "band-b", type: "gig", status: "confirmed", startsAt: "2030-06-16T18:00:00.000Z" };
   const own = { id: "own-show", artistId: "band-a", type: "gig", status: "confirmed", startsAt: "2030-06-20T18:00:00.000Z" };
@@ -440,6 +460,7 @@ test("show day and venues pages read the existing records and do not post", asyn
   assert.match(showDay, /stageHref: setlistId \?/);
   assert.match(client, /ShowDayLiveTools/);
   assert.doesNotMatch(showDay, /method:\s*"POST"|method:\s*"PUT"/);
+  assert.doesNotMatch(showDay, /x-forwarded-host|headers\(\)|appOrigin/i);
   assert.doesNotMatch(client, /apiFetch\(|method:\s*"POST"|method:\s*"PUT"/);
   assert.match(venues, /serverApiFetch<BookingOpportunity\[\]>\("\/booking-opportunities", options\)/);
   assert.match(venues, /<VenuePipelineBoard /);

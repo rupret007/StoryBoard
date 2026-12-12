@@ -15,12 +15,13 @@ import {
 import { SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { formatSettlementSummary } from "@/lib/settlement-summary";
 import type { Settlement } from "@/lib/types";
 
 type Show = { id: string; title: string; type: string };
 
 export type SettlementSheet = {
-  event: { id: string; title: string };
+  event: { id: string; title: string; startsAt?: string | null; timezone?: string | null };
   settlement: { id: string; status: string; updatedAt: string } | null;
   currency: string;
   terms: SettlementDeal | null;
@@ -117,6 +118,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
   const gigs = shows.filter((show) => show.type === "gig");
   const finalized = settlements.some((row) => row.event.id === eventId && row.status === "finalized");
   const sheet = loaded?.event.id === eventId && (!finalized || loaded.settlement?.status === "finalized") ? loaded : null;
@@ -126,6 +128,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
     let cancelled = false;
     setMessage("");
     setError("");
+    setCopyState("idle");
     scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(eventId)}`, { cache: "no-store" })
       .then((next) => {
         if (cancelled) return;
@@ -227,10 +230,20 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
     ...split, amountMinor: previewNet != null && previewNet < 0 ? null : splitAmounts?.get(split.bandMemberId) ?? split.amountMinor
   })) ?? [];
   const set = (key: keyof Fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
+  const summary = sheet ? formatSettlementSummary(sheet) : "";
+
+  async function copySummary() {
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopyState("copied");
+    } catch {
+      setCopyState("manual");
+    }
+  }
 
   return (
-    <SurfaceCard>
-      <section id="settlement-sheet" aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet">
+    <SurfaceCard className="min-w-0">
+      <section id="settlement-sheet" aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet" className="min-w-0">
         <h2 id="settlement-sheet-heading" className="font-semibold">Show-night settlement sheet</h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">Work the band&apos;s pay out from the deal terms, take off this show&apos;s expenses, and split the rest. This records the numbers only. Nothing is paid or sent.</p>
         <label className="mt-3 block text-sm">
@@ -247,6 +260,18 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
         </label>
         {!gigs.length ? <p className="mt-2 text-xs text-[var(--text-muted)]">No shows to settle yet.</p> : null}
         {sheet ? (
+          <>
+          <div className="mt-3 min-w-0 space-y-2">
+            <button type="button" className="sb-btn-secondary min-h-11 w-full min-w-0" data-testid="copy-settlement-summary" onClick={() => copySummary()}>Copy settlement summary</button>
+            {copyState === "idle" ? <p className="text-xs text-[var(--text-muted)]">Copies the recorded payout onto this device. Nothing is sent.</p> : (
+              <p role="status" className="text-xs text-[var(--text-muted)]">
+                {copyState === "copied" ? "Settlement summary copied. Nothing was sent." : "Select and copy the settlement summary. Nothing was sent."}
+              </p>
+            )}
+            {copyState === "manual" ? (
+              <textarea aria-label="Settlement summary" className="sb-input box-border min-h-11 w-full min-w-0 max-w-full" readOnly value={summary} rows={8} />
+            ) : null}
+          </div>
           <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
             {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
             {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show&apos;s guarantee. Check it against the night.</p> : null}
@@ -342,6 +367,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
             {editable && !sheet.splits.length && !sheet.members.length ? <p className="text-xs text-[var(--text-muted)]">Add active members on the Band page to assign shares.</p> : null}
             {editable ? <button type="submit" className="sb-btn-primary min-h-11" disabled={busy}>{busy ? "Saving…" : "Save settlement sheet"}</button> : null}
           </form>
+          </>
         ) : eventId && !error ? <p role="status" className="mt-3 text-sm">Loading settlement sheet…</p> : null}
         {message ? <p role="status" className="mt-3 text-sm">{message}</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error} {!sheet ? <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reload sheet</button> : null}</p> : null}

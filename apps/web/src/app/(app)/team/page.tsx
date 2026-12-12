@@ -1,6 +1,7 @@
 import { TeamClient } from "@/app/(app)/team/team-client";
 import { EmptyState, PageHeader } from "@storyboard/ui";
 import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
+import { BAND_SHOW_TIME_ZONE, nextBandShowTimeZone } from "@/lib/band-local-time";
 import { UsersRound } from "lucide-react";
 import Link from "next/link";
 
@@ -78,30 +79,35 @@ export default async function TeamPage() {
   let loadError = false;
   let members: MemberRow[] = [];
   let invites: InviteRow[] = [];
+  let timeZone = BAND_SHOW_TIME_ZONE;
 
   if (isOwner) {
-    try {
-      members = await serverApiFetch<MemberRow[]>(
+    const [membersResult, invitesResult, eventsResult] = await Promise.allSettled([
+      serverApiFetch<MemberRow[]>(
         `/memberships?artistId=${encodeURIComponent(activeArtistId)}`,
         { cache: "no-store", artistId: activeArtistId }
-      );
-    } catch (e) {
-      loadError = true;
-      if (!(e instanceof ApiHttpError)) {
-        throw e;
-      }
-    }
-    try {
-      invites = await serverApiFetch<InviteRow[]>(
+      ),
+      serverApiFetch<InviteRow[]>(
         `/memberships/invites?artistId=${encodeURIComponent(activeArtistId)}`,
         { cache: "no-store", artistId: activeArtistId }
-      );
-    } catch (e) {
+      ),
+      serverApiFetch<Array<{ type?: string | null; status?: string | null; startsAt?: string | null; timezone?: string | null }>>(
+        "/events",
+        { cache: "no-store", artistId: activeArtistId }
+      )
+    ]);
+    if (membersResult.status === "fulfilled") members = membersResult.value;
+    else {
       loadError = true;
-      if (!(e instanceof ApiHttpError)) {
-        throw e;
-      }
+      if (!(membersResult.reason instanceof ApiHttpError)) throw membersResult.reason;
     }
+    if (invitesResult.status === "fulfilled") invites = invitesResult.value;
+    else {
+      loadError = true;
+      if (!(invitesResult.reason instanceof ApiHttpError)) throw invitesResult.reason;
+    }
+    if (eventsResult.status === "fulfilled") timeZone = nextBandShowTimeZone(eventsResult.value, new Date());
+    else if (!(eventsResult.reason instanceof ApiHttpError)) throw eventsResult.reason;
   }
 
   return (
@@ -113,6 +119,7 @@ export default async function TeamPage() {
       initialMembers={members}
       initialInvites={invites}
       currentOperatorId={me.operator.id}
+      timeZone={timeZone}
     />
   );
 }

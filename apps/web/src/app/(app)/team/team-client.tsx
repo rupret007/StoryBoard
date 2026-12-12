@@ -5,6 +5,7 @@ import { EmptyState } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { BAND_SHOW_TIME_ZONE, formatBandLocalDate, formatBandLocalDateTime, safeTimeZone } from "@/lib/band-local-time";
 
 type MemberRow = {
   id: string;
@@ -25,11 +26,11 @@ type InviteRow = {
   deliveryLastError: string | null;
 };
 
-function deliveryLabel(inv: InviteRow): string {
+function deliveryLabel(inv: InviteRow, timeZone: string): string {
   switch (inv.deliveryChannel) {
     case "gmail_draft":
       return inv.deliveredAt
-        ? `Draft ready — not sent · ${new Date(inv.deliveredAt).toLocaleString()}`
+        ? `Draft ready — not sent · ${formatBandLocalDateTime(inv.deliveredAt, timeZone)}`
         : "Draft only — not sent";
     case "mock":
       return "No email sent — share the invite link";
@@ -52,7 +53,8 @@ export function TeamClient({
   initialMembers,
   initialInvites,
   currentOperatorId,
-  loadError = false
+  loadError = false,
+  timeZone = BAND_SHOW_TIME_ZONE
 }: {
   artistId: string;
   isOwner: boolean;
@@ -60,7 +62,9 @@ export function TeamClient({
   initialInvites: InviteRow[];
   currentOperatorId: string;
   loadError?: boolean;
+  timeZone?: string | null;
 }) {
+  const bandZone = safeTimeZone(timeZone);
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
@@ -236,7 +240,7 @@ export function TeamClient({
           <button type="button" className="min-h-11 underline" onClick={() => {
             void navigator.clipboard.writeText(inviteResult.url).then(() => setCopied(true)).catch(() => setError("Select the invitation link and copy it manually."));
           }}>{copied ? "Link copied" : "Copy invitation link"}</button>
-          <p className="text-xs">Expires {new Date(inviteResult.expires).toLocaleDateString()}. Keep this link until your bandmate joins.</p>
+          <p className="text-xs">Expires {formatBandLocalDate(inviteResult.expires, bandZone)}. Keep this link until your bandmate joins.</p>
         </div>
       ) : null}
 
@@ -314,10 +318,10 @@ export function TeamClient({
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
                     {inv.role} · expires{" "}
-                    {new Date(inv.expiresAt).toLocaleDateString()}
+                    {formatBandLocalDate(inv.expiresAt, bandZone)}
                   </p>
                   <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                    {deliveryLabel(inv)}
+                    {deliveryLabel(inv, bandZone)}
                   </p>
                 </div>
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -340,7 +344,7 @@ export function TeamClient({
                       >
                         {reissueCopied ? "Link copied" : "Copy new invite link"}
                       </button>
-                      <p className="text-xs">Expires {new Date(reissued.expires).toLocaleDateString()}.</p>
+                      <p className="text-xs">Expires {formatBandLocalDate(reissued.expires, bandZone)}.</p>
                     </div>
                   ) : null}
                   <button

@@ -111,7 +111,7 @@ export class SettlementSheetService {
   async sheet(artistId: string, eventId: string, db: Db = this.db(), now = new Date()) {
     const event = await db.bandEvent.findFirst({
       where: { id: eventId, artistId },
-      select: { id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, currency: true, guaranteeMinor: true, depositMinor: true }
+      select: { id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, timezone: true, currency: true, guaranteeMinor: true, depositMinor: true }
     });
     if (!event) throw new NotFoundException("Show not found");
     const [settlement, deal, members, expenses] = await Promise.all([
@@ -190,7 +190,7 @@ export class SettlementSheetService {
     const splits = amounts.map((split) => ({ ...split, name: names.get(split.bandMemberId) ?? "Former member" }));
 
     return {
-      event: { id: event.id, title: event.title, type: event.type, startsAt: event.startsAt?.toISOString() ?? null },
+      event: { id: event.id, title: event.title, type: event.type, startsAt: event.startsAt?.toISOString() ?? null, timezone: event.timezone },
       settlement: settlement
         ? { id: settlement.id, status: settlement.status, grossMinor: settlement.grossMinor, netMinor: settlement.netMinor, updatedAt: settlement.updatedAt.toISOString() }
         : null,
