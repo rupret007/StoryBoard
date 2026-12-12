@@ -184,15 +184,22 @@ function realKey(value: string | null | undefined): string | null {
   return trimmed;
 }
 
-/** OpenAI SDK options. LLM_* wins; otherwise the existing OpenAI key is used and the base URL stays the SDK default. */
+/**
+ * OpenAI SDK options.
+ * A custom LLM_BASE_URL uses only LLM_API_KEY. A blank key stays unconfigured
+ * and must not fall back to OPENAI_API_KEY, or that secret would be sent to the other host.
+ * With no custom base URL, LLM_API_KEY still wins and the SDK keeps its default host.
+ */
 export function openAiCompatibleClientOptions(env: {
   LLM_BASE_URL?: string | null | undefined;
   LLM_API_KEY?: string | null | undefined;
   OPENAI_API_KEY?: string | null | undefined;
 }): { apiKey: string | null; baseURL?: string } {
   const baseURL = env.LLM_BASE_URL?.trim() || undefined;
-  const apiKey = realKey(env.LLM_API_KEY) ?? realKey(env.OPENAI_API_KEY);
-  return { apiKey, ...(baseURL ? { baseURL } : {}) };
+  if (baseURL) {
+    return { apiKey: realKey(env.LLM_API_KEY), baseURL };
+  }
+  return { apiKey: realKey(env.LLM_API_KEY) ?? realKey(env.OPENAI_API_KEY) };
 }
 
 /** Manager, assistant, and caption model. LLM_MODEL, then OPENAI_MANAGER_MODEL, then OPENAI_MODEL. */

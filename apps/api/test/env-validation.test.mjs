@@ -150,6 +150,44 @@ test("an OpenAI-compatible endpoint is optional and a blank base URL stays unset
   assert.throws(() => envMod.validateEnv(base({ LLM_BASE_URL: "not a url" })), /LLM_BASE_URL/);
 });
 
+test("a custom LLM base URL requires its own key and https outside local dev", () => {
+  const secret = "production-session-secret-32chars!!";
+  assert.throws(() => envMod.validateEnv(base({ LLM_BASE_URL: "https://api.x.ai/v1" })), /LLM_API_KEY/);
+  assert.throws(() => envMod.validateEnv(base({ LLM_BASE_URL: "https://api.x.ai/v1", LLM_API_KEY: "  " })), /LLM_API_KEY/);
+  assert.throws(() => envMod.validateEnv(base({ LLM_BASE_URL: "https://api.x.ai/v1", LLM_API_KEY: "replace-me" })), /LLM_API_KEY/);
+  assert.throws(
+    () => envMod.validateEnv(base({ LLM_BASE_URL: "http://example.com/v1", LLM_API_KEY: "xai-test" })),
+    /LLM_BASE_URL/
+  );
+  assert.equal(
+    envMod.validateEnv(base({ LLM_BASE_URL: "http://localhost:8080/v1", LLM_API_KEY: "xai-test" })).LLM_BASE_URL,
+    "http://localhost:8080/v1"
+  );
+  assert.equal(
+    envMod.validateEnv(base({ LLM_BASE_URL: "http://127.0.0.1:8080/v1", LLM_API_KEY: "xai-test" })).LLM_BASE_URL,
+    "http://127.0.0.1:8080/v1"
+  );
+  assert.throws(
+    () => envMod.validateEnv(base({
+      NODE_ENV: "production",
+      SESSION_SECRET: secret,
+      LLM_BASE_URL: "http://localhost:8080/v1",
+      LLM_API_KEY: "xai-test"
+    })),
+    /https:/
+  );
+  assert.equal(
+    envMod.validateEnv(base({
+      NODE_ENV: "production",
+      SESSION_SECRET: secret,
+      OPENAI_ENABLED: "false",
+      LLM_BASE_URL: "https://api.x.ai/v1",
+      LLM_API_KEY: "xai-test"
+    })).LLM_API_KEY,
+    "xai-test"
+  );
+});
+
 test("OPENAI_ENABLED accepts either a real OpenAI key or an LLM_API_KEY", () => {
   assert.throws(
     () => envMod.validateEnv(base({ OPENAI_ENABLED: "true", OPENAI_API_KEY: "replace-me" })),

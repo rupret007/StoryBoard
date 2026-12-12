@@ -393,7 +393,7 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
     <div className="space-y-8">
       <SurfaceCard>
         <div className="flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-[var(--accent)]" /><h2 className="font-semibold">Talk it through</h2></div>
-        <p className="mt-2 text-sm text-[var(--text-muted)]">Ask or give a direction before setup is finished. Setup stays optional and collapsed below.</p>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">Ask or give a direction before setup is finished. Setup stays optional, under this chat.</p>
         <div className="mt-4 max-h-[34rem] space-y-3 overflow-y-auto pr-1" aria-live="polite" data-testid="manager-conversation-messages">
           {messages.map((message) => <ManagerMessageBubble key={message.id} message={message} busy={busy} canManage={canManage} evalExamples={evalExamples} responseEvalExamples={responseEvalExamples} onAcceptRecommendation={acceptChatRecommendation} onDismissRecommendation={dismissRecommendation} onPromoteEval={promoteEval} onPromoteResponseEval={promoteResponseEval} onFeedback={submitMessageFeedback} />)}
           {!messages.length ? <p className="text-sm font-medium">{canManage ? "Start with the question that is actually on your mind." : "No Manager conversation has been recorded yet."}</p> : null}
@@ -403,7 +403,7 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
       </SurfaceCard>
       <section id="band-context" className="scroll-mt-20">
         {canManage
-          ? <details className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Band setup</summary><div className="mt-4"><Intake busy={busy} error={error} onSubmit={async (payload) => act("/manager/intake/complete", payload)} /></div></details>
+          ? <details open className="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-4"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Band setup</summary><div className="mt-4"><Intake busy={busy} error={error} onSubmit={async (payload) => act("/manager/intake/complete", payload)} /></div></details>
           : <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile has not been completed</h2><p className="mt-2 text-sm text-[var(--text-secondary)]">You have read-only access. An owner or member can complete the guided setup; the Manager workspace will become readable here afterward.</p><Badge variant="neutral" className="mt-4">Read only</Badge></SurfaceCard>}
       </section>
     </div>

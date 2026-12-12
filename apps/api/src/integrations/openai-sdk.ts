@@ -18,7 +18,7 @@ function llmEnv(config: ConfigReader) {
   };
 }
 
-/** SDK client options. Unset LLM_* keeps the existing OpenAI key and default base URL. */
+/** SDK client options. A custom base URL never receives OPENAI_API_KEY; a missing LLM_API_KEY stays unconfigured. */
 export function openAiSdkOptions(config: ConfigReader, extra?: { timeout?: number; maxRetries?: number }) {
   const resolved = openAiCompatibleClientOptions(llmEnv(config));
   if (!resolved.apiKey) throw new Error("An OpenAI-compatible API key is not configured");

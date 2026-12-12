@@ -191,6 +191,44 @@ const envSchema = z
         });
       }
     }
+    if (data.LLM_BASE_URL) {
+      const llmKey = data.LLM_API_KEY?.trim();
+      if (!llmKey || llmKey === "replace-me") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "LLM_API_KEY is required when LLM_BASE_URL is set",
+          path: ["LLM_API_KEY"]
+        });
+      }
+      let endpoint: URL | null = null;
+      try {
+        endpoint = new URL(data.LLM_BASE_URL);
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "LLM_BASE_URL must be a valid absolute URL",
+          path: ["LLM_BASE_URL"]
+        });
+      }
+      if (endpoint) {
+        const localHttp = endpoint.protocol === "http:" && (endpoint.hostname === "localhost" || endpoint.hostname === "127.0.0.1");
+        if (data.NODE_ENV === "production") {
+          if (endpoint.protocol !== "https:") {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "LLM_BASE_URL must use https: in production",
+              path: ["LLM_BASE_URL"]
+            });
+          }
+        } else if (endpoint.protocol !== "https:" && !localHttp) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "LLM_BASE_URL may use http: only for localhost or 127.0.0.1 outside production",
+            path: ["LLM_BASE_URL"]
+          });
+        }
+      }
+    }
     if (!data.OPENAI_ENABLED) {
       return;
     }

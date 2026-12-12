@@ -26,17 +26,22 @@ test("Ask Manager is a 44px control on every signed-in page and hides with stage
   assert.match(bar, /aria-live="polite"/);
 });
 
-test("the phone header shows the band switcher and the drawer does not bury it", () => {
-  assert.match(sidebar, /memberships\.length > 1 \? \(\s*<BandSwitcher/);
+test("the phone header shows the band switcher and the current band name", () => {
+  const mobile = sidebar.slice(sidebar.indexOf("export function MobileAppNav"));
+  assert.match(mobile, /title=\{bandName\}/);
+  assert.match(mobile, /<BandSwitcher/);
   assert.match(sidebar, /showBandSwitcher=\{false\}/);
-  assert.match(readFileSync(join(root, "src/components/operator-session.tsx"), "utf8"), /aria-label="Switch band"/);
-  assert.match(readFileSync(join(root, "src/components/operator-session.tsx"), "utf8"), /↔/);
+  const session = readFileSync(join(root, "src/components/operator-session.tsx"), "utf8");
+  assert.match(session, /aria-label="Band"/);
+  assert.doesNotMatch(session, /aria-label="Switch band"/);
+  assert.match(session, /↔/);
+  assert.match(session, /min-w-0/);
 });
 
-test("Manager chat is available before intake, and intake is a collapsed card", () => {
+test("Manager chat is available before intake, and setup stays visible under the chat", () => {
   const intake = manager.slice(manager.indexOf("if (!profile?.intakeCompletedAt)"), manager.indexOf("const firstPriorityFactors"));
   assert.match(intake, /Talk it through/);
-  assert.match(intake, /<summary[^>]*>Band setup<\/summary>[\s\S]*<Intake /);
+  assert.match(intake, /<details open[\s\S]*<summary[^>]*>Band setup<\/summary>[\s\S]*<Intake /);
   assert.match(intake, /Read only/);
   const workspace = manager.slice(manager.indexOf("const firstPriorityFactors"));
   assert.ok(workspace.indexOf("Talk it through") < workspace.indexOf("90-day plan"));

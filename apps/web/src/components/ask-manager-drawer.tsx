@@ -197,7 +197,7 @@ export function AskManagerDrawer({
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
-        className="fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none bg-transparent p-0 text-[var(--text-primary)] backdrop:bg-black/65 sm:inset-auto sm:top-0 sm:right-0 sm:h-full sm:w-[min(100vw,28rem)]"
+        className="not-open:hidden fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none bg-transparent p-0 text-[var(--text-primary)] backdrop:bg-black/65 sm:inset-auto sm:top-0 sm:right-0 sm:h-full sm:w-[min(100vw,28rem)]"
         onClose={() => setOpen(false)}
         onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
       >

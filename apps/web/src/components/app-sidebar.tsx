@@ -362,16 +362,13 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
 
   return (
     <>
-      <header className="sticky top-0 z-20 mt-5 flex min-h-16 min-w-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
-        <div className="min-w-0 flex-1 pr-3">
-          <p className="text-sm font-semibold text-[var(--text-primary)]">StoryBoard</p>
-          {memberships.length > 1 ? (
-            <BandSwitcher memberships={memberships} currentArtistId={currentArtistId} />
-          ) : (
+      <header className="sticky top-0 z-20 mt-5 flex min-h-16 min-w-0 flex-col gap-2 overflow-x-hidden border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 py-2 backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 pr-3">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">StoryBoard</p>
             <p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <Link href="/approvals" aria-label={`Approvals: ${mobileLabel}`} title={mobileLabel} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold ${approvalAttention?.attentionTotal === 0 ? "border-[var(--border)] bg-[var(--surface-1)] text-[var(--text-muted)]" : attentionTone(approvalAttention)}`}>
             <ShieldCheck className="h-4 w-4" aria-hidden />
             <span data-testid="approval-count-badge" className="whitespace-nowrap">{headerBadge}</span>
@@ -388,10 +385,14 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
           <button type="button" className={chromeIconButtonClass} aria-label="Approval preview" data-testid="approval-preview-trigger" onClick={() => dispatchChrome("storyboard:open-approval-preview")}>
             <ListChecks className="h-5 w-5" aria-hidden />
           </button>
+          </div>
         </div>
+        {memberships.length > 1 ? (
+          <BandSwitcher memberships={memberships} currentArtistId={currentArtistId} />
+        ) : null}
       </header>
       <dialog ref={dialogRef} id={dialogId} aria-modal="true" aria-labelledby={dialogTitleId}
-        className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent text-[var(--text-primary)] backdrop:bg-black/65"
+        className="not-open:hidden fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent text-[var(--text-primary)] backdrop:bg-black/65"
         onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
         onClose={() => { setOpen(false); setNavScreen("root"); previousCluster.current = null; }}
       >

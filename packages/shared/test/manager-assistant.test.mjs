@@ -70,6 +70,20 @@ test("OpenAI-compatible settings fall back without changing the default client",
   assert.equal(shared.scopedLlmModel({}, undefined, "gpt-5-mini"), "gpt-5-mini");
 });
 
+test("a custom LLM base URL never receives the OpenAI API key", () => {
+  const secret = "sk-existing";
+  for (const llmKey of [undefined, null, "", "   ", "replace-me"]) {
+    const options = shared.openAiCompatibleClientOptions({
+      OPENAI_API_KEY: secret,
+      LLM_BASE_URL: "https://api.x.ai/v1",
+      LLM_API_KEY: llmKey
+    });
+    assert.equal(options.apiKey, null);
+    assert.equal(options.baseURL, "https://api.x.ai/v1");
+    assert.equal(JSON.stringify(options).includes(secret), false);
+  }
+});
+
 test("Ask Manager starters stay short enough for a phone chip", () => {
   assert.equal(shared.ASK_MANAGER_STARTERS.length, 4);
   for (const prompt of shared.ASK_MANAGER_STARTERS) assert.ok(prompt.length < 80, prompt);

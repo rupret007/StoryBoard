@@ -43,11 +43,11 @@ export function BandSwitcher({
   }
 
   return (
-    <label className="block min-w-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+    <label className="block min-w-0 overflow-hidden text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
       <span className="block truncate" title={caption}>{caption}</span>
       <select
-        aria-label="Switch band"
-        className="mt-1 min-h-11 w-full max-w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 text-sm font-medium normal-case tracking-normal text-[var(--text-primary)]"
+        aria-label="Band"
+        className="mt-1 min-h-11 w-full min-w-0 max-w-full rounded-lg border border-[var(--control-border)] bg-[var(--surface-0)] px-2 text-sm font-medium normal-case tracking-normal text-[var(--text-primary)]"
         value={currentArtistId ?? memberships[0]?.artistId ?? ""}
         disabled={busy || busyProp}
         onChange={(event) => void switchArtist(event.target.value)}
