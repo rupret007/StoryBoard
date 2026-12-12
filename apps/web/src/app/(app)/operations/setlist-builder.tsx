@@ -317,8 +317,8 @@ export function SetlistBuilder({
               : "This editor matches its saved version. Change the running order below, then save explicitly.";
 
   return (
-    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] p-4" data-testid={`setlist-${setlist.id}`}>
-    <details>
+    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] p-4">
+    <details data-testid={`setlist-${setlist.id}`}>
       <summary
         className="cursor-pointer list-none"
         onClick={(event) => {

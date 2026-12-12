@@ -392,10 +392,11 @@ test("the copy fallback sits outside summary and Dismiss clears it", async () =>
   assert.ok(box, "fallback textarea");
   assert.equal(box.ancestors.some((node) => node.type === "summary"), false);
   assert.equal(box.ancestors.some((node) => node.type === "details"), false);
-  const card = box.ancestors.find((node) => String(node.props?.["data-testid"] ?? "").startsWith("setlist-"));
+  const card = box.ancestors.find((node) => [node.props?.children].flat(2).some((child) => child?.type === "details"));
   assert.ok(card, "fallback stays in the setlist card");
   const details = [card.props.children].flat().find((node) => node?.type === "details");
   assert.equal(details?.type, "details");
+  assert.match(details.props["data-testid"], /^setlist-/);
   assert.equal(details.props.open, undefined);
   assert.equal(box.node.type, "textarea");
   assert.match(box.node.props.value, /House Lights/);
