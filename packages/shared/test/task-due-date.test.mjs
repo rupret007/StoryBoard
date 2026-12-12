@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
-const { calendarDateToNoonUtcIso, describeTaskDueDate, utcCalendarDateInputValue } = shared;
+const { calendarDateToNoonUtcIso, describeInstantDay, describeTaskDueDate, utcCalendarDateInputValue, zonedDay } = shared;
 
 const now = new Date("2026-09-15T18:00:00.000Z");
 
@@ -90,4 +90,30 @@ test("a midnight-UTC proposed show date keeps the UTC calendar label even when a
   const result = describeTaskDueDate("2026-09-15T00:00:00.000Z", laEvening);
   assert.equal(result.timing, "today");
   assert.equal(result.label, "Tue, Sep 15");
+});
+
+test("7 PM Central (01:00 UTC the next day) stays on the Central calendar day", () => {
+  const sevenPmCentral = new Date("2026-12-13T01:00:00.000Z");
+  assert.equal(zonedDay(sevenPmCentral, "America/Chicago"), "2026-12-12");
+  assert.equal(zonedDay(sevenPmCentral, null), "2026-12-12");
+  assert.equal(zonedDay(sevenPmCentral, "Not/AZone"), "2026-12-12");
+  assert.equal(zonedDay(sevenPmCentral, "UTC"), "2026-12-13");
+  assert.equal(zonedDay("not-a-date", "America/Chicago"), null);
+
+  const touch = describeInstantDay(sevenPmCentral, sevenPmCentral, "America/Chicago");
+  assert.equal(touch.day, "2026-12-12");
+  assert.equal(touch.timing, "today");
+  assert.equal(touch.timeZone, "America/Chicago");
+  assert.match(touch.label, /Dec 12/);
+  assert.doesNotMatch(touch.label, /Dec 13/);
+
+  const earlierThisEvening = new Date("2026-12-12T23:30:00.000Z");
+  const stillToday = describeInstantDay(earlierThisEvening, sevenPmCentral, "America/Chicago");
+  assert.equal(stillToday.timing, "today");
+  assert.match(stillToday.label, /Dec 12/);
+
+  const utcDue = describeTaskDueDate(sevenPmCentral, sevenPmCentral);
+  assert.equal(utcDue.timing, "today");
+  assert.match(utcDue.label, /Dec 13/);
+  assert.equal(describeTaskDueDate(earlierThisEvening, sevenPmCentral).timing, "past");
 });

@@ -1,4 +1,9 @@
+import { isValidIanaTimeZone } from "./zoned-date-time";
+
 export const TASK_DUE_DATE_POLICY_VERSION = "task_due_date_v1" as const;
+
+/** Used when a real instant has no recorded IANA zone. Central matches the band default. */
+const INSTANT_DAY_FALLBACK_ZONE = "America/Chicago";
 
 export type TaskDueTiming = "past" | "today" | "upcoming";
 
@@ -108,4 +113,74 @@ export function describeTaskDueDate(
     timing,
     label: utcDateLabel.format(parsed)
   };
+}
+
+/**
+ * Zone for a real timestamp (last touch, "today" on the calendar). A recorded
+ * IANA zone wins. Anything missing or invalid falls back to Central Time.
+ * Noon-UTC due dates stay on `describeTaskDueDate` and must not use this.
+ */
+export function resolveInstantZone(timeZone?: string | null): string {
+  const zone = timeZone?.trim();
+  if (zone && isValidIanaTimeZone(zone)) return zone;
+  return INSTANT_DAY_FALLBACK_ZONE;
+}
+
+/**
+ * Calendar day (YYYY-MM-DD) of a real instant in `timeZone`. Comparison is the
+ * zone's calendar day, so 01:00 UTC (7 PM Central in winter) stays on the
+ * Central day instead of flipping to the next UTC date.
+ */
+export function zonedDay(value: string | Date | null | undefined, timeZone?: string | null): string | null {
+  const instant = parseDueAt(value);
+  if (!instant) return null;
+  const zone = resolveInstantZone(timeZone);
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(instant);
+    const read = (type: string) => parts.find((part) => part.type === type)?.value;
+    const year = read("year");
+    const month = read("month")?.padStart(2, "0");
+    const day = read("day")?.padStart(2, "0");
+    if (!year || !month || !day || !/^\d{4}$/.test(year) || !/^\d{2}$/.test(month) || !/^\d{2}$/.test(day)) return null;
+    return `${year}-${month}-${day}`;
+  } catch {
+    return null;
+  }
+}
+
+export type InstantDayDescription = {
+  timing: TaskDueTiming;
+  /** Weekday label in the resolved zone, e.g. "Sat, Dec 12". */
+  label: string;
+  /** YYYY-MM-DD in the resolved zone. */
+  day: string;
+  timeZone: string;
+};
+
+/** Label a real timestamp by the band's calendar day. Not for noon-UTC due dates. */
+export function describeInstantDay(
+  value: string | Date | null | undefined,
+  now: Date = new Date(),
+  timeZone?: string | null
+): InstantDayDescription | null {
+  const instant = parseDueAt(value);
+  if (!instant) return null;
+  const zone = resolveInstantZone(timeZone);
+  const day = zonedDay(instant, zone);
+  const today = zonedDay(now, zone);
+  if (!day || !today) return null;
+  const delta = Date.parse(`${day}T00:00:00.000Z`) - Date.parse(`${today}T00:00:00.000Z`);
+  const timing: TaskDueTiming = delta < 0 ? "past" : delta === 0 ? "today" : "upcoming";
+  const label = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: zone
+  }).format(instant);
+  return { timing, label, day, timeZone: zone };
 }

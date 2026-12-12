@@ -87,20 +87,20 @@ export function OrganizationsCard({ artistId, canManage, organizations, venues, 
             <p className="text-sm text-slate-300">{summaryLine(org.summary)}</p>
             {org.venues.length ? <p className="text-sm">{org.venues.map((venue) => `${venue.name} (${venue.city})`).join(", ")}</p> : null}
             {canManage && editing !== org.id ? (
-              <button type="button" className="mt-2 text-sm underline" disabled={busy} onClick={() => { setEditing(org.id); setPicked(org.venues.map((venue) => venue.id)); }}>Choose rooms</button>
+              <button type="button" className="mt-2 inline-flex min-h-11 items-center text-sm underline" disabled={busy} onClick={() => { setEditing(org.id); setPicked(org.venues.map((venue) => venue.id)); }}>Choose rooms</button>
             ) : null}
             {canManage && editing === org.id ? (
               <fieldset className="mt-2 space-y-1">
                 <legend className="text-sm">Rooms {org.name} books</legend>
                 {venues.map((venue) => (
-                  <label key={venue.id} className="flex items-center gap-2 text-sm">
+                  <label key={venue.id} className="flex min-h-11 items-center gap-2 text-sm">
                     <input type="checkbox" checked={picked.includes(venue.id)} onChange={(event) => setPicked((current) => event.target.checked ? [...current, venue.id] : current.filter((id) => id !== venue.id))} />
                     {venue.name} ({venue.city})
                   </label>
                 ))}
                 <div className="flex gap-2">
-                  <button type="button" className="rounded bg-slate-200 px-3 py-1 text-sm text-slate-900" disabled={busy} onClick={() => void save(org.id)}>Save rooms</button>
-                  <button type="button" className="text-sm underline" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+                  <button type="button" className="inline-flex min-h-11 items-center rounded bg-slate-200 px-3 text-sm text-slate-900" disabled={busy} onClick={() => void save(org.id)}>Save rooms</button>
+                  <button type="button" className="inline-flex min-h-11 items-center text-sm underline" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
                 </div>
               </fieldset>
             ) : null}
@@ -113,7 +113,7 @@ export function OrganizationsCard({ artistId, canManage, organizations, venues, 
           <select aria-label="Promoter or group kind" className="sb-select" value={kind} onChange={(event) => setKind(event.target.value as BookingOrganizationKind)}>
             {BOOKING_ORGANIZATION_KINDS.map((value) => <option key={value} value={value}>{BOOKING_ORGANIZATION_KIND_LABELS[value]}</option>)}
           </select>
-          <button type="button" className="rounded bg-slate-200 px-3 py-1 text-sm text-slate-900" disabled={busy || !name.trim()} onClick={() => void add()}>Add</button>
+          <button type="button" className="inline-flex min-h-11 items-center rounded bg-slate-200 px-3 text-sm text-slate-900" disabled={busy || !name.trim()} onClick={() => void add()}>Add</button>
         </div>
       ) : null}
     </SurfaceCard>

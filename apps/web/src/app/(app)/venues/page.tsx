@@ -1,5 +1,5 @@
 import { PageHeader } from "@storyboard/ui";
-import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
+import { serverApiFetch, serverBandAccess, serverBandZone } from "@/lib/api-server";
 import type { VenueResearch } from "@storyboard/shared";
 import type { BookingOpportunity, BookingProfileResponse, Venue } from "@/lib/types";
 import { OrganizationsCard, type OrganizationView } from "./organizations-card";
@@ -23,17 +23,20 @@ export default async function VenuesPage({ searchParams }: {
   let opportunities: BookingOpportunity[] | null = null;
   let opportunitiesLoadError = false;
   let memberships: { artistId: string; artistName: string }[] = [];
+  let timeZone: string | null = null;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
     canManage = access.canManage;
     memberships = access.memberships;
     const options = { cache: "no-store", artistId } as const;
-    const [venueRows, researchRows, bookingProfile] = await Promise.all([
+    const [venueRows, researchRows, bookingProfile, zone] = await Promise.all([
       serverApiFetch<Venue[]>("/venues", options),
       serverApiFetch<VenueResearch[]>("/venues/research", options).catch(() => null),
-      serverApiFetch<BookingProfileResponse>("/booking-profile", options).catch(() => null)
+      serverApiFetch<BookingProfileResponse>("/booking-profile", options).catch(() => null),
+      serverBandZone(artistId)
     ]);
+    timeZone = zone;
     venues = venueRows;
     research = researchRows;
     hasProfile = bookingProfile ? !!bookingProfile.profile : null;
@@ -58,7 +61,7 @@ export default async function VenuesPage({ searchParams }: {
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
         <>
-          <VenuePipelineBoard key={`pipeline-${artistId ?? "unverified"}`} venues={venues} opportunities={opportunities} opportunitiesLoadError={opportunitiesLoadError} memberships={memberships} currentArtistId={artistId} />
+          <VenuePipelineBoard key={`pipeline-${artistId ?? "unverified"}`} venues={venues} opportunities={opportunities} opportunitiesLoadError={opportunitiesLoadError} memberships={memberships} currentArtistId={artistId} timeZone={timeZone} />
           <VenueTargetsCard key={`targets-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
           <OrganizationsCard key={`orgs-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} organizations={organizations} venues={venues.map((venue) => ({ id: venue.id, name: venue.name, city: venue.city }))} loadError={organizationsLoadError} />
           <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calendarMonthRange, calendarMonthWeeks, groupCalendarEvents, isCalendarMonth, shiftCalendarMonth } from "../src/lib/calendar.ts";
+import { readFileSync } from "node:fs";
+import { calendarMonthRange, calendarMonthWeeks, calendarToday, groupCalendarEvents, isCalendarMonth, shiftCalendarMonth } from "../src/lib/calendar.ts";
 
 const dateKey = (date) => date.toISOString().slice(0, 10);
 
@@ -21,6 +22,17 @@ test("month weeks start on Sunday and include leap day and adjacent dates", () =
   assert.equal(shiftCalendarMonth("2040-12", 1), "2041-01");
   assert.ok(isCalendarMonth("2040-12"));
   assert.ok(!isCalendarMonth("2040-13"));
+});
+
+test("today at 7 PM Central is the Central date, including when the band zone is missing", () => {
+  const sevenPmCentral = new Date("2026-12-13T01:00:00.000Z");
+  assert.equal(calendarToday(sevenPmCentral, "America/Chicago"), "2026-12-12");
+  assert.equal(calendarToday(sevenPmCentral, null), "2026-12-12");
+  assert.equal(calendarToday(sevenPmCentral, "UTC"), "2026-12-13");
+  const page = readFileSync(new URL("../src/app/(app)/calendar/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /const today = calendarToday\(/);
+  assert.match(page, /min-h-11 items-center rounded-md/);
+  assert.doesNotMatch(page, /const today = new Date\(\)\.toISOString\(\)/);
 });
 
 test("agenda groups by recorded local day and preserves event order within a day", () => {

@@ -36,19 +36,21 @@ export function VenuePipelineBoard({
   opportunities,
   opportunitiesLoadError,
   memberships,
-  currentArtistId
+  currentArtistId,
+  timeZone = null
 }: {
   venues: VenuePipelineInput[];
   opportunities: VenuePipelineOpportunity[] | null;
   opportunitiesLoadError: boolean;
   memberships: { artistId: string; artistName: string }[];
   currentArtistId: string | null;
+  timeZone?: string | null;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<VenuePipelineFilter>("all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const rows = venuePipelineRows(venues, opportunitiesLoadError ? null : opportunities, new Date(), currentArtistId);
+  const rows = venuePipelineRows(venues, opportunitiesLoadError ? null : opportunities, new Date(), currentArtistId, timeZone);
   const visible = filter === "all" ? rows : rows.filter((row) => row.stage === filter);
   const stagesUnknown = opportunitiesLoadError || opportunities === null;
 

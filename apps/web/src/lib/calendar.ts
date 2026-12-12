@@ -1,3 +1,5 @@
+import { zonedDay } from "@storyboard/shared";
+
 export function isCalendarMonth(value: unknown): value is string {
   return typeof value === "string" && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value);
 }
@@ -27,6 +29,11 @@ export function calendarMonthWeeks(month: string): Date[][] {
       return date;
     })
   );
+}
+
+/** Today's calendar date in the band zone. Missing zones use Central, not UTC. */
+export function calendarToday(now: Date = new Date(), timeZone?: string | null) {
+  return zonedDay(now, timeZone) ?? now.toISOString().slice(0, 10);
 }
 
 export function groupCalendarEvents<T extends { localDate: string }>(events: readonly T[]) {

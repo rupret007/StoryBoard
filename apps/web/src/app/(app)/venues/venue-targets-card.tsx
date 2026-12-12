@@ -31,7 +31,7 @@ function targetRow(target: VenueTarget, rank: number) {
   return (
     <li key={target.venueId} className="space-y-1 rounded-lg border border-white/10 p-3">
       <p className="text-sm font-medium">
-        {rank}. <a className="underline" href={venueHref(target.venueId)}>{target.name}</a> · {target.city}
+        {rank}. <a className="inline-block min-h-11 max-w-full py-2 underline [overflow-wrap:anywhere]" href={venueHref(target.venueId)}>{target.name}</a> · {target.city}
       </p>
       <p className="text-xs text-slate-300">{target.reasons.join(" · ")}</p>
       {fitDetail(target)}
@@ -109,7 +109,7 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
             {data.callLane.map((target) => (
               <li key={target.venueId} className="space-y-1 rounded-lg border border-white/10 p-3">
                 <p className="text-sm font-medium">
-                  <a className="underline" href={venueHref(target.venueId)}>{target.name}</a> · {target.contactPath === "web_form" ? "Web form" : "Call"}
+                  <a className="inline-block min-h-11 max-w-full py-2 underline [overflow-wrap:anywhere]" href={venueHref(target.venueId)}>{target.name}</a> · {target.contactPath === "web_form" ? "Web form" : "Call"}
                 </p>
                 <p className="text-xs text-slate-300">{target.reasons.join(" · ")}</p>
                 {fitDetail(target)}
@@ -130,7 +130,7 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
 
       {data.excluded.length ? (
         <details className="text-sm">
-          <summary>Left out ({data.excluded.length})</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center">Left out ({data.excluded.length})</summary>
           <ul className="mt-2 space-y-1">
             {data.excluded.map((row) => <li key={row.venueId} className="text-xs text-slate-300">{row.name}: {row.reason}</li>)}
           </ul>

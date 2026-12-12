@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { instantToDateTimeLocal } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import { apiFetch } from "@/lib/api";
-import { formatRehearsalSuggestion, suggestionWeekdays, type RehearsalSuggestion, type RehearsalSuggestions } from "@/lib/rehearsals";
+import { formatRehearsalSuggestion, rehearsalQueryRange, suggestionWeekdays, type RehearsalSuggestion, type RehearsalSuggestions } from "@/lib/rehearsals";
 
 const fields = [
   { name: "from", label: "From", type: "date" },
@@ -21,10 +20,7 @@ export function FindRehearsalTime({ artistId, timezone, onPick, saving }: {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [defaults] = useState(() => {
-    const now = new Date();
-    const local = instantToDateTimeLocal(now, timezone);
-    const from = (local.ok ? local.value : now.toISOString()).slice(0, 10);
-    const to = new Date(Date.parse(from) + 14 * 86_400_000).toISOString().slice(0, 10);
+    const { from, to } = rehearsalQueryRange(new Date(), timezone, 14);
     return { from, to, startTime: "19:00", durationMinutes: 120 };
   });
 
