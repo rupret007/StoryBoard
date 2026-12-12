@@ -8,10 +8,11 @@ import type { RequestOperator } from "../auth/request-operator";
 import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
 import { QuietVenuesService } from "../booking/quiet-venues.service";
 import type { Prisma } from "../generated/prisma/client";
+import { ArtistMembershipRole, MembershipInviteStatus } from "../generated/prisma/enums";
 import { deterministicShowReadiness } from "../operations/event-readiness";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
-import { ASK_EVIDENCE_LIMIT, askEvidenceLinks, askIntent, askProviderFacts, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
+import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, formatAskShowSchedule, resolveAskProviderAnswer, type AskEvidence } from "./ask-storyboard-answer";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { ManagerService } from "./manager.service";
 
@@ -70,6 +71,7 @@ export class AskStoryBoardService {
       case "silence": read = await this.silence(artistId, intent.days, now); break;
       case "money": read = await this.money(artistId); break;
       case "next_show": read = await this.nextShow(artistId, now); break;
+      case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
       case "follow_up": read = await this.followUp(artistId, intent.search, now); break;
       case "overview": read = await this.overview(artistId, question, now); break;
@@ -212,7 +214,7 @@ export class AskStoryBoardService {
           setlist: { include: { items: { select: { id: true, itemType: true, label: true, song: { select: { artistId: true, id: true, durationSeconds: true } } } } } },
           deals: { where: { artistId }, include: { agreements: { where: { artistId } }, invoices: { where: { artistId } } } },
           invoices: { where: { artistId } },
-          advancePacket: { select: { artistId: true, id: true, status: true } }
+          advancePacket: { select: { artistId: true, id: true, status: true, content: true } }
         }
       }),
       db.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } })
@@ -231,9 +233,18 @@ export class AskStoryBoardService {
     const tasks = event.tasks.filter((task) => task.status !== "done");
     const shownTasks = tasks.slice(0, 3);
     const heading = `Next confirmed show: ${event.title} · ${formatRecordedShowTime(event.startsAt?.toISOString(), event.timezone)}${venue?.name ? ` · ${venue.name}` : ""}.`;
+    const schedule = formatAskShowSchedule({
+      timezone: event.timezone,
+      loadInAt: event.loadInAt,
+      doorsAt: event.doorsAt,
+      setAt: event.setAt,
+      curfewAt: event.curfewAt,
+      packetLines: packet ? advancePacketScheduleLines(packet.content) : []
+    });
     return {
       answer: [
         heading,
+        ...(schedule ? [schedule] : []),
         packet ? `Advance packet: ${packet.status}.` : "No advance packet is recorded.",
         ...(readiness.gaps.length ? readiness.gaps.map((gap) => `• ${gap.title}. ${gap.detail}`) : ["The recorded readiness check shows no gaps."]),
         ...shownTasks.map((task) => `• Open task: ${task.title}`),
@@ -244,6 +255,58 @@ export class AskStoryBoardService {
         ...(packet ? [evidence(packet.id, "Show advance packet", showHref(event.id), packet.status, { type: "advance", status: packet.status })] : []),
         ...shownTasks.map((task) => this.taskEvidence(task)),
         ...event.deals.filter((deal) => readiness.evidenceIds.includes(deal.id)).map((deal) => this.dealEvidence(deal))
+      ]
+    };
+  }
+
+  private async pendingInvites(artistId: string, operatorId: string, now: Date): Promise<Answer> {
+    const [membership, invites] = await Promise.all([
+      this.prisma.client.artistMembership.findUnique({
+        where: { operatorId_artistId: { operatorId, artistId } },
+        select: { role: true, artistId: true }
+      }),
+      this.prisma.client.artistMembershipInvite.findMany({
+        where: {
+          artistId,
+          status: MembershipInviteStatus.pending,
+          revokedAt: null,
+          expiresAt: { gt: now }
+        },
+        select: { id: true, email: true, expiresAt: true, artistId: true },
+        orderBy: [{ expiresAt: "asc" }, { id: "asc" }]
+      })
+    ]);
+    const rows = invites.filter((invite) => invite.artistId === artistId);
+    const owner = membership?.artistId === artistId && membership.role === ArtistMembershipRole.owner;
+    const team = evidence("pending-invites", "Team invites", "/team", rows.length ? `${rows.length} pending` : "No pending invites", { type: "invite", count: rows.length });
+    if (!rows.length) {
+      return {
+        answer: "No pending invites are waiting for this band.\nBand owners manage invite details at /team.",
+        evidence: [team]
+      };
+    }
+    if (!owner) {
+      const noun = rows.length === 1 ? "invite is" : "invites are";
+      return {
+        answer: `${rows.length} pending ${noun} waiting.\nBand owners manage invite details at /team.`,
+        evidence: [team]
+      };
+    }
+    const expiry = (value: Date) => new Intl.DateTimeFormat("en-US", {
+      month: "short", day: "numeric", year: "numeric", timeZone: "UTC"
+    }).format(value);
+    const lines = rows.map((invite) => `• ${invite.email} · expires ${expiry(invite.expiresAt)}`);
+    return {
+      answer: [
+        `${rows.length} pending invite${rows.length === 1 ? "" : "s"}:`,
+        ...lines,
+        "Manage invites at /team."
+      ].join("\n"),
+      evidence: [
+        team,
+        ...rows.map((invite) => evidence(invite.id, invite.email, "/team", `${invite.email} · expires ${expiry(invite.expiresAt)}`, {
+          type: "invite", email: invite.email
+        }))
       ]
     };
   }

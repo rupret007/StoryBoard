@@ -1,9 +1,21 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
+const webSrc = fileURLToPath(new URL("../src/", import.meta.url));
+
+function aliasFile(name) {
+  if (!name.startsWith("@/")) return null;
+  const base = join(webSrc, name.slice(2));
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
 
 const telemetryStub = {
   captureBandEvent() {
@@ -33,7 +45,15 @@ export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
   const exports = {};
   runInNewContext(outputText, {
     exports,
-    require: (name) => imports[name] ?? defaultImport(name) ?? require(name),
+    require: (name) => {
+      const provided = imports[name];
+      if (provided) return provided;
+      const fallback = defaultImport(name);
+      if (fallback) return fallback;
+      const aliased = aliasFile(name);
+      if (aliased) return loadWebModule(aliased);
+      return require(name);
+    },
     ...globals
   }, { filename: path });
   return exports;

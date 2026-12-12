@@ -82,6 +82,7 @@ export type ShowDayEventPick = {
   status: string;
   startsAt?: string | null;
   endsAt?: string | null;
+  curfewAt?: string | null;
 };
 
 export type ShowDayTimelineSlot = { key: string; label: string; time: string };
@@ -227,6 +228,68 @@ export function showDayStatus(status: string): { label: string; tone: "success" 
   return { label: status.replaceAll("_", " ") || "Status not recorded", tone: "neutral" };
 }
 
+export type ShowSheetInput = {
+  title?: string | null | undefined;
+  startsAt?: string | null | undefined;
+  timezone?: string | null | undefined;
+  venueName?: string | null | undefined;
+  city?: string | null | undefined;
+  locationName?: string | null | undefined;
+  loadInAt?: string | null | undefined;
+  doorsAt?: string | null | undefined;
+  setAt?: string | null | undefined;
+  curfewAt?: string | null | undefined;
+  contactName?: string | null | undefined;
+  contactRole?: string | null | undefined;
+  parkingNotes?: string | null | undefined;
+  showNotes?: string | null | undefined;
+  stagePath?: string | null | undefined;
+};
+
+function recordedSheetLine(value: string | null | undefined) {
+  const trimmed = value?.trim();
+  if (!trimmed || trimmed === "undefined" || trimmed === "null") return null;
+  return trimmed;
+}
+
+/** Plain-text show sheet for a group text. Missing fields are omitted. Nothing is sent. */
+export function formatShowSheet(input: ShowSheetInput) {
+  const zone = input.timezone;
+  const lines: string[] = [];
+  const title = recordedSheetLine(input.title);
+  if (title) lines.push(title);
+  if (recordedSheetLine(input.startsAt)) {
+    const date = showDayDate(input.startsAt, zone);
+    if (date && date !== "Date not recorded") lines.push(date);
+  }
+  const venue = [recordedSheetLine(input.venueName), recordedSheetLine(input.city)].filter((part): part is string => Boolean(part));
+  const place = venue.length ? venue.join(" · ") : recordedSheetLine(input.locationName);
+  if (place) lines.push(place);
+  const clocks: [string, string | null | undefined][] = [
+    ["Load-in", input.loadInAt],
+    ["Doors", input.doorsAt],
+    ["Set", input.setAt],
+    ["Curfew", input.curfewAt]
+  ];
+  for (const [label, value] of clocks) {
+    if (!recordedSheetLine(value)) continue;
+    const time = showClock(value, zone);
+    if (!time || time === "—" || time === "Invalid") continue;
+    lines.push(`${label}: ${time}`);
+  }
+  const contact = recordedSheetLine(input.contactName);
+  const role = recordedSheetLine(input.contactRole);
+  if (contact && role) lines.push(`Day-of: ${contact} · ${role}`);
+  else if (contact) lines.push(`Day-of: ${contact}`);
+  const parking = recordedSheetLine(input.parkingNotes);
+  if (parking) lines.push(`Parking: ${parking}`);
+  const notes = recordedSheetLine(input.showNotes);
+  if (notes) lines.push(`Show notes: ${notes}`);
+  const stage = recordedSheetLine(input.stagePath);
+  if (stage) lines.push(`Stage mode: ${stage}`);
+  return lines.join("\n");
+}
+
 export function showDayNotes(input: {
   contact?: { fullName?: string | null | undefined; role?: string | null | undefined; phone?: string | null | undefined; email?: string | null | undefined } | null;
   productionNotes?: string | null | undefined;
@@ -330,12 +393,39 @@ export function advanceSheetHref(eventId: string) {
   return `/operations?tab=deals&event=${encodeURIComponent(eventId)}#advance-packet`;
 }
 
+/** Matches rehearsal overlap: a gig with no end occupies two hours from its start. */
+const SHOW_DAY_DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
+
+function parsedInstant(value: string | null | undefined) {
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+/**
+ * When a show is still happening. Recorded `endsAt` wins. Otherwise use a curfew
+ * that is not earlier than the start. Manager chat, holds, and manual creates
+ * often leave both unset, so those shows stay up for two hours after start.
+ */
+export function showDayEffectiveEndMs(event: Pick<ShowDayEventPick, "startsAt" | "endsAt" | "curfewAt">) {
+  const start = parsedInstant(event.startsAt);
+  if (start == null) return null;
+  const ends = parsedInstant(event.endsAt);
+  if (ends != null) return ends;
+  const curfew = parsedInstant(event.curfewAt);
+  if (curfew != null && curfew >= start) return curfew;
+  return start + SHOW_DAY_DEFAULT_DURATION_MS;
+}
+
 export function pickShowDayEvent<T extends ShowDayEventPick>(events: readonly T[], requestedId: string | undefined, now: Date, artistId?: string | null): T | null {
   const scoped = artistId ? events.filter((event) => sameOpenBand(event.artistId, artistId)) : events;
   if (requestedId) return scoped.find((event) => event.id === requestedId) ?? null;
   const gigs = scoped.filter((event) => event.type === "gig" && event.status !== "cancelled" && event.startsAt && Number.isFinite(Date.parse(event.startsAt)));
   const upcoming = gigs
-    .filter((event) => Date.parse(event.endsAt ?? event.startsAt!) >= now.getTime())
+    .filter((event) => {
+      const ends = showDayEffectiveEndMs(event);
+      return ends != null && ends >= now.getTime();
+    })
     .sort((a, b) => Date.parse(a.startsAt!) - Date.parse(b.startsAt!) || a.id.localeCompare(b.id));
   if (upcoming[0]) return upcoming[0];
   const past = [...gigs].sort((a, b) => Date.parse(b.startsAt!) - Date.parse(a.startsAt!) || a.id.localeCompare(b.id));

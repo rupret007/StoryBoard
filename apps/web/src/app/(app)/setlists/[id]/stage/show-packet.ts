@@ -332,6 +332,22 @@ function clean(value: string | null | undefined) {
   return trimmed ? trimmed : null;
 }
 
+function hasLyricDocControlChar(value: string) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+
+/** https lyric docs only. Control characters, credentials, and other schemes stay closed. */
+export function openableLyricDocUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || hasLyricDocControlChar(value)) return null;
+  const trimmed = value.trim();
+  if (!trimmed || !isStrictHttpsUrl(trimmed)) return null;
+  return trimmed;
+}
+
 export function stageSongs(items: StagePacketItem[], tunings: Record<string, string>): StagePacketSong[] {
   let order = 0;
   return items.map((item) => {
@@ -350,7 +366,7 @@ export function stageSongs(items: StagePacketItem[], tunings: Record<string, str
       durationSeconds: Number.isInteger(duration) && (duration ?? 0) > 0 ? duration! : null,
       cue: cue || null,
       lyrics: item.song?.lyrics && item.song.lyrics.trim() ? item.song.lyrics : null,
-      lyricsUrl: item.song?.lyricsUrl && isStrictHttpsUrl(item.song.lyricsUrl.trim()) ? item.song.lyricsUrl.trim() : null
+      lyricsUrl: openableLyricDocUrl(item.song?.lyricsUrl)
     };
   });
 }

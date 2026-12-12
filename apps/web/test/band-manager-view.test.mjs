@@ -145,6 +145,30 @@ test("venue pipeline stages come from bookings and never invent a last touch", (
   ], "").artistId, "b");
 });
 
+test("an in-progress show without an end stays on show day until curfew or two hours", () => {
+  const nextWeek = { id: "next-week", type: "gig", status: "hold", startsAt: "2030-06-23T20:00:00.000Z" };
+  const tonight = { id: "tonight", type: "gig", status: "confirmed", startsAt: "2030-06-16T20:00:00.000Z" };
+  const during = new Date("2030-06-16T20:30:00.000Z");
+  assert.equal(pickShowDayEvent([nextWeek, tonight], undefined, during).id, "tonight");
+  assert.equal(showDayKicker(tonight.startsAt, "UTC", during), "Show today");
+
+  const withCurfew = { ...tonight, id: "curfew-show", status: "hold", curfewAt: "2030-06-16T22:00:00.000Z" };
+  assert.equal(pickShowDayEvent([withCurfew, nextWeek], undefined, new Date("2030-06-16T21:59:00.000Z")).id, "curfew-show");
+  assert.equal(pickShowDayEvent([withCurfew, nextWeek], undefined, new Date("2030-06-16T22:00:00.000Z")).id, "curfew-show");
+  assert.equal(pickShowDayEvent([withCurfew, nextWeek], undefined, new Date("2030-06-16T22:00:00.001Z")).id, "next-week");
+
+  const openEnded = { ...tonight, id: "open", endsAt: null, curfewAt: null };
+  assert.equal(pickShowDayEvent([openEnded, nextWeek], undefined, new Date("2030-06-16T21:59:00.000Z")).id, "open");
+  assert.equal(pickShowDayEvent([openEnded, nextWeek], undefined, new Date("2030-06-16T22:00:00.000Z")).id, "open");
+  assert.equal(pickShowDayEvent([openEnded, nextWeek], undefined, new Date("2030-06-16T22:00:00.001Z")).id, "next-week");
+
+  const earlyCurfew = { ...tonight, id: "early-curfew", curfewAt: "2030-06-16T19:00:00.000Z" };
+  assert.equal(pickShowDayEvent([earlyCurfew, nextWeek], undefined, new Date("2030-06-16T21:30:00.000Z")).id, "early-curfew");
+
+  const finished = { ...tonight, id: "finished", status: "completed", endsAt: "2030-06-16T20:30:00.000Z" };
+  assert.equal(pickShowDayEvent([finished, nextWeek], undefined, new Date("2030-06-16T21:00:00.000Z")).id, "next-week");
+});
+
 test("show day and the venue pipeline ignore another band's records", () => {
   const foreign = { id: "other-show", artistId: "band-b", type: "gig", status: "confirmed", startsAt: "2030-06-16T18:00:00.000Z" };
   const own = { id: "own-show", artistId: "band-a", type: "gig", status: "confirmed", startsAt: "2030-06-20T18:00:00.000Z" };

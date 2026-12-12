@@ -174,7 +174,7 @@ test("stage lyric doc links render only for https urls inside the open song row"
   }];
   assert.equal(stageSongs(withUrl("https://docs.example.test/lyrics"), {})[0].lyricsUrl, "https://docs.example.test/lyrics");
   assert.equal(stageSongs(withUrl("  https://docs.example.test/lyrics  "), {})[0].lyricsUrl, "https://docs.example.test/lyrics");
-  for (const bad of ["javascript:alert(1)", "http://docs.example.test/lyrics", "data:text/html,hi", "notaurl", ""]) {
+  for (const bad of ["javascript:alert(1)", "http://docs.example.test/lyrics", "data:text/html,hi", "notaurl", "", "https://user:secret@docs.example.test/lyrics", "https://docs.example.test/lyrics\n", "https://docs.example.test/\u0000lyrics"]) {
     assert.equal(stageSongs(withUrl(bad), {})[0].lyricsUrl, null, bad);
   }
 

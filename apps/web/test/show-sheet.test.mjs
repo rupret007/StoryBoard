@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { formatShowSheet } from "../src/lib/band-manager-view.ts";
+
+test("the show sheet prints recorded fields and skips anything missing", () => {
+  const full = formatShowSheet({
+    title: "Trees",
+    startsAt: "2026-12-12T23:00:00.000Z",
+    timezone: "America/Chicago",
+    venueName: "Trees",
+    city: "Dallas",
+    locationName: "Side door",
+    loadInAt: "2026-12-12T22:00:00.000Z",
+    doorsAt: "2026-12-12T23:30:00.000Z",
+    setAt: "2026-12-13T01:00:00.000Z",
+    curfewAt: "2026-12-13T04:00:00.000Z",
+    contactName: "Alex Rivera",
+    contactRole: "FOH",
+    parkingNotes: "Alley dock",
+    showNotes: "Quiet load-in",
+    stagePath: "/setlists/set-1/stage"
+  });
+  assert.equal(full, [
+    "Trees",
+    "Sat, Dec 12",
+    "Trees · Dallas",
+    "Load-in: 4:00 PM",
+    "Doors: 5:30 PM",
+    "Set: 7:00 PM",
+    "Curfew: 10:00 PM",
+    "Day-of: Alex Rivera · FOH",
+    "Parking: Alley dock",
+    "Show notes: Quiet load-in",
+    "Stage mode: /setlists/set-1/stage"
+  ].join("\n"));
+
+  const sparse = formatShowSheet({
+    title: "House show",
+    startsAt: null,
+    timezone: null,
+    venueName: null,
+    city: undefined,
+    locationName: "  ",
+    loadInAt: null,
+    doorsAt: undefined,
+    setAt: "",
+    curfewAt: null,
+    contactName: null,
+    parkingNotes: null,
+    showNotes: null,
+    stagePath: null
+  });
+  assert.equal(sparse, "House show");
+  assert.equal(sparse.includes("undefined"), false);
+  assert.equal(sparse.includes("null"), false);
+  assert.equal(formatShowSheet({ title: "  ", startsAt: null }).includes("undefined"), false);
+});
+
+test("a 7 PM Central evening show stays on that Central date", () => {
+  const sheet = formatShowSheet({
+    title: "Trees",
+    startsAt: "2026-12-13T01:00:00.000Z",
+    timezone: "America/Chicago",
+    venueName: "Trees",
+    city: "Dallas",
+    setAt: "2026-12-13T01:00:00.000Z",
+    loadInAt: undefined,
+    doorsAt: null,
+    curfewAt: null,
+    showNotes: null
+  });
+  assert.match(sheet, /Sat, Dec 12/);
+  assert.match(sheet, /Set: 7:00 PM/);
+  assert.equal(sheet.includes("Dec 13"), false);
+  assert.equal(sheet.includes("undefined"), false);
+  assert.equal(sheet.includes("null"), false);
+  assert.equal(sheet.includes("Load-in"), false);
+  assert.equal(sheet.includes("Doors"), false);
+  assert.equal(sheet.includes("Curfew"), false);
+});

@@ -61,10 +61,15 @@ function installWakeLock({ supported = true, fail = false } = {}) {
   const requests = [];
   let attempts = 0;
   const listeners = new Map();
+  const windowListeners = new Map();
   const documentStub = {
     visibilityState: "visible",
     addEventListener(type, fn) { listeners.set(type, fn); },
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); }
+  };
+  const windowStub = {
+    addEventListener(type, fn) { windowListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (windowListeners.get(type) === fn) windowListeners.delete(type); }
   };
   const navigatorStub = {};
   if (supported) {
@@ -91,7 +96,7 @@ function installWakeLock({ supported = true, fail = false } = {}) {
       }
     };
   }
-  return { requests, attempts: () => attempts, listeners, documentStub, navigatorStub };
+  return { requests, attempts: () => attempts, listeners, windowListeners, documentStub, navigatorStub, windowStub };
 }
 
 async function flushMicrotasks() {
@@ -101,7 +106,7 @@ async function flushMicrotasks() {
 function loadHook(react, environment) {
   return loadWebModule(`${folder}/use-wake-lock.ts`, {
     imports: { react },
-    globals: { document: environment.documentStub, navigator: environment.navigatorStub }
+    globals: { document: environment.documentStub, navigator: environment.navigatorStub, window: environment.windowStub }
   });
 }
 
@@ -176,6 +181,41 @@ test("useWakeLock reports unsupported browsers and does not request a lock", asy
   view.request();
   await flushMicrotasks();
   assert.equal(view.status, "unsupported");
+});
+
+test("pageshow re-requests the wake lock after a persisted return and drops its listener on close", async () => {
+  const react = createReact();
+  const environment = installWakeLock();
+  const { useWakeLock } = loadHook(react, environment);
+  const active = await settle(react, useWakeLock);
+  assert.equal(active.status, "active");
+  assert.equal(environment.requests.length, 1);
+  const pageshow = environment.windowListeners.get("pageshow");
+  assert.equal(typeof pageshow, "function");
+
+  pageshow({ persisted: false });
+  await flushMicrotasks();
+  assert.equal(environment.requests.length, 1, "a visible page with a live lock does not request a second lock");
+
+  pageshow({ persisted: true });
+  const restored = await settle(react, useWakeLock);
+  assert.equal(restored.status, "active");
+  assert.equal(environment.requests.length, 2);
+  assert.equal(environment.requests[0].released, true);
+
+  environment.requests[1].released = true;
+  pageshow({ persisted: false });
+  const reacquired = await settle(react, useWakeLock);
+  assert.equal(reacquired.status, "active");
+  assert.equal(environment.requests.length, 3);
+
+  react.cleanup();
+  assert.equal(environment.windowListeners.has("pageshow"), false);
+  assert.equal(environment.listeners.has("visibilitychange"), false);
+  const attempts = environment.attempts();
+  pageshow({ persisted: true });
+  await flushMicrotasks();
+  assert.equal(environment.attempts(), attempts);
 });
 
 test("the wake lock pill names the live status and the unsupported fallback", () => {

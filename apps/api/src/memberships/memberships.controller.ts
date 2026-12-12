@@ -22,6 +22,13 @@ import { ArtistMembershipRole } from "../generated/prisma/enums";
 import { InvitesService } from "./invites.service";
 import { MembershipsAdminService } from "./memberships-admin.service";
 
+function requiredArtistId(body: { artistId?: unknown } | null | undefined) {
+  if (typeof body?.artistId !== "string" || !body.artistId.trim()) {
+    throw new BadRequestException("artistId required");
+  }
+  return body.artistId.trim();
+}
+
 @Controller("memberships")
 @UseGuards(SessionAuthGuard)
 export class MembershipsController {
@@ -115,13 +122,10 @@ export class MembershipsController {
   @Post("invites/:id/revoke")
   async revokeInvite(
     @Param("id") inviteId: string,
-    @Body() body: { artistId?: string },
+    @Body() body: { artistId?: unknown } | null | undefined,
     @CurrentOperator() operator: RequestOperator
   ) {
-    const artistId = body.artistId?.trim();
-    if (!artistId) {
-      throw new BadRequestException("artistId required");
-    }
+    const artistId = requiredArtistId(body);
     await this.invites.revoke(
       inviteId,
       artistId,
@@ -134,13 +138,10 @@ export class MembershipsController {
   @Post("invites/:id/reissue")
   async reissueInvite(
     @Param("id") inviteId: string,
-    @Body() body: { artistId?: string } | null | undefined,
+    @Body() body: { artistId?: unknown } | null | undefined,
     @CurrentOperator() operator: RequestOperator
   ) {
-    const artistId = body?.artistId?.trim();
-    if (!artistId) {
-      throw new BadRequestException("artistId required");
-    }
+    const artistId = requiredArtistId(body);
     const reissued = await this.invites.reissue(
       inviteId,
       artistId,
