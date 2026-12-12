@@ -125,6 +125,32 @@ test("open task questions stay reads and writes stay out of the list", () => {
   assert.equal(shared.asksAboutOpenTasks("Cancel the next rehearsal"), false);
 });
 
+test("booking pipeline and hold questions stay reads and writes stay out", () => {
+  assert.equal(shared.asksAboutBookingPipeline("What's in the booking pipeline?"), true);
+  assert.equal(shared.asksAboutBookingPipeline("Show the pipeline"), true);
+  assert.equal(shared.asksAboutBookingPipeline("booking health"), true);
+  assert.equal(shared.asksAboutBookingPipeline("summarize booking"), true);
+  assert.equal(shared.asksAboutBookingPipeline("What holds are in the pipeline?"), false);
+  assert.equal(shared.asksAboutBookingPipeline("Add a deal"), false);
+  assert.equal(shared.asksAboutBookingPipeline("Archive the deal"), false);
+  assert.equal(shared.asksAboutBookingPipeline("Email a deal"), false);
+  assert.equal(shared.asksAboutBookingPipeline("What's our next show?"), false);
+  assert.equal(shared.asksToChangeDealOrHold("Release the hold"), true);
+  assert.equal(shared.asksToChangeDealOrHold("Could you please archive the deal"), true);
+  assert.equal(shared.asksToChangeDealOrHold("Text a hold"), true);
+  assert.equal(shared.asksToChangeDealOrHold("What holds do we have?"), false);
+  assert.equal(shared.asksAboutHolds("What holds do we have?"), true);
+  assert.equal(shared.asksAboutHolds("What's on hold?"), true);
+  assert.equal(shared.asksAboutHolds("Which holds need a decision?"), true);
+  assert.equal(shared.asksAboutHolds("Release the hold"), false);
+  assert.equal(shared.asksAboutHolds("Confirm the hold"), false);
+  assert.equal(shared.asksAboutHolds("Send the hold"), false);
+  assert.equal(shared.asksAboutHolds("Email a hold"), false);
+  assert.equal(shared.asksAboutHolds("Text a hold"), false);
+  assert.equal(shared.asksAboutHolds("What's our next show?"), false);
+  assert.equal(shared.asksAboutHolds("What tasks are open?"), false);
+});
+
 test("Ask Manager starters stay short enough for a phone chip", () => {
   assert.equal(shared.ASK_MANAGER_STARTERS.length, 6);
   assert.equal(shared.ASK_MANAGER_STARTERS.includes("What do we make on the next show?"), true);

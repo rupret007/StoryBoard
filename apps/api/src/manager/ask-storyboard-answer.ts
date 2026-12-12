@@ -1,4 +1,4 @@
-import { asksAboutNextRehearsal, asksAboutOpenTasks, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { asksAboutBookingPipeline, asksAboutHolds, asksAboutNextRehearsal, asksAboutOpenTasks, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -8,7 +8,7 @@ type AskIntent =
   | { kind: "contact"; search: string; weekday: string | null }
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
-  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "overview" };
+  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "overview" };
 
 export const ASK_EVIDENCE_LIMIT = 12;
 
@@ -72,6 +72,9 @@ export function askIntent(question: string): AskIntent {
   // After money, lyrics, deal, show, invites, and replies. Writes stay overview via asksToChangeRecords.
   if (asksAboutNextRehearsal(value)) return { kind: "next_rehearsal" };
   if (asksAboutOpenTasks(value)) return { kind: "open_tasks" };
+  // Booking and hold reads stay after every write guard inside their matchers.
+  if (asksAboutHolds(value)) return { kind: "holds" };
+  if (asksAboutBookingPipeline(value)) return { kind: "booking_pipeline" };
   const pending = /\bpending (?:for|in|with)\s+(.+)$/i.exec(value);
   if (pending?.[1]) {
     const search = unquote(pending[1]);

@@ -4,8 +4,9 @@ import { HOLD_CONFLICT_PREFIX } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { formatHoldsCopyText } from "@/lib/holds-copy";
 
 export type HoldItem = {
   id: string; title: string; venueName: string | null; date: string | null; expiresOn: string | null;
@@ -38,6 +39,38 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copy, setCopy] = useState<{ mode: "copied" | "manual"; text: string; artistId: string | null; token: object } | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shownCopy = copy && copy.artistId === artistId ? copy : null;
+
+  useEffect(() => () => {
+    if (copyTimer.current != null) clearTimeout(copyTimer.current);
+  }, []);
+
+  function clearCopyTimer() {
+    if (copyTimer.current != null) {
+      clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+  }
+
+  async function copySummary() {
+    clearCopyTimer();
+    const requested = artistId;
+    const text = formatHoldsCopyText(holds?.holds ?? [], new Date());
+    const token = {};
+    try {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(text);
+      setCopy({ mode: "copied", text, artistId: requested, token });
+      copyTimer.current = setTimeout(() => {
+        copyTimer.current = null;
+        setCopy((current) => current?.token === token ? null : current);
+      }, 2500);
+    } catch {
+      setCopy({ mode: "manual", text, artistId: requested, token });
+    }
+  }
   const candidates = opportunities.filter((row) => HOLDABLE.has(row.stage));
 
   async function place(acknowledgeConflicts: boolean) {
@@ -89,6 +122,15 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
           <CalendarClock className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
           <h2 id="holds-heading" className="text-lg font-semibold">Holds</h2>
         </div>
+        {holds && !loadError ? <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+          <button type="button" className="sb-btn-secondary min-h-11 max-w-full min-w-0 whitespace-normal" data-testid="copy-holds-summary" onClick={() => void copySummary()}>Copy holds summary</button>
+          {shownCopy?.mode === "copied" ? <span role="status" data-testid="copy-holds-summary-status" className="inline-flex min-h-11 items-center rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-sm font-medium text-[var(--text-secondary)]">Copied</span> : null}
+        </div> : null}
+        {shownCopy?.mode === "manual" ? <div className="mt-3 min-w-0 max-w-full" data-testid="copy-holds-fallback-wrap">
+          <p role="status" className="text-xs text-[var(--text-muted)]">Select and copy the holds summary. Nothing was sent.</p>
+          <textarea aria-label="Holds summary" data-testid="copy-holds-fallback" className="sb-input box-border mt-1.5 min-h-11 w-full min-w-0 max-w-full" readOnly value={shownCopy.text} rows={6} />
+          <button type="button" className="sb-btn-secondary mt-2 min-h-11 max-w-full whitespace-normal" data-testid="copy-holds-dismiss" onClick={() => setCopy(null)}>Dismiss</button>
+        </div> : null}
         {loadError || !holds ? (
           <p role="alert" className="mt-3 text-sm text-amber-100">Holds could not be loaded. Refresh to try again; a missing list does not mean no dates are held.</p>
         ) : holds.holds.length === 0 ? (

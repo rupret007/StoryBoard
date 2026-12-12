@@ -1,6 +1,6 @@
 "use client";
 
-import { bookingStageNextAction, bookingStages, describeBookingTarget, describeTaskDueDate, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
+import { bookingStages, describeBookingTarget, describeTaskDueDate, NO_AUTO_PITCH_COPY } from "@storyboard/shared";
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -9,10 +9,12 @@ import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
 import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
+import { dealNextStep } from "@/lib/booking-deal-copy";
 import { BookedForm } from "./booked-form";
 import { BookingConflictWarning, BookingDatePreview } from "./booking-conflict-warning";
 import { BookingTargetEditor } from "./booking-target-editor";
 import { BookingStageEditor } from "./booking-stage-editor";
+import { DealCardActions } from "./deal-card-actions";
 
 const STAGES = bookingStages;
 const conflictBatchSize = 50;
@@ -296,8 +298,8 @@ function OppCard({
   reviewHold: boolean;
   onSaved: (saved: BookingOpportunity, notice?: string) => void;
 }) {
-  const next = bookingStageNextAction(o.stage);
   const target = describeBookingTarget({ targetDate: o.targetDate, stage: o.stage });
+  const nextStep = dealNextStep(o.stage, canManage);
 
   return (
     <SurfaceCard id={`opportunity-${o.id}`} padding="sm" className="border-[var(--border-strong)]">
@@ -336,9 +338,7 @@ function OppCard({
         </p>
       ) : null}
       <p className="mt-2 text-xs text-[var(--text-secondary)]" data-testid={`booking-next-action-${o.id}`}>
-        Next: {o.stage !== "hold" ? next.nextAction : canManage
-          ? "Once the venue agrees to the date and terms, record the confirmed show here."
-          : "An owner or member can record the show once the venue agrees to the date and terms."}
+        Next: {nextStep}
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {canManage && artistId && !["confirmed", "closed", "played", "declined"].includes(o.stage)
@@ -354,14 +354,7 @@ function OppCard({
           </section>
         ) : null}
         <BookingStageEditor opportunity={o} artistId={artistId} canManage={canManage} onSaved={onSaved} dateConflicts={dateConflicts} />
-        {o.stage !== "hold" ? <a className="text-xs font-medium text-[var(--accent)]" href={next.href}>
-          Open next workspace
-        </a> : null}
-        {o.approvals?.[0] ? (
-          <a className="text-xs font-medium text-[var(--accent)]" href={`/approvals#approval-${encodeURIComponent(o.approvals[0].id)}`}>
-            Review Grok Bot result
-          </a>
-        ) : null}
+        <DealCardActions opportunity={o} artistId={artistId} canManage={canManage} />
         <AskGrokBot
           artistId={artistId}
           defaultKind="negotiate"

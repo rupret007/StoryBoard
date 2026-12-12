@@ -1,4 +1,4 @@
-import { asksToChangeRecords, type StructuredCommandIntent } from "@storyboard/shared";
+import { asksToChangeDealOrHold, asksToChangeRecords, type StructuredCommandIntent } from "@storyboard/shared";
 import { askIntent } from "./ask-storyboard-answer";
 
 export type AssistantRoutePlan = {
@@ -52,7 +52,12 @@ function matchCommand(text: string, original: string): { intent: StructuredComma
   }
   if (text.includes("release") && text.includes("checklist")) return { intent: "draft_release_checklist" };
   if (text.includes("enqueue") && (text.includes("research") || text.includes("refresh"))) return { intent: "enqueue_research_refresh" };
-  if (text.includes("pipeline") || text.includes("booking health") || text.includes("summarize booking")) return { intent: "booking_pipeline_health" };
+  if (
+    (text.includes("pipeline") || text.includes("booking health") || text.includes("summarize booking"))
+    && askIntent(original).kind !== "booking_pipeline"
+    && !asksToChangeRecords(original)
+    && !asksToChangeDealOrHold(original)
+  ) return { intent: "booking_pipeline_health" };
   if (text.includes("venue") && (text.includes("rank") || text.includes("fit") || text.includes("driving") || text.includes("distance"))) {
     return { intent: "rank_venues_by_fit" };
   }

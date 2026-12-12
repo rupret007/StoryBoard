@@ -16,16 +16,21 @@ const opportunities = [
   { id: "o5", title: "Example Lounge show", stage: "offer" }
 ];
 
-function load(requests, refreshes, respond = async () => ({})) {
+function load(requests, refreshes, respond = async () => ({}), globals = {}) {
   let component;
   const { HoldsPanel } = loadWebModule("../src/app/(app)/booking/holds-panel.tsx", {
+    globals,
     imports: {
       "@storyboard/shared": { HOLD_CONFLICT_PREFIX },
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "lucide-react": { CalendarClock: "svg" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
-      react: { useState: (initial) => component.useState(initial) }
+      react: {
+        useState: (initial) => component.useState(initial),
+        useRef: (initial) => ({ current: initial }),
+        useEffect() {}
+      }
     }
   });
   component = mountComponent(HoldsPanel);
@@ -99,7 +104,8 @@ test("a conflict stops the hold and offers hold anyway; a clean hold says no cal
 test("viewers only read; a failed load is not an empty list", () => {
   const component = load([], []);
   const viewer = component.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([hold()]) });
-  assert.equal(elements(viewer).find(({ type }) => type === "button"), undefined);
+  const viewerButtons = elements(viewer).filter(({ type }) => type === "button").map((node) => text(node));
+  assert.deepEqual(viewerButtons, ["Copy holds summary"]);
   assert.equal(elements(viewer).find(({ type }) => type === "form"), undefined);
   const failed = component.render({ artistId: "test-band", canManage: true, opportunities, loadError: true, holds: null });
   assert.match(text(elements(failed).find(({ props: p }) => p?.role === "alert")), /does not mean no dates are held/);
@@ -112,4 +118,61 @@ test("the booking page loads holds on their own and copy stays neutral", () => {
   assert.match(page, /<HoldsPanel artistId=\{artistId\} canManage=\{accessState === "manage"\} holds=\{holds\} opportunities=\{opportunities\} loadError=\{holdsLoadError\} \/>/);
   const all = text(load([], []).render({ artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([hold(), hold({ id: "o8", state: "expiring" })]) }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
+});
+
+test("copy holds summary is a 44px read and falls back without sending", async () => {
+  const requests = [];
+  let written = "";
+  const timers = [];
+  const now = new Date("2026-12-12T18:00:00.000Z");
+  class FixedDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [now]));
+    }
+  }
+  const component = load(requests, [], async () => ({}), {
+    navigator: { clipboard: { writeText: async (value) => { written = value; } } },
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    clearTimeout: () => {},
+    Date: FixedDate
+  });
+  const held = hold({
+    title: "Email pat\u200B@example.com",
+    date: "2026-12-12",
+    expiresOn: "2026-12-12",
+    state: "expiring"
+  });
+  let tree = component.render({ artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([held]) });
+  const copy = button(tree, "Copy holds summary");
+  assert.match(copy.props.className, /min-h-11/);
+  copy.props.onClick();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(written, /\[redacted\]/);
+  assert.equal(written.includes("pat@"), false);
+  assert.equal(written.includes("@"), false);
+  assert.match(written, /Dec 12/);
+  assert.equal(written.includes("Dec 11"), false);
+  assert.equal(requests.length, 0);
+  tree = component.render({ artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([held]) });
+  assert.equal(text(elements(tree).find(({ props: p }) => p?.["data-testid"] === "copy-holds-summary-status")), "Copied");
+
+  const rejected = load([], [], async () => ({}), {
+    navigator: { clipboard: { writeText: async () => { throw new Error("denied"); } } },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    Date: FixedDate
+  });
+  let fallback = rejected.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
+  button(fallback, "Copy holds summary").props.onClick();
+  await new Promise((resolve) => setImmediate(resolve));
+  fallback = rejected.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
+  const manual = elements(fallback).find(({ props: p }) => p?.["data-testid"] === "copy-holds-fallback");
+  assert.match(manual.props.value, /Holds/);
+  assert.equal(manual.props.value.includes("@"), false);
+  const switched = rejected.render({ artistId: "other-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
+  assert.equal(elements(switched).find(({ props: p }) => p?.["data-testid"] === "copy-holds-fallback"), undefined);
+  const back = rejected.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
+  await button(back, "Dismiss").props.onClick();
+  fallback = rejected.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([held]) });
+  assert.equal(elements(fallback).find(({ props: p }) => p?.["data-testid"] === "copy-holds-fallback"), undefined);
 });
