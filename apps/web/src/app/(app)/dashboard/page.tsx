@@ -24,8 +24,10 @@ import { ComingUpCard } from "./coming-up-card";
 import { NextShowReadiness } from "./next-show-readiness";
 import {
   buildNextShowReadiness,
+  inProgressReadinessShows,
   pickNextShowForReadiness,
   settledData,
+  showReadinessTiming,
   type NextShowReadinessModel
 } from "./next-show-readiness-model";
 import { TodayCard, type ManagerToday } from "./today-card";
@@ -44,7 +46,7 @@ export default async function DashboardPage() {
   let insights: DashboardInsights | null = null;
   let today: ManagerToday | null = null;
   let todayLoadError = false;
-  let nextShows: TodayNextShow[] = [];
+  let nextShows: Array<TodayNextShow & { endsAt?: string | null; curfewAt?: string | null }> = [];
   let readiness: NextShowReadinessModel | null = null;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
@@ -126,7 +128,8 @@ export default async function DashboardPage() {
           startsAt: show.startsAt,
           timezone: show.timezone,
           locationName: show.locationName,
-          status: show.status
+          status: show.status,
+          ...showReadinessTiming(show)
         }];
       });
     } else if (today) {
@@ -146,12 +149,21 @@ export default async function DashboardPage() {
         startsAt: show.startsAt,
         timezone: show.timezone,
         locationName: show.locationName,
-        status: show.status
+        status: show.status,
+        ...showReadinessTiming(show)
       }];
     }
     try {
       const activeArtistId = today?.scope?.activeArtistId ?? today?.artistId ?? null;
-      const show = pickNextShowForReadiness(nextShows, activeArtistId);
+      const listed = activeArtistId
+        ? await Promise.allSettled([
+          serverApiFetch<unknown>("/events", { cache: "no-store", artistId: activeArtistId })
+        ])
+        : [];
+      const show = pickNextShowForReadiness([
+        ...nextShows,
+        ...inProgressReadinessShows(listed[0] ? settledData(listed[0]) : null, activeArtistId ?? "")
+      ], activeArtistId);
       if (show) {
         const options = { cache: "no-store" as const, artistId: show.artistId };
         const [eventResult, songsResult, dealsResult] = await Promise.allSettled([

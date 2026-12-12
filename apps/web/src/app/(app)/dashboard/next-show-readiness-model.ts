@@ -1,3 +1,4 @@
+import { showDayEffectiveEndMs } from "@/lib/band-manager-view";
 import { missingLyricsCount } from "@/lib/song-lyric-coverage";
 
 /** En dash. A failed or missing read, never a zero. */
@@ -29,6 +30,8 @@ export type ReadinessShow = {
   artistId: string;
   title?: string | null;
   startsAt: string;
+  endsAt?: string | null;
+  curfewAt?: string | null;
   status: string;
 };
 
@@ -62,10 +65,43 @@ export function pickNextShowForReadiness<T extends ReadinessShow>(
     if (show.artistId !== artistId) return false;
     if (show.status === "cancelled" || show.status === "completed") return false;
     if (!cleanId(show.id)) return false;
-    const starts = Date.parse(show.startsAt);
-    return Number.isFinite(starts) && starts >= nowMs;
+    const ends = showDayEffectiveEndMs(show);
+    return ends != null && ends >= nowMs;
   }).sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt) || left.id.localeCompare(right.id));
   return upcoming.find((show) => show.status === "confirmed") ?? upcoming[0] ?? null;
+}
+
+export function showReadinessTiming(show: unknown): { endsAt: string | null; curfewAt: string | null } {
+  if (!isRecord(show)) return { endsAt: null, curfewAt: null };
+  return {
+    endsAt: typeof show.endsAt === "string" ? show.endsAt : null,
+    curfewAt: typeof show.curfewAt === "string" ? show.curfewAt : null
+  };
+}
+
+/** Gigs that have already started. The picker keeps one only while its Show Day window is still open. */
+export function inProgressReadinessShows(events: unknown, artistId: string, now = new Date()): ReadinessShow[] {
+  if (!artistId || !Array.isArray(events)) return [];
+  const nowMs = now.getTime();
+  const shows: ReadinessShow[] = [];
+  for (const row of events) {
+    if (!isRecord(row)) continue;
+    if (typeof row.type === "string" && row.type !== "gig") continue;
+    const id = cleanId(row.id);
+    if (!id || typeof row.startsAt !== "string") continue;
+    const starts = Date.parse(row.startsAt);
+    if (!Number.isFinite(starts) || starts >= nowMs) continue;
+    const recordedArtist = typeof row.artistId === "string" && row.artistId.trim() ? row.artistId : artistId;
+    shows.push({
+      id,
+      artistId: recordedArtist,
+      title: typeof row.title === "string" ? row.title : "",
+      startsAt: row.startsAt,
+      status: typeof row.status === "string" ? row.status : "",
+      ...showReadinessTiming(row)
+    });
+  }
+  return shows;
 }
 
 export function showDayHref(eventId: string) {

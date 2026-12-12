@@ -81,6 +81,19 @@ test("the next confirmed show wins over an earlier hold, and other bands stay ou
   assert.equal(pickNextShowForReadiness([{ ...show, status: "cancelled" }], "band-a", now), null);
   assert.equal(pickNextShowForReadiness([show], null, now), null);
   assert.equal(pickNextShowForReadiness([show], "band-b", now), null);
+
+  const live = { ...show, id: "live", startsAt: "2026-06-01T14:00:00.000Z" };
+  const ended = { ...show, id: "ended", startsAt: "2026-06-01T12:00:00.000Z" };
+  const stillOn = { ...show, id: "still-on", startsAt: "2026-06-01T10:00:00.000Z", endsAt: "2026-06-01T18:00:00.000Z" };
+  const curfew = { ...show, id: "curfew", status: "hold", startsAt: "2026-06-01T12:00:00.000Z", curfewAt: "2026-06-01T20:00:00.000Z" };
+  const earlyCurfew = { ...show, id: "early-curfew", startsAt: "2026-06-01T12:00:00.000Z", curfewAt: "2026-06-01T11:00:00.000Z" };
+  const endedEarly = { ...show, id: "ended-early", startsAt: "2026-06-01T10:00:00.000Z", endsAt: "2026-06-01T12:00:00.000Z", curfewAt: "2026-06-01T22:00:00.000Z" };
+  assert.equal(pickNextShowForReadiness([live, later], "band-a", now).id, "live");
+  assert.equal(pickNextShowForReadiness([ended], "band-a", now), null);
+  assert.equal(pickNextShowForReadiness([stillOn, hold], "band-a", now).id, "still-on");
+  assert.equal(pickNextShowForReadiness([curfew], "band-a", now).id, "curfew");
+  assert.equal(pickNextShowForReadiness([earlyCurfew], "band-a", now), null);
+  assert.equal(pickNextShowForReadiness([endedEarly], "band-a", now), null);
 });
 
 test("a settled rejection is null and a fulfilled read is kept", () => {
@@ -278,6 +291,8 @@ test("the dashboard reads the show, songs, and deals independently and keeps Sho
   assert.match(page, /Promise\.allSettled\(\[/);
   assert.match(page, /\/events\/\$\{encodeURIComponent\(show\.id\)\}/);
   assert.match(page, /serverApiFetch<unknown>\("\/songs"/);
+  assert.match(page, /serverApiFetch<unknown>\("\/events"/);
+  assert.match(page, /inProgressReadinessShows\(/);
   assert.match(page, /serverApiFetch<unknown>\("\/deals"/);
   assert.match(page, /settledData\(eventResult\)/);
   assert.match(page, /settledData\(songsResult\)/);

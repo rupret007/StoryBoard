@@ -317,7 +317,8 @@ export function SetlistBuilder({
               : "This editor matches its saved version. Change the running order below, then save explicitly.";
 
   return (
-    <details className="rounded-xl border border-[var(--border)] p-4" data-testid={`setlist-${setlist.id}`}>
+    <div className="min-w-0 max-w-full rounded-xl border border-[var(--border)] p-4" data-testid={`setlist-${setlist.id}`}>
+    <details>
       <summary
         className="cursor-pointer list-none"
         onClick={(event) => {
@@ -364,33 +365,6 @@ export function SetlistBuilder({
           <Badge variant={status === "active" ? "success" : "neutral"}>{status}</Badge>
         </div>
       </summary>
-      {items.length > 0 && copyState === "manual" ? (
-        <div className="mt-3 min-w-0 max-w-full" data-testid="copy-setlist-fallback-wrap">
-          <p role="status" className="text-xs text-[var(--text-muted)]">Select and copy manually. Nothing was sent.</p>
-          <textarea
-            aria-label="Setlist text"
-            data-testid="copy-setlist-fallback"
-            className="sb-input box-border mt-1.5 min-h-[44px] w-full min-w-0 max-w-full"
-            readOnly
-            value={manualCopy}
-            rows={8}
-            onClick={(event) => { event.stopPropagation(); }}
-          />
-          <button
-            type="button"
-            className="sb-btn-secondary mt-2 min-h-[44px] max-w-full whitespace-normal"
-            data-testid="copy-setlist-dismiss"
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setManualCopy("");
-              setCopyState("idle");
-            }}
-          >
-            Dismiss
-          </button>
-        </div>
-      ) : null}
 
       <div className="mt-5 border-t border-[var(--border)] pt-4">
         <Link className="sb-btn-secondary mb-4 min-h-11" href={`/setlists/${encodeURIComponent(setlist.id)}/stage`}>Stage mode</Link>
@@ -513,6 +487,34 @@ export function SetlistBuilder({
         </fieldset>
       </div>
     </details>
+    {items.length > 0 && copyState === "manual" ? (
+      <div className="mt-3 min-w-0 max-w-full" data-testid="copy-setlist-fallback-wrap">
+        <p role="status" className="text-xs text-[var(--text-muted)]">Select and copy manually. Nothing was sent.</p>
+        <textarea
+          aria-label="Setlist text"
+          data-testid="copy-setlist-fallback"
+          className="sb-input box-border mt-1.5 min-h-[44px] w-full min-w-0 max-w-full"
+          readOnly
+          value={manualCopy}
+          rows={8}
+          onClick={(event) => { event.stopPropagation(); }}
+        />
+        <button
+          type="button"
+          className="sb-btn-secondary mt-2 min-h-[44px] max-w-full whitespace-normal"
+          data-testid="copy-setlist-dismiss"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setManualCopy("");
+            setCopyState("idle");
+          }}
+        >
+          Dismiss
+        </button>
+      </div>
+    ) : null}
+    </div>
   );
 }
 

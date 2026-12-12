@@ -37,7 +37,8 @@ export function StageSetlist({
   const requested = typeof currentIndex === "number" ? currentIndex : songs.findIndex((song) => song.id === activeId);
   const jumpIndex = clampItemIndex(requested, songs.length);
   useEffect(() => {
-    rowRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    const reducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rowRef.current?.scrollIntoView?.({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
   }, [activeId]);
 
   return (

@@ -68,13 +68,14 @@ function sameDeps(left, right) {
   return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
 }
 
-function mount() {
+function mount(globals = {}) {
   const hooks = createHooks();
   const { StageSetlist } = loadWebModule(`${folder}/stage-setlist.tsx`, {
     imports: {
       react: hooks.api,
       "./show-packet": packet
-    }
+    },
+    globals
   });
   return {
     render(props) {
@@ -151,4 +152,29 @@ test("the active row is current and scrolls into view when the drawer opens or t
   });
   rowRef(quiet).current = {};
   assert.doesNotThrow(() => bare.flush());
+});
+
+test("scrollIntoView uses an instant jump when reduced motion is requested", () => {
+  const layout = packet.defaultShowPacketLayout();
+  const view = mount({
+    window: {
+      matchMedia(query) {
+        assert.equal(query, "(prefers-reduced-motion: reduce)");
+        return { matches: true };
+      }
+    }
+  });
+  const calls = [];
+  const tree = view.render({
+    items,
+    layout,
+    activeId: "house",
+    onJump() {},
+    onLayout() {}
+  });
+  rowRef(tree).current = { scrollIntoView(options) { calls.push(options); } };
+  view.flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].block, "center");
+  assert.equal(calls[0].behavior, "auto");
 });
