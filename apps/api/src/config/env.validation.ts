@@ -1,6 +1,88 @@
 import { z } from "zod";
 
 const socialCaptionCallLimit = z.number().int().min(0).max(2_147_483_647);
+
+function ipv4Parts(host: string): [number, number, number, number] | null {
+  const parts = host.split(".");
+  if (parts.length !== 4) return null;
+  const bytes = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
+  if (bytes.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return null;
+  return [bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!];
+}
+
+function ipv4Blocked(parts: [number, number, number, number]): boolean {
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+function ipv6Groups(host: string): number[] | null {
+  let value = host.toLowerCase();
+  if (value.startsWith("[") && value.endsWith("]")) value = value.slice(1, -1);
+  const zone = value.indexOf("%");
+  if (zone !== -1) value = value.slice(0, zone);
+  if (!value.includes(":")) return null;
+  let v4Tail: [number, number] | null = null;
+  if (value.includes(".")) {
+    const lastColon = value.lastIndexOf(":");
+    const tail = ipv4Parts(value.slice(lastColon + 1));
+    if (!tail) return null;
+    v4Tail = [(tail[0] << 8) | tail[1], (tail[2] << 8) | tail[3]];
+    value = value.slice(0, lastColon);
+  }
+  const halves = value.split("::");
+  if (halves.length > 2) return null;
+  const parseSide = (side: string) => {
+    if (!side) return [] as number[];
+    const groups = side.split(":");
+    if (groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return null;
+    return groups.map((group) => Number.parseInt(group, 16));
+  };
+  const target = v4Tail ? 6 : 8;
+  if (halves.length === 1) {
+    const left = parseSide(halves[0] ?? "");
+    if (!left || left.length !== target) return null;
+    return v4Tail ? [...left, ...v4Tail] : left;
+  }
+  const left = parseSide(halves[0] ?? "");
+  const right = parseSide(halves[1] ?? "");
+  if (!left || !right) return null;
+  const missing = target - left.length - right.length;
+  if (missing < 0) return null;
+  const groups = [...left, ...Array<number>(missing).fill(0), ...right];
+  return v4Tail ? [...groups, ...v4Tail] : groups;
+}
+
+function ipv6Blocked(groups: number[]): boolean {
+  if (groups.length !== 8) return false;
+  const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
+  if (mapped) {
+    const high = groups[6] ?? 0;
+    const low = groups[7] ?? 0;
+    return ipv4Blocked([(high >> 8) & 255, high & 255, (low >> 8) & 255, low & 255]);
+  }
+  if (groups.every((group) => group === 0)) return true;
+  if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return true;
+  const first = groups[0] ?? 0;
+  if ((first & 0xfe00) === 0xfc00) return true;
+  if ((first & 0xffc0) === 0xfe80) return true;
+  return false;
+}
+
+/** Production LLM endpoints must not be loopback, private, link-local, or cloud metadata. */
+function isBlockedLlmHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host === "metadata.google.internal" || host.endsWith(".metadata.google.internal")) {
+    return true;
+  }
+  const v4 = ipv4Parts(host);
+  if (v4) return ipv4Blocked(v4);
+  const v6 = ipv6Groups(host);
+  return v6 ? ipv6Blocked(v6) : false;
+}
 export const socialCaptionDailyCallLimitSchema = z.union([
   socialCaptionCallLimit,
   z.string().regex(/^(?:0|[1-9]\d*)$/).transform(Number).pipe(socialCaptionCallLimit)
@@ -217,6 +299,13 @@ const envSchema = z
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               message: "LLM_BASE_URL must use https: in production",
+              path: ["LLM_BASE_URL"]
+            });
+          }
+          if (isBlockedLlmHostname(endpoint.hostname)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "LLM_BASE_URL must not target a private, loopback, link-local, or metadata host in production",
               path: ["LLM_BASE_URL"]
             });
           }

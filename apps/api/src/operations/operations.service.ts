@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
-import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors } from "@storyboard/shared";
+import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
 import { AFTER_SHOW_STALE_WRITE_MESSAGE, afterShowFactsEqual, afterShowFactsRecorded, afterShowWriteAllowed, allocateSettlementSplits, eventAfterShowPatchSchema, eventCreateSchema, eventPatchSchema, eventParticipantSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, eventLiveSetPositionSchema, OPS_AFTER_SHOW_POLICY_VERSION, songCreateSchema, songPatchSchema, setlistCreateSchema, setlistPatchSchema, projectCreateSchema, projectPatchSchema, dealCreateSchema, dealPatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, expenseCreateSchema, expensePatchSchema, settlementCreateSchema, settlementPatchSchema, settlementSnapshotBody, summarizeSetlist, catalogImportRequestSchema, planCatalogImport, reconcileCatalogImport, describeWorkspaceCatalogStatus, projectOpsLiveRun } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus } from "../generated/prisma/enums";
@@ -126,6 +126,15 @@ const eventDetailInclude = (artistId: string) => ({
 const projectDetailInclude = { goal: true, events: true, tasks: { include: { bandMember: true }, orderBy: [{ dueAt: "asc" as const }, { createdAt: "asc" as const }] }, expenses: { orderBy: { incurredAt: "desc" as const } } } satisfies Prisma.ArtistProjectInclude;
 function cleanDates(input: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).map(([key, value]) => [key, dateFields.has(key) && typeof value === "string" ? new Date(value) : value]));
+}
+
+const AGREEMENT_SHOW_ZONE = "America/Chicago";
+
+/** Calendar date in the show's zone. Evening Central instants stay on that day, with no UTC label. */
+function agreementShowDate(instant: Date, timezone: string | null | undefined) {
+  const recorded = timezone?.trim();
+  const zone = recorded && isValidIanaTimeZone(recorded) ? recorded : AGREEMENT_SHOW_ZONE;
+  return eventLocalDate({ startsAt: instant, timezone: zone }) ?? instant.toISOString().slice(0, 10);
 }
 
 function withoutCatalogSourceKey(input: Record<string, unknown>): Record<string, unknown> {
@@ -954,10 +963,11 @@ export class OperationsService {
     const agreement = await this.prisma.client.agreement.findFirst({
       where: { id: agreementId, artistId, dealOfferId: dealId },
       include: {
+        template: { select: { legalDisclaimer: true } },
         dealOffer: {
           include: {
             artist: { select: { name: true } },
-            event: { select: { startsAt: true, locationName: true, venue: { select: { name: true, city: true } } } }
+            event: { select: { startsAt: true, timezone: true, locationName: true, venue: { select: { name: true, city: true } } } }
           }
         }
       }
@@ -972,8 +982,9 @@ export class OperationsService {
       renderedText: agreement.renderedText,
       bandName: agreement.dealOffer.artist.name,
       venueName,
-      performanceDate: recordedDate ? `${recordedDate.toISOString().slice(0, 10)} (UTC)` : null,
-      buyerName: agreement.dealOffer.buyerName
+      performanceDate: recordedDate ? agreementShowDate(recordedDate, event?.timezone) : null,
+      buyerName: agreement.dealOffer.buyerName,
+      legalDisclaimer: agreement.template?.legalDisclaimer ?? null
     });
   }
   async prepareDealDelivery(artistId: string, dealId: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, dealId); const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId }, include: { agreements: { include: { snapshots: true }, orderBy: { version: "desc" }, take: 1 } } }); const agreement = deal.agreements[0]; if (!agreement) throw new BadRequestException("Generate and review an agreement first"); if (!deal.buyerEmail) throw new BadRequestException("Buyer email is required"); return this.approvals.create(artistId, { title: `Prepare delivery of ${agreement.title}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: deal.buyerEmail, subject: agreement.title, body: `Please review the attached agreement. StoryBoard document snapshot: ${agreement.snapshots[0]?.id ?? "unavailable"}. A human must attach the approved PDF before sending.` } }] }, opportunityId: deal.opportunityId, proposedBy: actorLabel, actorOperatorId, status: ApprovalStatus.pending }); }

@@ -134,10 +134,10 @@ export class MembershipsController {
   @Post("invites/:id/reissue")
   async reissueInvite(
     @Param("id") inviteId: string,
-    @Body() body: { artistId?: string },
+    @Body() body: { artistId?: string } | null | undefined,
     @CurrentOperator() operator: RequestOperator
   ) {
-    const artistId = body.artistId?.trim();
+    const artistId = body?.artistId?.trim();
     if (!artistId) {
       throw new BadRequestException("artistId required");
     }

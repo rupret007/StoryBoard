@@ -25,6 +25,14 @@ test("song lyricsUrl accepts only https and clears blank values", () => {
     shared.songCreateSchema.parse({ title: "House Lights Down", chartUrl: "http://charts.example.test/chart" }).chartUrl,
     "http://charts.example.test/chart"
   );
+  assert.equal(
+    shared.songCreateSchema.parse({ title: "House Lights Down", lyricsUrl: " HTTPS://Docs.Example.TEST:443/lyrics " }).lyricsUrl,
+    "https://docs.example.test/lyrics"
+  );
+  assert.equal(
+    shared.songPatchSchema.parse({ lyricsUrl: "https://docs.example.test/a b" }).lyricsUrl,
+    "https://docs.example.test/a%20b"
+  );
 });
 
 test("song lyricsUrl rejects javascript, http, and malformed urls", () => {

@@ -1,4 +1,4 @@
-import { pdfAttachmentDisposition, renderMultipageTextPdf } from "./simple-pdf";
+import { pdfAttachmentDisposition, renderMultipageTextPdf, type PdfTextStyle } from "./simple-pdf";
 
 export type AgreementPdfSource = {
   title: string;
@@ -8,6 +8,7 @@ export type AgreementPdfSource = {
   venueName: string | null;
   performanceDate: string | null;
   buyerName: string | null;
+  legalDisclaimer?: string | null;
 };
 
 function line(value: string | null | undefined, fallback: string) {
@@ -15,20 +16,33 @@ function line(value: string | null | undefined, fallback: string) {
   return trimmed ? trimmed : fallback;
 }
 
+const SECTION_HEADING = /^(terms|cancellation terms)$/i;
+
+function bodyLines(text: string): Array<string | PdfTextStyle> {
+  return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n").map((part) => {
+    if (!SECTION_HEADING.test(part.trim())) return part;
+    return { text: part.trim(), bold: true, size: 13, leading: 18, keepWithNext: true };
+  });
+}
+
 /** Builds a downloadable agreement PDF. It does not send, sign, or store a new snapshot. */
 export function buildAgreementPdf(source: AgreementPdfSource): { bytes: Buffer; disposition: string } {
-  const lines = [
+  const bandName = line(source.bandName, "Not recorded");
+  const lines: Array<string | PdfTextStyle> = [
+    { text: bandName, bold: true, size: 18, leading: 24 },
     line(source.title, "Agreement"),
     "",
-    `Band: ${line(source.bandName, "Not recorded")}`,
+    `Band: ${bandName}`,
     `Venue: ${line(source.venueName, "Not recorded")}`,
     `Date: ${line(source.performanceDate, "Not recorded")}`,
     `Buyer: ${line(source.buyerName, "Not recorded")}`,
     `Status: ${line(source.status, "draft")}`,
     "",
-    "Terms",
-    line(source.renderedText, "No terms recorded.")
+    { text: "Terms", bold: true, size: 13, leading: 18, keepWithNext: true },
+    ...bodyLines(line(source.renderedText, "No terms recorded."))
   ];
+  const disclaimer = source.legalDisclaimer?.trim();
+  if (disclaimer) lines.push("", disclaimer);
   return {
     bytes: renderMultipageTextPdf(lines),
     disposition: pdfAttachmentDisposition(source.title)

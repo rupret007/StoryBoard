@@ -188,6 +188,61 @@ test("a custom LLM base URL requires its own key and https outside local dev", (
   );
 });
 
+test("production rejects private, loopback, link-local, and metadata LLM hosts", () => {
+  const secret = "production-session-secret-32chars!!";
+  const blocked = [
+    "https://169.254.169.254/latest/meta-data",
+    "https://10.1.2.3/v1",
+    "https://172.16.5.5/v1",
+    "https://172.31.255.255/v1",
+    "https://192.168.1.20/v1",
+    "https://127.0.0.1/v1",
+    "https://127.1/v1",
+    "https://0.0.0.0/v1",
+    "https://localhost/v1",
+    "https://localhost./v1",
+    "https://[::1]/v1",
+    "https://[fc00::1]/v1",
+    "https://[fd12:3456::1]/v1",
+    "https://[fe80::1]/v1",
+    "https://[::ffff:169.254.169.254]/v1",
+    "https://2130706433/v1",
+    "https://metadata.google.internal/computeMetadata/v1/",
+    "https://METADATA.GOOGLE.INTERNAL./"
+  ];
+  for (const LLM_BASE_URL of blocked) {
+    assert.throws(
+      () => envMod.validateEnv(base({
+        NODE_ENV: "production",
+        SESSION_SECRET: secret,
+        LLM_BASE_URL,
+        LLM_API_KEY: "xai-test"
+      })),
+      /private, loopback, link-local, or metadata/,
+      LLM_BASE_URL
+    );
+  }
+  for (const LLM_BASE_URL of ["https://api.x.ai/v1", "https://172.15.0.1/v1", "https://8.8.8.8/v1", "https://[2001:4860:4860::8888]/v1"]) {
+    assert.equal(
+      envMod.validateEnv(base({
+        NODE_ENV: "production",
+        SESSION_SECRET: secret,
+        LLM_BASE_URL,
+        LLM_API_KEY: "xai-test"
+      })).LLM_BASE_URL,
+      LLM_BASE_URL
+    );
+  }
+  assert.equal(
+    envMod.validateEnv(base({ LLM_BASE_URL: "http://localhost:8080/v1", LLM_API_KEY: "xai-test" })).LLM_BASE_URL,
+    "http://localhost:8080/v1"
+  );
+  assert.equal(
+    envMod.validateEnv(base({ LLM_BASE_URL: "http://127.0.0.1:8080/v1", LLM_API_KEY: "xai-test" })).LLM_BASE_URL,
+    "http://127.0.0.1:8080/v1"
+  );
+});
+
 test("OPENAI_ENABLED accepts either a real OpenAI key or an LLM_API_KEY", () => {
   assert.throws(
     () => envMod.validateEnv(base({ OPENAI_ENABLED: "true", OPENAI_API_KEY: "replace-me" })),

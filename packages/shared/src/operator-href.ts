@@ -61,10 +61,16 @@ export function isStrictHttpsUrl(value: string): boolean {
   }
 }
 
+function normalizedStrictHttpsUrl(value: string): string {
+  const href = new URL(value).href;
+  return href.length <= MAX_OPERATOR_HREF ? href : value;
+}
+
 export const nullableHttpsUrl = z.preprocess((value) => {
   if (value === undefined) return undefined;
   if (value === null) return null;
   if (typeof value !== "string") return value;
   const trimmed = value.trim();
-  return trimmed ? trimmed : null;
+  if (!trimmed) return null;
+  return isStrictHttpsUrl(trimmed) ? normalizedStrictHttpsUrl(trimmed) : trimmed;
 }, z.string().max(MAX_OPERATOR_HREF).refine(isStrictHttpsUrl, "Use an https:// URL without credentials").nullable().optional());

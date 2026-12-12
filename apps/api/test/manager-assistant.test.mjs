@@ -4,10 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { HttpException } from "@nestjs/common";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const route = await import(pathToFileURL(join(dir, "../dist/manager/manager-assistant-route.js")).href);
 const serviceMod = await import(pathToFileURL(join(dir, "../dist/manager/manager-assistant.service.js")).href);
+const controllerMod = await import(pathToFileURL(join(dir, "../dist/manager/manager-assistant.controller.js")).href);
+const limiterMod = await import(pathToFileURL(join(dir, "../dist/common/fixed-window-rate-limiter.js")).href);
 const controllerSrc = readFileSync(join(dir, "../src/manager/manager-assistant.controller.ts"), "utf8");
 
 const operator = { id: "op1", email: "travis@example.test" };
@@ -99,4 +102,36 @@ test("POST /manager/assistant stays owner and member only", () => {
   assert.match(controllerSrc, /assertCanMutateWorkflow/);
   assert.match(controllerSrc, /x-artist-id/);
   assert.match(controllerSrc, /managerAssistantSchema/);
+});
+
+test("POST /manager/assistant returns 429 once the operator rate limit is exceeded", async () => {
+  const limiter = new limiterMod.FixedWindowRateLimiter({ limit: 2, windowMs: 60_000, maxKeys: 10 });
+  let replies = 0;
+  const controller = new controllerMod.ManagerAssistantController(
+    { resolveArtistId: async () => "band-a" },
+    { assertCanMutateWorkflow: async () => {}, getRole: async () => "member" },
+    { reply: async () => { replies += 1; return { answer: "Next show is Friday." }; } },
+    limiter
+  );
+  const headers = {};
+  const reply = { header(name, value) { headers[name] = value; return this; } };
+  const call = (id) => controller.reply(
+    { message: "What's our next show?" },
+    { id, email: `${id}@example.test`, name: null },
+    { storyboardSession: { currentArtistId: "band-a" } },
+    "band-a",
+    reply
+  );
+  assert.equal((await call("op-1")).answer, "Next show is Friday.");
+  assert.equal((await call("op-1")).answer, "Next show is Friday.");
+  await assert.rejects(call("op-1"), (error) => {
+    assert.ok(error instanceof HttpException);
+    assert.equal(error.getStatus(), 429);
+    assert.match(error.message, /Too Many Requests/);
+    return true;
+  });
+  assert.equal(replies, 2);
+  assert.ok(Number(headers["Retry-After"]) >= 1);
+  assert.equal((await call("op-2")).answer, "Next show is Friday.");
+  assert.equal(replies, 3);
 });
