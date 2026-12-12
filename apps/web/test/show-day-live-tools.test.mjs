@@ -126,9 +126,16 @@ test("add to calendar downloads an ics file and directions stay a maps link", as
       return node;
     }
   };
+  const timers = [];
   const view = mountTools(
     { clipboard: { writeText: async () => {} } },
-    { location: { origin: "https://storyboard.example" } },
+    {
+      location: { origin: "https://storyboard.example" },
+      setTimeout(callback, delay) {
+        timers.push({ callback, delay });
+        return timers.length;
+      }
+    },
     {
       document: documentStub,
       URL: {
@@ -184,7 +191,23 @@ test("add to calendar downloads an ics file and directions stay a maps link", as
   assert.equal(created.length, 1);
   assert.equal(created[0].type, "text/calendar;charset=utf-8");
   assert.equal(clicked[0].download, "2026-12-12-trees.ics");
-  assert.equal(revoked[0], clicked[0].href);
+  assert.equal(revoked.length, 0);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 1000);
+  timers[0].callback();
+  assert.deepEqual(revoked, [clicked[0].href]);
+
+  documentStub.createElement = () => ({
+    href: "",
+    download: "",
+    rel: "",
+    click() { throw new Error("click failed"); },
+    remove() {}
+  });
+  add.props.onClick();
+  assert.equal(timers.length, 1);
+  assert.equal(revoked.length, 2);
+  assert.equal(revoked[1], "blob:calendar-1");
   const body = await created[0].text();
   assert.match(body, /BEGIN:VCALENDAR\r\n/);
   assert.match(body.replace(/\r\n[ \t]/g, ""), /Stage mode: https:\/\/storyboard\.example\/setlists\/set-1\/stage/);

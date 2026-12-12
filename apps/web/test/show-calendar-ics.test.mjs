@@ -123,8 +123,24 @@ test("DTEND follows the recorded end, then a later curfew, then two hours", () =
   const open = unfold(buildShowCalendarIcs(base, NOW));
   assert.match(open, /DTEND:20261213T030000Z/);
 
-  const earlyEnd = unfold(buildShowCalendarIcs({ ...base, endsAt: "2026-12-13T00:00:00.000Z" }, NOW));
-  assert.match(earlyEnd, /DTEND:20261213T000000Z/);
+  const sameInstant = unfold(buildShowCalendarIcs({ ...base, endsAt: START }, NOW));
+  assert.match(sameInstant, /DTEND:20261213T010000Z/);
+
+  const earlyEndIcs = buildShowCalendarIcs({ ...base, endsAt: "2026-12-13T00:00:00.000Z" }, NOW);
+  assertCalendarShape(earlyEndIcs);
+  const earlyEnd = unfold(earlyEndIcs);
+  assert.match(earlyEnd, /DTEND:20261213T030000Z/);
+  assert.equal(earlyEnd.includes("DTEND:20261213T000000Z"), false);
+  for (const line of earlyEndIcs.split("\r\n").filter((line) => line.length > 0)) {
+    assert.ok(new TextEncoder().encode(line).length <= 75, `${line.slice(0, 48)} is longer than 75 octets`);
+  }
+
+  const earlyEndWithCurfew = unfold(buildShowCalendarIcs({
+    ...base,
+    endsAt: "2026-12-13T00:00:00.000Z",
+    curfewAt: "2026-12-13T05:00:00.000Z"
+  }, NOW));
+  assert.match(earlyEndWithCurfew, /DTEND:20261213T050000Z/);
 
   assert.equal(buildShowCalendarIcs({ ...base, startsAt: null }, NOW), null);
   assert.equal(buildShowCalendarIcs({ ...base, startsAt: "not-a-date" }, NOW), null);

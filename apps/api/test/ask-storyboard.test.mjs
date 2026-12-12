@@ -492,7 +492,8 @@ test("missing lyrics uses the next show setlist, then the song library, and igno
   const library = await askService(libraryClient).ask(artistId, operator, "Any missing lyric docs?", now);
   assert.equal(libraryQueries[0].where.artistId, artistId);
   assert.equal(libraryQueries[0].where.active, true);
-  assert.equal(libraryQueries[0].take, 500);
+  assert.equal(libraryQueries[0].take, 501);
+  assert.equal(library.answer.includes("stopped at 500"), false);
   assert.deepEqual(libraryQueries[0].orderBy, [{ title: "asc" }, { id: "asc" }]);
   assert.deepEqual(libraryQueries[0].select, { id: true, artistId: true, title: true, lyrics: true, lyricsUrl: true, active: true });
   assert.match(library.answer, /No setlist is recorded on the next show\. Checked the song library\./);
@@ -610,7 +611,7 @@ test("missing lyrics library fallback ignores inactive songs and stops at 500", 
   }));
   songs.push({ id: "parked", artistId, title: "Parked Song", lyrics: null, lyricsUrl: null, active: false });
   songs.push({ id: "foreign", artistId: "band-b", title: "Foreign Library", lyrics: null, lyricsUrl: null, active: true });
-  const response = await askService({
+  const service = askService({
     artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
     bandEvent: { findFirst: async () => null },
     song: {
@@ -619,20 +620,28 @@ test("missing lyrics library fallback ignores inactive songs and stops at 500", 
         return songs;
       }
     }
-  }).ask(artistId, operator, "Which songs are missing lyrics?", now);
+  });
+  const response = await service.ask(artistId, operator, "Which songs are missing lyrics?", now);
   assert.equal(queries[0].where.artistId, artistId);
   assert.equal(queries[0].where.active, true);
-  assert.equal(queries[0].take, 500);
+  assert.equal(queries[0].take, 501);
   assert.deepEqual(queries[0].orderBy, [{ title: "asc" }, { id: "asc" }]);
   assert.equal(queries[0].select.notes, undefined);
   assert.equal(queries[0].select.durationSeconds, undefined);
   assert.match(response.answer, /500 songs in the song library are missing lyrics\./);
-  assert.match(response.answer, /The song library check stopped at 500 active songs\./);
+  assert.equal(response.answer.includes("stopped at 500"), false);
   assert.equal(response.answer.includes("Parked Song"), false);
   assert.equal(response.answer.includes("Foreign Library"), false);
   const bullets = response.answer.split("\n").filter((line) => line.startsWith("• ")).map((line) => line.slice(2));
   assert.equal(bullets[0], "Song 000");
   assert.equal(bullets.length, 8);
+
+  songs.push({ id: "song-500", artistId, title: "Song 500", lyrics: null, lyricsUrl: null, active: true });
+  const overflow = await service.ask(artistId, operator, "Which songs are missing lyrics?", now);
+  assert.equal(queries[1].take, 501);
+  assert.match(overflow.answer, /500 songs in the song library are missing lyrics\./);
+  assert.match(overflow.answer, /The song library check stopped at 500 active songs\./);
+  assert.equal(overflow.answer.includes("Song 500"), false);
 });
 
 test("question and answer remain on the audit row and are hidden from shared Activity and exports", () => {

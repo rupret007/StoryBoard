@@ -242,9 +242,12 @@ export function showCalendarFilename(event: Pick<ShowCalendarEvent, "title" | "s
 export function buildShowCalendarIcs(event: ShowCalendarEvent, now: Date = new Date()): string | null {
   const start = parseInstant(event.startsAt);
   if (!start) return null;
+  const ends = parseInstant(event.endsAt);
+  // An end before the start is not a real DTEND. Skip it the same way a too-early curfew is skipped.
+  const recordedEnd = ends != null && ends.getTime() >= start.getTime() ? ends.toISOString() : null;
   const endMs = showDayEffectiveEndMs({
     startsAt: start.toISOString(),
-    endsAt: parseInstant(event.endsAt)?.toISOString() ?? null,
+    endsAt: recordedEnd,
     curfewAt: parseInstant(event.curfewAt)?.toISOString() ?? null
   });
   if (endMs == null) return null;

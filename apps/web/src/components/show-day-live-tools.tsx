@@ -56,7 +56,9 @@ export function ShowDayLiveTools({
       document.body.appendChild(link);
       link.click();
       link.remove();
-    } finally {
+      // iOS Safari reads the blob after click returns. Revoking here cancels the download.
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
       URL.revokeObjectURL(url);
     }
   }

@@ -406,10 +406,10 @@ export class AskStoryBoardService {
       : !setlist
         ? "No setlist is recorded on the next show. Checked the song library."
         : "No songs are recorded on the next show’s setlist. Checked the song library.";
-    const songs = await this.librarySongs(artistId);
-    if (!songs.length) return { answer: `${note}\nThe song library has no songs.`, evidence: [] };
-    const report = this.lyricsReport("the song library", "song-library", songs);
-    const limitNote = songs.length >= SONG_LIBRARY_LIMIT ? "\nThe song library check stopped at 500 active songs." : "";
+    const library = await this.librarySongs(artistId);
+    if (!library.songs.length) return { answer: `${note}\nThe song library has no songs.`, evidence: [] };
+    const report = this.lyricsReport("the song library", "song-library", library.songs);
+    const limitNote = library.hasMore ? "\nThe song library check stopped at 500 active songs." : "";
     return { answer: `${note}\n${report.answer}${limitNote}`, evidence: report.evidence };
   }
 
@@ -418,12 +418,12 @@ export class AskStoryBoardService {
       where: { artistId, active: true },
       select: { id: true, artistId: true, title: true, lyrics: true, lyricsUrl: true, active: true },
       orderBy: [{ title: "asc" }, { id: "asc" }],
-      take: SONG_LIBRARY_LIMIT
+      take: SONG_LIBRARY_LIMIT + 1
     });
-    return rows
+    const songs = rows
       .filter((song) => song.artistId === artistId && song.active !== false)
-      .sort((left, right) => (left.title ?? "").localeCompare(right.title ?? "") || left.id.localeCompare(right.id))
-      .slice(0, SONG_LIBRARY_LIMIT);
+      .sort((left, right) => (left.title ?? "").localeCompare(right.title ?? "") || left.id.localeCompare(right.id));
+    return { songs: songs.slice(0, SONG_LIBRARY_LIMIT), hasMore: songs.length > SONG_LIBRARY_LIMIT };
   }
 
   private lyricsReport(scopeName: string, scopeId: string, songs: LyricSong[]): Answer {
