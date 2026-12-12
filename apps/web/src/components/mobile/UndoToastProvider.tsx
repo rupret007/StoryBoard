@@ -164,6 +164,16 @@ function UndoToastLifecycle() {
 }
 
 /**
+ * Undo a pending change from a control other than its toast. A modal sheet
+ * turns off pointer events outside itself, so a toast under it cannot be tapped.
+ */
+export function undoPendingChange(options: ShowUndoToastOptions) {
+  pending.forEach((entry) => {
+    if (entry.options === options) settle(entry, "undo", true);
+  });
+}
+
+/**
  * Show a dark bottom toast with an Undo action.
  * Swipe-away or the 5 second timer commits. Undo reverts and skips the commit.
  * While Stage Mode (`[data-stage-view]`) is on screen the change waits, neither

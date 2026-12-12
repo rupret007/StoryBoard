@@ -294,6 +294,30 @@ test("stage mode hides open Undo toasts without committing them and brings them 
   assert.equal(showUndoToast({ message: "Back", onUndo() {}, onCommit() {} }, clock), "toast-stage");
 });
 
+test("a change can be undone from outside its toast, once, and the toast goes away", () => {
+  const { toasts, closed, sonner } = sonnerDouble((count) => `toast-${count}`);
+  const { showUndoToast, undoPendingChange } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
+    imports: { sonner }
+  });
+  const clock = undoClock();
+  let undos = 0;
+  let commits = 0;
+  const change = { message: "Archived: Draft reply", onUndo() { undos += 1; }, onCommit() { commits += 1; } };
+  const other = { message: "Deferred: Other draft", onUndo() { undos += 10; }, onCommit() { commits += 10; } };
+  showUndoToast(change, clock);
+  showUndoToast(other, clock);
+  undoPendingChange(change);
+  assert.equal(undos, 1);
+  assert.deepEqual(closed, ["toast-1"]);
+  undoPendingChange(change);
+  toasts[0].options.onDismiss();
+  clock.timers[0].fn();
+  assert.equal(undos, 1);
+  assert.equal(commits, 0);
+  clock.live()[0].fn();
+  assert.equal(commits, 10, "the other pending change still commits on time");
+});
+
 test("the Undo window only runs while the page is visible", () => {
   const { sonner } = sonnerDouble((count) => `toast-${count}`);
   const { showUndoToast, syncUndoToastVisibility } = loadWebModule("../src/components/mobile/UndoToastProvider.tsx", {
@@ -483,10 +507,14 @@ test("approval preview defers and archives locally, and Undo restores the draft"
       },
       "./command-palette-items": items,
       "./BottomSheet": { BottomSheet: "sheet" },
-      "./UndoToastProvider": { showUndoToast(options) { toastOptions = options; return 1; } }
+      "./UndoToastProvider": {
+        showUndoToast(options) { toastOptions = options; return 1; },
+        undoPendingChange(options) { undoneFromSheet.push(options); options.onUndo(); }
+      }
     },
     globals: { window, AbortController }
   });
+  const undoneFromSheet = [];
   component = mountComponent(ApprovalPreviewSheet);
   component.effects = [];
   const props = { artistId: "rad" };
@@ -514,6 +542,18 @@ test("approval preview defers and archives locally, and Undo restores the draft"
   toastOptions.onUndo();
   tree = component.render(props);
   assert.equal(buttons(tree, "Defer").length, 1);
+  buttons(tree, "Defer")[0].props.onClick();
+  tree = component.render(props);
+  const sheetUndo = buttons(tree, "Undo");
+  assert.equal(sheetUndo.length, 1, "the sheet covers the toast, so it carries its own Undo");
+  assert.match(sheetUndo[0].props.className, /\bmin-h-11\b/);
+  assert.match(sheetUndo[0].props.className, /\bmin-w-11\b/);
+  sheetUndo[0].props.onClick();
+  assert.equal(undoneFromSheet.length, 1);
+  assert.equal(undoneFromSheet[0], toastOptions, "the sheet undoes the same change its toast shows");
+  tree = component.render(props);
+  assert.equal(buttons(tree, "Defer").length, 1);
+  assert.equal(buttons(tree, "Undo").length, 0);
   buttons(tree, "Archive")[0].props.onClick();
   tree = component.render(props);
   assert.match(toastOptions.message, /Archived: Draft reply a1/);
