@@ -69,6 +69,10 @@ test("booking questions pick the relevant records and the requested reply window
   assert.deepEqual(askIntent("Which venues haven’t replied?"), { kind: "silence", days: 7 });
   assert.deepEqual(askIntent("What do we make on average per show?"), { kind: "money" });
   assert.deepEqual(askIntent("What's our next show and what's missing in its advance?"), { kind: "next_show" });
+  assert.deepEqual(askIntent("What's our next show load-in?"), { kind: "next_show" });
+  assert.deepEqual(askIntent("who hasn't accepted their invite?"), { kind: "pending_invites" });
+  assert.deepEqual(askIntent("pending invites"), { kind: "pending_invites" });
+  assert.deepEqual(askIntent("outstanding band invites"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("Who books Thursdays at Example Hall?"), { kind: "contact", search: "Example Hall", weekday: "Thursday" });
   assert.deepEqual(askIntent("Prepare a follow-up for Example Hall"), { kind: "follow_up", search: "Example Hall" });
 });
@@ -91,6 +95,137 @@ test("provider receives structured values and opaque references, never venue tex
     answer: "There is one recorded offer. See [1].",
     citations: [{ id: "real-record", label, href: "/booking?opportunity=real-record" }]
   });
+});
+
+function askService(client) {
+  return new serviceModule.AskStoryBoardService(
+    { client },
+    { log: async () => undefined },
+    { answerRecordedQuestion: async () => { throw new Error("Recorded show times do not use a provider"); } },
+    {},
+    {}
+  );
+}
+
+test("next show includes load-in, doors, set, and curfew in the show's timezone", async () => {
+  const artistId = "band-a";
+  const operator = { id: "example-operator", email: "operator@example.test" };
+  const evening = {
+    id: "show-1",
+    artistId,
+    title: "Trees",
+    status: "confirmed",
+    startsAt: new Date("2026-12-13T01:00:00.000Z"),
+    timezone: "America/Chicago",
+    loadInAt: new Date("2026-12-12T23:00:00.000Z"),
+    doorsAt: new Date("2026-12-13T00:00:00.000Z"),
+    setAt: new Date("2026-12-13T01:00:00.000Z"),
+    curfewAt: new Date("2026-12-13T04:00:00.000Z"),
+    venue: { id: "venue-1", artistId, name: "Trees" },
+    contact: null,
+    participants: [],
+    tasks: [],
+    setlist: null,
+    deals: [],
+    invoices: [],
+    advancePacket: null
+  };
+  const queries = [];
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    bandEvent: { findFirst: async ({ where }) => { queries.push(where); return evening; } },
+    bandMember: { findMany: async () => [] }
+  };
+  const response = await askService(client).ask(artistId, operator, "What's our next show load-in?", new Date("2026-12-01T18:00:00.000Z"));
+  assert.equal(queries[0].artistId, artistId);
+  assert.equal(queries[0].status, "confirmed");
+  assert.match(response.answer, /Load-in 5:00 PM · Doors 6:00 PM · Set 7:00 PM · Curfew 10:00 PM/);
+  assert.match(response.answer, /Dec 12/);
+  assert.equal(response.answer.includes("Dec 13"), false);
+  assert.equal(response.answer.includes("undefined"), false);
+  assert.equal(response.answer.includes("null"), false);
+
+  evening.loadInAt = new Date("2026-12-12T23:00:00.000Z");
+  evening.doorsAt = null;
+  evening.setAt = null;
+  evening.curfewAt = null;
+  const sparse = await askService(client).ask(artistId, operator, "What's our next show load-in?", new Date("2026-12-01T18:00:00.000Z"));
+  assert.match(sparse.answer, /Load-in 5:00 PM/);
+  assert.equal(sparse.answer.includes("Doors"), false);
+  assert.equal(sparse.answer.includes("undefined"), false);
+
+  evening.loadInAt = null;
+  evening.advancePacket = {
+    artistId: "band-b",
+    id: "packet-foreign",
+    status: "draft",
+    content: { sections: [{ lines: ["Load-in: 1:00 AM"] }] }
+  };
+  const foreignPacket = await askService(client).ask(artistId, operator, "What's our next show load-in?", new Date("2026-12-01T18:00:00.000Z"));
+  assert.equal(foreignPacket.answer.includes("Load-in"), false);
+  assert.equal(foreignPacket.answer.includes("1:00 AM"), false);
+
+  evening.advancePacket = {
+    artistId,
+    id: "packet-1",
+    status: "draft",
+    content: { sections: [{ lines: ["Load-in: 4:00 PM", "Doors: undefined"] }] }
+  };
+  const fromPacket = await askService(client).ask(artistId, operator, "What's our next show load-in?", new Date("2026-12-01T18:00:00.000Z"));
+  assert.match(fromPacket.answer, /Load-in 4:00 PM/);
+  assert.equal(fromPacket.answer.includes("undefined"), false);
+  assert.equal(fromPacket.answer.includes("Doors"), false);
+});
+
+test("pending invites stay on this band and hide invitee details from non-owners", async () => {
+  const now = new Date("2026-12-12T18:00:00.000Z");
+  const invites = [
+    { id: "invite-1", artistId: "band-a", email: "player@example.test", expiresAt: new Date("2026-12-20T18:00:00.000Z") },
+    { id: "invite-2", artistId: "band-b", email: "other@example.test", expiresAt: new Date("2026-12-21T18:00:00.000Z") }
+  ];
+  const seen = [];
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    artistMembership: {
+      findUnique: async ({ where }) => {
+        seen.push(where);
+        if (where.operatorId_artistId.artistId !== "band-a") return null;
+        return where.operatorId_artistId.operatorId === "owner-1"
+          ? { role: "owner", artistId: "band-a" }
+          : { role: "member", artistId: "band-a" };
+      }
+    },
+    artistMembershipInvite: {
+      findMany: async ({ where }) => {
+        seen.push(where);
+        assert.equal(where.artistId, "band-a");
+        assert.equal(where.status, "pending");
+        assert.equal(where.revokedAt, null);
+        assert.equal(where.expiresAt.gt.toISOString(), now.toISOString());
+        return invites.filter((invite) => invite.artistId === where.artistId || invite.artistId === "band-b");
+      }
+    }
+  };
+  const service = askService(client);
+  const member = await service.ask("band-a", { id: "member-1", email: "member@example.test" }, "who hasn't accepted their invite?", now);
+  assert.match(member.answer, /1 pending invite is waiting/);
+  assert.match(member.answer, /\/team/);
+  assert.equal(member.citations.some((row) => row.href === "/team"), true);
+  assert.equal(JSON.stringify(member).includes("player@example.test"), false);
+  assert.equal(JSON.stringify(member).includes("other@example.test"), false);
+
+  const owner = await service.ask("band-a", { id: "owner-1", email: "owner@example.test" }, "pending invites", now);
+  assert.match(owner.answer, /player@example.test/);
+  assert.match(owner.answer, /Dec 20, 2026/);
+  assert.match(owner.answer, /\/team/);
+  assert.equal(JSON.stringify(owner).includes("other@example.test"), false);
+  assert.equal(owner.citations.some((row) => row.href === "/team"), true);
+
+  invites.splice(0, invites.length);
+  const empty = await service.ask("band-a", { id: "owner-1", email: "owner@example.test" }, "outstanding band invites", now);
+  assert.match(empty.answer, /No pending invites are waiting for this band/);
+  assert.match(empty.answer, /\/team/);
+  assert.equal(JSON.stringify(empty).includes("@"), false);
 });
 
 test("question and answer remain on the audit row and are hidden from shared Activity and exports", () => {

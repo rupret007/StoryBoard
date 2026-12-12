@@ -5,6 +5,7 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import {
   advanceSheetHref,
   advanceSheetLabel,
+  formatShowSheet,
   pickShowDayEvent,
   settlementPanel,
   showDayDate,
@@ -88,7 +89,24 @@ export default async function ShowDayPage({ searchParams }: {
         settlement: settlementPanel(sheetResult.status === "fulfilled" ? sheetResult.value : null, picked.id, sheetResult.status === "rejected"),
         fullRecordHref: `/operations/events/${encodeURIComponent(picked.id)}`,
         stageHref: setlistId ? `/setlists/${encodeURIComponent(setlistId)}/stage` : null,
-        attachHref: opsWorkspaceHref({ eventId: picked.id, focus: "details" })
+        attachHref: opsWorkspaceHref({ eventId: picked.id, focus: "details" }),
+        showSheet: formatShowSheet({
+          title: "title" in event ? event.title : picked.id,
+          startsAt,
+          timezone,
+          venueName: dayOf?.event.venue?.name,
+          city: dayOf?.event.venue?.city,
+          locationName: dayOf?.event.locationName,
+          loadInAt: dayOf?.event.loadInAt,
+          doorsAt: dayOf?.event.doorsAt,
+          setAt: dayOf?.event.setAt,
+          curfewAt: dayOf?.event.curfewAt,
+          contactName: dayOf?.event.contact?.fullName,
+          contactRole: dayOf?.event.contact?.role,
+          parkingNotes: dayOf?.event.parkingNotes ?? packet?.fieldNotes.parkingNotes,
+          showNotes: dayOf?.event.productionNotes,
+          stagePath: setlistId ? `/setlists/${encodeURIComponent(setlistId)}/stage` : null
+        })
       };
       if (dayOfResult.status === "rejected") {
         model = { ...model, timeline: showDayTimeline({ timezone }), notes: [] };

@@ -1,18 +1,33 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 
 /**
- * Thumb-sized jumps from Show Day into live lyrics and the private calendar feed.
- * One path at every width: a phone gets the same two full-width links, never a second copy in a sheet.
+ * Thumb-sized jumps from Show Day into live lyrics and the private calendar feed,
+ * plus a copy-only show sheet for the band group text. Nothing here sends a message.
  */
 export function ShowDayLiveTools({
   stageHref,
-  attachHref
+  attachHref,
+  sheet = ""
 }: {
   stageHref: string | null;
   attachHref: string;
+  sheet?: string;
 }) {
   const stageLabel = stageHref ? "Open Stage mode" : "Attach a setlist for Stage mode";
   const stageClass = stageHref ? "sb-btn-primary min-h-11 w-full" : "sb-btn-secondary min-h-11 w-full";
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+
+  async function copySheet() {
+    try {
+      await navigator.clipboard.writeText(sheet);
+      setCopyState("copied");
+    } catch {
+      setCopyState("manual");
+    }
+  }
 
   return (
     <div data-testid="show-day-live-tools" className="min-w-0 space-y-2">
@@ -20,7 +35,13 @@ export function ShowDayLiveTools({
         <Link className={stageClass} href={stageHref ?? attachHref}>{stageLabel}</Link>
         <Link className="sb-btn-secondary min-h-11 w-full" href="/calendar#subscribe-calendar">Subscribe to calendar (.ics)</Link>
       </div>
-      <p className="text-xs text-[var(--text-secondary)]">These only open pages in StoryBoard. Nothing is sent.</p>
+      <button type="button" className="sb-btn-secondary min-h-[44px] w-full" data-testid="copy-show-sheet" onClick={() => copySheet()}>Copy show sheet</button>
+      <p role="status" className="text-xs text-[var(--text-secondary)]">
+        {copyState === "copied" ? "Show sheet copied. Nothing was sent." : copyState === "manual" ? "Select and copy the show sheet. Nothing was sent." : "These only open pages in StoryBoard, or copy text onto this device. Nothing is sent."}
+      </p>
+      {copyState === "manual" ? (
+        <textarea aria-label="Show sheet text" className="sb-input box-border min-h-[44px] w-full min-w-0 max-w-full" readOnly value={sheet} rows={8} />
+      ) : null}
     </div>
   );
 }

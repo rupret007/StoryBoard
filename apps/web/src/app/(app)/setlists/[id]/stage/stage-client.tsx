@@ -11,7 +11,7 @@ import {
   clampStagePosition, positionFromHash, STAGE_TEXT_SCALE_KEY, STAGE_TEXT_SIZES,
   stageTransportStep, stepStageTextScale, textScaleFromStorage
 } from "./stage-controls";
-import { readShowPacket, stagePacketStorageKey, stageRuntimeLabel, stageRuntimeSummary, stageSongs, stageTapStyle, type StagePacketLayout } from "./show-packet";
+import { openableLyricDocUrl, readShowPacket, stagePacketStorageKey, stageRuntimeLabel, stageRuntimeSummary, stageSongs, stageTapStyle, type StagePacketLayout } from "./show-packet";
 import { StagePacket } from "./stage-packet";
 import { StageSetlist } from "./stage-setlist";
 import { useWakeLock } from "./use-wake-lock";
@@ -153,6 +153,7 @@ function StagePerformance({
       <section className={item.itemType === "song" ? "space-y-4 border-l-4 border-[#22d3ee] pl-3" : "space-y-3 rounded-xl border border-[#22d3ee] bg-[#111827] p-4"}>
         {item.itemType !== "song" && <p className="text-sm font-semibold capitalize text-zinc-300">{item.itemType}</p>}
         <h1 className="text-[2rem] leading-tight font-bold">{itemTitle(item)}</h1>
+        {item.itemType === "song" ? <StageCurrentSongLyrics song={song} /> : null}
         {chips.length > 0 && <ul className="flex flex-wrap gap-2">
           {chips.map((chip, index) => <li key={index} className="rounded-lg bg-zinc-800 px-3 py-1.5 font-semibold">{chip}</li>)}
         </ul>}
@@ -203,6 +204,29 @@ function moveStagePosition(step: number, count: number, setPosition: (position: 
   if (next === current) return;
   window.history.replaceState(null, "", `#${next}`);
   setPosition(next);
+}
+
+export function StageCurrentSongLyrics({ song }: { song: StageItem["song"] }) {
+  const href = openableLyricDocUrl(song?.lyricsUrl);
+  const lyrics = song?.lyrics?.trim() ?? "";
+  if (href) {
+    return (
+      <a
+        data-testid="stage-open-lyric-doc"
+        className="inline-flex min-h-[44px] max-w-full items-center rounded-lg border border-zinc-500 px-3 font-semibold underline [overflow-wrap:anywhere]"
+        style={stageTapStyle}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Open lyric Doc
+      </a>
+    );
+  }
+  if (!lyrics) {
+    return <p className="text-sm text-zinc-400" data-testid="stage-no-lyrics">No lyrics on file for this song.</p>;
+  }
+  return null;
 }
 
 function itemTitle(item: StageItem) {

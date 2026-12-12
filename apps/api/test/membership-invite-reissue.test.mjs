@@ -121,6 +121,32 @@ test("reissue with an empty or missing body returns 400 and does not rotate the 
   assert.equal(called, false);
 });
 
+test("reissue and revoke reject a non-string artistId with 400", async () => {
+  let reissued = false;
+  let revoked = false;
+  const controller = new MembershipsController(
+    {
+      reissue: async () => { reissued = true; },
+      revoke: async () => { revoked = true; }
+    },
+    {},
+    {}
+  );
+  const operator = { id: "op-1", email: "op@example.test" };
+  for (const body of [undefined, null, {}, { artistId: "" }, { artistId: "  " }, { artistId: 12 }, { artistId: ["band-a"] }, { artistId: { id: "band-a" } }, { artistId: null }]) {
+    await assert.rejects(
+      () => controller.reissueInvite("invite-1", body, operator),
+      (error) => error instanceof BadRequestException && error.getStatus() === 400 && /artistId required/.test(error.message)
+    );
+    await assert.rejects(
+      () => controller.revokeInvite("invite-1", body, operator),
+      (error) => error instanceof BadRequestException && error.getStatus() === 400 && /artistId required/.test(error.message)
+    );
+  }
+  assert.equal(reissued, false);
+  assert.equal(revoked, false);
+});
+
 test("reissue cannot rotate an invite that belongs to another band", async () => {
   const f = fixture("owner");
   const before = f.otherBand.tokenHash;

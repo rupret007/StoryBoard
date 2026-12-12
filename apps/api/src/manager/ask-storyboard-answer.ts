@@ -4,6 +4,7 @@ import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
 type AskIntent =
   | { kind: "pending"; search: string; alias?: string }
+  | { kind: "pending_invites" }
   | { kind: "contact"; search: string; weekday: string | null }
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
@@ -33,6 +34,7 @@ export function askIntent(question: string): AskIntent {
 
   if (/\b(?:average|avg|typical)\b/i.test(value) && /\b(?:show|gig|settlements?|earnings?|gross|net|make)\b/i.test(value)) return { kind: "money" };
   if (/\bnext (?:confirmed )?(?:show|gig)\b/i.test(value)) return { kind: "next_show" };
+  if (/\b(?:pending invites|outstanding (?:band )?invites|who has(?:n't| not) accepted(?: their| an)? invite)\b/i.test(value)) return { kind: "pending_invites" };
   if (/\b(?:haven't|hadn't|hasn't|not|never) (?:yet )?(?:replied|responded|heard back)|\b(?:no repl(?:y|ies)|no response|unanswered|gone quiet)\b/i.test(value)) {
     const days = Number(/\b(\d{1,4})\s*days?\b/i.exec(value)?.[1] ?? 7);
     return { kind: "silence", days: Math.max(1, Math.min(365, days)) };
@@ -44,6 +46,81 @@ export function askIntent(question: string): AskIntent {
     return { kind: "pending", search };
   }
   return { kind: "overview" };
+}
+
+const ASK_SCHEDULE_LABELS = ["Load-in", "Doors", "Set", "Curfew"] as const;
+type AskScheduleLabel = (typeof ASK_SCHEDULE_LABELS)[number];
+
+function askZone(timezone: string | null | undefined) {
+  const zone = timezone?.trim() || "America/Chicago";
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return "America/Chicago";
+  }
+}
+
+function askClock(value: Date | string | null | undefined, zone: string) {
+  if (value == null || value === "") return null;
+  const instant = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(instant.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(instant);
+}
+
+export function advancePacketScheduleLines(content: unknown): string[] {
+  if (!content || typeof content !== "object") return [];
+  const sections = (content as { sections?: unknown }).sections;
+  if (!Array.isArray(sections)) return [];
+  const lines: string[] = [];
+  for (const section of sections) {
+    if (!section || typeof section !== "object") continue;
+    const sectionLines = (section as { lines?: unknown }).lines;
+    if (!Array.isArray(sectionLines)) continue;
+    for (const line of sectionLines) {
+      if (typeof line === "string" && line.trim()) lines.push(line.trim());
+    }
+  }
+  return lines;
+}
+
+function packetClocks(lines: readonly string[] | null | undefined) {
+  const found: Partial<Record<AskScheduleLabel, string>> = {};
+  for (const line of lines ?? []) {
+    const match = /^(Load-in|Doors|Set|Curfew):\s+(\S.*)$/.exec(line.trim());
+    if (!match?.[1] || !match[2]) continue;
+    const label = match[1] as AskScheduleLabel;
+    const value = match[2].trim();
+    if (!value || /\b(?:undefined|null)\b/i.test(value)) continue;
+    found[label] = value;
+  }
+  return found;
+}
+
+/** Recorded load-in, doors, set, and curfew in the show's zone. Missing times are omitted. */
+export function formatAskShowSchedule(input: {
+  timezone?: string | null;
+  loadInAt?: Date | string | null;
+  doorsAt?: Date | string | null;
+  setAt?: Date | string | null;
+  curfewAt?: Date | string | null;
+  packetLines?: readonly string[] | null;
+}) {
+  const zone = askZone(input.timezone);
+  const recorded: Record<AskScheduleLabel, Date | string | null | undefined> = {
+    "Load-in": input.loadInAt,
+    Doors: input.doorsAt,
+    Set: input.setAt,
+    Curfew: input.curfewAt
+  };
+  const packet = packetClocks(input.packetLines);
+  const parts = ASK_SCHEDULE_LABELS.flatMap((label) => {
+    const clock = askClock(recorded[label], zone);
+    if (clock) return [`${label} ${clock}`];
+    const fromPacket = packet[label];
+    return fromPacket ? [`${label} ${fromPacket}`] : [];
+  });
+  return parts.length ? parts.join(" · ") : null;
 }
 
 export function askEvidenceLinks(evidence: AskEvidence[]): AskStoryBoardCitation[] {
