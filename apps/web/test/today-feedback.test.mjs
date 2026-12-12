@@ -3,6 +3,7 @@ import test from "node:test";
 import { TODAY_NEVER_BLOCKED_KINDS } from "@storyboard/shared";
 import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { loadTodayMarks, todayReact } from "./today-marks-harness.mjs";
 
 const item = (patch) => ({ kind: "overdue_tasks", key: "overdue_tasks", rank: 1, title: "Clear 1 overdue task", detail: "x", href: "/tasks", ...patch });
 const today = (patch) => ({
@@ -15,21 +16,25 @@ const today = (patch) => ({
 function load(requests, respond, toasts = []) {
   let component;
   const refreshes = [];
+  const doubles = {
+    "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
+    "@/components/mobile/UndoToastProvider": { showUndoToast(options) { toasts.push(options); return 1; } }
+  };
   const loaded = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
     imports: {
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
-      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       "@/lib/band-manager-view": bandManagerView,
       "@/components/mobile/BottomSheet": { BottomSheet: "div" },
-      "@/components/mobile/UndoToastProvider": { showUndoToast(options) { toasts.push(options); return 1; } },
-      react: { useState: (initial) => component.useState(initial) }
+      ...doubles,
+      "./today-marks": loadTodayMarks(doubles),
+      react: todayReact(() => component)
     }
   });
   component = mountComponent(loaded.TodayCard);
-  return { component, refreshes, module: loaded };
+  return { component, refreshes, module: loaded, remount: () => { component = mountComponent(loaded.TodayCard); return component; } };
 }
 
 const text = (tree) => elements(tree).flatMap(({ props }) => [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
@@ -83,6 +88,30 @@ test("marking an item posts feedback, shows the new list, and a late stale refre
   assert.equal(text(tree).includes("Open Approvals"), false);
   tree = component.render({ today: today(), loadError: false });
   assert.equal(elements(tree).filter(({ type }) => type === "li").filter((li) => text(li).includes("Mark…")).length, 1, "the older server list does not win");
+});
+
+test("a mark made before leaving Today stays hidden on a card mounted later, which then shows the saved list", async () => {
+  const requests = [];
+  const toasts = [];
+  const after = today({ generatedAt: "2030-03-10T12:05:00.000Z", items: [item({ kind: "venue_replies", key: "venue_replies", title: "Read 1 venue reply" })],
+    hidden: [{ key: "overdue_tasks", kind: "overdue_tasks", title: "Clear 1 overdue task", state: "done", until: null }] });
+  const { component, remount } = load(requests, async () => after, toasts);
+  const props = { today: today(), loadError: false };
+  const rows = (tree) => elements(tree).filter(({ type }) => type === "li").filter((li) => text(li).includes("Mark…")).map(text);
+  selects(component.render(props))[0].props.onChange({ target: { value: "done" } });
+
+  const later = remount();
+  let tree = later.render(props);
+  assert.equal(rows(tree).some((row) => row.includes("Clear 1 overdue task")), false, "the item stays hidden during its Undo window");
+  assert.match(text(tree), /Marked done\./);
+  assert.deepEqual(sent(requests), []);
+
+  toasts[0].onCommit();
+  await flush();
+  assert.deepEqual(sent(requests), [["test-band", "/manager/today/feedback", { key: "overdue_tasks", action: "done" }]]);
+  tree = later.render(props);
+  assert.deepEqual(rows(tree).map((row) => row.includes("Read 1 venue reply")), [true]);
+  assert.match(text(tree), /Hidden by you \(\s*1\s*\)/);
 });
 
 test("undo brings an item back; a refused mark shows why", async () => {

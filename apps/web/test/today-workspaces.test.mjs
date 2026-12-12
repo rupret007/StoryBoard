@@ -3,6 +3,7 @@ import test from "node:test";
 import { MANAGER_TODAY_LIMIT, rankManagerToday } from "@storyboard/shared";
 import * as bandManagerView from "../src/lib/band-manager-view.ts";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
+import { loadTodayMarks, todayReact } from "./today-marks-harness.mjs";
 
 const at = "2030-06-16T02:00:00.000Z";
 const example = (kind, patch) => ({
@@ -24,17 +25,21 @@ function mount(nodes, respond) {
     calls.push({ artistId, path, json: init.json });
     return respond?.(artistId, path) ?? {};
   };
+  const doubles = {
+    "@/lib/api": { apiFetch: api(null), scopedApiFetch: api },
+    "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } }
+  };
   const { TodayCard } = loadWebModule("../src/app/(app)/dashboard/today-card.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span", SurfaceCard: "section" },
       "lucide-react": { ArrowRight: "svg", ListChecks: "svg" },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
-      "@/lib/api": { apiFetch: api(null), scopedApiFetch: api },
       "@/lib/band-manager-view": bandManagerView,
       "@/components/mobile/BottomSheet": { BottomSheet: "div" },
-      "@/components/mobile/UndoToastProvider": { showUndoToast() { return null; } },
-      react: { useState: (value) => mounted.useState(value) }
+      ...doubles,
+      "./today-marks": loadTodayMarks(doubles),
+      react: todayReact(() => mounted)
     },
     globals: { window: { location: { assign: (href) => locations.push(href) } } }
   });
