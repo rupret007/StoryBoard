@@ -5,6 +5,7 @@ import { CheckCircle2, MailCheck, Plus, Send, UserRoundPlus } from "lucide-react
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import {
   bookingTemplateVariables, campaignFollowUpDueAtChanged, campaignFollowUpDueAtWrite,
@@ -132,6 +133,7 @@ export function BookingCampaignsClient({
     setBusy("create");
     setError(null);
     setAnnouncement("");
+    const deliveryMode = (lockDraftOnly || firstRunPitch) ? "draft_only" : form.deliveryMode;
     try {
       await apiFetch("/booking-campaigns", {
         method: "POST",
@@ -140,10 +142,13 @@ export function BookingCampaignsClient({
           subjectTemplate: pitch.subjectTemplate,
           bodyTemplate: pitch.bodyTemplate,
           defaultFollowUpDays: Number(form.defaultFollowUpDays),
-          deliveryMode: (lockDraftOnly || firstRunPitch) ? "draft_only" : form.deliveryMode,
+          deliveryMode,
           marketSprintId: form.marketSprintId || null
         }
       });
+      if (deliveryMode === "draft_only") {
+        captureBandEvent("booking_draft_created", { surface: "booking", action: "create" });
+      }
       setForm({ ...form, name: "", deliveryMode: "draft_only" });
       setPitchDraft(null);
       if (firstRunPitch) setSavedFirstDraft(true);

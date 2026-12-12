@@ -13,6 +13,16 @@ const envSchema = z
     API_LISTEN_HOST: z.string().min(1).default("0.0.0.0"),
     WEB_URL: z.string().url().default("http://localhost:3000"),
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required (see .env.example)"),
+    // Optional direct connection for Prisma CLI migrations (Neon). Blank means unset.
+    // The API process keeps using DATABASE_URL and never opens this URL.
+    DIRECT_DATABASE_URL: z.preprocess(
+      (value) => {
+        if (typeof value !== "string") return value;
+        const trimmed = value.trim();
+        return trimmed === "" ? undefined : trimmed;
+      },
+      z.string().min(1).optional()
+    ),
     REDIS_URL: z.string().min(1, "REDIS_URL is required (see .env.example)"),
     SESSION_SECRET: z
       .string()

@@ -18,6 +18,7 @@ import { ArrowDown, ArrowUp, Plus, RefreshCw, Save, Trash2 } from "lucide-react"
 import Link from "next/link";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ApiHttpError, apiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import type { BandEvent, Setlist, Song } from "@/lib/types";
 
 type SetlistBuilderProps = {
@@ -173,6 +174,7 @@ export function SetlistBuilder({
     try {
       const result = await completeBeforeAbort(controller.signal, () => create(`/setlists/${setlist.id}`, payload, "PATCH", controller.signal));
       if (controller.signal.aborted) throw new Error("Request interrupted");
+      captureBandEvent("setlist_edited", { surface: "setlist", action: "save" });
       if (mounted.current) dispatch({ type: "save-succeeded", requestId: currentRequest, snapshot: result });
     } catch (error) {
       if (mounted.current) {

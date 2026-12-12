@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { TodayNextShow } from "@/lib/band-manager-view";
+import { BandmateQuickStart } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
 import { TodayCard, type ManagerToday } from "./today-card";
 
@@ -43,6 +44,7 @@ export default async function DashboardPage() {
   let summaryLoadError = false;
   let insightsLoadError = false;
   let dashboardLoadError = false;
+  let bandNames: string[] = [];
   try {
     const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult, membershipsResult] =
       await Promise.allSettled([
@@ -72,6 +74,10 @@ export default async function DashboardPage() {
 
     if (membershipsResult.status === "fulfilled" && Array.isArray(membershipsResult.value.memberships)) {
       const { memberships, currentArtistId, operator } = membershipsResult.value;
+      bandNames = memberships.flatMap((membership) => {
+        const name = typeof membership.artistName === "string" ? membership.artistName.trim() : "";
+        return name ? [name] : [];
+      });
       const activeArtistId = memberships.find(({ artistId }) => artistId === currentArtistId)?.artistId
         ?? memberships[0]?.artistId ?? null;
       const bandResults = await Promise.allSettled(memberships.map(async ({ artistId }) =>
@@ -210,6 +216,7 @@ export default async function DashboardPage() {
 
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       <ComingUpCard week={bandWeek} />
+      <BandmateQuickStart bands={bandNames} />
       {setupCard}
       <p className="text-sm text-[var(--text-secondary)]">
         <Link href="/digest" className="underline">Open today&apos;s digest</Link> for the weekly report, shows this week, tasks due and what you hid. The digest stays in the app; nothing is emailed.

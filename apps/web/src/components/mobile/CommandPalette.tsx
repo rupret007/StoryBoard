@@ -4,6 +4,7 @@ import { Command } from "cmdk";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import {
   OPEN_APPROVAL_PREVIEW_EVENT,
   OPEN_COMMAND_PALETTE_EVENT,
@@ -135,6 +136,7 @@ export function CommandPalette({
     try {
       if (item.action === "switch-band" && item.artistId) {
         await apiFetch("/auth/session/artist", { method: "POST", json: { artistId: item.artistId } });
+        captureBandEvent("band_switched", { surface: "workspace", action: "switch" });
         router.refresh();
       }
       setOpen(false);

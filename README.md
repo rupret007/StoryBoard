@@ -150,10 +150,12 @@ The commented names live only in `.env.example`.
 | --- | --- |
 | `SENTRY_DSN` | API: 5xx responses and failed background jobs |
 | `NEXT_PUBLIC_SENTRY_DSN` | Web: browser errors and server-render errors |
-| `NEXT_PUBLIC_POSTHOG_KEY` | Web: anonymous page views only |
+| `NEXT_PUBLIC_POSTHOG_KEY` | Web: anonymous page views, plus structural bandmate events (`surface` and `action` only) |
 
-`NEXT_PUBLIC_*` values are baked in at `next build`. Reports drop user, IP,
-cookies, headers, and request bodies. Tokens, emails, and phone numbers are
+`NEXT_PUBLIC_*` values are baked in at `next build` and at the `Dockerfile.web`
+image build. That image accepts optional build args of the same names; leave
+them empty to keep reporting off. Reports drop user, IP, cookies, headers, and
+request bodies. Tokens, emails, and phone numbers are
 scrubbed. Page-view `$title` is a section name (`Today`, `Show day`, `Stage`),
 not the gig or venue on screen. PostHog is memory-only (no cookies), with
 autocapture, session replay, and heatmaps off. Also turn on "Discard client IP

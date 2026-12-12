@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { operatorActionErrorMessage } from "@storyboard/shared";
 import { apiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import {
   VENUE_PIPELINE_FILTERS,
   venuePipelineRows,
@@ -60,6 +61,7 @@ export function VenuePipelineBoard({
     setError("");
     try {
       await apiFetch("/auth/session/artist", { method: "POST", json: { artistId } });
+      captureBandEvent("band_switched", { surface: "workspace", action: "switch" });
       router.refresh();
     } catch (cause) {
       setError(operatorActionErrorMessage(cause, "Could not switch bands. Reload Venues and try again."));

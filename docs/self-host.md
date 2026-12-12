@@ -189,6 +189,7 @@ off. Omit optional numbers entirely to use their defaults.
 | `POSTGRES_PASSWORD` | Local defaults are defined in [app Compose](../docker-compose.app.yml) and [infra Compose](../docker-compose.yml). | Local demo only. Required by the production override. |
 | `POSTGRES_PORT`, `REDIS_PORT` | Host ports `5432`, `6379` | Yes. The production override removes both mappings. |
 | `DATABASE_URL` | No API default. The app bundle builds it from the Postgres settings. | Required by API, migrations and seed. Leave interpolation to Compose in the bundle. |
+| `DIRECT_DATABASE_URL` | Unset. Prisma CLI falls back to `DATABASE_URL`. | Yes for local Postgres. On Neon, set the direct URL here and the pooled URL in `DATABASE_URL`. The API does not open the direct URL. |
 | `REDIS_URL` | No API default. App bundle `redis://redis:6379`. | Required by the API. Supplied by the bundle. |
 | `SESSION_SECRET` | No API default. The [app bundle](../docker-compose.app.yml) supplies a local demo default. | No in production. API requires at least 8 characters locally and at least 32 in production, where it rejects documented placeholders. |
 | `COOKIE_DOMAIN` | Host-only cookie | Yes if the web and API share a cookie host. Required by the production override for the two-host deployment. |

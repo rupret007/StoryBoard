@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import type { Song } from "@/lib/types";
 import {
   clampStagePosition, positionFromHash, STAGE_TEXT_SCALE_KEY, STAGE_TEXT_SIZES,
@@ -217,6 +218,9 @@ export function StageClient({ artistId, id }: { artistId: string | null; id: str
   const [drawer, setDrawer] = useState<StageDrawer>(null);
   const skipPersist = useRef(true);
   const wake = useWakeLock(true);
+  useEffect(() => {
+    captureBandEvent("stage_mode_opened", { surface: "stage", action: "open" });
+  }, []);
   useEffect(() => {
     if (!artistId) return;
     const controller = new AbortController();

@@ -10,7 +10,7 @@ troubleshooting, use [`developer-runbook.md`](developer-runbook.md).
 ## Prisma 7 layout
 
 - **`prisma/schema.prisma`**: data model only (no `url` on `datasource` — Prisma 7)
-- **`prisma.config.ts`** (repo root): `schema` path, `migrations` path, `datasource.url` via `env("DATABASE_URL")`, loads `.env` with `import "dotenv/config"`
+- **`prisma.config.ts`** (repo root): `schema` path, `migrations` path, `datasource.url` from `DIRECT_DATABASE_URL` when set and `DATABASE_URL` otherwise, loads `.env` with `import "dotenv/config"`
 - **Generated client**: `provider = "prisma-client"` with `output = "../apps/api/src/generated/prisma"` (run `pnpm db:generate`; output is gitignored)
 - **Runtime**: use `@prisma/adapter-pg` + `PrismaClient` when you inject Prisma in the API (`apps/api/src/lib/prisma.ts` factory is ready for that)
 
@@ -76,7 +76,7 @@ Leave these commented. Nothing is loaded or sent until a value is set.
 
 - `SENTRY_DSN`, `SENTRY_ENVIRONMENT` — API 5xx responses and failed jobs
 - `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT` — web errors
-- `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` — anonymous page views
+- `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` — anonymous page views and structural bandmate events (no email, name, message, or venue contact)
 
 Page-view titles are section names. Tokens, emails, and phone numbers are
 scrubbed. See the root README.
@@ -95,7 +95,7 @@ scrubbed. See the root README.
 ## Migration strategy
 
 - **Development**: `pnpm db:migrate` (`prisma migrate dev`)
-- **CI/production**: `prisma migrate deploy` with the same `DATABASE_URL`
+- **CI/production**: `prisma migrate deploy`. It uses `DIRECT_DATABASE_URL` when that direct (non-pooled) URL is set, and `DATABASE_URL` otherwise. The API keeps using `DATABASE_URL`.
 - Keep a single migration history under `prisma/migrations/`
 
 ## Health verification
