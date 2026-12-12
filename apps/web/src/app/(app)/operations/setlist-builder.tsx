@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ApiHttpError, apiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
+import { formatSetlistCopyText } from "@/lib/setlist-copy";
 import type { BandEvent, Setlist, Song } from "@/lib/types";
 
 type SetlistBuilderProps = {
@@ -75,6 +76,9 @@ export function SetlistBuilder({
   const [songToAdd, setSongToAdd] = useState(songs.find((song) => song.active)?.id ?? "");
   const [readingLatest, setReadingLatest] = useState(false);
   const [reviewNote, setReviewNote] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const [manualCopy, setManualCopy] = useState("");
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const operation = useRef(false);
   const requestId = useRef(0);
   const mounted = useRef(true);
@@ -88,6 +92,8 @@ export function SetlistBuilder({
       requestController.current?.abort();
       if (requestDeadline.current !== null) clearTimeout(requestDeadline.current);
       requestDeadline.current = null;
+      if (copyTimer.current !== null) clearTimeout(copyTimer.current);
+      copyTimer.current = null;
     };
   }, []);
 
@@ -229,6 +235,48 @@ export function SetlistBuilder({
     }
   }
 
+  function clearCopyTimer() {
+    if (copyTimer.current === null) return;
+    clearTimeout(copyTimer.current);
+    copyTimer.current = null;
+  }
+
+  function copyPayload() {
+    return {
+      name: name || setlist.name,
+      items: items.map((item) => {
+        const song = item.itemType === "song" && item.songId ? songs.find((candidate) => candidate.id === item.songId) : null;
+        return {
+          itemType: item.itemType,
+          label: item.itemType === "song" ? null : item.label,
+          song: item.itemType === "song" ? {
+            title: (song?.title ?? item.label) || "Song unavailable in this library",
+            ...(typeof song?.musicalKey === "string" ? { musicalKey: song.musicalKey } : {}),
+            ...(typeof song?.bpm === "number" ? { bpm: song.bpm } : {}),
+            ...(typeof song?.durationSeconds === "number" ? { durationSeconds: song.durationSeconds } : {})
+          } : null
+        };
+      })
+    };
+  }
+
+  async function copySetlist() {
+    if (!items.length) return;
+    clearCopyTimer();
+    const text = formatSetlistCopyText(copyPayload());
+    setManualCopy(text);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyState("copied");
+      copyTimer.current = setTimeout(() => {
+        copyTimer.current = null;
+        if (mounted.current) setCopyState((current) => current === "copied" ? "idle" : current);
+      }, 2500);
+    } catch {
+      setCopyState("manual");
+    }
+  }
+
   function chooseReviewed(choice: "use-latest" | "keep-draft") {
     if (controlsDisabled || operation.current || !state.latest || state.issue) return;
     dispatch({ type: "review", expectedUpdatedAt: state.latest.updatedAt, choice });
@@ -270,10 +318,42 @@ export function SetlistBuilder({
 
   return (
     <details className="rounded-xl border border-[var(--border)] p-4" data-testid={`setlist-${setlist.id}`}>
-      <summary className="cursor-pointer list-none">
+      <summary
+        className="cursor-pointer list-none"
+        onClick={(event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.closest("[data-copy-setlist]")) event.preventDefault();
+        }}
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="break-words font-medium">{name || setlist.name}</p>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <p className="min-w-0 break-words font-medium">{name || setlist.name}</p>
+              {items.length > 0 ? (
+                <button
+                  type="button"
+                  className="sb-btn-secondary min-h-[44px] max-w-full shrink-0 whitespace-normal"
+                  data-copy-setlist=""
+                  data-testid="copy-setlist"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void copySetlist();
+                  }}
+                >
+                  Copy setlist
+                </button>
+              ) : null}
+              {items.length > 0 && copyState === "copied" ? (
+                <span role="status" data-testid="copy-setlist-status" className="inline-flex min-h-[44px] items-center rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 text-sm font-medium text-[var(--text-secondary)]">Copied</span>
+              ) : null}
+            </div>
+            {items.length > 0 && copyState === "manual" ? (
+              <div className="mt-2 min-w-0 max-w-full" data-copy-setlist="" onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+                <p role="status" className="text-xs text-[var(--text-muted)]">Select and copy manually. Nothing was sent.</p>
+                <textarea aria-label="Setlist text" data-testid="copy-setlist-fallback" className="sb-input box-border mt-1.5 min-h-[44px] w-full min-w-0 max-w-full" readOnly value={manualCopy} rows={8} />
+              </div>
+            ) : null}
             <p className="mt-1 text-xs text-[var(--text-muted)]">
               {summary.durationLabel} · {items.length} item{items.length === 1 ? "" : "s"} · {catalogSourceLabel(setlist.sourceKey)}
             </p>

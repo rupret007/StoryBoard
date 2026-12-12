@@ -7,25 +7,48 @@ import {
 } from "./show-packet";
 import { formatSetlistDuration } from "@storyboard/shared";
 
+function clampItemIndex(index: number, length: number) {
+  if (length <= 0 || !Number.isFinite(index)) return 0;
+  const truncated = Math.trunc(index);
+  if (truncated < 0) return 0;
+  if (truncated >= length) return length - 1;
+  return truncated;
+}
+
 export function StageSetlist({
   items,
   layout,
   activeId,
+  currentIndex,
   onJump,
   onLayout
 }: {
   items: StagePacketItem[];
   layout: StagePacketLayout;
   activeId: string | null;
+  currentIndex?: number;
   onJump: (index: number) => void;
   onLayout: (layout: StagePacketLayout) => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const songs = stageSongs(items, layout.tunings);
   const runtime = stageRuntimeLabel(stageRuntimeSummary(songs));
+  const requested = typeof currentIndex === "number" ? currentIndex : songs.findIndex((song) => song.id === activeId);
+  const jumpIndex = clampItemIndex(requested, songs.length);
 
   return (
     <div className="min-w-0 max-w-full" style={{ maxWidth: "100%", overflowX: "hidden", overflowWrap: "anywhere" }} data-testid="stage-setlist">
+      {songs.length > 0 ? (
+        <button
+          type="button"
+          className="mb-3 inline-flex min-h-[44px] max-w-full items-center justify-center rounded-lg border border-zinc-500 px-3 text-left font-semibold [overflow-wrap:anywhere]"
+          style={stageTapStyle}
+          data-testid="stage-jump-to-current"
+          onClick={() => onJump(jumpIndex)}
+        >
+          Jump to current
+        </button>
+      ) : null}
       <p className="text-sm font-semibold [overflow-wrap:anywhere]" data-testid="stage-setlist-runtime">{runtime}</p>
       <ol className="mt-3 space-y-3">
         {songs.map((song, index) => {
@@ -50,7 +73,8 @@ export function StageSetlist({
                   style={stageTapStyle}
                   onClick={() => onJump(index)}
                 >
-                  {song.itemType === "song" ? `${song.order}. ${song.title}` : song.title}
+                  <span className="[overflow-wrap:anywhere]">{song.itemType === "song" ? `${song.order}. ${song.title}` : song.title}</span>
+                  {active ? <span className="font-semibold text-[#22d3ee]" data-testid="stage-current-marker"> · Current</span> : null}
                 </button>
                 {song.itemType === "song" ? (
                   <button

@@ -387,6 +387,57 @@ export function stageRuntimeLabel(summary: SetlistSummary) {
   return `Set runtime ${clock} known · ${summary.unknownDurationSongCount} missing`;
 }
 
+function clampStageItemIndex(index: number, length: number) {
+  if (length <= 0 || !Number.isFinite(index)) return 0;
+  const truncated = Math.trunc(index);
+  if (truncated < 0) return 0;
+  if (truncated >= length) return length - 1;
+  return truncated;
+}
+
+function recordedSongSeconds(duration: number | null) {
+  if (typeof duration !== "number" || !Number.isInteger(duration) || duration <= 0) return null;
+  return duration;
+}
+
+/** Spoken clock for time still ahead. Never returns a zero clock for an unknown duration. */
+function formatRemainingDuration(totalSeconds: number) {
+  const bounded = Math.max(0, Math.floor(Number.isFinite(totalSeconds) ? totalSeconds : 0));
+  const hours = Math.floor(bounded / 3600);
+  const minutes = Math.floor((bounded % 3600) / 60);
+  const seconds = bounded % 60;
+  if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
+  return `${minutes}m ${seconds}s`;
+}
+
+/**
+ * Time left from `currentIndex` through the end of the set, including the item on screen.
+ * Breaks are not songs. Durations that were never recorded stay out of the clock.
+ * One song left reads "Final song · m:ss", or "Last song" when that duration is unknown.
+ * An empty set, or a position with no songs left, is null.
+ */
+export function stageRuntimeRemaining(songs: readonly StagePacketSong[], currentIndex: number): string | null {
+  if (!Array.isArray(songs) || songs.length === 0) return null;
+  const index = clampStageItemIndex(currentIndex, songs.length);
+  const remaining = songs.slice(index).filter((song) => song?.itemType === "song");
+  if (!remaining.length) return null;
+  let knownSeconds = 0;
+  let unknownCount = 0;
+  for (const song of remaining) {
+    const seconds = recordedSongSeconds(song.durationSeconds);
+    if (seconds == null) unknownCount += 1;
+    else knownSeconds += seconds;
+  }
+  if (remaining.length === 1) {
+    if (knownSeconds <= 0) return "Last song";
+    return `Final song · ${formatSetlistDuration(knownSeconds)}`;
+  }
+  const countLabel = `${remaining.length} songs left`;
+  if (knownSeconds <= 0) return `Remaining · ${countLabel}`;
+  const clock = formatRemainingDuration(knownSeconds);
+  return unknownCount > 0 ? `Remaining · ~${clock} · ${countLabel}` : `Remaining · ${clock} · ${countLabel}`;
+}
+
 export function formatMarkerLine(marker: StageMarker) {
   return `${marker.label} — ${marker.x}% across, ${marker.y}% from upstage`;
 }
