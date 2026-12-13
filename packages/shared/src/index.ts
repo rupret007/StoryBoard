@@ -84,6 +84,7 @@ export * from "./offer-net";
 export * from "./offer-calendar";
 export * from "./offer-coach";
 export * from "./offer-coach-terms";
+export * from "./counter-offer";
 export * from "./show-forecast";
 export * from "./quiet-venue";
 export * from "./weekend-board";
