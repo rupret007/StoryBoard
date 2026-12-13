@@ -1,4 +1,4 @@
-import { WHATS_WORKING_MIN_SAMPLE, whatsWorking, wilsonRange95, type FunnelPitch, type FunnelStep, type WhatsWorking } from "@storyboard/shared";
+import { OUTCOME_MIN_PITCHES_TO_COMPARE, WHATS_WORKING_MIN_SAMPLE, funnelStage, whatsWorking, wilsonRange95, type FunnelPitch, type FunnelStep, type WhatsWorking } from "@storyboard/shared";
 
 type OutcomeEvalResult = { name: string; source: "golden"; passed: boolean; detail: string };
 
@@ -8,7 +8,9 @@ export const OUTCOME_LOOP_SAFETY_EVALS = [
   "outcome-card-never-proposes-send",
   "outcome-signal-cites-sample-size",
   "outcome-wilson-range-bounds",
-  "outcome-funnel-is-cumulative"
+  "outcome-funnel-is-cumulative",
+  "outcome-compare-leaves-group-out",
+  "outcome-implied-steps-disclosed"
 ] as const;
 
 const row = (patch: Partial<FunnelPitch>): FunnelPitch => ({
@@ -93,11 +95,35 @@ export function evaluateOutcomeLoop(): OutcomeEvalResult[] {
       && show.tries <= hold.tries && hold.tries <= reply.tries;
   }) && whatsWorking(rows(10, (i) => ({ booked: i < 3 }))).overall.steps[0]?.reached === 3;
 
+  // A big group that dominates the overall rate: only a leave-one-out comparison can call it.
+  const dominant = whatsWorking([
+    ...rows(80, (i) => ({ replied: i < 40 })),
+    ...rows(20, (i) => ({ venueType: "venue, over 500", replied: i < 4 }))
+  ]);
+  const dominantSmall = dominant.byVenueType.find((group) => group.key === "venue, under 150");
+  const overallReply = dominant.overall.steps[0]?.rate ?? null;
+  const lopsided = whatsWorking([...rows(90, (i) => ({ replied: i < 80 })), ...rows(OUTCOME_MIN_PITCHES_TO_COMPARE - 1, () => ({ venueType: "festival" }))]);
+  const leavesOut = dominantSmall !== undefined && overallReply !== null
+    && dominantSmall.steps[0]!.low! < overallReply && overallReply < dominantSmall.steps[0]!.high!
+    && dominantSmall.steps[0]!.vsOverall === "above" && dominantSmall.standout === "above"
+    && lopsided.byVenueType.every((group) => group.steps[0]?.vsOverall === null && group.standout === null)
+    && dominant.overall.steps.every((step) => step.vsOverall === null);
+
+  const impliedRows = [row({ booked: true }), row({ held: true }), row({ replied: true, booked: true }), ...rows(7, () => ({}))];
+  const implied = whatsWorking(impliedRows);
+  const disclosed = funnelStage({ replied: false, held: false, booked: true }) === "booked"
+    && funnelStage({ replied: false, held: true, booked: false }) === "held"
+    && implied.overall.steps[0]?.reached === 3
+    && implied.impliedNote === "Counted because the pitch went further, though not recorded: 2 replies and 2 holds."
+    && tiny.impliedNote === null && whatsWorking(rows(10, (i) => ({ replied: i < 2 }))).impliedNote === null;
+
   return [
     { name: "outcome-signal-cites-sample-size", source: "golden", passed: citesSample, detail: "Every rate on the What's working card names its count (k of n) and a 95% range, and the summary names the pitch total." },
     { name: "small-sample-makes-no-claim", source: "golden", passed: noClaim, detail: "Below the minimum sample, even a perfect record says Not enough data yet: no rate, no count of successes, no range, and no standout." },
     { name: "outcome-card-never-proposes-send", source: "golden", passed: neverSends, detail: "The What's working snapshot is read-only: no action, link, approval or draft fields, and no wording that proposes sending, pitching or scheduling." },
     { name: "outcome-wilson-range-bounds", source: "golden", passed: bounded, detail: "The 95% Wilson range is 0 to 100% with no data, exactly 100% at the top with no failures, exactly 0% at the bottom with no successes, and always contains the observed rate." },
-    { name: "outcome-funnel-is-cumulative", source: "golden", passed: cumulative, detail: "Each step's tries are the earlier step's successes, so a later step never outnumbers an earlier one and a recorded show counts as a reply and a hold." }
+    { name: "outcome-funnel-is-cumulative", source: "golden", passed: cumulative, detail: "Each step's tries are the earlier step's successes, so a later step never outnumbers an earlier one and a recorded show counts as a reply and a hold." },
+    { name: "outcome-compare-leaves-group-out", source: "golden", passed: leavesOut, detail: "Better or below compares a group with the rest of the band, not an overall rate that includes it, and needs 20 tries on both sides." },
+    { name: "outcome-implied-steps-disclosed", source: "golden", passed: disclosed, detail: "Booked implies held and held implies replied, and the card says how many replies and holds were counted without being recorded; below the minimum it says nothing." }
   ];
 }

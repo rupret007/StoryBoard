@@ -16,6 +16,7 @@ import {
   driveEnsureFolderPayloadSchema,
   outboundEmailBatchPayloadSchema,
   SHOW_PROMOTION_APPROVAL,
+  showForecastOutboundAllowed,
   showForecastTextLeaks,
   type OutboundEmailBatchPayload
 } from "@storyboard/shared";
@@ -200,13 +201,14 @@ function approvalIntentMatches(
   );
 }
 
-function parseOutboundPayload(payload: unknown) {
+export function parseOutboundPayload(payload: unknown) {
   const p = outboundEmailBatchPayloadSchema.safeParse(payload);
   if (!p.success) {
     throw new BadRequestException(p.error.flatten());
   }
   // The show forecast is internal and read-only; it never goes into a draft or a send.
-  if (p.data.drafts.some((d) => showForecastTextLeaks(`${d.message.subject}\n${d.message.body}`).length)) {
+  // SHOW_FORECAST_POLICY is read on every parse, so the guard follows the policy as it is now.
+  if (!showForecastOutboundAllowed() && p.data.drafts.some((d) => showForecastTextLeaks(`${d.message.subject}\n${d.message.body}`).length)) {
     throw new BadRequestException("Forecasts are internal only and cannot go into a draft.");
   }
   const drafts: OutboundDraftPayload[] = p.data.drafts.map((d) => {

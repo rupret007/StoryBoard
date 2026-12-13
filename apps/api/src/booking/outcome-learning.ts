@@ -5,7 +5,7 @@ import {
 } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 
-/** Pitches read for learning. Older ones still count up to this many. */
+/** Pitches read for learning: the newest this many. Older ones drop off. */
 export const OUTCOME_PITCH_LIMIT = 5000;
 
 type Db = Pick<PrismaClient, "bookingCampaignDelivery">;
@@ -31,7 +31,8 @@ function localParts(at: Date, zone: string) {
 async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<{ rows: OutcomeRow[]; truncated: boolean }> {
   const deliveries = await db.bookingCampaignDelivery.findMany({
     where: { artistId, status: "sent", sentAt: { not: null } },
-    orderBy: [{ sentAt: "asc" }, { id: "asc" }],
+    // Newest first so the cap drops the oldest pitches, not the recent ones.
+    orderBy: [{ sentAt: "desc" }, { id: "desc" }],
     take: OUTCOME_PITCH_LIMIT,
     select: {
       sentAt: true,
@@ -48,7 +49,8 @@ async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<
   });
   const seen = new Set<string>();
   const rows: OutcomeRow[] = [];
-  for (const delivery of deliveries) {
+  // Walk the window oldest first so each recipient keeps its first sent email.
+  for (const delivery of [...deliveries].reverse()) {
     const recipient = delivery.recipient;
     if (seen.has(recipient.id) || !delivery.sentAt) continue;
     seen.add(recipient.id);

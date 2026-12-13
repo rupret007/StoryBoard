@@ -53,7 +53,7 @@ export function OutcomeLearningCard({ artistId }: { artistId: string | null }) {
           </div>
         ) : null;
       }) : null}
-      {data.truncated ? <p className="mt-2 text-xs text-amber-200">Only the first 5,000 pitches were read.</p> : null}
+      {data.truncated ? <p className="mt-2 text-xs text-amber-200">Only the newest 5,000 pitches were read.</p> : null}
       <p className="mt-2 text-xs text-slate-400">Send times are read in {data.timezone}. Nothing here sends or schedules anything.</p>
     </SurfaceCard>
   );

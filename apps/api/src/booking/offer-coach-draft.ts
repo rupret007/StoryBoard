@@ -1,4 +1,4 @@
-import { OFFER_QUESTIONS, assertNoShowForecastText, offerNetMoney, showForecastTextLeaks, type OfferEvaluation } from "@storyboard/shared";
+import { OFFER_QUESTIONS, assertNoShowForecastText, offerNetMoney, showForecastOutboundAllowed, showForecastTextLeaks, type OfferEvaluation } from "@storyboard/shared";
 
 export const OFFER_COACH_REVIEW = "Review pay and contract terms";
 
@@ -11,7 +11,9 @@ export function offerCoachDraft(evaluation: OfferEvaluation, subject: string | n
       ? `Would you be open to a ${offerNetMoney(step.amountMinor, evaluation.currency)} guarantee for the band?`
       : "Is there room to come up on the guaranteed fee for the band?";
   const cleanSubject = subject?.replace(/[\r\n]+/g, " ").trim().slice(0, 450);
-  const safeSubject = cleanSubject && !showForecastTextLeaks(cleanSubject).length ? cleanSubject : null;
+  // SHOW_FORECAST_POLICY is read on every draft, not captured once.
+  const forecastBlocked = !showForecastOutboundAllowed();
+  const safeSubject = cleanSubject && !(forecastBlocked && showForecastTextLeaks(cleanSubject).length) ? cleanSubject : null;
   const draft = {
     subject: safeSubject ? (/^re:\s*/i.test(safeSubject) ? safeSubject : `Re: ${safeSubject}`) : "Booking terms",
     body: `Hi,\n\nThanks for the offer. ${line}`

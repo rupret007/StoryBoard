@@ -47,9 +47,9 @@ export class OfferCoachService {
     return knownIanaTimeZone(row?.timezone);
   }
 
-  private async checks(db: Db, artistId: string, records: OfferSource[], now: Date) {
+  private async checks(db: Db, artistId: string, records: OfferSource[], now: Date, options: { forecast?: boolean } = {}) {
     if (!records.length) return [];
-    const scopes = await loadOfferContexts(db, artistId, records, now);
+    const scopes = await loadOfferContexts(db, artistId, records, now, options);
     return records.map((record, index): Omit<OfferCheckView, "draftWaiting"> => {
       const { context, notes, forecast } = scopes[index]!;
       const evaluation = evaluateOffer({ ...context, terms: record.terms, timezoneUncertain: record.timezoneUncertain });
@@ -157,7 +157,8 @@ export class OfferCoachService {
       const bandZone = await this.bandZone(db, artistId);
       const record = await this.lockSource(db, artistId, source, id, bandZone);
       if (!record) throw new NotFoundException("The current offer could not be found. Refresh Booking Inbox.");
-      const [check] = await this.checks(db, artistId, [record], now);
+      // The forecast is not in the version and never feeds the draft, so prepare skips its past-show read.
+      const [check] = await this.checks(db, artistId, [record], now, { forecast: false });
       if (!check || version !== check.version) throw new ConflictException("The offer check changed. Refresh it before preparing a draft.");
       if (check.draftBlocked || !record.to) throw new BadRequestException(check.draftBlocked ?? "The venue has no contact email.");
       const draft = offerCoachDraft(check.evaluation, record.subject);

@@ -122,3 +122,29 @@ test("the services echo the band and read only; Today's service delegates withou
   const models = new Set(db.calls.map(([model]) => model));
   assert.deepEqual([...models].sort(), ["auditEvent", "bookingCampaignDelivery", "managerSettings"], "reads only these tables, all with findMany or findUnique");
 });
+
+test("the capped window reads the newest pitches, and each recipient keeps its first email in the window", async () => {
+  let args;
+  const rows = [];
+  for (let i = 0; i < 10; i += 1) {
+    const early = delivery("band-a", i, { replied: true });
+    // A follow-up a week later; the reply came before it, so only the first email earned it.
+    const later = { ...early, id: `band-a-d${i}b`, sentAt: new Date(+sentAt + 7 * 86_400_000) };
+    rows.push(early, later);
+  }
+  const db = {
+    bookingCampaignDelivery: {
+      findMany: async (query) => {
+        args = query;
+        // Postgres honours orderBy desc: newest first.
+        return [...rows].sort((a, b) => +b.sentAt - +a.sentAt).map(({ band: _band, ...row }) => row);
+      }
+    },
+    auditEvent: { findMany: async () => [] }
+  };
+  const snapshot = await loadWhatsWorking(db, "band-a", "UTC");
+  assert.deepEqual(args.orderBy, [{ sentAt: "desc" }, { id: "desc" }], "the cap must drop the oldest pitches");
+  assert.equal(args.take, 5000);
+  assert.equal(snapshot.pitches, 10);
+  assert.deepEqual([snapshot.overall.steps[0].tries, snapshot.overall.steps[0].reached], [10, 10], "each recipient's first email keeps its reply");
+});

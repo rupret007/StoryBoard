@@ -16,6 +16,14 @@
 export const SHOW_FORECAST_MIN_COMPARABLES = 3;
 /** The most comparables one forecast uses (best matches first). */
 export const SHOW_FORECAST_MAX_COMPARABLES = 12;
+/**
+ * Below this many values a range is widened to the lowest and highest
+ * comparable, and the card says the sample is small. In simulation the
+ * 10th-90th percentile range held the next show only about 42% of the time
+ * at n = 3 (63% at n = 7); lowest to highest holds it (n - 1) / (n + 1) of
+ * the time, 50% at n = 3 and 75% at n = 7.
+ */
+export const SHOW_FORECAST_SMALL_SAMPLE = 8;
 
 /** The only place forecast data is allowed. Everything else keeps `forecast: false`. */
 export const SHOW_FORECAST_POLICY = {
@@ -24,6 +32,15 @@ export const SHOW_FORECAST_POLICY = {
   outbound: false
 } as const;
 
+/**
+ * Whether forecast text may go into outbound drafts. The guards call this on
+ * every check, so they follow the policy object as it is at that moment.
+ * Anything other than an explicit `true` keeps forecasts out.
+ */
+export function showForecastOutboundAllowed(policy: { readonly outbound: unknown } = SHOW_FORECAST_POLICY): boolean {
+  return policy.outbound === true;
+}
+
 /** Forecaster copy. The outbound guard matches these exact phrases. */
 export const SHOW_FORECAST_COPY = {
   heading: "Show forecast",
@@ -31,7 +48,9 @@ export const SHOW_FORECAST_COPY = {
   draw: "Forecast paid draw",
   bandNet: "Forecast band take-home",
   scale: "low / likely / high",
-  basis: "comparable past shows"
+  basis: "comparable past shows",
+  rough: "Rough estimate",
+  smallSample: "Few past shows, so the real result can easily land outside this range."
 } as const;
 
 export type ShowForecastPastShow = {
@@ -69,7 +88,7 @@ export type ShowForecastTarget = {
 export type ShowForecastRange = { low: number; likely: number; high: number; n: number };
 
 export type ShowForecastComparable = {
-  /** Season and year, e.g. "Fall 2025". Never the exact date. */
+  /** Season and year, e.g. "Fall 2025" or "Winter 2025-26". Never the exact date. */
   when: string;
   night: "weekend" | "weeknight";
   room: "same venue" | "other venue";
@@ -97,6 +116,17 @@ function parts(date: string | null) {
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   return { year, month, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+}
+
+/**
+ * "Spring 2026", or for winter the span it crosses: December 2026 and
+ * January 2027 are both "Winter 2026-27".
+ */
+export function showForecastSeasonLabel(year: number, month: number) {
+  const season = SEASONS[month - 1];
+  if (season !== "Winter") return `${season} ${year}`;
+  const start = month === 12 ? year : year - 1;
+  return `Winter ${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
 /** Friday and Saturday nights. */
@@ -128,7 +158,8 @@ export function showForecastQuantile(values: readonly number[], p: number): numb
 
 function range(values: number[]): ShowForecastRange | null {
   if (values.length < SHOW_FORECAST_MIN_COMPARABLES) return null;
-  return { low: showForecastQuantile(values, 0.1), likely: showForecastQuantile(values, 0.5), high: showForecastQuantile(values, 0.9), n: values.length };
+  const outer = values.length < SHOW_FORECAST_SMALL_SAMPLE ? [0, 1] : [0.1, 0.9];
+  return { low: showForecastQuantile(values, outer[0]!), likely: showForecastQuantile(values, 0.5), high: showForecastQuantile(values, outer[1]!), n: values.length };
 }
 
 const count = (value: number | null): value is number => value !== null && Number.isSafeInteger(value) && value >= 0;
@@ -175,12 +206,12 @@ export function showForecast(target: ShowForecastTarget, history: readonly ShowF
   return {
     policy: SHOW_FORECAST_POLICY.policyVersion,
     status: "ready",
-    method: "10th, 50th and 90th percentile of the band's own comparable past shows (linear interpolation).",
+    method: `10th, 50th and 90th percentile of the band's own comparable past shows (linear interpolation); with fewer than ${SHOW_FORECAST_SMALL_SAMPLE}, the lowest, middle and highest.`,
     currency: bandNet ? currency : null,
     draw,
     bandNet,
     comparables: used.map(({ day, capacity, sameVenue }) => ({
-      when: `${SEASONS[day.month - 1]} ${day.year}`,
+      when: showForecastSeasonLabel(day.year, day.month),
       night: weekend(day.weekday) ? "weekend" : "weeknight",
       room: sameVenue ? "same venue" : "other venue",
       capacity: capacityBucket(capacity)
@@ -198,13 +229,60 @@ const LEAK_PATTERNS: readonly RegExp[] = [
   new RegExp(escape(SHOW_FORECAST_POLICY.policyVersion), "i")
 ];
 
-/** Forecaster phrases found in outbound text. Empty means the text is clean. */
-export function showForecastTextLeaks(text: string): string[] {
-  return LEAK_PATTERNS.flatMap((pattern) => pattern.exec(text)?.[0] ?? []);
+/** Zero-width, soft hyphen, word joiner, BOM, Mongolian vowel separator, and bidi controls. */
+const INVISIBLE = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]/gu;
+/** Common Cyrillic, Greek and Latin-extended look-alikes of the Latin letters in the guarded phrases. */
+const CONFUSABLES: Readonly<Record<string, string>> = {
+  "а": "a", "в": "b", "е": "e", "ё": "e", "һ": "h", "і": "i", "ї": "i", "ј": "j", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p",
+  "с": "c", "т": "t", "у": "y", "х": "x", "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w", "ӏ": "l", "ɡ": "g", "ı": "i", "ȷ": "j", "ɩ": "i",
+  "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ω": "w",
+  "А": "A", "В": "B", "Е": "E", "Ё": "E", "Һ": "H", "І": "I", "Ј": "J", "К": "K", "М": "M", "Н": "H", "О": "O", "Р": "P", "С": "C",
+  "Т": "T", "Х": "X", "Ѕ": "S", "Ԁ": "D", "Ӏ": "l", "Α": "A", "Β": "B", "Ε": "E", "Η": "H", "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N",
+  "Ο": "O", "Ρ": "P", "Τ": "T", "Υ": "Y", "Χ": "X", "Ζ": "Z"
+};
+const CONFUSABLE = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
+/** Hyphens and dashes (for "take-home") and slashes (for "low / likely / high"). */
+const DASHES = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/gu;
+const SLASHES = /[\u2044\u2215\u29F8\uFF0F]/gu;
+
+/**
+ * Folds text before matching: NFKC (full-width and styled letters), accents
+ * dropped, invisible and bidi characters removed, common look-alike letters,
+ * dashes and slashes mapped to plain ASCII, then NFKC again.
+ */
+export function normalizeShowForecastText(text: string) {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(INVISIBLE, "")
+    .replace(CONFUSABLE, (char) => CONFUSABLES[char] ?? char)
+    .replace(DASHES, "-")
+    .replace(SLASHES, "/")
+    .normalize("NFKC");
 }
 
-/** Throws when outbound text carries forecaster copy. Drafts and sends never carry a forecast. */
+/**
+ * Forecaster phrases found in outbound text. Empty means the text is clean.
+ *
+ * This is a tripwire, not the guard. It catches the forecaster's own copy if
+ * it is pasted or templated into a draft, including disguised with Unicode
+ * tricks, but it cannot catch every rewording and it never sees numbers. The
+ * real guard is structural: the forecast is never an input to any draft
+ * builder, is not part of the offer evaluation, and lives only on the
+ * internal read-only view.
+ */
+export function showForecastTextLeaks(text: string): string[] {
+  const folded = normalizeShowForecastText(text);
+  return LEAK_PATTERNS.flatMap((pattern) => pattern.exec(folded)?.[0] ?? []);
+}
+
+/**
+ * Throws when outbound text carries forecaster copy, unless
+ * SHOW_FORECAST_POLICY allows outbound forecasts (it does not). Drafts and
+ * sends never carry a forecast.
+ */
 export function assertNoShowForecastText(...texts: (string | null | undefined)[]) {
+  if (showForecastOutboundAllowed()) return;
   for (const text of texts) {
     if (text && showForecastTextLeaks(text).length) throw new Error("Forecasts are internal only and cannot go into a draft.");
   }

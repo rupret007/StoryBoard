@@ -8,7 +8,7 @@ test("changing the settlement show changes both the gross and the currency sent"
   let component;
   const children = Object.fromEntries([
     "conflict-warning", "time-off", "ledger-card", "settlement-sheet-card", "payouts-card", "advance-packet-card", "merch-cards",
-    "my-availability", "catalog-import-form", "operations-show-control", "setlist-builder"
+    "my-availability", "catalog-import-form", "operations-show-control", "setlist-builder", "settlement-row"
   ].map((name) => [`./${name}`, {}]));
   const { OperationsClient } = loadWebModule("../src/app/(app)/operations/operations-client.tsx", {
     imports: {

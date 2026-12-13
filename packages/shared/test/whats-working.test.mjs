@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const { whatsWorking, wilsonRange95, wilsonRange, WHATS_WORKING_MIN_SAMPLE, OUTCOME_MIN_PITCHES, OUTCOME_Z95, bookingCopyLintViolations } =
+const { whatsWorking, wilsonRange95, wilsonRange, funnelStage, funnelImplied, WHATS_WORKING_MIN_SAMPLE, OUTCOME_MIN_PITCHES, OUTCOME_MIN_PITCHES_TO_COMPARE, OUTCOME_Z95, bookingCopyLintViolations } =
   await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 
 const pitch = (patch = {}) => ({ venueType: "venue, under 150", sendWeekday: 2, sendHour: 10, replied: false, held: false, booked: false, ...patch });
@@ -133,4 +133,69 @@ test("the snapshot is read-only data: no actions, links or send wording, and it 
   }
   assert.match(snapshot.note, /95% range/);
   assert.match(snapshot.note, /nothing here sends or drafts anything/);
+});
+
+test("the funnel rule is explicit: booked implies held, held implies replied", () => {
+  assert.equal(funnelStage({ replied: false, held: false, booked: false }), "pitched");
+  assert.equal(funnelStage({ replied: true, held: false, booked: false }), "replied");
+  assert.equal(funnelStage({ replied: false, held: true, booked: false }), "held");
+  assert.equal(funnelStage({ replied: false, held: false, booked: true }), "booked");
+  assert.equal(funnelStage({ replied: true, held: true, booked: true }), "booked");
+  const rows = [
+    pitch({ booked: true }),                              // show with no reply or hold recorded
+    pitch({ held: true, booked: true }),                  // show with no reply recorded
+    pitch({ replied: true, booked: true }),               // show with no hold recorded
+    pitch({ held: true }),                                // hold with no reply recorded
+    pitch({ replied: true, held: true, booked: true }),
+    pitch({ replied: true }),
+    ...many(4)
+  ];
+  assert.deepEqual(funnelImplied(rows), { replies: 3, holds: 2 });
+  const snapshot = whatsWorking(rows);
+  const [reply, hold, show] = snapshot.overall.steps;
+  // replied-or-further: 6 of 10; held-or-further: 5 of 6; booked: 4 of 5.
+  assert.deepEqual([reply.tries, reply.reached, hold.tries, hold.reached, show.tries], [10, 6, 6, null, 5]);
+  assert.equal(snapshot.impliedNote, "Counted because the pitch went further, though not recorded: 3 replies and 2 holds.");
+  assert.equal(whatsWorking(many(10, (i) => ({ replied: i < 5, held: i < 3, booked: i < 1 }))).impliedNote, null, "nothing implied, nothing said");
+  assert.equal(whatsWorking(rows.slice(0, 5)).impliedNote, null, "below the minimum no count is shown at all");
+  assert.deepEqual(bookingCopyLintViolations(snapshot.impliedNote), []);
+});
+
+test("better or below compares a group with the rest of the band, leaving the group out", () => {
+  // 80 small-room pitches at 50% and 20 big-room pitches at 20%. Overall is 44%, inside the small rooms' range,
+  // so against an overall that includes them they would not stand out. Against the other 20 pitches they do.
+  const rows = [
+    ...many(80, (i) => ({ venueType: "venue, under 150", replied: i < 40 })),
+    ...many(20, (i) => ({ venueType: "venue, over 500", replied: i < 4 }))
+  ];
+  const snapshot = whatsWorking(rows);
+  const small = snapshot.byVenueType.find((group) => group.key === "venue, under 150");
+  const big = snapshot.byVenueType.find((group) => group.key === "venue, over 500");
+  const overallRate = snapshot.overall.steps[0].rate;
+  assert.equal(overallRate, 0.44);
+  assert.ok(small.steps[0].low < overallRate && overallRate < small.steps[0].high, "the overall rate sits inside the small rooms' range");
+  assert.equal(small.steps[0].vsOverall, "above", "but the rest of the band (20%) is clearly below it");
+  assert.equal(small.standout, "above");
+  assert.equal(big.steps[0].vsOverall, "below");
+  assert.equal(big.standout, "below");
+});
+
+test("no comparison unless the group and the rest each have the comparison minimum", () => {
+  assert.equal(OUTCOME_MIN_PITCHES_TO_COMPARE, 20);
+  const lopsided = whatsWorking([
+    ...many(90, (i) => ({ venueType: "venue, under 150", replied: i < 80 })),
+    ...many(19, () => ({ venueType: "festival" }))
+  ]);
+  const big = lopsided.byVenueType.find((group) => group.key === "venue, under 150");
+  const festival = lopsided.byVenueType.find((group) => group.key === "festival");
+  assert.equal(big.steps[0].vsOverall, null, "the rest is only 19 pitches");
+  assert.equal(festival.steps[0].vsOverall, null, "the group is only 19 pitches");
+  assert.equal(festival.steps[0].enough, true, "a rate still shows at 10 or more");
+  assert.equal(big.standout, null);
+  const balanced = whatsWorking([
+    ...many(20, () => ({ venueType: "venue, under 150", replied: true })),
+    ...many(20, () => ({ venueType: "festival" }))
+  ]);
+  assert.equal(balanced.byVenueType.find((group) => group.key === "festival").steps[0].vsOverall, "below");
+  assert.equal(whatsWorking(many(40, (i) => ({ replied: i % 2 === 0 }))).overall.steps.every((step) => step.vsOverall === null), true, "the baseline is never compared with itself");
 });

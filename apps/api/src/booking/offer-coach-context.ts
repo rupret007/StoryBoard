@@ -95,8 +95,16 @@ function historicalPay(source: OfferContextSource, artistId: string, events: His
   return null;
 }
 
-export async function loadOfferContexts(db: Db, artistId: string, sources: (OfferContextSource & { terms?: OfferTerms | null })[], now: Date) {
+/**
+ * `forecast: false` skips the show forecast and its past-show read. Draft
+ * preparation passes it: the forecast is never an input to a draft.
+ */
+export async function loadOfferContexts(
+  db: Db, artistId: string, sources: (OfferContextSource & { terms?: OfferTerms | null })[], now: Date,
+  options: { forecast?: boolean } = {}
+) {
   if (!sources.length) return [];
+  const withForecast = options.forecast !== false;
   const venues = sources.flatMap(({ venue }) => venue ?? []);
   const venueIds = [...new Set(venues.map(({ id }) => id))];
   const eventIds = [...new Set(sources.flatMap(({ eventId }) => eventId ?? []))];
@@ -145,8 +153,10 @@ export async function loadOfferContexts(db: Db, artistId: string, sources: (Offe
     eventIds.length ? db.expense.findMany({
       where: { artistId, eventId: { in: eventIds }, event: { artistId } }, select: { ...expenseSelect, eventId: true }
     }) : [],
-    db.bandEvent.findMany({ where: pastWhere, orderBy: [{ startsAt: "desc" }, { id: "asc" }], take: 250, select: forecastEventSelect }),
-    db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })
+    withForecast
+      ? db.bandEvent.findMany({ where: pastWhere, orderBy: [{ startsAt: "desc" }, { id: "asc" }], take: 250, select: forecastEventSelect })
+      : [],
+    withForecast ? db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } }) : null
   ]);
   const bandZone = knownIanaTimeZone(settings?.timezone);
   const forecastHistory: ShowForecastPastShow[] = forecastEvents.flatMap((event) => event.startsAt ? [{
@@ -191,10 +201,10 @@ export async function loadOfferContexts(db: Db, artistId: string, sources: (Offe
       merchCutPercent: rules?.merchCutPercent ?? null,
       conflicts: onDate ?? []
     };
-    const forecast: ShowForecast = showForecast({
+    const forecast: ShowForecast | null = withForecast ? showForecast({
       artistId, date: source.date, venueId: source.venue?.id ?? null, capacity: source.venue?.capacity ?? null,
       currency: source.currency, ticketPriceMinor: source.terms?.door?.ticketPriceMinor ?? null, excludeShowId: source.eventId
-    }, forecastHistory);
+    }, forecastHistory) : null;
     return { context, notes, forecast };
   });
 }

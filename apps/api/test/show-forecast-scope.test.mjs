@@ -45,7 +45,8 @@ test("three own shows give a range, using band-local show days", async () => {
   const db = fakeDb([row("a", { attendance: 80 }), row("b"), row("c", { attendance: 140 })]);
   const [result] = await loadOfferContexts(db, "band-a", [source], now);
   assert.equal(result.forecast.status, "ready");
-  assert.deepEqual(result.forecast.draw, { low: 84, likely: 100, high: 132, n: 3 });
+  // Below SHOW_FORECAST_SMALL_SAMPLE the range runs from the lowest to the highest comparable.
+  assert.deepEqual(result.forecast.draw, { low: 80, likely: 100, high: 140, n: 3 });
   // 02:30 UTC on Sunday is Saturday night in the band's Chicago zone.
   assert.equal(result.forecast.comparables[0].night, "weekend");
   assert.equal(result.forecast.comparables[0].when, "Spring 2026");

@@ -326,9 +326,14 @@ test("stage-editor and settlement emit sites send tokens only, after the server 
   const released = editor.indexOf('captureBandEvent("hold_released", { reason: "stage_changed" })');
   assert.ok(saved > 0 && released > saved, "hold_released fires only after the saved stage is verified");
   assert.match(editor, /review\.opportunity\.stage === "hold" && row\.stage !== "hold" && row\.stage !== "confirmed"\) captureBandEvent\("hold_released", \{ reason: "stage_changed" \}\)/);
+  // Behavior is covered in band-event-emit-sites.test.mjs; this pins that the workspace renders that tested row.
   const ops = read("operations/operations-client.tsx");
-  assert.match(ops, /save\(`\/settlements\/\$\{id\}\/finalize`, \{ expectedUpdatedAt: settlement\.updatedAt \}\)\s*\n\s*\/\/[^\n]*\n\s*\.then\(\(\) => captureBandEvent\("show_settled", \{ status: "finalized", outcome: netMinor > 0 \? "net_positive" : netMinor < 0 \? "net_negative" : "net_zero" \}\)\)\s*\n\s*\.catch\(/,
-    "show_settled sends the sign of the net only, and only when finalize resolves");
+  assert.match(ops, /import \{ SettlementRow \} from "\.\/settlement-row";/);
+  assert.match(ops, /<SettlementRow key=\{settlement\.id\}/);
+  const row = read("operations/settlement-row.tsx");
+  assert.match(row, /\.then\(\(saved\) => \{[\s\S]*?const outcome = finalizedNetOutcome\(saved\);\s*\n\s*if \(outcome\) captureBandEvent\("show_settled", \{ status: "finalized", outcome \}\);/,
+    "show_settled sends the sign of the server's finalized net only, and only when finalize resolves");
+  assert.doesNotMatch(row, /outcome: netMinor/, "the row's own net at click time never decides the sign");
 });
 
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {
