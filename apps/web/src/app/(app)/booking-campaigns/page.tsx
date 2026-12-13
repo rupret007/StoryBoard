@@ -5,6 +5,7 @@ import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
+import { BestDatesCard, type BestDatesView } from "./best-dates-card";
 import { ShortNoticeCard } from "./short-notice-card";
 import { TripRoutesCard, type TripRoutesView } from "./trip-routes-card";
 import { OutcomeLearningCard } from "./outcome-learning-card";
@@ -36,6 +37,8 @@ export default async function BookingCampaignsPage({ searchParams }: {
   let weekendLoadError = false;
   let tripRoutes: TripRoutesView | null = null;
   let tripLoadError = false;
+  let bestDates: BestDatesView | null = null;
+  let bestDatesLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -61,6 +64,11 @@ export default async function BookingCampaignsPage({ searchParams }: {
         weekendBoard = await serverApiFetch<WeekendBoardView>("/weekend-board", readOptions);
       } catch {
         weekendLoadError = true;
+      }
+      try {
+        bestDates = await serverApiFetch<BestDatesView>("/weekend-board/best-dates", readOptions);
+      } catch {
+        bestDatesLoadError = true;
       }
       try {
         tripRoutes = await serverApiFetch<TripRoutesView>("/trip-routes", readOptions);
@@ -113,6 +121,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
         actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
       />
       {showCampaignTools ? <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} /> : null}
+      {showCampaignTools ? <BestDatesCard key={`best-${artistId ?? "unverified"}`} slate={bestDates} loadError={bestDatesLoadError} artistId={artistId} canManage={canManage} /> : null}
       {showCampaignTools ? <TripRoutesCard trips={tripRoutes} loadError={tripLoadError} /> : null}
       {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
       {showCampaignTools && (followUps ? (
