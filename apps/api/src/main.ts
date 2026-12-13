@@ -27,6 +27,7 @@ async function bootstrap() {
   if (startApiObservability({
     SENTRY_DSN: config.get<string>("SENTRY_DSN"),
     SENTRY_ENVIRONMENT: config.get<string>("SENTRY_ENVIRONMENT"),
+    SENTRY_RELEASE: config.get<string>("SENTRY_RELEASE"),
     NODE_ENV: config.get<string>("NODE_ENV")
   })) {
     app.useGlobalFilters(new ReportExceptionsFilter(app.getHttpAdapter()));

@@ -3,10 +3,13 @@ import type { ExhaustiveDataCollection } from "@sentry/core";
 import type { CaptureResult, PostHogConfig, Properties } from "posthog-js";
 import { scrubAnalyticsProperties, scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@storyboard/shared";
 import { bindBandEventTransport } from "./band-events";
+import { sentryReleaseName } from "./release";
 
 export type ClientObservabilityEnv = {
   sentryDsn?: string | undefined;
   sentryEnvironment?: string | undefined;
+  /** Non-secret build id baked at `next build`. Blank is ignored. */
+  sentryRelease?: string | undefined;
   posthogKey?: string | undefined;
   posthogHost?: string | undefined;
 };
@@ -37,10 +40,12 @@ export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
  */
 const OMITTED_SENTRY_INTEGRATIONS = new Set(["BrowserSession", "Console", "Breadcrumbs"]);
 
-export function sentryBrowserOptions(sentry: Pick<SentryBrowser, "getDefaultIntegrations" | "breadcrumbsIntegration">, dsn: string, environment?: string): BrowserOptions {
+export function sentryBrowserOptions(sentry: Pick<SentryBrowser, "getDefaultIntegrations" | "breadcrumbsIntegration">, dsn: string, environment?: string, release?: string): BrowserOptions {
+  const releaseName = sentryReleaseName(release);
   return {
     dsn,
     ...(environment ? { environment } : {}),
+    ...(releaseName ? { release: releaseName } : {}),
     dataCollection: sentryDataCollection() satisfies ExhaustiveDataCollection,
     sendClientReports: false,
     tracesSampleRate: 0,
@@ -117,7 +122,7 @@ export async function startClientObservability(env: ClientObservabilityEnv, load
   if (dsn) {
     try {
       const sentry = await loaders.sentry();
-      sentry.init(sentryBrowserOptions(sentry, dsn, env.sentryEnvironment?.trim()));
+      sentry.init(sentryBrowserOptions(sentry, dsn, env.sentryEnvironment?.trim(), env.sentryRelease));
       started.push("sentry");
     } catch (error) {
       console.warn("StoryBoard error reporting did not start.", error);

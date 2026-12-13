@@ -170,6 +170,32 @@ test("production Grok Bot webhook URL must be https and must not target private 
     envMod.validateEnv(base({ GROKBOT_WEBHOOK_URL: "https://169.254.169.254/latest/meta-data" })).GROKBOT_WEBHOOK_URL,
     "https://169.254.169.254/latest/meta-data"
   );
+  assert.throws(() => envMod.validateEnv(prod("https://user:secret@bot.example.test/hooks")), /username or password/);
+  assert.throws(() => envMod.validateEnv(prod("https://user@bot.example.test/hooks")), /username or password/);
+  assert.throws(() => envMod.validateEnv(prod("https://:secret@bot.example.test/hooks")), /username or password/);
+  assert.equal(
+    envMod.validateEnv(base({ GROKBOT_WEBHOOK_URL: "https://user:secret@bot.example.test/hooks" })).GROKBOT_WEBHOOK_URL,
+    "https://user:secret@bot.example.test/hooks"
+  );
+  assert.equal(
+    envMod.validateEnv(base({ GROKBOT_WEBHOOK_URL: "http://user:secret@127.0.0.1:8080/hooks" })).GROKBOT_WEBHOOK_URL,
+    "http://user:secret@127.0.0.1:8080/hooks"
+  );
+});
+
+test("SENTRY_RELEASE is optional, trimmed, and rejected when it is a URL or too long", () => {
+  assert.equal(envMod.validateEnv(base()).SENTRY_RELEASE, undefined);
+  assert.equal(envMod.validateEnv(base({ SENTRY_RELEASE: "   " })).SENTRY_RELEASE, undefined);
+  assert.equal(envMod.validateEnv(base({ SENTRY_RELEASE: "  storyboard@abc123  " })).SENTRY_RELEASE, "storyboard@abc123");
+  assert.throws(() => envMod.validateEnv(base({ SENTRY_RELEASE: "https://publickey@o11.ingest.sentry.io/22" })), /SENTRY_RELEASE/);
+  assert.throws(() => envMod.validateEnv(base({ SENTRY_RELEASE: "release name" })), /SENTRY_RELEASE/);
+  assert.throws(() => envMod.validateEnv(base({ SENTRY_RELEASE: `sha\n${"a".repeat(8)}` })), /SENTRY_RELEASE/);
+  assert.throws(() => envMod.validateEnv(base({ SENTRY_RELEASE: "a".repeat(201) })), /SENTRY_RELEASE/);
+  const secret = "production-session-secret-32chars!!";
+  assert.equal(
+    envMod.validateEnv(base({ NODE_ENV: "production", SESSION_SECRET: secret })).SENTRY_RELEASE,
+    undefined
+  );
 });
 
 test("DIRECT_DATABASE_URL is optional and blank means the pooled URL stays in charge", () => {

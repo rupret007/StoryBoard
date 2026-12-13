@@ -39,6 +39,7 @@ function memory(seed = {}, extras = {}) {
     ...seed
   };
   const audits = [];
+  const claims = [];
   const matches = (where) => {
     if (!where || typeof where !== "object") return true;
     if (Array.isArray(where.AND) && where.AND.some((part) => !matches(part))) return false;
@@ -48,6 +49,10 @@ function memory(seed = {}, extras = {}) {
     if (where.status?.in && !where.status.in.includes(row.status)) return false;
     if (typeof where.status === "string" && where.status !== row.status) return false;
     if (where.approvedAt?.not === null && row.approvedAt == null) return false;
+    if (where.updatedAt?.lt instanceof Date) {
+      const at = row.updatedAt instanceof Date ? row.updatedAt.getTime() : Number.NaN;
+      if (!Number.isFinite(at) || at >= where.updatedAt.lt.getTime()) return false;
+    }
     if (where.lastError && typeof where.lastError === "object" && "not" in where.lastError) {
       if (row.lastError === where.lastError.not) return false;
     } else if (Object.prototype.hasOwnProperty.call(where, "lastError") && where.lastError !== row.lastError) {
@@ -57,14 +62,16 @@ function memory(seed = {}, extras = {}) {
   };
   return {
     audits,
+    claims,
     current: () => row,
     service: new serviceMod.GrokBotEscalationsService({
       client: {
         grokBotEscalation: {
           findFirst: async ({ where }) => (matches(where) ? { ...row } : null),
           updateMany: async ({ where, data }) => {
+            claims.push(where);
             if (!matches(where)) return { count: 0 };
-            row = { ...row, ...data };
+            row = { ...row, ...data, updatedAt: new Date() };
             return { count: 1 };
           }
         },
@@ -235,6 +242,91 @@ test("a retry during an in-flight dispatch returns 409 and does not send a secon
     assert.equal(fetches, 1);
   } finally {
     release();
+    globalThis.fetch = previous;
+  }
+});
+
+test("a fresh dispatch pending retry returns 409 and does not send", async () => {
+  const mem = memory({
+    status: "failed",
+    lastError: "dispatch pending",
+    updatedAt: new Date(Date.now() - 30_000)
+  });
+  let fetches = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    await assert.rejects(() => mem.service.retry("band-1", "esc-1", operator), (error) => statusOf(error) === 409);
+    assert.equal(fetches, 0);
+    assert.equal(mem.current().lastError, "dispatch pending");
+    assert.equal(mem.current().status, "failed");
+    assert.equal(mem.audits.length, 0);
+    const claim = mem.claims[0];
+    assert.equal(claim.lastError, "dispatch pending");
+    assert.ok(claim.updatedAt.lt instanceof Date);
+    const ttl = Date.now() - claim.updatedAt.lt.getTime();
+    assert.ok(ttl >= 119_000 && ttl <= 121_000, `stale cutoff was ${ttl}ms`);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("a stale dispatch pending retry is reclaimed and sends once", async () => {
+  const mem = memory({
+    status: "failed",
+    lastError: "dispatch pending",
+    updatedAt: new Date(Date.now() - 180_000)
+  });
+  let fetches = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const updated = await mem.service.retry("band-1", "esc-1", operator);
+    assert.equal(updated.status, "sent");
+    assert.equal(updated.lastError, null);
+    assert.equal(fetches, 1);
+    assert.equal(mem.audits[0].metadata.dispatchStatus, "sent");
+    const claim = mem.claims[0];
+    assert.equal(claim.lastError, "dispatch pending");
+    assert.ok(claim.updatedAt.lt instanceof Date);
+    assert.ok(mem.claims[0].updatedAt.lt.getTime() > new Date(Date.now() - 180_000).getTime());
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("only one of two overlapping stale dispatch pending retries sends", async () => {
+  const mem = memory({
+    status: "failed",
+    lastError: "dispatch pending",
+    updatedAt: new Date(Date.now() - 180_000)
+  });
+  let fetches = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const [first, second] = await Promise.allSettled([
+      mem.service.retry("band-1", "esc-1", operator),
+      mem.service.retry("band-1", "esc-1", operator)
+    ]);
+    const fulfilled = [first, second].filter((item) => item.status === "fulfilled");
+    const rejected = [first, second].filter((item) => item.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(statusOf(rejected[0].reason), 409);
+    assert.equal(fulfilled[0].value.status, "sent");
+    assert.equal(fetches, 1);
+    assert.ok(mem.claims.some((where) => where.lastError === "dispatch pending" && where.updatedAt?.lt instanceof Date));
+  } finally {
     globalThis.fetch = previous;
   }
 });

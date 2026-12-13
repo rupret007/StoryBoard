@@ -1,6 +1,7 @@
 const env = {
   sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
   sentryEnvironment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+  sentryRelease: process.env.NEXT_PUBLIC_SENTRY_RELEASE,
   posthogKey: process.env.NEXT_PUBLIC_POSTHOG_KEY,
   posthogHost: process.env.NEXT_PUBLIC_POSTHOG_HOST
 };

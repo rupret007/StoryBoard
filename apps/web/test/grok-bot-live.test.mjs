@@ -12,6 +12,17 @@ test("live polling is limited to handoffs Grok Bot is still working on", () => {
   assert.equal(live.grokBotNeedsLivePoll([]), false);
 });
 
+test("a fresh dispatch pending stays in flight and a stale one can be retried", () => {
+  const now = Date.parse("2026-12-13T12:00:00.000Z");
+  assert.equal(live.DISPATCH_PENDING_STALE_MS, 120_000);
+  assert.equal(live.handoffDispatchInFlight({ lastError: "webhook responded 502", updatedAt: "2026-12-13T11:00:00.000Z" }, now), false);
+  assert.equal(live.handoffDispatchInFlight({ lastError: "dispatch pending" }, now), true);
+  assert.equal(live.handoffDispatchInFlight({ lastError: "dispatch pending", updatedAt: "2026-12-13T11:59:30.000Z" }, now), true);
+  assert.equal(live.handoffDispatchInFlight({ lastError: "dispatch pending", updatedAt: "2026-12-13T11:58:00.000Z" }, now), true);
+  assert.equal(live.handoffDispatchInFlight({ lastError: "dispatch pending", updatedAt: "2026-12-13T11:57:00.000Z" }, now), false);
+  assert.equal(live.handoffDispatchInFlight({ lastError: "dispatch pending", updatedAt: "not-a-date" }, now), true);
+});
+
 test("dispatch alerts are the known safe messages only", () => {
   assert.equal(live.handoffDispatchAlert("webhook responded 502"), "Grok Bot did not accept the handoff (502).");
   assert.equal(live.handoffDispatchAlert("webhook timed out"), "Grok Bot did not answer in time.");

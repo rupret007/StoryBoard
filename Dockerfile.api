@@ -23,6 +23,9 @@ RUN DATABASE_URL=postgresql://placeholder:placeholder@localhost:5432/placeholder
   && pnpm --filter @storyboard/api exec nest build -b swc
 
 FROM build AS runtime
+# Optional non-secret Sentry release (git SHA or package@version). Empty leaves events untagged.
+ARG SENTRY_RELEASE=
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
 ENV NODE_ENV=production
 EXPOSE 4000
 CMD ["node", "apps/api/dist/main.js"]

@@ -21,26 +21,38 @@ import { GROKBOT_CALLBACK_PATH, grokBotDispatchHeaders } from "./grokbot-signatu
 
 const DISPATCH_TIMEOUT_MS = 10_000;
 const DISPATCH_PENDING = "dispatch pending";
-const ESCALATION_SELECT = { id: true, kind: true, status: true, venueId: true, opportunityId: true, replyId: true, summary: true, deepLink: true, suggestedByApp: true, lastError: true, responseNote: true, responseApprovalId: true, respondedAt: true, briefing: true, approvedAt: true, dispatchedAt: true, result: true, createdAt: true } as const;
+/** A crashed send can stay `dispatch pending`. Reclaim it only after this age. */
+export const DISPATCH_PENDING_STALE_MS = 120_000;
+const ESCALATION_SELECT = { id: true, kind: true, status: true, venueId: true, opportunityId: true, replyId: true, summary: true, deepLink: true, suggestedByApp: true, lastError: true, responseNote: true, responseApprovalId: true, respondedAt: true, briefing: true, approvedAt: true, dispatchedAt: true, result: true, createdAt: true, updatedAt: true } as const;
 const RESULT_STATUSES = ["not_configured", "sent", "failed", "in_progress"] as const;
 const RETRYABLE_STATUSES = ["failed", "not_configured"] as const;
 
 /**
  * Claim a retry only when this row is still the failed or parked snapshot the
  * caller read, and never while another dispatch is in flight. Equality on the
- * observed `lastError` is the lock; the `not` filter also rejects a read that
- * already saw `dispatch pending` (null stays matchable).
+ * observed `lastError` is the lock. A read that already saw `dispatch pending`
+ * matches only when `updatedAt` is older than the stale TTL, so a crash
+ * mid-fetch can be reclaimed and a live send younger than that TTL still conflicts.
  */
-function retryClaimWhere(row: { id: string; artistId: string; lastError: string | null }) {
-  const observed = row.lastError === DISPATCH_PENDING ? { not: DISPATCH_PENDING } : row.lastError;
-  return {
+function retryClaimWhere(row: { id: string; artistId: string; lastError: string | null }, now = new Date()) {
+  const shared = {
     id: row.id,
     artistId: row.artistId,
     status: { in: [...RETRYABLE_STATUSES] },
-    approvedAt: { not: null },
+    approvedAt: { not: null }
+  };
+  if (row.lastError === DISPATCH_PENDING) {
+    return {
+      ...shared,
+      lastError: DISPATCH_PENDING,
+      updatedAt: { lt: new Date(now.getTime() - DISPATCH_PENDING_STALE_MS) }
+    };
+  }
+  return {
+    ...shared,
     AND: [
       { OR: [{ lastError: null }, { lastError: { not: DISPATCH_PENDING } }] },
-      { lastError: observed }
+      { lastError: row.lastError }
     ]
   };
 }

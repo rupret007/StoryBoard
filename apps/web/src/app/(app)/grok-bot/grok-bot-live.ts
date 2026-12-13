@@ -2,6 +2,8 @@ import { scrubClipboardText } from "@storyboard/shared";
 
 /** How often an open handoff list asks the API for Grok Bot callback updates. */
 export const GROKBOT_LIVE_POLL_MS = 6_000;
+/** A `dispatch pending` row older than this can be retried. Keep in step with the API TTL. */
+export const DISPATCH_PENDING_STALE_MS = 120_000;
 /** Stop after this many poll failures that are not an auth rejection. */
 export const GROKBOT_LIVE_POLL_MAX_FAILURES = 3;
 
@@ -33,6 +35,20 @@ export function briefingCopyText(briefing: { text?: string | null; packet?: unkn
 /** Clipboard text: hidden characters removed, then emails, phones, and tokens redacted. */
 export function scrubbedBriefingCopy(briefing: { text?: string | null; packet?: unknown } | null | undefined): string {
   return scrubClipboardText(briefingCopyText(briefing));
+}
+
+/**
+ * True while a send is still in flight. A missing timestamp stays in flight so
+ * a fresh pending row is not retried before the API can prove it is stale.
+ */
+export function handoffDispatchInFlight(
+  row: { lastError?: string | null; updatedAt?: string | null },
+  now = Date.now()
+): boolean {
+  if (row.lastError !== "dispatch pending") return false;
+  const updated = Date.parse(row.updatedAt ?? "");
+  if (!Number.isFinite(updated)) return true;
+  return now - updated <= DISPATCH_PENDING_STALE_MS;
 }
 
 /**

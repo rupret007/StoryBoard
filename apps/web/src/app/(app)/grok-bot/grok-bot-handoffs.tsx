@@ -20,7 +20,7 @@ import {
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
-import { grokBotNeedsLivePoll, grokBotPollDelay, handoffDispatchAlert, scrubbedBriefingCopy } from "./grok-bot-live";
+import { grokBotNeedsLivePoll, grokBotPollDelay, handoffDispatchAlert, handoffDispatchInFlight, scrubbedBriefingCopy } from "./grok-bot-live";
 
 export type GrokBotHandoff = {
   id: string;
@@ -36,6 +36,7 @@ export type GrokBotHandoff = {
   result: GrokBotResult | GrokBotReviewResult | null;
   responseApprovalId?: string | null;
   createdAt: string;
+  updatedAt?: string | null;
   outcomeTaskId?: string | null;
 };
 
@@ -283,6 +284,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
       if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(text);
       if (!mounted.current || artistRef.current !== requestedArtist || copyEpoch.current !== epoch) return;
+      captureBandEvent("grokbot_handoff_copied", { type: row.kind });
       setBriefingCopy({ id: row.id, mode: "copied", text });
       copyTimer.current = setTimeout(() => {
         copyTimer.current = null;
@@ -334,14 +336,14 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
         {rows.length ? (
           <ul className="space-y-3">
             {rows.map((row) => {
-              const dispatchPending = row.lastError === "dispatch pending";
-              const statusText = dispatchPending
+              const dispatchInFlight = handoffDispatchInFlight(row);
+              const statusText = dispatchInFlight
                 ? "Sending this handoff to Grok Bot"
                 : row.status === "not_configured" && initial.configured
                   ? "Approved. Retry to send it to Grok Bot"
                   : (STATUS_TEXT[row.status] ?? row.status);
               const dispatchAlert = row.status === "failed" ? handoffDispatchAlert(row.lastError) : null;
-              const canRetry = initial.canApprove && Boolean(row.approvedAt) && !dispatchPending && (
+              const canRetry = initial.canApprove && Boolean(row.approvedAt) && !dispatchInFlight && (
                 row.status === "failed" || (row.status === "not_configured" && initial.configured)
               );
               return (
