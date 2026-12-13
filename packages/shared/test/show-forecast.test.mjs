@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  SHOW_FORECAST_COPY, SHOW_FORECAST_MIN_COMPARABLES, SHOW_FORECAST_POLICY,
+  SHOW_FORECAST_COPY, SHOW_FORECAST_GUARDED_PHRASES, SHOW_FORECAST_MIN_COMPARABLES, SHOW_FORECAST_POLICY,
   assertNoShowForecastText, bookingCopyLintViolations, showForecast, showForecastQuantile, showForecastTextLeaks
 } from "../dist/index.js";
 
@@ -126,7 +126,8 @@ test("closer matches win: same venue, same night type, same season, similar tick
 test("the outbound guard catches forecaster copy and leaves normal booking copy alone", () => {
   assert.deepEqual(showForecastTextLeaks("Hi,\n\nThanks for the offer. Would you be open to a $500.00 guarantee for the band?"), []);
   assert.deepEqual(showForecastTextLeaks("The weather forecast looks fine for the patio show."), []);
-  for (const phrase of Object.values(SHOW_FORECAST_COPY)) {
+  assert.deepEqual(showForecastTextLeaks("Our draw at comparable past shows has been steady."), []);
+  for (const phrase of SHOW_FORECAST_GUARDED_PHRASES) {
     assert.ok(showForecastTextLeaks(`Note: ${phrase.toUpperCase()} 80 to 120`).length, phrase);
     assert.throws(() => assertNoShowForecastText("Hi", `${phrase}: 80`), /internal only/);
   }

@@ -180,7 +180,7 @@ export function showForecast(target: ShowForecastTarget, history: readonly ShowF
     draw,
     bandNet,
     comparables: used.map(({ day, capacity, sameVenue }) => ({
-      when: `${SEASONS[day.month - 1]} ${day.month === 12 ? day.year + 1 : day.year}`,
+      when: `${SEASONS[day.month - 1]} ${day.year}`,
       night: weekend(day.weekday) ? "weekend" : "weeknight",
       room: sameVenue ? "same venue" : "other venue",
       capacity: capacityBucket(capacity)
@@ -189,8 +189,12 @@ export function showForecast(target: ShowForecastTarget, history: readonly ShowF
 }
 
 const escape = (phrase: string) => phrase.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&").replace(/\s+/g, "\\s+");
+/** `basis` is left out: a band could write "comparable past shows" in its own pitch. */
+export const SHOW_FORECAST_GUARDED_PHRASES = [
+  SHOW_FORECAST_COPY.heading, SHOW_FORECAST_COPY.notEnough, SHOW_FORECAST_COPY.draw, SHOW_FORECAST_COPY.bandNet, SHOW_FORECAST_COPY.scale
+] as const;
 const LEAK_PATTERNS: readonly RegExp[] = [
-  ...Object.values(SHOW_FORECAST_COPY).map((phrase) => new RegExp(escape(phrase), "i")),
+  ...SHOW_FORECAST_GUARDED_PHRASES.map((phrase) => new RegExp(escape(phrase), "i")),
   new RegExp(escape(SHOW_FORECAST_POLICY.policyVersion), "i")
 ];
 
