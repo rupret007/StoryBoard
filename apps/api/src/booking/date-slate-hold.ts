@@ -54,7 +54,11 @@ export function dateSlateInputFromRows(artistId: string, rows: DateSlateRows): D
   return {
     today: rows.today,
     dates: rows.dates,
-    venues: own(rows.venues).map(({ artistId: _band, driveMinutesFromBase, ...venue }) => ({ ...venue, driveMinutes: driveMinutesFromBase })),
+    venues: own(rows.venues).map((venue) => ({
+      id: venue.id, name: venue.name, city: venue.city, region: venue.region, lat: venue.lat, lng: venue.lng,
+      fitScore: venue.fitScore, fitSource: venue.fitSource, programmingMonths: venue.programmingMonths,
+      driveMinutes: venue.driveMinutesFromBase, doNotContact: venue.doNotContact, activeStage: venue.activeStage
+    })),
     memberBusy: [
       ...own(rows.away).map(({ date, name }) => ({ date, name })),
       ...rows.otherBandDates.map((date) => ({ date, name: "", otherBand: true }))
