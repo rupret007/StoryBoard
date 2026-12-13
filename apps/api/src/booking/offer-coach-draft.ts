@@ -13,7 +13,10 @@ export function offerCoachDraft(evaluation: OfferEvaluation, subject: string | n
     : step.amountMinor !== null && evaluation.currency
       ? `Would you be open to a ${offerNetMoney(step.amountMinor, evaluation.currency)} guarantee for the band?`
       : "Is there room to come up on the guaranteed fee for the band?";
-  const cleanSubject = subject?.replace(/[\r\n]+/g, " ").trim().slice(0, 450);
+  // The subject is the venue's own text. Bidi overrides and invisible marks are dropped so the echoed subject reads as it looks.
+  const cleanSubject = subject?.replace(/[\u00AD\u200B\uFEFF\u2060\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    // eslint-disable-next-line no-control-regex -- C0, C1 and line separators would break the header or hide text.
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, 450);
   // SHOW_FORECAST_POLICY is read on every draft, not captured once.
   const forecastBlocked = !showForecastOutboundAllowed();
   const safeSubject = cleanSubject && !(forecastBlocked && showForecastTextLeaks(cleanSubject).length) ? cleanSubject : null;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  COUNTER_TIERS, OFFER_COUNTER_ROUND_MINOR, SHOW_FORECAST_SMALL_SAMPLE, counterOffers, evaluateOffer, offerNet, offerTakeHome
+  COUNTER_MEDIAN_MIN_COMPARABLES, COUNTER_TIERS, OFFER_COUNTER_ROUND_MINOR, SHOW_FORECAST_SMALL_SAMPLE, counterOffers, evaluateOffer, offerNet, offerTakeHome
 } from "../dist/index.js";
 
 const lineup = [{ name: "Example Singer", basisPoints: 5000 }, { name: "Example Drummer", basisPoints: null }, { name: "Example Bassist", basisPoints: null }];
@@ -83,6 +83,18 @@ test("comparable past pay can lift the target, and door deals counter from a zer
   const doorCounters = counters(door);
   assert.equal(doorCounters.status, "ready");
   assert.equal(doorCounters.options[0].amountMinor, 62500);
+});
+
+test("one or two comparable shows never set the target", () => {
+  const plain = counters(offer());
+  for (const grossMinors of [[200000], [180000, 200000]]) {
+    const result = counters(offer({ history: { scope: "venue", source: "settlements", grossMinors } }));
+    assert.deepEqual(result.options.map((row) => row.amountMinor), plain.options.map((row) => row.amountMinor), `n=${grossMinors.length}`);
+    assert.doesNotMatch(result.options[1].basis, /typically earned/);
+  }
+  const three = counters(offer({ history: { scope: "venue", source: "settlements", grossMinors: [180000, 200000, 220000] } }));
+  assert.equal(three.options[1].amountMinor, 200000);
+  assert.equal(COUNTER_MEDIAN_MIN_COMPARABLES, 3);
 });
 
 test("unknown travel is said out loud and never counted as zero cost silently", () => {

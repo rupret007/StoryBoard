@@ -23,6 +23,15 @@ test("a counter quotes only the accepted record amount and avoids an acceptance 
   assert.deepEqual(bookingCopyLintViolations(result.body), []);
 });
 
+test("the echoed subject drops bidi overrides, invisible marks and control characters", () => {
+  const draft = (subject) => offerCoachDraft({ currency: "USD", nextStep: { kind: "clarify", question: "door_costs" } }, subject).subject;
+  assert.equal(draft("Offer\u202e for\u2066 Fri\u2069\u200b"), "Re: Offer for Fri");
+  assert.equal(draft("Spring\u0000\u0007offer\u0085\u2028date\tTBD"), "Re: Spring offer date TBD");
+  assert.equal(draft("Re:\u200f Show\u00ad night"), "Re: Show night");
+  assert.equal(draft("\u202e\u200b\u0000"), "Booking terms", "a subject that is only hidden characters falls back");
+  assert.equal(draft("Caf\u00e9 \u{1F468}\u200d\u{1F3A4} night"), "Re: Caf\u00e9 \u{1F468}\u200d\u{1F3A4} night", "joiners inside emoji stay");
+});
+
 test("a question is concise and omits estimated payouts and assumptions", () => {
   const result = offerCoachDraft({
     currency: "USD", nextStep: { kind: "clarify", question: "door_costs" },
