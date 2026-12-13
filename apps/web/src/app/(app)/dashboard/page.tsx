@@ -31,6 +31,7 @@ import {
   type NextShowReadinessModel
 } from "./next-show-readiness-model";
 import { TodayCard, type ManagerToday } from "./today-card";
+import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
 
 type TodayMemberships = {
   currentArtistId: string | null;
@@ -48,6 +49,8 @@ export default async function DashboardPage() {
   let todayLoadError = false;
   let nextShows: Array<TodayNextShow & { endsAt?: string | null; curfewAt?: string | null }> = [];
   let readiness: NextShowReadinessModel | null = null;
+  let whatsWorking: WhatsWorkingView | null = null;
+  let whatsWorkingLoadError = false;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -153,6 +156,13 @@ export default async function DashboardPage() {
         ...showReadinessTiming(show)
       }];
     }
+    // What's working is read for the active band by id. The Today list above can
+    // come from another band, so the answer must echo the band it was asked for.
+    const whatsWorkingBand = today?.scope?.activeArtistId ?? today?.artistId ?? null;
+    const whatsWorkingRequest = whatsWorkingBand
+      ? serverApiFetch<WhatsWorkingView>("/manager/today/whats-working", { cache: "no-store", artistId: whatsWorkingBand })
+        .then((snapshot) => (snapshot?.artistId === whatsWorkingBand ? snapshot : null), () => null)
+      : Promise.resolve(null);
     try {
       const activeArtistId = today?.scope?.activeArtistId ?? today?.artistId ?? null;
       const listed = activeArtistId
@@ -180,6 +190,10 @@ export default async function DashboardPage() {
       }
     } catch {
       readiness = null;
+    }
+    if (whatsWorkingBand) {
+      whatsWorking = await whatsWorkingRequest;
+      whatsWorkingLoadError = whatsWorking === null;
     }
   } catch {
     dashboardLoadError = true;
@@ -258,6 +272,7 @@ export default async function DashboardPage() {
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       {readiness ? <NextShowReadiness model={readiness} /> : null}
       <ComingUpCard week={bandWeek} />
+      {whatsWorking || whatsWorkingLoadError ? <WhatsWorkingCard snapshot={whatsWorking} loadError={whatsWorkingLoadError} /> : null}
       <BandmateQuickStart bands={bandNames} />
       {setupCard}
       <p className="text-sm text-[var(--text-secondary)]">
