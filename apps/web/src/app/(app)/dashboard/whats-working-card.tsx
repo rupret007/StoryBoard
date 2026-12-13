@@ -87,7 +87,7 @@ export function WhatsWorkingCard({ snapshot, loadError }: { snapshot: WhatsWorki
             </details>
           </>
         ) : null}
-        {snapshot.truncated ? <p className="mt-3 text-xs text-amber-100">Only the first 5,000 pitches were read.</p> : null}
+        {snapshot.truncated ? <p className="mt-3 text-xs text-amber-100">Only the newest 5,000 pitches were read.</p> : null}
         <p className="mt-3 text-xs text-[var(--text-muted)]" data-testid="whats-working-note">{snapshot.note}</p>
       </section>
     </SurfaceCard>
