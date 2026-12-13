@@ -319,6 +319,18 @@ test("hold_released and show_settled keep only closed enum tokens and drop every
   assert.deepEqual(plain(thrown.properties), { reason: "manual" });
 });
 
+test("stage-editor and settlement emit sites send tokens only, after the server agreed", () => {
+  const read = (path) => readFileSync(new URL(`../src/app/(app)/${path}`, import.meta.url), "utf8");
+  const editor = read("booking/booking-stage-editor.tsx");
+  const saved = editor.indexOf("if (row.stage !== review.stage) throw");
+  const released = editor.indexOf('captureBandEvent("hold_released", { reason: "stage_changed" })');
+  assert.ok(saved > 0 && released > saved, "hold_released fires only after the saved stage is verified");
+  assert.match(editor, /review\.opportunity\.stage === "hold" && row\.stage !== "hold" && row\.stage !== "confirmed"\) captureBandEvent\("hold_released", \{ reason: "stage_changed" \}\)/);
+  const ops = read("operations/operations-client.tsx");
+  assert.match(ops, /save\(`\/settlements\/\$\{id\}\/finalize`, \{ expectedUpdatedAt: settlement\.updatedAt \}\)\s*\n\s*\/\/[^\n]*\n\s*\.then\(\(\) => captureBandEvent\("show_settled", \{ status: "finalized", outcome: netMinor > 0 \? "net_positive" : netMinor < 0 \? "net_negative" : "net_zero" \}\)\)\s*\n\s*\.catch\(/,
+    "show_settled sends the sign of the net only, and only when finalize resolves");
+});
+
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {
   const sent = [];
   const bound = [];

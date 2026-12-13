@@ -73,7 +73,9 @@ export function WhatsWorkingCard({ snapshot, loadError }: { snapshot: WhatsWorki
         <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere" data-testid="whats-working-summary">{snapshot.summary}</p>
         {enough ? (
           <>
-            <ul className="mt-4 space-y-3" aria-label="By venue type" data-testid="whats-working-venue-types">
+            {/* All pitches first: it is the "usual" each venue type is compared against. */}
+            <ul className="mt-4 space-y-3" aria-label="All pitches, then by venue type" data-testid="whats-working-venue-types">
+              <GroupCard group={snapshot.overall} />
               {snapshot.byVenueType.map((group) => <GroupCard key={group.key} group={group} />)}
             </ul>
             <details className="mt-4 min-w-0" data-testid="whats-working-timing-details">

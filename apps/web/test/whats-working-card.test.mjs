@@ -36,7 +36,9 @@ test("populated: each venue type shows counts, a 95% range, and a standout only 
   const words = text(tree);
   assert.match(words, /What's working/);
   assert.match(words, /94 pitches so far\. Pitches that became a show: 14 of 94, 15% \(likely 9% to 23%\)\./);
-  for (const heading of ["venue, over 500 · 60 pitches", "venue, under 150 · 30 pitches", "festival · 4 pitches"]) assert.ok(words.includes(heading), heading);
+  for (const heading of ["All pitches · 94 pitches", "venue, over 500 · 60 pitches", "venue, under 150 · 30 pitches", "festival · 4 pitches"]) assert.ok(words.includes(heading), heading);
+  assert.ok(words.indexOf("All pitches · 94 pitches") < words.indexOf("venue, over 500"), "the baseline comes first");
+  for (const step of snapshot.overall.steps) assert.ok(words.includes(step.value), `baseline ${step.value}`);
   for (const group of snapshot.byVenueType) {
     for (const step of [...group.steps, group.pitchToShow]) assert.ok(words.includes(step.value), step.value);
   }
@@ -44,7 +46,7 @@ test("populated: each venue type shows counts, a 95% range, and a standout only 
   assert.match(words, /Not enough data yet \(4 so far, needs 10\)/, "the small festival bucket makes no claim");
   const groups = elements(tree).filter(({ props }) => props?.["data-testid"] === "whats-working-group");
   const badgeText = (group) => elements(group).filter(({ props }) => props?.variant).map(({ props }) => `${props.variant}:${props.children}`);
-  assert.deepEqual(groups.map(badgeText), [["warning:Below your usual"], ["success:Better than your usual"], []]);
+  assert.deepEqual(groups.map(badgeText), [[], ["warning:Below your usual"], ["success:Better than your usual"], []]);
   assert.match(words, /Sent on Friday: got a reply/);
   assert.match(words, /Times are read in America\/Chicago\./);
   assert.match(words, /95% range/);
