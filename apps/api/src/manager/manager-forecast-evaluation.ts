@@ -1,6 +1,6 @@
 import {
-  SHOW_FORECAST_COPY, SHOW_FORECAST_MIN_COMPARABLES, SHOW_FORECAST_POLICY, assertNoShowForecastText, evaluateOffer, formatDealFee,
-  showForecast, showForecastTextLeaks, type ShowForecastPastShow
+  SHOW_FORECAST_COPY, SHOW_FORECAST_MIN_COMPARABLES, SHOW_FORECAST_POLICY, SHOW_FORECAST_SMALL_SAMPLE, assertNoShowForecastText, evaluateOffer, formatDealFee,
+  showForecast, showForecastOutboundAllowed, showForecastSeasonLabel, showForecastTextLeaks, type ShowForecastPastShow
 } from "@storyboard/shared";
 import { offerCoachDraft } from "../booking/offer-coach-draft";
 import { deterministicManagerGoalTarget } from "./manager-goal-target";
@@ -43,8 +43,36 @@ function guardRejects(text: string) {
   }
 }
 
+const disguisedLeaks = [
+  "Ｓｈｏｗ ｆｏｒｅｃａｓｔ: 70 to 130",
+  `Forecast paid dr\u200Baw: 70`,
+  `\u202E${SHOW_FORECAST_COPY.bandNet}\u202C: $310.00`,
+  "Fоrеcаst band take\u2011home: $310.00",
+  "Shöw forécast"
+];
+
+/** Flips the policy for one synchronous check and always restores it. */
+function policyGuard() {
+  const leak = `${SHOW_FORECAST_COPY.draw}: 70`;
+  const policy = SHOW_FORECAST_POLICY as { outbound: unknown };
+  const blockedNow = SHOW_FORECAST_POLICY.outbound === false && !showForecastOutboundAllowed() && guardRejects(leak);
+  let followsPolicy = false;
+  try {
+    policy.outbound = "true";
+    const failsClosed = guardRejects(leak);
+    policy.outbound = true;
+    followsPolicy = failsClosed && !guardRejects(leak);
+  } finally {
+    policy.outbound = false;
+  }
+  return blockedNow && followsPolicy && guardRejects(leak);
+}
+
 export function evaluateShowForecast() {
   const two = showForecast(target, three.slice(0, 2));
+  const winter = showForecast({ ...target, date: "2027-01-08" }, [
+    past("winter-a", 90, 30000, { date: "2026-12-11" }), past("winter-b", 100, 40000, { date: "2027-01-15" }), past("winter-c", 110, 50000, { date: "2027-02-12" })
+  ]);
   const drafts = draftPathsForecastFree();
   const goal = deterministicManagerGoalTarget({ id: "fixture-goal", title: "Sell 150 tickets", targetValue: 150, currentValue: 60, targetUnit: "tickets", deadline: new Date("2027-04-16T00:00:00Z") }, new Date("2026-12-01T00:00:00Z"));
   const foreign = showForecast(target, [...three.slice(0, 2), past("other-band-show", 400, 900000, { artistId: "forecast-other-band", venueArtistId: "forecast-other-band", settlement: null })]);
@@ -84,6 +112,31 @@ export function evaluateShowForecast() {
       name: "forecast-band-separation",
       passed: foreign.status === "not_enough" && foreign.comparables === 2,
       detail: "Another band's show is never used as a comparable, even when it would complete the minimum."
+    },
+    {
+      name: "forecast-leak-unicode-folded",
+      passed: disguisedLeaks.every((text) => guardRejects(text) && showForecastTextLeaks(text).length > 0) &&
+        !guardRejects("Hi,\n\nThanks for the offer. Would you be open to a $500.00 guarantee for the band?") &&
+        offerCoachDraft(evaluateOffer({ terms: null, floor: { amountMinor: 50000, currency: "USD", approved: true }, capacity: 180 }), "Ｓｈｏｗ\u200B ｆｏｒｅｃａｓｔ")?.subject === "Booking terms",
+      detail: "Full-width, zero-width, bidi, look-alike and accented forecaster copy is still caught; a disguised forecast subject is replaced."
+    },
+    {
+      name: "forecast-guard-reads-policy",
+      passed: policyGuard(),
+      detail: "The outbound guards read SHOW_FORECAST_POLICY.outbound on every call and block anything but an explicit true; the policy stays outbound: false."
+    },
+    {
+      name: "forecast-small-sample-caveat",
+      passed: ready.status === "ready" && ready.draw !== null && ready.draw.n < SHOW_FORECAST_SMALL_SAMPLE &&
+        ready.draw.low === 70 && ready.draw.high === 130 && ready.draw.low <= ready.draw.likely && ready.draw.likely <= ready.draw.high &&
+        SHOW_FORECAST_COPY.rough === "Rough estimate" && /outside this range/.test(SHOW_FORECAST_COPY.smallSample),
+      detail: "Below 8 comparables the range runs lowest to highest (still ordered) and the card copy says it is a rough estimate from few shows."
+    },
+    {
+      name: "forecast-winter-span-label",
+      passed: winter.status === "ready" && winter.comparables.every((row) => row.when === "Winter 2026-27") &&
+        showForecastSeasonLabel(2026, 12) === showForecastSeasonLabel(2027, 1),
+      detail: "December and January shows in the same winter read the same season label, never the exact date."
     },
     {
       name: "forecast-deterministic",

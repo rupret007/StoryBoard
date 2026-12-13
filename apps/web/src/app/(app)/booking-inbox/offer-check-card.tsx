@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  OFFER_QUESTIONS, SHOW_FORECAST_COPY, formatDealFee,
+  OFFER_QUESTIONS, SHOW_FORECAST_COPY, SHOW_FORECAST_SMALL_SAMPLE, formatDealFee,
   type OfferCheckView, type OfferEvaluation, type ShowForecast, type ShowForecastRange
 } from "@storyboard/shared";
 import { Badge } from "@storyboard/ui";
@@ -45,14 +45,18 @@ export function ShowForecastBlock({ forecast }: { forecast: ShowForecast }) {
     );
   }
   const currency = forecast.currency;
+  const fewest = Math.min(...[forecast.draw, forecast.bandNet].flatMap((range) => range ? [range.n] : []));
   return (
     <div data-testid="show-forecast" className="space-y-1 rounded-md border border-[var(--border)] p-2">
-      <p className="font-medium">{SHOW_FORECAST_COPY.heading} <span className="font-normal text-[var(--text-secondary)]">({SHOW_FORECAST_COPY.scale})</span></p>
+      <p className="font-medium wrap-anywhere">{SHOW_FORECAST_COPY.heading} · {SHOW_FORECAST_COPY.rough} <span className="font-normal text-[var(--text-secondary)]">({SHOW_FORECAST_COPY.scale})</span></p>
       {forecast.draw ? (
         <p>{SHOW_FORECAST_COPY.draw}: {forecastPoints(forecast.draw, String)} tickets, from {pastShows(forecast.draw.n)}</p>
       ) : null}
       {forecast.bandNet && currency ? (
         <p>{SHOW_FORECAST_COPY.bandNet}: {forecastPoints(forecast.bandNet, (value) => formatDealFee(value, currency))}, from {pastShows(forecast.bandNet.n)}</p>
+      ) : null}
+      {fewest < SHOW_FORECAST_SMALL_SAMPLE ? (
+        <p data-testid="show-forecast-small-sample" className="text-[var(--warning)]">{SHOW_FORECAST_COPY.smallSample}</p>
       ) : null}
       <details className="text-[var(--text-secondary)]">
         <summary className="min-h-11 cursor-pointer content-center font-medium">Which past shows</summary>
