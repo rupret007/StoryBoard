@@ -33,6 +33,7 @@ import {
 import { BookingCampaignsService } from "../booking/booking-campaigns.service";
 import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
 import { BookingNextActionsService } from "../booking/booking-next-actions.service";
+import { OutcomeLearningService } from "../booking/outcome-learning.service";
 import { ReplyTriageService } from "../booking/reply-triage.service";
 import { OperationsService } from "../operations/operations.service";
 import { MANAGER_TODAY_ADVANCE_DAYS, todayAdvanceCandidates, todayPromotionCandidates } from "./manager-today-show-work";
@@ -90,6 +91,16 @@ export class ManagerTodayService {
       now
     );
     return { ...rankManagerToday(visible, MANAGER_TODAY_LIMIT), hidden, generatedAt: now.toISOString() };
+  }
+
+  /**
+   * The "What's working" snapshot for Today: how far this band's past pitches
+   * got, with counts and 95% ranges. Read-only insight; it adds no Today item,
+   * prepares nothing and never sends. Kept apart from `today()` so the card can
+   * be fetched for the active band explicitly.
+   */
+  whatsWorking(artistId: string, now = new Date()) {
+    return new OutcomeLearningService(this.prisma).whatsWorking(artistId, now);
   }
 
   /** Every candidate for Today before feedback and the cap. */

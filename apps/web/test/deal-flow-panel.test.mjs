@@ -149,7 +149,8 @@ test("a counter typed for one venue never carries into another venue's counter",
 test("passing asks first, says what it releases, and only then passes", async () => {
   const requests = [];
   const refreshes = [];
-  const component = load(requests, refreshes);
+  const events = [];
+  const component = load(requests, refreshes, async () => ({}), events);
   const held = deal({ opportunity: { id: "o1", title: "Example Hall show", stage: "hold" } });
   const props = { artistId: "test-band", canManage: true, deals: [held], loadError: false };
   button(component.render(props), "Pass").props.onClick();
@@ -166,11 +167,14 @@ test("passing asks first, says what it releases, and only then passes", async ()
   tree = component.render(props);
   assert.equal(elements(tree).find(({ props: p }) => p?.["data-testid"] === "deal-pass-confirm"), undefined);
   assert.deepEqual(requests, []);
+  assert.deepEqual(events, [], "asking records nothing");
 
   button(tree, "Pass").props.onClick();
   button(component.render(props), "Yes, pass").props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/pass", "POST", {}]]);
+  assert.deepEqual(events, [{ event: "hold_released", properties: { reason: "offer_passed" } }], "passing on a held offer lets the hold go");
+  assert.equal(JSON.stringify(events).includes("Example"), false);
   assert.equal(refreshes.length, 1);
   assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /Passed on Example Hall offer\.\s+Nothing was sent\./);
 

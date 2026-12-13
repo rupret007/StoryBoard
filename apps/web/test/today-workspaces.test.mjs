@@ -128,6 +128,7 @@ test("Today appears before Coming up on a loaded Command center", async () => {
 
 test("the dashboard loads other lists with the artist header and keeps unavailable bands visible", async () => {
   const scopes = [];
+  const working = [];
   const { default: DashboardPage } = loadWebModule("../src/app/(app)/dashboard/page.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span", MetricStat: "div", PageHeader: "header", SurfaceCard: "section" },
@@ -137,6 +138,11 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
       "@/lib/api-server": { serverApiFetch: async (path, options) => {
         if (path === "/auth/me") return { currentArtistId: first.artistId, memberships: [first, second] };
         if (path === "/dashboard/stats") return { approvalAttention: {} };
+        if (path === "/manager/today/whats-working") {
+          working.push(options.artistId);
+          // An answer for the wrong band must never be shown.
+          return { artistId: second.artistId, pitches: 40 };
+        }
         if (path !== "/manager/today") throw new Error("unavailable");
         scopes.push(options.artistId);
         assert.equal(options.cache, "no-store");
@@ -145,10 +151,16 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
       } },
       "./coming-up-card": { ComingUpCard: "coming-up" },
       "./today-card": { TodayCard: "today-card" },
+      "./whats-working-card": { WhatsWorkingCard: "whats-working" },
       "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
   });
-  const card = elements(await DashboardPage()).find(({ type }) => type === "today-card");
+  const tree = elements(await DashboardPage());
+  const card = tree.find(({ type }) => type === "today-card");
+  const workingCard = tree.find(({ type }) => type === "whats-working");
+  assert.deepEqual(working, [first.artistId], "What's working is read for the active band by id");
+  assert.equal(workingCard.props.snapshot, null, "another band's numbers are dropped");
+  assert.equal(workingCard.props.loadError, true);
   assert.deepEqual(scopes, [undefined, second.artistId]);
   assert.equal(card.props.today.scope.activeArtistId, first.artistId);
   assert.equal(card.props.today.scope.bands[0].list.artistId, first.artistId);

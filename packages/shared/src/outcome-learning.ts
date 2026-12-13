@@ -173,3 +173,167 @@ export function outcomeVenueTypeSignal(learning: OutcomeLearning, venueType: str
   }
   return null;
 }
+
+/*
+ * What's working: how far past pitches got, step by step (pitch, reply, hold,
+ * show), for the Today card. Pure and deterministic. Every rate comes with its
+ * count and a 95% range; a step with too few tries says "Not enough data yet"
+ * and shows no rate. It reads results only; it never sends, drafts or ranks.
+ */
+
+/** z for a two-sided 95% range. The pitch-list ranking above keeps its 90% bar. */
+export const OUTCOME_Z95 = 1.96;
+
+/**
+ * Tries a step needs before the Today card shows a rate. It is the same bar as
+ * OUTCOME_MIN_PITCHES so this card and the pitch-results card agree on what is
+ * enough. At 10 tries a 95% range around 50% still spans about 28 points either
+ * side; at 5 it spans about 36, which says almost nothing.
+ */
+export const WHATS_WORKING_MIN_SAMPLE = OUTCOME_MIN_PITCHES;
+
+export type FunnelPitch = {
+  venueType: string;
+  /** 0 = Sunday, in the band's time zone. */
+  sendWeekday: number;
+  /** 0–23, in the band's time zone. */
+  sendHour: number;
+  replied: boolean;
+  /** Was on hold at some point. */
+  held: boolean;
+  booked: boolean;
+};
+
+export type FunnelStepKey = "reply" | "hold" | "show" | "pitch_to_show";
+
+export type FunnelStep = {
+  key: FunnelStepKey;
+  label: string;
+  /** How many could take this step. */
+  tries: number;
+  /** Null below the minimum: no count of successes, no rate, no range. */
+  reached: number | null;
+  rate: number | null;
+  low: number | null;
+  high: number | null;
+  enough: boolean;
+  /** Against the band's overall rate for the same step; null when not compared. */
+  vsOverall: "above" | "below" | "not_clear" | null;
+  value: string;
+  text: string;
+};
+
+export type FunnelDimension = "overall" | "venue_type" | "send_day" | "send_time";
+
+export type FunnelGroup = {
+  dimension: FunnelDimension;
+  key: string;
+  label: string;
+  pitches: number;
+  /** Pitch to reply, reply to hold, hold to show. */
+  steps: FunnelStep[];
+  pitchToShow: FunnelStep;
+  /** Above or below the band's overall on some step and not the other way on any. */
+  standout: "above" | "below" | null;
+  heading: string;
+};
+
+export type WhatsWorking = {
+  pitches: number;
+  minSample: number;
+  confidence: number;
+  overall: FunnelGroup;
+  byVenueType: FunnelGroup[];
+  /** Only days and times with enough pitches to show a reply rate. */
+  bySendDay: FunnelGroup[];
+  bySendTime: FunnelGroup[];
+  summary: string;
+  timingNote: string;
+  note: string;
+};
+
+const STEP_LABELS: Record<FunnelStepKey, string> = {
+  reply: "Pitches that got a reply",
+  hold: "Replies that became a hold",
+  show: "Holds that became a show",
+  pitch_to_show: "Pitches that became a show"
+};
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** 95% Wilson range; exactly 0 with no successes and exactly 1 with no failures. */
+export function wilsonRange95(successes: number, tries: number) {
+  if (tries <= 0) return { low: 0, high: 1 };
+  const { low, high } = wilsonRange(successes, tries, OUTCOME_Z95);
+  return { low: successes <= 0 ? 0 : low, high: successes >= tries ? 1 : high };
+}
+
+function funnelStep(key: FunnelStepKey, reached: number, tries: number, overall: FunnelStep | null): FunnelStep {
+  const label = STEP_LABELS[key];
+  if (tries < WHATS_WORKING_MIN_SAMPLE) {
+    const value = `Not enough data yet (${tries} so far, needs ${WHATS_WORKING_MIN_SAMPLE})`;
+    return { key, label, tries, reached: null, rate: null, low: null, high: null, enough: false, vsOverall: null, value, text: `${label}: ${value}.` };
+  }
+  const rate = reached / tries;
+  const { low, high } = wilsonRange95(reached, tries);
+  let vsOverall: FunnelStep["vsOverall"] = null;
+  if (overall?.enough && overall.rate !== null && tries >= OUTCOME_MIN_PITCHES_TO_COMPARE) {
+    vsOverall = low > overall.rate ? "above" : high < overall.rate ? "below" : "not_clear";
+  }
+  const value = `${reached} of ${tries}, ${pct(rate)} (likely ${pct(low)} to ${pct(high)})`;
+  return { key, label, tries, reached, rate, low, high, enough: true, vsOverall, value, text: `${label}: ${value}.` };
+}
+
+function funnelGroup(dimension: FunnelDimension, key: string, label: string, rows: readonly FunnelPitch[], overall: FunnelGroup | null): FunnelGroup {
+  const pitches = rows.length;
+  // Each step counts everything that got at least that far, so a later step never outnumbers an earlier one.
+  const booked = rows.filter((row) => row.booked).length;
+  const held = rows.filter((row) => row.booked || row.held).length;
+  const replied = rows.filter((row) => row.booked || row.held || row.replied).length;
+  const steps = [
+    funnelStep("reply", replied, pitches, overall?.steps[0] ?? null),
+    funnelStep("hold", held, replied, overall?.steps[1] ?? null),
+    funnelStep("show", booked, held, overall?.steps[2] ?? null)
+  ];
+  const pitchToShow = funnelStep("pitch_to_show", booked, pitches, overall?.pitchToShow ?? null);
+  const marks = [...steps, pitchToShow].map((step) => step.vsOverall);
+  const above = marks.includes("above");
+  const below = marks.includes("below");
+  return {
+    dimension, key, label, pitches, steps, pitchToShow,
+    standout: above && !below ? "above" : below && !above ? "below" : null,
+    heading: `${label} · ${plural(pitches, "pitch", "pitches")}`
+  };
+}
+
+function groupBy(rows: readonly FunnelPitch[], key: (row: FunnelPitch) => [string, string]) {
+  const buckets = new Map<string, { label: string; rows: FunnelPitch[] }>();
+  for (const row of rows) {
+    const [id, label] = key(row);
+    const bucket = buckets.get(id) ?? { label, rows: [] };
+    bucket.rows.push(row);
+    buckets.set(id, bucket);
+  }
+  return [...buckets.entries()].sort((a, b) => b[1].rows.length - a[1].rows.length || a[0].localeCompare(b[0]));
+}
+
+/** The Today "What's working" snapshot for one band's sent pitches. */
+export function whatsWorking(pitches: readonly FunnelPitch[]): WhatsWorking {
+  const overall = funnelGroup("overall", "overall", "All pitches", pitches, null);
+  const grouped = (dimension: FunnelDimension, key: (row: FunnelPitch) => [string, string]) =>
+    groupBy(pitches, key).map(([id, bucket]) => funnelGroup(dimension, id, bucket.label, bucket.rows, overall));
+  const byVenueType = grouped("venue_type", (row) => [row.venueType, row.venueType]);
+  const bySendDay = grouped("send_day", (row) => [String(row.sendWeekday), `Sent on ${DAYS[row.sendWeekday] ?? "an unknown day"}`])
+    .filter((group) => group.steps[0]?.enough);
+  const bySendTime = grouped("send_time", (row) => { const bucket = sendTimeBucket(row.sendHour); return [bucket.key, `Sent in the ${bucket.label.toLowerCase()}`]; })
+    .filter((group) => group.steps[0]?.enough);
+  const total = pitches.length;
+  const summary = overall.pitchToShow.enough
+    ? `${plural(total, "pitch", "pitches")} so far. ${overall.pitchToShow.text}`
+    : `Not enough data yet: ${plural(total, "pitch", "pitches")} sent so far. A rate shows after ${WHATS_WORKING_MIN_SAMPLE}.`;
+  const timingNote = bySendDay.length || bySendTime.length
+    ? `Days and times with fewer than ${WHATS_WORKING_MIN_SAMPLE} pitches are left out.`
+    : "Not enough data yet to compare send days or times.";
+  const note = `"Likely" is a 95% range: with this many pitches, the real rate is probably inside it. A step needs ${WHATS_WORKING_MIN_SAMPLE} tries before a rate is shown. This card only reads past results; nothing here sends or drafts anything.`;
+  return { pitches: total, minSample: WHATS_WORKING_MIN_SAMPLE, confidence: 0.95, overall, byVenueType, bySendDay, bySendTime, summary, timingNote, note };
+}
