@@ -5,8 +5,8 @@ import { Badge, SurfaceCard } from "@storyboard/ui";
 export type WhatsWorkingView = WhatsWorking & { artistId: string; timezone: string; generatedAt: string; truncated: boolean };
 
 const STANDOUT = {
-  above: { label: "Better than your usual", variant: "success" },
-  below: { label: "Below your usual", variant: "warning" }
+  above: { label: "Better than your other pitches", variant: "success" },
+  below: { label: "Below your other pitches", variant: "warning" }
 } as const;
 
 function StepRow({ step, strong = false }: { step: FunnelStep; strong?: boolean }) {
@@ -73,7 +73,7 @@ export function WhatsWorkingCard({ snapshot, loadError }: { snapshot: WhatsWorki
         <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere" data-testid="whats-working-summary">{snapshot.summary}</p>
         {enough ? (
           <>
-            {/* All pitches first: it is the "usual" each venue type is compared against. */}
+            {/* All pitches first as the baseline. Each venue type is compared with the pitches outside it. */}
             <ul className="mt-4 space-y-3" aria-label="All pitches, then by venue type" data-testid="whats-working-venue-types">
               <GroupCard group={snapshot.overall} />
               {snapshot.byVenueType.map((group) => <GroupCard key={group.key} group={group} />)}
@@ -88,6 +88,7 @@ export function WhatsWorkingCard({ snapshot, loadError }: { snapshot: WhatsWorki
           </>
         ) : null}
         {snapshot.truncated ? <p className="mt-3 text-xs text-amber-100">Only the newest 5,000 pitches were read.</p> : null}
+        {enough && snapshot.impliedNote ? <p className="mt-3 text-xs text-[var(--text-muted)] wrap-anywhere" data-testid="whats-working-implied">{snapshot.impliedNote}</p> : null}
         <p className="mt-3 text-xs text-[var(--text-muted)]" data-testid="whats-working-note">{snapshot.note}</p>
       </section>
     </SurfaceCard>

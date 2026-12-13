@@ -46,7 +46,7 @@ test("populated: each venue type shows counts, a 95% range, and a standout only 
   assert.match(words, /Not enough data yet \(4 so far, needs 10\)/, "the small festival bucket makes no claim");
   const groups = elements(tree).filter(({ props }) => props?.["data-testid"] === "whats-working-group");
   const badgeText = (group) => elements(group).filter(({ props }) => props?.variant).map(({ props }) => `${props.variant}:${props.children}`);
-  assert.deepEqual(groups.map(badgeText), [[], ["warning:Below your usual"], ["success:Better than your usual"], []]);
+  assert.deepEqual(groups.map(badgeText), [[], ["warning:Below your other pitches"], ["success:Better than your other pitches"], []]);
   assert.match(words, /Sent on Friday: got a reply/);
   assert.match(words, /Times are read in America\/Chicago\./);
   assert.match(words, /95% range/);

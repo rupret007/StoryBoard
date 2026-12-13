@@ -198,11 +198,42 @@ export type FunnelPitch = {
   sendWeekday: number;
   /** 0–23, in the band's time zone. */
   sendHour: number;
+  /** A real reply was recorded. */
   replied: boolean;
-  /** Was on hold at some point. */
+  /** Was on hold at some point, as recorded. */
   held: boolean;
   booked: boolean;
 };
+
+/** How far one pitch got. Each stage includes the ones before it. */
+export type FunnelStage = "pitched" | "replied" | "held" | "booked";
+const FUNNEL_STAGE_RANK: Record<FunnelStage, number> = { pitched: 0, replied: 1, held: 2, booked: 3 };
+
+/**
+ * The furthest stage a pitch reached. The funnel is cumulative on purpose:
+ * booked implies held, and held implies replied. A show that never had a
+ * recorded hold or reply still got both in practice (the venue answered and
+ * the date was taken), so it counts at every earlier step. `funnelImplied`
+ * reports how many earlier steps were filled in this way.
+ */
+export function funnelStage(row: Pick<FunnelPitch, "replied" | "held" | "booked">): FunnelStage {
+  if (row.booked) return "booked";
+  if (row.held) return "held";
+  if (row.replied) return "replied";
+  return "pitched";
+}
+
+/** Replies and holds the funnel counts because a later step was recorded without them. */
+export function funnelImplied(rows: readonly Pick<FunnelPitch, "replied" | "held" | "booked">[]) {
+  let replies = 0;
+  let holds = 0;
+  for (const row of rows) {
+    const rank = FUNNEL_STAGE_RANK[funnelStage(row)];
+    if (rank >= FUNNEL_STAGE_RANK.held && !row.replied) replies += 1;
+    if (rank >= FUNNEL_STAGE_RANK.booked && !row.held) holds += 1;
+  }
+  return { replies, holds };
+}
 
 export type FunnelStepKey = "reply" | "hold" | "show" | "pitch_to_show";
 
@@ -217,7 +248,12 @@ export type FunnelStep = {
   low: number | null;
   high: number | null;
   enough: boolean;
-  /** Against the band's overall rate for the same step; null when not compared. */
+  /**
+   * Against the rest of the band for the same step (every pitch outside this
+   * group), so a big group is not compared with itself. Null when not
+   * compared: this group or the rest has fewer than
+   * OUTCOME_MIN_PITCHES_TO_COMPARE tries.
+   */
   vsOverall: "above" | "below" | "not_clear" | null;
   value: string;
   text: string;
@@ -249,6 +285,12 @@ export type WhatsWorking = {
   bySendTime: FunnelGroup[];
   summary: string;
   timingNote: string;
+  /**
+   * Says how many replies and holds were counted only because a later step
+   * was recorded. Null when none were, or when there are too few pitches to
+   * show any count.
+   */
+  impliedNote: string | null;
   note: string;
 };
 
@@ -268,6 +310,18 @@ export function wilsonRange95(successes: number, tries: number) {
   return { low: successes <= 0 ? 0 : low, high: successes >= tries ? 1 : high };
 }
 
+/**
+ * The rest of the band for one step: the overall counts minus this group's.
+ * Null when either side is too small to compare.
+ */
+function restOfBand(reached: number, tries: number, overall: FunnelStep | null) {
+  if (!overall?.enough || overall.reached === null) return null;
+  const restTries = overall.tries - tries;
+  const restReached = overall.reached - reached;
+  if (tries < OUTCOME_MIN_PITCHES_TO_COMPARE || restTries < OUTCOME_MIN_PITCHES_TO_COMPARE || restReached < 0) return null;
+  return restReached / restTries;
+}
+
 function funnelStep(key: FunnelStepKey, reached: number, tries: number, overall: FunnelStep | null): FunnelStep {
   const label = STEP_LABELS[key];
   if (tries < WHATS_WORKING_MIN_SAMPLE) {
@@ -276,20 +330,20 @@ function funnelStep(key: FunnelStepKey, reached: number, tries: number, overall:
   }
   const rate = reached / tries;
   const { low, high } = wilsonRange95(reached, tries);
-  let vsOverall: FunnelStep["vsOverall"] = null;
-  if (overall?.enough && overall.rate !== null && tries >= OUTCOME_MIN_PITCHES_TO_COMPARE) {
-    vsOverall = low > overall.rate ? "above" : high < overall.rate ? "below" : "not_clear";
-  }
+  // Leave-one-out: the group's 95% range has to clear the rest of the band's rate, not an overall rate it is part of.
+  const rest = restOfBand(reached, tries, overall);
+  const vsOverall: FunnelStep["vsOverall"] = rest === null ? null : low > rest ? "above" : high < rest ? "below" : "not_clear";
   const value = `${reached} of ${tries}, ${pct(rate)} (likely ${pct(low)} to ${pct(high)})`;
   return { key, label, tries, reached, rate, low, high, enough: true, vsOverall, value, text: `${label}: ${value}.` };
 }
 
 function funnelGroup(dimension: FunnelDimension, key: string, label: string, rows: readonly FunnelPitch[], overall: FunnelGroup | null): FunnelGroup {
   const pitches = rows.length;
-  // Each step counts everything that got at least that far, so a later step never outnumbers an earlier one.
-  const booked = rows.filter((row) => row.booked).length;
-  const held = rows.filter((row) => row.booked || row.held).length;
-  const replied = rows.filter((row) => row.booked || row.held || row.replied).length;
+  // Each step counts everything that got at least that far (see funnelStage), so a later step never outnumbers an earlier one.
+  const reachedAtLeast = (stage: FunnelStage) => rows.filter((row) => FUNNEL_STAGE_RANK[funnelStage(row)] >= FUNNEL_STAGE_RANK[stage]).length;
+  const replied = reachedAtLeast("replied");
+  const held = reachedAtLeast("held");
+  const booked = reachedAtLeast("booked");
   const steps = [
     funnelStep("reply", replied, pitches, overall?.steps[0] ?? null),
     funnelStep("hold", held, replied, overall?.steps[1] ?? null),
@@ -334,6 +388,14 @@ export function whatsWorking(pitches: readonly FunnelPitch[]): WhatsWorking {
   const timingNote = bySendDay.length || bySendTime.length
     ? `Days and times with fewer than ${WHATS_WORKING_MIN_SAMPLE} pitches are left out.`
     : "Not enough data yet to compare send days or times.";
-  const note = `"Likely" is a 95% range: with this many pitches, the real rate is probably inside it. A step needs ${WHATS_WORKING_MIN_SAMPLE} tries before a rate is shown. This card only reads past results; nothing here sends or drafts anything.`;
-  return { pitches: total, minSample: WHATS_WORKING_MIN_SAMPLE, confidence: 0.95, overall, byVenueType, bySendDay, bySendTime, summary, timingNote, note };
+  const implied = funnelImplied(pitches);
+  const impliedParts = [
+    ...(implied.replies ? [plural(implied.replies, "reply", "replies")] : []),
+    ...(implied.holds ? [plural(implied.holds, "hold")] : [])
+  ];
+  const impliedNote = overall.steps[0]?.enough && impliedParts.length
+    ? `Counted because the pitch went further, though not recorded: ${impliedParts.join(" and ")}.`
+    : null;
+  const note = `"Likely" is a 95% range: with this many pitches, the real rate is probably inside it. A step needs ${WHATS_WORKING_MIN_SAMPLE} tries before a rate is shown, and a group is only marked better or below when it has ${OUTCOME_MIN_PITCHES_TO_COMPARE} tries and its range clears the rest of your pitches. This card only reads past results; nothing here sends or drafts anything.`;
+  return { pitches: total, minSample: WHATS_WORKING_MIN_SAMPLE, confidence: 0.95, overall, byVenueType, bySendDay, bySendTime, summary, timingNote, impliedNote, note };
 }
