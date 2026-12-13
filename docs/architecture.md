@@ -23,7 +23,7 @@ Day-to-day surfaces:
 
 - **Today** (`/dashboard`) ranks work and keeps a 5-second undo for done, snooze, and hide.
 - **Venue pipeline** (`/venues`) shows saved rooms and booking stage. Opening a card does not contact the venue.
-- **Offer check and holds** live on booking replies and the booking board. A counter or question is an approval draft.
+- **Offer check and holds** live on booking replies and the booking board. A counter or question is an approval draft. Counter options (`counterOffers` in `packages/shared`) are computed from the approved floor, known costs, the offer and recorded pay; the internal forecast may only rank them, and only the chosen amount reaches the draft (`POST /offer-check/:source/:id/prepare-counter` takes a tier, never an amount).
 - **Show day** (`/show-day`) is the run of show, advance, and settlement for a gig on the open band.
 - **Stage Mode** (`/setlists/:id/stage`) is the running order: screen wake lock, inline lyrics, and a show packet that prints on one page. The shell chrome is hidden.
 - **Calendar feed** is a per-member token for the open band. The token is the secret.
