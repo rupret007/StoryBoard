@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   GROKBOT_INTEREST,
   GROKBOT_INTEREST_LABELS,
@@ -19,6 +19,8 @@ import {
 } from "@storyboard/shared";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
+import { GROKBOT_LIVE_POLL_MS, briefingCopyText, grokBotNeedsLivePoll, handoffDispatchAlert } from "./grok-bot-live";
 
 export type GrokBotHandoff = {
   id: string;
@@ -81,6 +83,8 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [resultFor, setResultFor] = useState("");
+  const [copiedId, setCopiedId] = useState("");
+  const [writes, setWrites] = useState(0);
   const [outcome, setOutcome] = useState<GrokBotResultOutcome>("reached");
   const [summary, setSummary] = useState("");
   const [nextStep, setNextStep] = useState("");
@@ -93,7 +97,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   const [followNote, setFollowNote] = useState("");
   const api = scopedApiFetch(artistId);
 
-  async function act(key: string, request: () => Promise<GrokBotHandoff>, done: string) {
+  async function act(key: string, request: () => Promise<GrokBotHandoff>, done: string | ((row: GrokBotHandoff) => string)) {
     if (busy) return;
     setBusy(key);
     setError("");
@@ -101,7 +105,8 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
     try {
       const row = await request();
       setRows((current) => [row, ...current.filter((item) => item.id !== row.id)]);
-      setMessage(done);
+      setMessage(typeof done === "function" ? done(row) : done);
+      setWrites((count) => count + 1);
       return row;
     } catch (cause) {
       setError(messageOf(cause));
@@ -112,12 +117,16 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   }
 
   const suggestionKey = (item: GrokBotSuggestion) => `${item.kind}:${item.venueId ?? item.opportunityId ?? ""}`;
+  function track(event: "grokbot_handoff_created" | "grokbot_handoff_approved" | "grokbot_handoff_retried", row: GrokBotHandoff) {
+    captureBandEvent(event, event === "grokbot_handoff_created" ? { type: row.kind } : { type: row.kind, dispatchStatus: row.status });
+    return row;
+  }
   async function prepare(item: GrokBotSuggestion) {
     const key = suggestionKey(item);
     const row = await act(key, () => api<GrokBotHandoff>("/grokbot/escalations", { method: "POST", json: {
       kind: item.kind, summary: item.summary, suggestedByApp: true,
       ...(item.venueId ? { venueId: item.venueId } : {}), ...(item.opportunityId ? { opportunityId: item.opportunityId } : {})
-    } }), "Handoff saved for an owner to approve. Nothing was sent.");
+    } }).then((row) => track("grokbot_handoff_created", row)), "Handoff saved for an owner to approve. Nothing was sent.");
     if (row) setPrepared((current) => ({ ...current, [key]: true }));
   }
 
@@ -172,10 +181,57 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   }
 
   const openSuggestions = suggestions.filter((item) => !prepared[suggestionKey(item)]);
+  const livePoll = grokBotNeedsLivePoll(rows);
+  useEffect(() => {
+    if (!livePoll || typeof document === "undefined") return;
+    let stopped = false;
+    const fetchForBand = scopedApiFetch(artistId);
+    const poll = () => {
+      if (stopped || document.hidden) return;
+      void fetchForBand<GrokBotHandoffList>("/grokbot/escalations").then((list) => {
+        if (!stopped) setRows(list.escalations);
+      }).catch(() => undefined);
+    };
+    const timer = setInterval(poll, GROKBOT_LIVE_POLL_MS);
+    const onVisibility = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [livePoll, artistId, writes]);
+
+  async function copyBriefing(row: GrokBotHandoff) {
+    const text = briefingCopyText(row.briefing);
+    if (!text) return;
+    setError("");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(row.id);
+      setMessage("Briefing copied.");
+    } catch {
+      setCopiedId("");
+      setError("The briefing could not be copied.");
+    }
+  }
+
+  function retryDone(row: GrokBotHandoff) {
+    if (row.status === "sent") return "Handoff sent to Grok Bot.";
+    if (row.status === "not_configured") return "Still no Grok Bot connection. Nothing was sent.";
+    return "Grok Bot still could not be reached.";
+  }
 
   return (
     <div className="space-y-6">
-      {!initial.configured ? <p className="text-sm text-[var(--text-secondary)]">This server has no Grok Bot connection, so an approved handoff stays here for you to hand over with its briefing.</p> : null}
+      {initial.configured ? (
+        <p data-testid="grokbot-live-status" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-300">
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[var(--success)]" />
+          Live Grok Bot connected
+        </p>
+      ) : <p className="text-sm text-[var(--text-secondary)]">This server has no Grok Bot connection, so an approved handoff stays here for you to hand over with its briefing.</p>}
 
       <section className="sb-card space-y-3 p-4" aria-label="Suggested for Grok Bot">
         <h2 className="text-lg font-semibold">Suggested for Grok Bot</h2>
@@ -200,10 +256,16 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
         <h2 className="text-lg font-semibold">Handoffs</h2>
         {rows.length ? (
           <ul className="space-y-3">
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const statusText = row.status === "not_configured" && initial.configured
+                ? "Approved. Retry to send it to Grok Bot"
+                : (STATUS_TEXT[row.status] ?? row.status);
+              const dispatchAlert = row.status === "failed" ? handoffDispatchAlert(row.lastError) : null;
+              const canRetry = (row.status === "failed" || row.status === "not_configured") && Boolean(row.approvedAt) && initial.canApprove;
+              return (
               <li key={row.id} className="space-y-2 rounded-lg border border-white/10 p-3">
                 <p className="text-sm font-medium">{KIND_TEXT[row.kind]}: {row.summary}</p>
-                <p className="text-xs text-slate-300">{STATUS_TEXT[row.status] ?? row.status}{row.suggestedByApp ? " · suggested by StoryBoard" : ""}</p>
+                <p className="text-xs text-slate-300">{statusText}{row.suggestedByApp ? " · suggested by StoryBoard" : ""}</p>
                 {row.briefing ? (
                   <details className="text-xs">
                     <summary>Briefing for Grok Bot</summary>
@@ -222,13 +284,14 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                     {row.result.booking ? <p>{bookingLine(row.result.booking)}</p> : null}
                   </div>
                 ) : row.responseNote ? <p className="whitespace-pre-wrap text-xs">{row.responseNote}</p> : null}
+                {dispatchAlert ? <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-sm text-red-300">{dispatchAlert}</p> : null}
                 <div className="flex flex-wrap gap-2">
                   {row.responseApprovalId ? (
                     <a className="sb-btn-secondary min-h-11" href={`/approvals#approval-${encodeURIComponent(row.responseApprovalId)}`}>Open approval</a>
                   ) : null}
                   {row.status === "awaiting_approval" && initial.canApprove ? (
                     <button type="button" className="sb-btn-primary min-h-11" disabled={Boolean(busy)}
-                      onClick={() => void act(`approve:${row.id}`, () => api<GrokBotHandoff>(`/grokbot/escalations/${encodeURIComponent(row.id)}/approve`, { method: "POST" }),
+                      onClick={() => void act(`approve:${row.id}`, () => api<GrokBotHandoff>(`/grokbot/escalations/${encodeURIComponent(row.id)}/approve`, { method: "POST" }).then((updated) => track("grokbot_handoff_approved", updated)),
                         initial.configured ? "Handoff approved." : "Approved. Hand the briefing to Grok Bot yourself; nothing was sent.")}>
                       Approve handoff
                     </button>
@@ -241,6 +304,17 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                   ) : null}
                   {RESULT_OPEN.has(row.status) && row.approvedAt && !row.result && initial.canRequest && resultFor !== row.id ? (
                     <button type="button" className="sb-btn-secondary min-h-11" disabled={Boolean(busy)} onClick={() => { setResultFor(row.id); setError(""); }}>Record the result</button>
+                  ) : null}
+                  {canRetry ? (
+                    <button type="button" className="sb-btn-secondary min-h-11 min-w-11" disabled={Boolean(busy)}
+                      onClick={() => void act(`retry:${row.id}`, () => api<GrokBotHandoff>(`/grokbot/escalations/${encodeURIComponent(row.id)}/retry`, { method: "POST" }).then((updated) => track("grokbot_handoff_retried", updated)), retryDone)}>
+                      {busy === `retry:${row.id}` ? "Retrying…" : "Retry"}
+                    </button>
+                  ) : null}
+                  {row.briefing ? (
+                    <button type="button" className="sb-btn-secondary min-h-11 min-w-11" onClick={() => void copyBriefing(row)}>
+                      {copiedId === row.id ? "Copied" : "Copy briefing"}
+                    </button>
                   ) : null}
                 </div>
                 {resultFor === row.id && row.briefing?.packet ? (
@@ -339,7 +413,8 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                   </form>
                 ) : null}
               </li>
-            ))}
+              );
+            })}
           </ul>
         ) : <p className="text-sm text-slate-300">No handoffs yet.</p>}
       </section>

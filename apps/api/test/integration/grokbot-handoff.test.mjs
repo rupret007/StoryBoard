@@ -288,3 +288,94 @@ test("suggestions chase a pitch whose follow-up is due when the venue has a phon
   suggestions = await service.suggestions(artistId);
   assert.deepEqual(suggestions, [], "not suggested twice");
 });
+
+test("only an owner can retry an approved failed handoff, and the signed webhook can carry a bearer token", async () => {
+  const ctx = await band("retry");
+  const other = await band("retry-other");
+  const { artistId } = ctx;
+  const secret = "s".repeat(40);
+  const bearer = "integration-bearer-1";
+  const sig = await load("grokbot/grokbot-signature.js");
+  const calls = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    return new Response(null, { status: 204 });
+  };
+  const webhook = new serviceMod.GrokBotEscalationsService(
+    prisma,
+    { get: (key) => ({ GROKBOT_WEBHOOK_URL: "https://bot.example.test/hooks/storyboard", GROKBOT_WEBHOOK_SECRET: secret, GROKBOT_WEBHOOK_BEARER_TOKEN: `  ${bearer}  ` })[key] },
+    new auditMod.AuditService(prisma),
+    {},
+    new rulesMod.BandRulesService(prisma)
+  );
+  const owners = new controllerMod.GrokBotEscalationsController(webhook, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  try {
+    const failed = await client.grokBotEscalation.create({
+      data: {
+        artistId, kind: "research", summary: "Who books Example Hall?", status: "failed", lastError: "webhook responded 502",
+        requestedByOperatorId: ctx.member.id, approvedByOperatorId: ctx.owner.id, approvedAt: new Date(),
+        deepLink: "https://app.example.test/grok-bot", payload: { escalationId: "pending" }, briefing: { text: "Research only." }
+      }
+    });
+    await client.grokBotEscalation.update({
+      where: { id: failed.id },
+      data: { payload: { escalationId: failed.id, version: 1, event: "storyboard.grokbot.escalation", type: "research" } }
+    });
+    await assert.rejects(owners.retry(failed.id, ctx.member, req, artistId), (error) => status(error) === 403);
+    await assert.rejects(owners.retry(failed.id, ctx.viewer, req, artistId), (error) => status(error) === 403);
+    await assert.rejects(owners.retry(failed.id, other.owner, req, other.artistId), (error) => status(error) === 404);
+    assert.equal(calls.length, 0);
+
+    const waiting = await client.grokBotEscalation.create({
+      data: {
+        artistId, kind: "research", summary: "Still waiting", status: "awaiting_approval",
+        requestedByOperatorId: ctx.member.id, deepLink: "https://app.example.test/grok-bot",
+        payload: { escalationId: "waiting" }, briefing: { text: "Research only." }
+      }
+    });
+    await assert.rejects(owners.retry(waiting.id, ctx.owner, req, artistId), (error) => status(error) === 409);
+    const answered = await client.grokBotEscalation.create({
+      data: {
+        artistId, kind: "research", summary: "Already answered", status: "answered", approvedAt: new Date(),
+        requestedByOperatorId: ctx.member.id, deepLink: "https://app.example.test/grok-bot",
+        payload: { escalationId: "answered" }, result: { outcome: "info_found" }, briefing: { text: "Research only." }
+      }
+    });
+    await assert.rejects(owners.retry(answered.id, ctx.owner, req, artistId), (error) => status(error) === 409);
+    assert.equal(calls.length, 0);
+
+    const retried = await owners.retry(failed.id, ctx.owner, req, artistId);
+    assert.equal(retried.status, "sent");
+    assert.equal(retried.lastError, null);
+    assert.ok(retried.dispatchedAt);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.headers.Authorization, `Bearer ${bearer}`);
+    const body = calls[0].init.body;
+    const ts = Number(calls[0].init.headers["x-storyboard-timestamp"]);
+    assert.equal(calls[0].init.headers["x-storyboard-signature"], sig.signGrokBotBody(secret, ts, body));
+    assert.equal(calls[0].init.headers["X-Hub-Signature-256"], sig.signGrokBotHubBody(secret, body));
+    await assert.rejects(owners.retry(failed.id, ctx.owner, req, artistId), (error) => status(error) === 409);
+    const audit = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: failed.id, action: "grokbot.escalation.retried" } });
+    assert.deepEqual(audit.metadata, { kind: "research", dispatchStatus: "sent", httpStatus: 204 });
+    assert.equal(JSON.stringify(audit).includes(bearer), false);
+    assert.equal(JSON.stringify(retried).includes(bearer), false);
+
+    const parked = await client.grokBotEscalation.create({
+      data: {
+        artistId, kind: "call", summary: "Hold for later", status: "not_configured", approvedAt: new Date(),
+        requestedByOperatorId: ctx.member.id, deepLink: "https://app.example.test/grok-bot",
+        payload: { escalationId: "parked", type: "call" }, briefing: { text: "Call notes." }
+      }
+    });
+    const before = calls.length;
+    const still = await controller.retry(parked.id, ctx.owner, req, artistId);
+    assert.equal(still.status, "not_configured");
+    assert.equal(still.lastError, null);
+    assert.equal(calls.length, before, "the unconfigured server does not dispatch");
+    const parkedAudit = await client.auditEvent.findFirstOrThrow({ where: { aggregateId: parked.id, action: "grokbot.escalation.retried" } });
+    assert.deepEqual(parkedAudit.metadata, { kind: "call", dispatchStatus: "not_configured" });
+  } finally {
+    globalThis.fetch = previous;
+  }
+});

@@ -137,6 +137,12 @@ const envSchema = z
     BOOKING_GMAIL_REQUIRE_REAL: z.string().optional().transform((value) => value === "true"),
     GROKBOT_WEBHOOK_URL: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().url().optional()),
     GROKBOT_WEBHOOK_SECRET: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().min(32).optional()),
+    // Optional. When set, outbound Grok Bot webhooks also send Authorization: Bearer. Never log the value.
+    GROKBOT_WEBHOOK_BEARER_TOKEN: z.preprocess((value) => {
+      if (typeof value !== "string") return value;
+      const trimmed = value.trim();
+      return trimmed === "" ? undefined : trimmed;
+    }, z.string().min(16).optional()),
     GMAIL_REPLY_SYNC_REPEAT_MS: z.coerce.number().int().positive().optional(),
     MANAGER_SCHEDULE_SCAN_MS: z.coerce.number().int().min(60000).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),

@@ -92,12 +92,48 @@ test("band events send only structural tokens and never PII fields", () => {
     "booking_draft_created",
     "setlist_edited",
     "stage_mode_opened",
-    "calendar_ics_copied"
+    "calendar_ics_copied",
+    "grokbot_handoff_created",
+    "grokbot_handoff_approved",
+    "grokbot_handoff_retried"
   ]);
   assert.deepEqual(plain(bandEventProperties({ surface: "setlist", action: "save", body: "lyrics" })), {
     surface: "setlist",
     action: "save"
   });
+});
+
+test("Grok Bot funnel events keep only type and dispatch status", () => {
+  const calls = [];
+  const client = {
+    enabled: true,
+    capture: (event, properties) => calls.push({ event, properties })
+  };
+  const retried = captureBandEvent("grokbot_handoff_retried", {
+    type: "reply_chase",
+    dispatchStatus: "failed",
+    summary: "Call Example Hall about Friday",
+    email: "booker@venue.example",
+    phone: "+1 214 555 0100",
+    venue: "Example Hall",
+    token: "secret-bearer-token"
+  }, client);
+  assert.equal(retried.sent, true);
+  assert.deepEqual(plain(retried.properties), { type: "reply_chase", dispatchStatus: "failed" });
+  const created = captureBandEvent("grokbot_handoff_created", { type: "research", summary: "Who books here?" }, client);
+  assert.deepEqual(plain(created.properties), { type: "research" });
+  const approved = captureBandEvent("grokbot_handoff_approved", { type: "negotiate", dispatchStatus: "sent" }, client);
+  assert.deepEqual(plain(approved.properties), { type: "negotiate", dispatchStatus: "sent" });
+  calls.length = 0;
+  const dropped = captureBandEvent("grokbot_handoff_created", {
+    type: "Example Hall",
+    dispatchStatus: "sent to booker@venue.example"
+  }, client);
+  assert.deepEqual(plain(dropped.properties), {});
+  const payload = JSON.stringify(calls);
+  for (const secret of ["Example Hall", "booker@venue.example", "214", "secret-bearer-token", "Friday"]) {
+    assert.equal(payload.includes(secret), false, secret);
+  }
 });
 
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {

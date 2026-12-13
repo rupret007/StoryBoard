@@ -101,6 +101,15 @@ uses `version: 2` and `mode: "review_only"`. The example uses fictional records.
   `x-storyboard-timestamp`, `x-storyboard-signature`, and
   `X-Hub-Signature-256`. The hub signature is `sha256=<hex digest>` over the
   raw body. Both signatures use HMAC-SHA256 and the configured shared secret.
+- When `GROKBOT_WEBHOOK_BEARER_TOKEN` is set, the same POST also includes
+  `Authorization: Bearer <token>`. The token is optional, trimmed, and at least
+  16 characters. It is not written to logs, audit metadata, or API responses.
+  Leave it unset when the receiver only checks the HMAC signatures.
+- An owner can retry an already-approved handoff whose dispatch status is
+  `failed` or `not_configured` with `POST /grokbot/escalations/:id/retry`.
+  Any other status returns 409. A retry sends the signed webhook again, updates
+  status, `lastError`, and `dispatchedAt`, and writes an audit entry. Nothing
+  is sent to a venue.
 
 ## Result JSON
 

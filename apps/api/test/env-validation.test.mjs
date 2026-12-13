@@ -120,6 +120,14 @@ test("production requires a Stripe webhook secret when the Stripe secret key is 
   assert.equal(config.STRIPE_WEBHOOK_SECRET, "whsec_test");
 });
 
+test("Grok Bot bearer token is optional, trimmed, and at least 16 characters", () => {
+  assert.equal(envMod.validateEnv(base()).GROKBOT_WEBHOOK_BEARER_TOKEN, undefined);
+  assert.equal(envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: "   " })).GROKBOT_WEBHOOK_BEARER_TOKEN, undefined);
+  const token = "a".repeat(16);
+  assert.equal(envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `  ${token}  ` })).GROKBOT_WEBHOOK_BEARER_TOKEN, token);
+  assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: "a".repeat(15) })), /GROKBOT_WEBHOOK_BEARER_TOKEN/);
+});
+
 test("DIRECT_DATABASE_URL is optional and blank means the pooled URL stays in charge", () => {
   assert.equal(envMod.validateEnv(base()).DIRECT_DATABASE_URL, undefined);
   assert.equal(envMod.validateEnv(base({ DIRECT_DATABASE_URL: "  " })).DIRECT_DATABASE_URL, undefined);

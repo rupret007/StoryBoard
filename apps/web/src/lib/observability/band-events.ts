@@ -9,12 +9,15 @@ export const BAND_EVENTS = [
   "booking_draft_created",
   "setlist_edited",
   "stage_mode_opened",
-  "calendar_ics_copied"
+  "calendar_ics_copied",
+  "grokbot_handoff_created",
+  "grokbot_handoff_approved",
+  "grokbot_handoff_retried"
 ] as const;
 
 export type BandEventName = (typeof BAND_EVENTS)[number];
 
-const SAFE_KEYS = ["surface", "action"] as const;
+const SAFE_KEYS = ["surface", "action", "type", "dispatchStatus"] as const;
 /** Lowercase structural tokens. Spaces, addresses, and names cannot match. */
 const SAFE_TOKEN = /^[a-z][a-z0-9_-]{0,40}$/;
 

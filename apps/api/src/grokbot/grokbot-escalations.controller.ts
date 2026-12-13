@@ -59,6 +59,15 @@ export class GrokBotEscalationsController {
     return this.escalations.approve(artistId, id, op);
   }
 
+  /** Owner only. Re-sends an approved handoff that failed or was not configured. */
+  @Post(":id/retry")
+  @HttpCode(200)
+  async retry(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertOwner(op.id, artistId);
+    return this.escalations.retry(artistId, id, op);
+  }
+
   @Post(":id/cancel")
   @HttpCode(200)
   async cancel(@Param("id") id: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {

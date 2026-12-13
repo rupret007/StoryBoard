@@ -2698,8 +2698,9 @@ enum GrokBotEscalationStatus {
 }
 
 /// A request from the band to Grok Bot (call a venue, negotiate, research). It waits for an
-/// owner's approval; only then is the HMAC-signed webhook sent. Grok Bot's answer comes back
-/// as a note, a structured result or a pending approval only.
+/// owner's approval; only then is the HMAC-signed webhook sent. An owner can retry a failed
+/// or not-yet-configured dispatch. Grok Bot's answer comes back as a note, a structured
+/// result or a pending approval only.
 model GrokBotEscalation {
   id                    String                  @id @default(cuid())
   artistId              String
@@ -2721,6 +2722,8 @@ model GrokBotEscalation {
   briefing              Json?
   approvedByOperatorId  String?
   approvedAt            DateTime?
+  /// When the signed webhook was last accepted by Grok Bot.
+  dispatchedAt          DateTime?
   /// Structured result back from Grok Bot (outcome, facts, next steps).
   result                Json?
   createdAt             DateTime                @default(now())

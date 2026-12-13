@@ -20,25 +20,42 @@ const handoff = (patch = {}) => ({
 const list = (patch = {}) => ({ configured: false, canRequest: true, canApprove: false, escalations: [handoff()], ...patch });
 const suggestion = { kind: "call", venueId: "v2", opportunityId: null, reason: "No booking email, but there is a phone number.", summary: "Call Example Room and ask how they book shows." };
 
-function load(requests, respond) {
+function load(requests, respond, extras = {}) {
   let component;
+  const events = extras.events ?? [];
+  const copied = extras.copied ?? [];
   const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
   const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
     imports: {
       "@storyboard/shared": shared,
       "@/components/grok-bot-review-details": reviewDetails,
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
-      react: { useState: (initial) => component.useState(initial) }
+      "@/lib/observability/band-events": {
+        captureBandEvent(event, properties) {
+          events.push({ event, properties: { ...properties } });
+          return { sent: true, properties };
+        }
+      },
+      react: extras.react ?? { useState: (initial) => component.useState(initial), useEffect() {} }
     },
     globals: {
       FormData: class {
         constructor(fields) { this.fields = fields; }
         get(name) { return this.fields[name] ?? null; }
         getAll(name) { return this.fields[name] ?? []; }
-      }
+      },
+      navigator: {
+        clipboard: {
+          writeText: async (value) => {
+            if (extras.failCopy) throw new Error("clipboard denied");
+            copied.push(value);
+          }
+        }
+      },
+      ...(extras.globals ?? {})
     }
   });
-  component = mountComponent(GrokBotHandoffs);
+  component = extras.mount ?? mountComponent(GrokBotHandoffs);
   return component;
 }
 
@@ -101,9 +118,14 @@ test("recording a result sends the structured record and an optional next-step t
 test("viewers read only, and the page and Ask Grok Bot say an owner approves first", () => {
   const component = load([], async () => ({}));
   const tree = component.render({ artistId: "test-band", initial: list({ canRequest: false }), suggestions: [suggestion] });
-  assert.equal(elements(tree).filter(({ type }) => type === "button").length, 0);
+  assert.equal(button(tree, "Approve handoff"), undefined);
+  assert.equal(button(tree, "Prepare a handoff"), undefined);
+  assert.equal(button(tree, "Retry"), undefined);
+  assert.equal(button(tree, "Record the result"), undefined);
+  assert.ok(button(tree, "Copy briefing"), "reading the briefing is not a send");
   const page = readFileSync(new URL("../src/app/(app)/grok-bot/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /An owner approves each one first, and nothing is sent from here\./);
+  assert.match(page, /Nothing is sent to venues without owner approval\./);
+  assert.match(page, /sends it to the live Grok Bot/);
   const ask = readFileSync(new URL("../src/components/ask-grok-bot.tsx", import.meta.url), "utf8");
   assert.match(ask, /Saved for an owner to approve\. Nothing goes to Grok Bot until then/);
 });
@@ -167,4 +189,182 @@ test("a review-only handoff puts the result in the active band's approval queue"
   const output = component.render(props);
   assert.match(text(output), /Result saved in Approvals/);
   assert.ok(elements(output).some(({ props: element }) => element?.href === "/approvals#approval-approval-example"));
+});
+
+test("a live connection shows its status, a failed handoff can be retried, and analytics stay scrubbed", async () => {
+  const requests = [];
+  const events = [];
+  const failed = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "webhook responded 502" });
+  const component = load(requests, async () => ({ ...failed, status: "sent", lastError: null }), { events });
+  const props = { artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [failed] }), suggestions: [] };
+  const tree = component.render(props);
+  assert.match(text(tree), /Live Grok Bot connected/);
+  assert.match(text(tree), /Grok Bot did not accept the handoff \(502\)\./);
+  assert.match(button(tree, "Retry").props.className, /min-h-11/);
+  assert.match(button(tree, "Copy briefing").props.className, /min-h-11/);
+  button(tree, "Retry").props.onClick();
+  await flush();
+  assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations/h1/retry", "POST", null]]);
+  assert.deepEqual(events, [{ event: "grokbot_handoff_retried", properties: { type: "call", dispatchStatus: "sent" } }]);
+  assert.match(text(component.render(props)), /Handoff sent to Grok Bot\./);
+  const payload = JSON.stringify(events);
+  for (const secret of ["Example Hall", "502", "booker@", "+1"]) assert.equal(payload.includes(secret), false, secret);
+
+  const member = load([], async () => ({}));
+  const memberTree = member.render({ artistId: "test-band", initial: list({ canApprove: false, escalations: [failed] }), suggestions: [] });
+  assert.equal(button(memberTree, "Retry"), undefined);
+  assert.match(text(memberTree), /Grok Bot did not accept the handoff \(502\)\./);
+
+  const unsafe = handoff({ id: "h-secret", status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "Bearer secret booker@venue.example +1 512 555 0100" });
+  const hidden = load([], async () => ({}));
+  const hiddenText = text(hidden.render({ artistId: "test-band", initial: list({ canApprove: true, escalations: [unsafe] }), suggestions: [] }));
+  assert.doesNotMatch(hiddenText, /booker@venue\.example|512 555|Bearer secret/);
+});
+
+test("copy briefing reports success and does not send the handoff", async () => {
+  const copied = [];
+  const requests = [];
+  const component = load(requests, async () => ({}), { copied });
+  const props = { artistId: "test-band", initial: list(), suggestions: [] };
+  button(component.render(props), "Copy briefing").props.onClick();
+  await flush();
+  assert.deepEqual(copied, [handoff().briefing.text]);
+  assert.equal(requests.length, 0);
+  const tree = component.render(props);
+  assert.ok(button(tree, "Copied"));
+  assert.match(text(tree), /Briefing copied\./);
+
+  const denied = [];
+  const failing = load([], async () => ({}), { copied: denied, failCopy: true });
+  button(failing.render(props), "Copy briefing").props.onClick();
+  await flush();
+  assert.match(text(failing.render(props)), /could not be copied/);
+  assert.equal(denied.length, 0);
+});
+
+test("preparing and approving a handoff records only the kind and dispatch status", async () => {
+  const requests = [];
+  const events = [];
+  const component = load(requests, async (_path, init) => init?.method === "POST" && String(_path).endsWith("/approve")
+    ? handoff({ status: "sent", approvedAt: "2026-12-03T11:00:00.000Z" })
+    : handoff({ id: "h2", summary: suggestion.summary }), { events });
+  const props = { artistId: "test-band", initial: list({ canApprove: true, configured: true, escalations: [] }), suggestions: [suggestion] };
+  button(component.render(props), "Prepare a handoff").props.onClick();
+  await flush();
+  button(component.render(props), "Approve handoff").props.onClick();
+  await flush();
+  assert.deepEqual(events, [
+    { event: "grokbot_handoff_created", properties: { type: "call" } },
+    { event: "grokbot_handoff_approved", properties: { type: "call", dispatchStatus: "sent" } }
+  ]);
+  assert.equal(JSON.stringify(events).includes("Example"), false);
+});
+
+function sameDeps(left, right) {
+  return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
+}
+
+function createReact() {
+  const states = [];
+  const effects = [];
+  let cursor = 0;
+  let effectCursor = 0;
+  return {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial;
+      return [states[index], (value) => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
+    },
+    useEffect(fn, deps) {
+      const index = effectCursor++;
+      const prev = effects[index];
+      const dirty = !prev || !sameDeps(prev.deps, deps);
+      effects[index] = { fn, deps, cleanup: prev?.cleanup, dirty, ran: prev?.ran === true };
+    },
+    begin() { cursor = 0; effectCursor = 0; },
+    render(Component, props) {
+      this.begin();
+      return Component(props);
+    },
+    flush() {
+      for (const effect of effects) {
+        if (!effect || (effect.ran && !effect.dirty)) continue;
+        effect.cleanup?.();
+        const cleanup = effect.fn();
+        effect.cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        effect.dirty = false;
+        effect.ran = true;
+      }
+    },
+    cleanup() { for (const effect of effects) effect?.cleanup?.(); }
+  };
+}
+
+test("live polling runs every 6 seconds only for open handoffs and pauses while hidden", async () => {
+  const requests = [];
+  const timers = [];
+  const documentStub = {
+    hidden: false,
+    listeners: new Map(),
+    addEventListener(type, fn) { this.listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); }
+  };
+  const react = createReact();
+  let view;
+  const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
+  const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return { configured: true, canRequest: true, canApprove: true, escalations: [handoff({ status: "in_progress", approvedAt: "2026-12-03T11:00:00.000Z" })] }; } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react
+    },
+    globals: {
+      document: documentStub,
+      setInterval(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, cleared: false }); return id; },
+      clearInterval(id) { const timer = timers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+    }
+  });
+  view = (props) => react.render(GrokBotHandoffs, props);
+  const open = { artistId: "test-band", initial: list({ configured: true, escalations: [handoff({ status: "sent", approvedAt: "2026-12-03T11:00:00.000Z" })] }), suggestions: [] };
+  view(open);
+  react.flush();
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 6_000);
+  assert.equal(requests.length, 0);
+  timers[0].fn();
+  await flush();
+  assert.equal(requests[0].path, "/grokbot/escalations");
+  assert.equal(requests[0].init, undefined);
+  documentStub.hidden = true;
+  timers[0].fn();
+  await flush();
+  assert.equal(requests.length, 1);
+  documentStub.hidden = false;
+  documentStub.listeners.get("visibilitychange")();
+  await flush();
+  assert.equal(requests.length, 2);
+  react.cleanup();
+  assert.equal(timers[0].cleared, true);
+  assert.equal(documentStub.listeners.size, 0);
+  timers[0].fn();
+  await flush();
+  assert.equal(requests.length, 2);
+
+  const quietTimers = [];
+  const quietReact = createReact();
+  const quietModule = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { throw new Error("poll should not start"); } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: quietReact
+    },
+    globals: { document: documentStub, setInterval(fn, ms) { quietTimers.push({ fn, ms }); return 1; }, clearInterval() {} }
+  });
+  quietReact.render(quietModule.GrokBotHandoffs, { artistId: "test-band", initial: list(), suggestions: [] });
+  quietReact.flush();
+  assert.deepEqual(quietTimers, []);
 });
