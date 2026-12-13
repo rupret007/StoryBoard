@@ -40,6 +40,21 @@ export class ManagerTodayController {
     return { ...result, artistId, canPrepare: role !== ArtistMembershipRole.viewer };
   }
 
+  /**
+   * What's working: how far this band's past pitches got, with counts and 95%
+   * ranges. Read-only for every member; it never prepares, drafts or sends.
+   */
+  @Get("whats-working")
+  @Header("Cache-Control", "private, no-store")
+  async whatsWorking(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    return this.today.whatsWorking(artistId);
+  }
+
   /** Creates pending approvals only. Nothing is drafted or sent until a person approves and runs them. */
   @Post("prepare")
   async prepare(

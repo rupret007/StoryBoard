@@ -79,6 +79,7 @@ test("outgoing booking copy in the source has no covers or originals wording", (
     "packages/shared/src/weekly-manager-report.ts", "apps/web/src/app/(app)/digest/weekly-report-email.tsx",
     "packages/shared/src/advance-packet.ts", "apps/web/src/app/(app)/operations/advance-packet-card.tsx", "apps/api/src/operations/advance-packet.service.ts",
     "packages/shared/src/venue-targets.ts", "packages/shared/src/venue-fit-score.ts", "packages/shared/src/outcome-learning.ts", "apps/web/src/app/(app)/booking-campaigns/outcome-learning-card.tsx", "apps/web/src/app/(app)/venues/venue-targets-card.tsx", "apps/api/src/venues/venue-targets.service.ts",
+    "apps/web/src/app/(app)/dashboard/whats-working-card.tsx", "apps/api/src/manager/manager-outcome-evaluation.ts",
     "packages/shared/src/google-connect-notice.ts", "apps/web/src/components/google-connect-notice.tsx",
     "scripts/seed-demo.mjs"
   ];

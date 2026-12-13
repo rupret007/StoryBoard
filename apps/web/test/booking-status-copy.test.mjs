@@ -76,6 +76,7 @@ test("the dashboard directs the operator to review saved approval results", asyn
       } },
       "./coming-up-card": { ComingUpCard: "div" },
       "./today-card": { TodayCard: "div" },
+      "./whats-working-card": { WhatsWorkingCard: "div" },
       "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
   });

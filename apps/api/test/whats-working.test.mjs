@@ -1,0 +1,124 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import test from "node:test";
+import learningMod from "../dist/booking/outcome-learning.js";
+import serviceMod from "../dist/booking/outcome-learning.service.js";
+import todayMod from "../dist/manager-today/manager-today.service.js";
+
+const { loadWhatsWorking } = learningMod;
+const { OutcomeLearningService } = serviceMod;
+const { ManagerTodayService } = todayMod;
+
+const sentAt = new Date("2026-11-03T15:00:00Z"); // a Tuesday morning in America/Chicago
+
+/** One fictional delivery row as the Prisma select returns it. */
+function delivery(band, index, { kind = "venue", capacity = 120, stage = "outreach", event = null, replied = false, opportunity = true } = {}) {
+  return {
+    band,
+    id: `${band}-d${index}`,
+    sentAt,
+    recipient: {
+      id: `${band}-r${index}`,
+      campaign: { subjectTemplate: "Example Band for a Friday", bodyTemplate: "Hello from Example Band." },
+      prospect: { kind, venue: { capacity } },
+      opportunity: opportunity ? { id: `${band}-o${index}`, stage, event: event ? { status: event } : null } : null,
+      replies: replied ? [{ band, receivedAt: new Date(+sentAt + 86_400_000), intent: "interested" }] : []
+    }
+  };
+}
+
+/**
+ * A fake Prisma client holding two bands' rows. It filters by `artistId` the
+ * way Postgres would and records every query so the test can check scoping.
+ */
+function fakeDb(deliveries, audits) {
+  const calls = [];
+  return {
+    calls,
+    managerSettings: { findUnique: async ({ where }) => { calls.push(["managerSettings", where]); return { timezone: "America/Chicago" }; } },
+    bookingCampaignDelivery: {
+      findMany: async (args) => {
+        calls.push(["bookingCampaignDelivery", args.where, args.select.recipient.select.replies.where]);
+        return deliveries.filter((row) => row.band === args.where.artistId).map(({ band: _band, ...row }) => ({
+          ...row,
+          recipient: { ...row.recipient, replies: row.recipient.replies.filter((reply) => reply.band === args.select.recipient.select.replies.where.artistId) }
+        }));
+      }
+    },
+    auditEvent: {
+      findMany: async (args) => {
+        calls.push(["auditEvent", args.where]);
+        const ids = new Set(args.where.aggregateId.in);
+        return audits.filter((row) => row.artistId === args.where.artistId && ids.has(row.aggregateId)).map((row) => ({ aggregateId: row.aggregateId }));
+      }
+    }
+  };
+}
+
+function twoBands() {
+  const a = [
+    // 12 small-room pitches: 8 replies, 4 ever held (2 released back to offer, found only in the audit log), 2 shows.
+    ...Array.from({ length: 12 }, (_, i) => delivery("band-a", i, {
+      replied: i < 8,
+      stage: i < 2 ? "confirmed" : i < 4 ? "offer" : "outreach",
+      event: i < 2 ? "confirmed" : null
+    })),
+    delivery("band-a", 99, { opportunity: false })
+  ];
+  // Band B has many more pitches, all held and booked; none of them may leak into band A.
+  const b = Array.from({ length: 40 }, (_, i) => delivery("band-b", i, { replied: true, stage: "confirmed", event: "completed" }));
+  const audits = [
+    { artistId: "band-a", aggregateId: "band-a-o2" },
+    { artistId: "band-a", aggregateId: "band-a-o3" },
+    // Same opportunity id shape under another band: must not count for band A.
+    { artistId: "band-b", aggregateId: "band-a-o4" }
+  ];
+  return fakeDb([...a, ...b], audits);
+}
+
+test("every query is scoped to the band, and another band's rows never count", async () => {
+  const db = twoBands();
+  const snapshot = await loadWhatsWorking(db, "band-a", "America/Chicago");
+  assert.equal(snapshot.pitches, 13);
+  for (const [model, where, replyWhere] of db.calls) {
+    assert.equal(where.artistId, "band-a", model);
+    if (replyWhere) assert.equal(replyWhere.artistId, "band-a", "replies are scoped too");
+  }
+  const audit = db.calls.find(([model]) => model === "auditEvent")[1];
+  assert.deepEqual(audit.aggregateId.in, ["band-a-o10", "band-a-o11", "band-a-o2", "band-a-o3", "band-a-o4", "band-a-o5", "band-a-o6", "band-a-o7", "band-a-o8", "band-a-o9"],
+    "only bookings whose current stage cannot tell are looked up");
+  assert.deepEqual(audit.OR.map((row) => [row.aggregateType, row.action]), [
+    ["BookingOpportunity", "booking.hold_placed"], ["BookingOpportunity", "booking.stage_changed"], ["booking_agent", "hold_placed"]
+  ]);
+  const [reply, hold, show] = snapshot.overall.steps;
+  assert.deepEqual([reply.tries, reply.reached], [13, 8]);
+  assert.equal(hold.reached, null, "8 replies is below the minimum, so no claim");
+  assert.equal(hold.tries, 8);
+  assert.equal(show.tries, 4, "two released holds are found in the audit log; band B's audit row is not");
+  assert.equal(snapshot.overall.pitchToShow.text, "Pitches that became a show: 2 of 13, 15% (likely 4% to 42%).");
+  assert.equal(JSON.stringify(snapshot).includes("band-b"), false);
+  assert.equal(snapshot.truncated, false);
+});
+
+test("a band with no pitches makes no claim and skips the audit lookup", async () => {
+  const db = fakeDb([], []);
+  const snapshot = await loadWhatsWorking(db, "band-empty", "UTC");
+  assert.equal(snapshot.summary, "Not enough data yet: 0 pitches sent so far. A rate shows after 10.");
+  assert.equal(db.calls.some(([model]) => model === "auditEvent"), false);
+});
+
+test("the services echo the band and read only; Today's service delegates without new dependencies", async () => {
+  const db = twoBands();
+  const prisma = { client: db };
+  const now = new Date("2026-12-13T12:00:00Z");
+  const direct = await new OutcomeLearningService(prisma).whatsWorking("band-a", now);
+  assert.equal(direct.artistId, "band-a");
+  assert.equal(direct.timezone, "America/Chicago");
+  assert.equal(direct.generatedAt, now.toISOString());
+  assert.deepEqual(db.calls.find(([model]) => model === "managerSettings")[1], { artistId: "band-a" });
+  const today = new ManagerTodayService(prisma, null, null, null, null, null, null);
+  const viaToday = await today.whatsWorking("band-a", now);
+  assert.deepEqual(viaToday, direct);
+  const models = new Set(db.calls.map(([model]) => model));
+  assert.deepEqual([...models].sort(), ["auditEvent", "bookingCampaignDelivery", "managerSettings"], "reads only these tables, all with findMany or findUnique");
+});

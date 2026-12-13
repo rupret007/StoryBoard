@@ -86,6 +86,7 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
       if (row.stage !== review.stage) throw new Error("The saved stage could not be verified.");
       if (row.stage === "hold") captureBandEvent("hold_created", { status: "held" });
       if (row.stage === "confirmed") captureBandEvent("show_created", { status: "confirmed" });
+      if (review.opportunity.stage === "hold" && row.stage !== "hold" && row.stage !== "confirmed") captureBandEvent("hold_released", { reason: "stage_changed" });
       onSaved(row);
       setReview(null);
     } catch (err) {
