@@ -6,11 +6,12 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const client = readFileSync(join(root, "src/app/(app)/operations/operations-client.tsx"), "utf8");
+const settlementRow = readFileSync(join(root, "src/app/(app)/operations/settlement-row.tsx"), "utf8");
 const showControl = readFileSync(join(root, "src/app/(app)/operations/operations-show-control.tsx"), "utf8");
 
 test("event cards and settlement rows let unbroken titles wrap inside the phone viewport", () => {
   assert.match(client, /<div className="min-w-0"><p className="font-medium \[overflow-wrap:anywhere\]">\{event\.title\}<\/p>/);
-  assert.match(client, /<div className="min-w-0 flex-1"><p className="font-medium \[overflow-wrap:anywhere\]">\{settlement\.event\.title\}<\/p>/);
+  assert.match(settlementRow, /<div className="min-w-0 flex-1"><p className="font-medium \[overflow-wrap:anywhere\]">\{settlement\.event\.title\}<\/p>/);
 });
 
 test("the show-control posture cards can shrink and wrap long show titles", () => {

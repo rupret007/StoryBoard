@@ -53,7 +53,7 @@ function loadLibrary() {
   let active = null;
   const children = Object.fromEntries([
     "conflict-warning", "time-off", "ledger-card", "settlement-sheet-card", "payouts-card", "advance-packet-card", "merch-cards",
-    "my-availability", "catalog-import-form", "operations-show-control", "setlist-builder"
+    "my-availability", "catalog-import-form", "operations-show-control", "setlist-builder", "settlement-row"
   ].map((name) => [`./${name}`, {}]));
   const storage = {
     getItem() { throw new Error("song filter must not read localStorage"); },
