@@ -1,7 +1,8 @@
-import { OFFER_QUESTIONS, offerNetMoney, type OfferEvaluation } from "@storyboard/shared";
+import { OFFER_QUESTIONS, assertNoShowForecastText, offerNetMoney, showForecastTextLeaks, type OfferEvaluation } from "@storyboard/shared";
 
 export const OFFER_COACH_REVIEW = "Review pay and contract terms";
 
+/** Builds from the evaluation only. The internal show forecast is never an input here. */
 export function offerCoachDraft(evaluation: OfferEvaluation, subject: string | null) {
   const step = evaluation.nextStep;
   if (step.kind === "accept") return null;
@@ -10,8 +11,11 @@ export function offerCoachDraft(evaluation: OfferEvaluation, subject: string | n
       ? `Would you be open to a ${offerNetMoney(step.amountMinor, evaluation.currency)} guarantee for the band?`
       : "Is there room to come up on the guaranteed fee for the band?";
   const cleanSubject = subject?.replace(/[\r\n]+/g, " ").trim().slice(0, 450);
-  return {
-    subject: cleanSubject ? (/^re:\s*/i.test(cleanSubject) ? cleanSubject : `Re: ${cleanSubject}`) : "Booking terms",
+  const safeSubject = cleanSubject && !showForecastTextLeaks(cleanSubject).length ? cleanSubject : null;
+  const draft = {
+    subject: safeSubject ? (/^re:\s*/i.test(safeSubject) ? safeSubject : `Re: ${safeSubject}`) : "Booking terms",
     body: `Hi,\n\nThanks for the offer. ${line}`
   };
+  assertNoShowForecastText(draft.subject, draft.body);
+  return draft;
 }
