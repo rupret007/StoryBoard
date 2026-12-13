@@ -203,6 +203,11 @@ test("the browser client passes a trimmed release and omits a blank one", async 
   const named = countingLoaders();
   await client.startClientObservability({ sentryDsn: DSN, sentryRelease: "  web@sha  " }, named.loaders);
   assert.equal(named.inits.sentry[0].release, "web@sha");
+  for (const unsafe of ["https://publickey@o11.ingest.sentry.io/23", "release name", `sha\n${"a".repeat(8)}`, "a".repeat(201)]) {
+    const dropped = countingLoaders();
+    await client.startClientObservability({ sentryDsn: DSN, sentryRelease: unsafe }, dropped.loaders);
+    assert.equal(dropped.inits.sentry[0].release, undefined, unsafe);
+  }
 });
 
 test("a service that fails to load is skipped without breaking the page or the other service", async () => {
@@ -292,4 +297,17 @@ test("a server render failure is sent with its route pattern and a scrubbed path
   const taggedLines = sent.join("\n").split("\n").filter(Boolean);
   const taggedIndex = taggedLines.findIndex((line) => line.startsWith("{") && JSON.parse(line).type === "event");
   assert.equal(JSON.parse(taggedLines[taggedIndex + 1]).release, "web@sha");
+
+  sent.length = 0;
+  const dropped = loadWebModule("../src/lib/observability/server.ts", {
+    globals: { process: { env: { NODE_ENV: "production", NEXT_PUBLIC_SENTRY_RELEASE: "https://publickey@o11.ingest.sentry.io/23" }, version: process.version }, console }
+  });
+  await dropped.reportRequestError("https://publickey@o11.ingest.sentry.io/24", [
+    new Error("untagged"),
+    { path: "/shows", method: "GET", headers: {} },
+    { routerKind: "App Router", routePath: "/shows", routeType: "render" }
+  ], transport);
+  const droppedLines = sent.join("\n").split("\n").filter(Boolean);
+  const droppedIndex = droppedLines.findIndex((line) => line.startsWith("{") && JSON.parse(line).type === "event");
+  assert.equal(JSON.parse(droppedLines[droppedIndex + 1]).release, undefined);
 });

@@ -16,6 +16,7 @@ import {
 import { ServerRuntimeClient, nodeStackLineParser, type ServerRuntimeClientOptions } from "@sentry/core/server";
 import { scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@storyboard/shared";
 import type { Instrumentation } from "next";
+import { sentryReleaseName } from "./release";
 
 type RequestErrorArgs = Parameters<Instrumentation.onRequestError>;
 
@@ -39,7 +40,7 @@ let startedFor: string | undefined;
 function startServerReporting(dsn: string, transport: (options: BaseTransportOptions) => Transport) {
   if (startedFor === dsn) return;
   const environment = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT?.trim() || process.env.NODE_ENV;
-  const release = process.env.NEXT_PUBLIC_SENTRY_RELEASE?.trim();
+  const release = sentryReleaseName(process.env.NEXT_PUBLIC_SENTRY_RELEASE);
   const options: ServerRuntimeClientOptions = {
     dsn,
     ...(environment ? { environment } : {}),
