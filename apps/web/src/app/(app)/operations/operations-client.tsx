@@ -532,7 +532,10 @@ function SettlementRow({ settlement, canManage, isOwner, busy, save }: { settlem
         ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={addMerch}>Add merch to gross</button>
         : null}
       {isOwner && canManage ? <button type="button" className="sb-btn-secondary" disabled={busy || !settlement.updatedAt}
-        onClick={() => void save(`/settlements/${id}/finalize`, { expectedUpdatedAt: settlement.updatedAt }).catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
+        onClick={() => void save(`/settlements/${id}/finalize`, { expectedUpdatedAt: settlement.updatedAt })
+          // Only the sign of the net leaves the browser, never the amount, title or date.
+          .then(() => captureBandEvent("show_settled", { status: "finalized", outcome: netMinor > 0 ? "net_positive" : netMinor < 0 ? "net_negative" : "net_zero" }))
+          .catch(() => { /* Workspace displays the error. */ })}>Finalize PDF</button>
         : <p className="text-xs text-[var(--text-muted)]">An owner finalizes the settlement.</p>}
     </div> : <Badge variant="success">finalized</Badge>}
   </div>;

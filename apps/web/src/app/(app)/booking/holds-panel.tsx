@@ -117,6 +117,8 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
     setMessage(null);
     try {
       await scopedApiFetch(artistId)(`/booking/opportunities/${encodeURIComponent(hold.id)}/release-hold`, { method: "POST", json: {} });
+      // Why and from what state only; never the booking, venue or dates.
+      captureBandEvent("hold_released", { reason: hold.state === "expired" ? "expired" : "manual", status: hold.state });
       setMessage(`Released the hold on ${hold.title}. Nothing was sent.`);
       router.refresh();
     } catch (cause) {

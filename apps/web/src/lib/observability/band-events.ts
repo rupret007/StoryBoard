@@ -17,12 +17,15 @@ export const BAND_EVENTS = [
   "grokbot_handoff_copied",
   "offer_evaluated",
   "hold_created",
-  "show_created"
+  "show_created",
+  "hold_released",
+  "show_settled"
 ] as const;
 
 export type BandEventName = (typeof BAND_EVENTS)[number];
 
-const SAFE_KEYS = ["surface", "action", "type", "dispatchStatus", "verdict", "status"] as const;
+const SAFE_KEYS = ["surface", "action", "type", "dispatchStatus", "verdict", "status", "reason", "outcome"] as const;
+type SafeKey = (typeof SAFE_KEYS)[number];
 /** Lowercase structural tokens. Spaces, addresses, and names cannot match. */
 const SAFE_TOKEN = /^[a-z][a-z0-9_-]{0,40}$/;
 /** Closed offer verdicts. `pass` and `unknown` are allowed aliases; prose is not. */
@@ -30,23 +33,39 @@ const VERDICT_TOKENS = new Set(["strong", "fair", "pass", "unknown", "below_floo
 /** Closed hold and show statuses. Dates, fees, and titles are not statuses. */
 const STATUS_TOKENS = new Set([
   "active", "expiring", "expired", "no_expiry", "held",
-  "draft", "hold", "confirmed", "accepted", "booked", "completed", "cancelled"
+  "draft", "hold", "confirmed", "accepted", "booked", "completed", "cancelled", "finalized"
 ]);
+/** Why a hold was let go. The note a person typed is never sent. */
+const HOLD_RELEASE_REASONS = new Set(["manual", "expired", "offer_passed", "stage_changed"]);
+/** A settled show's net, as a sign only. The amount is never sent. */
+const SETTLE_OUTCOMES = new Set(["net_positive", "net_zero", "net_negative"]);
+/** Where an event narrows a shared key to a smaller closed set. */
+const EVENT_TOKENS: Partial<Record<BandEventName, Partial<Record<SafeKey, ReadonlySet<string>>>>> = {
+  hold_released: { status: new Set(["active", "expiring", "expired", "no_expiry"]) },
+  show_settled: { status: new Set(["finalized"]) }
+};
 
-function allowToken(key: (typeof SAFE_KEYS)[number], token: string) {
+function allowToken(key: SafeKey, token: string, event?: BandEventName) {
   if (!SAFE_TOKEN.test(token)) return false;
+  const narrowed = event ? EVENT_TOKENS[event]?.[key] : undefined;
+  if (narrowed) return narrowed.has(token);
   if (key === "verdict") return VERDICT_TOKENS.has(token);
   if (key === "status") return STATUS_TOKENS.has(token);
+  if (key === "reason") return HOLD_RELEASE_REASONS.has(token);
+  if (key === "outcome") return SETTLE_OUTCOMES.has(token);
   return true;
 }
 
-/** Booking funnel events keep a single enum. Other events keep the older structural keys. */
-const EVENT_KEYS: Partial<Record<BandEventName, readonly (typeof SAFE_KEYS)[number][]>> = {
+/** Booking funnel events keep only their closed enums. Other events keep the older structural keys. */
+const EVENT_KEYS: Partial<Record<BandEventName, readonly SafeKey[]>> = {
   offer_evaluated: ["verdict"],
   hold_created: ["status"],
-  show_created: ["status"]
+  show_created: ["status"],
+  hold_released: ["reason", "status"],
+  show_settled: ["status", "outcome"]
 };
-const GENERAL_KEYS = SAFE_KEYS.filter((key) => key !== "verdict" && key !== "status");
+/** Funnel keys (verdict, status, reason, outcome) never ride along on other events. */
+const GENERAL_KEYS: readonly SafeKey[] = ["surface", "action", "type", "dispatchStatus"];
 
 export type BandEventClient = {
   enabled: boolean;
@@ -77,13 +96,14 @@ export function bandEventProperties(
   event?: string
 ): Record<string, string> {
   if (!input || typeof input !== "object") return {};
-  const keys = (event && EVENT_KEYS[event as BandEventName]) || GENERAL_KEYS;
+  const named = event && isBandEvent(event) ? event : undefined;
+  const keys = (named && EVENT_KEYS[named]) || GENERAL_KEYS;
   const safe: Record<string, string> = {};
   for (const key of keys) {
     const value = input[key];
     if (typeof value !== "string") continue;
     const token = value.trim().toLowerCase();
-    if (!allowToken(key, token)) continue;
+    if (!allowToken(key, token, named)) continue;
     safe[key] = token;
   }
   return safe;

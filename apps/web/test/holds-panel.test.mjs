@@ -109,6 +109,31 @@ test("a conflict stops the hold and offers hold anyway; a clean hold says no cal
   }
 });
 
+test("releasing a hold records hold_released with a reason and state only, and nothing when it fails", async () => {
+  const events = [];
+  let fail = false;
+  const component = load([], [], async () => { if (fail) throw new Error("nope"); return {}; }, {}, events);
+  const props = { artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([
+    hold({ id: "o9", title: "Example Hall late show", state: "expired" }),
+    hold({ id: "o7", title: "Example Club show", state: "expiring" })
+  ]) };
+  const releaseButtons = () => elements(component.render(props)).filter(({ type, props: p }) => type === "button" && text({ type, props: p }) === "Release");
+  releaseButtons()[0].props.onClick();
+  await new Promise(setImmediate);
+  releaseButtons()[1].props.onClick();
+  await new Promise(setImmediate);
+  assert.deepEqual(events, [
+    { event: "hold_released", properties: { reason: "expired", status: "expired" } },
+    { event: "hold_released", properties: { reason: "manual", status: "expiring" } }
+  ]);
+  const payload = JSON.stringify(events);
+  for (const secret of ["Example", "o9", "o7", "2027"]) assert.equal(payload.includes(secret), false, secret);
+  fail = true;
+  releaseButtons()[0].props.onClick();
+  await new Promise(setImmediate);
+  assert.equal(events.length, 2, "a failed release records nothing");
+});
+
 test("viewers only read; a failed load is not an empty list", () => {
   const component = load([], []);
   const viewer = component.render({ artistId: "test-band", canManage: false, opportunities, loadError: false, holds: list([hold()]) });

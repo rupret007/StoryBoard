@@ -110,13 +110,15 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   }
 
   type RunResult = { draftSkipped?: string | null } | null;
-  async function run(key: string, path: string, json: unknown, done: string | ((result: RunResult) => string)) {
+  /** `onSuccess` runs only after the server agreed, so telemetry never records a failed action. */
+  async function run(key: string, path: string, json: unknown, done: string | ((result: RunResult) => string), onSuccess?: () => void) {
     setBusy(key);
     setError(null);
     setMessage(null);
     try {
       const result = await scopedApiFetch(artistId)<RunResult>(path, { method: "POST", json });
       if (path.endsWith("/accept")) captureBandEvent("show_created", { status: "confirmed" });
+      onSuccess?.();
       setMessage(typeof done === "function" ? done(result) : done);
       setCounterFor(null);
       setConfirming(null);
@@ -263,7 +265,8 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       </p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" className="sb-btn-primary min-h-11" disabled={busy !== null}
-                          onClick={() => void run(`pass-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/pass`, {}, `Passed on ${deal.title}. Nothing was sent.`)}>
+                          onClick={() => void run(`pass-${deal.id}`, `/deal-flow/${encodeURIComponent(deal.id)}/pass`, {}, `Passed on ${deal.title}. Nothing was sent.`,
+                            deal.opportunity?.stage === "hold" ? () => captureBandEvent("hold_released", { reason: "offer_passed" }) : undefined)}>
                           {busy === `pass-${deal.id}` ? "Passing…" : "Yes, pass"}
                         </button>
                         <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => setPassing(null)}>Not yet</button>

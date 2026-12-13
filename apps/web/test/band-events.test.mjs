@@ -99,7 +99,9 @@ test("band events send only structural tokens and never PII fields", () => {
     "grokbot_handoff_copied",
     "offer_evaluated",
     "hold_created",
-    "show_created"
+    "show_created",
+    "hold_released",
+    "show_settled"
   ]);
   assert.deepEqual(plain(bandEventProperties({ surface: "setlist", action: "save", body: "lyrics" })), {
     surface: "setlist",
@@ -233,6 +235,88 @@ test("booking funnel events keep only a verdict or status and survive a disabled
   });
   assert.equal(thrown.sent, false);
   assert.deepEqual(plain(thrown.properties), { status: "draft" });
+});
+
+test("hold_released and show_settled keep only closed enum tokens and drop every kind of PII", () => {
+  const calls = [];
+  const client = {
+    enabled: true,
+    capture: (event, properties) => calls.push({ event, properties })
+  };
+  const pii = {
+    venue: "Example Hall",
+    venueName: "Example Hall",
+    title: "Example Hall late show",
+    contact: "Example Booker",
+    name: "Example Booker",
+    email: "booker@venue.example",
+    phone: "+1 214 555 0100",
+    date: "2027-03-13",
+    expiresOn: "2027-02-01",
+    fee: "$400",
+    amount: "400.00",
+    netMinor: "40000",
+    grossMinor: "52000",
+    notes: "Two sets and a late load-in",
+    note: "Released because Example Booker went quiet",
+    id: "opportunity-1234567890",
+    opportunityId: "opportunity-1234567890",
+    settlementId: "settlement-1234567890",
+    artistId: "band-1234567890",
+    surface: "booking",
+    action: "release",
+    type: "hold",
+    verdict: "strong"
+  };
+  const released = captureBandEvent("hold_released", { ...pii, reason: "expired", status: "expired" }, client);
+  assert.equal(released.sent, true);
+  assert.deepEqual(plain(released.properties), { reason: "expired", status: "expired" });
+  const settled = captureBandEvent("show_settled", { ...pii, status: "finalized", outcome: "net_positive" }, client);
+  assert.deepEqual(plain(settled.properties), { status: "finalized", outcome: "net_positive" });
+  for (const reason of ["manual", "expired", "offer_passed", "stage_changed"]) {
+    assert.deepEqual(plain(captureBandEvent("hold_released", { reason }, client).properties), { reason });
+  }
+  for (const status of ["active", "expiring", "expired", "no_expiry"]) {
+    assert.deepEqual(plain(captureBandEvent("hold_released", { status }, client).properties), { status });
+  }
+  for (const outcome of ["net_positive", "net_zero", "net_negative"]) {
+    assert.deepEqual(plain(captureBandEvent("show_settled", { outcome }, client).properties), { outcome });
+  }
+  const payload = JSON.stringify(calls);
+  for (const secret of ["Example", "booker@venue.example", "214", "555", "2027", "400", "40000", "52000", "load-in", "quiet", "Released because", "1234567890", "booking", "strong"]) {
+    assert.equal(payload.includes(secret), false, secret);
+  }
+
+  calls.length = 0;
+  // Free text, amounts, and tokens from other events are dropped even under the allowed keys.
+  const dropped = [
+    captureBandEvent("hold_released", { reason: "Example Booker went quiet", status: "confirmed" }, client),
+    captureBandEvent("hold_released", { reason: "booker@venue.example", status: "held" }, client),
+    captureBandEvent("hold_released", { reason: "net_positive", status: "finalized" }, client),
+    captureBandEvent("show_settled", { status: "confirmed", outcome: "$400 profit" }, client),
+    captureBandEvent("show_settled", { status: "expired", outcome: "40000" }, client),
+    captureBandEvent("show_settled", { status: "finalized at Example Hall", outcome: "manual" }, client)
+  ];
+  for (const result of dropped) assert.deepEqual(plain(result.properties), {});
+  assert.ok(calls.every(({ properties }) => Object.keys(properties).length === 0));
+
+  // The new keys never ride along on older events.
+  assert.deepEqual(plain(captureBandEvent("band_switched", { surface: "today", reason: "manual", outcome: "net_positive" }, client).properties), { surface: "today" });
+  assert.deepEqual(plain(captureBandEvent("hold_created", { status: "held", reason: "manual" }, client).properties), { status: "held" });
+
+  calls.length = 0;
+  const disabled = captureBandEvent("show_settled", { status: "finalized", outcome: "net_negative", venue: "Example Hall" }, {
+    enabled: false,
+    capture: (event, properties) => calls.push({ event, properties })
+  });
+  assert.equal(disabled.sent, false);
+  assert.deepEqual(calls, []);
+  const thrown = captureBandEvent("hold_released", { reason: "manual", title: "Example Hall show" }, {
+    enabled: true,
+    capture() { throw new Error("posthog down"); }
+  });
+  assert.equal(thrown.sent, false);
+  assert.deepEqual(plain(thrown.properties), { reason: "manual" });
 });
 
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {
