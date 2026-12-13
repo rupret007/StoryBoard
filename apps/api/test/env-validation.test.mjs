@@ -126,6 +126,50 @@ test("Grok Bot bearer token is optional, trimmed, and at least 16 characters", (
   const token = "a".repeat(16);
   assert.equal(envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `  ${token}  ` })).GROKBOT_WEBHOOK_BEARER_TOKEN, token);
   assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: "a".repeat(15) })), /GROKBOT_WEBHOOK_BEARER_TOKEN/);
+  assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `${token.slice(0, 4)}\r\n${token.slice(4)}` })), /control characters/);
+  assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `${token.slice(0, 8)}\n${token.slice(8)}` })), /control characters/);
+  assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `${token}\u0000` })), /control characters/);
+  assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `${token}\u007f` })), /control characters/);
+  assert.throws(() => envMod.validateEnv(base({ GROKBOT_WEBHOOK_BEARER_TOKEN: `${token.slice(0, 8)}\t${token.slice(8)}` })), /control characters/);
+});
+
+test("production Grok Bot webhook URL must be https and must not target private or metadata hosts", () => {
+  const secret = "production-session-secret-32chars!!";
+  const token = "b".repeat(16);
+  const prod = (GROKBOT_WEBHOOK_URL, extra = {}) => base({
+    NODE_ENV: "production",
+    SESSION_SECRET: secret,
+    GROKBOT_WEBHOOK_URL,
+    ...extra
+  });
+  assert.throws(() => envMod.validateEnv(prod("http://bot.example.test/hooks")), /https:/);
+  assert.throws(() => envMod.validateEnv(prod("http://169.254.169.254/latest/meta-data")), /private, loopback, link-local, or metadata/);
+  assert.throws(() => envMod.validateEnv(prod("https://169.254.169.254/latest/meta-data", { GROKBOT_WEBHOOK_BEARER_TOKEN: token })), /private, loopback, link-local, or metadata/);
+  assert.throws(() => envMod.validateEnv(prod("https://127.0.0.1/hooks")), /private, loopback, link-local, or metadata/);
+  assert.throws(() => envMod.validateEnv(prod("https://localhost/hooks")), /private, loopback, link-local, or metadata/);
+  assert.equal(
+    envMod.validateEnv(prod("https://bot.example.test/hooks/storyboard", { GROKBOT_WEBHOOK_BEARER_TOKEN: token })).GROKBOT_WEBHOOK_URL,
+    "https://bot.example.test/hooks/storyboard"
+  );
+  assert.throws(
+    () => envMod.validateEnv(base({ GROKBOT_WEBHOOK_URL: "http://bot.example.test/hooks" })),
+    /http:/
+  );
+  assert.equal(
+    envMod.validateEnv(base({ GROKBOT_WEBHOOK_URL: "http://127.0.0.1:8080/hooks" })).GROKBOT_WEBHOOK_URL,
+    "http://127.0.0.1:8080/hooks"
+  );
+  assert.throws(
+    () => envMod.validateEnv(base({
+      GROKBOT_WEBHOOK_URL: "https://169.254.169.254/latest/meta-data",
+      GROKBOT_WEBHOOK_BEARER_TOKEN: token
+    })),
+    /when GROKBOT_WEBHOOK_BEARER_TOKEN is set/
+  );
+  assert.equal(
+    envMod.validateEnv(base({ GROKBOT_WEBHOOK_URL: "https://169.254.169.254/latest/meta-data" })).GROKBOT_WEBHOOK_URL,
+    "https://169.254.169.254/latest/meta-data"
+  );
 });
 
 test("DIRECT_DATABASE_URL is optional and blank means the pooled URL stays in charge", () => {

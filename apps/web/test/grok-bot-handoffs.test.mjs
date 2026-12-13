@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import storyboard from "@storyboard/shared";
+import storyboard, { scrubClipboardText } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const shared = {
@@ -24,6 +24,7 @@ function load(requests, respond, extras = {}) {
   let component;
   const events = extras.events ?? [];
   const copied = extras.copied ?? [];
+  const timers = extras.timers ?? [];
   const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
   const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
     imports: {
@@ -36,9 +37,22 @@ function load(requests, respond, extras = {}) {
           return { sent: true, properties };
         }
       },
-      react: extras.react ?? { useState: (initial) => component.useState(initial), useEffect() {} }
+      react: extras.react ?? {
+        useState: (initial) => component.useState(initial),
+        useEffect() {},
+        useRef(initial) { return { current: initial }; }
+      }
     },
     globals: {
+      setTimeout(fn, ms) {
+        const id = timers.length + 1;
+        timers.push({ id, fn, ms, cleared: false });
+        return id;
+      },
+      clearTimeout(id) {
+        const timer = timers.find((item) => item.id === id);
+        if (timer) timer.cleared = true;
+      },
       FormData: class {
         constructor(fields) { this.fields = fields; }
         get(name) { return this.fields[name] ?? null; }
@@ -90,6 +104,7 @@ test("an owner approves; without a connection the briefing stays in the app", as
   const tree = component.render(props);
   assert.deepEqual(sent(requests), [["test-band", "/grokbot/escalations/h1/approve", "POST", null]]);
   assert.match(text(tree), /Hand the briefing to Grok Bot yourself; nothing was sent\./);
+  assert.equal(button(tree, "Retry"), undefined, "a parked handoff is not retried until a webhook is configured");
   assert.ok(button(tree, "Record the result"));
 });
 
@@ -198,7 +213,7 @@ test("a live connection shows its status, a failed handoff can be retried, and a
   const component = load(requests, async () => ({ ...failed, status: "sent", lastError: null }), { events });
   const props = { artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [failed] }), suggestions: [] };
   const tree = component.render(props);
-  assert.match(text(tree), /Live Grok Bot connected/);
+  assert.match(text(tree), /Grok Bot webhook active/);
   assert.match(text(tree), /Grok Bot did not accept the handoff \(502\)\./);
   assert.match(button(tree, "Retry").props.className, /min-h-11/);
   assert.match(button(tree, "Copy briefing").props.className, /min-h-11/);
@@ -221,25 +236,68 @@ test("a live connection shows its status, a failed handoff can be retried, and a
   assert.doesNotMatch(hiddenText, /booker@venue\.example|512 555|Bearer secret/);
 });
 
-test("copy briefing reports success and does not send the handoff", async () => {
+function inside(tree, type, testId) {
+  function walk(node, nested) {
+    if (!node || typeof node !== "object") return false;
+    const next = nested || node.type === type;
+    if (node.props?.["data-testid"] === testId) return next;
+    return [node.props?.children].flat().some((child) => walk(child, next));
+  }
+  return walk(tree, false);
+}
+
+test("copy briefing scrubs contact details, resets, and offers a manual fallback", async () => {
   const copied = [];
+  const timers = [];
   const requests = [];
-  const component = load(requests, async () => ({}), { copied });
-  const props = { artistId: "test-band", initial: list(), suggestions: [] };
+  const dirty = "Reach booker@venue.example or +1 512 555 0100\u200b. Token sk-abcdefghijklmnop";
+  const briefing = { ...handoff().briefing, text: dirty };
+  const component = load(requests, async () => ({}), { copied, timers });
+  const props = { artistId: "test-band", initial: list({ escalations: [handoff({ briefing })] }), suggestions: [] };
   button(component.render(props), "Copy briefing").props.onClick();
   await flush();
-  assert.deepEqual(copied, [handoff().briefing.text]);
+  const expected = scrubClipboardText(dirty);
+  assert.deepEqual(copied, [expected]);
+  assert.equal(expected.includes("booker@venue.example"), false);
+  assert.equal(expected.includes("512"), false);
+  assert.equal(expected.includes("sk-"), false);
   assert.equal(requests.length, 0);
-  const tree = component.render(props);
+  let tree = component.render(props);
   assert.ok(button(tree, "Copied"));
-  assert.match(text(tree), /Briefing copied\./);
+  const reset = timers.find((timer) => timer.ms === 2_500 && !timer.cleared);
+  assert.ok(reset);
+  reset.fn();
+  tree = component.render(props);
+  assert.ok(button(tree, "Copy briefing"));
+  assert.equal(button(tree, "Copied"), undefined);
 
   const denied = [];
   const failing = load([], async () => ({}), { copied: denied, failCopy: true });
   button(failing.render(props), "Copy briefing").props.onClick();
   await flush();
-  assert.match(text(failing.render(props)), /could not be copied/);
+  const fallback = failing.render(props);
+  const box = elements(fallback).find(({ props: node }) => node?.["data-testid"] === "copy-briefing-fallback-h1");
+  assert.equal(box?.props.value, expected);
+  assert.equal(inside(fallback, "details", "copy-briefing-fallback-h1"), false);
+  assert.match(button(fallback, "Dismiss").props.className, /min-h-11/);
   assert.equal(denied.length, 0);
+  assert.doesNotMatch(text(fallback), /could not be copied/);
+  button(fallback, "Dismiss").props.onClick();
+  assert.equal(elements(failing.render(props)).find(({ props: node }) => node?.["data-testid"] === "copy-briefing-fallback-h1"), undefined);
+});
+
+test("retry stays hidden while sending and until a webhook is configured", () => {
+  const pending = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "dispatch pending" });
+  const sending = load([], async () => ({}));
+  const sendingTree = sending.render({ artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [pending] }), suggestions: [] });
+  assert.equal(button(sendingTree, "Retry"), undefined);
+  assert.match(text(sendingTree), /Sending this handoff to Grok Bot/);
+
+  const parked = handoff({ status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" });
+  const quiet = load([], async () => ({}));
+  assert.equal(button(quiet.render({ artistId: "test-band", initial: list({ configured: false, canApprove: true, escalations: [parked] }), suggestions: [] }), "Retry"), undefined);
+  const ready = load([], async () => ({}));
+  assert.ok(button(ready.render({ artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [parked] }), suggestions: [] }), "Retry"));
 });
 
 test("preparing and approving a handoff records only the kind and dispatch status", async () => {
@@ -267,13 +325,20 @@ function sameDeps(left, right) {
 function createReact() {
   const states = [];
   const effects = [];
+  const refs = [];
   let cursor = 0;
   let effectCursor = 0;
+  let refCursor = 0;
   return {
     useState(initial) {
       const index = cursor++;
       if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial;
       return [states[index], (value) => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
+    },
+    useRef(initial) {
+      const index = refCursor++;
+      if (!Object.prototype.hasOwnProperty.call(refs, index)) refs[index] = { current: initial };
+      return refs[index];
     },
     useEffect(fn, deps) {
       const index = effectCursor++;
@@ -281,7 +346,7 @@ function createReact() {
       const dirty = !prev || !sameDeps(prev.deps, deps);
       effects[index] = { fn, deps, cleanup: prev?.cleanup, dirty, ran: prev?.ran === true };
     },
-    begin() { cursor = 0; effectCursor = 0; },
+    begin() { cursor = 0; effectCursor = 0; refCursor = 0; },
     render(Component, props) {
       this.begin();
       return Component(props);
@@ -322,8 +387,8 @@ test("live polling runs every 6 seconds only for open handoffs and pauses while 
     },
     globals: {
       document: documentStub,
-      setInterval(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, cleared: false }); return id; },
-      clearInterval(id) { const timer = timers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+      setTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, cleared: false }); return id; },
+      clearTimeout(id) { const timer = timers.find((item) => item.id === id); if (timer) timer.cleared = true; }
     }
   });
   view = (props) => react.render(GrokBotHandoffs, props);
@@ -362,9 +427,155 @@ test("live polling runs every 6 seconds only for open handoffs and pauses while 
       "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
       react: quietReact
     },
-    globals: { document: documentStub, setInterval(fn, ms) { quietTimers.push({ fn, ms }); return 1; }, clearInterval() {} }
+    globals: { document: documentStub, setTimeout(fn, ms) { quietTimers.push({ fn, ms }); return 1; }, clearTimeout() {} }
   });
   quietReact.render(quietModule.GrokBotHandoffs, { artistId: "test-band", initial: list(), suggestions: [] });
   quietReact.flush();
   assert.deepEqual(quietTimers, []);
+});
+
+test("live polling skips an overlapping fetch, stops on 401, and backs off after network errors", async () => {
+  const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
+  const documentStub = {
+    hidden: false,
+    listeners: new Map(),
+    addEventListener(type, fn) { this.listeners.set(type, fn); },
+    removeEventListener() {}
+  };
+  const open = { artistId: "test-band", initial: list({ configured: true, escalations: [handoff({ status: "sent", approvedAt: "2026-12-03T11:00:00.000Z" })] }), suggestions: [] };
+
+  const overlapRequests = [];
+  let release = () => {};
+  const gate = new Promise((resolve) => { release = resolve; });
+  const overlapTimers = [];
+  const overlapReact = createReact();
+  const overlap = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { overlapRequests.push("poll"); await gate; return { configured: true, canRequest: true, canApprove: true, escalations: [] }; } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: overlapReact
+    },
+    globals: {
+      document: documentStub,
+      setTimeout(fn, ms) { const id = overlapTimers.length + 1; overlapTimers.push({ id, fn, ms }); return id; },
+      clearTimeout() {}
+    }
+  });
+  overlapReact.render(overlap.GrokBotHandoffs, open);
+  overlapReact.flush();
+  overlapTimers[0].fn();
+  overlapTimers[0].fn();
+  assert.equal(overlapRequests.length, 1);
+  release();
+  await flush();
+  assert.equal(overlapRequests.length, 1);
+
+  const denied = [];
+  const deniedTimers = [];
+  const deniedReact = createReact();
+  const deniedModule = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { denied.push("poll"); const error = new Error("Sign in again"); error.status = 401; throw error; } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: deniedReact
+    },
+    globals: {
+      document: documentStub,
+      setTimeout(fn, ms) { const id = deniedTimers.length + 1; deniedTimers.push({ id, fn, ms }); return id; },
+      clearTimeout() {}
+    }
+  });
+  deniedReact.render(deniedModule.GrokBotHandoffs, open);
+  deniedReact.flush();
+  deniedTimers[0].fn();
+  await flush();
+  deniedTimers[0].fn();
+  await flush();
+  assert.equal(denied.length, 1);
+
+  const failures = [];
+  const failureTimers = [];
+  const failureReact = createReact();
+  const failing = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { failures.push("poll"); throw new Error("network down"); } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: failureReact
+    },
+    globals: {
+      document: documentStub,
+      setTimeout(fn, ms) { const id = failureTimers.length + 1; failureTimers.push({ id, fn, ms, cleared: false }); return id; },
+      clearTimeout(id) { const timer = failureTimers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+    }
+  });
+  failureReact.render(failing.GrokBotHandoffs, open);
+  failureReact.flush();
+  assert.equal(failureTimers[0].ms, 6_000);
+  failureTimers[0].fn();
+  await flush();
+  assert.equal(failureTimers.at(-1).ms, 12_000);
+  failureTimers.at(-1).fn();
+  await flush();
+  assert.equal(failureTimers.at(-1).ms, 24_000);
+  failureTimers.at(-1).fn();
+  await flush();
+  assert.equal(failures.length, 3);
+  const stopped = failures.length;
+  failureTimers.at(-1).fn();
+  await flush();
+  assert.equal(failures.length, stopped);
+});
+
+test("a copied briefing from band A does not appear after switching to B and back to A", async () => {
+  const react = createReact();
+  const copied = [];
+  let finish = () => {};
+  const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
+  const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => ({ configured: false, canRequest: true, canApprove: false, escalations: [] }) },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react
+    },
+    globals: {
+      navigator: {
+        clipboard: {
+          writeText(value) {
+            return new Promise((resolve) => {
+              finish = () => { copied.push(value); resolve(); };
+            });
+          }
+        }
+      },
+      setTimeout() { return 1; },
+      clearTimeout() {}
+    }
+  });
+  const briefing = { ...handoff().briefing, text: "Reach booker@venue.example or +1 512 555 0100" };
+  const propsFor = (artistId) => ({ artistId, initial: list({ escalations: [handoff({ briefing })] }), suggestions: [] });
+  const view = (artistId) => react.render(GrokBotHandoffs, propsFor(artistId));
+  view("band-a");
+  react.flush();
+  button(view("band-a"), "Copy briefing").props.onClick();
+  view("band-b");
+  react.flush();
+  assert.equal(button(view("band-b"), "Copied"), undefined);
+  view("band-a");
+  react.flush();
+  finish();
+  await flush();
+  const tree = view("band-a");
+  assert.equal(button(tree, "Copied"), undefined);
+  assert.ok(button(tree, "Copy briefing"));
+  assert.equal(copied.length, 1);
+  assert.equal(copied[0].includes("booker@venue.example"), false);
+  assert.equal(copied[0].includes("512"), false);
 });

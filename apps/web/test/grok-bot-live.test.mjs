@@ -26,3 +26,23 @@ test("copy text is the packet or the briefing, never an invented note", () => {
   assert.equal(live.briefingCopyText({ text: "Goal: research" }), "Goal: research");
   assert.equal(live.briefingCopyText({ text: "hidden", packet: { version: 2, mode: "review_only" } }), "{\n  \"version\": 2,\n  \"mode\": \"review_only\"\n}");
 });
+
+test("clipboard briefing text drops hidden characters, phones, emails, and tokens", () => {
+  const dirty = "Reach booker@venue.example or +1 512 555 0100\u200b. Token sk-abcdefghijklmnop";
+  const scrubbed = live.scrubbedBriefingCopy({ text: dirty });
+  assert.equal(scrubbed.includes("booker@"), false);
+  assert.equal(scrubbed.includes("512"), false);
+  assert.equal(scrubbed.includes("sk-"), false);
+  assert.match(scrubbed, /\[redacted\]/);
+  assert.equal(live.scrubbedBriefingCopy(null), "");
+});
+
+test("live polling backs off and stops on auth failures or repeated errors", () => {
+  assert.equal(live.grokBotPollDelay(0), 6_000);
+  assert.equal(live.grokBotPollDelay(1), 12_000);
+  assert.equal(live.grokBotPollDelay(2), 24_000);
+  assert.equal(live.grokBotPollDelay(3), null);
+  assert.equal(live.grokBotPollDelay(0, 401), null);
+  assert.equal(live.grokBotPollDelay(0, 403), null);
+  assert.equal(live.grokBotPollDelay(1, 500), 12_000);
+});

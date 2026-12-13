@@ -25,7 +25,7 @@ function configOf(values) {
   return { get: (key) => values[key] };
 }
 
-function memory(seed) {
+function memory(seed = {}, extras = {}) {
   let row = {
     id: "esc-1",
     artistId: "band-1",
@@ -40,12 +40,19 @@ function memory(seed) {
   };
   const audits = [];
   const matches = (where) => {
+    if (!where || typeof where !== "object") return true;
+    if (Array.isArray(where.AND) && where.AND.some((part) => !matches(part))) return false;
+    if (Array.isArray(where.OR) && where.OR.length > 0 && !where.OR.some((part) => matches(part))) return false;
     if (where.id && where.id !== row.id) return false;
     if (where.artistId && where.artistId !== row.artistId) return false;
     if (where.status?.in && !where.status.in.includes(row.status)) return false;
     if (typeof where.status === "string" && where.status !== row.status) return false;
     if (where.approvedAt?.not === null && row.approvedAt == null) return false;
-    if (Object.prototype.hasOwnProperty.call(where, "lastError") && where.lastError !== row.lastError) return false;
+    if (where.lastError && typeof where.lastError === "object" && "not" in where.lastError) {
+      if (row.lastError === where.lastError.not) return false;
+    } else if (Object.prototype.hasOwnProperty.call(where, "lastError") && where.lastError !== row.lastError) {
+      return false;
+    }
     return true;
   };
   return {
@@ -59,6 +66,15 @@ function memory(seed) {
             if (!matches(where)) return { count: 0 };
             row = { ...row, ...data };
             return { count: 1 };
+          }
+        },
+        venue: {
+          findFirst: async ({ where } = {}) => {
+            const venue = extras.venue ?? null;
+            if (!venue) return null;
+            if (where?.id && where.id !== venue.id) return null;
+            if (where?.artistId && where.artistId !== venue.artistId) return null;
+            return venue;
           }
         }
       }
@@ -189,6 +205,105 @@ test("an unconfigured retry does not dispatch", async () => {
     assert.equal(updated.lastError, null);
     assert.equal(calls.length, 0);
     assert.deepEqual(audits[0].metadata, { kind: "call", dispatchStatus: "not_configured" });
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("a retry during an in-flight dispatch returns 409 and does not send a second webhook", async () => {
+  const mem = memory();
+  let fetches = 0;
+  let release = () => {};
+  const gate = new Promise((resolve) => { release = resolve; });
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    await gate;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const first = mem.service.retry("band-1", "esc-1", operator);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(fetches, 1);
+    assert.equal(mem.current().lastError, "dispatch pending");
+    await assert.rejects(() => mem.service.retry("band-1", "esc-1", operator), (error) => statusOf(error) === 409);
+    assert.equal(fetches, 1);
+    assert.equal(mem.audits.length, 0);
+    release();
+    const updated = await first;
+    assert.equal(updated.status, "sent");
+    assert.equal(fetches, 1);
+  } finally {
+    release();
+    globalThis.fetch = previous;
+  }
+});
+
+test("retry while approval is still sending returns 409 and does not dispatch", async () => {
+  const mem = memory({ status: "failed", lastError: "dispatch pending" });
+  let fetches = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    await assert.rejects(() => mem.service.retry("band-1", "esc-1", operator), (error) => statusOf(error) === 409);
+    assert.equal(fetches, 0);
+    assert.equal(mem.current().lastError, "dispatch pending");
+    assert.equal(mem.audits.length, 0);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("retry refuses a call after the venue is marked do not contact", async () => {
+  const mem = memory({
+    kind: "call",
+    venueId: "venue-1",
+    lastError: "webhook unreachable",
+    briefing: { text: "Call notes", kind: "call" }
+  }, {
+    venue: { id: "venue-1", artistId: "band-1", name: "Example Hall", city: "Austin", doNotContact: true }
+  });
+  let fetches = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    await assert.rejects(() => mem.service.retry("band-1", "esc-1", operator), (error) => {
+      assert.equal(statusOf(error), 409);
+      assert.match(error.message, /do not contact/);
+      return true;
+    });
+    assert.equal(fetches, 0);
+    assert.equal(mem.current().status, "failed");
+    assert.equal(mem.audits.length, 0);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("retry still sends research when a venue is marked do not contact", async () => {
+  const mem = memory({
+    kind: "research",
+    venueId: "venue-1",
+    briefing: { text: "Research notes", kind: "research" }
+  }, {
+    venue: { id: "venue-1", artistId: "band-1", name: "Example Hall", city: "Austin", doNotContact: true }
+  });
+  let fetches = 0;
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetches += 1;
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const updated = await mem.service.retry("band-1", "esc-1", operator);
+    assert.equal(updated.status, "sent");
+    assert.equal(fetches, 1);
   } finally {
     globalThis.fetch = previous;
   }

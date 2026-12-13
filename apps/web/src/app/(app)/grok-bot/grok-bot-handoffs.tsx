@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   GROKBOT_INTEREST,
   GROKBOT_INTEREST_LABELS,
@@ -20,7 +20,7 @@ import {
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
-import { GROKBOT_LIVE_POLL_MS, briefingCopyText, grokBotNeedsLivePoll, handoffDispatchAlert } from "./grok-bot-live";
+import { grokBotNeedsLivePoll, grokBotPollDelay, handoffDispatchAlert, scrubbedBriefingCopy } from "./grok-bot-live";
 
 export type GrokBotHandoff = {
   id: string;
@@ -66,6 +66,13 @@ function bookingLine(booking: GrokBotBookingOutcome) {
   ].filter(Boolean).join(". ");
 }
 const RESULT_OPEN = new Set(["not_configured", "sent", "failed", "in_progress"]);
+const COPY_RESET_MS = 2_500;
+
+function pollHttpStatus(cause: unknown): number | null {
+  if (!cause || typeof cause !== "object" || !("status" in cause)) return null;
+  const status = (cause as { status?: unknown }).status;
+  return typeof status === "number" ? status : null;
+}
 
 function messageOf(cause: unknown) {
   return cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "That did not save. Try again.";
@@ -83,8 +90,34 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [resultFor, setResultFor] = useState("");
-  const [copiedId, setCopiedId] = useState("");
+  const [briefingCopy, setBriefingCopy] = useState<{ id: string; mode: "copied" | "manual"; text: string } | null>(null);
   const [writes, setWrites] = useState(0);
+  const artistRef = useRef(artistId);
+  const copyEpoch = useRef(0);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
+  artistRef.current = artistId;
+
+  function clearCopyTimer() {
+    if (copyTimer.current != null) {
+      clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+  }
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearCopyTimer();
+    };
+  }, []);
+
+  useEffect(() => {
+    copyEpoch.current += 1;
+    setBriefingCopy(null);
+    clearCopyTimer();
+  }, [artistId]);
   const [outcome, setOutcome] = useState<GrokBotResultOutcome>("reached");
   const [summary, setSummary] = useState("");
   const [nextStep, setNextStep] = useState("");
@@ -185,36 +218,80 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   useEffect(() => {
     if (!livePoll || typeof document === "undefined") return;
     let stopped = false;
+    let inFlight = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const fetchForBand = scopedApiFetch(artistId);
-    const poll = () => {
-      if (stopped || document.hidden) return;
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const schedule = (delay: number) => {
+      clearTimer();
+      timer = setTimeout(poll, delay);
+    };
+    function poll() {
+      if (stopped || document.hidden || inFlight) return;
+      inFlight = true;
       void fetchForBand<GrokBotHandoffList>("/grokbot/escalations").then((list) => {
-        if (!stopped) setRows(list.escalations);
-      }).catch(() => undefined);
-    };
-    const timer = setInterval(poll, GROKBOT_LIVE_POLL_MS);
+        if (stopped) return;
+        failures = 0;
+        setRows(list.escalations);
+      }).catch((cause: unknown) => {
+        if (stopped) return;
+        failures += 1;
+        if (grokBotPollDelay(failures, pollHttpStatus(cause)) == null) stopped = true;
+      }).finally(() => {
+        inFlight = false;
+        if (stopped) {
+          clearTimer();
+          return;
+        }
+        const delay = grokBotPollDelay(failures);
+        if (delay == null) {
+          stopped = true;
+          clearTimer();
+          return;
+        }
+        schedule(delay);
+      });
+    }
     const onVisibility = () => {
-      if (!document.hidden) poll();
+      if (document.hidden || stopped) return;
+      clearTimer();
+      poll();
     };
+    schedule(grokBotPollDelay(0) ?? 6_000);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      clearTimer();
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [livePoll, artistId, writes]);
 
   async function copyBriefing(row: GrokBotHandoff) {
-    const text = briefingCopyText(row.briefing);
+    const text = scrubbedBriefingCopy(row.briefing);
     if (!text) return;
+    clearCopyTimer();
+    const requestedArtist = artistRef.current;
+    const epoch = copyEpoch.current;
     setError("");
     try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(text);
-      setCopiedId(row.id);
-      setMessage("Briefing copied.");
+      if (!mounted.current || artistRef.current !== requestedArtist || copyEpoch.current !== epoch) return;
+      setBriefingCopy({ id: row.id, mode: "copied", text });
+      copyTimer.current = setTimeout(() => {
+        copyTimer.current = null;
+        if (!mounted.current || copyEpoch.current !== epoch) return;
+        setBriefingCopy((current) => current?.id === row.id && current.mode === "copied" ? null : current);
+      }, COPY_RESET_MS);
     } catch {
-      setCopiedId("");
-      setError("The briefing could not be copied.");
+      if (!mounted.current || artistRef.current !== requestedArtist || copyEpoch.current !== epoch) return;
+      setBriefingCopy({ id: row.id, mode: "manual", text });
     }
   }
 
@@ -229,7 +306,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
       {initial.configured ? (
         <p data-testid="grokbot-live-status" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-300">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[var(--success)]" />
-          Live Grok Bot connected
+          Grok Bot webhook active
         </p>
       ) : <p className="text-sm text-[var(--text-secondary)]">This server has no Grok Bot connection, so an approved handoff stays here for you to hand over with its briefing.</p>}
 
@@ -257,11 +334,16 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
         {rows.length ? (
           <ul className="space-y-3">
             {rows.map((row) => {
-              const statusText = row.status === "not_configured" && initial.configured
-                ? "Approved. Retry to send it to Grok Bot"
-                : (STATUS_TEXT[row.status] ?? row.status);
+              const dispatchPending = row.lastError === "dispatch pending";
+              const statusText = dispatchPending
+                ? "Sending this handoff to Grok Bot"
+                : row.status === "not_configured" && initial.configured
+                  ? "Approved. Retry to send it to Grok Bot"
+                  : (STATUS_TEXT[row.status] ?? row.status);
               const dispatchAlert = row.status === "failed" ? handoffDispatchAlert(row.lastError) : null;
-              const canRetry = (row.status === "failed" || row.status === "not_configured") && Boolean(row.approvedAt) && initial.canApprove;
+              const canRetry = initial.canApprove && Boolean(row.approvedAt) && !dispatchPending && (
+                row.status === "failed" || (row.status === "not_configured" && initial.configured)
+              );
               return (
               <li key={row.id} className="space-y-2 rounded-lg border border-white/10 p-3">
                 <p className="text-sm font-medium">{KIND_TEXT[row.kind]}: {row.summary}</p>
@@ -313,10 +395,17 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                   ) : null}
                   {row.briefing ? (
                     <button type="button" className="sb-btn-secondary min-h-11 min-w-11" onClick={() => void copyBriefing(row)}>
-                      {copiedId === row.id ? "Copied" : "Copy briefing"}
+                      {briefingCopy?.id === row.id && briefingCopy.mode === "copied" ? "Copied" : "Copy briefing"}
                     </button>
                   ) : null}
                 </div>
+                {briefingCopy?.id === row.id && briefingCopy.mode === "manual" ? (
+                  <div className="min-w-0 max-w-full" data-testid={`copy-briefing-fallback-wrap-${row.id}`}>
+                    <p role="status" className="text-xs text-[var(--text-muted)]">Select and copy the briefing. Nothing was sent.</p>
+                    <textarea aria-label="Briefing" data-testid={`copy-briefing-fallback-${row.id}`} className="sb-input box-border mt-1.5 min-h-11 w-full min-w-0 max-w-full" readOnly value={briefingCopy.text} rows={6} />
+                    <button type="button" className="sb-btn-secondary mt-2 min-h-11 max-w-full whitespace-normal" data-testid={`copy-briefing-dismiss-${row.id}`} onClick={() => { clearCopyTimer(); setBriefingCopy(null); }}>Dismiss</button>
+                  </div>
+                ) : null}
                 {resultFor === row.id && row.briefing?.packet ? (
                   <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void saveReviewResult(row.id, event.currentTarget); }}>
                     <label className="text-xs">Outcome

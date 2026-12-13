@@ -72,7 +72,55 @@ function ipv6Blocked(groups: number[]): boolean {
   return false;
 }
 
-/** Production LLM endpoints must not be loopback, private, link-local, or cloud metadata. */
+function hasAsciiControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/** https in production, and http only for localhost outside it. Blocks private and metadata hosts in production. */
+function rejectUnsafeOutboundUrl(ctx: z.RefinementCtx, nodeEnv: string, raw: string, label: string) {
+  let endpoint: URL;
+  try {
+    endpoint = new URL(raw);
+  } catch {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `${label} must be a valid absolute URL`,
+      path: [label]
+    });
+    return;
+  }
+  const localHttp = endpoint.protocol === "http:" && (endpoint.hostname === "localhost" || endpoint.hostname === "127.0.0.1");
+  if (nodeEnv === "production") {
+    if (endpoint.protocol !== "https:") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label} must use https: in production`,
+        path: [label]
+      });
+    }
+    if (isBlockedLlmHostname(endpoint.hostname)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label} must not target a private, loopback, link-local, or metadata host in production`,
+        path: [label]
+      });
+    }
+    return;
+  }
+  if (endpoint.protocol !== "https:" && !localHttp) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `${label} may use http: only for localhost or 127.0.0.1 outside production`,
+      path: [label]
+    });
+  }
+}
+
+/** Production outbound endpoints must not be loopback, private, link-local, or cloud metadata. */
 function isBlockedLlmHostname(hostname: string): boolean {
   const host = hostname.trim().toLowerCase().replace(/\.+$/, "");
   if (!host || host === "localhost" || host.endsWith(".localhost") || host === "metadata.google.internal" || host.endsWith(".metadata.google.internal")) {
@@ -142,7 +190,7 @@ const envSchema = z
       if (typeof value !== "string") return value;
       const trimmed = value.trim();
       return trimmed === "" ? undefined : trimmed;
-    }, z.string().min(16).optional()),
+    }, z.string().min(16).refine((value) => !hasAsciiControl(value), "must not contain CR, LF, or other control characters").optional()),
     GMAIL_REPLY_SYNC_REPEAT_MS: z.coerce.number().int().positive().optional(),
     MANAGER_SCHEDULE_SCAN_MS: z.coerce.number().int().min(60000).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
@@ -288,38 +336,22 @@ const envSchema = z
           path: ["LLM_API_KEY"]
         });
       }
-      let endpoint: URL | null = null;
-      try {
-        endpoint = new URL(data.LLM_BASE_URL);
-      } catch {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "LLM_BASE_URL must be a valid absolute URL",
-          path: ["LLM_BASE_URL"]
-        });
-      }
-      if (endpoint) {
-        const localHttp = endpoint.protocol === "http:" && (endpoint.hostname === "localhost" || endpoint.hostname === "127.0.0.1");
-        if (data.NODE_ENV === "production") {
-          if (endpoint.protocol !== "https:") {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: "LLM_BASE_URL must use https: in production",
-              path: ["LLM_BASE_URL"]
-            });
-          }
-          if (isBlockedLlmHostname(endpoint.hostname)) {
-            ctx.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: "LLM_BASE_URL must not target a private, loopback, link-local, or metadata host in production",
-              path: ["LLM_BASE_URL"]
-            });
-          }
-        } else if (endpoint.protocol !== "https:" && !localHttp) {
+      rejectUnsafeOutboundUrl(ctx, data.NODE_ENV, data.LLM_BASE_URL, "LLM_BASE_URL");
+    }
+    if (data.GROKBOT_WEBHOOK_URL) {
+      rejectUnsafeOutboundUrl(ctx, data.NODE_ENV, data.GROKBOT_WEBHOOK_URL, "GROKBOT_WEBHOOK_URL");
+      if (data.NODE_ENV !== "production" && data.GROKBOT_WEBHOOK_BEARER_TOKEN) {
+        let endpoint: URL | null = null;
+        try {
+          endpoint = new URL(data.GROKBOT_WEBHOOK_URL);
+        } catch {
+          endpoint = null;
+        }
+        if (endpoint && isBlockedLlmHostname(endpoint.hostname)) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: "LLM_BASE_URL may use http: only for localhost or 127.0.0.1 outside production",
-            path: ["LLM_BASE_URL"]
+            message: "GROKBOT_WEBHOOK_URL must not target a private, loopback, link-local, or metadata host when GROKBOT_WEBHOOK_BEARER_TOKEN is set",
+            path: ["GROKBOT_WEBHOOK_URL"]
           });
         }
       }

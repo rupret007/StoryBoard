@@ -375,6 +375,21 @@ test("only an owner can retry an approved failed handoff, and the signed webhook
     assert.equal(calls.length, before, "the unconfigured server does not dispatch");
     const parkedAudit = await client.auditEvent.findFirstOrThrow({ where: { aggregateId: parked.id, action: "grokbot.escalation.retried" } });
     assert.deepEqual(parkedAudit.metadata, { kind: "call", dispatchStatus: "not_configured" });
+
+    const quiet = await venue(artistId, "Do Not Call Room", { phone: true });
+    await client.venue.update({ where: { id: quiet.id }, data: { doNotContact: true } });
+    const blocked = await client.grokBotEscalation.create({
+      data: {
+        artistId, kind: "call", summary: "Call the room", status: "failed", lastError: "webhook unreachable",
+        venueId: quiet.id, requestedByOperatorId: ctx.member.id, approvedByOperatorId: ctx.owner.id, approvedAt: new Date(),
+        deepLink: "https://app.example.test/grok-bot",
+        payload: { escalationId: "blocked-call", type: "call" },
+        briefing: { text: "Call notes." }
+      }
+    });
+    const beforeBlocked = calls.length;
+    await assert.rejects(owners.retry(blocked.id, ctx.owner, req, artistId), (error) => status(error) === 409 && /do not contact/.test(error.message));
+    assert.equal(calls.length, beforeBlocked, "a do-not-contact venue is not dispatched on retry");
   } finally {
     globalThis.fetch = previous;
   }

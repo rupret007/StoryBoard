@@ -103,13 +103,20 @@ uses `version: 2` and `mode: "review_only"`. The example uses fictional records.
   raw body. Both signatures use HMAC-SHA256 and the configured shared secret.
 - When `GROKBOT_WEBHOOK_BEARER_TOKEN` is set, the same POST also includes
   `Authorization: Bearer <token>`. The token is optional, trimmed, and at least
-  16 characters. It is not written to logs, audit metadata, or API responses.
+  16 characters. CR, LF, and other ASCII control characters are rejected at
+  startup. It is not written to logs, audit metadata, or API responses.
   Leave it unset when the receiver only checks the HMAC signatures.
+- In production `GROKBOT_WEBHOOK_URL` must use `https:` and must not target a
+  loopback, private, link-local, or metadata host. Outside production, `http:`
+  is only for `localhost` or `127.0.0.1`. A bearer token is also refused when
+  the URL targets one of those blocked hosts.
 - An owner can retry an already-approved handoff whose dispatch status is
-  `failed` or `not_configured` with `POST /grokbot/escalations/:id/retry`.
-  Any other status returns 409. A retry sends the signed webhook again, updates
-  status, `lastError`, and `dispatchedAt`, and writes an audit entry. Nothing
-  is sent to a venue.
+  `failed` or `not_configured` with `POST /grokbot/escalations/:id/retry`,
+  unless a dispatch is already in flight (`lastError` is `dispatch pending`).
+  Retry runs the same do-not-contact and availability checks as approval.
+  Any other state returns 409. A successful retry sends the signed webhook
+  again, updates status, `lastError`, and `dispatchedAt`, and writes an audit
+  entry. Nothing is sent to a venue.
 
 ## Result JSON
 
