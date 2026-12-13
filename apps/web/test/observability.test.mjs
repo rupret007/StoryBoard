@@ -83,6 +83,10 @@ test("the browser entry only fetches the observability chunk when a key is set",
   await settle();
   assert.equal(calls.modules, 1);
   assert.deepEqual(plain(calls.starts), [{ sentryDsn: DSN, sentryEnvironment: "staging" }]);
+
+  const released = load({ NEXT_PUBLIC_SENTRY_DSN: DSN, NEXT_PUBLIC_SENTRY_RELEASE: "  web@sha  " });
+  await settle();
+  assert.deepEqual(plain(released.starts), [{ sentryDsn: DSN, sentryRelease: "  web@sha  " }]);
 });
 
 test("Sentry in the browser collects nothing extra, samples no traces or replays, and scrubs every event", async () => {
@@ -94,6 +98,7 @@ test("Sentry in the browser collects nothing extra, samples no traces or replays
   const [options] = inits.sentry;
   assert.equal(options.dsn, DSN);
   assert.equal(options.environment, "staging");
+  assert.equal(options.release, undefined);
   assert.deepEqual(plain(options.dataCollection), ALL_OFF);
   assert.equal(options.tracesSampleRate, 0);
   assert.equal(options.replaysSessionSampleRate, 0);
@@ -190,6 +195,16 @@ test("PostHog records anonymous page views only, kept in memory, with URLs and p
   assert.equal(beforeSend(null), null);
 });
 
+test("the browser client passes a trimmed release and omits a blank one", async () => {
+  const client = loadClient();
+  const blank = countingLoaders();
+  await client.startClientObservability({ sentryDsn: DSN, sentryRelease: "   " }, blank.loaders);
+  assert.equal(blank.inits.sentry[0].release, undefined);
+  const named = countingLoaders();
+  await client.startClientObservability({ sentryDsn: DSN, sentryRelease: "  web@sha  " }, named.loaders);
+  assert.equal(named.inits.sentry[0].release, "web@sha");
+});
+
 test("a service that fails to load is skipped without breaking the page or the other service", async () => {
   const warnings = [];
   const client = loadClient(warnings);
@@ -259,8 +274,22 @@ test("a server render failure is sent with its route pattern and a scrubbed path
   assert.deepEqual(event.tags, { routerKind: "App Router", routePath: "/(standalone)/onboarding", routeType: "render" });
   assert.equal(event.platform, "node");
   assert.equal(event.environment, "production");
+  assert.equal(event.release, undefined);
   assert.equal(event.user, undefined);
   for (const secret of ["s3cr3t", "abcdefghijkl", "booker@", "tok123secret", "t0k", "abc123"]) {
     assert.equal(sent.join("\n").includes(secret), false, `${secret} leaked`);
   }
+
+  sent.length = 0;
+  const tagged = loadWebModule("../src/lib/observability/server.ts", {
+    globals: { process: { env: { NODE_ENV: "production", NEXT_PUBLIC_SENTRY_RELEASE: "  web@sha  " }, version: process.version }, console }
+  });
+  await tagged.reportRequestError("https://publickey@o11.ingest.sentry.io/23", [
+    new Error("tagged"),
+    { path: "/shows", method: "GET", headers: {} },
+    { routerKind: "App Router", routePath: "/shows", routeType: "render" }
+  ], transport);
+  const taggedLines = sent.join("\n").split("\n").filter(Boolean);
+  const taggedIndex = taggedLines.findIndex((line) => line.startsWith("{") && JSON.parse(line).type === "event");
+  assert.equal(JSON.parse(taggedLines[taggedIndex + 1]).release, "web@sha");
 });

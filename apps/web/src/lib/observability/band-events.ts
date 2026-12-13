@@ -12,7 +12,8 @@ export const BAND_EVENTS = [
   "calendar_ics_copied",
   "grokbot_handoff_created",
   "grokbot_handoff_approved",
-  "grokbot_handoff_retried"
+  "grokbot_handoff_retried",
+  "grokbot_handoff_copied"
 ] as const;
 
 export type BandEventName = (typeof BAND_EVENTS)[number];

@@ -472,7 +472,10 @@ test("upcoming cards keep an in-progress rehearsal and offer 44px actions", asyn
   }
 });
 
-test("add to calendar revokes the blob after a second, and immediately if the click throws", async () => {
+test("add to calendar revokes the blob after a second, and immediately if the click throws", async (t) => {
+  const originalNow = Date.now;
+  Date.now = () => NOW_MS;
+  t.after(() => { Date.now = originalNow; });
   const doubles = calendarDoubles();
   const revokeTimers = [];
   const view = mountRehearsals({
@@ -511,7 +514,10 @@ test("add to calendar revokes the blob after a second, and immediately if the cl
   assert.equal(doubles.revoked[1], "blob:rehearsal-1");
 });
 
-test("a rejected clipboard shows a dismissible rehearsal textarea and a band switch clears it", async () => {
+test("a rejected clipboard shows a dismissible rehearsal textarea and a band switch clears it", async (t) => {
+  const originalNow = Date.now;
+  Date.now = () => NOW_MS;
+  t.after(() => { Date.now = originalNow; });
   const pillTimers = [];
   const view = mountRehearsals({
     clipboard: { writeText: async () => { throw new Error("clipboard unavailable"); } },
@@ -549,7 +555,10 @@ test("a rejected clipboard shows a dismissible rehearsal textarea and a band swi
   assert.equal(locate(view.root({ artistId: "band-b", canManage: true }), (node) => String(node.props?.["data-testid"] ?? "").includes("copy-rehearsal-fallback")), null);
 });
 
-test("copy details writes the clipboard text and clears the Copied pill", async () => {
+test("copy details writes the clipboard text and clears the Copied pill", async (t) => {
+  const originalNow = Date.now;
+  Date.now = () => NOW_MS;
+  t.after(() => { Date.now = originalNow; });
   let copied = "";
   const pillTimers = [];
   const view = mountRehearsals({

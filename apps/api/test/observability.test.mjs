@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 
@@ -76,11 +77,22 @@ test("a failed job is reported by name and attempt, scrubbed, with no job data a
   assert.deepEqual(event.tags, { kind: "job", job: "invite.send", attempt: "2" });
   assert.equal(event.platform, "node");
   assert.equal(event.environment, "production");
+  assert.equal(event.release, undefined);
   assert.equal(event.user, undefined);
   const serialized = sent.join("\n");
   for (const secret of ["booker@venue.example", "abc123", "inviteeEmail", "acceptUrl"]) {
     assert.equal(serialized.includes(secret), false, `${secret} leaked`);
   }
+});
+
+test("a configured Sentry release is attached and a blank release is omitted", () => {
+  assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, SENTRY_RELEASE: "   " }, recordingTransport), true);
+  assert.equal(getClient().getOptions().release, undefined);
+  assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, SENTRY_RELEASE: "  storyboard@abc123  " }, recordingTransport), true);
+  assert.equal(getClient().getOptions().release, "storyboard@abc123");
+  assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, NODE_ENV: "production" }, recordingTransport), true);
+  assert.equal(getClient().getOptions().release, undefined);
+  assert.equal(getClient().getOptions().environment, "production");
 });
 
 test("the reporting filter answers like Nest and reports only failures that were not the caller's fault", async () => {
@@ -115,6 +127,14 @@ test("the reporting filter answers like Nest and reports only failures that were
     assert.equal(event.request, undefined);
   }
   assert.equal(sent.join("\n").includes("tok123secret"), false);
+});
+
+test("the API image accepts an optional Sentry release build arg", () => {
+  const dockerfile = readFileSync(new URL("../../../Dockerfile.api", import.meta.url), "utf8");
+  const runtimeAt = dockerfile.indexOf("FROM build AS runtime");
+  const argAt = dockerfile.indexOf("ARG SENTRY_RELEASE=");
+  assert.ok(runtimeAt > -1 && argAt > runtimeAt, "SENTRY_RELEASE is a runtime build arg");
+  assert.match(dockerfile, /ENV SENTRY_RELEASE=\$SENTRY_RELEASE/);
 });
 
 test("the reported status matches the status Nest answers with", () => {

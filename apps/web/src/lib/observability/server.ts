@@ -39,9 +39,11 @@ let startedFor: string | undefined;
 function startServerReporting(dsn: string, transport: (options: BaseTransportOptions) => Transport) {
   if (startedFor === dsn) return;
   const environment = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT?.trim() || process.env.NODE_ENV;
+  const release = process.env.NEXT_PUBLIC_SENTRY_RELEASE?.trim();
   const options: ServerRuntimeClientOptions = {
     dsn,
     ...(environment ? { environment } : {}),
+    ...(release ? { release } : {}),
     dataCollection: sentryDataCollection() satisfies ExhaustiveDataCollection,
     sendClientReports: false,
     tracesSampleRate: 0,

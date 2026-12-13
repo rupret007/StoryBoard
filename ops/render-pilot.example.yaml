@@ -114,7 +114,8 @@ services:
         value: https://band-api.example.com
       # Optional build args on Dockerfile.web. Leave unset to keep Sentry and
       # PostHog off. NEXT_PUBLIC_SENTRY_DSN, NEXT_PUBLIC_SENTRY_ENVIRONMENT,
-      # NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST.
+      # NEXT_PUBLIC_SENTRY_RELEASE, NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST.
+      # API release tagging uses Dockerfile.api ARG SENTRY_RELEASE (non-secret git SHA).
       - key: STORYBOARD_API_HOSTPORT
         fromService:
           type: web

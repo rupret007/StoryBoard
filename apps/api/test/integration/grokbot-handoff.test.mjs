@@ -394,3 +394,62 @@ test("only an owner can retry an approved failed handoff, and the signed webhook
     globalThis.fetch = previous;
   }
 });
+
+test("retry rejects a fresh dispatch pending row and reclaims one older than two minutes", async () => {
+  const ctx = await band("retry-stale");
+  const { artistId } = ctx;
+  const secret = "s".repeat(40);
+  const calls = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => {
+    calls.push("fetch");
+    return new Response(null, { status: 204 });
+  };
+  const webhook = new serviceMod.GrokBotEscalationsService(
+    prisma,
+    { get: (key) => ({ GROKBOT_WEBHOOK_URL: "https://bot.example.test/hooks/storyboard", GROKBOT_WEBHOOK_SECRET: secret })[key] },
+    new auditMod.AuditService(prisma),
+    {},
+    new rulesMod.BandRulesService(prisma)
+  );
+  const owners = new controllerMod.GrokBotEscalationsController(webhook, new membershipMod.MembershipService(prisma), new rolesMod.RolePolicyService(prisma));
+  const seed = (summary) => client.grokBotEscalation.create({
+    data: {
+      artistId, kind: "research", summary, status: "failed", lastError: "dispatch pending",
+      requestedByOperatorId: ctx.member.id, approvedByOperatorId: ctx.owner.id, approvedAt: new Date(),
+      deepLink: "https://app.example.test/grok-bot", payload: { escalationId: "pending", type: "research" },
+      briefing: { text: "Research only." }
+    }
+  });
+  try {
+    const fresh = await seed("Fresh send");
+    await client.grokBotEscalation.update({ where: { id: fresh.id }, data: { payload: { escalationId: fresh.id, type: "research" } } });
+    await assert.rejects(owners.retry(fresh.id, ctx.owner, req, artistId), (error) => status(error) === 409);
+    assert.equal(calls.length, 0);
+    const still = await client.grokBotEscalation.findFirstOrThrow({ where: { id: fresh.id } });
+    assert.equal(still.lastError, "dispatch pending");
+    assert.equal(still.status, "failed");
+
+    const stale = await seed("Stuck send");
+    await client.grokBotEscalation.update({ where: { id: stale.id }, data: { payload: { escalationId: stale.id, type: "research" } } });
+    const staleAt = new Date(Date.now() - 180_000);
+    await client.$executeRaw`UPDATE "GrokBotEscalation" SET "updatedAt" = ${staleAt} WHERE id = ${stale.id}`;
+    const [first, second] = await Promise.allSettled([
+      owners.retry(stale.id, ctx.owner, req, artistId),
+      owners.retry(stale.id, ctx.owner, req, artistId)
+    ]);
+    const fulfilled = [first, second].filter((item) => item.status === "fulfilled");
+    const rejected = [first, second].filter((item) => item.status === "rejected");
+    assert.equal(fulfilled.length, 1);
+    assert.equal(rejected.length, 1);
+    assert.equal(status(rejected[0].reason), 409);
+    assert.equal(fulfilled[0].value.status, "sent");
+    assert.equal(fulfilled[0].value.lastError, null);
+    assert.equal(calls.length, 1);
+    const saved = await client.grokBotEscalation.findFirstOrThrow({ where: { id: stale.id } });
+    assert.equal(saved.status, "sent");
+    assert.equal(saved.lastError, null);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});

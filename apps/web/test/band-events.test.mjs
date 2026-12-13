@@ -95,7 +95,8 @@ test("band events send only structural tokens and never PII fields", () => {
     "calendar_ics_copied",
     "grokbot_handoff_created",
     "grokbot_handoff_approved",
-    "grokbot_handoff_retried"
+    "grokbot_handoff_retried",
+    "grokbot_handoff_copied"
   ]);
   assert.deepEqual(plain(bandEventProperties({ surface: "setlist", action: "save", body: "lyrics" })), {
     surface: "setlist",
@@ -134,6 +135,39 @@ test("Grok Bot funnel events keep only type and dispatch status", () => {
   for (const secret of ["Example Hall", "booker@venue.example", "214", "secret-bearer-token", "Friday"]) {
     assert.equal(payload.includes(secret), false, secret);
   }
+
+  calls.length = 0;
+  const copied = captureBandEvent("grokbot_handoff_copied", {
+    type: "call",
+    summary: "Call Example Hall about Friday",
+    briefing: "Reach booker@venue.example or +1 214 555 0100",
+    venue: "Example Hall",
+    email: "booker@venue.example",
+    phone: "+1 214 555 0100",
+    contact: "Example Booker"
+  }, client);
+  assert.equal(copied.sent, true);
+  assert.deepEqual(plain(copied.properties), { type: "call" });
+  assert.deepEqual(plain(calls), [{ event: "grokbot_handoff_copied", properties: { type: "call" } }]);
+  const copiedPayload = JSON.stringify(calls);
+  for (const secret of ["Example Hall", "booker@venue.example", "214", "Friday", "briefing"]) {
+    assert.equal(copiedPayload.includes(secret), false, secret);
+  }
+
+  calls.length = 0;
+  const disabled = captureBandEvent("grokbot_handoff_copied", { type: "research", summary: "Who books here?" }, {
+    enabled: false,
+    capture: (event, properties) => calls.push({ event, properties })
+  });
+  assert.equal(disabled.sent, false);
+  assert.deepEqual(plain(disabled.properties), { type: "research" });
+  assert.deepEqual(calls, []);
+  const thrown = captureBandEvent("grokbot_handoff_copied", { type: "negotiate", venue: "Example Hall" }, {
+    enabled: true,
+    capture() { throw new Error("posthog down"); }
+  });
+  assert.equal(thrown.sent, false);
+  assert.deepEqual(plain(thrown.properties), { type: "negotiate" });
 });
 
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {
@@ -175,6 +209,7 @@ test("the web image can bake optional Sentry and PostHog keys", () => {
   for (const name of [
     "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SENTRY_ENVIRONMENT",
+    "NEXT_PUBLIC_SENTRY_RELEASE",
     "NEXT_PUBLIC_POSTHOG_KEY",
     "NEXT_PUBLIC_POSTHOG_HOST"
   ]) {

@@ -21,6 +21,8 @@ import { scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@
 export type ApiObservabilityEnv = {
   SENTRY_DSN?: string | undefined;
   SENTRY_ENVIRONMENT?: string | undefined;
+  /** Non-secret build id (git SHA or package@version). Blank is ignored. */
+  SENTRY_RELEASE?: string | undefined;
   NODE_ENV?: string | undefined;
 };
 
@@ -56,9 +58,11 @@ export function startApiObservability(env: ApiObservabilityEnv, transport: Trans
   const dsn = env.SENTRY_DSN?.trim();
   if (!dsn) return false;
   const environment = env.SENTRY_ENVIRONMENT?.trim() || env.NODE_ENV;
+  const release = env.SENTRY_RELEASE?.trim();
   const options: ServerRuntimeClientOptions = {
     dsn,
     ...(environment ? { environment } : {}),
+    ...(release ? { release } : {}),
     dataCollection: sentryDataCollection() satisfies ExhaustiveDataCollection,
     sendClientReports: false,
     tracesSampleRate: 0,

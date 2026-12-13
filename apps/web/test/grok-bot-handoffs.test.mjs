@@ -250,14 +250,19 @@ test("copy briefing scrubs contact details, resets, and offers a manual fallback
   const copied = [];
   const timers = [];
   const requests = [];
+  const events = [];
   const dirty = "Reach booker@venue.example or +1 512 555 0100\u200b. Token sk-abcdefghijklmnop";
   const briefing = { ...handoff().briefing, text: dirty };
-  const component = load(requests, async () => ({}), { copied, timers });
+  const component = load(requests, async () => ({}), { copied, timers, events });
   const props = { artistId: "test-band", initial: list({ escalations: [handoff({ briefing })] }), suggestions: [] };
   button(component.render(props), "Copy briefing").props.onClick();
   await flush();
   const expected = scrubClipboardText(dirty);
   assert.deepEqual(copied, [expected]);
+  assert.deepEqual(events, [{ event: "grokbot_handoff_copied", properties: { type: "call" } }]);
+  assert.equal(JSON.stringify(events).includes("booker"), false);
+  assert.equal(JSON.stringify(events).includes("Goal"), false);
+  assert.equal(JSON.stringify(events).includes(dirty), false);
   assert.equal(expected.includes("booker@venue.example"), false);
   assert.equal(expected.includes("512"), false);
   assert.equal(expected.includes("sk-"), false);
@@ -272,7 +277,8 @@ test("copy briefing scrubs contact details, resets, and offers a manual fallback
   assert.equal(button(tree, "Copied"), undefined);
 
   const denied = [];
-  const failing = load([], async () => ({}), { copied: denied, failCopy: true });
+  const deniedEvents = [];
+  const failing = load([], async () => ({}), { copied: denied, failCopy: true, events: deniedEvents });
   button(failing.render(props), "Copy briefing").props.onClick();
   await flush();
   const fallback = failing.render(props);
@@ -281,17 +287,28 @@ test("copy briefing scrubs contact details, resets, and offers a manual fallback
   assert.equal(inside(fallback, "details", "copy-briefing-fallback-h1"), false);
   assert.match(button(fallback, "Dismiss").props.className, /min-h-11/);
   assert.equal(denied.length, 0);
+  assert.deepEqual(deniedEvents, []);
   assert.doesNotMatch(text(fallback), /could not be copied/);
   button(fallback, "Dismiss").props.onClick();
   assert.equal(elements(failing.render(props)).find(({ props: node }) => node?.["data-testid"] === "copy-briefing-fallback-h1"), undefined);
 });
 
 test("retry stays hidden while sending and until a webhook is configured", () => {
-  const pending = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "dispatch pending" });
+  const pending = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "dispatch pending", updatedAt: new Date(Date.now() - 30_000).toISOString() });
   const sending = load([], async () => ({}));
   const sendingTree = sending.render({ artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [pending] }), suggestions: [] });
   assert.equal(button(sendingTree, "Retry"), undefined);
   assert.match(text(sendingTree), /Sending this handoff to Grok Bot/);
+
+  const unknownAge = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "dispatch pending" });
+  const hidden = load([], async () => ({}));
+  assert.equal(button(hidden.render({ artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [unknownAge] }), suggestions: [] }), "Retry"), undefined);
+
+  const stale = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "dispatch pending", updatedAt: new Date(Date.now() - 180_000).toISOString() });
+  const stuck = load([], async () => ({}));
+  const stuckTree = stuck.render({ artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [stale] }), suggestions: [] });
+  assert.ok(button(stuckTree, "Retry"));
+  assert.doesNotMatch(text(stuckTree), /Sending this handoff to Grok Bot/);
 
   const parked = handoff({ status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" });
   const quiet = load([], async () => ({}));

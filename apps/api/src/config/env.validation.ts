@@ -281,7 +281,19 @@ const envSchema = z
     YOUTUBE_CLIENT_SECRET: z.string().optional(),
     YOUTUBE_PUBLISH_REDIRECT_URI: z.string().optional(),
     TIKTOK_CLIENT_KEY: z.string().optional(),
-    TIKTOK_CLIENT_SECRET: z.string().optional()
+    TIKTOK_CLIENT_SECRET: z.string().optional(),
+    // Optional non-secret Sentry release (git SHA or package@version). Blank does not block startup.
+    SENTRY_RELEASE: z.preprocess(
+      (value) => {
+        if (typeof value !== "string") return value;
+        const trimmed = value.trim();
+        return trimmed === "" ? undefined : trimmed;
+      },
+      z.string().max(200).refine(
+        (value) => !hasAsciiControl(value) && !/\s/.test(value) && !value.includes("://"),
+        "must be a release name up to 200 characters, without spaces or a URL"
+      ).optional()
+    )
   })
   .superRefine((data, ctx) => {
     if (data.AUTH_DEV_BYPASS && data.NODE_ENV === "production") {
@@ -340,6 +352,21 @@ const envSchema = z
     }
     if (data.GROKBOT_WEBHOOK_URL) {
       rejectUnsafeOutboundUrl(ctx, data.NODE_ENV, data.GROKBOT_WEBHOOK_URL, "GROKBOT_WEBHOOK_URL");
+      if (data.NODE_ENV === "production") {
+        let endpoint: URL | null = null;
+        try {
+          endpoint = new URL(data.GROKBOT_WEBHOOK_URL);
+        } catch {
+          endpoint = null;
+        }
+        if (endpoint && (endpoint.username || endpoint.password)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "GROKBOT_WEBHOOK_URL must not include a username or password in production",
+            path: ["GROKBOT_WEBHOOK_URL"]
+          });
+        }
+      }
       if (data.NODE_ENV !== "production" && data.GROKBOT_WEBHOOK_BEARER_TOKEN) {
         let endpoint: URL | null = null;
         try {
