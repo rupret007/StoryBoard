@@ -4,8 +4,9 @@ import { OFFER_QUESTIONS, formatDealFee, type OfferCheckView, type OfferEvaluati
 import { Badge } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 
 const verdictLabel: Record<OfferEvaluation["verdict"], string> = {
   strong: "Strong", fair: "Fair", below_floor: "Below floor", unclear: "Unclear"
@@ -28,6 +29,9 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
   const [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    captureBandEvent("offer_evaluated", { verdict: evaluation.verdict });
+  }, [check.id, check.version, evaluation.verdict]);
   const waiting = check.draftWaiting || prepared;
   const question = nextStep.kind === "clarify" ? OFFER_QUESTIONS[nextStep.question] : null;
   const counter = nextStep.kind === "counter" && currency && nextStep.amountMinor !== null ? formatDealFee(nextStep.amountMinor, currency) : null;

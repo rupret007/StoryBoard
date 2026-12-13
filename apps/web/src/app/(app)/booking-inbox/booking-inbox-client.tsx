@@ -5,6 +5,7 @@ import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { CalendarClock, CheckCircle2, MailSearch, RefreshCw, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import { AskGrokBot, GROKBOT_LOW_CONFIDENCE } from "@/components/ask-grok-bot";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { OfferCheckCard } from "./offer-check-card";
@@ -103,6 +104,7 @@ export function BookingInboxClient({
       } else if (path === "prepare-confirmation") {
         message = "Booking confirmation is waiting in Approvals. StoryBoard will not pitch or send from here.";
       } else if (path === "place-hold") {
+        captureBandEvent("hold_created", { status: "held" });
         const date = (json as { date?: string } | undefined)?.date;
         message = date
           ? `Date held on ${new Date(`${date}T12:00:00.000Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}. Nothing was sent and no calendar was changed.`

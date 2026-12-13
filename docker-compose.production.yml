@@ -32,7 +32,9 @@ services:
     environment: *production_api_environment
   api:
     restart: unless-stopped
-    environment: *production_api_environment
+    environment:
+      <<: *production_api_environment
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
   web:
     restart: unless-stopped
     build:

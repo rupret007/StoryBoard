@@ -4,6 +4,7 @@
 import { HOLD_CONFLICT_PREFIX, parseCurrencyToMinor } from "@storyboard/shared";
 import { useId, useState, type FormEvent } from "react";
 import { ApiHttpError, apiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import type { BookingOpportunity } from "@/lib/types";
 import { BookingDatePreview } from "./booking-conflict-warning";
 
@@ -33,6 +34,7 @@ export function BookedForm({ opportunity, artistId, onSaved, defaultOpen = false
         json: { date: form.get("date"), feeMinor: fee.amountMinor ?? undefined, currency: fee.amountMinor == null ? undefined : currency, notes: form.get("notes") || undefined,
           ...(reviewedConflict && { acknowledgeConflicts: true }) }
       });
+      captureBandEvent("show_created", { status: "confirmed" });
       onSaved(result.opportunity);
     } catch (failure) {
       setReviewedConflict(failure instanceof ApiHttpError && failure.status === 409 && failure.message.startsWith(HOLD_CONFLICT_PREFIX));

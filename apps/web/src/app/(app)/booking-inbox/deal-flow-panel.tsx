@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import { OfferCheckCard } from "./offer-check-card";
 
 type Terms = { feeMinor: number | null; currency: string; date: string | null };
@@ -115,6 +116,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
     setMessage(null);
     try {
       const result = await scopedApiFetch(artistId)<RunResult>(path, { method: "POST", json });
+      if (path.endsWith("/accept")) captureBandEvent("show_created", { status: "confirmed" });
       setMessage(typeof done === "function" ? done(result) : done);
       setCounterFor(null);
       setConfirming(null);

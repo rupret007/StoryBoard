@@ -203,7 +203,7 @@ test("the browser client passes a trimmed release and omits a blank one", async 
   const named = countingLoaders();
   await client.startClientObservability({ sentryDsn: DSN, sentryRelease: "  web@sha  " }, named.loaders);
   assert.equal(named.inits.sentry[0].release, "web@sha");
-  for (const unsafe of ["https://publickey@o11.ingest.sentry.io/23", "release name", `sha\n${"a".repeat(8)}`, "a".repeat(201)]) {
+  for (const unsafe of ["https://publickey@o11.ingest.sentry.io/23", "release name", `sha\n${"a".repeat(8)}`, "a".repeat(201), "user:pass@host", "release/sha", "sha/../name", "abc\u200bdef", "\u202eabc"]) {
     const dropped = countingLoaders();
     await client.startClientObservability({ sentryDsn: DSN, sentryRelease: unsafe }, dropped.loaders);
     assert.equal(dropped.inits.sentry[0].release, undefined, unsafe);

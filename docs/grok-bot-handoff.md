@@ -113,7 +113,12 @@ uses `version: 2` and `mode: "review_only"`. The example uses fictional records.
 - An owner can retry an already-approved handoff whose dispatch status is
   `failed` or `not_configured` with `POST /grokbot/escalations/:id/retry`,
   unless a dispatch is already in flight (`lastError` is `dispatch pending`).
-  Retry runs the same do-not-contact and availability checks as approval.
+  A `dispatch pending` row younger than 2 minutes (`120_000` ms) stays locked.
+  The handoff list times the oldest fresh pending row and reveals Retry when
+  that wait ends, without reloading the page. A pending row with no timestamp
+  stays locked until a refresh shows it is older than 2 minutes. Calling retry
+  before the row is stale returns 409 and does not send. Retry runs the same
+  do-not-contact and availability checks as approval.
   Any other state returns 409. A successful retry sends the signed webhook
   again, updates status, `lastError`, and `dispatchedAt`, and writes an audit
   entry. Nothing is sent to a venue.

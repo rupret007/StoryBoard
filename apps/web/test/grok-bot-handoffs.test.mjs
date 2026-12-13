@@ -317,6 +317,168 @@ test("retry stays hidden while sending and until a webhook is configured", () =>
   assert.ok(button(ready.render({ artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [parked] }), suggestions: [] }), "Retry"));
 });
 
+test("a fresh dispatch pending row reveals Retry when its two-minute wait elapses", async () => {
+  const started = Date.now();
+  const updatedAt = new Date(started - 45_000).toISOString();
+  const pending = handoff({ status: "failed", approvedAt: "2026-12-03T11:00:00.000Z", lastError: "dispatch pending", updatedAt });
+  const timers = [];
+  const react = createReact();
+  const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
+  const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { throw new Error("poll should not start"); } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react
+    },
+    globals: {
+      setTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, cleared: false }); return id; },
+      clearTimeout(id) { const timer = timers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+    }
+  });
+  const props = { artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [pending] }), suggestions: [] };
+  let tree = react.render(GrokBotHandoffs, props);
+  assert.equal(button(tree, "Retry"), undefined);
+  react.flush();
+  const unlock = timers.find((timer) => timer.ms > 60_000 && timer.ms <= 75_001);
+  assert.ok(unlock, `expected a wait near 75s, saw ${timers.map((timer) => timer.ms).join(",")}`);
+  assert.equal(elements(tree).some(({ props: node }) => node?.["data-testid"] === "grokbot-live-poll"), false);
+  unlock.fn();
+  tree = react.render(GrokBotHandoffs, props);
+  assert.ok(button(tree, "Retry"));
+  assert.doesNotMatch(text(tree), /Sending this handoff to Grok Bot/);
+  react.flush();
+  assert.equal(unlock.cleared, true, "the wait is cleared once the row is old enough to retry");
+
+  const listTimers = [];
+  const listReact = createReact();
+  const documentStub = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const sentRow = handoff({ id: "h-sent", status: "sent", approvedAt: "2026-12-03T11:00:00.000Z" });
+  const { GrokBotHandoffs: ListHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => ({ configured: true, canRequest: true, canApprove: true, escalations: [sentRow] }) },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: listReact
+    },
+    globals: {
+      document: documentStub,
+      setTimeout(fn, ms) { const id = listTimers.length + 1; listTimers.push({ id, fn, ms, cleared: false }); return id; },
+      clearTimeout(id) { const timer = listTimers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+    }
+  });
+  const mixed = { artistId: "test-band", initial: list({ configured: true, canApprove: true, escalations: [pending, sentRow] }), suggestions: [] };
+  listReact.render(ListHandoffs, mixed);
+  listReact.flush();
+  const pendingUnlock = listTimers.find((timer) => timer.ms > 60_000);
+  const poll = listTimers.find((timer) => timer.ms === 6_000);
+  assert.ok(pendingUnlock);
+  assert.ok(poll);
+  poll.fn();
+  await flush();
+  listReact.render(ListHandoffs, mixed);
+  listReact.flush();
+  assert.equal(pendingUnlock.cleared, true, "dropping the pending row clears its wait");
+
+  const unmountTimers = [];
+  const unmountReact = createReact();
+  const unmountModule = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { throw new Error("poll should not start"); } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: unmountReact
+    },
+    globals: {
+      setTimeout(fn, ms) { const id = unmountTimers.length + 1; unmountTimers.push({ id, fn, ms, cleared: false }); return id; },
+      clearTimeout(id) { const timer = unmountTimers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+    }
+  });
+  unmountReact.render(unmountModule.GrokBotHandoffs, props);
+  unmountReact.flush();
+  assert.ok(unmountTimers.some((timer) => timer.ms > 60_000));
+  unmountReact.cleanup();
+  assert.ok(unmountTimers.every((timer) => timer.cleared));
+});
+
+test("the live indicator shows only while visible polling is active", async () => {
+  const requests = [];
+  const timers = [];
+  const documentStub = {
+    hidden: false,
+    listeners: new Map(),
+    addEventListener(type, fn) { this.listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); }
+  };
+  const react = createReact();
+  const reviewDetails = loadWebModule("../src/components/grok-bot-review-details.tsx", { imports: { "@storyboard/shared": shared } });
+  const sentRow = handoff({ status: "sent", approvedAt: "2026-12-03T11:00:00.000Z" });
+  const { GrokBotHandoffs } = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => ({ configured: true, canRequest: true, canApprove: true, escalations: [sentRow] }) },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react
+    },
+    globals: {
+      document: documentStub,
+      setTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, cleared: false }); return id; },
+      clearTimeout(id) { const timer = timers.find((item) => item.id === id); if (timer) timer.cleared = true; }
+    }
+  });
+  const open = { artistId: "test-band", initial: list({ configured: true, escalations: [sentRow] }), suggestions: [] };
+  let tree = react.render(GrokBotHandoffs, open);
+  assert.equal(elements(tree).find(({ props: node }) => node?.["data-testid"] === "grokbot-live-poll"), undefined);
+  react.flush();
+  tree = react.render(GrokBotHandoffs, open);
+  const indicator = elements(tree).find(({ props: node }) => node?.["data-testid"] === "grokbot-live-poll");
+  assert.equal(indicator?.props.role, "status");
+  assert.match(indicator?.props.className, /min-h-11/);
+  assert.match(indicator?.props.className, /text-\[var\(--text-muted\)\]/);
+  assert.match(text(indicator), /Live · checking every 6s/);
+  assert.ok(elements(indicator).some(({ props: node }) => String(node?.className).includes("bg-[var(--success)]")));
+  documentStub.hidden = true;
+  documentStub.listeners.get("visibilitychange")();
+  tree = react.render(GrokBotHandoffs, open);
+  assert.equal(elements(tree).find(({ props: node }) => node?.["data-testid"] === "grokbot-live-poll"), undefined);
+  assert.equal(requests.length, 0);
+  documentStub.hidden = false;
+  documentStub.listeners.get("visibilitychange")();
+  await flush();
+  tree = react.render(GrokBotHandoffs, open);
+  assert.match(text(tree), /Live · checking every 6s/);
+  react.cleanup();
+  assert.equal(documentStub.listeners.size, 0);
+
+  const idleReact = createReact();
+  const idle = loadWebModule("../src/app/(app)/grok-bot/grok-bot-handoffs.tsx", {
+    imports: {
+      "@storyboard/shared": shared,
+      "@/components/grok-bot-review-details": reviewDetails,
+      "@/lib/api": { scopedApiFetch: () => async () => { throw new Error("poll should not start"); } },
+      "@/lib/observability/band-events": { captureBandEvent() { return { sent: false, properties: {} }; } },
+      react: idleReact
+    },
+    globals: {
+      document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+      setTimeout() { return 1; },
+      clearTimeout() {}
+    }
+  });
+  idleReact.render(idle.GrokBotHandoffs, { artistId: "test-band", initial: list(), suggestions: [] });
+  idleReact.flush();
+  const idleTree = idleReact.render(idle.GrokBotHandoffs, { artistId: "test-band", initial: list(), suggestions: [] });
+  assert.equal(elements(idleTree).find(({ props: node }) => node?.["data-testid"] === "grokbot-live-poll"), undefined);
+});
+
 test("preparing and approving a handoff records only the kind and dispatch status", async () => {
   const requests = [];
   const events = [];

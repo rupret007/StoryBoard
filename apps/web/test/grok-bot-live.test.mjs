@@ -12,6 +12,18 @@ test("live polling is limited to handoffs Grok Bot is still working on", () => {
   assert.equal(live.grokBotNeedsLivePoll([]), false);
 });
 
+test("the oldest fresh dispatch pending row schedules the unlock, and a stale or timeless row does not", () => {
+  const now = Date.parse("2026-12-13T12:00:00.000Z");
+  const fresh = { status: "failed", lastError: "dispatch pending", updatedAt: "2026-12-13T11:59:30.000Z" };
+  const olderFresh = { status: "failed", lastError: "dispatch pending", updatedAt: "2026-12-13T11:59:00.000Z" };
+  const stale = { status: "failed", lastError: "dispatch pending", updatedAt: "2026-12-13T11:57:00.000Z" };
+  const timeless = { status: "failed", lastError: "dispatch pending" };
+  assert.equal(live.freshDispatchPendingUnlockAt([fresh], now), Date.parse("2026-12-13T11:59:30.000Z") + 120_000 + 1);
+  assert.equal(live.freshDispatchPendingUnlockAt([fresh, olderFresh, stale, timeless], now), Date.parse("2026-12-13T11:59:00.000Z") + 120_000 + 1);
+  assert.equal(live.freshDispatchPendingUnlockAt([stale, timeless, { status: "sent", lastError: "dispatch pending", updatedAt: fresh.updatedAt }], now), null);
+  assert.equal(live.freshDispatchPendingUnlockAt([{ status: "failed", lastError: "webhook timed out", updatedAt: fresh.updatedAt }], now), null);
+});
+
 test("a fresh dispatch pending stays in flight and a stale one can be retried", () => {
   const now = Date.parse("2026-12-13T12:00:00.000Z");
   assert.equal(live.DISPATCH_PENDING_STALE_MS, 120_000);

@@ -149,10 +149,10 @@ The commented names live only in `.env.example`.
 | Variable | Effect |
 | --- | --- |
 | `SENTRY_DSN` | API: 5xx responses and failed background jobs |
-| `SENTRY_RELEASE` | API: optional non-secret release (git SHA). Blank leaves events untagged |
+| `SENTRY_RELEASE` | API: optional non-secret release (git SHA or `package@version`). Blank is ignored. URLs, `user:pass@` credentials, `/` paths, `..`, and hidden characters are rejected at startup |
 | `NEXT_PUBLIC_SENTRY_DSN` | Web: browser errors and server-render errors |
-| `NEXT_PUBLIC_SENTRY_RELEASE` | Web: optional release baked at build time. Blank leaves events untagged |
-| `NEXT_PUBLIC_POSTHOG_KEY` | Web: anonymous page views, plus structural bandmate events (`surface` and `action` only) |
+| `NEXT_PUBLIC_SENTRY_RELEASE` | Web: optional release baked at build time. The same unsafe shapes as `SENTRY_RELEASE` are omitted instead of tagging the event |
+| `NEXT_PUBLIC_POSTHOG_KEY` | Web: anonymous page views, plus allowlisted bandmate events. Properties are structural tokens only (`surface`, `action`, `type`, `dispatchStatus`, `verdict`, `status`). Venue names, dates, money, notes, and contacts are dropped |
 
 `NEXT_PUBLIC_*` values are baked in at `next build` and at the `Dockerfile.web`
 image build. That image accepts optional build args of the same names; leave

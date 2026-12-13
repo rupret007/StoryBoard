@@ -11,7 +11,7 @@ const deal = (patch) => ({
   opportunity: { id: "o1", title: "Example Hall show", stage: "offer" }, eventId: null, nextStep: "Accept, counter or pass.", ...patch
 });
 
-function load(requests, refreshes, respond = async () => ({})) {
+function load(requests, refreshes, respond = async () => ({}), events = []) {
   let component;
   const { DealFlowPanel } = loadWebModule("../src/app/(app)/booking-inbox/deal-flow-panel.tsx", {
     imports: {
@@ -20,6 +20,7 @@ function load(requests, refreshes, respond = async () => ({})) {
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { ApiHttpError, scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(); } },
+      "@/lib/observability/band-events": { captureBandEvent(event, properties) { events.push({ event, properties: { ...properties } }); return { sent: true, properties }; } },
       "./offer-check-card": { OfferCheckCard: () => null },
       react: { useState: (initial) => component.useState(initial) }
     }
@@ -35,7 +36,8 @@ const sent = (requests) => JSON.parse(JSON.stringify(requests.map(({ scope, path
 test("an open offer shows its terms; accepting asks first, then books and says nothing was sent", async () => {
   const requests = [];
   const refreshes = [];
-  const component = load(requests, refreshes);
+  const events = [];
+  const component = load(requests, refreshes, async () => ({}), events);
   const props = { artistId: "test-band", canManage: true, deals: [deal()], loadError: false };
   let tree = component.render(props);
   const all = text(tree);
@@ -50,6 +52,10 @@ test("an open offer shows its terms; accepting asks first, then books and says n
   button(tree, "Yes, book it").props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests), [["test-band", "/deal-flow/d1/accept", "POST", { basis: "their_offer" }]]);
+  assert.deepEqual(events, [{ event: "show_created", properties: { status: "confirmed" } }]);
+  assert.equal(JSON.stringify(events).includes("Example"), false);
+  assert.equal(JSON.stringify(events).includes("400"), false);
+  assert.equal(JSON.stringify(events).includes("2027"), false);
   assert.equal(refreshes.length, 1);
   assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "status")), /waiting in Approvals\.\s+Nothing was sent\./);
 });

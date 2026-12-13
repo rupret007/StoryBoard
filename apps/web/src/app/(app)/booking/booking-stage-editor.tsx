@@ -4,6 +4,7 @@ import { HOLD_CONFLICT_PREFIX, bookingStageReviewCopy, describeBookingTarget, ne
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiHttpError, apiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import { bookingConflictSummary, type BookingDateConflicts } from "@/lib/booking-conflicts";
 import { useBookingConflictLookup } from "./booking-conflict-warning";
 import type { BookingOpportunity } from "@/lib/types";
@@ -83,6 +84,8 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
           ...(reviewedConflict && { acknowledgeConflicts: true }) }
       }));
       if (row.stage !== review.stage) throw new Error("The saved stage could not be verified.");
+      if (row.stage === "hold") captureBandEvent("hold_created", { status: "held" });
+      if (row.stage === "confirmed") captureBandEvent("show_created", { status: "confirmed" });
       onSaved(row);
       setReview(null);
     } catch (err) {
