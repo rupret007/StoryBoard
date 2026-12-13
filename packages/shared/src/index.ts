@@ -98,3 +98,4 @@ export * from "./ask-storyboard";
 export * from "./manager-assistant";
 export * from "./advance-reply";
 export * from "./observability";
+export * from "./date-slate";

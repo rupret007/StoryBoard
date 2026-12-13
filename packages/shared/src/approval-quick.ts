@@ -39,7 +39,8 @@ const KIND_LABELS: Record<string, string> = {
   booking_reply_confirm: "Reply to confirm",
   venue_contact_add: "New venue contact",
   booking_agent_reply_review: "Reply to review",
-  release_checklist_draft: "Release checklist"
+  release_checklist_draft: "Release checklist",
+  booking_hold_request: "Hold request"
 };
 
 export const QUICK_EXCERPT_LIMIT = 280;
