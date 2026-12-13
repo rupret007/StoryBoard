@@ -1,4 +1,7 @@
-import { OFFER_TRAVEL_CATEGORY, type OfferEvaluationInput, type OfferHistory } from "@storyboard/shared";
+import {
+  OFFER_TRAVEL_CATEGORY, knownIanaTimeZone, showForecast,
+  type OfferEvaluationInput, type OfferHistory, type OfferTerms, type ShowForecast, type ShowForecastPastShow
+} from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { dateOnly } from "../operations/member-unavailability";
 import { opportunityConflictBatchSize, opportunityDatesConflicts } from "./opportunity-conflicts";
@@ -29,6 +32,22 @@ const historyDealSelect = {
   event: { select: { artistId: true, venue: { select: offerVenueSelect }, status: true } },
   opportunity: { select: { artistId: true, venue: { select: offerVenueSelect } } }
 } satisfies Prisma.DealOfferSelect;
+
+/** The band's own past shows for the internal show forecast. Read-only; never feeds a draft. */
+const forecastEventSelect = {
+  id: true, artistId: true, startsAt: true, timezone: true, venueId: true, attendance: true,
+  venue: { select: { artistId: true, capacity: true } },
+  settlement: { select: { artistId: true, status: true, currency: true, netMinor: true, doorGrossMinor: true } }
+} satisfies Prisma.BandEventSelect;
+
+function localDay(at: Date, zone: string | null) {
+  if (zone) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+    } catch { /* fall back to the UTC day */ }
+  }
+  return at.toISOString().slice(0, 10);
+}
 
 type HistoryEvent = Prisma.BandEventGetPayload<{ select: typeof historyEventSelect }> & { expenses: Expense[] };
 type HistoryDeal = Prisma.DealOfferGetPayload<{ select: typeof historyDealSelect }>;
@@ -76,7 +95,7 @@ function historicalPay(source: OfferContextSource, artistId: string, events: His
   return null;
 }
 
-export async function loadOfferContexts(db: Db, artistId: string, sources: OfferContextSource[], now: Date) {
+export async function loadOfferContexts(db: Db, artistId: string, sources: (OfferContextSource & { terms?: OfferTerms | null })[], now: Date) {
   if (!sources.length) return [];
   const venues = sources.flatMap(({ venue }) => venue ?? []);
   const venueIds = [...new Set(venues.map(({ id }) => id))];
@@ -100,7 +119,7 @@ export async function loadOfferContexts(db: Db, artistId: string, sources: Offer
     artistId, type: "gig", status: { in: ["confirmed", "completed"] }, startsAt: { lt: now, not: null }
   } satisfies Prisma.BandEventWhereInput;
   const eventSelect = { ...historyEventSelect, expenses: { where: { artistId }, select: expenseSelect } };
-  const [rules, profile, members, pastHere, pastNearby, pastDeals, bookedExpenses] = await Promise.all([
+  const [rules, profile, members, pastHere, pastNearby, pastDeals, bookedExpenses, forecastEvents, settings] = await Promise.all([
     db.bandBookingRules.findUnique({
       where: { artistId }, select: { approvedAt: true, feeFloorMinor: true, currency: true, maxDriveMinutes: true, preferredNights: true, merchCutPercent: true }
     }),
@@ -125,8 +144,16 @@ export async function loadOfferContexts(db: Db, artistId: string, sources: Offer
     }) : [],
     eventIds.length ? db.expense.findMany({
       where: { artistId, eventId: { in: eventIds }, event: { artistId } }, select: { ...expenseSelect, eventId: true }
-    }) : []
+    }) : [],
+    db.bandEvent.findMany({ where: pastWhere, orderBy: [{ startsAt: "desc" }, { id: "asc" }], take: 250, select: forecastEventSelect }),
+    db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } })
   ]);
+  const bandZone = knownIanaTimeZone(settings?.timezone);
+  const forecastHistory: ShowForecastPastShow[] = forecastEvents.flatMap((event) => event.startsAt ? [{
+    id: event.id, artistId: event.artistId, date: localDay(event.startsAt, knownIanaTimeZone(event.timezone) ?? bandZone),
+    venueId: event.venueId, venueArtistId: event.venue?.artistId ?? null, capacity: event.venue?.capacity ?? null,
+    attendance: event.attendance, settlement: event.settlement
+  }] : []);
 
   let dateIndex = 0;
   return sources.map((source, index) => {
@@ -164,6 +191,10 @@ export async function loadOfferContexts(db: Db, artistId: string, sources: Offer
       merchCutPercent: rules?.merchCutPercent ?? null,
       conflicts: onDate ?? []
     };
-    return { context, notes };
+    const forecast: ShowForecast = showForecast({
+      artistId, date: source.date, venueId: source.venue?.id ?? null, capacity: source.venue?.capacity ?? null,
+      currency: source.currency, ticketPriceMinor: source.terms?.door?.ticketPriceMinor ?? null, excludeShowId: source.eventId
+    }, forecastHistory);
+    return { context, notes, forecast };
   });
 }
