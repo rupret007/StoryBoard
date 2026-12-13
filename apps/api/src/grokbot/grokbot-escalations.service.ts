@@ -16,12 +16,34 @@ import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { buildBandGrokBotBriefing } from "./grokbot-briefing";
 import { readGrokBotSuggestions } from "./grokbot-suggestions";
-import { GROKBOT_ESCALATION_EVENT, buildGrokBotPayload, grokBotDeepLink, type GrokBotBrief, type GrokBotKind } from "./grokbot-payload";
-import { GROKBOT_CALLBACK_PATH, GROKBOT_HUB_SIGNATURE_HEADER, signGrokBotBody, signGrokBotHubBody } from "./grokbot-signature";
+import { buildGrokBotPayload, grokBotDeepLink, type GrokBotBrief, type GrokBotKind } from "./grokbot-payload";
+import { GROKBOT_CALLBACK_PATH, grokBotDispatchHeaders } from "./grokbot-signature";
 
 const DISPATCH_TIMEOUT_MS = 10_000;
-const ESCALATION_SELECT = { id: true, kind: true, status: true, venueId: true, opportunityId: true, replyId: true, summary: true, deepLink: true, suggestedByApp: true, lastError: true, responseNote: true, responseApprovalId: true, respondedAt: true, briefing: true, approvedAt: true, result: true, createdAt: true } as const;
+const DISPATCH_PENDING = "dispatch pending";
+const ESCALATION_SELECT = { id: true, kind: true, status: true, venueId: true, opportunityId: true, replyId: true, summary: true, deepLink: true, suggestedByApp: true, lastError: true, responseNote: true, responseApprovalId: true, respondedAt: true, briefing: true, approvedAt: true, dispatchedAt: true, result: true, createdAt: true } as const;
 const RESULT_STATUSES = ["not_configured", "sent", "failed", "in_progress"] as const;
+const RETRYABLE_STATUSES = ["failed", "not_configured"] as const;
+
+/**
+ * Claim a retry only when this row is still the failed or parked snapshot the
+ * caller read, and never while another dispatch is in flight. Equality on the
+ * observed `lastError` is the lock; the `not` filter also rejects a read that
+ * already saw `dispatch pending` (null stays matchable).
+ */
+function retryClaimWhere(row: { id: string; artistId: string; lastError: string | null }) {
+  const observed = row.lastError === DISPATCH_PENDING ? { not: DISPATCH_PENDING } : row.lastError;
+  return {
+    id: row.id,
+    artistId: row.artistId,
+    status: { in: [...RETRYABLE_STATUSES] },
+    approvedAt: { not: null },
+    AND: [
+      { OR: [{ lastError: null }, { lastError: { not: DISPATCH_PENDING } }] },
+      { lastError: observed }
+    ]
+  };
+}
 const ESCALATION_KINDS_NEEDING_CONTACT = new Set<string>(GROKBOT_CONTACT_KINDS);
 const DAY_MS = 86_400_000;
 const noonUtc = (day: string) => new Date(`${day}T12:00:00.000Z`);
@@ -40,6 +62,12 @@ function briefOf(briefing: unknown): GrokBotBrief | null {
   const offerPlan = grokBotPlan({ kind: value.kind ?? "other", bandName: packet.epk.bandName, dates: packet.availableDates, feeFloor: null, ask: packet.ask });
   const plan = value.plan && offerPlan ? { ...value.plan, ask: packet.ask, dates: offerPlan.dates } : null;
   return { plan, guardrails, text: [...guardrails, "", packet.ask].join("\n"), packet };
+}
+
+function dispatchBody(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (typeof (payload as { escalationId?: unknown }).escalationId !== "string") return null;
+  return JSON.stringify(payload);
 }
 
 function assertLegacyResultAllowed(briefing: unknown) {
@@ -186,22 +214,7 @@ export class GrokBotEscalationsService {
     const row = await db.grokBotEscalation.findFirst({ where: { id, artistId } });
     if (!row) throw new NotFoundException("Escalation not found");
     if (row.status !== "awaiting_approval") throw new ConflictException("This handoff is not waiting for approval.");
-    const venue = row.venueId ? await db.venue.findFirst({ where: { id: row.venueId, artistId }, select: { id: true, name: true, city: true, doNotContact: true } }) : null;
-    if (row.venueId && !venue) throw new ConflictException("The linked venue is unavailable.");
-    if (venue?.doNotContact && ESCALATION_KINDS_NEEDING_CONTACT.has(row.kind)) {
-      throw new ConflictException(`${venue.name} is now marked do not contact. Decline this handoff instead.`);
-    }
-    const brief = briefOf(row.briefing);
-    if (brief?.packet?.availableDates.length) {
-      const { availableDates, timezone } = brief.packet;
-      const now = new Date();
-      const conflicts = await opportunityDatesConflicts(db, artistId, availableDates.map((date) => ({
-        date, ...(row.opportunityId ? { excludeOpportunityId: row.opportunityId } : {}), city: venue?.city ?? null
-      })), now);
-      if (availableDates.some((date, index) => date < bandToday(now, timezone) || blockingHoldConflicts(conflicts[index] ?? []).length)) {
-        throw new ConflictException("Availability changed. Prepare a fresh handoff to review current dates.");
-      }
-    }
+    const { venue, brief } = await this.assertHandoffStillSafe(artistId, row);
     const configured = this.webhookConfigured();
     const artist = await db.artist.findUniqueOrThrow({ where: { id: artistId }, select: { id: true, slug: true, name: true } });
     const requester = await db.operator.findUnique({ where: { id: row.requestedByOperatorId }, select: { id: true, name: true } });
@@ -217,7 +230,7 @@ export class GrokBotEscalationsService {
       const claimed = await tx.grokBotEscalation.updateMany({
         where: { id: row.id, artistId, status: "awaiting_approval" },
         data: {
-          payload, status: configured ? "failed" : "not_configured", lastError: configured ? "dispatch pending" : null,
+          payload, status: configured ? "failed" : "not_configured", lastError: configured ? DISPATCH_PENDING : null,
           approvedByOperatorId: operator.id, approvedAt: new Date()
         }
       });
@@ -234,10 +247,68 @@ export class GrokBotEscalationsService {
     }
     const result = await this.dispatch(JSON.stringify(payload));
     await db.grokBotEscalation.updateMany({
-      where: { id: row.id, artistId, status: "failed", lastError: "dispatch pending" },
-      data: { status: result.ok ? "sent" : "failed", lastError: result.ok ? null : result.error }
+      where: { id: row.id, artistId, status: "failed", lastError: DISPATCH_PENDING },
+      data: {
+        status: result.ok ? "sent" : "failed",
+        lastError: result.ok ? null : result.error,
+        ...(result.ok ? { dispatchedAt: new Date() } : {})
+      }
     });
     await this.audit.log({ artistId, severity: result.ok ? AuditSeverity.info : AuditSeverity.warning, aggregateType: "GrokBotEscalation", aggregateId: row.id, action: result.ok ? "grokbot.escalation.sent" : "grokbot.escalation.failed", actorLabel: operator.email, actorOperatorId: operator.id, metadata: result.ok ? { kind: row.kind, httpStatus: result.status } : { kind: row.kind, error: result.error } });
+    return this.get(artistId, row.id);
+  }
+
+  /**
+   * Owner re-dispatch. Only an already-approved handoff in `failed` or
+   * `not_configured` can be sent again. Other states conflict.
+   */
+  async retry(artistId: string, id: string, operator: { id: string; email: string }) {
+    const db = this.prisma.client;
+    const row = await db.grokBotEscalation.findFirst({ where: { id, artistId } });
+    if (!row) throw new NotFoundException("Escalation not found");
+    if (!row.approvedAt || !RETRYABLE_STATUSES.includes(row.status as (typeof RETRYABLE_STATUSES)[number])) {
+      throw new ConflictException("Only an approved handoff that failed to send, or is waiting for a connection, can be retried.");
+    }
+    await this.assertHandoffStillSafe(artistId, row);
+    const body = dispatchBody(row.payload);
+    if (!body) throw new ConflictException("This handoff has no packet to send. Prepare a fresh one.");
+    const claimWhere = retryClaimWhere(row);
+    if (!this.webhookConfigured()) {
+      const parked = await db.grokBotEscalation.updateMany({ where: claimWhere, data: { status: "not_configured", lastError: null } });
+      if (parked.count !== 1) throw new ConflictException("Only an approved handoff that failed to send, or is waiting for a connection, can be retried.");
+      await this.audit.log({
+        artistId, severity: AuditSeverity.warning, aggregateType: "GrokBotEscalation", aggregateId: row.id,
+        action: "grokbot.escalation.retried", actorLabel: operator.email, actorOperatorId: operator.id,
+        metadata: { kind: row.kind, dispatchStatus: "not_configured" }
+      });
+      return this.get(artistId, row.id);
+    }
+    const claimed = await db.grokBotEscalation.updateMany({
+      where: claimWhere,
+      data: { status: "failed", lastError: DISPATCH_PENDING }
+    });
+    if (claimed.count !== 1) throw new ConflictException("Only an approved handoff that failed to send, or is waiting for a connection, can be retried.");
+    const result = await this.dispatch(body);
+    await db.grokBotEscalation.updateMany({
+      where: { id: row.id, artistId, status: "failed", lastError: DISPATCH_PENDING },
+      data: {
+        status: result.ok ? "sent" : "failed",
+        lastError: result.ok ? null : result.error,
+        ...(result.ok ? { dispatchedAt: new Date() } : {})
+      }
+    });
+    await this.audit.log({
+      artistId,
+      severity: result.ok ? AuditSeverity.info : AuditSeverity.warning,
+      aggregateType: "GrokBotEscalation",
+      aggregateId: row.id,
+      action: "grokbot.escalation.retried",
+      actorLabel: operator.email,
+      actorOperatorId: operator.id,
+      metadata: result.ok
+        ? { kind: row.kind, dispatchStatus: "sent", httpStatus: result.status }
+        : { kind: row.kind, dispatchStatus: "failed", error: result.error }
+    });
     return this.get(artistId, row.id);
   }
 
@@ -375,6 +446,31 @@ export class GrokBotEscalationsService {
     return { taskId: task.id, targetDateSet };
   }
 
+  /**
+   * The same venue and calendar guards as approval. A venue marked do not
+   * contact, or dates that no longer fit, stops the send before any webhook.
+   */
+  private async assertHandoffStillSafe(artistId: string, row: { venueId: string | null; kind: string; opportunityId: string | null; briefing: unknown }) {
+    const db = this.prisma.client;
+    const venue = row.venueId ? await db.venue.findFirst({ where: { id: row.venueId, artistId }, select: { id: true, name: true, city: true, doNotContact: true } }) : null;
+    if (row.venueId && !venue) throw new ConflictException("The linked venue is unavailable.");
+    if (venue?.doNotContact && ESCALATION_KINDS_NEEDING_CONTACT.has(row.kind)) {
+      throw new ConflictException(`${venue.name} is now marked do not contact. Decline this handoff instead.`);
+    }
+    const brief = briefOf(row.briefing);
+    if (brief?.packet?.availableDates.length) {
+      const { availableDates, timezone } = brief.packet;
+      const now = new Date();
+      const conflicts = await opportunityDatesConflicts(db, artistId, availableDates.map((date) => ({
+        date, ...(row.opportunityId ? { excludeOpportunityId: row.opportunityId } : {}), city: venue?.city ?? null
+      })), now);
+      if (availableDates.some((date, index) => date < bandToday(now, timezone) || blockingHoldConflicts(conflicts[index] ?? []).length)) {
+        throw new ConflictException("Availability changed. Prepare a fresh handoff to review current dates.");
+      }
+    }
+    return { venue, brief };
+  }
+
   /** Read-only suggestions for the chosen band. */
   suggestions(artistId: string) {
     return readGrokBotSuggestions(this.prisma.client, artistId);
@@ -390,10 +486,16 @@ export class GrokBotEscalationsService {
     const url = this.config.get<string>("GROKBOT_WEBHOOK_URL")!;
     const secret = this.config.get<string>("GROKBOT_WEBHOOK_SECRET")!;
     const ts = Math.floor(Date.now() / 1000);
+    const headers = grokBotDispatchHeaders({
+      secret,
+      timestamp: ts,
+      body,
+      bearerToken: this.config.get<string>("GROKBOT_WEBHOOK_BEARER_TOKEN")
+    });
     try {
       const res = await fetch(url, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-storyboard-event": GROKBOT_ESCALATION_EVENT, "x-storyboard-timestamp": String(ts), "x-storyboard-signature": signGrokBotBody(secret, ts, body), [GROKBOT_HUB_SIGNATURE_HEADER]: signGrokBotHubBody(secret, body) },
+        headers,
         body,
         redirect: "error",
         signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS)

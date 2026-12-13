@@ -43,9 +43,14 @@ test("outbound webhook also carries a GitHub-style X-Hub-Signature-256 over the 
   assert.notEqual(header, sig.signGrokBotHubBody(SECRET, body + " "));
   assert.notEqual(header, sig.signGrokBotBody(SECRET, 1, body), "hub signature must not include the timestamp prefix");
   const src = readFileSync(join(dir, "..", "src", "grokbot", "grokbot-escalations.service.ts"), "utf8");
-  assert.match(src, /\[GROKBOT_HUB_SIGNATURE_HEADER\]: signGrokBotHubBody\(secret, body\)/);
-  assert.match(src, /"x-storyboard-signature": signGrokBotBody\(secret, ts, body\)/);
-  assert.match(src, /"x-storyboard-event": GROKBOT_ESCALATION_EVENT/);
+  const signatureSrc = readFileSync(join(dir, "..", "src", "grokbot", "grokbot-signature.ts"), "utf8");
+  assert.match(src, /grokBotDispatchHeaders\(/);
+  assert.match(src, /bearerToken: this\.config\.get<string>\("GROKBOT_WEBHOOK_BEARER_TOKEN"\)/);
+  assert.doesNotMatch(src, /this\.log\.\w+\([\s\S]{0,120}(?:Authorization|BEARER_TOKEN|Bearer )/i);
+  assert.match(signatureSrc, /\[GROKBOT_HUB_SIGNATURE_HEADER\]: signGrokBotHubBody\(input\.secret, input\.body\)/);
+  assert.match(signatureSrc, /"x-storyboard-signature": signGrokBotBody\(input\.secret, input\.timestamp, input\.body\)/);
+  assert.match(signatureSrc, /"x-storyboard-event": GROKBOT_ESCALATION_EVENT/);
+  assert.match(signatureSrc, /headers\.Authorization = `Bearer \$\{token\}`/);
   const payload = readFileSync(join(dir, "..", "src", "grokbot", "grokbot-payload.ts"), "utf8");
   const docs = readFileSync(join(dir, "..", "..", "..", "docs", "grok-bot-handoff.md"), "utf8");
   assert.match(payload, /GROKBOT_ESCALATION_EVENT = "storyboard\.grokbot\.escalation"/);
