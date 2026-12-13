@@ -51,7 +51,7 @@ export class OfferCoachService {
     if (!records.length) return [];
     const scopes = await loadOfferContexts(db, artistId, records, now);
     return records.map((record, index): Omit<OfferCheckView, "draftWaiting"> => {
-      const { context, notes } = scopes[index]!;
+      const { context, notes, forecast } = scopes[index]!;
       const evaluation = evaluateOffer({ ...context, terms: record.terms, timezoneUncertain: record.timezoneUncertain });
       evaluation.assumptions.push(...notes);
       const timing = record.date ? showDateTiming(record.date, now, record.calendarZone) : "current";
@@ -64,7 +64,9 @@ export class OfferCoachService {
       const version = createHash("sha256").update(JSON.stringify({ record, nextStep: evaluation.nextStep, verdict: evaluation.verdict, takeHome: evaluation.takeHome })).digest("hex");
       return {
         id: record.id, source: record.source, evaluation, version,
-        draftBlocked: record.blocked ?? (expired ? "The recorded show date has passed." : null)
+        draftBlocked: record.blocked ?? (expired ? "The recorded show date has passed." : null),
+        // Internal read-only view only. Not in the version hash and never passed to offerCoachDraft.
+        forecast
       };
     });
   }

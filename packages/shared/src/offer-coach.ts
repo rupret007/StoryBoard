@@ -4,6 +4,7 @@ import { OFFER_TIMEZONE_UNCERTAIN } from "./offer-calendar";
 import { offerNet, offerNetMoney, type OfferNetInput } from "./offer-net";
 import type { OfferQuestion, OfferTerms } from "./offer-coach-terms";
 import { settlementDealGross } from "./settlement-sheet";
+import type { ShowForecast } from "./show-forecast";
 
 type MoneyRange = { lowMinor: number; highMinor: number };
 type AttendanceRange = { low: number; high: number };
@@ -72,6 +73,8 @@ export type OfferCheckView = {
   version: string;
   draftBlocked: string | null;
   draftWaiting: boolean;
+  /** Internal read-only show forecast (SHOW_FORECAST_POLICY). Never part of a draft. */
+  forecast?: ShowForecast | null;
 };
 
 export const OFFER_QUESTIONS: Record<OfferQuestion, string> = {
