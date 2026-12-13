@@ -64,8 +64,9 @@ const EVENT_KEYS: Partial<Record<BandEventName, readonly SafeKey[]>> = {
   hold_released: ["reason", "status"],
   show_settled: ["status", "outcome"]
 };
-/** Funnel keys (verdict, status, reason, outcome) never ride along on other events. */
-const GENERAL_KEYS: readonly SafeKey[] = ["surface", "action", "type", "dispatchStatus"];
+/** Funnel keys never ride along on other events. */
+const FUNNEL_KEYS: ReadonlySet<SafeKey> = new Set(["verdict", "status", "reason", "outcome"]);
+const GENERAL_KEYS = SAFE_KEYS.filter((key) => !FUNNEL_KEYS.has(key));
 
 export type BandEventClient = {
   enabled: boolean;
