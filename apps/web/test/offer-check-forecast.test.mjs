@@ -6,6 +6,7 @@ let component;
 const { OfferCheckCard, ShowForecastBlock } = loadWebModule("../src/app/(app)/booking-inbox/offer-check-card.tsx", {
   imports: {
     "@storyboard/ui": { Badge: "span" },
+    "./counter-offer-drafter": { CounterOfferDrafter: function CounterOfferDrafter() { return null; } },
     "@/lib/api": { scopedApiFetch: () => async () => ({}) },
     "@/lib/observability/band-events": { captureBandEvent() { return { sent: false }; } },
     "next/link": { default: "a" },

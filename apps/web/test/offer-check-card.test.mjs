@@ -7,6 +7,7 @@ function mount(requests) {
   const { OfferCheckCard } = loadWebModule("../src/app/(app)/booking-inbox/offer-check-card.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span" },
+      "./counter-offer-drafter": { CounterOfferDrafter: function CounterOfferDrafter() { return null; } },
       "@/lib/api": { scopedApiFetch: (band) => async (path, init) => { requests.push([band, path, init]); } },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
@@ -44,6 +45,7 @@ test("showing an offer check records only the verdict", () => {
   const { OfferCheckCard } = loadWebModule("../src/app/(app)/booking-inbox/offer-check-card.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span" },
+      "./counter-offer-drafter": { CounterOfferDrafter: function CounterOfferDrafter() { return null; } },
       "@/lib/api": { scopedApiFetch: () => async () => ({}) },
       "@/lib/observability/band-events": {
         captureBandEvent(event, properties) {
@@ -115,4 +117,58 @@ test("strong advice has no acceptance action, and viewers cannot draft", () => {
   assert.match(text(tree), /Accept after reviewing/);
   assert.equal(button(tree), undefined);
   assert.deepEqual(requests, []);
+});
+
+const readyCounters = {
+  status: "ready", currency: "USD", floorMinor: 50000, costsMinor: 12400, travelKnown: true, recommended: "target", recommendedBecause: "default",
+  options: [
+    { tier: "safe", amountMinor: 62500, takeHomeMinor: 50100, members: [{ name: "Example Member", amountMinor: 50100 }], basis: "Floor plus costs." },
+    { tier: "target", amountMinor: 72500, takeHomeMinor: 60100, members: [{ name: "Example Member", amountMinor: 60100 }], basis: "15% above safe." },
+    { tier: "stretch", amountMinor: 85000, takeHomeMinor: 72600, members: [{ name: "Example Member", amountMinor: 72600 }], basis: "15% above target." }
+  ]
+};
+const drafter = (tree) => elements(tree).find(({ type }) => type?.name === "CounterOfferDrafter");
+const belowFloor = (counters) => ({
+  ...check,
+  counters,
+  evaluation: { ...check.evaluation, verdict: "below_floor", nextStep: { kind: "counter", amountMinor: null } }
+});
+
+test("with counter options, the drafter replaces the single floor counter and leads the card", () => {
+  const component = mount([]);
+  const props = { check: belowFloor(readyCounters), artistId: "example-band", canManage: true };
+  const tree = component.render(props);
+  assert.match(text(tree), /Choose a counter\. Each one keeps the band at or above its floor\./);
+  assert.equal(button(tree), undefined, "no second counter button beside the drafter");
+  const { props: given } = drafter(tree);
+  assert.equal(given.counters, readyCounters);
+  assert.equal(given.primary, true);
+  assert.equal(given.canPrepare, true);
+  assert.equal(given.artistId, "example-band");
+  given.onPrepared();
+  const waiting = component.render(props);
+  assert.match(text(waiting), /Draft waiting in\s+Approvals/);
+  assert.equal(drafter(waiting).props.canPrepare, false, "one draft waits at a time");
+});
+
+test("a clarifying question stays the next step and counter options sit behind it", () => {
+  const component = mount([]);
+  const tree = component.render({ check: { ...check, counters: readyCounters }, artistId: "example-band", canManage: true });
+  assert.equal(text(button(tree)), "Prepare clarifying question");
+  assert.equal(drafter(tree).props.primary, false);
+  const viewer = component.render({ check: { ...check, counters: readyCounters }, artistId: "example-band", canManage: false });
+  assert.equal(drafter(viewer).props.canPrepare, false);
+  const blocked = component.render({ check: { ...check, counters: readyCounters, draftBlocked: "The venue has no contact email." }, artistId: "example-band", canManage: true });
+  assert.equal(drafter(blocked).props.canPrepare, false);
+});
+
+test("without counter options the card says why and keeps the plain counter question", () => {
+  const component = mount([]);
+  const tree = component.render({
+    check: belowFloor({ status: "unavailable", reason: "Ask the owner to approve the fee floor before drafting a counter." }),
+    artistId: "example-band", canManage: true
+  });
+  assert.equal(drafter(tree), undefined);
+  assert.match(text(tree), /Ask whether there’s room to raise the guaranteed fee\. Ask the owner to approve the fee floor/);
+  assert.equal(text(button(tree)), "Prepare counter");
 });
