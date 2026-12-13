@@ -34,8 +34,9 @@ is the [band-manager quickstart](docs/band-manager-quickstart.md).
 - **Venue pipeline.** Saved rooms and where each booking stands (pitched, hold,
   booked, re-pitch). Opening a card does not contact the venue.
 - **Offer check and holds.** A venue offer is checked against the band's own
-  numbers. A counter or a question is a draft. Holds are tentative until you
-  book or release them. Nothing is sent.
+  numbers. Counter options (safe, target, stretch) never go below the band's
+  approved floor and show take-home per member. A counter or a question is a
+  draft. Holds are tentative until you book or release them. Nothing is sent.
 - **Show day.** Run of show, advance, and settlement for the next gig on this
   band. A show id from another band does not open.
 - **Stage Mode.** Full-screen running order with a screen wake lock, inline

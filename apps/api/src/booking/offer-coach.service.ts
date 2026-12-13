@@ -1,12 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { evaluateOffer, knownIanaTimeZone, OFFER_DATE_UNCERTAIN, OPEN_DEAL_STATUSES, showDateTiming, type OfferCheckView, type OfferCheckSource } from "@storyboard/shared";
+import {
+  counterOffers, evaluateOffer, knownIanaTimeZone, OFFER_DATE_UNCERTAIN, OPEN_DEAL_STATUSES, showDateTiming,
+  type CounterTier, type OfferCheckView, type OfferCheckSource
+} from "@storyboard/shared";
 import { createHash } from "node:crypto";
 import { ApprovalsService } from "../approvals/approvals.service";
 import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { agentOfferSources, lockAgentOffer } from "./offer-coach-agent";
 import { loadOfferContexts } from "./offer-coach-context";
-import { OFFER_COACH_REVIEW, offerCoachDraft } from "./offer-coach-draft";
+import { counterOfferDraft, offerCoachApproval, offerCoachDraft } from "./offer-coach-draft";
 import {
   campaignOfferInclude, campaignOfferSource, campaignOfferWhere, dealOfferInclude, dealOfferSource, dealReplyId, recentReplyOrder,
   type CampaignOfferRow, type DealOfferRow, type OfferSource
@@ -52,7 +55,8 @@ export class OfferCoachService {
     const scopes = await loadOfferContexts(db, artistId, records, now, options);
     return records.map((record, index): Omit<OfferCheckView, "draftWaiting"> => {
       const { context, notes, forecast } = scopes[index]!;
-      const evaluation = evaluateOffer({ ...context, terms: record.terms, timezoneUncertain: record.timezoneUncertain });
+      const input = { ...context, terms: record.terms, timezoneUncertain: record.timezoneUncertain };
+      const evaluation = evaluateOffer(input);
       evaluation.assumptions.push(...notes);
       const timing = record.date ? showDateTiming(record.date, now, record.calendarZone) : "current";
       if (timing === "uncertain") evaluation.assumptions.push(OFFER_DATE_UNCERTAIN);
@@ -61,12 +65,19 @@ export class OfferCoachService {
         evaluation.risks.push("The recorded show date has passed.");
         evaluation.nextStep = { kind: "clarify", question: "date" };
       }
-      const version = createHash("sha256").update(JSON.stringify({ record, nextStep: evaluation.nextStep, verdict: evaluation.verdict, takeHome: evaluation.takeHome })).digest("hex");
+      const counters = expired ? { status: "unavailable" as const, reason: "The recorded show date has passed." }
+        : counterOffers(input, evaluation, forecast);
+      // Counter amounts never depend on the forecast, so they can be versioned; the recommendation can, so it is not.
+      const counterAmounts = counters.status === "ready" ? counters.options.map(({ tier, amountMinor }) => [tier, amountMinor]) : counters.reason;
+      const version = createHash("sha256").update(JSON.stringify({
+        record, nextStep: evaluation.nextStep, verdict: evaluation.verdict, takeHome: evaluation.takeHome, counterAmounts
+      })).digest("hex");
       return {
         id: record.id, source: record.source, evaluation, version,
         draftBlocked: record.blocked ?? (expired ? "The recorded show date has passed." : null),
         // Internal read-only view only. Not in the version hash and never passed to offerCoachDraft.
-        forecast
+        forecast,
+        counters
       };
     });
   }
@@ -153,6 +164,20 @@ export class OfferCoachService {
 
   /** One pending approval, with the draft and its money-review flag stored together. */
   async prepare(artistId: string, source: OfferCheckSource, id: string, version: string, actor: Actor, now = new Date()) {
+    return this.prepareDraft(artistId, source, id, version, actor, now, null);
+  }
+
+  /**
+   * The chosen counter tier as one pending approval. The amount is recomputed here from the locked offer,
+   * never taken from the client, and only that amount is written into the draft. Nothing is sent.
+   */
+  async prepareCounter(artistId: string, source: OfferCheckSource, id: string, version: string, tier: CounterTier, actor: Actor, now = new Date()) {
+    return this.prepareDraft(artistId, source, id, version, actor, now, tier);
+  }
+
+  private async prepareDraft(
+    artistId: string, source: OfferCheckSource, id: string, version: string, actor: Actor, now: Date, tier: CounterTier | null
+  ) {
     return this.prisma.client.$transaction(async (db) => {
       const bandZone = await this.bandZone(db, artistId);
       const record = await this.lockSource(db, artistId, source, id, bandZone);
@@ -161,23 +186,28 @@ export class OfferCoachService {
       const [check] = await this.checks(db, artistId, [record], now, { forecast: false });
       if (!check || version !== check.version) throw new ConflictException("The offer check changed. Refresh it before preparing a draft.");
       if (check.draftBlocked || !record.to) throw new BadRequestException(check.draftBlocked ?? "The venue has no contact email.");
-      const draft = offerCoachDraft(check.evaluation, record.subject);
+      let counter: { tier: CounterTier; amountMinor: number } | null = null;
+      if (tier) {
+        const counters = check.counters;
+        if (counters?.status !== "ready") throw new BadRequestException(counters?.reason ?? "This offer has no counter options.");
+        const option = counters.options.find((row) => row.tier === tier);
+        if (!option) throw new BadRequestException("Choose a safe, target or stretch counter.");
+        counter = { tier, amountMinor: option.amountMinor };
+      }
+      const draft = counter ? counterOfferDraft(check.evaluation, counter.amountMinor, record.subject) : offerCoachDraft(check.evaluation, record.subject);
       if (!draft) throw new BadRequestException("This offer has no suggested counter or question.");
-      const draftItem = {
-        ...(record.venue ? { venueId: record.venue.id } : {}),
-        message: { ...draft, to: record.to, ...(record.threadId ? { threadId: record.threadId } : {}) }
-      };
       const agent = record.source === "agent";
-      const replyLink = agent ? { replyId: record.id }
-        : record.campaignReplyId ? { bookingReplyId: record.campaignReplyId } : {};
-      const payload = {
-        ...replyLink,
-        ...(record.providerMessageId ? { offerCoachMessageId: record.providerMessageId } : {}),
-        offerCoachKey: checkKey(record),
-        offerCoachVersion: check.version,
-        moneyTermsReview: true,
-        drafts: [draftItem]
-      };
+      const spec = offerCoachApproval({
+        title: record.title, agent, key: checkKey(record), version: check.version, opportunityId: record.opportunityId,
+        replyLink: agent ? { replyId: record.id } : record.campaignReplyId ? { bookingReplyId: record.campaignReplyId } : {},
+        providerMessageId: record.providerMessageId,
+        draft: {
+          ...(record.venue ? { venueId: record.venue.id } : {}),
+          message: { ...draft, to: record.to, ...(record.threadId ? { threadId: record.threadId } : {}) }
+        },
+        counter, actor
+      });
+      const { payload } = spec;
 
       if (record.providerMessageId) {
         // A reply can enter both inboxes while its first review is being created.
@@ -201,16 +231,12 @@ export class OfferCoachService {
         select: { id: true, payload: true }
       });
       if (waiting) {
-        if (asObject(waiting.payload).offerCoachVersion === check.version) return { approvalId: waiting.id, reused: true };
+        const open = asObject(waiting.payload);
+        if (open.offerCoachVersion === check.version && (open.counterTier ?? null) === tier) return { approvalId: waiting.id, reused: true };
         throw new ConflictException("A draft is already waiting for this offer in Approvals.");
       }
 
-      const [approval] = await this.approvals.createMany(artistId, [{
-        title: `${OFFER_COACH_REVIEW} · ${record.title}`,
-        actionType: agent ? "booking_agent_reply_review" : "outbound_email_batch",
-        status: "pending", payload, opportunityId: record.opportunityId,
-        proposedBy: actor.actorLabel, actorOperatorId: actor.actorOperatorId
-      }], { tx: db });
+      const [approval] = await this.approvals.createMany(artistId, [spec], { tx: db });
       if (!approval) throw new ConflictException("The offer draft could not be prepared.");
       return { approvalId: approval.id, reused: false };
     }, { timeout: 15000 });

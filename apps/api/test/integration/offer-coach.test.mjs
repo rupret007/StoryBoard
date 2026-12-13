@@ -392,3 +392,58 @@ test("a newer offer expires a waiting counter draft for that booking", async () 
   assert.equal(await client.dealOffer.count({ where: { artistId, status: "accepted" } }), 0);
   assert.deepEqual(providerWork, []);
 });
+
+test("a chosen counter tier is recomputed on the server, stays at or above the approved floor, and waits as one draft", async () => {
+  const { artistId, actor } = await band();
+  const other = await band();
+  await client.bandBookingRules.create({ data: { artistId, feeFloorMinor: 50000, approvedAt: now } });
+  await client.bandMember.createMany({ data: [
+    { artistId, name: "Example Singer", defaultSplitBasisPoints: 6000 },
+    { artistId, name: "Example Drummer", defaultSplitBasisPoints: 4000 }
+  ] });
+  const flat = await offer(artistId, { name: "Example Counter Room", feeMinor: 30000, snippet: "We can do $300 flat." });
+
+  const [check] = await coach.list(artistId, now);
+  assert.equal(check.counters.status, "ready");
+  assert.deepEqual(check.counters.options.map(({ tier, amountMinor, takeHomeMinor }) => [tier, amountMinor, takeHomeMinor]), [
+    ["safe", 50000, 50000], ["target", 57500, 57500], ["stretch", 67500, 67500]
+  ]);
+  assert.deepEqual(check.counters.options[2].members, [{ name: "Example Singer", amountMinor: 40500 }, { name: "Example Drummer", amountMinor: 27000 }]);
+
+  await assert.rejects(coach.prepareCounter(other.artistId, "campaign", flat.reply.id, check.version, "stretch", other.actor, now), (e) => e.status === 404);
+  await client.bandBookingRules.update({ where: { artistId }, data: { approvedAt: null } });
+  await assert.rejects(coach.prepareCounter(artistId, "campaign", flat.reply.id, check.version, "stretch", actor, now), (e) => e.status === 409);
+  const [unapproved] = await coach.list(artistId, now);
+  assert.match(unapproved.counters.reason, /owner to approve the fee floor/);
+  await assert.rejects(coach.prepareCounter(artistId, "campaign", flat.reply.id, unapproved.version, "stretch", actor, now), /owner to approve/);
+  await client.bandBookingRules.update({ where: { artistId }, data: { approvedAt: now } });
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0);
+
+  const prepared = await Promise.all([
+    coach.prepareCounter(artistId, "campaign", flat.reply.id, check.version, "stretch", actor, now),
+    coach.prepareCounter(artistId, "campaign", flat.reply.id, check.version, "stretch", actor, now)
+  ]);
+  assert.equal(prepared[0].approvalId, prepared[1].approvalId);
+  assert.deepEqual(prepared.map(({ reused }) => reused).sort(), [false, true]);
+  await assert.rejects(coach.prepareCounter(artistId, "campaign", flat.reply.id, check.version, "safe", actor, now), /already waiting/);
+  await assert.rejects(coach.prepare(artistId, "campaign", flat.reply.id, check.version, actor, now), /already waiting/);
+
+  const rows = await client.approvalRequest.findMany({ where: { artistId } });
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.deepEqual([row.status, row.actionType, row.executionAttemptedAt], ["pending", "outbound_email_batch", null]);
+  assert.equal(row.title, "Review pay and contract terms · Stretch counter · Example Counter Room");
+  assert.equal(row.payload.counterTier, "stretch");
+  assert.equal(row.payload.counterAmountMinor, 67500);
+  assert.equal(row.payload.campaign, undefined);
+  const { message } = row.payload.drafts[0];
+  assert.equal(message.to, flat.contact.email);
+  assert.equal(message.threadId, flat.reply.providerThreadId);
+  assert.equal(message.body, "Hi,\n\nThanks for the offer. Would you be open to a $675.00 guarantee for the band?");
+  for (const internal of ["Example Singer", "$405.00", "$270.00", "Stretch", "floor", "forecast"]) assert.equal(`${message.subject}\n${message.body}`.includes(internal), false, internal);
+
+  assert.equal((await coach.list(artistId, now))[0].draftWaiting, true);
+  await assert.rejects(approvals.approve(artistId, row.id, actor.actorLabel, actor.actorOperatorId, { send: true }), /Only a pending campaign pitch/);
+  assert.equal(await client.auditEvent.count({ where: { artistId, action: "approval.created", aggregateId: row.id } }), 1);
+  assert.deepEqual(providerWork, []);
+});

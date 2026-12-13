@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
+import { CounterOfferDrafter } from "./counter-offer-drafter";
 
 const verdictLabel: Record<OfferEvaluation["verdict"], string> = {
   strong: "Strong", fair: "Fair", below_floor: "Below floor", unclear: "Unclear"
@@ -88,7 +89,14 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
   const takeHome = evaluation.takeHome && currency ? range(evaluation.takeHome, currency) : null;
   const minimum = evaluation.minimumTakeHomeMinor !== null && currency ? formatDealFee(evaluation.minimumTakeHomeMinor, currency) : null;
   const history = evaluation.history;
-  const canPrepare = Boolean(artistId && canManage && !waiting && !check.draftBlocked && nextStep.kind !== "accept");
+  const counters = check.counters?.status === "ready" ? check.counters : null;
+  const canDraft = Boolean(artistId && canManage && !waiting && !check.draftBlocked);
+  // With counter options, the drafter replaces the single floor counter.
+  const canPrepare = canDraft && nextStep.kind !== "accept" && !(counters && nextStep.kind === "counter");
+  const onPrepared = () => {
+    setPrepared(true);
+    router.refresh();
+  };
 
   async function prepare() {
     setBusy(true);
@@ -97,8 +105,7 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
       await scopedApiFetch(artistId)(`/offer-check/${check.source}/${encodeURIComponent(check.id)}/prepare-draft`, {
         method: "POST", json: { version: check.version }
       });
-      setPrepared(true);
-      router.refresh();
+      onPrepared();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not prepare the draft. Refresh Booking Inbox and try again.");
     } finally {
@@ -144,8 +151,20 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
         </details>
       ) : null}
       {nextStep.kind === "accept" ? <p className="font-medium">Accept after reviewing the date, pay, and contract terms.</p> : null}
-      {nextStep.kind === "counter" ? <p className="font-medium">{counter ? `Ask for a ${counter} guarantee, the band’s saved floor.` : "Ask whether there’s room to raise the guaranteed fee."}</p> : null}
+      {nextStep.kind === "counter" && !counters ? (
+        <>
+          <p className="font-medium">{counter ? `Ask for a ${counter} guarantee, the band’s saved floor.` : "Ask whether there’s room to raise the guaranteed fee."}</p>
+          {check.counters?.status === "unavailable" ? <p className="text-[var(--text-secondary)]">{check.counters.reason}</p> : null}
+        </>
+      ) : null}
+      {nextStep.kind === "counter" && counters ? <p className="font-medium">Choose a counter. Each one keeps the band at or above its floor.</p> : null}
       {question ? <p className="font-medium">{question}</p> : null}
+      {counters ? (
+        <CounterOfferDrafter
+          check={check} counters={counters} artistId={artistId} canPrepare={canDraft}
+          primary={nextStep.kind === "counter"} onPrepared={onPrepared}
+        />
+      ) : null}
       {waiting ? (
         <p role={prepared ? "status" : undefined}>
           Draft waiting in <Link href="/approvals" className="underline">Approvals</Link>. Review pay and contract terms{check.source === "agent" ? " before copying it to email" : ""}.

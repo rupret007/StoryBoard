@@ -35,7 +35,9 @@ send anything.
    Confirm with **Booked it** when the show is real, or release the date.
    Holds stay tentative. Nothing is written to a calendar until you approve it.
 3. If they sent terms, the **Offer check** on that reply compares the offer
-   with this band's numbers. A counter or a question is a draft in Approvals.
+   with this band's numbers. Pick a safe, target or stretch counter to see
+   take-home per member; each stays at or above your approved floor. A counter
+   or a question is a draft in Approvals.
    Money and contract language always wait for you.
 4. Answers you write are **Approvals** drafts. Approve, then Execute, to create
    a Gmail draft. You still send from Gmail unless you choose **Approve and

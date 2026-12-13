@@ -4,6 +4,7 @@ import { OFFER_TIMEZONE_UNCERTAIN } from "./offer-calendar";
 import { offerNet, offerNetMoney, type OfferNetInput } from "./offer-net";
 import type { OfferQuestion, OfferTerms } from "./offer-coach-terms";
 import { settlementDealGross } from "./settlement-sheet";
+import type { CounterOffers } from "./counter-offer";
 import type { ShowForecast } from "./show-forecast";
 
 type MoneyRange = { lowMinor: number; highMinor: number };
@@ -75,6 +76,8 @@ export type OfferCheckView = {
   draftWaiting: boolean;
   /** Internal read-only show forecast (SHOW_FORECAST_POLICY). Never part of a draft. */
   forecast?: ShowForecast | null;
+  /** Safe, target and stretch counters. Only the chosen amount ever reaches a draft. */
+  counters?: CounterOffers | null;
 };
 
 export const OFFER_QUESTIONS: Record<OfferQuestion, string> = {
@@ -192,6 +195,22 @@ function comparePay(history: OfferHistory | null | undefined, payout: MoneyRange
   return { scope: history.scope, source: history.source, count: amounts.length, medianMinor, position };
 }
 
+/** Performance pay less estimated band expenses and travel, split by the band's saved member shares. */
+export function offerTakeHome(input: OfferEvaluationInput, currency: string, feeMinor: number | null) {
+  const expensesMinor = nonNegative(input.expensesMinor) ? input.expensesMinor : null;
+  return offerNet({
+    feeMinor: feeMinor === null ? null : feeMinor - (expensesMinor ?? 0),
+    currency,
+    floorMinor: null,
+    floorCurrency: currency,
+    pastTravelMinor: nonNegative(input.recordedTravelMinor) ? input.recordedTravelMinor
+      : nonNegative(input.pastTravelMinor) ? input.pastTravelMinor : null,
+    pastTravelOn: input.pastTravelOn ?? null,
+    driveMinutes: nonNegative(input.driveMinutes) && input.driveMinutes <= 2880 ? input.driveMinutes : null,
+    members: input.members ?? []
+  });
+}
+
 /** Evaluate the saved offer without network calls, a clock, or booking/approval writes. */
 export function evaluateOffer(input: OfferEvaluationInput): OfferEvaluation {
   const terms = input.terms;
@@ -205,17 +224,7 @@ export function evaluateOffer(input: OfferEvaluationInput): OfferEvaluation {
   const payout = currency ? estimate.range : null;
   const expensesMinor = nonNegative(input.expensesMinor) ? input.expensesMinor : null;
   const guarantee = nonNegative(terms?.guaranteeMinor) ? terms!.guaranteeMinor : null;
-  const netFor = (feeMinor: number | null) => offerNet({
-    feeMinor: feeMinor === null ? null : feeMinor - (expensesMinor ?? 0),
-    currency: currency ?? "USD",
-    floorMinor: null,
-    floorCurrency: currency ?? "USD",
-    pastTravelMinor: nonNegative(input.recordedTravelMinor) ? input.recordedTravelMinor
-      : nonNegative(input.pastTravelMinor) ? input.pastTravelMinor : null,
-    pastTravelOn: input.pastTravelOn ?? null,
-    driveMinutes: nonNegative(input.driveMinutes) && input.driveMinutes <= 2880 ? input.driveMinutes : null,
-    members: input.members ?? []
-  });
+  const netFor = (feeMinor: number | null) => offerTakeHome(input, currency ?? "USD", feeMinor);
   const low = netFor(payout?.lowMinor ?? (currency ? guarantee : null));
   const high = payout && payout.highMinor !== payout.lowMinor ? netFor(payout.highMinor) : low;
   const takeHome = payout ? { lowMinor: low.netMinor!, highMinor: high.netMinor! } : null;
