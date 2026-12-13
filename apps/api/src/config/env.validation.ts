@@ -1,3 +1,4 @@
+import { isSafeSentryRelease, sentryReleaseName } from "@storyboard/shared";
 import { z } from "zod";
 
 const socialCaptionCallLimit = z.number().int().min(0).max(2_147_483_647);
@@ -286,12 +287,14 @@ const envSchema = z
     SENTRY_RELEASE: z.preprocess(
       (value) => {
         if (typeof value !== "string") return value;
-        const trimmed = value.trim();
-        return trimmed === "" ? undefined : trimmed;
+        if (value.trim() === "") return undefined;
+        // Keep an unsafe raw value so the refine below rejects it, including a
+        // leading invisible character that trim() would otherwise strip.
+        return sentryReleaseName(value) ?? value;
       },
       z.string().max(200).refine(
-        (value) => !hasAsciiControl(value) && !/\s/.test(value) && !value.includes("://"),
-        "must be a release name up to 200 characters, without spaces or a URL"
+        (value) => isSafeSentryRelease(value),
+        "must be a release name up to 200 characters, without spaces, a URL, credentials, a path, or hidden characters"
       ).optional()
     )
   })

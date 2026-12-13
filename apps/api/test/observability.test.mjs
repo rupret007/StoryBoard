@@ -90,6 +90,12 @@ test("a configured Sentry release is attached and a blank release is omitted", (
   assert.equal(getClient().getOptions().release, undefined);
   assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, SENTRY_RELEASE: "  storyboard@abc123  " }, recordingTransport), true);
   assert.equal(getClient().getOptions().release, "storyboard@abc123");
+  assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, SENTRY_RELEASE: "user:pass@host" }, recordingTransport), true);
+  assert.equal(getClient().getOptions().release, undefined);
+  assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, SENTRY_RELEASE: "sha/../name" }, recordingTransport), true);
+  assert.equal(getClient().getOptions().release, undefined);
+  assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, SENTRY_RELEASE: "abc\u200bdef" }, recordingTransport), true);
+  assert.equal(getClient().getOptions().release, undefined);
   assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, NODE_ENV: "production" }, recordingTransport), true);
   assert.equal(getClient().getOptions().release, undefined);
   assert.equal(getClient().getOptions().environment, "production");
@@ -127,6 +133,17 @@ test("the reporting filter answers like Nest and reports only failures that were
     assert.equal(event.request, undefined);
   }
   assert.equal(sent.join("\n").includes("tok123secret"), false);
+});
+
+test("compose passes SENTRY_RELEASE into the API runtime environment", () => {
+  const app = readFileSync(new URL("../../../docker-compose.app.yml", import.meta.url), "utf8");
+  const production = readFileSync(new URL("../../../docker-compose.production.yml", import.meta.url), "utf8");
+  const appApi = app.split("\n  api:\n")[1]?.split("\n  web:\n")[0] ?? "";
+  const prodApi = production.split("\n  api:\n")[1]?.split("\n  web:\n")[0] ?? "";
+  assert.match(appApi, /args:\n\s+SENTRY_RELEASE: \$\{SENTRY_RELEASE:-\}/);
+  assert.match(appApi, /environment:[\s\S]*SENTRY_RELEASE: \$\{SENTRY_RELEASE:-\}/);
+  assert.match(prodApi, /SENTRY_RELEASE: \$\{SENTRY_RELEASE:-\}/);
+  assert.doesNotMatch(prodApi, /^\s+build:/m);
 });
 
 test("the API image accepts an optional Sentry release build arg", () => {

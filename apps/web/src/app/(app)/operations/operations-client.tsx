@@ -18,6 +18,7 @@ import { BriefcaseBusiness, CalendarDays, ListMusic, Pencil, Plus, Rocket, Save,
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { ApiHttpError, apiFetch, publicApiBaseUrl } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import type { ArtistProject, BandEvent, BandMember, BookingOpportunity, Contact, DealOffer, DocumentTemplate, Expense, Invoice, MemberUnavailability, MemberUnavailabilityRule, Setlist, Settlement, ShowReadiness, Song, Venue } from "@/lib/types";
 
 type Tab = OpsWorkspaceTab;
@@ -141,6 +142,7 @@ function Events({ eventsAvailable, events, readiness, members, contacts, venues,
       const saved = await create("/events", {
         type, title, startsAt: startsAt ? new Date(startsAt).toISOString() : null, status: "draft", currency: "USD"
       });
+      if (type === "gig") captureBandEvent("show_created", { status: "draft" });
       setTitle((current) => current === title ? "" : current);
       if (saved && typeof saved === "object" && "id" in saved && typeof saved.id === "string") setCreatedEventId(saved.id);
     } catch {

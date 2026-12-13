@@ -20,7 +20,7 @@ import {
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
-import { grokBotNeedsLivePoll, grokBotPollDelay, handoffDispatchAlert, handoffDispatchInFlight, scrubbedBriefingCopy } from "./grok-bot-live";
+import { GROKBOT_LIVE_POLL_MS, freshDispatchPendingUnlockAt, grokBotNeedsLivePoll, grokBotPollDelay, handoffDispatchAlert, handoffDispatchInFlight, scrubbedBriefingCopy } from "./grok-bot-live";
 
 export type GrokBotHandoff = {
   id: string;
@@ -93,6 +93,8 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
   const [resultFor, setResultFor] = useState("");
   const [briefingCopy, setBriefingCopy] = useState<{ id: string; mode: "copied" | "manual"; text: string } | null>(null);
   const [writes, setWrites] = useState(0);
+  const [dispatchClock, setDispatchClock] = useState(Date.now());
+  const [liveChecking, setLiveChecking] = useState(false);
   const artistRef = useRef(artistId);
   const copyEpoch = useRef(0);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -216,13 +218,26 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
 
   const openSuggestions = suggestions.filter((item) => !prepared[suggestionKey(item)]);
   const livePoll = grokBotNeedsLivePoll(rows);
+  const unlockAt = freshDispatchPendingUnlockAt(rows, dispatchClock);
   useEffect(() => {
-    if (!livePoll || typeof document === "undefined") return;
+    if (unlockAt == null) return;
+    const timer = setTimeout(() => setDispatchClock(unlockAt), Math.max(0, unlockAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [unlockAt]);
+  useEffect(() => {
+    if (!livePoll || typeof document === "undefined") {
+      setLiveChecking(false);
+      return;
+    }
     let stopped = false;
     let inFlight = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const fetchForBand = scopedApiFetch(artistId);
+    const publish = () => {
+      if (!mounted.current) return;
+      setLiveChecking(!stopped && !document.hidden);
+    };
     const clearTimer = () => {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -234,7 +249,10 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
       timer = setTimeout(poll, delay);
     };
     function poll() {
-      if (stopped || document.hidden || inFlight) return;
+      if (stopped || document.hidden || inFlight) {
+        if (!stopped && document.hidden) publish();
+        return;
+      }
       inFlight = true;
       void fetchForBand<GrokBotHandoffList>("/grokbot/escalations").then((list) => {
         if (stopped) return;
@@ -247,12 +265,14 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
       }).finally(() => {
         inFlight = false;
         if (stopped) {
+          publish();
           clearTimer();
           return;
         }
         const delay = grokBotPollDelay(failures);
         if (delay == null) {
           stopped = true;
+          publish();
           clearTimer();
           return;
         }
@@ -260,16 +280,19 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
       });
     }
     const onVisibility = () => {
+      publish();
       if (document.hidden || stopped) return;
       clearTimer();
       poll();
     };
-    schedule(grokBotPollDelay(0) ?? 6_000);
+    publish();
+    schedule(grokBotPollDelay(0) ?? GROKBOT_LIVE_POLL_MS);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       stopped = true;
       clearTimer();
       document.removeEventListener("visibilitychange", onVisibility);
+      if (mounted.current) setLiveChecking(false);
     };
   }, [livePoll, artistId, writes]);
 
@@ -332,11 +355,19 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
       </section>
 
       <section className="sb-card space-y-3 p-4" aria-label="Handoffs">
-        <h2 className="text-lg font-semibold">Handoffs</h2>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-lg font-semibold">Handoffs</h2>
+          {liveChecking ? (
+            <p data-testid="grokbot-live-poll" role="status" className="inline-flex min-h-11 max-w-full items-center gap-2 text-sm text-[var(--text-muted)]">
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[var(--success)]" />
+              {`Live · checking every ${GROKBOT_LIVE_POLL_MS / 1000}s`}
+            </p>
+          ) : null}
+        </div>
         {rows.length ? (
           <ul className="space-y-3">
             {rows.map((row) => {
-              const dispatchInFlight = handoffDispatchInFlight(row);
+              const dispatchInFlight = handoffDispatchInFlight(row, dispatchClock);
               const statusText = dispatchInFlight
                 ? "Sending this handoff to Grok Bot"
                 : row.status === "not_configured" && initial.configured

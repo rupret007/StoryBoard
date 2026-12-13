@@ -369,3 +369,55 @@ export function scrubAnalyticsProperties(properties: Record<string, unknown>): R
   scrubbed.$geoip_disable = true;
   return scrubbed;
 }
+
+const SENTRY_RELEASE_MAX = 200;
+
+/**
+ * Bidi overrides, zero-width marks, and other invisible characters that must
+ * not hide a credential or a path inside a release name.
+ */
+function hasHiddenReleaseChar(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f || (code >= 0x80 && code <= 0x9f)) return true;
+    if (code === 0x00ad || code === 0x034f || code === 0x061c || code === 0x180e || code === 0xfeff) return true;
+    if (code === 0x2028 || code === 0x2029) return true;
+    if (code >= 0x200b && code <= 0x200f) return true;
+    if (code >= 0x202a && code <= 0x202e) return true;
+    if (code === 0x2060 || (code >= 0x2066 && code <= 0x206f)) return true;
+    if (code >= 0xfff9 && code <= 0xfffb) return true;
+  }
+  return false;
+}
+
+/**
+ * `user:pass@` or `user:pass@host`. `package@version` has no password colon
+ * and stays a valid release name.
+ */
+function hasEmbeddedReleaseCredentials(value: string): boolean {
+  return /:[^@\s]*@/.test(value);
+}
+
+/** True for a trimmed release name that is safe to publish on an error event. */
+export function isSafeSentryRelease(value: string): boolean {
+  if (!value || value.length > SENTRY_RELEASE_MAX) return false;
+  if (/\s/.test(value) || value.includes("://")) return false;
+  if (value.includes("/") || value.includes("..")) return false;
+  if (hasEmbeddedReleaseCredentials(value) || hasHiddenReleaseChar(value)) return false;
+  return true;
+}
+
+/**
+ * A non-secret Sentry release name. Blank, spaced, URL-shaped, credentialed,
+ * path-like, and hidden-character values are omitted so a missing or mistaken
+ * env var never blocks startup and never tags an event with a secret.
+ * `package@version` and a git SHA stay valid.
+ */
+export function sentryReleaseName(value: string | undefined | null): string | undefined {
+  if (typeof value !== "string") return undefined;
+  // Trim would strip a leading BOM and publish a different name. Reject first.
+  if (hasHiddenReleaseChar(value)) return undefined;
+  const trimmed = value.trim();
+  if (!isSafeSentryRelease(trimmed)) return undefined;
+  return trimmed;
+}

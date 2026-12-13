@@ -198,6 +198,25 @@ test("SENTRY_RELEASE is optional, trimmed, and rejected when it is a URL or too 
   );
 });
 
+test("SENTRY_RELEASE rejects credentials, hidden characters, and path traversal", () => {
+  for (const value of [
+    "user:pass@host",
+    "user:pass@",
+    "storyboard:secret@sha",
+    "release/sha",
+    "../sha",
+    "sha/../name",
+    "abc\u200bdef",
+    "\u202eabc123",
+    "\ufeffabc123",
+    "sha\u200edef"
+  ]) {
+    assert.throws(() => envMod.validateEnv(base({ SENTRY_RELEASE: value })), /SENTRY_RELEASE/, value);
+  }
+  assert.equal(envMod.validateEnv(base({ SENTRY_RELEASE: "storyboard@1.2.3" })).SENTRY_RELEASE, "storyboard@1.2.3");
+  assert.equal(envMod.validateEnv(base({ SENTRY_RELEASE: "abc123def" })).SENTRY_RELEASE, "abc123def");
+});
+
 test("DIRECT_DATABASE_URL is optional and blank means the pooled URL stays in charge", () => {
   assert.equal(envMod.validateEnv(base()).DIRECT_DATABASE_URL, undefined);
   assert.equal(envMod.validateEnv(base({ DIRECT_DATABASE_URL: "  " })).DIRECT_DATABASE_URL, undefined);

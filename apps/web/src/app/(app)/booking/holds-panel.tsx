@@ -6,6 +6,7 @@ import { CalendarClock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { captureBandEvent } from "@/lib/observability/band-events";
 import { formatHoldsCopyText } from "@/lib/holds-copy";
 
 export type HoldItem = {
@@ -94,6 +95,7 @@ export function HoldsPanel({ artistId, canManage, holds, opportunities, loadErro
       await scopedApiFetch(artistId)(`/booking/opportunities/${encodeURIComponent(opportunityId)}/hold`, {
         method: "POST", json: { date, expiresOn, ...(acknowledgeConflicts ? { acknowledgeConflicts: true } : {}) }
       });
+      captureBandEvent("hold_created", { status: "held" });
       setConflict(false);
       setMessage("Date held. Nothing was sent and no calendar was changed.");
       setOpportunityId("");

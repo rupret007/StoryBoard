@@ -38,6 +38,28 @@ export function scrubbedBriefingCopy(briefing: { text?: string | null; packet?: 
 }
 
 /**
+ * Wall-clock instant when the oldest fresh `dispatch pending` row becomes
+ * retryable. Null when none of the failed pending rows are still inside the
+ * stale TTL. A row with no timestamp stays locked and does not schedule a wait.
+ * The instant is one millisecond past the TTL so a `<=` in-flight check unlocks.
+ */
+export function freshDispatchPendingUnlockAt(
+  rows: ReadonlyArray<{ status: string; lastError?: string | null; updatedAt?: string | null }>,
+  now = Date.now()
+): number | null {
+  let soonest: number | null = null;
+  for (const row of rows) {
+    if (row.status !== "failed" || row.lastError !== "dispatch pending") continue;
+    const updated = Date.parse(row.updatedAt ?? "");
+    if (!Number.isFinite(updated)) continue;
+    if (now - updated > DISPATCH_PENDING_STALE_MS) continue;
+    const unlockAt = updated + DISPATCH_PENDING_STALE_MS + 1;
+    if (soonest === null || unlockAt < soonest) soonest = unlockAt;
+  }
+  return soonest;
+}
+
+/**
  * True while a send is still in flight. A missing timestamp stays in flight so
  * a fresh pending row is not retried before the API can prove it is stale.
  */

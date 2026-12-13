@@ -9,6 +9,7 @@ import ts from "typescript";
 import { ApiHttpError } from "../src/lib/api.ts";
 
 const require = createRequire(import.meta.url);
+const bandEvents = [];
 const flatten = (node) => Array.isArray(node) ? node.flatMap(flatten) :
   node?.props ? [node, ...flatten(node.props.children)] : [];
 const content = (node) => Array.isArray(node) ? node.map(content).join("") : node?.props
@@ -32,7 +33,13 @@ function load(path, api) {
     },
     "@/lib/api": { ApiHttpError, apiFetch: api, scopedApiFetch: () => api },
     "./booking-conflict-warning": { BookingDatePreview: () => null },
-    "@storyboard/ui": { Badge: "span" }
+    "@storyboard/ui": { Badge: "span" },
+    "@/lib/observability/band-events": {
+      captureBandEvent(event, properties) {
+        bandEvents.push({ event, properties: { ...properties } });
+        return { sent: true, properties };
+      }
+    }
   };
   runInNewContext(compiled, { exports, AbortSignal, require: (name) => modules[name] ?? require(name),
     FormData: class { constructor(fields) { this.fields = fields; } get(key) { return this.fields[key]; } } });
@@ -55,6 +62,7 @@ test("venue scheduling month toggles and season chip use the recorded programmin
 });
 
 test("Booked it labels its form and submits the date and fee to the selected artist", async () => {
+  bandEvents.length = 0;
   const render = load("../src/app/(app)/booking/booked-form.tsx", async (path, options) => {
     assert.equal(path, "/booking/opportunities/example-pitch/booked");
     assert.equal(options.artistId, "test-band");
@@ -74,6 +82,9 @@ test("Booked it labels its form and submits the date and fee to the selected art
   controls[0].props.onSubmit({ preventDefault() {}, currentTarget: { date: "2030-02-15", fee: "250.00" } });
   await setImmediate();
   assert.equal(saved?.stage, "confirmed");
+  assert.deepEqual(bandEvents, [{ event: "show_created", properties: { status: "confirmed" } }]);
+  assert.equal(JSON.stringify(bandEvents).includes("2030"), false);
+  assert.equal(JSON.stringify(bandEvents).includes("250"), false);
 });
 
 test("each venue row has a genres field that saves with the row", () => {

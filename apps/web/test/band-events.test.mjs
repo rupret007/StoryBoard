@@ -96,7 +96,10 @@ test("band events send only structural tokens and never PII fields", () => {
     "grokbot_handoff_created",
     "grokbot_handoff_approved",
     "grokbot_handoff_retried",
-    "grokbot_handoff_copied"
+    "grokbot_handoff_copied",
+    "offer_evaluated",
+    "hold_created",
+    "show_created"
   ]);
   assert.deepEqual(plain(bandEventProperties({ surface: "setlist", action: "save", body: "lyrics" })), {
     surface: "setlist",
@@ -168,6 +171,68 @@ test("Grok Bot funnel events keep only type and dispatch status", () => {
   });
   assert.equal(thrown.sent, false);
   assert.deepEqual(plain(thrown.properties), { type: "negotiate" });
+});
+
+test("booking funnel events keep only a verdict or status and survive a disabled or throwing client", () => {
+  const calls = [];
+  const client = {
+    enabled: true,
+    capture: (event, properties) => calls.push({ event, properties })
+  };
+  const pii = {
+    verdict: "strong",
+    status: "held",
+    venue: "Example Hall",
+    date: "2027-03-13",
+    amount: "400.00",
+    fee: "$400",
+    notes: "Two sets and a late load-in",
+    email: "booker@venue.example",
+    phone: "+1 214 555 0100",
+    summary: "Call Example Hall about Friday"
+  };
+  const offer = captureBandEvent("offer_evaluated", { ...pii, verdict: "below_floor" }, client);
+  assert.equal(offer.sent, true);
+  assert.deepEqual(plain(offer.properties), { verdict: "below_floor" });
+  const hold = captureBandEvent("hold_created", { ...pii, status: "held" }, client);
+  assert.deepEqual(plain(hold.properties), { status: "held" });
+  const show = captureBandEvent("show_created", { ...pii, status: "confirmed" }, client);
+  assert.deepEqual(plain(show.properties), { status: "confirmed" });
+  for (const verdict of ["strong", "fair", "pass", "unknown", "unclear"]) {
+    assert.deepEqual(plain(captureBandEvent("offer_evaluated", { verdict }, client).properties), { verdict });
+  }
+  for (const status of ["active", "expiring", "expired", "no_expiry", "draft", "hold", "accepted", "booked"]) {
+    assert.deepEqual(plain(captureBandEvent("show_created", { status }, client).properties), { status });
+  }
+  calls.length = 0;
+  const dropped = captureBandEvent("offer_evaluated", {
+    verdict: "Example Hall on Friday",
+    status: "booker@venue.example",
+    venue: "Example Hall",
+    notes: "Guarantee $400"
+  }, client);
+  assert.equal(dropped.sent, true);
+  assert.deepEqual(plain(dropped.properties), {});
+  assert.deepEqual(plain(calls), [{ event: "offer_evaluated", properties: {} }]);
+  const payload = JSON.stringify(calls);
+  for (const secret of ["Example Hall", "Friday", "booker@venue.example", "400", "Guarantee", "214"]) {
+    assert.equal(payload.includes(secret), false, secret);
+  }
+
+  calls.length = 0;
+  const disabled = captureBandEvent("hold_created", { status: "held", venue: "Example Hall", email: "booker@venue.example" }, {
+    enabled: false,
+    capture: (event, properties) => calls.push({ event, properties })
+  });
+  assert.equal(disabled.sent, false);
+  assert.deepEqual(plain(disabled.properties), { status: "held" });
+  assert.deepEqual(calls, []);
+  const thrown = captureBandEvent("show_created", { status: "draft", notes: "Example Hall $400" }, {
+    enabled: true,
+    capture() { throw new Error("posthog down"); }
+  });
+  assert.equal(thrown.sent, false);
+  assert.deepEqual(plain(thrown.properties), { status: "draft" });
 });
 
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {

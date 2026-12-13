@@ -16,7 +16,7 @@ const opportunities = [
   { id: "o5", title: "Example Lounge show", stage: "offer" }
 ];
 
-function load(requests, refreshes, respond = async () => ({}), globals = {}) {
+function load(requests, refreshes, respond = async () => ({}), globals = {}, events = null) {
   let component;
   const { HoldsPanel } = loadWebModule("../src/app/(app)/booking/holds-panel.tsx", {
     globals,
@@ -26,6 +26,7 @@ function load(requests, refreshes, respond = async () => ({}), globals = {}) {
       "lucide-react": { CalendarClock: "svg" },
       "next/navigation": { useRouter: () => ({ refresh() { refreshes.push(1); } }) },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
+      ...(events ? { "@/lib/observability/band-events": { captureBandEvent(event, properties) { events.push({ event, properties: { ...properties } }); return { sent: true, properties }; } } } : {}),
       react: {
         useState: (initial) => component.useState(initial),
         useRef: (initial) => ({ current: initial }),
@@ -70,11 +71,12 @@ test("holds show their state, dates and what else is on that day; release says n
 
 test("a conflict stops the hold and offers hold anyway; a clean hold says no calendar changed", async () => {
   const requests = [];
+  const events = [];
   let conflict = true;
   const component = load(requests, [], async () => {
     if (conflict) throw new Error(`${HOLD_CONFLICT_PREFIX} Another show. Check with the band, then hold anyway if it still works.`);
     return {};
-  });
+  }, {}, events);
   const props = { artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([]) };
   assert.match(text(component.render(props)), /No dates on hold/);
   assert.equal(button(component.render(props), "Hold anyway"), undefined);
@@ -89,6 +91,7 @@ test("a conflict stops the hold and offers hold anyway; a clean hold says no cal
   await new Promise(setImmediate);
   let tree = component.render(props);
   assert.match(text(elements(tree).find(({ props: p }) => p?.role === "alert")), /Conflicts on that date: Another show/);
+  assert.deepEqual(events, []);
   conflict = false;
   button(tree, "Hold anyway").props.onClick();
   await new Promise(setImmediate);
@@ -99,6 +102,11 @@ test("a conflict stops the hold and offers hold anyway; a clean hold says no cal
   tree = component.render(props);
   assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /Nothing was sent and no calendar was changed/);
   assert.equal(button(tree, "Hold anyway"), undefined);
+  assert.deepEqual(events, [{ event: "hold_created", properties: { status: "held" } }]);
+  const payload = JSON.stringify(events);
+  for (const secret of ["2027-03-13", "2027-02-01", "Example", "o2"]) {
+    assert.equal(payload.includes(secret), false, secret);
+  }
 });
 
 test("viewers only read; a failed load is not an empty list", () => {

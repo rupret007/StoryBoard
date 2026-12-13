@@ -10,7 +10,7 @@ function mount(requests) {
       "@/lib/api": { scopedApiFetch: (band) => async (path, init) => { requests.push([band, path, init]); } },
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
-      react: { useState: (initial) => component.useState(initial) }
+      react: { useState: (initial) => component.useState(initial), useEffect() {} }
     }
   });
   component = mountComponent(OfferCheckCard);
@@ -36,6 +36,47 @@ const text = (node) => {
   return node?.props ? text(node.props.children) : "";
 };
 const button = (tree) => elements(tree).find(({ type }) => type === "button");
+
+test("showing an offer check records only the verdict", () => {
+  const events = [];
+  let effect = () => {};
+  let component;
+  const { OfferCheckCard } = loadWebModule("../src/app/(app)/booking-inbox/offer-check-card.tsx", {
+    imports: {
+      "@storyboard/ui": { Badge: "span" },
+      "@/lib/api": { scopedApiFetch: () => async () => ({}) },
+      "@/lib/observability/band-events": {
+        captureBandEvent(event, properties) {
+          events.push({ event, properties: { ...properties } });
+          return { sent: true, properties };
+        }
+      },
+      "next/link": { default: "a" },
+      "next/navigation": { useRouter: () => ({ refresh() {} }) },
+      react: {
+        useState: (initial) => component.useState(initial),
+        useEffect(fn) { effect = fn; }
+      }
+    }
+  });
+  component = mountComponent(OfferCheckCard);
+  const noisy = {
+    ...check,
+    evaluation: {
+      ...check.evaluation,
+      verdict: "strong",
+      reasons: ["Example Hall offered $400 on 2027-03-13. Email booker@venue.example."],
+      assumptions: ["Call +1 214 555 0100"]
+    }
+  };
+  component.render({ check: noisy, artistId: "test-band", canManage: true });
+  effect();
+  assert.deepEqual(events, [{ event: "offer_evaluated", properties: { verdict: "strong" } }]);
+  const payload = JSON.stringify(events);
+  for (const secret of ["Example Hall", "400", "2027", "booker@venue.example", "214"]) {
+    assert.equal(payload.includes(secret), false, secret);
+  }
+});
 
 test("the offer card shows a range, its assumptions, member shares and a single draft-only action", async () => {
   const requests = [];

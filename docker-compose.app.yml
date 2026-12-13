@@ -70,7 +70,9 @@ services:
       dockerfile: Dockerfile.api
       args:
         SENTRY_RELEASE: ${SENTRY_RELEASE:-}
-    environment: *api_environment
+    environment:
+      <<: *api_environment
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
     ports:
       - "${API_PORT:-4000}:4000"
     depends_on:

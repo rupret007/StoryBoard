@@ -14,11 +14,38 @@ const {
   scrubSentryEvent,
   scrubText,
   scrubUrl,
-  scrubValue
+  scrubValue,
+  sentryReleaseName
 } = shared;
 
 const FEED_TOKEN = "f3Kq9ZpX2mN7vB4cR8tY1wL6hJ0sD5gA3eU9iO2pQ7xC";
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJvcGVyYXRvci0xIn0.c2lnbmF0dXJlLXZhbHVlLWhlcmU";
+
+test("a Sentry release keeps package@version and drops credentials, paths, and hidden characters", () => {
+  assert.equal(sentryReleaseName("  storyboard@abc123  "), "storyboard@abc123");
+  assert.equal(sentryReleaseName("web@sha"), "web@sha");
+  assert.equal(sentryReleaseName("storyboard@1.2.3"), "storyboard@1.2.3");
+  assert.equal(sentryReleaseName("abc123def"), "abc123def");
+  assert.equal(sentryReleaseName("   "), undefined);
+  assert.equal(sentryReleaseName(null), undefined);
+  for (const unsafe of [
+    "user:pass@host",
+    "user:pass@",
+    "storyboard:secret@sha",
+    "https://publickey@o11.ingest.sentry.io/22",
+    "release/sha",
+    "../sha",
+    "sha/../name",
+    "release name",
+    "abc\u200bdef",
+    "\u202eabc123",
+    "\ufeffabc123",
+    "sha\u200edef",
+    "a".repeat(201)
+  ]) {
+    assert.equal(sentryReleaseName(unsafe), undefined, unsafe);
+  }
+});
 
 test("calendar feed links keep their shape but never their token", () => {
   assert.equal(scrubUrl(`https://api.storyboard.test/calendar-feed/${FEED_TOKEN}.ics`), "https://api.storyboard.test/calendar-feed/[Filtered].ics");
