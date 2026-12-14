@@ -239,3 +239,24 @@ test("two different state codes in one region fail closed", () => {
     }
   }
 });
+
+test("or before another state code fails closed", () => {
+  const cities = [["Bangor", "ME"], ["Tulsa", "OK"], ["Dallas", "TX"], ["Winston-Salem", "NC"]];
+  const codes = ["me", "ME", "nh", "NH", "ok", "OK", "tx", "TX", "la", "LA", "ga", "GA", "or", "OR", "in", "IN"];
+  const joins = [", or ", " or "];
+  for (const [city, home] of cities) {
+    for (const own of [home, home.toLowerCase()]) {
+      for (const join of joins) {
+        const same = `${city}, ${own}${join}${own}`;
+        assert.equal(regionMatch([home], { city, region: same }).status, "match", same);
+        for (const other of codes) {
+          const otherState = normalizeUsState(other);
+          const region = `${city}, ${own}${join}${other}`;
+          const status = regionMatch([home], { city, region }).status;
+          if (!otherState || otherState === home) assert.equal(status, "match", region);
+          else assert.equal(status, "no_match", region);
+        }
+      }
+    }
+  }
+});

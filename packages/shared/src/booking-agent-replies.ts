@@ -10,14 +10,18 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
  * "take us off" is an opt-out when the clause starts as a mailing list
  * ("off your/the/our/this list", optionally mailing, email, newsletter or
  * contact), or when the clause ends there. The word right before "list"
- * must not be hold, guest, waiting, wait or roster. The words after
- * "for" are a reschedule only when the whole tail, once politeness and
- * trailing punctuation are stripped, is one occasion: an optional
+ * must not be hold, guest, waiting, wait or roster. A "list for <tail>"
+ * is cut at the first comma, semicolon, period, dash, because, since, as,
+ * we, i, or newline, then politeness and a possessive 's are stripped.
+ * An empty tail, or one on the permanent allowlist (shows, gigs,
+ * booking(s), dates, now, a while, emails, mailing, outreach, the season,
+ * the year), is an opt-out. A permanence word anywhere (future, good,
+ * permanently, all, any, anymore, ever) is too. One occasion — optional
  * determiner, a core (weekday, day, month and day, numeric date, tonight,
- * tomorrow, weekend), and an optional head (night, show, gig, date, set,
- * slot), or a determiner plus that head alone. Anything else stays an
- * opt-out, and a permanence word (future, good, permanently, all, any,
- * anymore, ever) always does. "Off of" is the same list, and so is "take our bar
+ * tomorrow, weekend, or weekend of a date), optional head (night, show,
+ * gig, date, set, slot), or a determiner plus that head — is a reschedule.
+ * Any other tail is unclear: a person reads it. It is not an opt-out.
+ * "Off of" is the same list, and so is "take our bar
  * off your list". "drop" and "get" count only in front of a list
  * ("drop us off the mailing list"). A sentence that merely ends on
  * "drop off" or "take off" is logistics, not an opt-out. The bare end of a
@@ -105,16 +109,26 @@ function occasionCoreLength(tokens: string[], index: number): number | null {
 
 /**
  * Optional determiner, then a core, then an optional head.
- * Or a determiner and a head with no core ("that show"). The whole tail must match.
+ * Or a determiner and a head with no core ("that show").
+ * "the weekend of the 18th" is the weekend core plus a date.
+ * The whole tail must match.
  */
 function occasionGrammar(tokens: string[]): boolean {
   if (!tokens.length) return false;
   let index = 0;
   const hasDeterminer = LIST_DETERMINER_WORD.has(tokens[0] ?? "");
   if (hasDeterminer) index = 1;
+  const coreAt = index;
   const core = occasionCoreLength(tokens, index);
   if (core === null) return hasDeterminer && tokens.length === 2 && LIST_HEAD.has(tokens[1] ?? "");
   index += core;
+  if (tokens[coreAt] === "weekend" && tokens[index] === "of") {
+    index += 1;
+    if (LIST_DETERMINER_WORD.has(tokens[index] ?? "")) index += 1;
+    const inner = occasionCoreLength(tokens, index);
+    if (inner === null) return false;
+    index += inner;
+  }
   if (index === tokens.length) return true;
   return index === tokens.length - 1 && LIST_HEAD.has(tokens[index] ?? "");
 }
@@ -125,15 +139,37 @@ function occasionClause(after: string): string {
   return (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
 }
 
-/** "for Friday night, thanks" is one night. "for shows" and "for good" are not. */
-function datedListRemoval(after: string): boolean {
+/** First comma, semicolon, period, dash, or explanation word ends the tail. */
+const LIST_TAIL_CUT = /[,;.\n\u2013\u2014-]|\b(?:because|since|as|we|i)\b/i;
+
+function normalizeListTail(raw: string): string {
+  const match = LIST_TAIL_CUT.exec(raw);
+  const cut = match ? raw.slice(0, match.index) : raw;
+  return stripTrailingOccasionNoise(cut).replace(/['’]s\b/gi, "").replace(/\s+/g, " ").trim();
+}
+
+/** Whole-tail removal that is not one night: "for shows", "for a while", "for the season". */
+function permanentTail(text: string) {
+  return /^(?:(?:the|this|that|our)\s+)?(?:shows|gigs|bookings|booking|dates|emails|mailing|outreach)$/.test(text)
+    || /^(?:now|a while|the season|the year|any more)$/.test(text);
+}
+
+/**
+ * "for Friday night, we double booked" is one night. "for shows" and "for good" opt out.
+ * A tail that is neither an occasion nor permanent is unclear, not an opt-out.
+ * No "for" means the caller keeps the bare-list opt-out.
+ */
+function listForTail(after: string): Exclude<TakeOffRead, "none"> | null {
   const clause = occasionClause(after);
   const afterList = clause.match(/\blist\b([\s\S]*)$/i)?.[1] ?? "";
   const tail = afterList.match(/^\s*for\b([\s\S]*)$/i)?.[1];
-  if (tail === undefined) return false;
-  const tokens = takeOffTokens(stripTrailingOccasionNoise(tail));
-  if (tokens.some((token) => LIST_PERMANENT.has(token))) return false;
-  return occasionGrammar(tokens);
+  if (tail === undefined) return null;
+  const normalized = normalizeListTail(tail);
+  if (!normalized) return "opt_out";
+  const tokens = takeOffTokens(normalized);
+  if (tokens.some((token) => LIST_PERMANENT.has(token)) || permanentTail(normalized)) return "opt_out";
+  if (occasionGrammar(tokens)) return "schedule";
+  return "ambiguous";
 }
 
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
@@ -182,7 +218,7 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
     return "opt_out";
   }
   const listed = clauseTokens(after);
-  if (mailingListAtStart(listed)) return datedListRemoval(after) ? "schedule" : "opt_out";
+  if (mailingListAtStart(listed)) return listForTail(after) ?? "opt_out";
   // Dropping a hold list is not a date move. A person reads it, and nothing is blocked.
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(listed)) return "opt_out";

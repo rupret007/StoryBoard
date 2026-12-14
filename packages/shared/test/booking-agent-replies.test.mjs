@@ -196,7 +196,11 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     "take us off the list for the 18th", "Take us off the list for the 18th.",
     "Please take us off the list for the 18th", "take us off the list for Friday",
     "take us off the list for Dec 20", "take us off the list for that show",
-    "take us off the list for this weekend"
+    "take us off the list for this weekend",
+    "take us off the list for Friday's show",
+    "take us off the list for this Friday's show",
+    "take us off the list for Friday night, we double booked",
+    "take us off the list for the weekend of the 18th"
   ];
   for (const text of schedules) {
     assert.equal(readTakeOff(text), "schedule", text);
@@ -270,7 +274,7 @@ test("every determiner, occasion, head, politeness and punctuation is a reschedu
 });
 
 test("every permanence word with politeness stays an opt-out", () => {
-  const forms = ["future", "good", "permanently", "all", "any", "anymore", "ever", "future shows", "all future booking", "the 18th and all future", "friday and all future", "any shows", "good night"];
+  const forms = ["future", "good", "permanently", "all", "any", "anymore", "ever", "future shows", "all future booking", "the 18th and all future", "friday and all future", "any shows", "good night", "shows", "gigs", "the shows", "the gigs", "booking", "bookings", "dates", "now", "a while", "emails", "mailing", "outreach", "the season", "the year", "any more"];
   const politeness = ["", " thanks", ", thanks", " please", ", please", " thank you", " thx", " ty", " cheers", " sorry", " 🙏", " thanks please"];
   const punctuation = ["", ".", "!"];
   const today = "2026-12-13";
@@ -287,6 +291,31 @@ test("every permanence word with politeness stays an opt-out", () => {
           fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
         }).kind, "opt_out", text);
       }
+    }
+  }
+});
+
+test("an unparsed list-for tail is unclear on every reader", () => {
+  const tails = ["loading dock", "soundcheck", "green room", "other band", "parking lot", "merch table", "side stage", "back line", "the purple wagon", "our cousin", "the loader's bay", "the weekend of the band"];
+  const follows = ["", ".", "!", ", we double booked", "; since the room changed", " because the truck broke", " as discussed", " we already have a band", " i meant someone else"];
+  const today = "2026-12-13";
+  const seen = new Set();
+  for (const tail of tails) {
+    for (const follow of follows) {
+      const text = `take us off the list for ${tail}${follow}`;
+      if (seen.has(text)) continue;
+      seen.add(text);
+      assert.equal(readTakeOff(text), "ambiguous", text);
+      assert.equal(classify("", text, today, { checkAutomated: false }).kind, "unknown", text);
+      const logged = readLoggedReply(text, today);
+      assert.equal(logged.optOut, false, text);
+      assert.equal(logged.intent, "unknown", text);
+      const gmail = readCampaignReply({
+        fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+      });
+      assert.equal(gmail.kind, "unclear", text);
+      assert.match(gmail.recommendedNextAction, /Read it yourself/, text);
+      assert.equal(gmail.repitch, null, text);
     }
   }
 });

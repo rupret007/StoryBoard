@@ -323,10 +323,25 @@ function recognizedVenueState(region: string | null | undefined, venueCity?: str
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index]!;
     // Every 2-letter code counts, including one the city rule will ignore.
-    // Two different codes ("Bangor, me - ok") is not a state.
+    // Two different codes ("Bangor, me - ok", "Bangor, ME, or NH") is not a state.
     for (const match of [piece.text.match(/^([A-Za-z]{2})\.?$/), piece.text.match(/^([A-Za-z]{2})\.?\s+\d/)]) {
       const code = match?.[1] ? normalizeUsState(match[1]) : null;
       if (code) stateCodes.add(code);
+    }
+    // "ME or NH" is two codes. The lead counts as the state only when a
+    // comma code would: uppercase, a known city, or the venue's own city.
+    const orPair = piece.text.match(/^([A-Za-z]{2})\.?\s+or\s+([A-Za-z]{2})\b/i);
+    if (orPair) {
+      const lead = orPair[1] ? normalizeUsState(orPair[1]) : null;
+      const extra = orPair[2] ? normalizeUsState(orPair[2]) : null;
+      if (lead) stateCodes.add(lead);
+      if (extra) stateCodes.add(extra);
+      const prior = index > 0 ? pieces[index - 1] : undefined;
+      const priorPlace = prior && !prior.afterSpacedDash ? normalizePlace(prior.text) : "";
+      const known = Boolean(priorPlace && KNOWN_CITIES.has(priorPlace));
+      const ownCity = Boolean(prior && sameWrittenCity(prior.text, venueCity));
+      const upper = /^[A-Z]{2}\b/.test(piece.text);
+      if (lead && (upper || known || ownCity) && (!state || state === lead)) state = lead;
     }
     // "Some bar - ok" is not Oklahoma. A 2-letter code after " - " counts
     // only when the words before it are a city this file already knows.
@@ -357,6 +372,11 @@ function recognizedVenueState(region: string | null | undefined, venueCity?: str
       }
       if (segment.zip) zips.push(segment.zip);
     }
+  }
+  // ", or NH" and " or NH" are another code, even when "or" is its own word.
+  for (const match of text.matchAll(/\bor\s+([A-Za-z]{2})\b/gi)) {
+    const code = normalizeUsState(match[1]);
+    if (code) stateCodes.add(code);
   }
   if (otherCountry || stateCodes.size > 1) return null;
   // "Dallas TX" is Texas. "Seems ok" and "Near me" are not, because the

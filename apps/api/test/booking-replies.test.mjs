@@ -1064,6 +1064,11 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "take us off the hold list for the 18th",
     "Please take us off Friday, we double booked",
     "Take me off the guest list",
+    "take us off the list for the loading dock",
+    "take us off the list for Friday's show",
+    "take us off the list for this Friday's show",
+    "take us off the list for Friday night, we double booked",
+    "take us off the list for the weekend of the 18th",
     "take us off the roster",
     "take us off for a while",
     "TAKE US OFF THE 12TH",
@@ -1095,6 +1100,15 @@ test("a reschedule or an unclear take-off does not block the sender or close the
   assert.match(guest.state.replies[0].recommendedNextAction, /Read it yourself/);
   assert.deepEqual(guest.state.optOuts, []);
   assert.equal(guest.state.opportunities[0].stage, "hold");
+  const unparsed = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" },
+    threadMessages: venueReply("take us off the list for the loading dock", { fromEmail: "Booker@Example.test" })
+  });
+  await unparsed.service.sync("artist-a");
+  assert.equal(unparsed.state.replies[0].intent, "unknown");
+  assert.match(unparsed.state.replies[0].recommendedNextAction, /Read it yourself/);
+  assert.deepEqual(unparsed.state.optOuts, []);
+  assert.equal(unparsed.state.opportunities[0].stage, "hold");
 });
 
 const isoDay = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
