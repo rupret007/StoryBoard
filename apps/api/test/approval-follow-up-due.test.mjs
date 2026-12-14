@@ -9,7 +9,8 @@ const load = async (path) => {
   const module = await import(pathToFileURL(join(dir, "..", "dist", path)).href);
   return module.default ?? module;
 };
-const { ApprovalsService } = await load("approvals/approvals.service.js");
+const { ApprovalsService, parseOutboundPayload } = await load("approvals/approvals.service.js");
+const MISSING_FOLLOW_UP = "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing. Nothing was sent.";
 
 const forbidden = (label) => async () => { throw new Error(`${label} must not run`); };
 const drafts = [{ message: { to: "booker@example.test", subject: "Private subject", body: "Private body" } }];
@@ -129,4 +130,79 @@ test("a repeat create with the same unfilled payload still matches its stored, f
   }], { tx });
   assert.equal(row.id, "approval-existing");
   assert.deepEqual(audits, [], "no new approval was created");
+});
+
+const warnings = (warn) => warn.mock.calls.map((call) => String(call.arguments[0]));
+function assertSafeWarning(text, approvalId, stage) {
+  assert.match(text, new RegExp(`"approvalId":"${approvalId}"`));
+  assert.match(text, new RegExp(`"stage":"${stage}"`));
+  assert.match(text, /"path":"campaign\.recipients\.0\.followUpDueAt","code":"invalid_type"/);
+  assert.doesNotMatch(text, /example\.test|Private|Invalid input/, "no addresses, message text or raw zod messages");
+}
+
+function approvalService(row, { transaction = forbidden("transaction") } = {}) {
+  return new ApprovalsService(
+    { client: { approvalRequest: { findFirst: async () => structuredClone(row) }, $transaction: transaction } },
+    { log: forbidden("audit") },
+    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) },
+    { enqueueApprovalNotify: forbidden("notify") }
+  );
+}
+const savedPitch = (patch = {}) => ({
+  id: "approval-7", artistId: "band-a", title: "Send 1 pitch email(s)", actionType: "outbound_email_send_batch", status: "pending",
+  executionAttemptedAt: null, updatedAt: new Date("2026-12-10T00:00:00.000Z"), payload: pitch([{ recipientId: "recipient-1" }]), ...patch
+});
+
+test("parseOutboundPayload refuses a missing follow-up date with a readable string and a PII-free warning", (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  assert.throws(() => parseOutboundPayload(pitch([{ recipientId: "recipient-1" }]), "approval-7"), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.equal(error.message, MISSING_FOLLOW_UP);
+    assert.equal(error.getResponse().message, MISSING_FOLLOW_UP, "the body carries a string message for operatorApiErrorMessage");
+    return true;
+  });
+  assert.equal(warn.mock.callCount(), 1);
+  assertSafeWarning(warnings(warn)[0], "approval-7", "execute");
+  assert.equal(parseOutboundPayload(pitch([{ recipientId: "recipient-1", followUpDueAt: "2026-12-21T15:00:00.000Z" }])).campaign.recipients.length, 1);
+});
+
+test("approve keeps a campaign pitch with a missing follow-up date pending and says why", async (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  for (const [row, options] of [[savedPitch(), undefined], [savedPitch({ actionType: "outbound_email_batch" }), { send: true }]]) {
+    await assert.rejects(approvalService(row).approve("band-a", row.id, "owner@example.test", "owner-a", options), (error) => {
+      assert.equal(error.getStatus(), 400);
+      assert.equal(error.message, MISSING_FOLLOW_UP);
+      return true;
+    });
+  }
+  for (const text of warnings(warn)) assertSafeWarning(text, "approval-7", "approve");
+  assert.equal(warn.mock.callCount(), 2);
+});
+
+test("an approved-to-send review of a saved pitch with a missing follow-up date is refused readably", async (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  const row = savedPitch({ actionType: "outbound_email_batch", status: "approved" });
+  const service = approvalService(row, {
+    transaction: async (work) => work({ approvalRequest: { updateMany: forbidden("approval update") } })
+  });
+  await assert.rejects(service.approve("band-a", row.id, "owner@example.test", "owner-a", { send: true }), (error) => {
+    assert.equal(error.message, MISSING_FOLLOW_UP);
+    return true;
+  });
+  assertSafeWarning(warnings(warn)[0], "approval-7", "approve_send");
+
+  const notAPitch = savedPitch({ actionType: "booking_hold_request", payload: { holdPlaced: false } });
+  await assert.rejects(approvalService(notAPitch, { transaction: async (work) => work({}) })
+    .approve("band-a", notAPitch.id, "owner@example.test", "owner-a", { send: true }), /Only a pending campaign pitch/, "the existing message for non-pitch approvals is unchanged");
+});
+
+test("execute refuses an approved pitch with a missing follow-up date before claiming it", async (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  const row = savedPitch({ status: "approved" });
+  await assert.rejects(approvalService(row).executeApproved("band-a", row.id, "owner@example.test", { actorOperatorId: "owner-a" }), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.equal(error.message, MISSING_FOLLOW_UP);
+    return true;
+  });
+  assertSafeWarning(warnings(warn)[0], "approval-7", "execute");
 });

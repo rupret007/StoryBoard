@@ -16,6 +16,8 @@ import {
   campaignFollowUpRepairNeeded,
   campaignFollowUpUnresolvedMessage,
   isCampaignOutboundActionType,
+  outboundPayloadInvalidMessage,
+  outboundPayloadIssueSummary,
   repairCampaignFollowUpDueAt,
   type CampaignFollowUpChange,
   type CampaignFollowUpLookup,
@@ -229,10 +231,26 @@ function storedFollowUpLookup(payload: unknown): CampaignFollowUpLookup | null {
   return { campaignId: payload.campaign.campaignId, defaultFollowUpDays: null, recipients };
 }
 
-export function parseOutboundPayload(payload: unknown) {
+type OutboundPayloadIssues = Parameters<typeof outboundPayloadIssueSummary>[0];
+
+/**
+ * A saved pitch that fails the payload schema: log the approval id and the
+ * issue paths and codes only (never addresses or message text), and return a
+ * readable 400 that names the problem and ends with "Nothing was sent."
+ */
+function invalidOutboundPayload(issues: OutboundPayloadIssues, approvalId: string | null | undefined, stage: string) {
+  approvalLogger.warn(`Refused a saved pitch payload ${JSON.stringify({
+    approvalId: approvalId ?? null,
+    stage,
+    issues: outboundPayloadIssueSummary(issues)
+  })}`);
+  return new BadRequestException(outboundPayloadInvalidMessage(issues));
+}
+
+export function parseOutboundPayload(payload: unknown, approvalId?: string) {
   const p = outboundEmailBatchPayloadSchema.safeParse(payload);
   if (!p.success) {
-    throw new BadRequestException(p.error.flatten());
+    throw invalidOutboundPayload(p.error.issues, approvalId, "execute");
   }
   // The show forecast is internal and read-only; it never goes into a draft or a send.
   // SHOW_FORECAST_POLICY is read on every parse, so the guard follows the policy as it is now.
@@ -1914,6 +1932,15 @@ export class ApprovalsService {
     options?: { send: boolean }
   ) {
     const approvalRow = await this.get(artistId, id);
+    // A campaign pitch whose saved payload cannot be executed stays pending, so
+    // it can be repaired (see the follow-up date backfill) instead of being
+    // approved and then refused at execute.
+    if (isCampaignOutboundActionType(approvalRow.actionType) &&
+        (approvalRow.status === ApprovalStatus.pending || approvalRow.status === ApprovalStatus.proposed) &&
+        isRecord(approvalRow.payload) && isRecord(approvalRow.payload.campaign)) {
+      const saved = outboundEmailBatchPayloadSchema.safeParse(approvalRow.payload);
+      if (!saved.success) throw invalidOutboundPayload(saved.error.issues, approvalRow.id, "approve");
+    }
     const stale = { reason: "" };
     const updated = await this.prisma.client.$transaction(async (tx) => {
       if (approvalRow.actionType === "social_post_batch") {
@@ -2004,6 +2031,9 @@ export class ApprovalsService {
   /** An explicit send decision on the saved campaign message, including older draft-only pitches. */
   private async reviewedCampaignSend(tx: Prisma.TransactionClient, artistId: string, approval: ApprovalRequest) {
     const payload = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
+    if (approval.actionType === "outbound_email_batch" && !payload.success) {
+      throw invalidOutboundPayload(payload.error.issues, approval.id, "approve_send");
+    }
     const campaign = payload.success ? payload.data.campaign : undefined;
     if (approval.actionType !== "outbound_email_batch" || !payload.success || !campaign || payload.data.bookingReplyId ||
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
@@ -2170,7 +2200,7 @@ export class ApprovalsService {
       const adapters = await this.registryResolver.resolveForArtist(artistId);
       let preview: Record<string, unknown> = {};
       if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload);
+        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         const drafts = outbound.drafts;
         preview = {
           ...(approvalRow.actionType === "outbound_email_send_batch" ? { wouldSendEmails: drafts.length } : { wouldCreateDrafts: drafts.length }),
@@ -2264,7 +2294,7 @@ export class ApprovalsService {
     }
 
     const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"
-      ? parseOutboundPayload(approvalRow.payload)
+      ? parseOutboundPayload(approvalRow.payload, approvalRow.id)
       : null;
     if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
       throw new BadRequestException("Scheduled follow-ups are Gmail drafts.");
@@ -2388,7 +2418,7 @@ export class ApprovalsService {
         return updated;
       }
       if (approvalRow.actionType === "outbound_email_send_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload);
+        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         if (outbound.drafts.length > 25) throw new BadRequestException("A send batch may contain at most 25 recipients");
         if (outbound.followUp) {
           const results: { recipientId: string; status: "sent" | "unknown"; messageId?: string; threadId?: string; error?: string }[] = [];
@@ -2445,7 +2475,7 @@ export class ApprovalsService {
         return updated;
       }
       if (approvalRow.actionType === "outbound_email_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload);
+        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         const draftsSpec = outbound.drafts;
         if (draftsSpec.length > 25) {
           throw new BadRequestException(
