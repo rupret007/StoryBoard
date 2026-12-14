@@ -175,7 +175,7 @@ function dayLabel(day: string) {
 }
 
 /** One line built only from the read facts and a cleaned name. */
-export function inboxSummaryLine(read: Pick<InboxRead, "category" | "dates" | "feeMinor" | "currency" | "feeNeedsReview" | "dealType">, from: { venueName?: string | null; senderName?: string | null }) {
+export function inboxSummaryLine(read: Pick<InboxRead, "category" | "dates" | "feeMinor" | "currency" | "feeNeedsReview" | "dealType">, from: { venueName?: string | null | undefined; senderName?: string | null | undefined }) {
   const label = INBOX_CATEGORY_LABELS[read.category ?? "other"];
   const who = cleanInboxText(from.venueName, 60) || cleanInboxText(from.senderName, 60);
   const parts = [`${label}${who ? ` from ${who}` : ""}`];
@@ -193,7 +193,7 @@ const FIRST_NAME = /^[\p{L}][\p{L}'-]{0,29}$/u;
  * the email asked for; a person reads, edits and approves it before it is
  * even a Gmail draft.
  */
-export function inboxReplyDraft(input: { category: InboxCategory; senderName?: string | null; subject?: string | null; signerName: string }) {
+export function inboxReplyDraft(input: { category: InboxCategory; senderName?: string | null | undefined; subject?: string | null | undefined; signerName: string }) {
   const first = cleanInboxText(input.senderName, 60).split(" ")[0] ?? "";
   const greeting = FIRST_NAME.test(first) ? `Hi ${first},` : "Hi,";
   const original = cleanInboxText(input.subject, 140).replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || "Booking";

@@ -16,6 +16,14 @@ export const CALENDAR_EVENTS_SCOPE =
   "https://www.googleapis.com/auth/calendar.events";
 export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
+/**
+ * Scopes for one Google connect. Gmail read access is incremental consent: it
+ * is asked for only on the owner's separate "Connect inbox reading" action.
+ */
+export function googleConnectScopes(access: { inboxRead: boolean }) {
+  return [GOOGLE_OAUTH_SCOPES, ...(access.inboxRead ? [GMAIL_READONLY_SCOPE] : [])].join(" ");
+}
+
 /** `granted === null` means env fallback: assume token has required scopes. */
 export function scopeAllows(
   granted: string[] | null | undefined,

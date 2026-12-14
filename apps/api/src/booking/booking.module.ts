@@ -45,6 +45,8 @@ import { WeekendBoardService } from "./weekend-board.service";
 import { BookingNextActionsService } from "./booking-next-actions.service";
 import { DateSlateController } from "./date-slate.controller";
 import { DateSlateService } from "./date-slate.service";
+import { InboxReaderController } from "./inbox-reader.controller";
+import { InboxReaderService } from "./inbox-reader.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
@@ -68,7 +70,8 @@ import { DateSlateService } from "./date-slate.service";
     BookingHoldsController,
     DealFlowController,
     OfferCoachController,
-    DateSlateController
+    DateSlateController,
+    InboxReaderController
   ],
   providers: [
     QuietVenuesService,
@@ -93,6 +96,7 @@ import { DateSlateService } from "./date-slate.service";
     BookingHoldsService,
     DealFlowService,
     DateSlateService,
+    InboxReaderService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService },
     { provide: BOOKING_FOLLOW_UPS_SCHEDULED, useExisting: BookingFollowUpsService }
   ],

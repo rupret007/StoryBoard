@@ -22,7 +22,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { SecretBox } from "./crypto/secret-box";
-import { GMAIL_READONLY_SCOPE, GOOGLE_OAUTH_SCOPES } from "./google-oauth.constants";
+import { googleConnectScopes } from "./google-oauth.constants";
 import { signOAuthState } from "./oauth-state";
 
 const browserConnectErrors: Record<number, string> = {
@@ -111,13 +111,11 @@ export class IntegrationsGoogleLinkController {
       { artistId: id, issuedAt: Date.now(), operatorId: operator.id, ...(inboxRead ? { access: "inbox_read" as const } : {}) },
       sessionSecret
     );
-    // Incremental consent: Gmail read access is asked for only on the owner's
-    // separate "Connect inbox reading" action, never on the default connect.
     const params = new URLSearchParams({
       client_id: clientId.trim(),
       redirect_uri: redirectUri.trim(),
       response_type: "code",
-      scope: [GOOGLE_OAUTH_SCOPES, ...(inboxRead ? [GMAIL_READONLY_SCOPE] : [])].join(" "),
+      scope: googleConnectScopes({ inboxRead }),
       access_type: "offline",
       prompt: "consent",
       state
