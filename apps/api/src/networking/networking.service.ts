@@ -12,6 +12,7 @@ import {
   defaultNetworkAsk,
   isOutboundTouch,
   networkDraftCapInstant,
+  networkDraftClaimProblems,
   networkDraftNeedsComplianceFooter,
   networkDraftProblems,
   networkNameKey,
@@ -48,6 +49,7 @@ import { PrismaService } from "../prisma/prisma.service";
 
 const DAY_MS = 86_400_000;
 const LIST_CAP = 200;
+const MARK_SENT_CLOCK_TOLERANCE_MS = 2 * 60_000;
 /** Open booking stages from target through hold, including a "try later" nurture. */
 const OPEN_STAGES = ["target", "outreach", "conversation", "nurture", "offer", "hold"] as const;
 
@@ -731,6 +733,14 @@ export class NetworkingService {
         ? { subject: input.subject, body: input.body, evidence: template.evidence }
         : template;
       if (networkDraftProblems(written, role).length) throw new BadRequestException("Nothing was prepared.");
+      if (input.subject && input.body) {
+        // Template drafts only state claims they have evidence for. A person's
+        // edit can add one, so check the words against the same record.
+        const claims = networkDraftClaimProblems(written, row.draftFacts);
+        if (claims.length) {
+          throw new BadRequestException(`The edited note makes a claim the record doesn't support: ${claims.join("; ")}. Nothing was prepared.`);
+        }
+      }
       const hooked = networkDraftNeedsComplianceFooter(row.kind, ask)
         ? withComplianceHooks(written, this.compliance())
         : { ...written, headers: undefined as Record<string, string> | undefined };
@@ -773,19 +783,24 @@ export class NetworkingService {
     return result;
   }
 
-  /** Record that a person sent the Gmail draft. Idempotent. Nothing here sends mail. */
+  /**
+   * Record that a person sent the Gmail draft. Idempotent. Nothing here sends mail.
+   * The time must not be in the future (2 minutes of clock drift allowed) and
+   * not before the draft existed or before its approval executed. The recipient
+   * is the address on the approved draft, not whoever the contact is today.
+   */
   async markSent(artistId: string, touchId: string, input: NetworkMarkSentInput, actor: Actor, now = new Date()) {
-    const sentAt = input.sentAt ? new Date(input.sentAt) : now;
-    if (Number.isNaN(sentAt.getTime()) || sentAt.getTime() > now.getTime()) {
+    const requested = input.sentAt ? new Date(input.sentAt) : now;
+    if (Number.isNaN(requested.getTime()) || requested.getTime() > now.getTime() + MARK_SENT_CLOCK_TOLERANCE_MS) {
       throw new BadRequestException("Sent time can't be in the future.");
     }
+    const sentAt = requested.getTime() > now.getTime() ? now : requested;
     const connectionId = await this.prisma.client.$transaction(async (tx) => {
       const touch = await tx.networkTouch.findFirst({
         where: { id: touchId, artistId },
         select: {
-          id: true, connectionId: true, kind: true, sentAt: true,
-          approvalRequest: { select: { status: true } },
-          connection: { select: { contact: { select: { email: true, artistId: true } } } }
+          id: true, connectionId: true, kind: true, sentAt: true, createdAt: true,
+          approvalRequest: { select: { status: true, executionAttemptedAt: true, payload: true } }
         }
       });
       if (!touch) throw new NotFoundException("Touch not found.");
@@ -794,9 +809,16 @@ export class NetworkingService {
       if (touch.approvalRequest?.status !== "executed") {
         throw new ConflictException("Execute the draft in Approvals before marking it sent.");
       }
-      const sentTo = touch.connection.contact?.artistId === artistId ? touch.connection.contact.email?.trim() || null : null;
-      if (!sentTo) throw new BadRequestException("Add an email before marking this note sent.");
-      await tx.networkTouch.update({ where: { id: touch.id }, data: { sentAt, sentTo } });
+      if (sentAt.getTime() < touch.createdAt.getTime()) {
+        throw new BadRequestException("Sent time can't be before the draft was prepared.");
+      }
+      const executedAt = touch.approvalRequest.executionAttemptedAt;
+      if (executedAt && sentAt.getTime() < executedAt.getTime()) {
+        throw new BadRequestException("Sent time can't be before the draft was executed in Approvals.");
+      }
+      const sentTo = payloadEmails(touch.approvalRequest.payload)[0] ?? null;
+      if (!sentTo) throw new BadRequestException("This draft has no recipient on record, so it can't be marked sent.");
+      await tx.networkTouch.update({ where: { id: touch.id }, data: { sentAt, sentTo: sentTo.slice(0, 254) } });
       await tx.auditEvent.create({
         data: {
           artistId, aggregateType: "NetworkConnection", aggregateId: touch.connectionId, action: "network.touch_marked_sent",

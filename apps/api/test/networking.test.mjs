@@ -318,11 +318,36 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   const touchId = db.touches.find((touch) => touch.connectionId === connection.id).id;
   const future = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() + 86_400_000).toISOString() });
   assert.equal(future.statusCode, 400);
+  assert.equal((await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() + 3 * 60_000).toISOString() })).statusCode, 400);
+  // Not executed yet: nothing to mark.
+  assert.equal((await call("POST", `/networking/touches/${touchId}/mark-sent`, {})).statusCode, 409);
   db.approvals[0].status = "executed";
-  db.approvals[0].executionAttemptedAt = new Date();
-  const marked = await call("POST", `/networking/touches/${touchId}/mark-sent`, {});
+  db.touches.find((touch) => touch.id === touchId).createdAt = new Date(Date.now() - 3_600_000);
+  db.approvals[0].executionAttemptedAt = new Date(Date.now() - 60_000);
+  const early = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
+  assert.equal(early.statusCode, 400);
+  assert.match(early.body, /before the draft was prepared/);
+  const beforeExecute = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() - 30 * 60_000).toISOString() });
+  assert.equal(beforeExecute.statusCode, 400);
+  assert.match(beforeExecute.body, /before the draft was executed/);
+  assert.equal(db.touches.find((touch) => touch.id === touchId).sentAt, null);
+  // Executed but not marked sent: no new draft until the person confirms the send.
+  const unmarked = await call("POST", `/networking/connections/${connection.id}/prepare`, {});
+  assert.equal(unmarked.statusCode, 409);
+  assert.match(unmarked.body, /Mark sent first/);
+  assert.match(unmarked.body, /Nothing was prepared/);
+  assert.equal(prepared.length, 1);
+  // The recipient comes from the approved draft, not the contact as it is now.
+  const contactA = db.contacts.find((contact) => contact.id === "contact-a");
+  contactA.email = "changed@example.com";
+  // Inside the 2 minute clock tolerance: accepted, stored no later than now.
+  const nearFuture = new Date(Date.now() + 60_000).toISOString();
+  const marked = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: nearFuture });
+  contactA.email = "booker@example.com";
   assert.equal(marked.statusCode, 200);
-  assert.ok(db.audits.some((audit) => audit.action === "network.touch_marked_sent"));
+  assert.equal(db.touches.find((touch) => touch.id === touchId).sentTo, "booker@example.com");
+  assert.ok(db.touches.find((touch) => touch.id === touchId).sentAt.getTime() <= Date.now());
+  assert.ok(db.audits.some((audit) => audit.action === "network.touch_marked_sent" && audit.metadata.sentTo === "booker@example.com"));
   const sentAt = db.touches.find((touch) => touch.id === touchId).sentAt;
   const markedAgain = await call("POST", `/networking/touches/${touchId}/mark-sent`, {});
   assert.equal(markedAgain.statusCode, 200);
@@ -334,7 +359,18 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
     contact: { fullName: "Note Only", email: "note@example.com" }
   });
   assert.equal(noted.statusCode, 201);
-  const notedDraft = await call("POST", `/networking/connections/${noted.json().id}/prepare`, { ask: "hello" });
+  const claimBody = "Hey,\n\nI'm Jeff, I play in Rad Dad around DFW. Sam said I should say hi. We've got a show at Tower Theatre soon and I saw you at Tower Theatre a while back, so I figured I'd say hi and see if you want to play together.\n\nJeff";
+  const claimed = await call("POST", `/networking/connections/${noted.json().id}/prepare`, { ask: "hello", subject: "Note Only and Rad Dad", body: claimBody });
+  assert.equal(claimed.statusCode, 400);
+  assert.match(claimed.body, /claim the record doesn't support/);
+  assert.match(claimed.body, /introducer/);
+  assert.match(claimed.body, /slot or show/);
+  assert.match(claimed.body, /played a room/);
+  assert.match(claimed.body, /Nothing was prepared/);
+  const notedDraft = await call("POST", `/networking/connections/${noted.json().id}/prepare`, {
+    ask: "hello", subject: "Note Only and Rad Dad",
+    body: "Hey,\n\nI'm Jeff, I play in Rad Dad around DFW. Figured I'd say hi since we're both around the local scene and it would be cool to cross paths at a show.\n\nJeff"
+  });
   assert.equal(notedDraft.statusCode, 201);
   assert.doesNotMatch(notedDraft.json().preview.body, /met at a party/);
   assert.equal(notedDraft.json().preview.body.includes("Reply 'unsubscribe'"), false);
