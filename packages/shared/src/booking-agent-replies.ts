@@ -8,20 +8,26 @@ const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
 /**
  * One removal decision for every reader. A span is take/remove/drop/get
  * us/me/our <thing> off a list, unsubscribe, stop emailing, or the same
- * family. A span preceded in its sentence by don't, do not, dont, never,
- * won't, no need to, not, or please don't is not a removal. Permanence
- * anywhere in the message, with a live span on a mailing list, is an
- * opt-out (permanently, for good, forever, all future, any future, every,
- * no longer, anymore, any more, closing, closed, shutting down, out of
- * business, rest of the year, for life, never again, stop emailing,
- * future). Otherwise the tail after "for" is cut only at . ? ! or a
- * newline. An occasion, including politeness and one comma explanation,
- * is a reschedule. An empty tail or the allowlist (shows, gigs,
- * booking(s), dates, emails, mailing, outreach) is an opt-out when that
- * sentence is not a question and the message has no future-interest
- * signal. For now, a while, the season, and the year are unclear, and so
- * is any other tail. A person reads those. "drop" and "get" count only
- * in front of a list. A hold list is not an opt-out.
+ * family. A span is negated only when don't, do not, dont, never, won't,
+ * wont, please don't, or no need to sits immediately on its verb (an
+ * optional ever, really, actually, or please may come between), or when
+ * "not" sits immediately before "take us off" or "take me off". "Don't
+ * hesitate", "I don't care", "not sure", "not too much trouble", "never
+ * mind", and "if not" do not negate. Permanence anywhere in the message,
+ * with a live span on a mailing list, is an opt-out: permanently, for
+ * good, forever, all future, any future, every, no longer, anymore, any
+ * more, future, rest of the year, for life, never again, stop emailing,
+ * and a shutdown (closed permanently, closing for good, closing down,
+ * shut down, closing our doors, out of business, no longer open). A bare
+ * "closed" or "closing" is not permanence. Otherwise the tail after "for"
+ * is cut only at . ? ! or a newline. An occasion, including politeness
+ * and one comma explanation, is a reschedule. An empty tail or the
+ * allowlist (shows, gigs, booking(s), dates, emails, mailing, outreach)
+ * is an opt-out when that sentence is not a question and the message has
+ * no future-interest signal. For now, a while, the season, and the year
+ * are unclear, and so is any other tail. A live removal is never ignored.
+ * "drop" and "get" count only in front of a list. A hold list is not an
+ * opt-out.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
@@ -70,11 +76,15 @@ const LIST_DETERMINER_WORD = new Set(["the", "this", "that", "next", "our"]);
 const LIST_HEAD = new Set(["night", "show", "gig", "date", "set", "slot"]);
 /** Direct "stop emailing us" / "unsubscribe" / "do not contact", not a take-off. */
 const DIRECT_REMOVAL = /\b(?:unsubscribe|opt[ -]out|stop (?:emailing|contacting|sending|mailing)|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/gi;
-/** Words that make a mailing-list removal permanent, wherever they sit. */
-const PERMANENCE = /\b(?:permanently|forever|every|anymore|closing|closed|future)\b|\bfor good\b(?!\s+(?:night|show|gig|date|set|slot)\b)|\ball future\b|\bany future\b|\bno longer\b|\bany more\b|\bshutting down\b|\bout of business\b|\brest of the year\b|\bfor life\b|\bnever again\b|\bstop emailing\b/i;
+/**
+ * Venue-wide permanence. A weekday "closed" or a kitchen "closing" is not
+ * one of these. "for good" counts in any sentence, and not before "night".
+ */
+const PERMANENCE = /\b(?:permanently|forever|every|anymore|future)\b|\bfor good\b(?!\s+(?:night|show|gig|date|set|slot)\b)|\ball future\b|\bany future\b|\bno longer\b|\bany more\b|\brest of the year\b|\bfor life\b|\bnever again\b|\bstop emailing\b|\bclos(?:ed|ing) permanently\b|\bclos(?:ed|ing) for good\b(?!\s+(?:night|show|gig|date|set|slot)\b)|\bclos(?:ed|ing) down\b|\bshut(?:ting)? down\b|\bclos(?:ed|ing) our doors\b|\bgoing out of business\b|\bout of business\b|\bno longer open\b/i;
 /** A later interest that keeps an allowlist tail from becoming a global opt-out. */
 const FUTURE_INTEREST = /\b(?:circle back|spring|later|next time|another time|keep us in mind|reach out again|down the road)\b/i;
-const REMOVAL_NEGATION = /\b(?:please\s+don't|don't|do not|dont|never|won't|no need to|not)\b/i;
+/** A negator that ends the clause, so it governs the removal verb that follows. */
+const GOVERNING_NEGATION = /\b(?:please\s+don't|don't|do not|dont|never|won't|wont|no need to)(?:\s+(?:ever|really|actually|please))?\s+$/i;
 
 function listDayNumber(token: string) {
   return /^\d{1,2}(?:st|nd|rd|th)?$/.test(token);
@@ -190,6 +200,16 @@ function clauseBefore(text: string, index: number): string {
   return before.slice(boundary + 1);
 }
 
+/**
+ * The negator has to govern this verb. "Never mind" and "don't hesitate"
+ * do not. "not" counts only in "not take us off" and "not take me off".
+ */
+function removalIsNegated(text: string, index: number): boolean {
+  const clause = clauseBefore(text, index);
+  if (GOVERNING_NEGATION.test(clause)) return true;
+  return /\bnot\s+$/i.test(clause) && /^take\s+(?:us|me)\s+off\b/i.test(text.slice(index));
+}
+
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
 function mailingListAtStart(tokens: string[]) {
   if (!LIST_DETERMINER.has(tokens[0] ?? "")) return false;
@@ -259,7 +279,7 @@ export function readTakeOff(text: string): TakeOffRead {
   const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
   const consider = (index: number, verdict: Exclude<TakeOffRead, "none">) => {
     if (seen.has(index)) return;
-    if (REMOVAL_NEGATION.test(clauseBefore(sample, index))) return;
+    if (removalIsNegated(sample, index)) return;
     seen.add(index);
     verdicts.push(verdict);
   };
@@ -279,8 +299,11 @@ export function readTakeOff(text: string): TakeOffRead {
     consider(match.index ?? 0, "opt_out");
   }
   if (!verdicts.length) return "none";
-  if (verdicts.every((item) => item === "opt_out")) return "opt_out";
+  // One occasion, and nothing else, is a reschedule. A permanent removal
+  // wins over an unclear second span. A mix of opt-out and reschedule stays
+  // with a person. A live removal is never "none".
   if (verdicts.every((item) => item === "schedule")) return "schedule";
+  if (verdicts.some((item) => item === "opt_out") && verdicts.every((item) => item !== "schedule")) return "opt_out";
   return "ambiguous";
 }
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;

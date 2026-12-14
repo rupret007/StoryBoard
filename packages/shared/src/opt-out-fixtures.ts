@@ -176,7 +176,18 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("dont-take-us-off", "Please don't take us off your list, we just can't do Friday", "none"),
   row("do-not-take-us-off", "Do not take us off your list", "none"),
   row("dont-remove-us", "don't remove us from your list", "none"),
-  row("never-unsubscribe", "We will never unsubscribe", "none")
+  row("never-unsubscribe", "We will never unsubscribe", "none"),
+
+  // A weekday or a kitchen "closed" is one night. A later "for good" is permanent.
+  // Only a negator sitting on the verb cancels a removal.
+  row("closed-mondays", "we're closed Mondays, take us off the list for Monday", "schedule"),
+  row("kitchen-closed", "take us off the list for Friday, the kitchen is closed that night", "schedule"),
+  row("never-mind-friday", "Never mind the Friday slot, take us off the list", "opt_out"),
+  row("friday-then-for-good", "Take us off the list for Friday. Actually take us off for good.", "opt_out"),
+  row("dont-hesitate", "don't hesitate to take us off the list", "opt_out"),
+  row("dont-care", "I don't care, just take us off the list", "opt_out"),
+  row("not-sure-fee", "Not sure about the fee, but please take us off your list", "opt_out"),
+  row("not-too-much-trouble", "If it's not too much trouble, take us off the list", "opt_out")
 ];
 
 /**

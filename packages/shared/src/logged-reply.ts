@@ -139,8 +139,9 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   const proposedDate = readLoggedReplyDate(text, today);
   const proposedFeeMinor = readLoggedReplyFee(text);
   const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
+  const takeOff = readTakeOff(text);
   // Same opt-out classifier as a Gmail reply. It wins over "try again in the spring".
-  if (classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
+  if (takeOff === "opt_out" || classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
     return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
   }
   // Same later-note the Gmail reader uses. "We'd love to…" must not win.
@@ -157,9 +158,10 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
   else if (proposedDate || INTERESTED.test(text)) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
-  // "Try us again in the spring" is a pass for now with a date to come back, not a drop.
-  // An unclear "take us off …" stays with a person. It is not an opt-out and not a nurture.
-  const softPass = readTakeOff(text) !== "ambiguous" && (intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null));
+  // A removal that is not one occasion stays with a person. A named night in
+  // the same note does not make it interest, and it is not a nurture.
+  if (takeOff === "ambiguous" && (intent === "interested" || intent === "offer")) intent = "unknown";
+  const softPass = takeOff !== "ambiguous" && (intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null));
   const repitch = softPass ? readRepitchLater(text, today) : null;
   if (repitch) intent = "decline";
   return { intent, proposedDate, proposedFeeMinor, questions, repitch, optOut: false };
