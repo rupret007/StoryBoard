@@ -341,28 +341,32 @@ export type ProfitRollupRow = {
 export type ProfitRollup = {
   month: string;
   currency: string;
-  shows: { eventId: string; title: string; showDate: string | null; currency: string; basis: ShowMoneySummary["basis"]; profitMinor: number | null }[];
+  shows: { eventId: string; title: string; showDate: string | null; currency: string; basis: ShowMoneySummary["basis"]; profitMinor: number | null; upcoming: boolean }[];
   grossMinor: number;
   expenseMinor: number;
   splitsMinor: number;
   profitMinor: number;
   incompleteCount: number;
   otherCurrencyCount: number;
+  upcomingCount: number;
 };
 
 /**
- * Totals cover shows with a known profit in one currency. Incomplete shows and
- * other currencies are counted and listed, never added as zero.
+ * Totals cover shows with a known profit in one currency, up to `through`
+ * (yyyy-mm-dd) for month-to-date. Upcoming, incomplete and other-currency shows
+ * are listed and counted, never added as zero.
  */
-export function profitRollup(rows: readonly ProfitRollupRow[], month: string, currency: string): ProfitRollup {
+export function profitRollup(rows: readonly ProfitRollupRow[], month: string, currency: string, through = "9999-12-31"): ProfitRollup {
   const inMonth = rows
     .filter((row) => row.showDate?.slice(0, 7) === month)
     .sort((a, b) => (a.showDate ?? "").localeCompare(b.showDate ?? "") || a.eventId.localeCompare(b.eventId));
   const total: ProfitRollup = {
-    month, currency, shows: [], grossMinor: 0, expenseMinor: 0, splitsMinor: 0, profitMinor: 0, incompleteCount: 0, otherCurrencyCount: 0
+    month, currency, shows: [], grossMinor: 0, expenseMinor: 0, splitsMinor: 0, profitMinor: 0, incompleteCount: 0, otherCurrencyCount: 0, upcomingCount: 0
   };
   for (const { eventId, title, showDate, summary } of inMonth) {
-    total.shows.push({ eventId, title, showDate, currency: summary.currency, basis: summary.basis, profitMinor: summary.profitMinor });
+    const upcoming = (showDate?.slice(0, 10) ?? "") > through;
+    total.shows.push({ eventId, title, showDate, currency: summary.currency, basis: summary.basis, profitMinor: summary.profitMinor, upcoming });
+    if (upcoming) { total.upcomingCount += 1; continue; }
     if (summary.currency !== currency) { total.otherCurrencyCount += 1; continue; }
     if (summary.profitMinor == null || summary.grossMinor == null || summary.splitsTotalMinor == null) { total.incompleteCount += 1; continue; }
     total.grossMinor += summary.grossMinor;

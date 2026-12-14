@@ -216,4 +216,9 @@ test("the month rollup counts incomplete and other-currency shows instead of add
   ], "2026-12", "USD");
   assert.deepEqual(rollup.shows.map((show) => show.eventId), ["first-day", "incomplete", "cad", "last-day"]);
   assert.deepEqual([rollup.profitMinor, rollup.grossMinor, rollup.incompleteCount, rollup.otherCurrencyCount], [100000, 100000, 1, 1]);
+  const toDate = profitRollup([
+    row("played", "2026-12-14T23:00:00.000Z"),
+    row("next-week", "2026-12-20T20:00:00.000Z")
+  ], "2026-12", "USD", "2026-12-14");
+  assert.deepEqual([toDate.profitMinor, toDate.upcomingCount, toDate.shows.map((show) => show.upcoming)], [50000, 1, [false, true]]);
 });

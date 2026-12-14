@@ -184,7 +184,7 @@ export class ShowMoneyService {
     const counts = new Map<string, number>();
     for (const show of shows) counts.set(show.summary.currency, (counts.get(show.summary.currency) ?? 0) + 1);
     const currency = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "USD";
-    return profitRollup(shows, month, currency);
+    return profitRollup(shows, month, currency, now.toISOString().slice(0, 10));
   }
 
   /** Set every active member's default share at once, so they always total 100%. */

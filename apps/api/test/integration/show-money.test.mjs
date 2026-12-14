@@ -192,7 +192,8 @@ test("deal, expense, profit, shares, invoice draft and rollup over HTTP, with no
 
   const rollup = await call("GET", `/show-money/rollup?month=${month}`);
   assert.equal(rollup.status, 200);
-  assert.deepEqual([rollup.body.profitMinor, rollup.body.shows.map((show) => show.eventId)], [view.summary.profitMinor, [ctx.event.id]]);
+  // The show is 20 days out, so it is listed but not in month-to-date.
+  assert.deepEqual([rollup.body.profitMinor, rollup.body.upcomingCount, rollup.body.shows.map((show) => [show.eventId, show.profitMinor])], [0, 1, [[ctx.event.id, view.summary.profitMinor]]]);
 
   assert.deepEqual(await outbound(artistId), before);
   assert.equal(fetch.mock.callCount(), 0);

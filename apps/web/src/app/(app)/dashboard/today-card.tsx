@@ -95,6 +95,7 @@ const KIND_BADGE: Record<string, string> = {
   ready_to_execute: "Draft",
   offer_waiting: "Offer",
   booking_next_action: "Next",
+  money_overdue: "Money",
   settle_shows: "Settle",
   follow_ups_due: "Follow up",
   advance_due: "Advance",
@@ -106,7 +107,7 @@ const KIND_BADGE: Record<string, string> = {
 };
 
 function cardAccent(kind: string) {
-  if (kind === "hold_expiring") return "border-l-[var(--warning)]";
+  if (kind === "hold_expiring" || kind === "money_overdue") return "border-l-[var(--warning)]";
   if (kind === "offer_waiting" || kind === "approval_decisions" || kind === "ready_to_execute") return "border-l-[var(--accent)]";
   return "border-l-[var(--border-strong)]";
 }
