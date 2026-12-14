@@ -138,7 +138,7 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
               <p className="text-sm">
                 {view.status === "reconnect_required"
                   ? "Google signed StoryBoard out of this mailbox. Reconnect to see booking mail here."
-                  : "Let StoryBoard read recent mail in this band’s Gmail to sort booking emails here. Google asks you to allow read access; nothing is sent."}
+                  : "Let StoryBoard read recent mail in this band’s Gmail to sort booking emails here. This step asks Google only for permission to read mail and to confirm which account it is. Access already allowed stays in place. Nothing is sent."}
               </p>
               <a className="sb-btn-primary inline-flex min-h-11 w-full items-center justify-center sm:w-auto" href={connectHref}>
                 {view.status === "reconnect_required" ? "Reconnect inbox reading" : "Connect inbox reading"}

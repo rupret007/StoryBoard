@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -78,7 +78,10 @@ function harness({
     venue: { findMany: async (args) => (args.where.doNotContact ? scoped("venue-dnc", venues.filter((venue) => venue.doNotContact && args.where.id.in.includes(venue.id)))(args) : scoped("venue", venues)(args)) },
     contact: { findMany: scoped("contact", contacts) },
     bookingOpportunity: { findMany: scoped("bookingOpportunity", opportunities) },
-    approvalRequest: { findMany: async (args) => { queries.push(["approvalRequest", args.where]); return existingApprovals; } },
+    approvalRequest: {
+      findMany: async (args) => { queries.push(["approvalRequest", args.where]); return existingApprovals; },
+      findFirst: async (args) => existingApprovals.find((row) => row.sourceKey === args.where.sourceKey) ?? null
+    },
     bandReplyVoice: { findUnique: async () => null },
     bookingOptOut: { findMany: async (args) => { queries.push(["bookingOptOut", args.where]); return optOuts; } },
     $transaction: async (fn) => fn({ tx: true })
@@ -87,7 +90,12 @@ function harness({
     createMany: async (artistId, specs, options) => {
       const spec = specs[0];
       const existing = existingApprovals.find((row) => row.sourceKey === spec.sourceKey);
-      if (existing) return [existing];
+      if (existing) {
+        if (existing.payload && JSON.stringify(existing.payload) !== JSON.stringify(spec.payload)) {
+          throw new BadRequestException("Approval source key is already used for different work");
+        }
+        return [existing];
+      }
       const row = { id: `approval-${created.length + 1}`, status: spec.status, title: spec.title, sourceKey: spec.sourceKey };
       created.push({ artistId, spec, tx: options?.tx });
       options?.collectCreatedIds?.push(row.id);
@@ -235,6 +243,24 @@ test("Draft reply refuses a second draft for the same email", async () => {
   const h = harness({ existingApprovals: [{ id: "approval-old", status: "pending", title: "Draft reply", sourceKey: "inbox_reply:msg-offer-1" }] });
   await assert.rejects(h.service.prepareDraft(BAND, "msg-offer-1", owner, {}, NOW), ConflictException);
   assert.equal(h.audits.length, 0);
+});
+
+test("a second draft with edited text is a conflict, not a bad request", async () => {
+  const h = harness({ existingApprovals: [{ id: "approval-old", status: "pending", title: "Draft reply", sourceKey: "inbox_reply:msg-offer-1", payload: { drafts: [{ message: { body: "The first reply." } }] } }] });
+  await assert.rejects(
+    h.service.prepareDraft(BAND, "msg-offer-1", owner, { subject: "Re: Offer", body: "Hi Riley,\n\nA different reply.\n\nSam" }, NOW),
+    (error) => error instanceof ConflictException
+  );
+  assert.equal(h.created.length, 0);
+  assert.equal(h.audits.length, 0);
+});
+
+test("an unknown or other band's message is not found, and a Gmail outage stays unavailable", async () => {
+  const missing = harness({ reader: { mode: "gmail", listRecent: async () => [], getMessage: async () => { throw Object.assign(new Error("missing"), { response: { status: 404 } }); } } });
+  await assert.rejects(missing.service.prepareDraft(BAND, "msg-other-band", owner, {}, NOW), NotFoundException);
+  const down = harness({ reader: { mode: "gmail", listRecent: async () => [], getMessage: async () => { throw Object.assign(new Error("down"), { code: 503 }); } } });
+  await assert.rejects(down.service.prepareDraft(BAND, "msg-offer-1", owner, {}, NOW), ServiceUnavailableException);
+  assert.equal(missing.created.length + down.created.length, 0);
 });
 
 test("Draft reply respects booking opt-outs and do-not-contact venues", async () => {

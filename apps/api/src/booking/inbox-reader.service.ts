@@ -48,6 +48,17 @@ import {
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 import { assertNotOptedOut, assertVenuesContactable } from "./venue-do-not-contact";
 
+/** Gmail 404 means this mailbox has no such message (unknown id, or another band's). */
+function gmailHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const record = error as { code?: unknown; status?: unknown; response?: { status?: unknown } };
+  for (const value of [record.response?.status, record.status, record.code]) {
+    if (typeof value === "number") return value;
+    if (value === "404") return 404;
+  }
+  return undefined;
+}
+
 export const DEMO_WORKSPACE_SLUG = "demo-band";
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const DRAFT_SUBJECT_CHARS = 200;
@@ -307,8 +318,12 @@ export class InboxReaderService {
       message = await reader.getMessage(messageId);
     } catch (error) {
       if (error instanceof DevLoginGoogleBlockedException) throw error;
+      if (error instanceof NotFoundException) throw error;
       if (isGoogleGrantRevoked(error)) {
         throw new ConflictException("Gmail needs to be reconnected. Nothing was prepared.");
+      }
+      if (gmailHttpStatus(error) === 404) {
+        throw new NotFoundException("That email is not in this inbox. Nothing was prepared.");
       }
       this.log.warn(`inbox message read failed for artist ${artistId}`);
       throw new ServiceUnavailableException("Gmail could not be read right now. Nothing was prepared.");
@@ -338,34 +353,48 @@ export class InboxReaderService {
     if (link.venueId) await assertVenuesContactable(db as unknown as Prisma.TransactionClient, artistId, [link.venueId]);
     await assertNotOptedOut(db as unknown as Prisma.TransactionClient, artistId, [to], "Nothing was prepared.");
 
+    const sourceKey = inboxReplySourceKey(message.messageId);
+    const already = await db.approvalRequest.findFirst({ where: { artistId, sourceKey }, select: { id: true } });
+    if (already) {
+      throw new ConflictException("A reply to this email is already in Approvals. Nothing new was prepared.");
+    }
+
     const createdIds: string[] = [];
-    const approval = await db.$transaction(async (tx) => {
-      const [row] = await this.approvals.createMany(artistId, [inboxDraftApprovalSpec({
-        messageId: message!.messageId,
-        threadId: message!.threadId || null,
-        to,
-        subject,
-        body,
-        category: read.category!,
-        title: inboxDraftTitle(link.venueName, senderName),
-        opportunityId: link.opportunityId,
-        proposedBy: actor.actorLabel,
-        actorOperatorId: actor.operatorId
-      })], { tx, collectCreatedIds: createdIds });
-      if (!row || !createdIds.includes(row.id)) {
+    let approval;
+    try {
+      approval = await db.$transaction(async (tx) => {
+        const [row] = await this.approvals.createMany(artistId, [inboxDraftApprovalSpec({
+          messageId: message!.messageId,
+          threadId: message!.threadId || null,
+          to,
+          subject,
+          body,
+          category: read.category!,
+          title: inboxDraftTitle(link.venueName, senderName),
+          opportunityId: link.opportunityId,
+          proposedBy: actor.actorLabel,
+          actorOperatorId: actor.operatorId
+        })], { tx, collectCreatedIds: createdIds });
+        if (!row || !createdIds.includes(row.id)) {
+          throw new ConflictException("A reply to this email is already in Approvals. Nothing new was prepared.");
+        }
+        await this.audit.log({
+          artistId,
+          aggregateType: "InboxReader",
+          aggregateId: row.id,
+          action: "inbox_reader.reply_prepared",
+          actorLabel: actor.actorLabel,
+          actorOperatorId: actor.operatorId,
+          metadata: { approvalId: row.id, category: read.category, linked: Boolean(link.venueId) }
+        }, tx);
+        return row;
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException && /already used for different work/.test(error.message)) {
         throw new ConflictException("A reply to this email is already in Approvals. Nothing new was prepared.");
       }
-      await this.audit.log({
-        artistId,
-        aggregateType: "InboxReader",
-        aggregateId: row.id,
-        action: "inbox_reader.reply_prepared",
-        actorLabel: actor.actorLabel,
-        actorOperatorId: actor.operatorId,
-        metadata: { approvalId: row.id, category: read.category, linked: Boolean(link.venueId) }
-      }, tx);
-      return row;
-    });
+      throw error;
+    }
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
     return {
       mode: "approval" as const,

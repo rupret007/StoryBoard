@@ -6,6 +6,8 @@ export type OAuthStatePayload = {
   operatorId: string;
   /** Set only by the owner's separate "Connect inbox reading" action. */
   access?: "inbox_read";
+  /** PKCE verifier for this authorize attempt. Required before the code is exchanged. */
+  codeVerifier?: string;
 };
 
 export function signOAuthState(
@@ -58,6 +60,9 @@ export function verifyOAuthState(
     return null;
   }
   if (parsed.access !== undefined && parsed.access !== "inbox_read") {
+    return null;
+  }
+  if (parsed.codeVerifier !== undefined && !/^[A-Za-z0-9_-]{43,128}$/.test(parsed.codeVerifier)) {
     return null;
   }
   return parsed;

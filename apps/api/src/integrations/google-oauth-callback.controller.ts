@@ -82,9 +82,12 @@ export class GoogleOAuthCallbackController {
       clientSecret.trim(),
       redirectUri.trim()
     );
+    if (!st.codeVerifier) {
+      return failRedirect("pkce_required");
+    }
     let tokens;
     try {
-      const exchanged = await oauth2.getToken(code.trim());
+      const exchanged = await oauth2.getToken({ code: code.trim(), codeVerifier: st.codeVerifier });
       tokens = exchanged.tokens;
     } catch {
       return failRedirect("token_exchange_failed");

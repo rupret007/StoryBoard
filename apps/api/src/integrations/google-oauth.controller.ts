@@ -22,7 +22,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { SecretBox } from "./crypto/secret-box";
-import { googleConnectScopes } from "./google-oauth.constants";
+import { createPkcePair, googleAuthorizeQuery } from "./google-oauth.constants";
 import { signOAuthState } from "./oauth-state";
 
 const browserConnectErrors: Record<number, string> = {
@@ -107,18 +107,23 @@ export class IntegrationsGoogleLinkController {
       throw new BadRequestException("Artist not found");
     }
     const sessionSecret = this.config.getOrThrow<string>("SESSION_SECRET");
+    const pkce = createPkcePair();
     const state = signOAuthState(
-      { artistId: id, issuedAt: Date.now(), operatorId: operator.id, ...(inboxRead ? { access: "inbox_read" as const } : {}) },
+      {
+        artistId: id,
+        issuedAt: Date.now(),
+        operatorId: operator.id,
+        codeVerifier: pkce.verifier,
+        ...(inboxRead ? { access: "inbox_read" as const } : {})
+      },
       sessionSecret
     );
-    const params = new URLSearchParams({
-      client_id: clientId.trim(),
-      redirect_uri: redirectUri.trim(),
-      response_type: "code",
-      scope: googleConnectScopes({ inboxRead }),
-      access_type: "offline",
-      prompt: "consent",
-      state
+    const params = googleAuthorizeQuery({
+      clientId: clientId.trim(),
+      redirectUri: redirectUri.trim(),
+      state,
+      inboxRead,
+      codeChallenge: pkce.challenge
     });
     const url = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
     reply.code(302).redirect(url);

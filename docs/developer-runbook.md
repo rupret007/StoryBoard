@@ -1358,9 +1358,10 @@ tasks only for confirmed successful sends. Existing and draft-only campaigns
 continue to create Gmail drafts. Unknown delivery is never retried automatically.
 
 When the deployment explicitly enables `GMAIL_REPLY_SYNC_ENABLED`, an owner can
-reconnect Google with `gmail.readonly` (**Connect inbox reading**, which adds
-`access=inbox_read` to the authorize link; the default connect never asks for
-Gmail read) and opt the artist into tracked replies:
+reconnect Google with `gmail.readonly` (**Connect inbox reading**,
+`access=inbox_read`, which asks only for Gmail read plus the account email and
+keeps permissions already granted; the default connect never asks for Gmail
+read) and opt the artist into tracked replies:
 
 - `GET /booking-replies` and `GET /booking-replies/:id` — known campaign-thread replies.
 - `GET` / `PATCH /booking-replies/settings` — readiness plus owner-only sync/AI consent.

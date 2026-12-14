@@ -49,12 +49,22 @@ export function assertNotDevLogin(operator: { devBypass?: boolean | undefined } 
   if (operator?.devBypass === true) throw new DevLoginGoogleBlockedException();
 }
 
-type RequestAuthContext = { devBypass: boolean };
+/**
+ * `forbid` is an HTTP request: reaching a real Google connection is a 403.
+ * `mock` is a background job that a Dev login request queued: the job finishes
+ * with mock Google adapters and never opens the band's stored grant.
+ */
+export type DevLoginGoogleMode = "forbid" | "mock";
+
+type RequestAuthContext = { devBypass: boolean; googleMode: DevLoginGoogleMode };
 const requestAuthContext = new AsyncLocalStorage<RequestAuthContext>();
 
 /** Runs `fn` with a fresh per-request auth context. */
 export function runWithRequestAuthContext<T>(fn: () => T, initial: Partial<RequestAuthContext> = {}): T {
-  return requestAuthContext.run({ devBypass: initial.devBypass === true }, fn);
+  return requestAuthContext.run({
+    devBypass: initial.devBypass === true,
+    googleMode: initial.googleMode ?? "forbid"
+  }, fn);
 }
 
 /** Called by the session guard once it knows the session came from Dev login. */
@@ -65,6 +75,21 @@ export function markDevBypassRequest() {
 
 export function currentRequestIsDevBypass() {
   return requestAuthContext.getStore()?.devBypass === true;
+}
+
+/** True once an HTTP request has installed its auth context. Background jobs have none. */
+export function requestAuthContextActive() {
+  return requestAuthContext.getStore() !== undefined;
+}
+
+/**
+ * How this Dev login context may touch Google. Null when the caller is not a
+ * Dev login session. Jobs opt into `mock`; HTTP requests stay on `forbid`.
+ */
+export function currentRequestGoogleMode(): DevLoginGoogleMode | null {
+  const store = requestAuthContext.getStore();
+  if (!store?.devBypass) return null;
+  return store.googleMode;
 }
 
 type HookHost = {

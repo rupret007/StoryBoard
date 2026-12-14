@@ -146,12 +146,15 @@ test("Google integration callback refuses a demoted member before token exchange
 });
 
 const grantedScopes = "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.compose";
+const pkceVerifier = "a".repeat(43);
 
 async function connectAsOwner(t, { profile, idToken = "example-id-token", verificationError } = {}) {
   const oauth = google.auth.OAuth2.prototype;
-  t.mock.method(oauth, "getToken", async () => ({
-    tokens: { refresh_token: "example-refresh-token", id_token: idToken, scope: grantedScopes }
-  }));
+  t.mock.method(oauth, "getToken", async (options) => {
+    assert.equal(options.code, "auth-code");
+    assert.equal(options.codeVerifier, pkceVerifier);
+    return { tokens: { refresh_token: "example-refresh-token", id_token: idToken, scope: grantedScopes } };
+  });
   const verify = t.mock.method(oauth, "verifyIdToken", async () => {
     if (verificationError) throw verificationError;
     return { getPayload: () => profile };
@@ -159,7 +162,7 @@ async function connectAsOwner(t, { profile, idToken = "example-id-token", verifi
   const upserts = [];
   const controller = makeController({ ...ownerAccess, upserts });
   const state = oauthStateMod.signOAuthState(
-    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a" },
+    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a", codeVerifier: pkceVerifier },
     "callback-test-session-secret"
   );
   const reply = replyCapture();

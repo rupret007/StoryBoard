@@ -8,6 +8,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
 import { reportFailedJob } from "../observability/sentry";
+import { assertJobDevMarker, runAsJob, stampJobDevOrigin } from "./job-dev-origin";
 import { WorkflowJobProcessorService } from "../workflow-automation/workflow-job-processor.service";
 import {
   approvalNotifyJobId,
@@ -137,9 +138,9 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     }
     this.worker = new Worker(
       STORYBOARD_ENRICHMENT_QUEUE,
-      async (job) => job.name === BOOKING_AGENT_RUN_JOB
+      async (job) => runAsJob(job, () => job.name === BOOKING_AGENT_RUN_JOB
         ? this.runScheduledBookingAgent(job.data.artistId)
-        : this.jobProcessor.process(job),
+        : this.jobProcessor.process(job)),
       { connection: this.connection }
     );
     this.worker.on("failed", reportFailedJob);
@@ -157,8 +158,10 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
   async syncBookingAgentSchedule(artistId: string, active: boolean) {
     const key = bookingAgentSchedulePrefix + artistId;
     if (active && this.bookingAgentSchedulerEnabled()) {
+      const data = stampJobDevOrigin({ artistId });
+      assertJobDevMarker(data);
       await this.queue?.upsertJobScheduler(key, { every: FIFTEEN_MINUTES_MS }, {
-        name: BOOKING_AGENT_RUN_JOB, data: { artistId }, opts: { removeOnComplete: true, removeOnFail: 100 }
+        name: BOOKING_AGENT_RUN_JOB, data, opts: { removeOnComplete: true, removeOnFail: 100 }
       });
     } else {
       await this.queue?.removeJobScheduler(key);
@@ -171,18 +174,24 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       .map(({ key }) => key.slice(bookingAgentSchedulePrefix.length));
   }
 
+  /**
+   * Every job queued during an HTTP request carries `originatedFromDevLogin`.
+   * The request is refused if that marker is missing, so a background worker
+   * cannot later mistake a Dev login job for an ordinary one.
+   */
+  private async addJob(name: string, data: Record<string, unknown>, opts?: Parameters<Queue["add"]>[2]) {
+    if (!this.queue) return;
+    const stamped = stampJobDevOrigin(data);
+    assertJobDevMarker(stamped);
+    await this.queue.add(name, stamped, opts);
+  }
+
   async enqueueVenueEnrich(venueId: string) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("venue.enrich", { venueId });
+    await this.addJob("venue.enrich", { venueId });
   }
 
   async enqueueResearchRefresh(artistId: string, city?: string) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("research.refresh", { artistId, city });
+    await this.addJob("research.refresh", { artistId, city });
   }
 
   async enqueueInviteSend(input: {
@@ -193,14 +202,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     artistName: string;
     role: string;
   }) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add(
-      "invite.send",
-      { ...input },
-      { jobId: inviteSendJobId(input.inviteId) }
-    );
+    await this.addJob("invite.send", { ...input }, { jobId: inviteSendJobId(input.inviteId) });
   }
 
   async enqueueApprovalNotify(input: {
@@ -209,24 +211,11 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     event: ApprovalNotifyEvent;
     occurredAtMs?: number;
   }) {
-    if (!this.queue) {
-      return;
-    }
     const occurredAtMs = input.occurredAtMs ?? Date.now();
-    await this.queue.add(
+    await this.addJob(
       "approval.notify",
-      {
-        artistId: input.artistId,
-        approvalId: input.approvalId,
-        event: input.event
-      },
-      {
-        jobId: approvalNotifyJobId(
-          input.approvalId,
-          input.event,
-          occurredAtMs
-        )
-      }
+      { artistId: input.artistId, approvalId: input.approvalId, event: input.event },
+      { jobId: approvalNotifyJobId(input.approvalId, input.event, occurredAtMs) }
     );
   }
 
@@ -235,20 +224,14 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     inviteeEmail: string;
     role: string;
   }) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("membership.invite_accepted", input);
+    await this.addJob("membership.invite_accepted", { ...input });
   }
 
   async enqueueIntegrationConnectionChanged(input: {
     artistId: string;
     provider: string;
   }) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("integration.connection_changed", input);
+    await this.addJob("integration.connection_changed", { ...input });
   }
 
   readiness() {

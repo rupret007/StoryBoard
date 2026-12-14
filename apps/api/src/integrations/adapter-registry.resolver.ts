@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
 import type { StoryboardAdapterRegistry } from "./adapters/adapter.types";
 import { buildAdapterRegistry, cred, integrationEnvSlice, type IntegrationEnvSlice } from "./build-registry";
-import { currentRequestIsDevBypass, DevLoginGoogleBlockedException } from "../auth/dev-login-guard";
+import { currentRequestGoogleMode, currentRequestIsDevBypass, DevLoginGoogleBlockedException } from "../auth/dev-login-guard";
 import { SecretBox } from "./crypto/secret-box";
 import type { GoogleAuthForRegistry } from "./google-auth.types";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
@@ -31,6 +31,12 @@ export class AdapterRegistryResolver {
    */
   async resolveForArtist(artistId: string): Promise<StoryboardAdapterRegistry> {
     const env = this.envSlice();
+    // A job queued by Dev login has no HTTP request left. It still must not
+    // open the band's stored grant or the shared refresh token: mock adapters,
+    // and no read of the encrypted token.
+    if (currentRequestIsDevBypass() && currentRequestGoogleMode() === "mock") {
+      return buildAdapterRegistry({ ...env, GOOGLE_OAUTH_REFRESH_TOKEN: undefined });
+    }
     const override = await this.googleOverrideForArtist(artistId, env);
     if (override && currentRequestIsDevBypass()) {
       throw new DevLoginGoogleBlockedException();
@@ -55,7 +61,13 @@ export class AdapterRegistryResolver {
    */
   async resolveForDisplay(artistId: string): Promise<{ registry: StoryboardAdapterRegistry; googleBlocked: boolean }> {
     if (currentRequestIsDevBypass()) {
-      return { registry: buildAdapterRegistry(this.envSlice()), googleBlocked: true };
+      const env = this.envSlice();
+      // A Dev-login job has no HTTP request. Drop the shared refresh token
+      // here too, so a display read cannot open real Gmail after the request.
+      const registry = currentRequestGoogleMode() === "mock"
+        ? buildAdapterRegistry({ ...env, GOOGLE_OAUTH_REFRESH_TOKEN: undefined })
+        : buildAdapterRegistry(env);
+      return { registry, googleBlocked: true };
     }
     return { registry: await this.resolveForArtist(artistId), googleBlocked: false };
   }

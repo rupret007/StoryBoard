@@ -28,7 +28,7 @@ This document describes the **integration** Google OAuth flow (Calendar / Gmail 
 
 ## Flow
 
-1. Signed-in operator opens **`GET {API_URL}/integrations/google/authorize?artistId={id}`** (StoryBoard UI exposes a link; route requires session + an **owner membership** for `artistId`). Add `&access=inbox_read` to also ask for `gmail.readonly`; any other `access` value is a 400.
+1. Signed-in operator opens **`GET {API_URL}/integrations/google/authorize?artistId={id}`** (StoryBoard UI exposes a link; route requires session + an **owner membership** for `artistId`). Add `&access=inbox_read` to ask only for `gmail.readonly` plus `openid` and `email`, with `include_granted_scopes=true` so permissions already granted stay. Any other `access` value is a 400. Both connects use PKCE S256. The verifier is carried in the signed `state`.
 2. User signs in and consents; Google redirects to **`GET {API_URL}/auth/google/callback?code=…&state=…`**.
 3. API validates `state` (HMAC with `SESSION_SECRET`, includes `operatorId` — must match session), exchanges `code`, **upserts** `IntegrationConnection` with `provider = "google"`, `status = "active"`, and encrypted secrets `{ blob: … }`.
 4. User is redirected to **`WEB_URL/?googleConnected=1`** (or `googleError=…` on failure). An inbox-reading connect returns to **`WEB_URL/booking-inbox?googleConnected=1&inboxReading=on`**, or `inboxReading=not_granted` when the owner unticked Gmail read on the consent screen.
@@ -76,10 +76,11 @@ Inbox reading is off until all of these are done:
    key, authorize returns 503. `AUTH_DEV_BYPASS` must be off: Dev login can't
    connect Google at all (see below). No new variable is needed.
 4. **Reconnect with read access.** A band owner, signed in with Google, opens
-   **Booking inbox** and taps **Connect inbox reading**. That is the same
-   authorize route with `access=inbox_read`; Google asks for Gmail read in
-   addition to the existing permissions. StoryBoard saves the granted scopes and
-   turns the reader on only when they include `gmail.readonly`.
+   **Booking inbox** and taps **Connect inbox reading**. That authorize link
+   asks Google only for `gmail.readonly` (and which account it is).
+   `include_granted_scopes=true` keeps compose, Calendar and Drive if they were
+   already allowed. StoryBoard saves the granted scopes and turns the reader on
+   only when they include `gmail.readonly`.
 
 Notes:
 
@@ -116,6 +117,12 @@ session:
 - Approvals, reply triage, integration status and every other Google read
   resolve to mock adapters, and executing an approval that would use a band's
   real Google connection returns the same 403. No Gmail draft is created.
+- A job queued during that request is stamped `originatedFromDevLogin`. The
+  worker uses mock Google adapters for it. An invite, approval notification,
+  membership, integration, venue or research job with no stamp also uses mock
+  adapters, so a forgotten stamp cannot open the band's Gmail once the request
+  is gone. Repeat jobs, and the booking-agent schedule written at startup, are
+  not stamped and are unchanged.
 - The Inbox card shows a **Preview** badge with made-up mail; Draft reply is a
   preview only and saves nothing.
 - The Gmail banner and the Settings status strip show **Preview** and a

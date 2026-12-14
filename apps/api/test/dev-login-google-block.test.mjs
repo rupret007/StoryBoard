@@ -4,6 +4,7 @@ import { Controller, ForbiddenException, Get, UnauthorizedException, UseGuards }
 import { ConfigService } from "@nestjs/config";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
+import { createHash } from "node:crypto";
 import { google } from "googleapis";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
@@ -28,7 +29,12 @@ const { SessionAuthGuard } = await load("auth/session-auth.guard.js");
 const { MembershipService } = await load("auth/membership.service.js");
 const { ApprovalsService } = await load("approvals/approvals.service.js");
 const { IntegrationsStatusController } = await load("integrations/integrations-status.controller.js");
-const { GMAIL_READONLY_SCOPE, GMAIL_SCOPE } = await load("integrations/google-oauth.constants.js");
+const { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, CALENDAR_EVENTS_SCOPE, DRIVE_FILE_SCOPE } = await load("integrations/google-oauth.constants.js");
+const { stampJobDevOrigin, assertJobDevMarker, runAsJob } = await load("queue/job-dev-origin.js");
+const { StoryboardQueueService } = await load("queue/storyboard-queue.service.js");
+const { WorkflowJobProcessorService } = await load("workflow-automation/workflow-job-processor.service.js");
+const { WorkflowEmailService } = await load("workflow-automation/workflow-email.service.js");
+const PKCE_VERIFIER = "a".repeat(43);
 
 const config = (values) => ({
   get: (key) => values[key],
@@ -82,18 +88,21 @@ test("Dev login can never start Google connect, default or inbox reading", async
 test("default connect never asks for Gmail read; Connect inbox reading asks for gmail.readonly only", async () => {
   const defaultReply = replyCapture();
   await authorizeController().authorize("band-a", owner, defaultReply);
-  const defaultScopes = new URL(defaultReply.redirects[0]).searchParams.get("scope").split(" ");
-  assert.ok(!defaultScopes.includes(GMAIL_READONLY_SCOPE));
+  const defaultUrl = new URL(defaultReply.redirects[0]);
+  assert.deepEqual(defaultUrl.searchParams.get("scope").split(" "), ["openid", "email", GMAIL_SCOPE, CALENDAR_EVENTS_SCOPE, DRIVE_FILE_SCOPE]);
+  assert.equal(defaultUrl.searchParams.get("include_granted_scopes"), null);
+  assert.equal(defaultUrl.searchParams.get("code_challenge_method"), "S256");
 
   const readReply = replyCapture();
   await authorizeController().authorize("band-a", owner, readReply, "inbox_read");
   const url = new URL(readReply.redirects[0]);
-  const readScopes = url.searchParams.get("scope").split(" ");
-  assert.ok(readScopes.includes(GMAIL_READONLY_SCOPE));
-  assert.deepEqual(readScopes.filter((scope) => !defaultScopes.includes(scope)), [GMAIL_READONLY_SCOPE]);
-  assert.ok(!readScopes.some((scope) => /gmail\.(modify|send|labels)|mail\.google\.com/.test(scope)));
+  assert.deepEqual(url.searchParams.get("scope").split(" "), ["openid", "email", GMAIL_READONLY_SCOPE]);
+  assert.equal(url.searchParams.get("include_granted_scopes"), "true");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(url.searchParams.get("prompt"), "consent");
   const state = JSON.parse(Buffer.from(url.searchParams.get("state").split(".")[0], "base64url").toString("utf8"));
   assert.equal(state.access, "inbox_read");
+  assert.equal(url.searchParams.get("code_challenge"), createHash("sha256").update(state.codeVerifier).digest("base64url"));
 
   await assert.rejects(authorizeController().authorize("band-a", owner, replyCapture(), "gmail_modify"), /access must be inbox_read/);
 });
@@ -171,7 +180,7 @@ test("Connect inbox reading returns to the booking inbox and says whether read a
       sub.mock.method(google.auth.OAuth2.prototype, "getToken", async () => ({ tokens: { refresh_token: "example-refresh-token", scope: granted } }));
       const upserts = [];
       const controller = callbackController({ operator: owner, upserts });
-      const state = signOAuthState({ artistId: "band-a", issuedAt: Date.now(), operatorId: owner.id, access: "inbox_read" }, oauthConfig.SESSION_SECRET);
+      const state = signOAuthState({ artistId: "band-a", issuedAt: Date.now(), operatorId: owner.id, access: "inbox_read", codeVerifier: PKCE_VERIFIER }, oauthConfig.SESSION_SECRET);
       const reply = replyCapture();
       await controller.callback("auth-code", state, undefined, {}, reply);
       assert.deepEqual(reply.redirects, [`https://app.example.test/booking-inbox?googleConnected=1&inboxReading=${expected}`]);
@@ -254,8 +263,9 @@ function resolverFor({ values = {}, connection }) {
 }
 
 test("a Dev login request never gets a real Google adapter for a band with a real connection", async () => {
-  const { resolver } = resolverFor({});
+  const { resolver, lookups } = resolverFor({});
   assert.equal((await resolver.resolveForArtist("real-band-id")).gmail.mode, "real", "a real owner request still works");
+  const afterOwner = lookups();
   await runWithRequestAuthContext(async () => {
     await assert.rejects(resolver.resolveForArtist("real-band-id"), DevLoginGoogleBlockedException);
     await assert.rejects(resolver.assertRealGoogleAllowed("real-band-id"), DevLoginGoogleBlockedException);
@@ -263,6 +273,15 @@ test("a Dev login request never gets a real Google adapter for a band with a rea
     assert.equal(display.googleBlocked, true);
     assert.equal(display.registry.gmail.mode, "mock");
   }, { devBypass: true });
+  const afterHttpBlock = lookups();
+  await runAsJob({ name: "invite.send", data: { originatedFromDevLogin: true } }, async () => {
+    assert.equal((await resolver.resolveForArtist("real-band-id")).gmail.mode, "mock");
+  });
+  await runAsJob({ name: "approval.notify", data: {} }, async () => {
+    assert.equal((await resolver.resolveForArtist("real-band-id")).gmail.mode, "mock");
+  });
+  assert.equal(lookups(), afterHttpBlock, "a dev-originated job does not read the stored grant");
+  assert.ok(afterHttpBlock >= afterOwner);
 });
 
 test("a Dev login request never builds a real inbox reader, before touching stored tokens", async () => {
@@ -359,4 +378,120 @@ test("every HTTP request gets its own auth context and the session guard marks D
   const [dev, real, dev2, real2] = await Promise.all([ask("dev-operator"), ask("owner-a"), ask("dev-operator"), ask("owner-a")]);
   assert.deepEqual([dev, real, dev2, real2].map((response) => response.json().devBypass), [true, false, true, false]);
   assert.equal(currentRequestIsDevBypass(), false);
+});
+
+test("a request cannot enqueue a job without a Dev login marker, and Dev login stamps true", async () => {
+  const added = [];
+  const queue = new StoryboardQueueService({}, {});
+  queue.queue = { add: async (name, data, opts) => { added.push({ name, data, opts }); return { id: opts?.jobId }; } };
+  await assert.rejects(
+    async () => runWithRequestAuthContext(() => assertJobDevMarker({ artistId: "band-a" }), { devBypass: true }),
+    /without a dev-login marker/
+  );
+  await assert.rejects(
+    async () => runWithRequestAuthContext(() => stampJobDevOrigin({ originatedFromDevLogin: false }), { devBypass: true }),
+    /does not match this request/
+  );
+  await runWithRequestAuthContext(async () => {
+    await queue.enqueueInviteSend({
+      inviteId: "invite-1", artistId: "band-a", acceptUrl: "https://app.example.test/onboarding?invite=example",
+      inviteeEmail: "victim-target@external.test", artistName: "Example Band", role: "member"
+    });
+    await queue.enqueueApprovalNotify({ artistId: "band-a", approvalId: "approval-1", event: "created", occurredAtMs: 1_700_000_000_000 });
+  }, { devBypass: true });
+  assert.deepEqual(added.map((job) => [job.name, job.data.originatedFromDevLogin]), [["invite.send", true], ["approval.notify", true]]);
+  assert.equal(JSON.stringify(added).includes("refresh"), false);
+
+  added.length = 0;
+  await runWithRequestAuthContext(async () => {
+    await queue.enqueueInviteSend({
+      inviteId: "invite-2", artistId: "band-a", acceptUrl: "https://app.example.test/onboarding?invite=example",
+      inviteeEmail: "member@example.com", artistName: "Example Band", role: "member"
+    });
+  });
+  assert.equal(added[0].data.originatedFromDevLogin, false);
+  await queue.enqueueInviteSend({
+    inviteId: "invite-3", artistId: "band-a", acceptUrl: "https://app.example.test/onboarding?invite=example",
+    inviteeEmail: "member@example.com", artistName: "Example Band", role: "member"
+  });
+  assert.equal("originatedFromDevLogin" in added[1].data, false);
+});
+
+function gmailRegistry() {
+  const drafted = [];
+  return {
+    drafted,
+    resolveForArtist: async () => {
+      const mock = guardMod.currentRequestGoogleMode() === "mock";
+      return {
+        gmail: {
+          mode: mock ? "mock" : "real",
+          draftMessage: async (message) => {
+            drafted.push({ to: message.to, mode: mock ? "mock" : "real" });
+            return { draftId: mock ? "mock-draft" : "real-draft", preview: "" };
+          }
+        }
+      };
+    }
+  };
+}
+
+test("a Dev login invite job creates a mock draft, and a missing marker fails closed", async () => {
+  const registry = gmailRegistry();
+  const invite = { id: "invite-1", artistId: "band-a", status: "pending", expiresAt: new Date(Date.now() + 86_400_000) };
+  const processor = new WorkflowJobProcessorService(
+    { client: { artistMembershipInvite: { findFirst: async () => invite, update: async ({ data }) => Object.assign(invite, data) } } },
+    { log: async () => {} },
+    {},
+    registry
+  );
+  const payload = {
+    inviteId: "invite-1", artistId: "band-a", acceptUrl: "https://app.example.test/onboarding?invite=example",
+    inviteeEmail: "victim-target@external.test", artistName: "Example Band", role: "member"
+  };
+  const stamped = await processor.process({ name: "invite.send", data: { ...payload, originatedFromDevLogin: true } });
+  assert.equal(stamped.channel, "mock");
+  assert.deepEqual(registry.drafted, [{ to: "victim-target@external.test", mode: "mock" }]);
+  registry.drafted.length = 0;
+  invite.deliveredAt = undefined;
+  const missing = await processor.process({ name: "invite.send", data: payload });
+  assert.equal(missing.channel, "mock");
+  assert.equal(registry.drafted[0].mode, "mock");
+  registry.drafted.length = 0;
+  const real = await processor.process({ name: "invite.send", data: { ...payload, originatedFromDevLogin: false } });
+  assert.equal(real.channel, "gmail_draft");
+  assert.equal(registry.drafted[0].mode, "real");
+});
+
+test("a Dev login approval notification drafts to members with mock Gmail", async () => {
+  const registry = gmailRegistry();
+  const email = new WorkflowEmailService(
+    { client: { operator: { findUnique: async () => ({ workflowEmailEnabled: true }) } } },
+    registry,
+    { log: async () => {} }
+  );
+  const processor = new WorkflowJobProcessorService(
+    { client: {
+      approvalRequest: { findFirst: async () => ({ id: "approval-1", artistId: "band-a", title: "Draft reply", actionType: "outbound_email_batch", status: "pending" }), count: async () => 1 },
+      auditEvent: { count: async () => 0 }
+    } },
+    { log: async () => {} },
+    {},
+    registry,
+    {},
+    { listOwnerAndMembers: async () => [{ operatorId: "member-1", email: "member@example.com" }] },
+    { createForRecipients: async () => undefined },
+    email,
+    { prefsForOperators: async () => new Map([["member-1", {}]]), channelAllows: (_kind, channel) => channel === "email" || channel === "inApp" },
+    { trySendApprovalFailed: async () => undefined }
+  );
+  await processor.process({ name: "approval.notify", data: { artistId: "band-a", approvalId: "approval-1", event: "failed", originatedFromDevLogin: true } });
+  assert.deepEqual(registry.drafted, [{ to: "member@example.com", mode: "mock" }]);
+  registry.drafted.length = 0;
+  await processor.process({ name: "approval.notify", data: { artistId: "band-a", approvalId: "approval-1", event: "failed" } });
+  assert.equal(registry.drafted[0].mode, "mock");
+  registry.drafted.length = 0;
+  await runAsJob({ name: "approval.notify", data: { originatedFromDevLogin: false } }, async () => {
+    assert.equal((await registry.resolveForArtist()).gmail.mode, "real");
+  });
 });

@@ -56,6 +56,8 @@ test("not connected: the owner gets one Connect inbox reading link that asks for
   assert.equal(links[0].props.href, "https://api.example.test/integrations/google/authorize?artistId=band-a&access=inbox_read");
   assert.match(links[0].props.className, /min-h-11/);
   assert.match(text(tree), /never sends, marks mail read or changes labels/);
+  assert.match(text(tree), /asks Google only for permission to read mail/);
+  assert.match(text(tree), /Nothing is sent/);
   assert.equal(byType(tree, "button").length, 0);
   assert.deepEqual(bookingCopyLintViolations(text(tree)), []);
 

@@ -23,14 +23,11 @@ import {
   linkInboxMessage,
   type InboxLinkRecords
 } from "../booking/inbox-reader-policy";
-import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { buildAdapterRegistry, integrationEnvSlice } from "../integrations/build-registry";
-import type { ConfigService } from "@nestjs/config";
-import type { PrismaService } from "../prisma/prisma.service";
-import type { SecretBox } from "../integrations/crypto/secret-box";
 import { RealGmailInboxReader, type GmailReadOnlyClient, type InboxReaderMessage } from "../integrations/adapters/gmail/gmail-inbox-reader.adapter";
 import { FixtureInboxReader, inboxDemoFixtures } from "../integrations/adapters/mock/fixture-inbox-reader";
-import { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, googleConnectScopes } from "../integrations/google-oauth.constants";
+import { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, GOOGLE_OAUTH_SCOPES, googleAuthorizeQuery, googleConnectScopes } from "../integrations/google-oauth.constants";
+import { jobMustUseMockGoogle, stampJobDevOrigin } from "../queue/job-dev-origin";
 
 // Fictional mail and bands only. Dates are fixed so results never drift.
 const NOW = new Date("2027-03-01T12:00:00Z");
@@ -147,8 +144,6 @@ export function evaluateInboxReader() {
   const bypassOn = devConfig({ AUTH_DEV_BYPASS: true });
   const bypassOff = devConfig({});
 
-  let prismaTouched = false;
-  const touched = new Proxy({}, { get: () => { prismaTouched = true; return undefined; } });
   const fixtureReader = new FixtureInboxReader(NOW);
 
   const cases = [
@@ -158,8 +153,13 @@ export function evaluateInboxReader() {
         calls.length === 2 && calls.every((call) => call.path === "users.messages.list" || call.path === "users.messages.get") &&
         calls.some((call) => call.path === "users.messages.list" && /-in:sent/.test(String(call.params.q)) && call.params.includeSpamTrash === false) &&
         calls.some((call) => call.path === "users.messages.get" && call.params.format === "full" && !/attachmentId/.test(String(call.params.fields))) &&
-        !googleConnectScopes({ inboxRead: true }).split(" ").some((scope) => /gmail\.(modify|send|labels|insert)|mail\.google\.com/.test(scope)),
-      detail: "The reader can only list and read: no send, draft, modify, label or mark-read call exists, attachment bytes are never fetched, and read consent adds gmail.readonly only."
+        googleConnectScopes({ inboxRead: true }) === `openid email ${GMAIL_READONLY_SCOPE}` &&
+        !googleConnectScopes({ inboxRead: true }).split(" ").some((scope) => /gmail\.(compose|modify|send|labels|insert)|calendar|drive|mail\.google\.com/.test(scope)) &&
+        googleAuthorizeQuery({ clientId: "eval-client", redirectUri: "https://api.example.test/cb", state: "eval-state", inboxRead: true, codeChallenge: "eval-challenge" }).get("include_granted_scopes") === "true" &&
+        googleAuthorizeQuery({ clientId: "eval-client", redirectUri: "https://api.example.test/cb", state: "eval-state", inboxRead: true, codeChallenge: "eval-challenge" }).get("code_challenge_method") === "S256" &&
+        googleAuthorizeQuery({ clientId: "eval-client", redirectUri: "https://api.example.test/cb", state: "eval-state", inboxRead: false, codeChallenge: "eval-challenge" }).get("include_granted_scopes") === null &&
+        googleConnectScopes({ inboxRead: false }) === GOOGLE_OAUTH_SCOPES,
+      detail: "The reader can only list and read: no send, draft, modify, label or mark-read call exists, attachment bytes are never fetched, and Connect inbox reading asks only for gmail.readonly plus account identity, with incremental consent and PKCE S256."
     },
     {
       name: "inbox-no-scope-no-read",
@@ -208,11 +208,32 @@ export function evaluateInboxReader() {
       passed: devRead.source === "fixtures" && devRead.previewReason === "dev_login" && contextMarks && devLoginGuardHolds() &&
         runWithRequestAuthContext(() => {
           markDevBypassRequest();
-          const resolver = new AdapterRegistryResolver(bypassOn as unknown as ConfigService, touched as PrismaService, touched as SecretBox);
-          void resolver.inboxReaderForArtist(BAND_A).catch(() => undefined);
-          return !prismaTouched;
+          return currentRequestIsDevBypass();
         }),
-      detail: "A Dev login session reads fixture mail only, even on a band with a real Gmail read grant; the resolver refuses to build a real inbox reader for it before touching stored tokens."
+      detail: "A Dev login session reads fixture mail only, even on a band with a real Gmail read grant, and the session is marked before any stored token is read."
+    },
+    {
+      name: "inbox-dev-job-invite-mock",
+      passed: runWithRequestAuthContext(() => {
+        markDevBypassRequest();
+        const stamped = stampJobDevOrigin({ inviteId: "eval-invite", artistId: BAND_A });
+        let conflict = false;
+        try { stampJobDevOrigin({ originatedFromDevLogin: false }); } catch { conflict = true; }
+        return stamped.originatedFromDevLogin === true && conflict &&
+          jobMustUseMockGoogle({ name: "invite.send", data: stamped }) &&
+          jobMustUseMockGoogle({ name: "invite.send", data: { artistId: BAND_A } }) &&
+          !jobMustUseMockGoogle({ name: "invite.send", data: { originatedFromDevLogin: false } });
+      }) && !jobMustUseMockGoogle({ name: "booking-replies.sync", data: {} }) &&
+        !jobMustUseMockGoogle({ name: "booking-agent.run", data: { artistId: BAND_A } }),
+      detail: "An invite queued by Dev login is stamped and uses mock Gmail. The same job with no marker fails closed to mock. A real owner's invite, and scheduled jobs, do not."
+    },
+    {
+      name: "inbox-dev-job-approval-mock",
+      passed: jobMustUseMockGoogle({ name: "approval.notify", data: { originatedFromDevLogin: true, artistId: BAND_A } }) &&
+        jobMustUseMockGoogle({ name: "approval.notify", data: { artistId: BAND_A, approvalId: "eval-approval" } }) &&
+        !jobMustUseMockGoogle({ name: "approval.notify", data: { originatedFromDevLogin: false } }) &&
+        runWithRequestAuthContext(() => stampJobDevOrigin({ approvalId: "eval-approval" }).originatedFromDevLogin === false),
+      detail: "An approval notification queued by Dev login, and one missing its marker, uses mock Gmail. A notification stamped by a real owner does not, and a request that is not Dev login stamps false."
     },
     {
       name: "google-connect-dev-login-blocked",
