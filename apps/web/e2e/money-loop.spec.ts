@@ -7,9 +7,10 @@ const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISO
 async function createMoneyBand(page: Page) {
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const bandName = `Example Money Band ${Date.now()}`;
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
     headers: { origin: web },
-    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Example Money Band ${Date.now()}` }
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: bandName }
   });
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
@@ -22,7 +23,25 @@ async function createMoneyBand(page: Page) {
   await post("/manager/members", { name: "Avery Example" });
   await post("/manager/members", { name: "Blake Example" });
   const event = await post("/events", { type: "gig", status: "confirmed", title: "Money Loop Hall", startsAt: `${day(20)}T20:00:00.000Z` });
-  return { event };
+  return { event, bandName };
+}
+
+/**
+ * Open Today narrowed to one band. The dev operator collects bands across the
+ * suite, and the merged list only shows the top seven of all of them.
+ */
+async function openToday(page: Page, bandName: string) {
+  await page.goto("/dashboard");
+  const today = page.getByTestId("manager-today");
+  await expect(today).toBeVisible();
+  const pill = today.getByRole("button", { name: bandName, exact: true });
+  if (await pill.count()) {
+    await expect(async () => {
+      await pill.click();
+      await expect(pill).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
+    }).toPass();
+  }
+  return today;
 }
 
 /** No sideways scroll, and every visible control inside `scope` is at least 44px tall. */
@@ -38,7 +57,7 @@ async function expectPhoneSafe(page: Page, scope: string) {
 test("deal, deposit, expense, profit, shares and an invoice draft on a phone, with nothing sent", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const { event } = await createMoneyBand(page);
+  const { event, bandName } = await createMoneyBand(page);
 
   const allowed = new Set([new URL(web).origin, new URL(api).origin]);
   const outside: string[] = [];
@@ -63,8 +82,8 @@ test("deal, deposit, expense, profit, shares and an invoice draft on a phone, wi
   const deposit = money.getByTestId("show-money-deposit");
   await expect(deposit.getByText("Overdue")).toBeVisible();
 
-  await page.goto("/dashboard");
-  await expect(page.getByText("Deposit overdue: Money Loop Hall")).toBeVisible();
+  const before = await openToday(page, bandName);
+  await expect(before.getByText("Deposit overdue: Money Loop Hall")).toBeVisible();
 
   await page.goto(`/operations/events/${event.id}#money`);
   await deposit.getByRole("button", { name: "Record deposit received" }).click();
@@ -82,9 +101,8 @@ test("deal, deposit, expense, profit, shares and an invoice draft on a phone, wi
   await expect(payouts.getByText("$295.00")).toHaveCount(2);
   await expectPhoneSafe(page, "[data-testid=show-money]");
 
-  await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { name: /today/i }).first()).toBeVisible();
-  await expect(page.getByText("Deposit overdue: Money Loop Hall")).toHaveCount(0);
+  const after = await openToday(page, bandName);
+  await expect(after.getByText("Deposit overdue: Money Loop Hall")).toHaveCount(0);
 
   await page.goto(`/operations/events/${event.id}#money`);
   await money.getByRole("link", { name: "Open invoice draft" }).click();
