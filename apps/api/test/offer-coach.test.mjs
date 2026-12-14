@@ -29,7 +29,18 @@ test("the echoed subject drops bidi overrides, invisible marks and control chara
   assert.equal(draft("Spring\u0000\u0007offer\u0085\u2028date\tTBD"), "Re: Spring offer date TBD");
   assert.equal(draft("Re:\u200f Show\u00ad night"), "Re: Show night");
   assert.equal(draft("\u202e\u200b\u0000"), "Booking terms", "a subject that is only hidden characters falls back");
-  assert.equal(draft("Caf\u00e9 \u{1F468}\u200d\u{1F3A4} night"), "Re: Caf\u00e9 \u{1F468}\u200d\u{1F3A4} night", "joiners inside emoji stay");
+  assert.equal(draft("Caf\u00e9 night"), "Re: Caf\u00e9 night", "ordinary accents stay");
+});
+
+test("the echoed subject also drops joiners, invisible operators, deprecated format controls and tag characters, and NBSP becomes a space", () => {
+  const draft = (subject) => offerCoachDraft({ currency: "USD", nextStep: { kind: "clarify", question: "door_costs" } }, subject).subject;
+  assert.equal(draft("Fri\u200cday\u200d show"), "Re: Friday show", "U+200C and U+200D");
+  assert.equal(draft("a\u2061b\u2062c\u2063d\u2064e"), "Re: abcde", "U+2061 to U+2064");
+  assert.equal(draft("x\u206ay\u206bz\u206c\u206d\u206e\u206f!"), "Re: xyz!", "U+206A to U+206F");
+  assert.equal(draft("Offer\u{E0001}\u{E0041}\u{E0020}\u{E007F} now"), "Re: Offer now", "tag characters U+E0000 to U+E007F");
+  assert.equal(draft("Sat\u00a0\u00a0Dec\u202f12\u2007show"), "Re: Sat Dec 12 show", "NBSP and its narrow and figure kin");
+  assert.equal(draft("\u00a0\u200d\u{E0001}"), "Booking terms", "only invisible characters falls back");
+  assert.equal(draft("\u{1F3B8} Night"), "Re: \u{1F3B8} Night", "a plain emoji outside the tag block stays");
 });
 
 test("a question is concise and omits estimated payouts and assumptions", () => {
