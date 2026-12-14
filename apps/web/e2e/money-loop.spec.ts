@@ -262,11 +262,11 @@ test("a phone tab bar keeps its tabs above the home indicator safe area", async 
   const bar = page.getByTestId("band-tab-bar");
   await expect(bar).toBeVisible();
   await expect(page.getByTestId("band-tab-ask")).toBeVisible();
-  // Headless Chromium reports a zero safe-area inset, so check the padding is wired
-  // to the inset rather than a pixel value.
   await expect(bar).toHaveClass(/pb-\[env\(safe-area-inset-bottom\)\]/);
-  const wired = await bar.evaluate((el) => el.className.includes("safe-area-inset-bottom"));
-  expect(wired).toBe(true);
+  // Emulate a home indicator and check the bar's computed padding follows it.
+  const emulated = await setSafeAreaInsets(page, { top: 47, bottom: 34, left: 0, right: 0 });
+  test.skip(!emulated, "this Chromium cannot emulate safe-area insets");
+  await expect.poll(() => bar.evaluate((el) => getComputedStyle(el).paddingBottom)).toBe("34px");
 });
 
 // Fractional widths (1023-1024 CSS px) cannot be emulated reliably here: device
@@ -328,6 +328,16 @@ for (const shape of [
       return value;
     });
     expect(insetTop).toBe(shape.insets.top + "px");
+    // Landscape has a zero top inset, so also confirm a non-zero inset arrived.
+    const insetRight = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:fixed;padding-right:env(safe-area-inset-right)";
+      document.body.appendChild(probe);
+      const value = getComputedStyle(probe).paddingRight;
+      probe.remove();
+      return value;
+    });
+    expect(insetRight).toBe(shape.insets.right + "px");
 
     await expectClearOfInsets(dialog.getByRole("button", { name: "Close Ask Manager" }), shape.viewport, shape.insets, "Close");
     await expectClearOfInsets(dialog.locator("textarea"), shape.viewport, shape.insets, "textarea");
