@@ -206,7 +206,7 @@ export function AskManagerDrawer({
         onClose={() => setOpen(false)}
         onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
       >
-        <div className="flex h-full flex-col bg-[var(--surface-1)] p-4 shadow-2xl">
+        <div className="flex h-full flex-col bg-[var(--surface-1)] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] shadow-2xl">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id={titleId} className="text-lg font-semibold">Ask Manager</h2>

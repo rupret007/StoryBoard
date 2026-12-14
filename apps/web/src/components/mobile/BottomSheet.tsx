@@ -11,8 +11,8 @@ const descriptionClass = "mt-1 text-sm text-[var(--text-secondary)]";
 function usePhoneSheet() {
   const [phone, setPhone] = useState(true);
   useEffect(() => {
-    const query = window.matchMedia("(not (min-width: 64rem))");
-    const apply = () => setPhone(query.matches);
+    const query = window.matchMedia("(min-width: 64rem)");
+    const apply = () => setPhone(!query.matches);
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);

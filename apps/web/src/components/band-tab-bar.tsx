@@ -34,8 +34,8 @@ export function BandTabBar() {
   const pathname = usePathname();
   const [phone, setPhone] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia("(not (min-width: 64rem))");
-    const sync = () => setPhone(query.matches);
+    const query = window.matchMedia("(min-width: 64rem)");
+    const sync = () => setPhone(!query.matches);
     sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
