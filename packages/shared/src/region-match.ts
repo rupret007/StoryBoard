@@ -47,8 +47,9 @@ const STATE_BY_NAME = new Map<string, string>([
 
 /** Metro shorthand, as place aliases only ("LA" stays Louisiana). */
 const PLACE_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  okc: ["oklahoma city"], nyc: ["new york"], dfw: ["dallas", "fort worth"], kc: ["kansas city"], stl: ["st louis"],
-  slc: ["salt lake city"], atx: ["austin"], philly: ["philadelphia"]
+  okc: ["oklahoma city"], nyc: ["new york"], dfw: ["dallas", "fort worth"],
+  kc: ["kansas city", "overland park"], "kansas city": ["overland park"], "overland park": ["kansas city"],
+  stl: ["st louis"], slc: ["salt lake city"], atx: ["austin"], philly: ["philadelphia"]
 };
 
 /**
@@ -60,7 +61,7 @@ const METRO_STATES: Readonly<Record<string, readonly string[]>> = {
   okc: ["OK"], "oklahoma city": ["OK"], norman: ["OK"], edmond: ["OK"],
   dfw: ["TX"], dallas: ["TX"], "fort worth": ["TX"],
   atx: ["TX"], austin: ["TX"],
-  kc: ["KS", "MO"], "kansas city": ["KS", "MO"],
+  kc: ["KS", "MO"], "kansas city": ["KS", "MO"], "overland park": ["KS", "MO"],
   nyc: ["NY"], "new york": ["NY"],
   stl: ["MO"], "st louis": ["MO"],
   slc: ["UT"], "salt lake city": ["UT"],
@@ -72,7 +73,7 @@ const FILLER = /\b(?:metro(?:plex)?|area|greater|region|the)\b/g;
 /** Cities this file already treats as metros. "Dallas TX" can name Texas. "Seems ok" cannot. */
 const KNOWN_CITIES = new Set([
   "dallas", "fort worth", "austin", "norman", "edmond", "oklahoma city",
-  "kansas city", "new york", "st louis", "salt lake city", "philadelphia"
+  "kansas city", "overland park", "new york", "st louis", "salt lake city", "philadelphia"
 ]);
 
 function clean(text: string | null | undefined) {
@@ -267,20 +268,57 @@ function classifySegment(segment: string): Segment {
  * ("TX 30132") drops the state. Anything else is null, and a state-limited
  * entry then misses.
  */
+type RegionPiece = { text: string; afterSpacedDash: boolean };
+
+/** "US-TX" is a state. "co-op" and "Winston-Salem" are not. */
+function peelDashState(piece: string): { head: string; state: string | null } {
+  const match = piece.match(/^(.*\S)[–—-]([A-Za-z.]+)$/);
+  if (!match?.[2]) return { head: piece, state: null };
+  const state = normalizeUsState(match[2]);
+  if (!state) return { head: piece, state: null };
+  return { head: match[1]!.trim(), state };
+}
+
+function regionPieces(text: string): RegionPiece[] {
+  const out: RegionPiece[] = [];
+  let afterSpacedDash = false;
+  for (const bit of text.split(/(\s+[–—-]\s+|[,/()])/)) {
+    if (!bit.trim()) continue;
+    if (/^\s*[–—-]\s*$/.test(bit)) { afterSpacedDash = true; continue; }
+    if (/^[,/()]$/.test(bit)) { afterSpacedDash = false; continue; }
+    const peeled = peelDashState(bit.trim());
+    if (peeled.state) {
+      if (peeled.head) out.push({ text: peeled.head, afterSpacedDash });
+      out.push({ text: peeled.state, afterSpacedDash: false });
+    } else {
+      out.push({ text: bit.trim(), afterSpacedDash });
+    }
+    afterSpacedDash = false;
+  }
+  return out;
+}
+
 function recognizedVenueState(region: string | null | undefined): string | null {
   const raw = (region ?? "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   if (!raw) return null;
   const text = stripCountryParens(unglueStateZip(raw)).replace(/(\d{5})-(\d{4})\b/g, "$1+$2");
   const direct = normalizeUsState(text);
   if (direct) return direct;
-  // Comma, slash, parentheses and dash are separators. A ZIP+4 hyphen was
-  // already turned into a plus so it does not split.
-  const pieces = text.split(/[,/()–—-]/).map((piece) => piece.trim()).filter(Boolean);
+  // A hyphen inside a word ("co-op", "in-state", "Winston-Salem") is not a
+  // separator. " - " is. "US-TX" is peeled because the dash ends on a state.
+  const pieces = regionPieces(text);
   let state: string | null = null;
   const zips: string[] = [];
   let otherCountry = false;
   for (const piece of pieces) {
-    const segment = classifySegment(piece);
+    // "Some bar - ok" is not Oklahoma. A 2-letter code after " - " counts
+    // only when the words before it are a city this file already knows.
+    if (piece.afterSpacedDash && normalizeUsState(piece.text) && piece.text.replace(/[^A-Za-z]/g, "").length === 2) {
+      const prior = pieces[pieces.indexOf(piece) - 1];
+      const city = normalizePlace(prior && !prior.afterSpacedDash ? prior.text : "");
+      if (!KNOWN_CITIES.has(city)) continue;
+    }
+    const segment = classifySegment(piece.text);
     if (segment.kind === "other") otherCountry = true;
     if (segment.kind === "zip") zips.push(segment.zip);
     if (segment.kind === "state") {
@@ -299,7 +337,7 @@ function recognizedVenueState(region: string | null | undefined): string | null 
   if (otherCountry) return null;
   // "Dallas TX" is Texas. "Seems ok" and "Near me" are not, because the
   // word before the code is not a city this file already knows.
-  if (!state && zips.length === 0 && pieces.length === 1) state = stateFromKnownCity(pieces[0]!);
+  if (!state && zips.length === 0 && pieces.length === 1) state = stateFromKnownCity(pieces[0]!.text);
   if (!state) return null;
   for (const zip of zips) {
     if (zipState(zip) !== state) return null;

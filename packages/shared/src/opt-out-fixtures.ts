@@ -18,7 +18,7 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   // Round 3. A list or the end of a clause opts out. A date, hold or guest list does not.
   row("bare-off", "Take us off.", "opt_out"),
   row("bare-off-bang", "Take us off!", "opt_out"),
-  row("bare-question", "can you take us off?", "opt_out"),
+  row("bare-question", "can you take us off?", "ambiguous"),
   row("please-the-list", "Please take us off the list.", "opt_out"),
   row("please-your-list", "Please take me off your list.", "opt_out"),
   row("mailing-list", "take us off your mailing list", "opt_out"),
@@ -96,7 +96,7 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("drop-us-off", "Please drop us off the mailing list", "opt_out"),
   row("want-off", "We want off your list", "opt_out"),
   row("this-address", "Take this address off your list", "opt_out"),
-  row("drop-off-friday", "Please drop us off Friday", "schedule"),
+  row("drop-off-friday", "Please drop us off Friday", "none"),
   row("get-off-hold-list", "Please get us off the hold list", "ambiguous"),
 
   // Red team, second pass. "off of" is the list. A named thing taken off the list is too.
@@ -106,7 +106,19 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("our-venue", "Take our venue off your list.", "opt_out"),
   row("my-name", "Take my name off your list.", "opt_out"),
   row("this-email", "Take this email off your list.", "opt_out"),
-  row("your-hold-list", "Take us off your hold list.", "ambiguous")
+  row("your-hold-list", "Take us off your hold list.", "ambiguous"),
+
+  // Logistics. "drop off" and a bare "take off" are not an opt-out.
+  row("well-drop-off", "We'll drop off.", "none"),
+  row("where-drop-off", "Great, where do we drop off?", "none"),
+  row("where-drop-off-load-in", "Where should we drop off? Load-in details please", "none"),
+  row("drop-off-hyphen", "Please use the drop-off.", "none"),
+  row("dropping-gear", "We're dropping off the gear at noon.", "none"),
+  row("get-off-exit", "We get off at exit 12.", "none"),
+  row("where-get-off", "Where do we get off?", "none"),
+  row("take-off-at-9", "We take off at 9.", "none"),
+  row("take-off-after-load-in", "We take off after load-in.", "none"),
+  row("well-take-off", "We'll take off.", "none")
 ];
 
 /**

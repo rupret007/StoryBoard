@@ -150,7 +150,13 @@ export const regionMatchFixtures: readonly RegionFixture[] = [
   row("dallas-tx-no-comma-whole-state", ["TX"], "El Paso", "Dallas TX", "match"),
   row("austin-mn-no-comma", ["ATX"], "Austin", "Austin MN", "no_match"),
   row("bare-dallas-stays-texas", ["Dallas"], "Dallas", "TX", "match"),
-  row("bare-dallas-rejects-georgia", ["Dallas"], "Dallas", "GA", "no_match")
+  row("bare-dallas-rejects-georgia", ["Dallas"], "Dallas", "GA", "no_match"),
+  row("co-op-is-not-colorado", ["CO"], "Denver", "co-op", "no_match"),
+  row("in-state-is-not-indiana", ["IN"], "Gary", "in-state", "no_match"),
+  row("some-bar-dash-ok", ["OK"], "Tulsa", "Some bar - ok", "no_match"),
+  row("dallas-spaced-dash-tx", dallas, "Dallas", "Dallas - TX", "match"),
+  row("overland-park", ["Kansas City, MO"], "Overland Park", "KS", "match"),
+  row("overland-park-kc", ["KC"], "Overland Park", "KS", "match")
 ];
 
 /** Ids whose parsed status is not the locked expectation. Empty means the table passed. */

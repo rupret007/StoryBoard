@@ -1042,9 +1042,16 @@ test("manager decisions and dependencies stay connected to the operating plan", 
   await firstPlanTaskRow.getByLabel("Blocker for Finish the booking profile and define what a good-fit show means").fill("The band has not agreed on the target room size.");
   const deferredDate = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
   await firstPlanTaskRow.getByLabel("Due date for Finish the booking profile and define what a good-fit show means").fill(deferredDate);
+  const taskSaved = page.waitForResponse((response) => {
+    if (response.request().method() !== "PATCH" || !response.ok()) return false;
+    return /\/tasks\/[^/]+$/.test(new URL(response.url()).pathname);
+  });
   await firstPlanTaskRow.getByRole("button", { name: "Save" }).click();
+  await taskSaved;
+  // The Blocked heading is server data. It shows up only after the save refreshes the page.
+  // The owner select already says Alex from local state, so that check waits until the heading does.
+  await expect(page.getByRole("heading", { name: "Blocked", exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByLabel("Owner for Finish the booking profile and define what a good-fit show means").locator("option:checked")).toHaveText("Alex");
-  await expect(page.getByRole("heading", { name: "Blocked", exact: true })).toBeVisible();
   await expect(page.getByLabel("Blocker for Finish the booking profile and define what a good-fit show means")).toHaveValue("The band has not agreed on the target room size.");
 
   await page.goto("/manager");

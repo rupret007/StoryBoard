@@ -175,7 +175,7 @@ for (const [name, subject, body, expected] of cases) {
 
 test("take-us-off is an opt-out only for a list or the end of a clause", () => {
   const optOuts = [
-    "Take us off.", "Take us off!", "can you take us off?", "Please take us off the list.",
+    "Take us off.", "Take us off!", "Please take us off the list.",
     "Please take me off your list.", "take us off your mailing list", "TAKE US OFF THE LIST",
     "take me off your email list", "Please take us off!", "take us off the mailing list",
     "take us off our newsletter list", "take us off, thanks", "Take us off. Try again later",
@@ -198,6 +198,7 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     assert.notEqual(classify("", text, "2026-12-13").kind, "opt_out", text);
   }
   const ambiguous = [
+    "can you take us off?",
     "take us off the hold list for the 18th", "Take us off your hold list.",
     "take us off the roster", "take me off now", "please take us off something", "Take me off the guest list",
     "take us off for a while", "take us off the rotation", "take us off the list and take us off Friday",
@@ -210,17 +211,18 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
   assert.equal(readTakeOff("We can do June 8."), "none");
 });
 
-test("opt-out fixtures from every round, and the reader stops after 4,000 characters", () => {
+test("opt-out fixtures from every round, and an opt-out past 4,000 characters is still seen", () => {
   assert.deepEqual(failingOptOutFixtures("2026-12-13"), []);
   assert.deepEqual(failingReplyIntentFixtures("2026-12-13"), []);
   const late = `${"thanks ".repeat(800)}Please take us off the list for all future shows`;
   assert.ok(late.length > CLASSIFIER_TEXT_LIMIT);
-  assert.equal(readTakeOff(late), "none");
-  assert.notEqual(classify("", late, "2026-12-13").kind, "opt_out");
+  assert.equal(readTakeOff(late), "opt_out");
+  assert.equal(classify("", late, "2026-12-13").kind, "opt_out");
   const early = `Please take us off the list for all future shows ${"the venue ".repeat(4_000)}`;
   assert.ok(early.length > 24_000);
   const started = Date.now();
   assert.equal(readTakeOff(early), "opt_out");
+  assert.equal(classify("", early, "2026-12-13").kind, "opt_out");
   const elapsed = Date.now() - started;
   assert.ok(elapsed < 100, `a long reply took ${elapsed}ms`);
 });

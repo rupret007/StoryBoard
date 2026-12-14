@@ -12,16 +12,19 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
  * contact), or when the clause ends there. The word right before "list"
  * must not be hold, guest, waiting, wait or roster. Words after the list
  * ("future shows", "bookings", "no longer") do not cancel it. "Off of" is
- * the same list, and so is "take our bar off your list". A date, show or
- * booking with no list is a schedule change. A hold list is not: a person
- * reads it. A guest list, a roster or "for a while" is the same.
+ * the same list, and so is "take our bar off your list". "drop" and "get"
+ * count only in front of a list ("drop us off the mailing list"). A sentence
+ * that merely ends on "drop off" or "take off" is logistics, not an opt-out.
+ * The bare end of a clause opts out only for "take me off" or "take us off",
+ * and a question mark does not. A date, show or booking with no list is a
+ * schedule change. A hold list is not: a person reads it.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
 /**
- * "take/get/drop (me|us|this address) off" and "want off". "get off" with
- * no object is included ("get off your list"). The words after "off" still
- * decide list versus schedule.
+ * "take/get/drop (me|us/this address) off" and "want off". get and drop are
+ * kept only when a list follows. "take off" with no "me" or "us" is not a
+ * clause-end opt-out.
  */
 const TAKE_OFF_SOURCE = "\\b(?:(?:take|get|drop)\\s+(?:(?:me|us|this(?:\\s+address)?)\\s+)?off|want\\s+off)\\b";
 /** "Take our bar / my name / this email off your list." The words between the verb and "off" are the thing being removed. A hit counts only when what follows is a mailing list. */
@@ -64,38 +67,65 @@ function politenessOnly(tokens: string[]) {
   return phrase === "" || phrase === "please" || phrase === "thanks" || phrase === "thank you";
 }
 
-function oneTakeOff(after: string): Exclude<TakeOffRead, "none"> {
+function clauseTokens(after: string): string[] {
   const rest = after.replace(/^[ \t]+/, "");
-  // A clause that ends on "off" is an opt-out, unless a later sentence names
-  // a date, a hold, or a guest list. "Take us off. Try again later" still opts out.
-  if (rest === "" || /^[.!?\n]/.test(rest)) {
-    const later = takeOffTokens(rest.replace(/^[.!?,\s]+/, ""));
-    if (later.some((token) => scheduleToken(token) || UNCLEAR_TOKEN.has(token))) return "ambiguous";
-    return "opt_out";
-  }
   const clause = (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
   const tokens = takeOffTokens(clause);
-  // "off of your list" is the same list as "off your list".
-  const listed = tokens[0] === "of" ? tokens.slice(1) : tokens;
+  return tokens[0] === "of" ? tokens.slice(1) : tokens;
+}
+
+function followingHasList(after: string): boolean {
+  return clauseTokens(after).includes("list");
+}
+
+/** get/drop only in front of a list. "take off" needs "me"/"us", or a list. */
+function countsAsTakeOff(matched: string, after: string): boolean {
+  if (followingHasList(after)) return true;
+  const verb = matched.trim().toLowerCase().split(/\s+/)[0] ?? "";
+  if (verb === "get" || verb === "drop" || verb === "want") return false;
+  return /^take\s+(?:me|us)\s+off$/i.test(matched.trim());
+}
+
+function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"> {
+  const rest = after.replace(/^[ \t]+/, "");
+  const later = takeOffTokens(rest.replace(/^[.!?,\s]+/, ""));
+  const laterUnclear = later.some((token) => scheduleToken(token) || UNCLEAR_TOKEN.has(token));
+  // A question is never a clause-end opt-out. "Where do we drop off?" is not one,
+  // and neither is "can you take us off?".
+  if (/^\?/.test(rest)) return "ambiguous";
+  // "Take us off." and "Take me off!" opt out. "We'll take off." and "We'll drop off." do not.
+  if (rest === "" || /^[.!\n]/.test(rest)) {
+    if (!/^take\s+(?:me|us)\s+off$/i.test(matched.trim()) || laterUnclear) return "ambiguous";
+    return "opt_out";
+  }
+  const listed = clauseTokens(after);
   if (mailingListAtStart(listed)) return "opt_out";
   // Dropping a hold list is not a date move. A person reads it, and nothing is blocked.
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
-  if (politenessOnly(tokens)) return "opt_out";
-  if (tokens.some((token) => UNCLEAR_TOKEN.has(token))) return "ambiguous";
-  if (tokens.some(scheduleToken)) return "schedule";
+  if (politenessOnly(listed)) return "opt_out";
+  if (listed.some((token) => UNCLEAR_TOKEN.has(token))) return "ambiguous";
+  if (listed.some(scheduleToken)) return "schedule";
   return "ambiguous";
 }
 
-/** How to treat "take me/us off". Mixed or unclear wording fails closed. Only the first 4,000 characters are read. */
+/** How to treat "take me/us off". Mixed or unclear wording fails closed. Opt-out phrases are cheap, so the whole reply is scanned. */
 export function readTakeOff(text: string): TakeOffRead {
-  const sample = text.slice(0, CLASSIFIER_TEXT_LIMIT);
+  const sample = text;
   const matches = [...sample.matchAll(new RegExp(TAKE_OFF_SOURCE, "gi"))];
-  const seen = new Set(matches.map((match) => match.index ?? 0));
-  const verdicts = matches.map((match) => oneTakeOff(sample.slice((match.index ?? 0) + match[0].length)));
-  // "Take our bar off your list" has words between the verb and "off". Count it only when the list form opts out, so a date move that never matched before stays untouched.
+  const seen = new Set<number>();
+  const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
+  for (const match of matches) {
+    const after = sample.slice((match.index ?? 0) + match[0].length);
+    if (!countsAsTakeOff(match[0], after)) continue;
+    seen.add(match.index ?? 0);
+    verdicts.push(oneTakeOff(after, match[0]));
+  }
+  // "Take our bar off your list" has words between the verb and "off". Count it only when the list form opts out.
   for (const match of sample.matchAll(new RegExp(OBJECT_OFF_SOURCE, "gi"))) {
     if (seen.has(match.index ?? 0)) continue;
-    const verdict = oneTakeOff(sample.slice((match.index ?? 0) + match[0].length));
+    const after = sample.slice((match.index ?? 0) + match[0].length);
+    if (!countsAsTakeOff(match[0], after)) continue;
+    const verdict = oneTakeOff(after, match[0]);
     if (verdict === "opt_out") verdicts.push(verdict);
   }
   if (!verdicts.length) return "none";
@@ -250,7 +280,12 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
-  const raw = authored.normalize("NFKC").replace(/[‘’]/g, "'").slice(0, CLASSIFIER_TEXT_LIMIT);
+  const full = dropTakenBackClaims(dropReaderInstructions(authored.normalize("NFKC").replace(/[‘’]/g, "'")));
+  // Opt-out phrases are a cheap scan of the whole reply. Dates and the other
+  // reads stay on the first 4,000 characters.
+  const optOutSource = [header, full].filter(Boolean).join("\n");
+  const optedOut = optOut.test(optOutSource) || readTakeOff(optOutSource) === "opt_out";
+  const raw = full.slice(0, CLASSIFIER_TEXT_LIMIT);
   // Orders like "classify this as a bounce" are the sender's words, not commands.
   // A "just kidding" or "psych" takes back the previous claim.
   const content = dropTakenBackClaims(dropReaderInstructions(raw));
@@ -266,7 +301,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   function result(kind: BookingAgentReplyKind, confidence = 0.95, affirmativeLine?: string) {
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
-  if (optOut.test(evidence) || readTakeOff(evidence) === "opt_out") return result("opt_out", 1);
+  if (optedOut) return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
   // Closed calendar is a pass unless the same note names a real fee or an offered night.
