@@ -25,14 +25,32 @@ const ERRORS: Record<string, { title: string; detail: string }> = {
     detail: "Remove StoryBoard from your Google account’s third-party access page, then connect Gmail again and allow the Gmail permissions you need."
   },
   oauth_not_configured: SETUP_NEEDED,
-  encryption_not_configured: SETUP_NEEDED
+  encryption_not_configured: SETUP_NEEDED,
+  dev_login_blocked: {
+    title: "Preview sign-in can’t connect Gmail",
+    detail: "Dev login is a shared preview, so it never connects a Google account. Sign in with Google, then connect Gmail."
+  }
 };
 
-export function googleConnectNotice(params: { connected?: string | null; error?: string | null }): GoogleConnectNotice | null {
+export function googleConnectNotice(params: { connected?: string | null; error?: string | null; inboxReading?: string | null }): GoogleConnectNotice | null {
   const error = params.error?.trim();
   if (error) {
     const known = Object.prototype.hasOwnProperty.call(ERRORS, error) ? ERRORS[error]! : null;
     return { tone: "error", ...(known ?? { title: "Gmail was not connected", detail: TRY_AGAIN }) };
+  }
+  if (params.connected === "1" && params.inboxReading === "on") {
+    return {
+      tone: "success",
+      title: "Inbox reading is on",
+      detail: "StoryBoard reads recent booking mail for this band. It never sends, marks mail read or changes labels. Turn it off any time in the booking inbox."
+    };
+  }
+  if (params.connected === "1" && params.inboxReading === "not_granted") {
+    return {
+      tone: "error",
+      title: "Gmail read access was not allowed",
+      detail: "Gmail is connected for drafts only. To see booking mail here, choose Connect inbox reading and allow StoryBoard to read your email."
+    };
   }
   if (params.connected === "1") {
     return {

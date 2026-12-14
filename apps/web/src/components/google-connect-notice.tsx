@@ -14,11 +14,16 @@ export function GoogleConnectNoticeBanner() {
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    const next = googleConnectNotice({ connected: url.searchParams.get("googleConnected"), error: url.searchParams.get("googleError") });
+    const next = googleConnectNotice({
+      connected: url.searchParams.get("googleConnected"),
+      error: url.searchParams.get("googleError"),
+      inboxReading: url.searchParams.get("inboxReading")
+    });
     if (!next) return;
     setNotice(next);
     url.searchParams.delete("googleConnected");
     url.searchParams.delete("googleError");
+    url.searchParams.delete("inboxReading");
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
 
