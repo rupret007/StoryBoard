@@ -294,7 +294,7 @@ function TaskSection({
           {tasks.length}
         </Badge>
       </div>
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} tasks table`}>
+      <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} tasks table`}>
         <table className="w-full min-w-[1420px] text-left text-sm">
           <caption className="sr-only">{title} tasks</caption>
           <thead className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
