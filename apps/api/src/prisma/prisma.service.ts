@@ -1,4 +1,5 @@
 import { Injectable, OnModuleDestroy } from "@nestjs/common";
+import { SHUTDOWN_STEP_MS, withDeadline } from "../common/shutdown";
 import type { PrismaClient } from "../generated/prisma/client";
 import { createPrismaClient } from "../lib/prisma";
 
@@ -11,6 +12,6 @@ export class PrismaService implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client.$disconnect();
+    await withDeadline(this.client.$disconnect(), SHUTDOWN_STEP_MS);
   }
 }

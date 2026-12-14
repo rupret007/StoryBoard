@@ -7,6 +7,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
+import { closeRedisQuietly, withDeadline } from "../common/shutdown";
 import { reportFailedJob } from "../observability/sentry";
 import { assertJobDevMarker, runAsJob, stampJobDevOrigin } from "./job-dev-origin";
 import { WorkflowJobProcessorService } from "../workflow-automation/workflow-job-processor.service";
@@ -281,9 +282,16 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     return this.pendingJobCounts;
   }
 
+  /** About 3 s in total: 2 s for BullMQ, then 1 s for the shared connection. */
   async onModuleDestroy() {
-    await this.worker?.close();
-    await this.queue?.close();
-    await this.connection?.quit();
+    // Without Redis, a graceful worker close waits for jobs it can never
+    // acknowledge. BullMQ ignores a later force call, so decide up front.
+    const force = this.connection?.status !== "ready";
+    const closed = await withDeadline((async () => {
+      await this.worker?.close(force);
+      await this.queue?.close();
+    })(), 2000);
+    if (!closed) this.log.warn("Queue did not close in time; dropping the Redis connection");
+    await closeRedisQuietly(this.connection, 1000);
   }
 }
