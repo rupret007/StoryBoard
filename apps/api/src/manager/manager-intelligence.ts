@@ -469,8 +469,10 @@ function recordedShowPay(event: ManagerEvent) {
 /** "What do we make on the next show?": pay questions about the next show, not schedule or setlist questions. */
 export function managerQuestionAsksAboutShowPay(question: string) {
   const normalized = question.toLowerCase();
-  return /\b(make|making|earn|earning|pay|pays|paying|paid|fee|guarantee|money|take[- ]home|gross)\b/.test(normalized)
-    && /\b(next|upcoming|coming)\s+(?:paid\s+)?(show|gig|date|booking|one)\b/.test(normalized);
+  // "Make" only counts as money with "what/how much ... make ... on/from/at"; "can everyone make the next show" is attendance.
+  const moneyWord = /\b(earn|earning|pay|pays|paying|paid|fee|guarantee|money|take[- ]home|gross|\$)/.test(normalized)
+    || /\b(what|how\s+much)\b[^?]*\b(make|making|clear|clearing)\b[^?]*\b(on|from|at|for)\s+(?:the\s+)?(next|upcoming|coming)\b/.test(normalized);
+  return moneyWord && /\b(next|upcoming|coming)\s+(?:paid\s+)?(show|gig|date|booking|one)\b/.test(normalized);
 }
 
 /**

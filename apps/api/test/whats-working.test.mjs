@@ -143,7 +143,8 @@ test("the capped window reads the newest pitches, and each recipient keeps its f
     auditEvent: { findMany: async () => [] }
   };
   const snapshot = await loadWhatsWorking(db, "band-a", "UTC");
-  assert.deepEqual(args.orderBy, [{ sentAt: "desc" }, { id: "desc" }], "the cap must drop the oldest pitches");
+  // createdAt, not sentAt: a draft-only pitch a person sent by hand has no sentAt but still counts.
+  assert.deepEqual(args.orderBy, [{ createdAt: "desc" }, { id: "desc" }], "the cap must drop the oldest pitches");
   assert.equal(args.take, 5000);
   assert.equal(snapshot.pitches, 10);
   assert.deepEqual([snapshot.overall.steps[0].tries, snapshot.overall.steps[0].reached], [10, 10], "each recipient's first email keeps its reply");

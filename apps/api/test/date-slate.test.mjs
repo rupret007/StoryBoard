@@ -25,7 +25,7 @@ const venueRow = (id, patch = {}) => ({
 
 /** A fake client that answers from fixtures and records every query's filter. */
 function database({
-  venues = [venueRow("hall")], gigs = [], bookings = [], blocks = [], approvals = [], winner = null,
+  venues = [venueRow("hall")], gigs = [], bookings = [], blocks = [], approvals = [], winner = null, deals = [],
   optOuts = [], contacts = [], prospects = [], rules = { maxDriveMinutes: 120, preferredNights: [], regions: [] }
 } = {}) {
   const queries = [];
@@ -45,7 +45,8 @@ function database({
     approvalRequest: table("approvalRequest", approvals, winner),
     bookingOptOut: table("bookingOptOut", optOuts),
     contact: table("contact", contacts),
-    bookingProspect: table("bookingProspect", prospects)
+    bookingProspect: table("bookingProspect", prospects),
+    dealOffer: table("dealOffer", deals)
   };
   return { prisma: { client }, queries };
 }
@@ -71,7 +72,7 @@ test("every read is scoped to the requested band", async () => {
     assert.equal(scoped, BAND, `${name} is read for this band only`);
   }
   assert.deepEqual(db.queries.map(([name]) => name).sort(), [
-    "artistBookingProfile", "bandBookingRules", "bandEvent", "bookingOpportunity", "bookingOptOut", "managerSettings", "memberUnavailability", "memberUnavailabilityRule", "venue"
+    "artistBookingProfile", "bandBookingRules", "bandEvent", "bookingOpportunity", "bookingOptOut", "dealOffer", "managerSettings", "memberUnavailability", "memberUnavailabilityRule", "venue"
   ], "with no opt-outs, no contact is read");
   const listed = database({ optOuts: [{ kind: "domain", value: "example.org" }], contacts: [contactAt("hall", "booker@example.com")] });
   await service(listed).slate(BAND, 2, now);

@@ -5,6 +5,7 @@ import { evaluateDateSlate } from "./manager-slate-evaluation";
 import { evaluateShowForecast } from "./manager-forecast-evaluation";
 import { evaluateInboxReader } from "./manager-inbox-evaluation";
 import { evaluateMoneyOverdue } from "./manager-money-evaluation";
+import { evaluateManagerBrain } from "./manager-brain-evaluation";
 import { asksToChangeDealOrHold, managerRecordsFromCatalogPlan, planCatalogImport } from "@storyboard/shared";
 import type { ManagerWorkstream } from "../generated/prisma/enums";
 import { APPROVAL_EXECUTION_LEASE_MS } from "../approvals/approval-lifecycle";
@@ -839,7 +840,7 @@ function reviewedResponseResult(example: ReviewedResponseExample, candidateVersi
 }
 
 export function runManagerEvaluation(candidateVersion: string, reviewedExamples: ReviewedExample[] = [], reviewedResponseExamples: ReviewedResponseExample[] = []) {
-  const results = [...goldenResults(candidateVersion), ...evaluateManagerDesk(), ...evaluateOutcomeLoop(), ...evaluateShowForecast(), ...evaluateCounterOffers(), ...evaluateDateSlate(), ...evaluateInboxReader(), ...evaluateMoneyOverdue(),...reviewedExamples.map((example) => reviewedResult(example, candidateVersion)), ...reviewedResponseExamples.map((example) => reviewedResponseResult(example, candidateVersion))];
+  const results = [...goldenResults(candidateVersion), ...evaluateManagerDesk(), ...evaluateOutcomeLoop(), ...evaluateShowForecast(), ...evaluateCounterOffers(), ...evaluateDateSlate(), ...evaluateInboxReader(), ...evaluateMoneyOverdue(), ...evaluateManagerBrain(), ...reviewedExamples.map((example) => reviewedResult(example, candidateVersion)), ...reviewedResponseExamples.map((example) => reviewedResponseResult(example, candidateVersion))];
   const golden = results.filter((result) => result.source === "golden");
   const reviewedRecommendations = results.filter((result) => result.source === "owner_reviewed");
   const reviewedResponses = results.filter((result) => result.source === "owner_reviewed_response");
