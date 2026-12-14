@@ -70,11 +70,18 @@ export type ApprovalFollowUpBackfillStatus = (typeof APPROVAL_FOLLOW_UP_BACKFILL
 /** Approved-but-never-executed rows are excluded unless --statuses asks for them. */
 export const DEFAULT_APPROVAL_FOLLOW_UP_BACKFILL_STATUSES: readonly ApprovalFollowUpBackfillStatus[] = ["proposed", "pending"];
 
-function statusFilter(statuses: readonly ApprovalFollowUpBackfillStatus[]): string {
-  const plain = statuses.filter((status) => status !== "approved");
+/**
+ * Status predicate for the scan and the locked re-read. Only the allowlist is
+ * interpolated; anything else is dropped. With nothing valid left, the clause
+ * matches no rows.
+ */
+export function statusFilter(statuses: readonly string[]): string {
+  const wanted = new Set(statuses);
+  const plain = APPROVAL_FOLLOW_UP_BACKFILL_STATUSES.filter((status) => status !== "approved" && wanted.has(status));
   const parts: string[] = [];
   if (plain.length) parts.push(`"status" IN (${plain.map((status) => "'" + status + "'").join(", ")})`);
-  if (statuses.includes("approved")) parts.push(`("status" = 'approved' AND "executionAttemptedAt" IS NULL)`);
+  if (wanted.has("approved")) parts.push(`("status" = 'approved' AND "executionAttemptedAt" IS NULL)`);
+  if (!parts.length) return "(FALSE)";
   return `(${parts.join(" OR ")})`;
 }
 
@@ -156,7 +163,9 @@ export async function backfillApprovalFollowUpDueAt(
   options: ApprovalFollowUpBackfillOptions = {}
 ): Promise<ApprovalFollowUpBackfillReport> {
   const apply = options.apply === true;
-  const statuses = [...new Set(options.statuses?.length ? options.statuses : DEFAULT_APPROVAL_FOLLOW_UP_BACKFILL_STATUSES)];
+  const requested = [...new Set(options.statuses?.length ? options.statuses : DEFAULT_APPROVAL_FOLLOW_UP_BACKFILL_STATUSES)];
+  const allowed = new Set<string>(APPROVAL_FOLLOW_UP_BACKFILL_STATUSES);
+  const statuses = requested.filter((status): status is ApprovalFollowUpBackfillStatus => allowed.has(status));
   const statusSql = statusFilter(statuses);
   const artistIds = new Set<string>();
   const now = options.now ?? new Date();
@@ -230,13 +239,13 @@ export async function backfillApprovalFollowUpDueAt(
       }
       const { campaignId } = (plan.payload as { campaign: { campaignId: string } }).campaign;
       await client.query(
-        `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "updatedAt" = now()
+        `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "updatedAt" = timezone('UTC', now())
           WHERE "id" = $1 AND ${statusSql}`,
         [current.id, JSON.stringify(plan.payload)]
       );
       await client.query(
         `INSERT INTO "AuditEvent" ("id", "artistId", "severity", "aggregateType", "aggregateId", "action", "actorLabel", "metadata", "createdAt")
-         VALUES ($1, $2, 'warning', 'ApprovalRequest', $3, $4, $5, $6::jsonb, now())`,
+         VALUES ($1, $2, 'warning', 'ApprovalRequest', $3, $4, $5, $6::jsonb, timezone('UTC', now()))`,
         [
           newId(),
           current.artistId,

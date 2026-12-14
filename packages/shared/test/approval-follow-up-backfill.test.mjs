@@ -6,7 +6,8 @@ import {
   formatApprovalFollowUpBackfillReport,
   parseApprovalFollowUpBackfillArgs,
   parsePgTimestampUtc,
-  describeBackfillFailure
+  describeBackfillFailure,
+  statusFilter
 } from "../dist/approval-follow-up-backfill.js";
 
 test("script arguments: dry-run by default, --apply and --artist-id opt in, typos fail closed", () => {
@@ -236,6 +237,40 @@ test("--statuses approved includes approved pitches that were never executed, an
   assert.equal(db.approvals.find((row) => row.id === "approved-unclaimed").payload.campaign.recipients[0].followUpDueAt, "2026-12-19T17:00:00.000Z");
   assert.equal(db.approvals.find((row) => row.id === "approved-claimed").payload.campaign.recipients[0].followUpDueAt, undefined);
   assert.equal(db.approvals.find((row) => row.id === "pending-missing").payload.campaign.recipients[0].followUpDueAt, undefined);
+});
+
+test("apply writes updatedAt and audit createdAt as UTC regardless of the session time zone", async () => {
+  const db = seed();
+  const client = fakeClient(db);
+  await backfillApprovalFollowUpDueAt(client, { apply: true, artistId: "band-a", now, newId });
+  const writesSql = client.log.filter((sql) => sql.startsWith('UPDATE "ApprovalRequest"') || sql.startsWith('INSERT INTO "AuditEvent"'));
+  assert.ok(writesSql.length >= 2);
+  for (const sql of writesSql) {
+    assert.match(sql, /timezone\('UTC', now\(\)\)/);
+    assert.doesNotMatch(sql.replaceAll("timezone('UTC', now())", ""), /\bnow\(\)/);
+  }
+});
+
+test("an invalid status is ignored, and a filter with nothing valid matches no rows", async () => {
+  assert.equal(statusFilter(["executed"]), "(FALSE)");
+  assert.equal(statusFilter(["pending'); DROP TABLE \"ApprovalRequest\"; --"]), "(FALSE)");
+  assert.equal(statusFilter(["executed", "pending"]), `("status" IN ('pending'))`);
+  assert.equal(statusFilter([]), "(FALSE)");
+
+  const db = seed();
+  const before = structuredClone(db);
+  const client = fakeClient(db);
+  const report = await backfillApprovalFollowUpDueAt(client, { apply: true, statuses: ["executed"], now, newId });
+  assert.deepEqual(report.statuses, []);
+  assert.equal(report.scanned, 0);
+  assert.deepEqual(report.repaired, []);
+  assert.deepEqual(db, before);
+  const scans = client.log.filter((sql) => sql.includes('FROM "ApprovalRequest"'));
+  assert.ok(scans.length >= 1);
+  for (const sql of scans) {
+    assert.match(sql, /\(FALSE\)/);
+    assert.doesNotMatch(sql, /executed|DROP/);
+  }
 });
 
 test("a recipient timestamp returned as a zone-less Postgres string is read as UTC, even on a Central-time host", async () => {

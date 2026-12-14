@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { pgUtcTimestampTypes } from "./lib/pg-utc-timestamp-types.mjs";
 
 const modulePath = resolve("packages/shared/dist/approval-follow-up-backfill.js");
 if (!existsSync(modulePath)) {
@@ -48,15 +49,7 @@ if (!connectionString) {
 // reads those in the process's local time zone. The backfill selects the column as
 // text and reads it as UTC; this per-client parser is a second guard so any
 // timestamp without time zone (OID 1114) is read as UTC. Global pg.types are untouched.
-const types = {
-  getTypeParser: (oid, format) => {
-    if (oid === 1114 && (format === undefined || format === "text")) {
-      return (value) => new Date(value.replace(" ", "T") + (/(Z|[+-]\d{2}(:?\d{2})?)$/.test(value) ? "" : "Z"));
-    }
-    return pg.types.getTypeParser(oid, format);
-  }
-};
-const client = new pg.Client({ connectionString, types });
+const client = new pg.Client({ connectionString, types: pgUtcTimestampTypes() });
 let exitCode = 0;
 try {
   await client.connect();

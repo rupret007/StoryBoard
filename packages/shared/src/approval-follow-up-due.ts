@@ -1,4 +1,4 @@
-import { outboundEmailBatchPayloadSchema } from "./schemas/approvals";
+import { campaignFollowUpDueAtSchema } from "./schemas/approvals";
 /**
  * Campaign pitch approvals (`outbound_email_batch` / `outbound_email_send_batch`)
  * carry `campaign.recipients[].followUpDueAt`. Execution turns it into the
@@ -38,18 +38,18 @@ function validDate(value: Date | string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** A follow-up date counts as missing when absent, null, or blank. A present but malformed value is not "missing". */
+export function followUpDueAtIsMissing(value: unknown): boolean {
+  return value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+}
+
 /**
- * A present follow-up date is valid only if the outbound payload schema accepts it
+ * A present follow-up date is valid only when `campaignFollowUpDueAtSchema` accepts it
  * (an ISO datetime string with an offset). Anything else present is malformed.
  */
 export function followUpDueAtIsMalformed(value: unknown): boolean {
   if (followUpDueAtIsMissing(value)) return false;
-  return !outboundEmailBatchPayloadSchema.shape.campaign.unwrap().shape.recipients.element.shape.followUpDueAt.safeParse(value).success;
-}
-
-/** A follow-up date counts as missing when absent, null, or blank. A present but malformed value is not "missing". */
-export function followUpDueAtIsMissing(value: unknown): boolean {
-  return value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+  return !campaignFollowUpDueAtSchema.safeParse(value).success;
 }
 
 /** The recipient's own follow-up date when valid, else now + the campaign's default follow-up days. */
@@ -211,7 +211,6 @@ export function outboundPayloadInvalidMessage(issues: readonly IssueLike[]): str
   return `${OUTBOUND_PAYLOAD_INVALID_PREFIX}: ${outboundPayloadProblem(issues)}. Nothing was sent.`;
 }
 
-/** The readable 400 message when a missing follow-up date cannot be filled at creation. */
 /** The readable 400 when a present follow-up date is not a valid date. */
 export function campaignFollowUpMalformedMessage(): string {
   return OUTBOUND_PAYLOAD_INVALID_PREFIX + ": the follow-up date for a recipient is not a valid date. Nothing was sent.";
@@ -226,6 +225,7 @@ export function campaignFollowUpHasMalformedDate(payload: unknown): boolean {
   return payload.campaign.recipients.some((row) => isRecord(row) && followUpDueAtIsMalformed(row.followUpDueAt));
 }
 
+/** The readable 400 message when a missing follow-up date cannot be filled at creation. */
 export function campaignFollowUpUnresolvedMessage(problems: readonly CampaignFollowUpProblem[]): string {
   const code = problems[0]?.code;
   const detail = code === "recipient_not_in_campaign" || code === "recipient_id_missing"
