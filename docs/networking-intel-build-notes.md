@@ -108,3 +108,12 @@ The same-band migration SQL is asserted in `apps/api/test/networking.test.mjs` (
 - No live database was touched. Suggestion refresh, prepare, and mark-sent were tested with a stubbed Prisma client. The Postgres trigger integration test was not run.
 - Connection lists cap at 200. Touch history for those rows is loaded with the connection.
 - Draft voice is Jeff Story in Rad Dad / Stalemate around DFW even when the band name in the sentence is the current artist. The sign-off is the word Jeff.
+
+
+## Browser QA and mobile-visual (Dec 14, 2026)
+
+- Isolated stack on the Mac Mini: disposable Postgres 16 on 127.0.0.1:55432 (database `sb_net_test`), a private Redis on 127.0.0.1:6399, web on 3911, API on 4911. No live instance, demo DB or reserved port (3030/4040/3310/4310) was touched.
+- `e2e/mobile-visual.spec.ts`: 2 passed (8 views at 390x844, including `08-network`).
+- `e2e/networking.spec.ts` (new): passed. It seeds test connections, opens the Command center card, follows "Draft hello" to `/network`, previews a draft (ends with "Jeff", no unsubscribe text, no stock phrases), adds it to Approvals, confirms exactly one pending `outbound_email_batch` approval and that nothing sent, then checks the Everyone tab and the 1280 layout with no horizontal overflow, 44px buttons and no console errors.
+- `pnpm test:integration` (Nuc, disposable Postgres 16 on 55433): 225 passed, 0 failed, including "database triggers reject a networking row that points at another band".
+- Note: on the 8 GB Mini, `apps/api` `tsc` needs `NODE_OPTIONS=--max-old-space-size=6144`; the default 2 GB heap runs out of memory. The Nuc and CI pass with their defaults.

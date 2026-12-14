@@ -52,7 +52,7 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   expect(size.s).toBeLessThanOrEqual(size.c);
 
   // Draft a hello and send it to Approvals (a draft, never a send)
-  const card = page.locator("li", { hasText: "Sample Band One" }).first();
+  const card = page.locator("li").filter({ has: page.getByRole("heading", { name: "Sample Band One", exact: true }) }).first();
   await card.getByRole("button", { name: /Draft (hello|nudge)/ }).click();
   const note = card.getByLabel("Note");
   await expect(note).toBeVisible();
@@ -71,10 +71,19 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   await page.screenshot({ path: path.join(artifactDir, "04-network-waiting-in-approvals.png"), fullPage: true, animations: "disabled" });
 
   // It is a pending approval and nothing was sent
-  const approvals = await (await page.request.get(api + "/approvals", { headers })).json();
-  const list = Array.isArray(approvals) ? approvals : approvals.items ?? approvals.approvals ?? [];
-  const mine = list.filter((a: { title?: string }) => /Sample Band One/.test(a.title ?? ""));
-  expect(mine.length).toBe(1);
+  const approvalsBody: unknown = await (await page.request.get(api + "/approvals", { headers })).json();
+  const found: { title?: string; status?: string }[] = [];
+  const collect = (value: unknown) => {
+    if (Array.isArray(value)) { value.forEach(collect); return; }
+    if (value && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      if (typeof record.title === "string" && typeof record.status === "string") found.push(record as { title: string; status: string });
+      else Object.values(record).forEach(collect);
+    }
+  };
+  collect(approvalsBody);
+  const mine = found.filter((a) => /Sample Band One/.test(a.title ?? ""));
+  expect(mine.length, JSON.stringify(approvalsBody).slice(0, 400)).toBe(1);
   expect(["proposed", "pending"]).toContain(mine[0].status);
 
   // Other views and desktop width
