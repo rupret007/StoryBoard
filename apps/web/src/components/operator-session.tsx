@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
+import { resetAnalytics } from "@/lib/observability/analytics";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import { clearAllCachedStageSetlists } from "@/lib/stage-setlist-cache";
 
@@ -84,6 +85,7 @@ export function OperatorSession({
     setError(null);
     try {
       await apiFetch("/auth/logout", { method: "POST" });
+      resetAnalytics();
       clearStoredTodayMarks();
       window.location.href = "/";
     } catch (caught) {

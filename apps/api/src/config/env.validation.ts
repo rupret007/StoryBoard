@@ -283,6 +283,15 @@ const envSchema = z
     YOUTUBE_PUBLISH_REDIRECT_URI: z.string().optional(),
     TIKTOK_CLIENT_KEY: z.string().optional(),
     TIKTOK_CLIENT_SECRET: z.string().optional(),
+    // Optional server-side product analytics. Blank means off. Never log the key.
+    POSTHOG_KEY: z.preprocess(
+      (value) => (typeof value === "string" ? value.trim() || undefined : value),
+      z.string().optional()
+    ),
+    POSTHOG_HOST: z.preprocess(
+      (value) => (typeof value === "string" ? value.trim() || undefined : value),
+      z.string().url().optional()
+    ),
     // Optional non-secret Sentry release (git SHA or package@version). Blank does not block startup.
     SENTRY_RELEASE: z.preprocess(
       (value) => {

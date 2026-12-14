@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { BottomSheet } from "@/components/mobile/BottomSheet";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
+import { track } from "@/lib/observability/analytics";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import {
   commandDate,
@@ -150,6 +151,9 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
     adoptStoredTodayMarks({ operatorId: operator, listed: new Map(listed), loadedBands: new Set(loaded) });
   }, [restoreKey]);
   useEffect(() => clearSettledTodayNotice, []);
+  useEffect(() => {
+    if (activeArtistId) track("today_opened", { band_id: activeArtistId });
+  }, [activeArtistId]);
 
   function startAction() {
     setError(null);

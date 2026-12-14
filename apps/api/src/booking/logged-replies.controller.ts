@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Optional, Post, Req, UseGuards } from "@nestjs/common";
 import { loggedReplyPreviewSchema, loggedReplySchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import type { z } from "zod";
@@ -7,6 +7,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { LoggedRepliesService } from "./logged-replies.service";
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
@@ -19,7 +20,7 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
 @Controller("logged-replies")
 @UseGuards(SessionAuthGuard)
 export class LoggedRepliesController {
-  constructor(private readonly replies: LoggedRepliesService, private readonly membership: MembershipService, private readonly roles: RolePolicyService) {}
+  constructor(private readonly replies: LoggedRepliesService, private readonly membership: MembershipService, private readonly roles: RolePolicyService, @Optional() private readonly analytics?: AnalyticsService) {}
 
   private artistId(operatorId: string, req: FastifyRequest, header?: string) {
     return this.membership.resolveArtistId(operatorId, req.storyboardSession ?? null, header);
@@ -41,6 +42,11 @@ export class LoggedRepliesController {
   async log(@Body() body: unknown, @CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     const artistId = await this.artistId(operator.id, req, header);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.replies.log(artistId, parse(loggedReplySchema, body), { actorLabel: operator.email, actorOperatorId: operator.id });
+    const input = parse(loggedReplySchema, body);
+    const logged = await this.replies.log(artistId, input, { actorLabel: operator.email, actorOperatorId: operator.id });
+    if (logged.reply.intent) {
+      this.analytics?.captureFor(operator, artistId, "reply_classified", { category: logged.reply.intent, source: input.intent ? "person" : "rules" });
+    }
+    return logged;
   }
 }

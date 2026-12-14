@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
+import { resetAnalytics } from "@/lib/observability/analytics";
 import { clearAllCachedStageSetlists } from "@/lib/stage-setlist-cache";
 
 type InvitePreview = {
@@ -81,6 +82,7 @@ export function InviteClient({ email }: { email: string }) {
     setError(null);
     try {
       await apiFetch("/auth/logout", { method: "POST" });
+      resetAnalytics();
       clearStoredTodayMarks();
       window.location.href = `/onboarding?invite=${encodeURIComponent(token)}`;
     } catch {

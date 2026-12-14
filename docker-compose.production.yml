@@ -35,6 +35,8 @@ services:
     environment:
       <<: *production_api_environment
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      POSTHOG_KEY: ${POSTHOG_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-}
   web:
     restart: unless-stopped
     build:

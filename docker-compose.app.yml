@@ -73,6 +73,9 @@ services:
     environment:
       <<: *api_environment
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
+      # Optional server-side product analytics. Empty keeps it off.
+      POSTHOG_KEY: ${POSTHOG_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-}
     ports:
       - "${API_PORT:-4000}:4000"
     depends_on:

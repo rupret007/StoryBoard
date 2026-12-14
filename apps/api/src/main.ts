@@ -24,6 +24,9 @@ async function bootstrap() {
     logger ? { logger } : undefined
   );
 
+  // Lets providers flush on SIGTERM, such as queued analytics events.
+  app.enableShutdownHooks();
+
   const config = app.get(ConfigService);
   if (startApiObservability({
     SENTRY_DSN: config.get<string>("SENTRY_DSN"),

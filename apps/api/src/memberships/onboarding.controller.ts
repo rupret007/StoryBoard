@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Optional,
   Post,
   Res,
   UseGuards
@@ -13,6 +14,7 @@ import { CurrentOperator } from "../auth/current-operator.decorator";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { SignupPolicyService } from "../auth/signup-policy.service";
+import { AnalyticsService } from "../observability/analytics.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { OnboardingService } from "./onboarding.service";
 
@@ -22,7 +24,8 @@ export class OnboardingController {
   constructor(
     private readonly onboarding: OnboardingService,
     private readonly signupPolicy: SignupPolicyService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   @Get("eligibility")
@@ -46,10 +49,12 @@ export class OnboardingController {
         typeof body.sourceArtistId !== "string" || !body.sourceArtistId.trim()) {
       throw new BadRequestException("Band name and current band are required");
     }
-    return this.onboarding.createAdditionalArtist({
+    const created = await this.onboarding.createAdditionalArtist({
       operatorId: operator.id, actorLabel: operator.email, name: body.name.trim(),
       sourceArtistId: body.sourceArtistId.trim(), reply
     });
+    this.analytics?.captureFor(operator, created.artistId, "band_created", { first: false });
+    return created;
   }
 
   @Post("artist")
@@ -66,12 +71,14 @@ export class OnboardingController {
       throw new ForbiddenException("StoryBoard is invite-only. Ask a band owner to send you an invitation link.");
     }
     const slug = body.slug?.trim();
-    return this.onboarding.createFirstArtist({
+    const created = await this.onboarding.createFirstArtist({
       operatorId: operator.id,
       actorLabel: operator.email,
       name: name.trim(),
       ...(slug ? { slug } : {}),
       reply
     });
+    this.analytics?.captureFor(operator, created.artistId, "band_created", { first: true });
+    return created;
   }
 }

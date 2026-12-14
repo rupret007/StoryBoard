@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { ConfigService } from "@nestjs/config";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -126,7 +128,8 @@ export class BookingRepliesService {
     private readonly prisma: PrismaService, private readonly config: ConfigService,
     private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService,
     private readonly approvals: ApprovalsService, private readonly holds: BookingHoldsService,
-    private readonly deals: DealFlowService
+    private readonly deals: DealFlowService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   async settings(artistId: string, includeSendStatus = false) {
@@ -351,6 +354,10 @@ export class BookingRepliesService {
             return null;
           });
           if (!replyId) continue;
+          // Worker syncs have no person behind them, so only a signed-in check is counted.
+          if (rules && actorOperatorId) {
+            this.analytics?.captureFor({ id: actorOperatorId, devBypass: currentRequestIsDevBypass() }, artistId, "reply_classified", { category: rules.read.intent, source: "rules" });
+          }
           if (rules?.read.kind === "wrong_contact" && rules.read.redirectEmail) {
             // Best effort: the reply is already stored with its next step even if the proposal fails.
             try { await this.proposeRedirectContact(artistId, replyId, delivery.recipient, rules.read.redirectEmail, actorLabel, actorOperatorId); } catch { /* the next step still names the address */ }

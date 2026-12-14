@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Optional, Param, Post, Req, UseGuards } from "@nestjs/common";
 import { holdPlaceSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -6,6 +6,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { BookingHoldsService } from "./booking-holds.service";
 
 /** Tentative holds. Nothing here sends or writes to a calendar. */
@@ -15,7 +16,8 @@ export class BookingHoldsController {
   constructor(
     private readonly holds: BookingHoldsService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private artistId(operatorId: string, req: FastifyRequest, artistHeader?: string) {
@@ -38,7 +40,9 @@ export class BookingHoldsController {
     const artistId = await this.mutable(operator, req, artistHeader);
     const parsed = holdPlaceSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    return this.holds.place(artistId, id, parsed.data, { actorLabel: operator.email, actorOperatorId: operator.id });
+    const held = await this.holds.place(artistId, id, parsed.data, { actorLabel: operator.email, actorOperatorId: operator.id });
+    this.analytics?.captureFor(operator, artistId, "hold_confirmed", { opportunity_id: id, source: "manual" });
+    return held;
   }
 
   @Post("booking/opportunities/:id/release-hold")

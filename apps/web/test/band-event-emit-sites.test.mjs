@@ -45,40 +45,11 @@ async function finalizeWith(response, row = settlement()) {
   return { events, requests };
 }
 
-test("show_settled takes the net sign from the finalize response, not from the row on screen", async () => {
-  // The row says +$400; finalize recounted expenses and the server finalized a zero net.
-  const zero = await finalizeWith({ id: "settlement-1", status: "finalized", netMinor: 0, expenseMinor: 50000 });
-  assert.deepEqual(plain(zero.requests), [{ path: "/settlements/settlement-1/finalize", json: { expectedUpdatedAt: "2026-12-01T10:00:00.000Z" } }]);
-  assert.deepEqual(zero.events, [{ event: "show_settled", properties: { status: "finalized", outcome: "net_zero" } }]);
-
-  const positive = await finalizeWith({ status: "finalized", netMinor: 125 }, settlement({ netMinor: 0 }));
-  assert.deepEqual(positive.events, [{ event: "show_settled", properties: { status: "finalized", outcome: "net_positive" } }]);
-
-  const negative = await finalizeWith({ status: "finalized", netMinor: -1 });
-  assert.deepEqual(negative.events, [{ event: "show_settled", properties: { status: "finalized", outcome: "net_negative" } }]);
-
-  for (const { events } of [zero, positive, negative]) {
-    const payload = JSON.stringify(events);
-    for (const secret of ["40000", "125", "Example Hall", "settlement-1", "show-1", "2026-12-01"]) assert.equal(payload.includes(secret), false, secret);
-  }
-});
-
-test("show_settled is not sent when finalize fails or the response does not prove a finalized net", async () => {
-  for (const response of [
-    new Error("The draft changed. Reload and review it before finalizing."),
-    undefined,
-    null,
-    "ok",
-    { status: "draft", netMinor: 40000 },
-    { status: "finalized" },
-    { status: "finalized", netMinor: "40000" },
-    { status: "finalized", netMinor: 12.5 },
-    { status: "finalized", netMinor: Number.NaN },
-    { status: "finalized", netMinor: Number.MAX_SAFE_INTEGER + 2 }
-  ]) {
+test("finalize asks the server and leaves show_settled to it, so a show is counted once", async () => {
+  for (const response of [{ id: "settlement-1", status: "finalized", netMinor: 0 }, new Error("The draft changed.")]) {
     const { events, requests } = await finalizeWith(response);
-    assert.equal(requests.length, 1);
-    assert.deepEqual(events, [], `no event for ${String(response?.message ?? JSON.stringify(response))}`);
+    assert.deepEqual(plain(requests), [{ path: "/settlements/settlement-1/finalize", json: { expectedUpdatedAt: "2026-12-01T10:00:00.000Z" } }]);
+    assert.deepEqual(events, []);
   }
 });
 

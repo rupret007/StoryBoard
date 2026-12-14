@@ -111,3 +111,4 @@ export * from "./region-match-fixtures";
 export * from "./opt-out-fixtures";
 export * from "./reply-read-core";
 export * from "./reply-intent-fixtures";
+export * from "./analytics-events";

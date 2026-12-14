@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Headers,
+  Optional,
   Param,
   Patch,
   Post,
@@ -18,6 +19,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { calendarDate } from "../operations/member-unavailability";
 import {
   bookedOpportunitySchema,
@@ -39,7 +41,8 @@ export class BookingOpportunitiesController {
   constructor(
     private readonly booking: BookingOpportunitiesService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private async artistId(
@@ -143,13 +146,17 @@ export class BookingOpportunitiesController {
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.flatten());
     }
-    return this.booking.updateStage(
+    const updated = await this.booking.updateStage(
       artistId,
       id,
       parsed.data,
       operator.email,
       operator.id
     );
+    if (parsed.data.stage === "confirmed") {
+      this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: id, source: "stage" });
+    }
+    return updated;
   }
 
   @Post("booking/opportunities/:id/booked")
@@ -164,7 +171,9 @@ export class BookingOpportunitiesController {
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const parsed = bookedOpportunitySchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    return this.booking.booked(artistId, id, parsed.data, operator.email, operator.id);
+    const booked = await this.booking.booked(artistId, id, parsed.data, operator.email, operator.id);
+    this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: id, source: "booked" });
+    return booked;
   }
 
   @Patch("booking-opportunities/:id")

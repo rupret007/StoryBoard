@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Put, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Optional, Param, Patch, Put, Query, Req, UseGuards } from "@nestjs/common";
 import { SHOW_INVOICE_KINDS, memberSharesSchema, showMoneyPatchSchema } from "@storyboard/shared";
 import { z } from "zod";
 import type { FastifyRequest } from "fastify";
@@ -7,6 +7,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { ShowMoneyService } from "./show-money.service";
 
 const rollupQuery = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() }).strict();
@@ -19,7 +20,8 @@ export class ShowMoneyController {
   constructor(
     private readonly money: ShowMoneyService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private artistId(operatorId: string, req: FastifyRequest, artistHeader?: string) {
@@ -67,6 +69,9 @@ export class ShowMoneyController {
   async invoiceDraft(@Param("eventId") eventId: string, @Query() query: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
     const artistId = await this.artistId(op.id, req, h);
     await this.roles.assertMinRole(op.id, artistId, "member");
-    return this.money.invoiceDraft(artistId, eventId, this.parse(invoiceQuery, query).kind);
+    const { kind } = this.parse(invoiceQuery, query);
+    const draft = await this.money.invoiceDraft(artistId, eventId, kind);
+    this.analytics?.captureFor(op, artistId, "invoice_draft_created", { show_id: eventId, kind });
+    return draft;
   }
 }

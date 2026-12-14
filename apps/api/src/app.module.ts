@@ -32,6 +32,7 @@ import { SocialModule } from "./social/social.module";
 import { SetupModule } from "./setup/setup.module";
 import { EpkModule } from "./epk/epk.module";
 import { GrokBotModule } from "./grokbot/grokbot.module";
+import { AnalyticsModule } from "./observability/analytics.service";
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { GrokBotModule } from "./grokbot/grokbot.module";
       validate: validateEnv
     }),
     PrismaModule,
+    AnalyticsModule,
     AuthModule,
     MembershipsModule,
     AuditModule,

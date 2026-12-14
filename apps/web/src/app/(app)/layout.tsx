@@ -1,3 +1,4 @@
+import { AnalyticsIdentity } from "@/components/analytics-identity";
 import { ApiUnreachableCard } from "@/components/api-unreachable-card";
 import { AppShell } from "@/components/app-shell";
 import { ConnectGmailBanner } from "@/components/connect-gmail-banner";
@@ -18,6 +19,7 @@ type AuthMeResponse = {
     artistSlug: string;
   }[];
   currentArtistId: string | null;
+  devLogin?: boolean;
 };
 
 export default async function AppLayout({
@@ -90,6 +92,7 @@ export default async function AppLayout({
       showTeamLink={showTeamLink}
       membershipRole={activeMembership.role}
     >
+      <AnalyticsIdentity userId={me.operator.id} isDemo={activeMembership.artistSlug === "demo-band" || me.devLogin === true} />
       {activeMembership.artistSlug === "demo-band" && (
         <aside data-app-chrome aria-label="Demo workspace" className="mb-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-primary)]">
           <strong>Demo workspace</strong>{" "}
