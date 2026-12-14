@@ -1674,12 +1674,15 @@ execution turns it into the follow-up task. One rule fills it everywhere
   pnpm --filter @storyboard/shared build
   pnpm exec node scripts/backfill-approval-followup-due-at.mjs                    # dry run: counts and ids only
   pnpm exec node scripts/backfill-approval-followup-due-at.mjs --artist-id <id>   # dry run for one band
-  pnpm exec node scripts/backfill-approval-followup-due-at.mjs --apply [--artist-id <id>]
+  pnpm exec node scripts/backfill-approval-followup-due-at.mjs --apply --artist-id <id>   # --apply requires --artist-id
+  pnpm exec node scripts/backfill-approval-followup-due-at.mjs --artist-id <id> --statuses proposed,pending,approved
   ```
 
   It reads `DATABASE_URL` (via `.env`) like the other `scripts/`. Scope:
-  the two action types, status `proposed` or `pending`, or `approved` with no
-  `executionAttemptedAt`. A send-batch pitch reaches that state when approve
+  the two action types, status `proposed` or `pending` by default. Approved
+  pitches that were never executed are excluded unless `--statuses` includes
+  `approved` (approved with no `executionAttemptedAt`). `--apply` requires
+  `--artist-id`, and a dry run lists the band ids involved. A send-batch pitch reaches that state when approve
   succeeded but execute refused the payload before its claim. Executed, failed,
   rejected and expired approvals, and any approval with an execution attempt,
   are never touched. It only fills missing dates, never changes drafts, runs one

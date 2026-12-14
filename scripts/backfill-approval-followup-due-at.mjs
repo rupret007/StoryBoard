@@ -44,11 +44,27 @@ if (!connectionString) {
   process.exit(1);
 }
 
-const client = new pg.Client({ connectionString });
+// Prisma stores UTC in TIMESTAMP(3) columns without a time zone, but node-postgres
+// reads those in the process's local time zone. The backfill selects the column as
+// text and reads it as UTC; this per-client parser is a second guard so any
+// timestamp without time zone (OID 1114) is read as UTC. Global pg.types are untouched.
+const types = {
+  getTypeParser: (oid, format) => {
+    if (oid === 1114 && (format === undefined || format === "text")) {
+      return (value) => new Date(value.replace(" ", "T") + (/(Z|[+-]\d{2}(:?\d{2})?)$/.test(value) ? "" : "Z"));
+    }
+    return pg.types.getTypeParser(oid, format);
+  }
+};
+const client = new pg.Client({ connectionString, types });
 let exitCode = 0;
 try {
   await client.connect();
-  const report = await backfillApprovalFollowUpDueAt(client, { apply: args.apply, artistId: args.artistId });
+  const report = await backfillApprovalFollowUpDueAt(client, {
+    apply: args.apply,
+    artistId: args.artistId,
+    statuses: args.statuses
+  });
   console.log(formatApprovalFollowUpBackfillReport(report));
   if (report.failed.length) exitCode = 1;
 } catch (error) {

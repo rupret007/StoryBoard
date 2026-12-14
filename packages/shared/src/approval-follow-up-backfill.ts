@@ -32,6 +32,8 @@ export type BackfillPgClient = {
 export type ApprovalFollowUpBackfillOptions = {
   apply?: boolean;
   artistId?: string | null;
+  /** Defaults to proposed and pending. */
+  statuses?: readonly ApprovalFollowUpBackfillStatus[] | null;
   now?: Date;
   /** Id for AuditEvent rows (Prisma's cuid() is client-side). */
   newId?: () => string;
@@ -39,6 +41,9 @@ export type ApprovalFollowUpBackfillOptions = {
 
 export type ApprovalFollowUpBackfillReport = {
   mode: "dry-run" | "apply";
+  statuses: ApprovalFollowUpBackfillStatus[];
+  /** Band ids of the approvals that would be repaired or were repaired (ids only). */
+  artistIds: string[];
   /** Not-yet-executed pitch approvals with a campaign block that were checked. */
   scanned: number;
   /** Approvals missing at least one campaign follow-up date. */
@@ -54,12 +59,24 @@ export type ApprovalFollowUpBackfillReport = {
   /** Apply: approvals that changed state or were fixed between scan and lock. */
   skipped: string[];
   /** Apply: approvals whose transaction failed and was rolled back. */
-  failed: string[];
+  failed: { id: string; code: string; cause: string }[];
 };
 
 export const APPROVAL_FOLLOW_UP_BACKFILL_ACTOR = "backfill-script";
 
-const NOT_YET_EXECUTED = `("status" IN ('proposed', 'pending') OR ("status" = 'approved' AND "executionAttemptedAt" IS NULL))`;
+/** Statuses the backfill may touch. approved only ever means approved with no execution attempt. */
+export const APPROVAL_FOLLOW_UP_BACKFILL_STATUSES = ["proposed", "pending", "approved"] as const;
+export type ApprovalFollowUpBackfillStatus = (typeof APPROVAL_FOLLOW_UP_BACKFILL_STATUSES)[number];
+/** Approved-but-never-executed rows are excluded unless --statuses asks for them. */
+export const DEFAULT_APPROVAL_FOLLOW_UP_BACKFILL_STATUSES: readonly ApprovalFollowUpBackfillStatus[] = ["proposed", "pending"];
+
+function statusFilter(statuses: readonly ApprovalFollowUpBackfillStatus[]): string {
+  const plain = statuses.filter((status) => status !== "approved");
+  const parts: string[] = [];
+  if (plain.length) parts.push(`"status" IN (${plain.map((status) => "'" + status + "'").join(", ")})`);
+  if (statuses.includes("approved")) parts.push(`("status" = 'approved' AND "executionAttemptedAt" IS NULL)`);
+  return `(${parts.join(" OR ")})`;
+}
 
 function cuidLike(): string {
   return `c${Date.now().toString(36)}${randomBytes(8).toString("hex")}`.slice(0, 25);
@@ -77,6 +94,28 @@ function candidate(row: Record<string, unknown>): CandidateRow {
   };
 }
 
+const PG_TIMESTAMP_WITHOUT_ZONE =
+  /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/;
+
+/**
+ * A Postgres timestamp without time zone value as the UTC instant it stores.
+ * Prisma writes UTC into TIMESTAMP(3) columns, but node-postgres parses them in
+ * the process's local time zone, so on a Central-time host a Date read back is
+ * shifted by the offset. The lookup therefore selects the column as text and
+ * this reads a zone-less string as UTC. Date objects (already parsed) pass
+ * through; null, blank and unreadable values give null.
+ */
+export function parsePgTimestampUtc(value: unknown): Date | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value !== "string") return null;
+  const match = PG_TIMESTAMP_WITHOUT_ZONE.exec(value.trim());
+  if (!match) return null;
+  const [, day, time, zone] = match;
+  const suffix = !zone ? "Z" : zone === "Z" ? "Z" : zone.length === 3 ? zone + ":00" : zone;
+  const date = new Date(day + "T" + time + suffix);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 async function campaignLookup(
   client: BackfillPgClient,
   artistId: string,
@@ -84,7 +123,8 @@ async function campaignLookup(
   recipientIds: string[]
 ): Promise<CampaignFollowUpLookup | null> {
   const result = await client.query(
-    `SELECT c."id" AS "campaignId", c."defaultFollowUpDays", r."id" AS "recipientId", r."followUpDueAt"
+    `SELECT c."id" AS "campaignId", c."defaultFollowUpDays", r."id" AS "recipientId",
+              to_char(r."followUpDueAt", 'YYYY-MM-DD HH24:MI:SS.MS') AS "followUpDueAt"
        FROM "BookingCampaign" c
        LEFT JOIN "BookingCampaignRecipient" r ON r."campaignId" = c."id" AND r."id" = ANY($3::text[])
       WHERE c."id" = $1 AND c."artistId" = $2`,
@@ -95,7 +135,7 @@ async function campaignLookup(
   const recipients = new Map<string, Date | string | null>();
   for (const row of result.rows) {
     if (typeof row.recipientId === "string") {
-      recipients.set(row.recipientId, (row.followUpDueAt as Date | string | null | undefined) ?? null);
+      recipients.set(row.recipientId, parsePgTimestampUtc(row.followUpDueAt));
     }
   }
   const days = Number(first.defaultFollowUpDays);
@@ -116,10 +156,15 @@ export async function backfillApprovalFollowUpDueAt(
   options: ApprovalFollowUpBackfillOptions = {}
 ): Promise<ApprovalFollowUpBackfillReport> {
   const apply = options.apply === true;
+  const statuses = [...new Set(options.statuses?.length ? options.statuses : DEFAULT_APPROVAL_FOLLOW_UP_BACKFILL_STATUSES)];
+  const statusSql = statusFilter(statuses);
+  const artistIds = new Set<string>();
   const now = options.now ?? new Date();
   const newId = options.newId ?? cuidLike;
   const report: ApprovalFollowUpBackfillReport = {
     mode: apply ? "apply" : "dry-run",
+    statuses,
+    artistIds: [],
     scanned: 0,
     needingRepair: 0,
     wouldRepair: [],
@@ -136,7 +181,7 @@ export async function backfillApprovalFollowUpDueAt(
     `SELECT "id", "artistId", "actionType", "status", "payload"
        FROM "ApprovalRequest"
       WHERE "actionType" = ANY($1::text[])
-        AND ${NOT_YET_EXECUTED}
+        AND ${statusSql}
         AND jsonb_typeof("payload"->'campaign') = 'object'
         ${options.artistId ? `AND "artistId" = $2` : ""}
       ORDER BY "createdAt" ASC, "id" ASC`,
@@ -157,6 +202,7 @@ export async function backfillApprovalFollowUpDueAt(
     }
     if (!apply) {
       report.wouldRepair.push(row.id);
+      artistIds.add(row.artistId);
       report.recipientsFilled += preview.changes.length;
       continue;
     }
@@ -167,7 +213,7 @@ export async function backfillApprovalFollowUpDueAt(
       const locked = await client.query(
         `SELECT "id", "artistId", "actionType", "status", "payload"
            FROM "ApprovalRequest"
-          WHERE "id" = $1 AND "actionType" = ANY($2::text[]) AND ${NOT_YET_EXECUTED}
+          WHERE "id" = $1 AND "actionType" = ANY($2::text[]) AND ${statusSql}
           FOR UPDATE`,
         [row.id, [...CAMPAIGN_OUTBOUND_ACTION_TYPES]]
       );
@@ -185,7 +231,7 @@ export async function backfillApprovalFollowUpDueAt(
       const { campaignId } = (plan.payload as { campaign: { campaignId: string } }).campaign;
       await client.query(
         `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "updatedAt" = now()
-          WHERE "id" = $1 AND ${NOT_YET_EXECUTED}`,
+          WHERE "id" = $1 AND ${statusSql}`,
         [current.id, JSON.stringify(plan.payload)]
       );
       await client.query(
@@ -208,24 +254,55 @@ export async function backfillApprovalFollowUpDueAt(
       );
       await client.query("COMMIT");
       report.repaired.push(current.id);
+      artistIds.add(current.artistId);
       report.recipientsFilled += plan.changes.length;
-    } catch {
+    } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
-      report.failed.push(row.id);
+      report.failed.push({ id: row.id, ...describeBackfillFailure(error) });
     }
   }
+  report.artistIds = [...artistIds].sort();
   return report;
 }
 
+const PG_FAILURE_CAUSES: Record<string, string> = {
+  "23505": "unique_violation",
+  "23503": "foreign_key_violation",
+  "23502": "not_null_violation",
+  "40001": "serialization_failure",
+  "40P01": "deadlock_detected",
+  "55P03": "lock_not_available",
+  "57014": "statement_timeout",
+  "42501": "insufficient_privilege",
+  "42P01": "undefined_table",
+  "42703": "undefined_column",
+  "08000": "connection_error",
+  "08003": "connection_error",
+  "08006": "connection_error",
+  "57P01": "connection_error",
+  ECONNREFUSED: "connection_error",
+  ECONNRESET: "connection_error",
+  ETIMEDOUT: "connection_error"
+};
+
+/** A pg error code and a short fixed cause label. Never the raw message, which can echo row values. */
+export function describeBackfillFailure(error: unknown): { code: string; cause: string } {
+  const raw = error && typeof error === "object" && "code" in error ? (error as { code: unknown }).code : undefined;
+  const code = typeof raw === "string" && /^[A-Za-z0-9_]{1,20}$/.test(raw) ? raw : "unknown";
+  return { code, cause: PG_FAILURE_CAUSES[code] ?? "unknown" };
+}
+
 export const APPROVAL_FOLLOW_UP_BACKFILL_USAGE =
-  "Usage: pnpm exec node scripts/backfill-approval-followup-due-at.mjs [--apply] [--artist-id <id>]\n" +
-  "Dry-run by default: prints counts and approval ids only. --apply writes the repair.";
+  "Usage: pnpm exec node scripts/backfill-approval-followup-due-at.mjs [--artist-id <id>] [--statuses proposed,pending[,approved]] [--apply]\n" +
+  "Dry-run by default: prints counts and approval ids only. --apply writes the repair and requires --artist-id.\n" +
+  "Default statuses: proposed,pending. Add approved to include approved pitches that were never executed.";
 
 /** Parse script arguments. Unknown flags are an error so a typo never turns into an unfiltered apply. */
 export function parseApprovalFollowUpBackfillArgs(argv: readonly string[]):
-  { apply: boolean; artistId: string | null; help: boolean } {
+  { apply: boolean; artistId: string | null; statuses: ApprovalFollowUpBackfillStatus[]; help: boolean } {
   let apply = false;
   let artistId: string | null = null;
+  let statuses: ApprovalFollowUpBackfillStatus[] | null = null;
   let help = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
@@ -236,10 +313,22 @@ export function parseApprovalFollowUpBackfillArgs(argv: readonly string[]):
       const value = arg === "--artist-id" ? argv[++index] : arg.slice("--artist-id=".length);
       if (!value || value.startsWith("--")) throw new Error("--artist-id needs a band id");
       artistId = value;
+    } else if (arg === "--statuses" || arg.startsWith("--statuses=")) {
+      const value = arg === "--statuses" ? argv[++index] : arg.slice("--statuses=".length);
+      if (!value || value.startsWith("--")) throw new Error("--statuses needs a comma-separated list");
+      const picked = value.split(",").map((part) => part.trim()).filter(Boolean);
+      if (!picked.length) throw new Error("--statuses needs a comma-separated list");
+      for (const status of picked) {
+        if (!(APPROVAL_FOLLOW_UP_BACKFILL_STATUSES as readonly string[]).includes(status)) {
+          throw new Error("--statuses only accepts " + APPROVAL_FOLLOW_UP_BACKFILL_STATUSES.join(", "));
+        }
+      }
+      statuses = [...new Set(picked)] as ApprovalFollowUpBackfillStatus[];
     } else if (arg === "--") continue;
-    else throw new Error(`Unknown argument: ${arg}`);
+    else throw new Error("Unknown argument: " + arg);
   }
-  return { apply, artistId, help };
+  if (apply && !artistId && !help) throw new Error("--apply requires --artist-id <id> so one band is repaired at a time");
+  return { apply, artistId, statuses: statuses ?? [...DEFAULT_APPROVAL_FOLLOW_UP_BACKFILL_STATUSES], help };
 }
 
 /** Counts and ids only: no addresses, subjects, bodies or connection details. */
@@ -247,16 +336,21 @@ export function formatApprovalFollowUpBackfillReport(report: ApprovalFollowUpBac
   const lines = [
     `Approval follow-up date backfill (${report.mode})`,
     `Scanned not-yet-executed campaign pitch approvals: ${report.scanned}`,
-    `Missing a follow-up date: ${report.needingRepair}`
+    `Missing a follow-up date: ${report.needingRepair}`,
+    `Statuses checked: ${report.statuses.join(", ")}`
   ];
   if (report.mode === "dry-run") {
     lines.push(`Would repair: ${report.wouldRepair.length} approval(s), ${report.recipientsFilled} recipient date(s)`);
     for (const id of report.wouldRepair) lines.push(`  would repair ${id}`);
+    if (report.artistIds.length) lines.push(`Bands involved: ${report.artistIds.join(", ")}`);
   } else {
     lines.push(`Repaired: ${report.repaired.length} approval(s), ${report.recipientsFilled} recipient date(s)`);
     for (const id of report.repaired) lines.push(`  repaired ${id}`);
     if (report.skipped.length) lines.push(`Skipped (changed since scan): ${report.skipped.join(", ")}`);
-    if (report.failed.length) lines.push(`Failed and rolled back: ${report.failed.join(", ")}`);
+    if (report.failed.length) {
+      lines.push(`Failed and rolled back: ${report.failed.length}`);
+      for (const row of report.failed) lines.push(`  ${row.id}: ${row.cause} (code ${row.code})`);
+    }
   }
   if (report.unresolved.length) {
     lines.push(`Unresolved (campaign or recipient not found; left unchanged): ${report.unresolved.length}`);

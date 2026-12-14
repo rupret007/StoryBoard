@@ -206,3 +206,88 @@ test("execute refuses an approved pitch with a missing follow-up date before cla
   });
   assertSafeWarning(warnings(warn)[0], "approval-7", "execute");
 });
+
+test("createMany refuses a campaign pitch whose present follow-up date is malformed, with a readable 400 and nothing stored", async (t) => {
+  t.mock.method(Logger.prototype, "warn", () => undefined);
+  for (const bad of ["tomorrow", "2026-13-40", "2026-12-24 12:00:00", 42, { at: "soon" }]) {
+    const { service, tx, created } = harness();
+    await assert.rejects(service.createMany("band-a", [{
+      title: "Send", actionType: "outbound_email_send_batch", payload: pitch([{ recipientId: "recipient-1", followUpDueAt: bad }])
+    }], { tx }), (error) => {
+      assert.equal(error.getStatus(), 400);
+      assert.equal(error.message, "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is not a valid date. Nothing was sent.");
+      return true;
+    }, String(bad));
+    assert.deepEqual(created, []);
+  }
+});
+
+test("a repeat create with the same source key returns a legacy stored row that is itself still missing its follow-up date", async (t) => {
+  t.mock.method(Logger.prototype, "warn", () => undefined);
+  const existing = {
+    id: "approval-legacy", artistId: "band-a", title: "Send", actionType: "outbound_email_send_batch", opportunityId: null, eventId: null,
+    managerRecommendationId: null, sourceKey: "campaign-key",
+    payload: pitch([{ recipientId: "recipient-1" }])
+  };
+  const { service, tx, audits } = harness({ existing });
+  const [row] = await service.createMany("band-a", [{
+    title: "Send", actionType: "outbound_email_send_batch", sourceKey: "campaign-key", payload: pitch([{ recipientId: "recipient-1" }])
+  }], { tx });
+  assert.equal(row.id, "approval-legacy");
+  assert.deepEqual(audits, [], "no new approval was created");
+});
+
+test("a repeat create with the same source key but different work is still refused, even when the stored row is a legacy unfilled one", async (t) => {
+  t.mock.method(Logger.prototype, "warn", () => undefined);
+  const existing = {
+    id: "approval-legacy", artistId: "band-a", title: "Send", actionType: "outbound_email_send_batch", opportunityId: null, eventId: null,
+    managerRecommendationId: null, sourceKey: "campaign-key",
+    payload: pitch([{ recipientId: "recipient-1" }])
+  };
+  const { service, tx } = harness({ existing });
+  await assert.rejects(service.createMany("band-a", [{
+    title: "Send", actionType: "outbound_email_send_batch", sourceKey: "campaign-key", payload: { ...pitch([{ recipientId: "recipient-1" }]), drafts: [{ message: { to: "other@example.test", subject: "Different subject", body: "Different body" } }] }
+  }], { tx }), /already used for different work/);
+});
+
+function approvingService(row) {
+  const state = { row: structuredClone(row), updates: 0 };
+  const tx = {
+    approvalRequest: {
+      findFirst: async () => structuredClone(state.row),
+      updateMany: async ({ data }) => { state.updates += 1; state.row = { ...state.row, ...data }; return { count: 1 }; },
+      findUniqueOrThrow: async () => structuredClone(state.row)
+    },
+    auditEvent: { create: async ({ data }) => data }
+  };
+  const service = new ApprovalsService(
+    { client: { approvalRequest: { findFirst: async () => structuredClone(state.row) }, $transaction: async (work) => work(tx) } },
+    { log: async () => undefined },
+    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) },
+    { enqueueApprovalNotify: async () => undefined }
+  );
+  return { service, state };
+}
+const validRecipients = [{ recipientId: "recipient-1", followUpDueAt: "2026-12-21T15:00:00.000Z" }];
+
+test("approve accepts a valid pending campaign pitch and a valid proposed one", async (t) => {
+  t.mock.method(Logger.prototype, "warn", () => undefined);
+  for (const status of ["pending", "proposed"]) {
+    const row = savedPitch({ status, payload: pitch(validRecipients) });
+    const { service, state } = approvingService(row);
+    const result = await service.approve("band-a", row.id, "owner@example.test", "owner-a");
+    assert.equal(result.status, "approved", status);
+    assert.equal(state.updates, 1, status);
+  }
+});
+
+test("approve refuses a proposed campaign pitch with a missing follow-up date and says why", async (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  const row = savedPitch({ status: "proposed" });
+  await assert.rejects(approvalService(row).approve("band-a", row.id, "owner@example.test", "owner-a"), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.equal(error.message, MISSING_FOLLOW_UP);
+    return true;
+  });
+  assertSafeWarning(warnings(warn)[0], "approval-7", "approve");
+});

@@ -13,6 +13,8 @@ import {
   Optional
 } from "@nestjs/common";
 import {
+  campaignFollowUpHasMalformedDate,
+  campaignFollowUpMalformedMessage,
   campaignFollowUpRepairNeeded,
   campaignFollowUpUnresolvedMessage,
   isCampaignOutboundActionType,
@@ -214,6 +216,26 @@ function approvalIntentMatches(
     stableJson(approvalIntentPayload(row.payload)) ===
       stableJson(approvalIntentPayload(spec.payload))
   );
+}
+
+/**
+ * A copy of a campaign pitch payload with every campaign recipient's follow-up date removed.
+ * Lets a repeat create match a legacy stored row that is itself still missing its dates.
+ */
+function withoutCampaignFollowUpDates(payload: unknown): unknown {
+  if (!isRecord(payload) || !isRecord(payload.campaign) || !Array.isArray(payload.campaign.recipients)) return payload;
+  return {
+    ...payload,
+    campaign: {
+      ...payload.campaign,
+      recipients: payload.campaign.recipients.map((row) => {
+        if (!isRecord(row)) return row;
+        const rest = { ...row };
+        delete rest.followUpDueAt;
+        return rest;
+      })
+    }
+  };
 }
 
 /** The follow-up dates an existing approval already stores, so a repeat create with the same unfilled payload still matches. */
@@ -561,6 +583,12 @@ export class ApprovalsService {
     now: Date
   ): Promise<{ spec: ApprovalCreateSpec; changes: CampaignFollowUpChange[] }> {
     if (!isCampaignOutboundActionType(spec.actionType)) return { spec, changes: [] };
+    if (campaignFollowUpHasMalformedDate(spec.payload)) {
+      approvalLogger.warn("Refused a campaign pitch approval with a malformed follow-up date " + JSON.stringify({
+        actionType: spec.actionType
+      }));
+      throw new BadRequestException(campaignFollowUpMalformedMessage());
+    }
     const needed = campaignFollowUpRepairNeeded(spec.payload);
     if (!needed) return { spec, changes: [] };
     const campaign = needed.campaignId
@@ -639,7 +667,10 @@ export class ApprovalsService {
         const sameIntent = approvalIntentMatches(row, spec) || (followUpChanges.length > 0 && approvalIntentMatches(row, {
           ...original,
           payload: repairCampaignFollowUpDueAt(original.payload, storedFollowUpLookup(row.payload), now).payload as Record<string, unknown>
-        }));
+        })) || (campaignFollowUpRepairNeeded(row.payload) !== null && approvalIntentMatches(
+          { ...row, payload: withoutCampaignFollowUpDates(row.payload) },
+          { ...original, payload: withoutCampaignFollowUpDates(original.payload) as Record<string, unknown> }
+        ));
         if (!sameIntent) {
           throw new BadRequestException(
             "Approval source key is already used for different work"

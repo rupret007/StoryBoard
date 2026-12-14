@@ -1,3 +1,4 @@
+import { outboundEmailBatchPayloadSchema } from "./schemas/approvals";
 /**
  * Campaign pitch approvals (`outbound_email_batch` / `outbound_email_send_batch`)
  * carry `campaign.recipients[].followUpDueAt`. Execution turns it into the
@@ -35,6 +36,15 @@ function validDate(value: Date | string | null | undefined): Date | null {
   if (value === null || value === undefined || value === "") return null;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * A present follow-up date is valid only if the outbound payload schema accepts it
+ * (an ISO datetime string with an offset). Anything else present is malformed.
+ */
+export function followUpDueAtIsMalformed(value: unknown): boolean {
+  if (followUpDueAtIsMissing(value)) return false;
+  return !outboundEmailBatchPayloadSchema.shape.campaign.unwrap().shape.recipients.element.shape.followUpDueAt.safeParse(value).success;
 }
 
 /** A follow-up date counts as missing when absent, null, or blank. A present but malformed value is not "missing". */
@@ -202,6 +212,20 @@ export function outboundPayloadInvalidMessage(issues: readonly IssueLike[]): str
 }
 
 /** The readable 400 message when a missing follow-up date cannot be filled at creation. */
+/** The readable 400 when a present follow-up date is not a valid date. */
+export function campaignFollowUpMalformedMessage(): string {
+  return OUTBOUND_PAYLOAD_INVALID_PREFIX + ": the follow-up date for a recipient is not a valid date. Nothing was sent.";
+}
+
+/**
+ * True when a campaign pitch payload has a present but malformed follow-up date.
+ * Used by the creation guard, which refuses these instead of storing them.
+ */
+export function campaignFollowUpHasMalformedDate(payload: unknown): boolean {
+  if (!isRecord(payload) || !isRecord(payload.campaign) || !Array.isArray(payload.campaign.recipients)) return false;
+  return payload.campaign.recipients.some((row) => isRecord(row) && followUpDueAtIsMalformed(row.followUpDueAt));
+}
+
 export function campaignFollowUpUnresolvedMessage(problems: readonly CampaignFollowUpProblem[]): string {
   const code = problems[0]?.code;
   const detail = code === "recipient_not_in_campaign" || code === "recipient_id_missing"

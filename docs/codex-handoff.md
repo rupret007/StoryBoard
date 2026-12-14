@@ -44,7 +44,7 @@ dry-run-first backfill (never run against a real database from an agent session)
 
 ```bash
 pnpm --filter @storyboard/shared build
-pnpm exec node scripts/backfill-approval-followup-due-at.mjs [--apply] [--artist-id <id>]
+pnpm exec node scripts/backfill-approval-followup-due-at.mjs [--artist-id <id>] [--statuses proposed,pending[,approved]] [--apply] (--apply requires --artist-id; approved-but-never-executed pitches are included only with --statuses)
 ```
 
 Rationale and scope: [`developer-runbook.md`](developer-runbook.md#pitch-follow-up-dates-campaign-approvals).
