@@ -593,7 +593,19 @@ export type NetworkClaimContext = Pick<StarterContext, "introducerName" | "playe
 const NOT_A_NAME = new Set(["i", "you", "he", "she", "they", "we", "it", "that", "this", "who", "which", "what", "and", "but", "so", "then"]);
 const INTRODUCER_CLAIM = /\b([A-Z][\w'’-]*(?:[ ]+[A-Z][\w'’-]*){0,2})[ ]+(?:said|suggested|told me|told us|recommended|mentioned|sent me|put me onto)\b/g;
 const SLOT_CLAIM = /\bslots?\b|we['’]ve got a show at|we have a show at|\bopen a show\b|\bhop on\b/gi;
+const NAMED_OFFER = /\b(?:shows?|slots?|bill|gig|hop\s+on(?:\s+(?:it|with\s+us))?|open(?:ing)?\s+for\s+us)\s+at\b/gi;
 const VENUE_CLAIM = /\b(?:saw (?:you|y['’]all)(?:\s+(?:guys|all|play(?:ing)?))?\s+(?:at|in)|(?:you|you guys|y['’]all|they)\s+played\s+(?:at|in))\b/gi;
+
+// Match the room directly after this claim. A later mention or a longer room
+// name with the same prefix cannot supply evidence for this one.
+function matchesClaimedRoom(after: string, room: string): boolean {
+  const normalize = (value: string) => value.normalize("NFC").replace(/[‘’]/g, "'").replace(/[ \t]+/g, " ").trim().toLowerCase();
+  const expected = normalize(room);
+  const actual = normalize(after.split("\n", 1)[0] ?? "");
+  if (!expected || !actual.startsWith(expected)) return false;
+  return /^(?:$|[.,!?;:\n)]| (?:on|in|this|last|next|tonight|tomorrow|yesterday|with|for)\b)/.test(actual.slice(expected.length));
+}
+
 /** A stock subject asks a question. It does not offer a slot. */
 const SLOT_QUESTION_SUBJECT = /a slot question/gi;
 
@@ -624,12 +636,21 @@ export function networkDraftClaimProblems(draft: Pick<NetworkDraft, "subject" | 
     for (const match of text.matchAll(SLOT_CLAIM)) problems.push(`offers a slot or show ("${match[0].trim()}") with no confirmed show or open slot on record`);
   }
 
+  for (const match of text.matchAll(NAMED_OFFER)) {
+    const room = context.linkedShow?.venueName;
+    if (!room) {
+      problems.push("names a venue for an offer with no confirmed show on record");
+    } else if (!matchesClaimedRoom(text.slice(match.index + match[0].length), room)) {
+      problems.push(`names a room other than ${room} for the upcoming show`);
+    }
+  }
+
   for (const match of text.matchAll(VENUE_CLAIM)) {
-    const venue = context.playedVenue?.name.trim().toLowerCase();
-    const after = text.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 80).toLowerCase();
+    const venue = context.playedVenue?.name;
+    const after = text.slice(match.index + match[0].length);
     if (!venue) {
       problems.push(`says they played a room ("${match[0].trim()}") but no shared room is on record`);
-    } else if (!after.includes(venue)) {
+    } else if (!matchesClaimedRoom(after, venue)) {
       problems.push(`names a room other than ${context.playedVenue!.name} for where they played`);
     }
   }

@@ -405,3 +405,32 @@ test("connection DTOs reject mixed contacts, the wrong role, http, opt-out on a 
   assert.equal(networkTouchCreateSchema.safeParse({ kind: "note", occurredOn: "2026-06-15", summary: "Said hi", optOut: true }).success, false);
   assert.equal(networkConnectionCreateSchema.safeParse({ kind: "scene", name: "Local Hour", sceneRole: "podcast", link: "https://example.com/show" }).success, true);
 });
+
+test("a named offer needs that exact upcoming room, even with an open debt or another correct mention", () => {
+  const facts = {
+    introducerName: null, playedVenue: { name: "Club Dada", lastSeenOn: "Jan 12" },
+    linkedShow: { venueName: "Tower Theatre", dayLabel: "June 16", city: "OKC" },
+    openWeOwe: { what: "a slot" }
+  };
+  const check = (body, subject = "Hello", ctx = facts) => networkDraftClaimProblems({ subject, body }, ctx);
+  for (const line of [
+    "We've got a show at Club Dada on June 16.",
+    "We have a show at Tower Theatre Annex.",
+    "A slot at Club Dada? Tower Theatre is great too.",
+    "Want to open a show at Club Dada?",
+    "Hop on our bill at Club Dada!",
+    "We’ve got a show at Tower Theatre. We have a show at Club Dada.",
+    "We've got a show at Club Dada, then Tower Theatre."
+  ]) {
+    assert.ok(check(line).length, line);
+    assert.ok(check("We've got a show at Tower Theatre.", line).length, line);
+  }
+  assert.ok(check("Slot at Tower Theatre?", "Hello", { ...facts, linkedShow: null }).length);
+  assert.deepEqual(check("I saw you at Club Dada. We’ve got a show at TOWER   THEATRE on June 16."), []);
+  assert.deepEqual(check("Want a slot?", "Hello", { ...facts, linkedShow: null }), []);
+  assert.deepEqual(check("We have a show at Dan’s Silverleaf!", "Hello", {
+    ...facts, linkedShow: { ...facts.linkedShow, venueName: "Dan's Silverleaf" }
+  }), []);
+  assert.ok(check("I saw you at Club Dada Annex.").length);
+  assert.ok(check("I saw you at Trees. Club Dada is next.").length);
+});
