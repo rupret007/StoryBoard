@@ -19,7 +19,8 @@ const [prismaMod, serviceMod, controllerMod, membershipMod] = await Promise.all(
 
 const client = prismaMod.createPrismaClient();
 const prisma = { client };
-const service = new serviceMod.BookingNextActionsService(prisma);
+const { OfferCoachService } = await load("booking/offer-coach.service.js");
+const service = new serviceMod.BookingNextActionsService(prisma, new OfferCoachService(prisma, {}));
 const controller = new controllerMod.BookingNextActionsController(service, new membershipMod.MembershipService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
