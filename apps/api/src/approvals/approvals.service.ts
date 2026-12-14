@@ -8,10 +8,21 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional
 } from "@nestjs/common";
 import {
+  campaignFollowUpHasMalformedDate,
+  campaignFollowUpMalformedMessage,
+  campaignFollowUpRepairNeeded,
+  campaignFollowUpUnresolvedMessage,
+  isCampaignOutboundActionType,
+  outboundPayloadInvalidMessage,
+  outboundPayloadIssueSummary,
+  repairCampaignFollowUpDueAt,
+  type CampaignFollowUpChange,
+  type CampaignFollowUpLookup,
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
@@ -116,10 +127,13 @@ type ApprovalTransactionClient = Pick<
   | "approvalReconciliation"
   | "auditEvent"
   | "bandEvent"
+  | "bookingCampaign"
   | "bookingReply"
   | "bookingOpportunity"
   | "managerRecommendation"
 >;
+
+const approvalLogger = new Logger("ApprovalsService");
 
 type EventLogisticsSource = NonNullable<
   ReturnType<typeof parseEventLogisticsApprovalSourceKey>
@@ -205,10 +219,61 @@ function approvalIntentMatches(
   );
 }
 
-export function parseOutboundPayload(payload: unknown) {
+/**
+ * A copy of a campaign pitch payload with every campaign recipient's follow-up date removed.
+ * Lets a repeat create match a legacy stored row that is itself still missing its dates.
+ */
+function withoutCampaignFollowUpDates(payload: unknown): unknown {
+  if (!isRecord(payload) || !isRecord(payload.campaign) || !Array.isArray(payload.campaign.recipients)) return payload;
+  return {
+    ...payload,
+    campaign: {
+      ...payload.campaign,
+      recipients: payload.campaign.recipients.map((row) => {
+        if (!isRecord(row)) return row;
+        const rest = { ...row };
+        delete rest.followUpDueAt;
+        return rest;
+      })
+    }
+  };
+}
+
+/** The follow-up dates an existing approval already stores, so a repeat create with the same unfilled payload still matches. */
+function storedFollowUpLookup(payload: unknown): CampaignFollowUpLookup | null {
+  if (!isRecord(payload) || !isRecord(payload.campaign) || typeof payload.campaign.campaignId !== "string" ||
+      !Array.isArray(payload.campaign.recipients)) {
+    return null;
+  }
+  const recipients = new Map<string, string | null>();
+  for (const row of payload.campaign.recipients) {
+    if (isRecord(row) && typeof row.recipientId === "string") {
+      recipients.set(row.recipientId, typeof row.followUpDueAt === "string" ? row.followUpDueAt : null);
+    }
+  }
+  return { campaignId: payload.campaign.campaignId, defaultFollowUpDays: null, recipients };
+}
+
+type OutboundPayloadIssues = Parameters<typeof outboundPayloadIssueSummary>[0];
+
+/**
+ * A saved pitch that fails the payload schema: log the approval id and the
+ * issue paths and codes only (never addresses or message text), and return a
+ * readable 400 that names the problem and ends with "Nothing was sent."
+ */
+function invalidOutboundPayload(issues: OutboundPayloadIssues, approvalId: string | null | undefined, stage: string) {
+  approvalLogger.warn(`Refused a saved pitch payload ${JSON.stringify({
+    approvalId: approvalId ?? null,
+    stage,
+    issues: outboundPayloadIssueSummary(issues)
+  })}`);
+  return new BadRequestException(outboundPayloadInvalidMessage(issues));
+}
+
+export function parseOutboundPayload(payload: unknown, approvalId?: string) {
   const p = outboundEmailBatchPayloadSchema.safeParse(payload);
   if (!p.success) {
-    throw new BadRequestException(p.error.flatten());
+    throw invalidOutboundPayload(p.error.issues, approvalId, "execute");
   }
   // The show forecast is internal and read-only; it never goes into a draft or a send.
   // SHOW_FORECAST_POLICY is read on every parse, so the guard follows the policy as it is now.
@@ -504,6 +569,65 @@ export class ApprovalsService {
     }
   }
 
+  /**
+   * Every campaign pitch approval is stored with a follow-up date for each
+   * campaign recipient. A missing date is filled in this transaction from the
+   * recipient's own date, else now + the campaign's default follow-up days.
+   * When the campaign or recipient cannot be found, the approval is refused
+   * with a readable 400 instead of being stored invalid. Follow-up approvals
+   * (a `followUp` block, recipientId only) are left alone.
+   */
+  private async normalizeCampaignFollowUps(
+    tx: ApprovalTransactionClient,
+    artistId: string,
+    spec: ApprovalCreateSpec,
+    now: Date
+  ): Promise<{ spec: ApprovalCreateSpec; changes: CampaignFollowUpChange[] }> {
+    if (!isCampaignOutboundActionType(spec.actionType)) return { spec, changes: [] };
+    if (campaignFollowUpHasMalformedDate(spec.payload)) {
+      approvalLogger.warn("Refused a campaign pitch approval with a malformed follow-up date " + JSON.stringify({
+        actionType: spec.actionType
+      }));
+      throw new BadRequestException(campaignFollowUpMalformedMessage());
+    }
+    const needed = campaignFollowUpRepairNeeded(spec.payload);
+    if (!needed) return { spec, changes: [] };
+    const campaign = needed.campaignId
+      ? await tx.bookingCampaign.findFirst({
+          where: { id: needed.campaignId, artistId },
+          select: {
+            id: true,
+            defaultFollowUpDays: true,
+            recipients: {
+              where: { id: { in: needed.recipientIds } },
+              select: { id: true, followUpDueAt: true }
+            }
+          }
+        })
+      : null;
+    const lookup: CampaignFollowUpLookup | null = campaign
+      ? {
+          campaignId: campaign.id,
+          defaultFollowUpDays: campaign.defaultFollowUpDays,
+          recipients: new Map(campaign.recipients.map((row) => [row.id, row.followUpDueAt]))
+        }
+      : null;
+    const repair = repairCampaignFollowUpDueAt(spec.payload, lookup, now);
+    if (repair.problems.length) {
+      approvalLogger.warn(`Refused a campaign pitch approval missing follow-up dates ${JSON.stringify({
+        actionType: spec.actionType,
+        campaignFound: Boolean(campaign),
+        problems: repair.problems.map((problem) => problem.code)
+      })}`);
+      throw new BadRequestException(campaignFollowUpUnresolvedMessage(repair.problems));
+    }
+    approvalLogger.warn(`Filled missing follow-up dates on a campaign pitch approval ${JSON.stringify({
+      actionType: spec.actionType,
+      filled: repair.changes.length
+    })}`);
+    return { spec: { ...spec, payload: repair.payload as Record<string, unknown> }, changes: repair.changes };
+  }
+
   private async createManyWithClient(
     tx: ApprovalTransactionClient,
     artistId: string,
@@ -513,8 +637,10 @@ export class ApprovalsService {
     const rows: ApprovalRequest[] = [];
     const createdIds: string[] = [];
     const recommendationIds = new Set<string>();
+    const now = new Date();
 
-    for (const spec of specs) {
+    for (const original of specs) {
+      const { spec, changes: followUpChanges } = await this.normalizeCampaignFollowUps(tx, artistId, original, now);
       const data = {
         artistId,
         title: spec.title,
@@ -539,7 +665,14 @@ export class ApprovalsService {
           update: {}
         });
         created = row.id === candidateId;
-        if (!approvalIntentMatches(row, spec)) {
+        const sameIntent = approvalIntentMatches(row, spec) || (followUpChanges.length > 0 && approvalIntentMatches(row, {
+          ...original,
+          payload: repairCampaignFollowUpDueAt(original.payload, storedFollowUpLookup(row.payload), now).payload as Record<string, unknown>
+        })) || (campaignFollowUpRepairNeeded(row.payload) !== null && approvalIntentMatches(
+          { ...row, payload: withoutCampaignFollowUpDates(row.payload) },
+          { ...original, payload: withoutCampaignFollowUpDates(original.payload) as Record<string, unknown> }
+        ));
+        if (!sameIntent) {
           throw new BadRequestException(
             "Approval source key is already used for different work"
           );
@@ -589,7 +722,13 @@ export class ApprovalsService {
             action: "approval.created",
             actorLabel: spec.proposedBy ?? "system",
             actorOperatorId: spec.actorOperatorId ?? null,
-            metadata: { title: row.title, actionType: row.actionType }
+            metadata: {
+              title: row.title,
+              actionType: row.actionType,
+              ...(followUpChanges.length
+                ? { followUpDueAtFilled: followUpChanges.map(({ recipientId, source }) => ({ recipientId, source })) }
+                : {})
+            }
           }
         });
       }
@@ -1825,6 +1964,15 @@ export class ApprovalsService {
     options?: { send: boolean }
   ) {
     const approvalRow = await this.get(artistId, id);
+    // A campaign pitch whose saved payload cannot be executed stays pending, so
+    // it can be repaired (see the follow-up date backfill) instead of being
+    // approved and then refused at execute.
+    if (isCampaignOutboundActionType(approvalRow.actionType) &&
+        (approvalRow.status === ApprovalStatus.pending || approvalRow.status === ApprovalStatus.proposed) &&
+        isRecord(approvalRow.payload) && isRecord(approvalRow.payload.campaign)) {
+      const saved = outboundEmailBatchPayloadSchema.safeParse(approvalRow.payload);
+      if (!saved.success) throw invalidOutboundPayload(saved.error.issues, approvalRow.id, "approve");
+    }
     const stale = { reason: "" };
     const updated = await this.prisma.client.$transaction(async (tx) => {
       if (approvalRow.actionType === "social_post_batch") {
@@ -1915,6 +2063,9 @@ export class ApprovalsService {
   /** An explicit send decision on the saved campaign message, including older draft-only pitches. */
   private async reviewedCampaignSend(tx: Prisma.TransactionClient, artistId: string, approval: ApprovalRequest) {
     const payload = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
+    if (approval.actionType === "outbound_email_batch" && !payload.success) {
+      throw invalidOutboundPayload(payload.error.issues, approval.id, "approve_send");
+    }
     const campaign = payload.success ? payload.data.campaign : undefined;
     if (approval.actionType !== "outbound_email_batch" || !payload.success || !campaign || payload.data.bookingReplyId ||
         campaign.recipients.length !== payload.data.drafts.length || campaign.recipients.length > 25) {
@@ -2081,7 +2232,7 @@ export class ApprovalsService {
       const adapters = await this.registryResolver.resolveForArtist(artistId);
       let preview: Record<string, unknown> = {};
       if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload);
+        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         const drafts = outbound.drafts;
         preview = {
           ...(approvalRow.actionType === "outbound_email_send_batch" ? { wouldSendEmails: drafts.length } : { wouldCreateDrafts: drafts.length }),
@@ -2175,7 +2326,7 @@ export class ApprovalsService {
     }
 
     const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"
-      ? parseOutboundPayload(approvalRow.payload)
+      ? parseOutboundPayload(approvalRow.payload, approvalRow.id)
       : null;
     if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
       throw new BadRequestException("Scheduled follow-ups are Gmail drafts.");
@@ -2301,7 +2452,7 @@ export class ApprovalsService {
         return updated;
       }
       if (approvalRow.actionType === "outbound_email_send_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload);
+        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         if (outbound.drafts.length > 25) throw new BadRequestException("A send batch may contain at most 25 recipients");
         if (outbound.followUp) {
           const results: { recipientId: string; status: "sent" | "unknown"; messageId?: string; threadId?: string; error?: string }[] = [];
@@ -2358,7 +2509,7 @@ export class ApprovalsService {
         return updated;
       }
       if (approvalRow.actionType === "outbound_email_batch") {
-        const outbound = parseOutboundPayload(approvalRow.payload);
+        const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         const draftsSpec = outbound.drafts;
         if (draftsSpec.length > 25) {
           throw new BadRequestException(

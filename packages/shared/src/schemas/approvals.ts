@@ -9,6 +9,9 @@ export const gmailDraftSchema = z.object({
   inReplyTo: z.string().min(1).optional()
 });
 
+/** ISO-8601 datetime with an offset. The only form accepted for `campaign.recipients[].followUpDueAt`. */
+export const campaignFollowUpDueAtSchema = z.string().datetime({ offset: true });
+
 export const outboundEmailBatchPayloadSchema = z.object({
   drafts: z
     .array(
@@ -25,7 +28,7 @@ export const outboundEmailBatchPayloadSchema = z.object({
         .array(
           z.object({
             recipientId: z.string().min(1),
-            followUpDueAt: z.string().datetime({ offset: true })
+            followUpDueAt: campaignFollowUpDueAtSchema
           })
         )
         .min(1),

@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
-import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
 import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
@@ -70,7 +70,7 @@ export function ApprovalsClient({
       router.refresh();
       return true;
     } catch (error) {
-      setActionError(operatorActionErrorMessage(error, failureMessage));
+      setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
       return false;
     } finally {
       setBusyId(null);
@@ -90,7 +90,7 @@ export function ApprovalsClient({
     try {
       await apiFetch(`/approvals/${approval.id}/approve`, { method: "POST" });
     } catch (error) {
-      setActionError(operatorActionErrorMessage(error, UNCONFIRMED_APPROVAL_DECISION));
+      setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, UNCONFIRMED_APPROVAL_DECISION));
       setBusyId(null);
       return;
     }
@@ -104,7 +104,7 @@ export function ApprovalsClient({
       const gmail = isRecord(payload?.executionResult) ? payload.executionResult.gmailMode : null;
       setNotice(gmail === "mock" ? "Test drafts recorded." : "Draft result saved. Check Gmail Drafts for the messages.");
     } catch (error) {
-      setActionError(`Approval saved. ${operatorActionErrorMessage(error, "Refresh Approvals and check Gmail Drafts before trying again.")}`);
+      setActionError(`Approval saved. ${savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, "Refresh Approvals and check Gmail Drafts before trying again.")}`);
     } finally {
       setBusyId(null);
       router.refresh();

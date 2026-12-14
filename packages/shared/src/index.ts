@@ -79,6 +79,7 @@ export * from "./logged-reply";
 export * from "./short-notice";
 export * from "./approval-quick";
 export * from "./approval-preview";
+export * from "./approval-follow-up-due";
 export * from "./offer-check";
 export * from "./offer-net";
 export * from "./offer-calendar";
