@@ -99,6 +99,14 @@ export function approvalBlocksDraft(status: string | null | undefined) {
   return status === "executing" || (OPEN_APPROVAL_STATUSES as readonly string[]).includes(status ?? "");
 }
 
+/**
+ * An outbound touch whose approval executed but nobody confirmed the send.
+ * It may be a real send, so it fails closed: no new draft until "Mark sent".
+ */
+export function isExecutedUnsentTouch(touch: NetworkTouchInput) {
+  return isOutboundTouch(touch.kind) && touch.approvalStatus === "executed" && !touch.sentAt;
+}
+
 /** When a touch counts from. Outbound notes count only after a person marks them sent. */
 export function touchEffectiveAt(touch: NetworkTouchInput): Date | null {
   if (!isOutboundTouch(touch.kind)) return touch.occurredAt;
@@ -240,7 +248,7 @@ export function networkingPriority(input: NetworkPriorityInput, now: Date): Netw
 export type NextStep =
   | { state: "starter"; reason: "first" | "they_replied" | "reopened" }
   | { state: "nudge"; dueSince: Date }
-  | { state: "wait"; reason: "no_email" | "draft_waiting" | "weekly_cap" | "booking_overlap" | "too_soon"; until?: Date }
+  | { state: "wait"; reason: "no_email" | "draft_waiting" | "mark_sent_first" | "weekly_cap" | "booking_overlap" | "too_soon"; until?: Date }
   | { state: "stop"; reason: "suggested" | "archived" | "do_not_contact" | "opt_out" | "ended_silent" | "declined" };
 
 export type NextStepInput = {
@@ -268,6 +276,7 @@ export function networkingNextStep(c: NextStepInput, now: Date): NextStep {
   if (c.doNotContact || c.linkedVenueDoNotContact) return { state: "stop", reason: "do_not_contact" };
   if (c.email && isBookingOptedOut(c.email, c.optOuts)) return { state: "stop", reason: "opt_out" };
   if (!c.email) return { state: "wait", reason: "no_email" };
+  if (c.touches.some(isExecutedUnsentTouch)) return { state: "wait", reason: "mark_sent_first" };
   if (c.touches.some((touch) => isOutboundTouch(touch.kind) && approvalBlocksDraft(touch.approvalStatus))) {
     return { state: "wait", reason: "draft_waiting" };
   }
@@ -322,6 +331,7 @@ export function networkNextStepLabel(step: NextStep): string | null {
   switch (step.reason) {
     case "no_email": return "Add an email to start";
     case "draft_waiting": return "Draft waiting in Approvals";
+    case "mark_sent_first": return "Mark sent first. The last note was executed in Approvals but not confirmed sent.";
     case "weekly_cap": return `Weekly draft limit reached${step.until ? `. Try again ${monthDay(step.until)}` : ""}`;
     case "booking_overlap": return `network_booking_overlap: This inbox already has an open note or a booking pitch in the last ${NETWORK_BOOKING_OVERLAP_DAYS} days.`;
     case "too_soon": return `Too soon to follow up${step.until ? `. Try ${monthDay(step.until)}` : ""}`;
@@ -575,7 +585,7 @@ export function networkDraftProblems(draft: NetworkDraft, role: "starter" | "nud
 
 export type NetworkingExecuteCode =
   | "archived" | "suggested" | "do_not_contact" | "opt_out" | "recipient_changed" | "stale_draft"
-  | "cooldown" | "weekly_cap" | "booking_overlap" | "ended_silent" | "declined" | "draft_waiting";
+  | "cooldown" | "weekly_cap" | "booking_overlap" | "ended_silent" | "declined" | "draft_waiting" | "mark_sent_first";
 
 const EXECUTE_MESSAGES: Record<NetworkingExecuteCode, string> = {
   archived: "This connection is archived. Nothing was sent.",
@@ -589,7 +599,8 @@ const EXECUTE_MESSAGES: Record<NetworkingExecuteCode, string> = {
   booking_overlap: `network_booking_overlap: This inbox already has an open note or a booking pitch in the last ${NETWORK_BOOKING_OVERLAP_DAYS} days. Nothing was sent.`,
   ended_silent: "This sequence ended after no answer. Nothing was sent.",
   declined: "They declined. Nothing was sent.",
-  draft_waiting: "Another draft is still open. Nothing was sent."
+  draft_waiting: "Another draft is still open. Nothing was sent.",
+  mark_sent_first: "An earlier note was executed but never marked sent. Mark it sent first. Nothing was sent."
 };
 
 export type NetworkingExecuteGuardInput = {
@@ -616,10 +627,13 @@ export function networkingExecuteGuard(input: NetworkingExecuteGuardInput): { ok
   if (input.doNotContact || input.linkedVenueDoNotContact) return refuse("do_not_contact");
   if (!input.contactEmail || normalizeMailbox(input.contactEmail) !== normalizeMailbox(input.recipientEmail)) return refuse("recipient_changed");
   if (isBookingOptedOut(input.recipientEmail, input.optOuts) || isBookingOptedOut(input.contactEmail, input.optOuts)) return refuse("opt_out");
+  // occurredAt is noon UTC on the day the person entered, so a reply logged the
+  // same day as the draft can sort before it. Use the later of when it was
+  // logged and the day it happened.
   const stale = input.touches.some((touch) =>
     touch.id !== input.approvalTouchId &&
     (touch.kind === "reply_logged" || touch.kind === "met_in_person" || touch.kind === "played_together" || touch.reopensSequence) &&
-    touch.occurredAt.getTime() > input.draftAt.getTime()
+    Math.max(touch.createdAt?.getTime() ?? 0, touch.occurredAt.getTime()) > input.draftAt.getTime()
   );
   if (stale) return refuse("stale_draft");
   const windowStart = input.now.getTime() - 7 * DAY_MS;
@@ -643,6 +657,7 @@ export function networkingExecuteGuard(input: NetworkingExecuteGuardInput): { ok
     lastCampaignRecipientAt: input.lastCampaignRecipientAt,
     openOutreachToMailbox: false
   }, input.now);
+  if (step.state === "wait" && step.reason === "mark_sent_first") return refuse("mark_sent_first");
   if (step.state === "wait" && step.reason === "draft_waiting") return refuse("draft_waiting");
   if (step.state === "wait" && step.reason === "too_soon") return refuse("cooldown");
   if (step.state === "wait" && step.reason === "weekly_cap") return refuse("weekly_cap");
@@ -650,7 +665,10 @@ export function networkingExecuteGuard(input: NetworkingExecuteGuardInput): { ok
   if (step.state === "stop" && step.reason === "ended_silent") return refuse("ended_silent");
   if (step.state === "stop" && step.reason === "declined") return refuse("declined");
   if (step.state === "stop" && (step.reason === "do_not_contact" || step.reason === "opt_out" || step.reason === "archived")) return refuse(step.reason);
-  return { ok: true };
+  // Fail closed: only a due starter or nudge may pass. Any other state the
+  // branches above did not name still refuses.
+  if (step.state === "starter" || step.state === "nudge") return { ok: true };
+  return refuse(step.state === "stop" ? "do_not_contact" : "draft_waiting");
 }
 
 // ---------------------------------------------------------------------------

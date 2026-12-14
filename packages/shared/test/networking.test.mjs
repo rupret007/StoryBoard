@@ -9,7 +9,7 @@ const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 const {
   NETWORK_ASKS_BY_KIND, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
   networkDraftProblems, networkDraftVoiceProblems, networkNudgeDraft, networkTouchCreateSchema, networkWarmth,
-  networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
+  networkNextStepLabel, networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
 } = shared;
 
 const DAY = 86_400_000;
@@ -122,9 +122,26 @@ test("next step follows the nudge rules in order", () => {
   assert.equal(networkingNextStep(baseStep({
     touches: [sent("starter_drafted", daysAgo(20)), { kind: "reply_logged", occurredAt: daysAgo(1), outcome: "declined" }]
   }), now).reason, "declined");
+});
+
+test("an executed note nobody marked sent fails closed in the next step and in the execute guard", () => {
+  const unsent = { id: "t-unsent", kind: "starter_drafted", occurredAt: daysAgo(12), createdAt: daysAgo(12), approvalStatus: "executed", executedAt: daysAgo(12) };
+  assert.deepEqual(networkingNextStep(baseStep({ touches: [unsent] }), now), { state: "wait", reason: "mark_sent_first" });
+  // Once it is marked sent, the clocks run from sentAt again.
+  assert.equal(networkingNextStep(baseStep({ touches: [{ ...unsent, sentAt: daysAgo(11) }] }), now).state, "nudge");
+  // Unmarked sends must not reach a third draft or skip the 10-day wait.
   assert.equal(networkingNextStep(baseStep({
-    touches: [{ kind: "starter_drafted", occurredAt: now, createdAt: now, approvalStatus: "executed", executedAt: now }]
-  }), now).reason, "first");
+    touches: [unsent, { ...unsent, id: "t-unsent-2", kind: "nudge_drafted", occurredAt: daysAgo(1), createdAt: daysAgo(1) }]
+  }), now).reason, "mark_sent_first");
+  assert.match(networkNextStepLabel({ state: "wait", reason: "mark_sent_first" }), /Mark sent first/);
+  const guard = networkingExecuteGuard({
+    status: "active", doNotContact: false, linkedVenueDoNotContact: false,
+    contactEmail: "jeff@gmail.com", recipientEmail: "jeff@gmail.com", optOuts: [],
+    touches: [unsent, { id: "t-new", kind: "nudge_drafted", occurredAt: now, createdAt: now, approvalStatus: "approved" }],
+    approvalTouchId: "t-new", draftAt: now, recentDraftTimes: [], lastCampaignRecipientAt: null, openOutreachToMailbox: false, now
+  });
+  assert.equal(guard.ok, false);
+  assert.equal(guard.code, "mark_sent_first");
 });
 
 test("splitActNames keeps band-name punctuation and drops our own name", () => {
@@ -304,6 +321,38 @@ test("execute guard refuses a stale, capped, overlapping, or silent draft and ig
       sent("nudge_drafted", daysAgo(5))
     ]
   }).code, "ended_silent");
+});
+
+test("execute guard refuses a reply logged the same day as the draft and never resets to a starter", () => {
+  const draftAt = new Date("2026-12-14T15:00:00.000Z");
+  const guard = (touches) => networkingExecuteGuard({
+    status: "active", doNotContact: false, linkedVenueDoNotContact: false,
+    contactEmail: "jeff@gmail.com", recipientEmail: "jeff@gmail.com", optOuts: [],
+    touches: [{ id: "draft", kind: "starter_drafted", occurredAt: draftAt, createdAt: draftAt, approvalStatus: "approved" }, ...touches],
+    approvalTouchId: "draft", draftAt, recentDraftTimes: [], lastCampaignRecipientAt: null, openOutreachToMailbox: false,
+    now: new Date("2026-12-14T18:00:00.000Z")
+  });
+  assert.equal(guard([]).ok, true);
+  // Entered dated 2026-12-14: occurredAt is noon UTC, before the 15:00Z draft.
+  const sameDay = (kind, extra = {}) => ({
+    id: "later", kind, occurredAt: new Date("2026-12-14T12:00:00.000Z"), createdAt: new Date("2026-12-14T16:00:00.000Z"), ...extra
+  });
+  for (const touch of [
+    sameDay("reply_logged", { outcome: "interested" }),
+    sameDay("reply_logged", { outcome: "asked_to_stop" }),
+    sameDay("reply_logged", { outcome: "declined" }),
+    sameDay("met_in_person"),
+    sameDay("played_together"),
+    sameDay("note", { reopensSequence: true })
+  ]) {
+    const result = guard([touch]);
+    assert.equal(result.ok, false, `${touch.kind} ${touch.outcome ?? ""}`);
+    assert.equal(result.code, "stale_draft", `${touch.kind} ${touch.outcome ?? ""}`);
+  }
+  // Logged before the draft on the same day: the draft already knew about it.
+  assert.equal(guard([sameDay("reply_logged", { outcome: "interested", createdAt: new Date("2026-12-14T13:00:00.000Z") })]).ok, true);
+  // A touch with no createdAt falls back to occurredAt.
+  assert.equal(guard([{ id: "later", kind: "met_in_person", occurredAt: new Date("2026-12-15T12:00:00.000Z") }]).code, "stale_draft");
 });
 
 test("connection DTOs reject mixed contacts, the wrong role, http, opt-out on a note, and unknown keys", () => {
