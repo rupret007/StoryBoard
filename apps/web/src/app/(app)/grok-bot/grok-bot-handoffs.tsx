@@ -383,7 +383,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
                 <p className="text-xs text-slate-300">{statusText}{row.suggestedByApp ? " · suggested by StoryBoard" : ""}</p>
                 {row.briefing ? (
                   <details className="text-xs">
-                    <summary>Briefing for Grok Bot</summary>
+                    <summary className="min-h-11 cursor-pointer content-center">Briefing for Grok Bot</summary>
                     <pre className="mt-2 whitespace-pre-wrap break-words rounded border border-white/10 p-2">
                       {row.briefing.packet ? JSON.stringify(row.briefing.packet, null, 2) : row.briefing.text}
                     </pre>

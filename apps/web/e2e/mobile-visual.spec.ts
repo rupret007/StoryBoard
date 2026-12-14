@@ -7,6 +7,7 @@ const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, 
 // `pnpm --filter @storyboard/web` runs Playwright with this package as cwd.
 const artifactDir = path.resolve(process.cwd(), "e2e-artifacts/mobile-390");
 const tapPx = 44;
+const pitchVersionSummary = /No saved versions|current$/;
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -55,6 +56,11 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     timezone: "UTC",
     locationName: "Example Visual Hall"
   });
+  // An overdue task makes Today render its overdue card and "Open tasks" link.
+  await post("/tasks", {
+    title: "Example overdue task",
+    dueAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString()
+  });
   drain(consoleErrors, pageErrors, "sign-in");
 
   const views: { slug: string; path: string; ready: Locator }[] = [
@@ -87,6 +93,11 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       slug: "06-venues",
       path: "/venues",
       ready: page.getByRole("heading", { name: "Venues", exact: true })
+    },
+    {
+      slug: "07-campaigns",
+      path: "/booking-campaigns",
+      ready: page.locator("main summary").filter({ hasText: pitchVersionSummary }).first()
     }
   ];
 
@@ -117,9 +128,34 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       });
       await expectNoHorizontalOverflow(page, view.slug);
       await expectPrimaryTapTargets(page, view.slug);
+      if (view.slug === "01-today") {
+        await expectMinTapTarget(page.getByRole("link", { name: "Open tasks", exact: true }), "01-today Open tasks");
+      }
+      if (view.slug === "07-campaigns") {
+        const summaries = page.locator("main summary").filter({ hasText: pitchVersionSummary });
+        for (const summary of await summaries.all()) {
+          await expectMinTapTarget(summary, "07-campaigns pitch versions");
+        }
+      }
       drain(consoleErrors, pageErrors, view.slug);
     });
   }
+});
+
+test("favicon is served", async ({ page, request }) => {
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(`${message.text()} (${message.location().url})`);
+  });
+  expect((await request.get(`${web}/favicon.ico`)).status()).toBe(200);
+  await page.goto(`${web}/`, { waitUntil: "networkidle" });
+  const icons = page.locator('link[rel="icon"]');
+  expect(await icons.count()).toBeGreaterThan(0);
+  for (const icon of await icons.all()) {
+    const href = await icon.getAttribute("href");
+    expect((await request.get(new URL(href ?? "", web).toString())).status(), href ?? "").toBe(200);
+  }
+  expect(consoleErrors.filter((item) => /404|favicon|icon/i.test(item))).toEqual([]);
 });
 
 function drain(consoleErrors: string[], pageErrors: string[], label: string) {

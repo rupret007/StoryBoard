@@ -95,6 +95,14 @@ test("a member prepares a suggested handoff; it waits for an owner and nothing i
   assert.equal(button(tree, "Prepare a handoff"), undefined, "a prepared suggestion leaves the list");
 });
 
+test("the rendered briefing summary is a 44px tap target", () => {
+  const component = load([], async () => handoff());
+  const tree = component.render({ artistId: "test-band", initial: list(), suggestions: [] });
+  const summary = elements(tree).find(({ type, props }) => type === "summary" && props.children === "Briefing for Grok Bot");
+  assert.ok(summary, "briefing summary not rendered");
+  assert.match(summary.props.className, /\bmin-h-11\b/);
+});
+
 test("an owner approves; without a connection the briefing stays in the app", async () => {
   const requests = [];
   const component = load(requests, async () => handoff({ status: "not_configured", approvedAt: "2026-12-03T11:00:00.000Z" }));

@@ -580,7 +580,7 @@ export default async function DashboardPage() {
           ) : null}
           <Link
             href="/tasks"
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-[var(--accent)]"
+            className="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-[var(--accent)]"
           >
             Open tasks
             <ArrowRight className="h-3 w-3" />
