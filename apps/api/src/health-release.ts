@@ -1,13 +1,11 @@
 import { sentryReleaseName } from "@storyboard/shared";
 
 /**
- * Non-secret release name for the post-deploy smoke: SENTRY_RELEASE, else the
- * first build SHA the platform exposes. Only a safe Sentry release name is returned.
+ * The one release name for the API: exactly what the Sentry client tags events
+ * with (observability/sentry.ts calls this too), so /api/health can never report
+ * a release that Sentry does not know. Only SENTRY_RELEASE counts, and only when
+ * it is a safe, non-secret Sentry release name.
  */
-export function apiReleaseName(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  for (const key of ["SENTRY_RELEASE", "GIT_SHA", "COMMIT_SHA", "SOURCE_VERSION"]) {
-    const release = sentryReleaseName(env[key]);
-    if (release) return release;
-  }
-  return undefined;
+export function apiReleaseName(env: { SENTRY_RELEASE?: string | undefined } = process.env): string | undefined {
+  return sentryReleaseName(env.SENTRY_RELEASE);
 }

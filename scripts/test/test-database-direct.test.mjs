@@ -28,18 +28,21 @@ test("prepare-test-database runs Prisma with DIRECT_DATABASE_URL forced to the t
     const log = join(dir, "calls.log");
     writeFileSync(join(bin, "pnpm"), '#!/bin/sh\nprintf "%s|%s|%s\\n" "$*" "$DATABASE_URL" "$DIRECT_DATABASE_URL" >> "' + log + '"\n');
     chmodSync(join(bin, "pnpm"), 0o755);
-    const envFile = join(root, ".env");
-    assert.equal(existsSync(envFile), false, "refusing to touch an existing .env");
+    // A canary .env in a temp dir, loaded through DOTENV_CONFIG_PATH. repo/.env is never read, written or deleted.
+    const envFile = join(dir, ".env");
     writeFileSync(envFile, "DIRECT_DATABASE_URL=" + CANARY + "\n");
+    const repoEnv = join(root, ".env");
+    const before = existsSync(repoEnv) ? readFileSync(repoEnv) : null;
     let result;
     try {
       result = spawnSync(process.execPath, ["scripts/prepare-test-database.mjs"], {
         cwd: root,
         encoding: "utf8",
-        env: { ...process.env, PATH: bin + ":" + process.env.PATH, STORYBOARD_TEST_DATABASE_URL: TEST_URL, DATABASE_URL: "", DIRECT_DATABASE_URL: "" }
+        env: { ...process.env, PATH: bin + ":" + process.env.PATH, DOTENV_CONFIG_PATH: envFile, STORYBOARD_TEST_DATABASE_URL: TEST_URL, DATABASE_URL: "", DIRECT_DATABASE_URL: "" }
       });
     } finally {
-      rmSync(envFile, { force: true });
+      const after = existsSync(repoEnv) ? readFileSync(repoEnv) : null;
+      assert.equal(before === null ? after === null : after !== null && before.equals(after), true, "repo/.env must not be modified");
     }
     assert.equal(result.status, 0, result.stderr);
     const lines = readFileSync(log, "utf8").trim().split("\n");
@@ -64,4 +67,34 @@ test("prepare-test-database refuses an inherited canary DIRECT_DATABASE_URL befo
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /DIRECT_DATABASE_URL/);
   assert.equal((result.stderr + result.stdout).includes("canary"), false);
+});
+
+test("check-pilot-worker migrates with DIRECT_DATABASE_URL forced to its own database", () => {
+  const source = readFileSync(join(root, "scripts/check-pilot-worker.mjs"), "utf8");
+  const call = source.split("\n").find((line) => line.includes('"migrate", "deploy"'));
+  assert.ok(call, "migrate deploy call present");
+  assert.match(call, /DIRECT_DATABASE_URL: dbUrl/);
+});
+
+test("Prisma ignores a canary DIRECT_DATABASE_URL in .env when the child env forces the direct URL", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sb-pilot-direct-"));
+  const repoEnv = join(root, ".env");
+  const before = existsSync(repoEnv) ? readFileSync(repoEnv) : null;
+  try {
+    const envFile = join(dir, ".env");
+    writeFileSync(envFile, "DIRECT_DATABASE_URL=" + CANARY + "\n");
+    const probe = "import { resolvePrismaDatasourceUrl } from " + JSON.stringify(join(root, "prisma/datasource-url.mjs")) + "; console.log(resolvePrismaDatasourceUrl(process.env));";
+    const dbUrl = "postgresql://storyboard:x@127.0.0.1:1/storyboard_worker_test";
+    const run = (extra) => spawnSync(process.execPath, ["--import", "dotenv/config", "--input-type=module", "-e", probe], {
+      cwd: root, encoding: "utf8", env: { PATH: process.env.PATH, DOTENV_CONFIG_PATH: envFile, DATABASE_URL: dbUrl, ...extra }
+    });
+    const unguarded = run({});
+    assert.equal(unguarded.stdout.trim(), CANARY, "without the fix, .env's direct URL wins");
+    const guarded = run({ DIRECT_DATABASE_URL: dbUrl });
+    assert.equal(guarded.stdout.trim(), dbUrl);
+  } finally {
+    const after = existsSync(repoEnv) ? readFileSync(repoEnv) : null;
+    assert.equal(before === null ? after === null : after !== null && before.equals(after), true, "repo/.env must not be modified");
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -16,7 +16,8 @@ import {
   type Transport
 } from "@sentry/core";
 import { ServerRuntimeClient, nodeStackLineParser, type ServerRuntimeClientOptions } from "@sentry/core/server";
-import { scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection, sentryReleaseName } from "@storyboard/shared";
+import { scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@storyboard/shared";
+import { apiReleaseName } from "../health-release";
 
 export type ApiObservabilityEnv = {
   SENTRY_DSN?: string | undefined;
@@ -58,7 +59,7 @@ export function startApiObservability(env: ApiObservabilityEnv, transport: Trans
   const dsn = env.SENTRY_DSN?.trim();
   if (!dsn) return false;
   const environment = env.SENTRY_ENVIRONMENT?.trim() || env.NODE_ENV;
-  const release = sentryReleaseName(env.SENTRY_RELEASE);
+  const release = apiReleaseName(env);
   const options: ServerRuntimeClientOptions = {
     dsn,
     ...(environment ? { environment } : {}),

@@ -106,7 +106,7 @@ a failure. Demo login does create an ordinary session.
 | `SMOKE_API_URL` | API base. Default `<base>/api` |
 | `SMOKE_OUT_DIR` | Report and failure screenshots. Default gitignored `smoke-artifacts/<time>/` |
 | `SMOKE_REQUIRE_LOGIN` | `1` fails when demo login is disabled; otherwise signed-in pages are skipped |
-| `SMOKE_RELEASE` | Sentry release to check. Falls back to `release` in `/api/health`, which the API reports from `SENTRY_RELEASE` (or `GIT_SHA`, `COMMIT_SHA`, `SOURCE_VERSION`). With a token and no release from either, the run exits 4 |
+| `SMOKE_RELEASE` | Sentry release to check. Falls back to `release` in `/api/health`, which the API reports from `SENTRY_RELEASE` only, the same value the Sentry client tags events with. The value is a short, safe release name (a git SHA or package@version); it is public to anyone who can call `/api/health`. With a token and no release from either, the run exits 4 |
 | `SENTRY_AUTH_TOKEN` | Optional, read-only (`event:read`). Without it the Sentry check is skipped |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | Required with the token. With a token, a missing or invalid value exits 4 |
 | `SENTRY_BASE_URL` | Self-hosted Sentry, https only. Default `https://sentry.io` |
@@ -115,6 +115,10 @@ With a token, the run also asks for unresolved issues first seen in the release.
 The token is sent only as a request header and is never printed or written to
 the report. Issues that have not reached Sentry when the run ends are not
 counted.
+
+The Sentry check covers the API release only. Browser events are tagged with
+`NEXT_PUBLIC_SENTRY_RELEASE`, which can differ; checking the web release is not
+part of this gate.
 
 | Exit | Meaning |
 | --- | --- |
