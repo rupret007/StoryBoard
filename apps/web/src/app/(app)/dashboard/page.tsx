@@ -31,6 +31,7 @@ import {
   type NextShowReadinessModel
 } from "./next-show-readiness-model";
 import { TodayCard, type ManagerToday } from "./today-card";
+import { NetworkingLeadsCard, type NetworkingLeadList } from "./networking-leads-card";
 import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
 
 type TodayMemberships = {
@@ -51,6 +52,8 @@ export default async function DashboardPage() {
   let readiness: NextShowReadinessModel | null = null;
   let whatsWorking: WhatsWorkingView | null = null;
   let whatsWorkingLoadError = false;
+  let networkLeads: NetworkingLeadList | null = null;
+  let networkLoadError = false;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -59,7 +62,7 @@ export default async function DashboardPage() {
   let dashboardLoadError = false;
   let bandNames: string[] = [];
   try {
-    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult, membershipsResult] =
+    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult, membershipsResult, networkResult] =
       await Promise.allSettled([
         serverApiFetch<DashboardStats>("/dashboard/stats", { cache: "no-store" }),
         serverApiFetch<Task[]>("/tasks", { cache: "no-store" }),
@@ -70,7 +73,8 @@ export default async function DashboardPage() {
         getSetupStatus(),
         serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store" }),
         serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store" }),
-        serverApiFetch<TodayMemberships>("/auth/me", { cache: "no-store" })
+        serverApiFetch<TodayMemberships>("/auth/me", { cache: "no-store" }),
+        serverApiFetch<NetworkingLeadList>("/networking/connections?view=leads&limit=3", { cache: "no-store" })
       ]);
     if (statsResult.status === "fulfilled") stats = statsResult.value;
     else statsLoadError = true;
@@ -84,6 +88,8 @@ export default async function DashboardPage() {
     if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
     if (todayResult.status === "fulfilled") today = todayResult.value;
     else todayLoadError = true;
+    if (networkResult.status === "fulfilled") networkLeads = networkResult.value;
+    else networkLoadError = true;
 
     if (membershipsResult.status === "fulfilled" && Array.isArray(membershipsResult.value.memberships)) {
       const { memberships, currentArtistId, operator } = membershipsResult.value;
@@ -197,6 +203,7 @@ export default async function DashboardPage() {
     }
   } catch {
     dashboardLoadError = true;
+    networkLoadError = true;
   }
 
   const commandCenterUnavailable =
@@ -222,6 +229,7 @@ export default async function DashboardPage() {
         />
         {setupCard}
         <ComingUpCard week={bandWeek} />
+        <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
         {readiness ? <NextShowReadiness model={readiness} /> : null}
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
@@ -272,6 +280,7 @@ export default async function DashboardPage() {
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       {readiness ? <NextShowReadiness model={readiness} /> : null}
       <ComingUpCard week={bandWeek} />
+      <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
       {whatsWorking || whatsWorkingLoadError ? <WhatsWorkingCard snapshot={whatsWorking} loadError={whatsWorkingLoadError} /> : null}
       <BandmateQuickStart bands={bandNames} />
       {setupCard}
