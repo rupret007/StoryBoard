@@ -834,9 +834,12 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (quoted.trim() && isForwardPointer(own)) {
     kind = "unclear"; confidence = 0.25;
     evidence.push("Only points at quoted mail; no own booking decision.");
-  } else if (classified.kind === "opt_out") {
+  } else if (classified.kind === "opt_out" || takeOff === "opt_out") {
     kind = "opt_out"; confidence = 1;
     evidence.push("Asks not to be contacted.");
+  } else if (classified.kind === "needs_info" && takeOff !== "none") {
+    kind = "unclear"; confidence = 0.4;
+    evidence.push("A removal in a question stays with a person.");
   } else if ((takeOff === "ambiguous" || takeOff === "schedule") && !(takeOff === "ambiguous" && /\b(?:just kidding|psych|jk)\b/i.test(message.body ?? "") && dates.length > 0)) {
     // A one-night removal is not interest and not a global opt-out. An unclear
     // removal is the same: a person reads it, and the sender is not blocked.

@@ -162,6 +162,14 @@ The repo ships migrations under `prisma/migrations/` (including the bootstrap
 init and follow-on MVP alignment). The first time you run `db:migrate`, Prisma
 applies pending SQL and records state in `_prisma_migrations`.
 
+`nurture` is a `BookingStage` value (migration
+`20261214010000_booking_stage_nurture`): a "try us again later" reply parks
+the booking there instead of closing it. Postgres cannot drop that enum
+value in place. To put those rows back on `conversation`, run
+[`scripts/down-migrate-nurture-to-conversation.sql`](../scripts/down-migrate-nurture-to-conversation.sql)
+after a backup. It updates `BookingOpportunity.stage` and leaves
+`Venue.nextContactAt` as the re-pitch reminder.
+
 Inspect data:
 
 ```bash

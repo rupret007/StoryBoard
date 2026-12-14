@@ -220,10 +220,10 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
     },
     {
       name: "brain-opt-out-beats-try-again",
-      passed: loggedOptOut.intent === "decline" && loggedOptOut.repitch === null
-        && gmailOptOut.kind === "opt_out" && gmailOptOut.repitch === null
+      passed: loggedOptOut.optOut === false && loggedOptOut.intent !== "interested" && loggedOptOut.repitch === null
+        && gmailOptOut.kind === "unclear" && gmailOptOut.intent !== "interested" && gmailOptOut.repitch === null
         && readRepitchLater("Try us again in the spring", "2026-03-15")?.repitchOn === "2026-04-01",
-      detail: "Please remove me, try again in spring is an opt-out with no re-pitch. Spring said in March stays this spring."
+      detail: "Please remove me, try again in spring is for a person, not a do-not-contact row. Spring said in March stays this spring."
     },
     {
       name: "brain-sound-guy-is-not-show-pay",

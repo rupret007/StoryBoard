@@ -144,12 +144,17 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   if (takeOff === "opt_out" || classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
     return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
   }
+  // A removal that is not a clean opt-out or a one-night move is for a person.
+  // It is not a question, and it is not interest.
+  if (takeOff === "ambiguous") {
+    return { intent: "unknown", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: false };
+  }
   // Same later-note the Gmail reader uses. "We'd love to…" must not win.
   if (hearsFromYouLater(text) && !proposedDate && proposedFeeMinor === null) {
     const repitch = readRepitchLater(text, today);
     return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch, optOut: false };
   }
-  if (asksForLinks(text) && proposedFeeMinor === null) {
+  if (asksForLinks(text) && proposedFeeMinor === null && takeOff !== "schedule") {
     return { intent: "needs_info", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: false };
   }
   let intent: LoggedReplyIntent = "unknown";
@@ -164,8 +169,8 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
   // A removal is not interest and not a close. One night is a schedule change.
   // Anything else stays with a person. Neither is a nurture.
-  if ((takeOff === "schedule" || takeOff === "ambiguous") && (intent === "interested" || intent === "offer" || intent === "decline")) intent = "unknown";
-  const softPass = takeOff !== "ambiguous" && (intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null));
+  if (takeOff === "schedule" && (intent === "interested" || intent === "offer" || intent === "decline" || intent === "needs_info")) intent = "unknown";
+  const softPass = intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null);
   const repitch = softPass ? readRepitchLater(text, today) : null;
   if (repitch) intent = "decline";
   return { intent, proposedDate, proposedFeeMinor, questions, repitch, optOut: false };

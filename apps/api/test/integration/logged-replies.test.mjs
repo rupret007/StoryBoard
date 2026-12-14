@@ -191,9 +191,14 @@ test("a logged mailing-list opt-out still blocks when future shows follow", asyn
   const ctx = await band("list-future");
   const { artistId } = ctx;
   const phrases = [
+    ["Example No Longer", "Take us off your mailing list, we no longer host shows"],
+    ["Example Stop", "STOP"],
+    ["Example Permanently", "Remove us permanently"]
+  ];
+  const hopes = [
     ["Example Future Shows", "Please take us off the list for all future shows"],
     ["Example Future Books", "Please take us off your list for future bookings"],
-    ["Example No Longer", "Take us off your mailing list, we no longer host shows"]
+    ["Example Spring Remove", "Please remove me from your list. Try again in spring."]
   ];
   for (const [name, text] of phrases) {
     const recipient = await pitched(ctx, name);
@@ -203,6 +208,14 @@ test("a logged mailing-list opt-out still blocks when future shows follow", asyn
     assert.equal(logged.reading.repitch, null, text);
     const email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com`;
     assert.equal(await client.bookingOptOut.count({ where: { artistId, kind: "email", value: email } }), 1, text);
+  }
+  for (const [name, text] of hopes) {
+    const recipient = await pitched(ctx, name);
+    const logged = await controller.log({ recipientId: recipient.id, channel: "phone", text }, ctx.member, req, artistId);
+    assert.equal(logged.reading.optOut, false, text);
+    assert.notEqual(logged.reading.intent, "interested", text);
+    const email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com`;
+    assert.equal(await client.bookingOptOut.count({ where: { artistId, kind: "email", value: email } }), 0, text);
   }
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging an opt-out sends nothing");
 });
@@ -290,7 +303,11 @@ test("a one-night removal does not read as interest and does not close the hold"
     ["Example Signature Removal", "Thanks for reaching out.\n--\nDana\nBooking Manager\nPlease take us off your list"],
     ["Example Signature Question", "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed"],
     ["Example Friday And Saturday", "take us off the list for good. No, just Friday and Saturday."],
-    ["Example Header Mid", "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list."]
+    ["Example Header Mid", "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list."],
+    ["Example Love Future", "take us off the list for Friday, we'd love future dates though"],
+    ["Example Patio", "Take us off the list for Saturday. We shut down the patio for a private event."],
+    ["Example Thanks Dana", "Thanks,\nDana\nPlease take us off your list"],
+    ["Example Dont Think", "I don't think you should take us off the list"]
   ];
   for (const [name, text] of phrases) {
     const held = await heldPitch(ctx, name);

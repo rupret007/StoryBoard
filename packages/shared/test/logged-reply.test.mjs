@@ -78,9 +78,9 @@ test("a 'try us again later' reply is a pass with a re-pitch day, not a drop", (
 
 test("an opt-out wins over try-again, the same sentence a Gmail reply calls opt-out", () => {
   const read = readLoggedReply("Please remove me from your list. Try again in spring.", "2026-12-13");
-  assert.equal(read.intent, "decline");
+  assert.equal(read.intent, "unknown");
   assert.equal(read.repitch, null);
-  assert.equal(read.optOut, true);
+  assert.equal(read.optOut, false);
   const takenOff = readLoggedReply("Take us off. Try again later", "2026-12-13");
   assert.equal(takenOff.intent, "decline");
   assert.equal(takenOff.repitch, null);

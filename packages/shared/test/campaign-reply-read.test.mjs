@@ -115,8 +115,8 @@ test("not booking, try later, opt out and wrong contact", () => {
   assert.equal(optOut.kind, "opt_out");
   assert.equal(optOut.intent, "decline");
   const both = read("Please remove me from your list. Try again in spring.");
-  assert.equal(both.kind, "opt_out");
-  assert.equal(both.repitch, null, "opt-out wins over try-again");
+  assert.equal(both.kind, "unclear");
+  assert.equal(both.repitch, null, "a removal plus spring stays with a person");
   const wrong = read(`I don't handle booking anymore, please reach out to talent@example-hall.test.${PITCH}`);
   assert.equal(wrong.kind, "wrong_contact");
   assert.equal(wrong.redirectEmail, "talent@example-hall.test");
@@ -170,8 +170,8 @@ test("a clear yes plus a follow-up question is still a yes", () => {
   // New wording: a booking yes is not demoted by a later draw or bill question.
   assert.equal(read("Yes, we'd love to have you. What's the typical draw on a weeknight?").kind, "said_yes");
   assert.equal(read("We're in. Who else is on the bill that night?").kind, "said_yes");
-  // Opt-out still wins over a yes-shaped line. A draw question with no yes stays a terms ask.
-  assert.equal(read("Yes, we'd love to have you. Please take us off the list.").kind, "opt_out");
+  // A yes in the same note is a positive signal, so the removal stays with a person.
+  assert.equal(read("Yes, we'd love to have you. Please take us off the list.").kind, "unclear");
   assert.equal(read("What's the typical draw on a weeknight?").kind, "asks_terms");
 });
 test("we or I do not book reads as a pass", () => {
@@ -324,9 +324,9 @@ test("just kidding or psych takes back the previous claim, and a later named nig
   assert.deepEqual(jokeBooked.dates, ["2027-08-21"]);
   const jokeThenYes = read("Please stop emailing us. Just kidding. We'd love to have you!");
   assert.equal(jokeThenYes.kind, "unclear");
-  // Real opt-out and real fully-booked without a take-back still win.
+  // A bare list removal is an opt-out. A later date is a scope, so a person reads it.
   assert.equal(read("Please take me off your list.").kind, "opt_out");
-  assert.equal(read("Please take me off your list. How about June 8? We have that night open.").kind, "opt_out");
+  assert.equal(read("Please take me off your list. How about June 8? We have that night open.").kind, "unclear");
   assert.equal(read("We're fully booked.").kind, "not_booking");
   // A take-back with no later booking sentence is not a decision. "not kidding" is serious.
   assert.equal(read("Please take me off your list. Just kidding.").kind, "unclear");

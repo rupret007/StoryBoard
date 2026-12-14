@@ -6,18 +6,14 @@ export type BookingAgentReplyKind = "yes" | "no" | "counter_offer" | "needs_info
 
 const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
 /**
- * One removal decision for every reader. A span is take/remove/drop/get
- * us/me/our <thing> off a list, unsubscribe, stop emailing, or the same
- * family, read on the sender's own words. A real quote header, a forwarded
- * block, and a long signature are not the sender. "On Friday we wrote:"
- * is the sender. A span is negated only when a single negator sits on its
- * verb. "Why not" and "don't not" are not refusals. A shutdown anywhere
- * makes a mailing-list removal an opt-out. "for good" counts only when it
- * ends the clause, including before a dash or a colon. An occasion on the
- * removal is a reschedule unless a shutdown is present. A later sentence
- * that keeps them on, narrows it to one night, or takes it back is for a
- * person, unless that sentence escalates to "for good". Empty sender text
- * with a removal in what was stripped is for a person. "drop" and "get"
+ * One removal decision for every reader. Opt-out is the only irreversible
+ * result, so it needs a non-negated removal that is global, or permanence
+ * attached to that removal (for good, permanently, stop contacting, never
+ * contact, unsubscribe, a bare STOP, or the venue closing for good). A
+ * future-interest signal, a narrowing sentence, a question, a hypothetical,
+ * or a hedge blocks it. One clean occasion is a reschedule. Every other
+ * removal is for a person. Quoted pitches and pitch boilerplate are not the
+ * sender. A removal after a sign-off is for a person. "drop" and "get"
  * count only in front of a list.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
@@ -69,23 +65,19 @@ const LIST_HEAD = new Set(["night", "show", "gig", "date", "set", "slot"]);
 const DIRECT_REMOVAL = /\b(?:unsubscribe|opt[ -]out|stop (?:emailing|contacting|sending|mailing)|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/gi;
 const WEEKDAY_WORD = "monday|mondays|tuesday|tuesdays|wednesday|wednesdays|thursday|thursdays|friday|fridays|saturday|saturdays|sunday|sundays|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun";
 /**
- * Venue shutdown and list permanence. "every Monday", "closed Mondays",
- * and "shut down early" are not in this set. "for good" is decided apart
- * from this, and only when it ends the clause.
+ * Permanence attached to the removal itself, not a word somewhere else in the note.
+ * "no longer available" and "shut down the patio" are not this.
  */
-const PERMANENCE = new RegExp([
-  "\\bpermanently\\b", "\\bforever\\b", "\\banymore\\b", "\\bfuture\\b",
-  "\\ball future\\b", "\\bany future\\b", "\\bno longer\\b", "\\bany more\\b",
-  "\\brest of the year\\b", "\\bfor life\\b", "\\bnever again\\b", "\\bstop emailing\\b",
-  "\\bclos(?:ed|ing) permanently\\b", "\\bclos(?:ed|ing) down\\b",
-  "\\bclos(?:ed|ing) our doors\\b", "\\bgoing out of business\\b", "\\bout of business\\b",
-  "\\bno longer open\\b", "\\bno longer booking music\\b",
-  `\\bevery\\b(?!\\s+(?:${WEEKDAY_WORD})\\b)`,
-  "\\bshut(?:ting)? down\\b(?!\\s+early\\b)"
-].join("|"), "i");
+const ATTACHED_PERMANENCE = /\bpermanently\b|\bstop (?:contacting|emailing|sending|mailing)\b|\bnever contact\b|\bunsubscribe\b|(?:^|\n)\s*stop\s*[.!]?\s*(?=\n|$)/i;
+/** The venue is done, not one room or one night. */
+const VENUE_SHUTDOWN = /\bclos(?:ed|ing)\s+(?:for good|permanently|down|our doors)\b|\b(?:going )?out of business\b|\bno longer (?:open|booking(?:\s+(?:live\s+)?music)?)\b|\bno longer (?:book|booking|host|hosting|do|doing) (?:bands|live music|shows)\b/i;
 const FOR_GOOD_POLITE = /^(?:now|thanks|thank you|please|thx|ty|cheers|sorry)\b/i;
-/** A later interest that keeps an allowlist tail from becoming a global opt-out. */
-const FUTURE_INTEREST = /\b(?:circle back|spring|later|next time|another time|keep us in mind|reach out again|down the road)\b/i;
+/** A later hope, or the word "future", when nothing permanent is attached to the removal. "Try again later" is not this. */
+const FUTURE_INTEREST = /\b(?:future|spring|other dates?|love to|hope to|keep us posted|works for (?:us|me)|we(?:'d| would) love|circle back)\b/i;
+/** A hope beside a one-night removal. Bare "future shows" is not this. */
+const FUTURE_ASIDE = /\b(?:spring|other dates?|love to|hope to|keep us posted|works for (?:us|me)|we(?:'d| would) love|circle back|in the future)\b/i;
+/** "Don't hesitate" and "if you prefer" are offers, not instructions. */
+const HYPOTHETICAL_REMOVAL = /\bdon't hesitate to\b|\bif you prefer\b|\bif it(?:'s| is) not too much trouble\b|\bif you (?:want|would like|need|prefer)\b/i;
 /** A negator that ends the clause, so it governs the removal verb that follows. */
 const GOVERNING_NEGATION = /\b(?:please\s+don't|don't|do not|dont|never|won't|wont|no need to)(?:\s+(?:ever|really|actually|please))?\s+$/i;
 
@@ -193,21 +185,55 @@ function tailHasOccasionScope(tail: string): boolean {
   return takeOffTokens(tail).some((token) => LIST_WEEKDAY.has(token) || token === "tonight" || token === "tomorrow" || listDayNumber(token) || listNumericDate(token));
 }
 
+/** Permanence sitting on the removal, or the venue itself closing. */
+function removalIsPermanent(text: string): boolean {
+  return forGoodIsPermanent(text) || ATTACHED_PERMANENCE.test(text) || VENUE_SHUTDOWN.test(text);
+}
+
+/** Weekday narrative ("On Friday we wrote") is not a night they want off. */
+function withoutWroteAside(text: string): string {
+  return text.replace(new RegExp(`\\bon\\s+(?:${WEEKDAY_WORD})\\b(?:\\s+\\w+){0,4}\\s+wrote\\b`, "gi"), " ");
+}
+
+/** An occasion tied to the removal with for/on, or a named weekend, week, or discussed date. */
+function occasionAttached(text: string): boolean {
+  const sample = withoutWroteAside(text);
+  if (/\b(?:this|next)\s+(?:weekend|week)\b/i.test(sample)) return true;
+  if (/\bthat night\b/i.test(sample)) return true;
+  if (/\bdates we discussed\b/i.test(sample)) return true;
+  if (/\b(?:the|this|next)\s+season\b/i.test(sample)) return true;
+  return new RegExp(`\\b(?:for|on)\\b[\\s\\S]{0,48}\\b(?:${WEEKDAY_WORD}|tonight|tomorrow|weekend|\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}[./-]\\d{1,2})\\b`, "i").test(sample);
+}
+
+/** The removal sentence itself names the night, not a later "that night is open". */
+function scopedRemoval(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => /\b(?:take|get|drop|remove|unsubscribe)\b/i.test(sentence) && occasionAttached(sentence));
+}
+
+/** Any occasion in the note, including a later month-and-day. A bare month in a subject is not one. */
+function occasionAnywhere(text: string): boolean {
+  const sample = withoutWroteAside(text);
+  if (tailHasOccasionScope(sample) || scopedRemoval(sample)) return true;
+  return /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s,]*\d{1,2}\b/i.test(sample);
+}
+
 /**
- * Mailing-list removal. A shutdown wins. An occasion on the removal is a
- * reschedule. "Not booking" plus one night is for a person. The tail after
- * "for" ends only at . ? ! or a newline.
+ * Mailing-list removal. An occasion on the removal is a reschedule.
+ * "Not booking" plus one night is for a person. Permanence has to sit on
+ * the removal. The tail after "for" ends only at . ? ! or a newline.
  */
 function mailingListVerdict(after: string, full: string): Exclude<TakeOffRead, "none"> {
-  if (PERMANENCE.test(full) || forGoodIsPermanent(full)) return "opt_out";
   const sentence = firstSentence(after);
+  if (forGoodIsPermanent(sentence.text) || /\bpermanently\b/i.test(sentence.text) || VENUE_SHUTDOWN.test(full)) return "opt_out";
   const tail = sentence.text.match(/\bfor\b([\s\S]*)$/i)?.[1];
-  if (tail === undefined) return "opt_out";
+  if (tail === undefined) return occasionAttached(sentence.text) ? (/\bnot\s+booking\b/i.test(full) ? "ambiguous" : "schedule") : "opt_out";
   const cleaned = stripListWords(tail);
   if (!cleaned) return "opt_out";
   if (temporaryTail(cleaned)) return "ambiguous";
   if (tailHasOccasionScope(tail)) {
     if (/\bnot\s+booking\b/i.test(full)) return "ambiguous";
+    // "for the 18th and all future" is not one clean night.
+    if (/\bfuture\b/i.test(tail) || FUTURE_ASIDE.test(full)) return "ambiguous";
     return "schedule";
   }
   if (allowlistTail(cleaned)) {
@@ -253,9 +279,9 @@ function removalReversal(text: string): "escalate" | "retract" | null {
   return null;
 }
 
-const HEDGED_REMOVAL = /\b(?:it'?s |it is )?not that\b[\s\S]{0,120}\b(?:don't|do not|dont)\b|\b(?:can't|cannot|can not) say\b[\s\S]{0,120}\b(?:don't|do not|dont)\b/i;
+const HEDGED_REMOVAL = /\b(?:it'?s |it is )?not that\b[\s\S]{0,120}\b(?:don't|do not|dont)\b|\b(?:can't|cannot|can not) say\b[\s\S]{0,120}\b(?:don't|do not|dont)\b|\b(?:don't|do not|dont) think\b|\bnot asking you to\b|\bnot sure you should\b/i;
 const QUOTE_NAME_SKIP = new Set(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "we", "i", "us", "our", "my", "me", "the", "a", "an", "and", "at", "am", "pm", "day"]);
-const NARROWING_WORD = /^(?:i meant|i mean|actually|only|just|no|for)(?:[,:]|\s)+/i;
+const NARROWING_WORD = /^(?:well|i meant|i mean|actually|only|just|no|for)(?:[,:]|\s)+/i;
 const OCCASION_JOIN = /\s*(?:,|&|\/|\band\b|\bor\b|\bthrough\b|\bthru\b|\bto\b|[-–—])\s*/i;
 
 /** One occasion, a list of them, or a range. "next week" is the same class as "this weekend". */
@@ -263,7 +289,10 @@ function isOccasionSpan(raw: string): boolean {
   const cleaned = stripListWords(raw);
   if (!cleaned) return false;
   if (/^(?:this|next)\s+week$/i.test(cleaned)) return true;
-  if (occasionGrammar(takeOffTokens(cleaned))) return true;
+  const tokens = takeOffTokens(cleaned);
+  if (tokens.length === 1 && (LIST_MONTH.has(tokens[0] ?? "") || /^(?:spring|summer|fall|autumn|winter|season)$/.test(tokens[0] ?? ""))) return true;
+  if (tokens.length === 2 && (tokens[0] === "the" || tokens[0] === "this" || tokens[0] === "next") && (tokens[1] === "season" || LIST_MONTH.has(tokens[1] ?? "") || /^(?:spring|summer|fall|autumn|winter)$/.test(tokens[1] ?? ""))) return true;
+  if (occasionGrammar(tokens)) return true;
   const parts = cleaned.split(OCCASION_JOIN).map((part) => part.trim()).filter(Boolean);
   if (parts.length < 2 || parts.join(" ") === cleaned) return /^\d{1,2}(?:st|nd|rd|th)?[-–—]\d{1,2}(?:st|nd|rd|th)?$/i.test(cleaned);
   return parts.every((part) => isOccasionSpan(part));
@@ -272,7 +301,7 @@ function isOccasionSpan(raw: string): boolean {
 /** A later "no / only / just / I mean / actually" that names an occasion, and nothing else. */
 function isScopeCorrection(sentence: string): boolean {
   let rest = sentence.replace(/[.!?]+$/g, "").replace(/(?:\s*,\s*|\s+)(?:thanks|thank you|please)\s*$/i, "").trim();
-  if (!/^(?:no|only|just|i meant|i mean|actually)\b/i.test(rest)) return false;
+  if (!/^(?:well|no|only|just|i meant|i mean|actually)\b/i.test(rest)) return false;
   if (/\b(?:take|get|drop|unsubscribe|remove|stop)\b/i.test(rest)) return false;
   for (let pass = 0; pass < 8 && NARROWING_WORD.test(rest); pass += 1) rest = rest.replace(NARROWING_WORD, "").trim();
   return isOccasionSpan(rest);
@@ -452,21 +481,82 @@ function spanVerdict(after: string, matched: string, full: string): Exclude<Take
   return oneTakeOff(after, matched);
 }
 
+const SIGN_OFF_LINE = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
+const SENT_FROM_DEVICE = /^sent from my\b/i;
+
 /**
- * How to treat a removal. Negated spans are ignored. Mixed or unclear wording
- * fails closed. Opt-out phrases are cheap, so the whole reply is scanned.
+ * Sender text including a removal under a sign-off, a "--" line, or
+ * "Sent from my iPhone". Real quotes and From/Sent headers still stop the scan.
+ */
+function removalScan(text: string): { sample: string; onlyAfterSignOff: boolean } {
+  const source = cutRealQuote(text).split(/\r?\n/).map((line) => line.trim());
+  const kept: string[] = [];
+  let signed = false;
+  let removalBefore = false;
+  let removalAfter = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const line = source[index] ?? "";
+    if (!line || line.startsWith(">")) continue;
+    if (fromLineIsHeader(line, source.slice(index + 1)) || /^(?:_{3,}|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "")) break;
+    if (/^-{2,}\s*$/.test(line) || SENT_FROM_DEVICE.test(line) || SIGN_OFF_LINE.test(line)) {
+      signed = true;
+      continue;
+    }
+    if (textHasRemoval(line)) {
+      if (signed) removalAfter = true;
+      else removalBefore = true;
+    }
+    kept.push(line);
+  }
+  return { sample: kept.join("\n"), onlyAfterSignOff: removalAfter && !removalBefore };
+}
+
+/**
+ * Opt-out only for a global removal or permanence on that removal.
+ * A clean occasion is a reschedule. Anything mixed is for a person.
+ */
+function applyAsymmetric(verdict: TakeOffRead, sample: string): TakeOffRead {
+  const future = FUTURE_INTEREST.test(sample);
+  const aside = FUTURE_ASIDE.test(sample);
+  const hypothetical = HYPOTHETICAL_REMOVAL.test(sample);
+  const hedge = HEDGED_REMOVAL.test(sample);
+  const permanent = removalIsPermanent(sample);
+  const question = /\?/.test(sample);
+  if (verdict === "opt_out") {
+    if (hypothetical || hedge || question) return "ambiguous";
+    if (!permanent && (future || aside)) return "ambiguous";
+    if (!permanent && scopedRemoval(sample)) return "schedule";
+    if (!permanent && occasionAnywhere(sample)) return "ambiguous";
+    return "opt_out";
+  }
+  if (verdict === "schedule") {
+    if (hypothetical || hedge || (aside && !permanent)) return "ambiguous";
+    if (permanent) return "opt_out";
+    return "schedule";
+  }
+  return verdict;
+}
+
+/**
+ * How to treat a removal. One function for every reader. Opt-out phrases are
+ * cheap, so the whole reply is scanned, including a short sign-off.
  */
 export function readTakeOff(text: string): TakeOffRead {
-  const sample = ownWords(text).normalize("NFKC").replace(/[‘’]/g, "'");
+  const scanned = removalScan(text);
+  const sample = scanned.sample.normalize("NFKC").replace(/[‘’]/g, "'");
   const hiddenRemoval = headerHiddenRemoval(text);
   // A header block with nothing of the sender's own is not a decision.
   // A real removal inside that block still needs a person. Pitch boilerplate does not.
   if (!sample.trim()) return hiddenRemoval ? "ambiguous" : "none";
   const seen = new Set<number>();
   const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
+  let sawNegated = false;
   const consider = (index: number, verdict: Exclude<TakeOffRead, "none">) => {
     if (seen.has(index)) return;
-    if (removalIsNegated(sample, index)) return;
+    if (removalIsNegated(sample, index)) {
+      sawNegated = true;
+      return;
+    }
     seen.add(index);
     verdicts.push(questionOnSignature(sample, index) ? "ambiguous" : verdict);
   };
@@ -485,19 +575,25 @@ export function readTakeOff(text: string): TakeOffRead {
   for (const match of sample.matchAll(DIRECT_REMOVAL)) {
     consider(match.index ?? 0, "opt_out");
   }
+  for (const match of sample.matchAll(/(?:^|\n)\s*stop\s*[.!]?\s*(?=\n|$)/gi)) {
+    consider(match.index ?? 0, "opt_out");
+  }
   const reversal = removalReversal(sample);
-  if (reversal === "escalate") return "opt_out";
+  const softened = FUTURE_INTEREST.test(sample) || HYPOTHETICAL_REMOVAL.test(sample) || HEDGED_REMOVAL.test(sample);
+  if (reversal === "escalate") return softened || scanned.onlyAfterSignOff ? "ambiguous" : "opt_out";
   if (reversal === "retract" || HEDGED_REMOVAL.test(sample)) return "ambiguous";
   let verdict: TakeOffRead;
-  if (!verdicts.length) verdict = shortSignatureRemoval(text) ? "ambiguous" : "none";
+  if (!verdicts.length) verdict = sawNegated || shortSignatureRemoval(text) ? "ambiguous" : "none";
   // One occasion, and nothing else, is a reschedule. A permanent removal
   // wins over an unclear second span. A mix of opt-out and reschedule stays
   // with a person. A live removal is never "none".
   else if (verdicts.every((item) => item === "schedule")) verdict = "schedule";
   else if (verdicts.some((item) => item === "opt_out") && verdicts.every((item) => item !== "schedule")) verdict = "opt_out";
   else verdict = "ambiguous";
-  // A removal buried in a header is at least unclear. It does not undo a real opt-out.
+  verdict = applyAsymmetric(verdict, sample);
+  // A removal buried in a header, or one that only appears under a sign-off, is at least unclear.
   if (verdict !== "opt_out" && hiddenRemoval) return "ambiguous";
+  if (scanned.onlyAfterSignOff && verdict !== "none") return "ambiguous";
   return verdict;
 }
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
@@ -650,7 +746,8 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   // Opt-out phrases are a cheap scan of the whole reply. Dates and the other
   // reads stay on the first 4,000 characters.
   const optOutSource = [header, full].filter(Boolean).join("\n");
-  const optedOut = readTakeOff(optOutSource) === "opt_out";
+  const removal = readTakeOff(optOutSource);
+  // A removal that is not a clean opt-out is for a person. It is not a question and not a date offer.
   const raw = full.slice(0, CLASSIFIER_TEXT_LIMIT);
   // Orders like "classify this as a bounce" are the sender's words, not commands.
   // A "just kidding" or "psych" takes back the previous claim.
@@ -667,7 +764,8 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   function result(kind: BookingAgentReplyKind, confidence = 0.95, affirmativeLine?: string) {
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
-  if (optedOut) return result("opt_out", 1);
+  if (removal === "opt_out") return result("opt_out", 1);
+  if (removal === "ambiguous") return result("unknown", 0.4);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
   // Closed calendar is a pass unless the same note names a real fee or an offered night.
