@@ -268,7 +268,10 @@ export function showMemberPayouts(input: {
       amountMinor: amounts ? amounts[index]!.amountMinor : null
     })),
     shortfallMinor,
-    reason: null
+    // Say so when saved shares exist but were passed over for not totalling 100%.
+    reason: source === "equal" && !defaults.ok && input.members.some((member) => member.active && (member.defaultSplitBasisPoints ?? 0) > 0)
+      ? "Saved member shares do not total 100%, so this is an equal split."
+      : null
   };
 }
 
@@ -310,6 +313,23 @@ export const showMoneyPatchSchema = z
   });
 
 export type ShowMoneyPatchInput = z.infer<typeof showMoneyPatchSchema>;
+
+/** Every active member's share of a show's profit, totalling exactly 100%. */
+export const memberSharesSchema = z
+  .object({
+    shares: z.array(z.object({ bandMemberId: z.string().trim().min(1).max(128), basisPoints }).strict()).min(1).max(50)
+  })
+  .strict()
+  .superRefine(({ shares }, ctx) => {
+    if (new Set(shares.map((share) => share.bandMemberId)).size !== shares.length) {
+      ctx.addIssue({ code: "custom", path: ["shares"], message: "A member may appear only once." });
+    }
+    if (shares.reduce((sum, share) => sum + share.basisPoints, 0) !== SETTLEMENT_SPLIT_BASIS_POINTS) {
+      ctx.addIssue({ code: "custom", path: ["shares"], message: "Member shares must total 100%." });
+    }
+  });
+
+export type MemberSharesInput = z.infer<typeof memberSharesSchema>;
 
 export type ProfitRollupRow = {
   eventId: string;

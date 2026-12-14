@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MONEY_MINOR_MAX,
   basisPointsOfMinor,
+  memberSharesSchema,
   profitRollup,
   showExpenseBucket,
   showMemberPayouts,
@@ -163,7 +164,15 @@ test("member payouts always add up to the profit", () => {
   const shares = showMemberPayouts({ profitMinor: 10001, members: members(5000, 3000, 2000) });
   assert.equal(shares.source, "member_defaults");
   assert.deepEqual(shares.payouts.map((row) => row.amountMinor), [5001, 3000, 2000]);
-  assert.equal(showMemberPayouts({ profitMinor: 100, members: members(5000, 3000) }).source, "equal");
+  const short = showMemberPayouts({ profitMinor: 100, members: members(5000, 3000) });
+  assert.equal(short.source, "equal");
+  assert.match(short.reason, /do not total 100%/);
+  assert.equal(equal.reason, null);
+  const shareList = (...basisPoints) => ({ shares: basisPoints.map((value, index) => ({ bandMemberId: `m${index}`, basisPoints: value })) });
+  assert.equal(memberSharesSchema.safeParse(shareList(3333, 3333, 3334)).success, true);
+  assert.equal(memberSharesSchema.safeParse(shareList(5000, 4999)).success, false);
+  assert.equal(memberSharesSchema.safeParse(shareList(5000, 5001)).success, false);
+  assert.equal(memberSharesSchema.safeParse({ shares: [{ bandMemberId: "a", basisPoints: 5000 }, { bandMemberId: "a", basisPoints: 5000 }] }).success, false);
   const inactive = members(null, null);
   inactive[1].active = false;
   assert.deepEqual(showMemberPayouts({ profitMinor: 101, members: inactive }).payouts.map((row) => row.amountMinor), [101]);
