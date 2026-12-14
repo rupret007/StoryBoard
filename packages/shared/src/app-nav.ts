@@ -38,6 +38,7 @@ const navLinks = [
   { href: "/rehearsals", label: "Rehearsals" },
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
+  { href: "/network", label: "Network" },
   { href: "/fans", label: "Fans" },
   { href: "/assets", label: "Files" },
   { href: "/money", label: "Money" },

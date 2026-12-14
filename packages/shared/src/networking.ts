@@ -86,6 +86,11 @@ export const isInboundTouch = (kind: NetworkTouchKindValue) =>
   kind === "reply_logged" || kind === "met_in_person" || kind === "played_together";
 export const OPEN_APPROVAL_STATUSES = ["proposed", "pending", "approved"] as const;
 
+/** An outbound touch still owns the one open draft: waiting, approved, or mid-execution. */
+export function approvalBlocksDraft(status: string | null | undefined) {
+  return status === "executing" || (OPEN_APPROVAL_STATUSES as readonly string[]).includes(status ?? "");
+}
+
 /** When a touch counts from. Outbound drafts count only once their approval executed. */
 export function touchEffectiveAt(touch: NetworkTouchInput): Date | null {
   if (!isOutboundTouch(touch.kind)) return touch.occurredAt;
@@ -149,6 +154,12 @@ export type NetworkPriorityInput = {
   touches: readonly NetworkTouchInput[];
   introducedById: string | null;
   introducedByName?: string | null;
+  /**
+   * Warmth of the person who introduced them, when we have counted touches for
+   * that person. With no touches of our own, a warmer introducer lifts the
+   * prior above 65. A cool introducer never drops it below 65.
+   */
+  introducerWarmth?: number | null;
 };
 
 export type NetworkPriority = {
@@ -173,7 +184,11 @@ export function networkingPriority(input: NetworkPriorityInput, now: Date): Netw
   const theirs = lowerSet(input.theirGenres);
   const common = [...band].filter((genre) => theirs.has(genre));
   const G = band.size === 0 || theirs.size === 0 ? 50 : Math.round(100 * common.length / Math.min(band.size, theirs.size));
-  const W = !lastTouch ? (input.introducedById ? 65 : 40) : warmth;
+  let W = !lastTouch ? (input.introducedById ? 65 : 40) : warmth;
+  if (!lastTouch && input.introducedById && input.introducerWarmth != null && Number.isFinite(input.introducerWarmth)) {
+    const carried = Math.max(0, Math.min(100, input.introducerWarmth));
+    W = Math.min(100, Math.max(65, Math.round(65 + 0.35 * (carried - 40))));
+  }
 
   const peak = lastTouch ? warmthAt(input.touches, lastTouch) : 0;
   const daysSince = lastTouch ? Math.floor((now.getTime() - lastTouch.getTime()) / DAY_MS) : 0;
@@ -190,8 +205,8 @@ export function networkingPriority(input: NetworkPriorityInput, now: Date): Netw
     const verb = room.relation === "played" ? "Played" : room.relation === "works" ? "Works at" : "Books at";
     candidates.push({ score: 0.2 * S, line: `${verb} ${room.name}${room.target ? " (a room you're working)" : ""}` });
   }
-  if (input.openTheyOwe > 0) candidates.push({ score: 0.2 * Math.min(100, 40 * input.openTheyOwe), line: "They owe you something (see Details)" });
-  if (input.openWeOwe > 0) candidates.push({ score: 0.2 * Math.min(100, 30 * input.openWeOwe), line: "You owe them something (see Details)" });
+  if (input.openTheyOwe > 0) candidates.push({ score: 0.2 * Math.min(100, 40 * input.openTheyOwe), line: input.openTheyOwe === 1 ? "They owe you a slot" : `They owe you ${input.openTheyOwe} things` });
+  if (input.openWeOwe > 0) candidates.push({ score: 0.2 * Math.min(100, 30 * input.openWeOwe), line: input.openWeOwe === 1 ? "You owe them one" : `You owe them ${input.openWeOwe} things` });
   if (common.length) candidates.push({ score: 0.15 * G, line: `Shares ${common.slice(0, 2).join(" and ")}` });
   if (input.introducedById) candidates.push({ score: 30, line: input.introducedByName ? `Introduced by ${input.introducedByName}` : "Introduced by someone in your network" });
   if (input.reach != null && R >= 60) candidates.push({ score: 0.2 * R, line: `Reach about ${input.reach.toLocaleString("en-US")}` });
@@ -231,8 +246,7 @@ export function networkingNextStep(c: NextStepInput, now: Date): NextStep {
   if (c.doNotContact || c.linkedVenueDoNotContact) return { state: "stop", reason: "do_not_contact" };
   if (c.email && isBookingOptedOut(c.email, c.optOuts)) return { state: "stop", reason: "opt_out" };
   if (!c.email) return { state: "wait", reason: "no_email" };
-  if (c.touches.some((touch) => isOutboundTouch(touch.kind) &&
-    (OPEN_APPROVAL_STATUSES as readonly string[]).includes(touch.approvalStatus ?? ""))) {
+  if (c.touches.some((touch) => isOutboundTouch(touch.kind) && approvalBlocksDraft(touch.approvalStatus))) {
     return { state: "wait", reason: "draft_waiting" };
   }
   const windowStart = now.getTime() - 7 * DAY_MS;
