@@ -132,10 +132,60 @@ for (const [name, modulePath] of [
 
 test("the connect result notice shows once after Google returns, then clears the query", () => {
   const notice = read("components/google-connect-notice.tsx");
-  assert.match(notice, /googleConnectNotice\(\{ connected: url\.searchParams\.get\("googleConnected"\), error: url\.searchParams\.get\("googleError"\) \}\)/);
-  assert.match(notice, /url\.searchParams\.delete\("googleConnected"\);\s*url\.searchParams\.delete\("googleError"\);\s*window\.history\.replaceState/);
+  assert.match(notice, /googleConnectNotice\(\{\s*connected: url\.searchParams\.get\("googleConnected"\),\s*error: url\.searchParams\.get\("googleError"\),\s*inboxReading: url\.searchParams\.get\("inboxReading"\)\s*\}\)/);
+  assert.match(notice, /url\.searchParams\.delete\("googleConnected"\);\s*url\.searchParams\.delete\("googleError"\);\s*url\.searchParams\.delete\("inboxReading"\);\s*window\.history\.replaceState/);
   assert.match(notice, /role=\{success \? "status" : "alert"\}/);
   assert.match(notice, /min-h-11 min-w-11/, "dismiss is a 44px tap target");
   const layout = read("app/(app)/layout.tsx");
   assert.ok(layout.indexOf("<GoogleConnectNoticeBanner />") < layout.indexOf("<ConnectGmailBanner"), "result shows above the connect prompt");
 });
+
+function renderAfterStatus(path, exportName, status, props) {
+  let component;
+  let check;
+  const module = loadWebModule(path, {
+    imports: {
+      "@/lib/api": { apiBaseUrl: () => "https://api.example.test", apiFetch: async () => status },
+      "lucide-react": { Mail: () => null, Link2: () => null, Loader2: () => null },
+      react: { useState: (initial) => component.useState(initial), useEffect: (effect) => { check = effect; } }
+    }
+  });
+  component = mountComponent(module[exportName]);
+  component.render(props);
+  check();
+  return new Promise(setImmediate).then(() => component.render(props));
+}
+
+const surfaces = [
+  ["../src/components/connect-gmail-banner.tsx", "ConnectGmailBanner", { artistId: "example-band", artistName: "Example Band" }],
+  ["../src/components/integration-status-strip.tsx", "IntegrationStatusStrip", { artistId: "example-band", canConnectGoogle: true }]
+];
+
+for (const [path, name, props] of surfaces) {
+  test(`${name} shows the Preview badge and no connect link for a Dev login session`, async () => {
+    const tree = await renderAfterStatus(path, name, {
+      providers: { gmail: "mock", calendar: "mock", drive: "mock" },
+      googleConnection: { status: "absent", hasEncryptedSecrets: false, scopes: [] },
+      googleOauthConfigured: true,
+      googleConnectBlocked: "dev_login"
+    }, props);
+    const nodes = elements(tree);
+    assert.equal(nodes.some(({ type }) => type === "a"), false, "no Google connect link");
+    assert.ok(nodes.some(({ props: p }) => p?.children === "Preview"));
+    const button = nodes.find(({ type }) => type === "button");
+    assert.equal(button.props.disabled, true);
+    assert.match(button.props.className, /min-h-11/);
+    assert.ok(nodes.some(({ props: p }) => typeof p?.children === "string" && /Dev login is a shared preview.*Sign in with Google/.test(p.children)));
+  });
+
+  test(`${name} asks for Gmail read again when reconnecting a mailbox that needs it`, async () => {
+    const tree = await renderAfterStatus(path, name, {
+      providers: { gmail: "mock", calendar: "mock", drive: "mock" },
+      googleConnection: { status: "reconnect_required", hasEncryptedSecrets: true, scopes: [], reconnectRequired: true, readAccessNeeded: true },
+      googleOauthConfigured: true,
+      googleConnectBlocked: null
+    }, props);
+    const link = elements(tree).find(({ type }) => type === "a");
+    assert.equal(link.props.href, "https://api.example.test/integrations/google/authorize?artistId=example-band&access=inbox_read");
+  });
+}

@@ -113,7 +113,7 @@ test("the owner gets a clear next step when Gmail needs read access or replies a
   assert.equal(button(stale), undefined);
   const link = elements(stale).find(({ type }) => type === "a");
   assert.match(text(link), /Reconnect Gmail/);
-  assert.equal(link.props.href, "https://api.example.test/integrations/google/authorize?artistId=test-band");
+  assert.equal(link.props.href, "https://api.example.test/integrations/google/authorize?artistId=test-band&access=inbox_read");
   const disabled = render({ ...initial, deploymentEnabled: false });
   assert.equal(button(disabled), undefined);
   assert.match(text(disabled), /Check Gmail for replies for now/);
@@ -147,7 +147,7 @@ test("Gmail read permission lost after loading gives the owner a reconnect actio
   const tree = render();
   const link = elements(tree).find(({ type }) => type === "a");
   assert.equal(text(link), "Reconnect Gmail");
-  assert.match(link.props.href, /authorize\?artistId=test-band$/);
+  assert.match(link.props.href, /authorize\?artistId=test-band&access=inbox_read$/);
   assert.equal(button(tree), undefined);
   const copy = text(tree);
   assert.match(copy, /Give StoryBoard permission to read Gmail, then return to Approvals/);

@@ -15,7 +15,7 @@ export function ReplyCheckOptIn({ artistId, settings }: { artistId: string; sett
   const current = updatedSettings ?? settings;
   const ready = current.deploymentEnabled && current.scopeReady;
   const enabled = ready && current.syncEnabled;
-  const gmailUrl = `${publicApiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
+  const gmailUrl = `${publicApiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}&access=inbox_read`;
 
   async function enable() {
     if (!ready || enabled || busy) return;
