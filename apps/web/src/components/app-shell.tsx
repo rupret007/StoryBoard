@@ -68,7 +68,7 @@ export function AppShell({
             {...(showTeamLink ? { showTeamLink: true } : {})}
           />
         </div>
-        <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-10 sm:px-6 sm:py-8 sm:pb-12 md:px-10 lg:px-12">
+        <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-[calc(9rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-8 md:px-10 lg:px-12 lg:pb-[calc(9rem+env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
         {/* Status strips scroll with the page so the pinned desktop dock stays
