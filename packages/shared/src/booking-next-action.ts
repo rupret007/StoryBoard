@@ -1,16 +1,25 @@
 /**
- * Next-best-action for one booking: follow up, counter, hold, call, drop or wait.
- * Pure and deterministic. Every decision has a reason and the facts it used.
- * Suggestions only ever advise; nothing here sends, calls, or changes a booking.
+ * Next-best-action for one booking: follow up, counter, accept, ask, compare,
+ * hold, call, nurture, drop or wait. Pure and deterministic. Every decision has
+ * a reason and the facts it used. An open offer's move comes from next-move.ts,
+ * the same move Offer Check shows. Suggestions only ever advise; nothing here
+ * sends, calls, or changes a booking.
  */
-export const BOOKING_NEXT_ACTIONS = ["follow_up", "counter", "hold", "call", "drop", "wait"] as const;
+import { bandDayLabel } from "./band-time";
+import { OFFER_MOVE_LABELS, type OfferMove } from "./next-move";
+
+export const BOOKING_NEXT_ACTIONS = ["follow_up", "counter", "accept", "ask", "compare", "hold", "call", "nurture", "drop", "wait"] as const;
 export type BookingNextAction = (typeof BOOKING_NEXT_ACTIONS)[number];
 
 export const BOOKING_NEXT_ACTION_LABELS: Record<BookingNextAction, string> = {
   follow_up: "Follow up",
-  counter: "Counter",
+  counter: OFFER_MOVE_LABELS.counter,
+  accept: OFFER_MOVE_LABELS.accept,
+  ask: OFFER_MOVE_LABELS.ask,
+  compare: OFFER_MOVE_LABELS.compare,
   hold: "Work the hold",
   call: "Call",
+  nurture: "Nurture",
   drop: "Drop",
   wait: "Wait"
 };
@@ -27,7 +36,7 @@ export const BOOKING_NEXT_ACTION_LOW_CONFIDENCE = 0.6;
 export const BOOKING_NEXT_ACTION_DROP_AFTER_FOLLOW_UPS = 3;
 
 export const BOOKING_NEXT_ACTION_STAGES = [
-  "target", "outreach", "conversation", "offer", "hold", "confirmed", "closed"
+  "target", "outreach", "conversation", "nurture", "offer", "hold", "confirmed", "closed"
 ] as const;
 export type BookingNextActionStage = (typeof BOOKING_NEXT_ACTION_STAGES)[number];
 
@@ -39,6 +48,8 @@ export type BookingNextActionOffer = {
   currency: string;
   belowFloor: boolean;
   sameNightHigher: boolean;
+  /** The Offer Check move for this offer. When present it decides, so every screen agrees. */
+  move?: OfferMove | null;
 };
 
 export type BookingNextActionFact = {
@@ -63,7 +74,9 @@ export type BookingNextActionFact = {
   pendingApproval: boolean;
   /** Regular or warm rooms, where a call is often the better next step. */
   callPreferred: boolean;
-  /** Injected "today" as YYYY-MM-DD so the same facts always yield the same decision. */
+  /** For a booking in nurture: the band-local day to pitch again, YYYY-MM-DD. */
+  repitchOn?: string | null;
+  /** Injected band-local "today" as YYYY-MM-DD so the same facts always yield the same decision. */
   today: string;
 };
 
@@ -83,12 +96,16 @@ export type BookingNextActionInputs = {
   sameNightHigher: boolean | null;
   pendingApproval: boolean;
   callPreferred: boolean;
+  offerMove: OfferMove["action"] | null;
+  repitchOn: string | null;
   today: string;
 };
 
 export type BookingNextActionDecision = {
   action: BookingNextAction;
   label: string;
+  /** next_move_v1 when the shared offer move decided this step. */
+  policy: OfferMove["policy"] | null;
   reason: string;
   inputs: BookingNextActionInputs;
 };
@@ -96,7 +113,7 @@ export type BookingNextActionDecision = {
 const DAY_MS = 86_400_000;
 
 export function bookingNextActionNeedsPerson(action: BookingNextAction) {
-  return action !== "wait";
+  return action !== "wait" && action !== "nurture";
 }
 
 export function replyConfidenceIsLow(confidence: number | null) {
@@ -126,6 +143,7 @@ function decide(action: BookingNextAction, reason: string, fact: BookingNextActi
   return {
     action,
     label: BOOKING_NEXT_ACTION_LABELS[action],
+    policy: fact.openOffer?.move && action === fact.openOffer.move.action ? fact.openOffer.move.policy : null,
     reason,
     inputs: {
       stage: fact.stage,
@@ -143,6 +161,8 @@ function decide(action: BookingNextAction, reason: string, fact: BookingNextActi
       sameNightHigher: fact.openOffer ? fact.openOffer.sameNightHigher : null,
       pendingApproval: fact.pendingApproval,
       callPreferred: fact.callPreferred,
+      offerMove: fact.openOffer?.move?.action ?? null,
+      repitchOn: fact.repitchOn ?? null,
       today: fact.today
     }
   };
@@ -170,15 +190,26 @@ export function bookingNextAction(fact: BookingNextActionFact): BookingNextActio
   if (fact.optedOut) {
     return decide("drop", "They asked not to be pitched again.", fact);
   }
-  if (fact.declined || confident("no")) {
-    return decide("drop", "They passed on this booking.", fact);
-  }
   if (fact.bounced) {
     return decide("drop", "The last message bounced, so that address is blocked. Find a working email, or reach them by phone or their booking form, before pitching again.", fact);
+  }
+  // "Try us again in the spring" still carries a decline intent, so nurture runs before the decline rule.
+  if (fact.stage === "nurture") {
+    if (!fact.repitchOn) return decide("nurture", "They asked to hear from you later. Set a re-pitch date in Venues.", fact);
+    if (fact.repitchOn > fact.today) {
+      return decide("nurture", `They asked to hear from you later. Re-pitch on ${bandDayLabel(fact.repitchOn)}; nothing goes out before then.`, fact);
+    }
+    return decide("follow_up", `Re-pitch time: they asked you to try again on or after ${bandDayLabel(fact.repitchOn)}. Preparing a pitch only creates an approval; nothing is sent.`, fact);
+  }
+  if (fact.declined || confident("no")) {
+    return decide("drop", "They passed on this booking.", fact);
   }
   if (fact.followUpCount >= BOOKING_NEXT_ACTION_DROP_AFTER_FOLLOW_UPS && fact.latestReply === "none") {
     return decide("drop", `No reply after ${fact.followUpCount} follow-ups. Consider dropping this booking.`, fact);
   }
+  // The shared offer move decides for an open offer, so this list never contradicts Offer Check.
+  const offerMove = fact.openOffer?.move;
+  if (offerMove) return decide(offerMove.action, offerMove.reason, fact);
   if (fact.openOffer && (fact.openOffer.belowFloor || fact.openOffer.sameNightHigher)) {
     if (fact.openOffer.belowFloor) {
       return decide("counter", "The offer is below your fee floor, so a counter is the next step.", fact);

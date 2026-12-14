@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
+import { readRepitchLater, type RepitchLater } from "./repitch-later";
 
 /**
  * Replies that came outside Gmail (a call, a text, an Instagram message, a
@@ -34,7 +35,14 @@ export const loggedReplySchema = z.object({
 }).strict();
 export type LoggedReplyInput = z.infer<typeof loggedReplySchema>;
 
-export type LoggedReplyReading = { intent: LoggedReplyIntent; proposedDate: string | null; proposedFeeMinor: number | null; questions: string[] };
+export type LoggedReplyReading = {
+  intent: LoggedReplyIntent;
+  proposedDate: string | null;
+  proposedFeeMinor: number | null;
+  questions: string[];
+  /** "Try us again in the spring": a pass for now with a re-pitch day. */
+  repitch: RepitchLater | null;
+};
 
 function isRealDay(value: string) {
   const parsed = new Date(`${value}T12:00:00Z`);
@@ -133,7 +141,11 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
   else if (proposedDate || INTERESTED.test(text)) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
-  return { intent, proposedDate, proposedFeeMinor, questions };
+  // "Try us again in the spring" is a pass for now with a date to come back, not a drop.
+  const softPass = intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null);
+  const repitch = softPass ? readRepitchLater(text, today) : null;
+  if (repitch) intent = "decline";
+  return { intent, proposedDate, proposedFeeMinor, questions, repitch };
 }
 
 /** Logged replies have no Gmail thread of their own unless the pitch went out by Gmail. */

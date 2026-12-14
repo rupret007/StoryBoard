@@ -57,7 +57,7 @@ export type DateSlateRows = {
   rules: { maxDriveMinutes: number | null; regions: readonly string[] } | null;
   venues: readonly (Omit<DateSlateVenue, "driveMinutes"> & { artistId: string; driveMinutesFromBase: number | null })[];
   /** `date` is the night a show starts; `nights` lists every night it covers when it runs past midnight. */
-  shows: readonly { artistId: string; date: string; nights?: readonly string[]; state: "booked" | "held"; title: string; venue: Place }[];
+  shows: readonly { artistId: string; date: string; nights?: readonly string[]; state: "booked" | "held" | "offer"; title: string; venue: Place }[];
   away: readonly { artistId: string; date: string; name: string }[];
   /** Nights a shared member gave to another band. Dates only; nothing about that band. */
   otherBandDates: readonly string[];

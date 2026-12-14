@@ -90,7 +90,7 @@ export type FollowUpDecision =
 const PITCHED = new Set(["drafted", "sent"]);
 const REPLIED = new Set(["replied"]);
 const CLOSED_OUT = new Set(["declined", "booked"]);
-const MOVED_ON = new Set(["conversation", "offer", "hold", "confirmed", "closed"]);
+const MOVED_ON = new Set(["conversation", "nurture", "offer", "hold", "confirmed", "closed"]);
 
 /**
  * Stop conditions independent of the clock and approval context. Both
@@ -136,19 +136,22 @@ export function scheduledCampaignFollowUpDueAt(step: number, pitchSentAt: Date, 
   return new Date(pitchSentAt.getTime() + offset * DAY_MS);
 }
 
-export type BookingStageSignal = "pitch_sent" | "reply_received" | "offer_received" | "decline_received";
+export type BookingStageSignal = "pitch_sent" | "reply_received" | "offer_received" | "decline_received" | "later_received";
 
 const STAGE_ORDER = ["target", "outreach", "conversation", "offer", "hold", "confirmed"] as const;
 const SIGNAL_TARGET = {
   pitch_sent: "outreach",
   reply_received: "conversation",
   offer_received: "offer",
-  decline_received: "closed"
+  decline_received: "closed",
+  later_received: "nurture"
 } as const;
 
 /**
  * The stage an opportunity should move to for a signal, or null to leave it.
- * Closed stays closed. A decline never cancels a confirmed show.
+ * Closed stays closed. A decline never cancels a confirmed show. "Try us again
+ * later" parks an early booking in nurture; any later pitch, reply, offer or
+ * decline moves it on from there.
  */
 export function automaticStageFor(current: string, signal: BookingStageSignal) {
   return automaticStageSources(signal).includes(current) ? SIGNAL_TARGET[signal] : null;
@@ -156,8 +159,9 @@ export function automaticStageFor(current: string, signal: BookingStageSignal) {
 
 /** Stages from which a signal may move an opportunity. */
 export function automaticStageSources(signal: BookingStageSignal): string[] {
+  if (signal === "later_received") return ["target", "outreach", "conversation"];
   const before = signal === "decline_received" ? "confirmed" : SIGNAL_TARGET[signal];
-  return STAGE_ORDER.slice(0, STAGE_ORDER.indexOf(before)).map(String);
+  return [...STAGE_ORDER.slice(0, STAGE_ORDER.indexOf(before)).map(String), "nurture"];
 }
 
 /**

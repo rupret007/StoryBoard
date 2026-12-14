@@ -10,6 +10,7 @@
  */
 import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, stackedNeverExcept } from "./booking-agent-replies";
 import { detectAutomated } from "./reply-signals";
+import { readRepitchLater, repitchLaterCopy, type RepitchLater } from "./repitch-later";
 
 export const CAMPAIGN_REPLY_READ_VERSION = "booking-reply-rules-v1";
 
@@ -87,6 +88,8 @@ export type CampaignReplyRead = {
   /** A different address the reply says to write to. */
   redirectEmail: string | null;
   recommendedNextAction: string;
+  /** "Try us again in the spring": when to pitch again (from the reply's UTC day). The booking moves to nurture instead of closing. */
+  repitch: RepitchLater | null;
   /** Pay or contract language must be reviewed by a person. */
   needsTermsReview: boolean;
   /** Only when every question can be answered from saved facts. Never sent from here. */
@@ -878,8 +881,14 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
 
   // Money changes a yes or a date into something a person must look at.
   if ((kind === "said_yes" || kind === "offered_date") && hasTerms) kind = "offer";
-  const later = kind === "not_booking" && LATER.test(text);
-  if (later) evidence.push("Says to try again later.");
+  // "Try us again in the spring": a pass for now with a date to come back. The booking moves to nurture, not closed.
+  const received = new Date(message.receivedAt);
+  const receivedOn = Number.isFinite(received.getTime()) ? received.toISOString().slice(0, 10) : "";
+  const softPass = kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms);
+  const repitch = softPass && automated.kind === "human" ? readRepitchLater(text, receivedOn) : null;
+  if (repitch && kind !== "not_booking") { kind = "not_booking"; confidence = 0.8; }
+  const later = kind === "not_booking" && (Boolean(repitch) || LATER.test(text));
+  if (later) evidence.push(repitch ? `Says to try again later (“${repitch.phrase}”).` : "Says to try again later.");
   const venueHolds = kind === "offered_date" || kind === "offer" || kind === "said_yes" ? holds : [];
   if (dates.length) evidence.push(`Dates named: ${dates.slice(0, 4).map(dayText).join(", ")}.`);
   if (door) evidence.push(`Deal in their words: ${clip(door, 120)}`);
@@ -929,7 +938,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   return {
     ...read,
     summary: `${LABEL[kind]}.${venueHolds.length ? ` ${venueHolds.slice(0, 4).map(campaignReplyHoldLabel).join(" ")}` : holdNight ? ` Date: ${dayText(holdNight)}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
-    recommendedNextAction: nextAction(kind, read, later),
+    recommendedNextAction: repitch ? repitchLaterCopy(repitch) : nextAction(kind, read, later),
+    repitch,
     evidence: evidence.slice(0, 5).map((line) => clip(line, 500))
   };
 }

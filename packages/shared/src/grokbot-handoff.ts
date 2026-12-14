@@ -116,7 +116,7 @@ export const grokBotHandoffPacketSchema = z.object({
   contact: z.object({ name: nullableText, role: nullableText, hasEmail: z.boolean(), hasPhone: z.boolean() }).strict().nullable(),
   booking: z.object({
     title: z.string(),
-    stage: z.enum(["target", "outreach", "conversation", "offer", "hold", "confirmed", "closed"]),
+    stage: z.enum(["target", "outreach", "conversation", "nurture", "offer", "hold", "confirmed", "closed"]),
     targetDate: isoDay.nullable()
   }).strict().nullable(),
   epk: z.object({

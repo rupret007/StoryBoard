@@ -3,6 +3,7 @@
  * then finalize. Navigate-only. It never creates a settlement, never finalizes
  * one and never closes a gig.
  */
+import { bandInstantDay } from "./band-time";
 import { afterShowFactsRecorded, type AfterShowFacts } from "./ops-after-show";
 import { opsWorkspaceHref } from "./ops-next-action";
 import type { ManagerTodayCandidate } from "./manager-today";
@@ -36,6 +37,48 @@ export function settlePromptStep(event: SettlePromptEvent, now: Date): SettlePro
   if (settlement === "finalized" || settlement === "voided") return null;
   if (settlement === "draft" || settlement === "ready") return "finalize";
   return afterShowFactsRecorded(event) ? "settle" : "wrap_up";
+}
+
+export const UNSETTLED_HINT_LIMIT = 3;
+
+export type UnsettledShow = {
+  eventId: string;
+  title: string;
+  /** Band-local calendar day, YYYY-MM-DD. */
+  date: string;
+  guaranteeMinor: number | null;
+  currency: string;
+  href: string;
+};
+
+/** Past shows the forecast cannot learn from until they are settled, newest first. Read-only. */
+export type UnsettledShowsHint = { total: number; shows: UnsettledShow[] };
+
+/**
+ * The same eligibility as Today's settle prompt (4 hours to 60 days after the show,
+ * not finalized or voided), shaped as a hint for the forecast and Manager chat.
+ */
+export function unsettledShowsHint(
+  events: readonly (SettlePromptEvent & { timezone?: string | null; guaranteeMinor?: number | null; currency?: string | null })[],
+  now: Date,
+  bandZone: string | null | undefined
+): UnsettledShowsHint | null {
+  const startMs = (event: SettlePromptEvent) => new Date(event.startsAt ?? Number.NaN).getTime();
+  const eligible = events
+    .filter((event) => settlePromptStep(event, now) !== null)
+    .sort((a, b) => startMs(b) - startMs(a) || a.id.localeCompare(b.id));
+  if (!eligible.length) return null;
+  return {
+    total: eligible.length,
+    shows: eligible.slice(0, UNSETTLED_HINT_LIMIT).map((event) => ({
+      eventId: event.id,
+      title: event.title,
+      date: bandInstantDay(event.startsAt, bandZone, event.timezone) ?? "",
+      guaranteeMinor: event.guaranteeMinor ?? null,
+      currency: event.currency ?? "USD",
+      href: opsWorkspaceHref({ tab: "deals", eventId: event.id, focus: "money" })
+    }))
+  };
 }
 
 /** One Today item per show that still needs its wrap-up or settlement. */

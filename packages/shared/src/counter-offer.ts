@@ -87,7 +87,7 @@ export function counterOffers(input: OfferEvaluationInput, evaluation: OfferEval
     : `Your ${money(floorMinor)} floor, rounded up.`;
   const targetBasis = medianLed
     ? "Close to what the band typically earned on comparable dates."
-    : `About ${COUNTER_STEP_PERCENT}% above the safe ask.`;
+    : `About ${COUNTER_STEP_PERCENT}% above the ${money(safe)} safe ask.`;
   const option = (tier: CounterTier, amountMinor: number, basis: string): CounterOption => {
     const net = offerTakeHome(input, currency, amountMinor);
     return { tier, amountMinor, takeHomeMinor: net.netMinor!, members: net.members.map(({ name, amountMinor }) => ({ name, amountMinor })), basis };
@@ -95,7 +95,7 @@ export function counterOffers(input: OfferEvaluationInput, evaluation: OfferEval
   const options = [
     option("safe", safe, safeBasis),
     option("target", target, targetBasis),
-    option("stretch", stretch, `About ${COUNTER_STEP_PERCENT}% above the target. Ask only if the band is ready to hear no.`)
+    option("stretch", stretch, `About ${COUNTER_STEP_PERCENT}% above the ${money(target)} target. Ask only if the band is ready to hear no.`)
   ];
 
   // The forecast only ranks the tiers, and only with enough past shows behind it.

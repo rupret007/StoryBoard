@@ -4,6 +4,7 @@
  * them. Pure and deterministic; every pairing says why. Advisory only:
  * nothing here holds a date, drafts, or contacts anyone.
  */
+import { sameRegion } from "./region-match";
 
 /** How many days either side of a show count as part of the trip. */
 export const TRIP_ROUTING_DAYS = 2;
@@ -59,7 +60,7 @@ export type TripRoute = {
 export type TripRouting = { routes: TripRoute[]; generatedFor: string };
 
 const DAY_MS = 86_400_000;
-const IN_PROGRESS = new Set(["outreach", "conversation", "offer", "hold", "confirmed"]);
+const IN_PROGRESS = new Set(["outreach", "conversation", "nurture", "offer", "hold", "confirmed"]);
 const fmt = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 const dayLabel = (date: string) => fmt.format(new Date(`${date}T00:00:00Z`));
@@ -83,7 +84,7 @@ function nearness(anchor: TripPlace, venue: TripPlace): { miles: number | null; 
     const miles = tripMiles(anchor, venue);
     return miles <= TRIP_ROUTING_MAX_MILES ? { miles, reason: `${miles} miles from ${anchor.name}` } : null;
   }
-  if (norm(anchor.city) && norm(anchor.city) === norm(venue.city) && norm(anchor.region) === norm(venue.region)) {
+  if (norm(anchor.city) && norm(anchor.city) === norm(venue.city) && sameRegion(anchor.region, venue.region)) {
     return { miles: null, reason: `Same city as ${anchor.name} (${venue.city}); no map point to measure` };
   }
   return null;

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
-  counterOffers, evaluateOffer, knownIanaTimeZone, OFFER_DATE_UNCERTAIN, OPEN_DEAL_STATUSES, showDateTiming,
+  counterOffers, evaluateOffer, knownIanaTimeZone, OFFER_DATE_UNCERTAIN, offerMoves, OPEN_DEAL_STATUSES, showDateTiming,
   type CounterTier, type OfferCheckView, type OfferCheckSource
 } from "@storyboard/shared";
 import { createHash } from "node:crypto";
@@ -14,6 +14,7 @@ import {
   campaignOfferInclude, campaignOfferSource, campaignOfferWhere, dealOfferInclude, dealOfferSource, dealReplyId, recentReplyOrder,
   type CampaignOfferRow, type DealOfferRow, type OfferSource
 } from "./offer-coach-sources";
+import { loadUnsettledShows } from "./unsettled-shows";
 import { assertOutboundStillContactable, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
 
 type Db = Prisma.TransactionClient;
@@ -118,11 +119,18 @@ export class OfferCoachService {
     const dealReplies = new Set(dealRecords.map((record) => record.campaignReplyId).filter(Boolean));
     const records = [...dealRecords, ...sources.filter((record) => !dealReplies.has(record.id)), ...agentRecords];
     const waiting = new Set(pending.flatMap((row) => openKeys(row.payload)));
-    return (await this.checks(db, artistId, records, now)).map((check, index) => {
+    const views = (await this.checks(db, artistId, records, now)).map((check, index) => {
       const record = records[index]!;
-      return { ...check, draftWaiting: waiting.has(checkKey(record)) ||
+      return { ...check, title: record.title, opportunityId: record.opportunityId, draftWaiting: waiting.has(checkKey(record)) ||
         Boolean(record.providerMessageId && waiting.has(messageKey(record.providerMessageId))) };
     });
+    // One move per offer from the shared brain; same-night rivals are compared across every open offer.
+    const key = (view: (typeof views)[number]) => `${view.source}:${view.id}`;
+    const moves = offerMoves(views.map((view) => ({ ...view, id: key(view) })));
+    // The forecast asks for unsettled past shows only when it cannot forecast yet. Never in a draft.
+    const settle = views.some((view) => view.forecast?.status === "not_enough")
+      ? await loadUnsettledShows(db, artistId, now, bandZone) : null;
+    return views.map((view) => ({ ...view, move: moves[key(view)]!, forecastSettle: view.forecast?.status === "not_enough" ? settle : null }));
   }
 
   /**

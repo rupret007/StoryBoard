@@ -24,18 +24,36 @@ function localParts(at: Date, zone: string) {
   return { weekday: weekday < 0 ? at.getUTCDay() : weekday, hour };
 }
 
+/** Recipient states that show the pitch reached the venue, even when StoryBoard only made a Gmail draft. */
+export const PITCH_REACHED_RECIPIENT_STATUSES = ["sent", "replied", "declined", "booked"] as const;
+/** Delivery states that can stand behind a pitch a person sent from Gmail (draft_only mode). */
+const PERSON_SENT_DELIVERY_STATUSES = ["drafted", "sent", "unknown"] as const;
+
 /**
  * This band's sent pitches: one row per recipient (its first sent email),
  * with whether a real reply came back and whether it booked. Read-only.
+ * A pitch counts as sent when the delivery was sent, or when StoryBoard made
+ * the Gmail draft (draft_only, the default) and the recipient has since been
+ * marked sent or answered. A draft still sitting in Gmail is not a pitch.
  */
 async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<{ rows: OutcomeRow[]; truncated: boolean }> {
   const deliveries = await db.bookingCampaignDelivery.findMany({
-    where: { artistId, status: "sent", sentAt: { not: null } },
+    where: {
+      artistId,
+      recipient: { campaign: { artistId } },
+      OR: [
+        { status: "sent", sentAt: { not: null } },
+        { status: { in: [...PERSON_SENT_DELIVERY_STATUSES] }, recipient: { status: { in: [...PITCH_REACHED_RECIPIENT_STATUSES] } } }
+      ]
+    },
     // Newest first so the cap drops the oldest pitches, not the recent ones.
-    orderBy: [{ sentAt: "desc" }, { id: "desc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: OUTCOME_PITCH_LIMIT,
     select: {
+      id: true,
       sentAt: true,
+      attemptedAt: true,
+      updatedAt: true,
       recipient: {
         select: {
           id: true,
@@ -49,12 +67,15 @@ async function loadOutcomeRows(db: Db, artistId: string, zone: string): Promise<
   });
   const seen = new Set<string>();
   const rows: OutcomeRow[] = [];
+  // When the pitch went out: the recorded send, else when the Gmail draft was made.
+  const pitchedAt = (delivery: (typeof deliveries)[number]) => delivery.sentAt ?? delivery.attemptedAt ?? delivery.updatedAt;
+  const oldestFirst = [...deliveries].sort((a, b) => pitchedAt(a).getTime() - pitchedAt(b).getTime() || a.id.localeCompare(b.id));
   // Walk the window oldest first so each recipient keeps its first sent email.
-  for (const delivery of [...deliveries].reverse()) {
+  for (const delivery of oldestFirst) {
     const recipient = delivery.recipient;
-    if (seen.has(recipient.id) || !delivery.sentAt) continue;
+    if (seen.has(recipient.id)) continue;
     seen.add(recipient.id);
-    const sentAt = delivery.sentAt;
+    const sentAt = pitchedAt(delivery);
     const subject = recipient.campaign.subjectTemplate.trim();
     const templateKey = createHash("sha256").update(`${subject}\n${recipient.campaign.bodyTemplate.trim()}`).digest("hex").slice(0, 12);
     const { weekday, hour } = localParts(sentAt, zone);
