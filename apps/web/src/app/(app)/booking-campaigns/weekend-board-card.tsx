@@ -49,7 +49,7 @@ export function WeekendBoardCard({ board, loadError }: { board: WeekendBoardView
     <SurfaceCard>
       <h2 className="text-lg font-semibold">Weekends</h2>
       <p className="text-sm text-slate-300">
-        Next {board.weeks} weeks of Friday and Saturday nights for this band: {counts.open} open, {counts.offer_pending ?? 0} offer pending, {counts.held} held, {counts.booked} booked, {counts.away} with someone away.
+        Next {board.weeks} weeks of Friday and Saturday nights for this band: {counts.open} open, {counts.offer_pending ? `${counts.offer_pending} offer pending, ` : ""}{counts.held} held, {counts.booked} booked, {counts.away} with someone away.
         {counts.open ? " Pitch the open ones with a short-notice push below." : ""}
       </p>
       {counts.conflicts ? <p className="text-sm text-amber-200">{counts.conflicts === 1 ? "One booked, held or offered night has" : `${counts.conflicts} booked, held or offered nights have`} someone away.</p> : null}

@@ -40,7 +40,8 @@ test("each night shows its state, what holds it, and who is away", () => {
   assert.match(all, /Example Room show\s*\(\s*hold\s*\)/);
   assert.match(all, /In talks:\s*Example Bar show/);
   assert.match(all, /Away:\s*Sam/);
-  assert.match(all, /One booked or held night has\s+someone away/);
+  assert.match(all, /One booked, held or offered night has\s+someone away/);
+  assert.doesNotMatch(all, /offer pending/, "no offer line when there are no offers");
   assert.equal(elements(tree).filter(({ props }) => props?.role === "note").length, 1);
   const link = elements(tree).find(({ type, props }) => type === "a" && props?.href);
   assert.equal(link.props.href, "/operations/events/e%201");
@@ -53,7 +54,28 @@ test("a load failure is plain and nothing open means no pitch nudge", () => {
   const full = board();
   full.counts = { ...full.counts, open: 0, conflicts: 0 };
   const all = text(render(WeekendBoardCard({ board: full, loadError: false })));
-  assert.doesNotMatch(all, /Pitch the open ones|booked or held night/);
+  assert.doesNotMatch(all, /Pitch the open ones|booked, held or offered night/);
+});
+
+test("a night with a live offer reads Offer pending and links to the offer with a 44px target", () => {
+  const offered = {
+    ...weekendBoard({
+      today: "2026-12-04", weeks: 2, gigs: [], bookings: [], away: [],
+      offers: [{ date: "2026-12-11", dealId: "deal-1", title: "Example Amp offer", feeMinor: 60000, currency: "USD", move: { action: "accept", label: "Accept" } }]
+    }),
+    timezone: "America/Chicago", weeks: 2
+  };
+  const tree = render(WeekendBoardCard({ board: offered, loadError: false }));
+  const nights = elements(tree).filter(({ props }) => props?.["data-testid"] === "weekend-night");
+  assert.deepEqual(nights.map(({ props }) => props["data-state"]), ["open", "open", "offer_pending", "open"]);
+  const all = text(tree);
+  assert.match(all, /1\s*offer pending,/);
+  assert.match(all, /Offer pending/);
+  assert.match(all, /Next:\s*Accept/);
+  const link = elements(tree).find(({ type, props }) => type === "a" && /deal-1/.test(props?.href ?? ""));
+  assert.ok(link, "the offer links to its deal");
+  assert.match(link.props.className, /\bmin-h-11\b/);
+  assert.deepEqual(bookingCopyLintViolations(all), []);
 });
 
 test("the page loads the board separately and the copy stays neutral", () => {
