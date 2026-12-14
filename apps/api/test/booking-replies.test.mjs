@@ -1034,6 +1034,51 @@ test("a reply asking not to be contacted blocks the address it came from", async
   assert.deepEqual(state.optOuts.map(({ value, source }) => ({ value, source })), [{ value: "owner@example.test", source: "reply" }]);
 });
 
+test("a trailing dot on an opt-out address is stored without the dot", async () => {
+  const { service, state } = serviceFixture({ threadMessages: venueReply("Take us off.", { fromEmail: "Booker@Example.com." }) });
+  await service.sync("artist-a");
+  assert.deepEqual(state.optOuts.map(({ value }) => value), ["booker@example.com"]);
+});
+
+test("a reschedule or an unclear take-off does not block the sender or close the hold", async () => {
+  const phrases = [
+    "can you take us off the 12th and move us to the 19th?",
+    "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked",
+    "Take me off the guest list",
+    "take us off the roster",
+    "take us off for a while",
+    "TAKE US OFF THE 12TH",
+    "take us off Monday",
+    "please take me off Dec 12",
+    "take us off the calendar for Saturday",
+    "take us off the show on the 19th",
+    "take us off the booking",
+    "can you take us off 12/19?",
+    "take us off next Friday",
+    "Take us off the bill",
+    "please take me off June 8"
+  ];
+  for (const body of phrases) {
+    const { service, state } = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") },
+      threadMessages: venueReply(body, { fromEmail: "Booker@Example.test", messageId: `reply-${body.length}` })
+    });
+    await service.sync("artist-a");
+    assert.deepEqual(state.optOuts, [], body);
+    assert.equal(state.opportunities[0].stage, "hold", body);
+    assert.equal(state.replies[0].intent === "decline" && /opt/.test(state.replies[0].recommendedNextAction ?? ""), false, body);
+  }
+  const guest = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" },
+    threadMessages: venueReply("Take me off the guest list", { fromEmail: "Booker@Example.test" })
+  });
+  await guest.service.sync("artist-a");
+  assert.match(guest.state.replies[0].recommendedNextAction, /Read it yourself/);
+  assert.deepEqual(guest.state.optOuts, []);
+  assert.equal(guest.state.opportunities[0].stage, "hold");
+});
+
 const isoDay = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const fridaysBetween = (start, end) => {
   const out = [];

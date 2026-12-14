@@ -259,3 +259,17 @@ test("a city-and-state region does not rank or stage the rest of the state", asy
   await assert.rejects(slates.stage(artistId, dentonMd.id, first, actor, now), (error) => status(error) === 409 && /Nothing was staged/.test(error.message));
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), before);
 });
+
+test("Dallas with a region of GA, USA is not ranked and stage writes no hold", async () => {
+  const { artistId, actor } = await band("ga-usa");
+  await client.bandBookingRules.create({ data: { artistId, regions: ["Dallas, TX"] } });
+  const dallas = await client.venue.create({ data: { artistId, name: "Example Dallas USA", city: "Dallas", region: "GA, USA", fitScore: 90 } });
+  const real = await client.venue.create({ data: { artistId, name: "Example Dallas Room", city: "Dallas", region: "TX, USA", fitScore: 80 } });
+  const slate = await slates.slate(artistId, 2, now);
+  assert.equal(slate.entries.some((row) => row.venueId === dallas.id), false, "GA, USA is not ranked under Dallas, TX");
+  assert.equal(slate.entries.some((row) => row.venueId === real.id), true, "TX, USA is still Dallas");
+  const before = await client.approvalRequest.count({ where: { artistId } });
+  await assert.rejects(slates.stage(artistId, dallas.id, first, actor, now), (error) =>
+    status(error) === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "GA, USA stages nothing");
+});

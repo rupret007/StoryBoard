@@ -83,6 +83,11 @@ test("plus-addressed aliases of an opted-out mailbox are suppressed", () => {
   assert.equal(isBookingOptedOut("booking+stalemate@example.com", tagged), true);
   assert.equal(isBookingOptedOut("bookings@example.com", canonical), false, "a different local part is a different mailbox");
   assert.equal(isBookingOptedOut("booking@otherexample.com", canonical), false);
+  assert.equal(isBookingOptedOut("Booker@Example.com.", [{ kind: "email", value: "booker@example.com" }]), true);
+  assert.equal(isBookingOptedOut("booker@example.com", [{ kind: "email", value: "Booker@Example.com." }]), true);
+  assert.equal(isBookingOptedOut("booker.name@example.com", [{ kind: "email", value: "booker.name@example.com" }]), true);
+  assert.equal(isBookingOptedOut("booker.name@example.com.", [{ kind: "email", value: "booker.name@example.com" }]), true);
+  assert.equal(isBookingOptedOut("booker@example.com", [{ kind: "email", value: "booker.name@example.com." }]), false);
   assert.equal(evaluateOutboundDecision({
     target: { ...target, email: "booking+shows@example.com" }, now, text: "Test Band would love to play Example Hall.",
     sentToday: 0, optOuts: canonical, kind: "first_pitch", pitchHistory: [], settings

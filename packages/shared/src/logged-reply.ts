@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { classifyBookingAgentReply } from "./booking-agent-replies";
+import { classifyBookingAgentReply, readTakeOff } from "./booking-agent-replies";
 import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
 import { readRepitchLater, type RepitchLater } from "./repitch-later";
 
@@ -149,7 +149,8 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   else if (proposedDate || INTERESTED.test(text)) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
   // "Try us again in the spring" is a pass for now with a date to come back, not a drop.
-  const softPass = intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null);
+  // An unclear "take us off …" stays with a person. It is not an opt-out and not a nurture.
+  const softPass = readTakeOff(text) !== "ambiguous" && (intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null));
   const repitch = softPass ? readRepitchLater(text, today) : null;
   if (repitch) intent = "decline";
   return { intent, proposedDate, proposedFeeMinor, questions, repitch, optOut: false };

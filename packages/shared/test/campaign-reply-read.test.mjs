@@ -3760,3 +3760,32 @@ test("love to hear from you in the spring is nurture, not a pitch to send now", 
   assert.equal(read("I'd really love to hear your demo before we go further.").kind, "asks_links");
 });
 
+test("a reschedule that says take us off is not an opt-out, and an unclear one goes to a person", () => {
+  const schedules = [
+    "can you take us off the 12th and move us to the 19th?", "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked", "TAKE US OFF THE 12TH", "take us off Monday",
+    "take us off the 18th", "please take me off Dec 12", "take us off the calendar for Saturday",
+    "take us off the show on the 19th", "take us off the booking", "Take us off hold",
+    "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
+    "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
+    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY"
+  ];
+  for (const text of schedules) {
+    const reply = read(text);
+    assert.notEqual(reply.kind, "opt_out", text);
+    assert.equal(reply.repitch === null || reply.kind !== "opt_out", true, text);
+  }
+  const ambiguous = [
+    "take us off the roster", "take me off now", "please take us off something", "Take me off the guest list",
+    "take us off for a while", "take us off the rotation", "take us off the list and take us off Friday",
+    "TAKE ME OFF THE GUEST LIST", "take us off their roster."
+  ];
+  for (const text of ambiguous) {
+    const reply = read(text);
+    assert.equal(reply.kind, "unclear", text);
+    assert.match(reply.recommendedNextAction, /Read it yourself/, text);
+    assert.equal(reply.repitch, null, text);
+    assert.equal(reply.suggestedReply, null, text);
+  }
+});
+

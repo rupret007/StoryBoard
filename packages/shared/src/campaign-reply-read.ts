@@ -8,7 +8,7 @@
  *
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
-import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, stackedNeverExcept } from "./booking-agent-replies";
+import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, readTakeOff, stackedNeverExcept } from "./booking-agent-replies";
 import { detectAutomated } from "./reply-signals";
 import { readRepitchLater, repitchLaterCopy, type RepitchLater } from "./repitch-later";
 
@@ -817,6 +817,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const conditions = [feeForReview && `Confirm “${feeForReview}” with the venue.`, door].filter(Boolean).join("\n");
   const hasTerms = fee !== null || feeForReview !== null || door !== null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
+  const takeOff = readTakeOff(text);
   const questions = classified.questions.slice(0, 10).map((question) => clip(question, 300));
   const contactName = campaignReplySigner(message.body ?? "", message.fromName);
 
@@ -835,6 +836,10 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "opt_out") {
     kind = "opt_out"; confidence = 1;
     evidence.push("Asks not to be contacted.");
+  } else if (takeOff === "ambiguous") {
+    // "take us off the roster" is not a mailing-list opt-out and not a date move. A person reads it. Sync does not block the sender.
+    kind = "unclear"; confidence = 0.25;
+    evidence.push("Take-off wording is not a clear opt-out. A person should read it.");
   } else if (WRONG_CONTACT.test(text)) {
     kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
     evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");
@@ -888,7 +893,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   // "Try us again in the spring": a pass for now with a date to come back. The booking moves to nurture, not closed.
   const received = new Date(message.receivedAt);
   const receivedOn = Number.isFinite(received.getTime()) ? received.toISOString().slice(0, 10) : "";
-  const softPass = kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms);
+  const softPass = takeOff !== "ambiguous" && (kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms));
   // Opt-out wins over "try again", the same classifier logged replies use.
   const repitch = kind === "opt_out" || !softPass || automated.kind !== "human" ? null : readRepitchLater(text, receivedOn);
   if (repitch && kind !== "not_booking") { kind = "not_booking"; confidence = 0.8; }

@@ -4,7 +4,48 @@ import { requiresHumanEscalation } from "./booking-agent-policy";
 export type BookingAgentReplyKind = "yes" | "no" | "counter_offer" | "needs_info" | "offered_date" | "opt_out" | "out_of_office" | "unknown";
 
 const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
-const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email)|take (?:me|us) off(?: (?:your|the) list)?)\b/i;
+const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/i;
+/**
+ * "take us off" is an opt-out only as a mailing-list request, or when the
+ * clause ends there. A date, weekday, hold, show or booking after it is a
+ * schedule change. Anything else (a guest list, a roster, "for a while") is
+ * ambiguous and must not auto-block.
+ */
+const TAKE_OFF = /\btake\s+(?:me|us)\s+off\b/gi;
+const MAILING_LIST = /\b(?:your|the|our)\s+(?:(?:e-?mail|mailing|newsletter)\s+)?list\b/i;
+const GUEST_WORD = /\b(?:guests?|roster|rotation)\b/i;
+const SCHEDULE_WORD = /\b(?:holds?|shows?|gigs?|bookings?|booked|bills?|slots?|dates?|nights?|days?)\b|\b(?:mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thur(?:s(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b(?:next|this)\s+(?:week|weekend|month)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\b/i;
+
+export type TakeOffRead = "opt_out" | "schedule" | "ambiguous" | "none";
+
+function oneTakeOff(after: string): Exclude<TakeOffRead, "none"> {
+  const rest = after.replace(/^[ \t]+/, "");
+  // A clause that ends on "off" is an opt-out, unless the next words name a date,
+  // a hold, or a guest list. "Take us off. Try again later" still opts out.
+  if (rest === "" || /^[.!?\n]/.test(rest)) {
+    const later = rest.replace(/^[.!?,\s]+/, "");
+    if (later && (SCHEDULE_WORD.test(later) || GUEST_WORD.test(later) || /\bcalendars?\b/i.test(later))) return "ambiguous";
+    return "opt_out";
+  }
+  const clause = (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
+  if (/^(?:please|thanks|thank you)?$/i.test(clause)) return "opt_out";
+  const schedule = SCHEDULE_WORD.test(clause);
+  const guest = GUEST_WORD.test(clause);
+  if (MAILING_LIST.test(clause) && !schedule && !guest) return "opt_out";
+  if (MAILING_LIST.test(clause) || guest) return "ambiguous";
+  if (schedule) return "schedule";
+  return "ambiguous";
+}
+
+/** How to treat "take me/us off". Mixed or unclear wording fails closed. */
+export function readTakeOff(text: string): TakeOffRead {
+  const matches = [...text.matchAll(new RegExp(TAKE_OFF.source, "gi"))];
+  if (!matches.length) return "none";
+  const verdicts = matches.map((match) => oneTakeOff(text.slice((match.index ?? 0) + match[0].length)));
+  if (verdicts.every((item) => item === "opt_out")) return "opt_out";
+  if (verdicts.every((item) => item === "schedule")) return "schedule";
+  return "ambiguous";
+}
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
 const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b|^\s*no[.!]?\s*$/i;
@@ -168,7 +209,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   function result(kind: BookingAgentReplyKind, confidence = 0.95, affirmativeLine?: string) {
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
-  if (optOut.test(evidence)) return result("opt_out", 1);
+  if (optOut.test(evidence) || readTakeOff(evidence) === "opt_out") return result("opt_out", 1);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
   // Closed calendar is a pass unless the same note names a real fee or an offered night.

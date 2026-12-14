@@ -224,6 +224,12 @@ test("staging a same-named city in another state refuses the hold and writes not
   await assert.rejects(service(dentonMd, dentonCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
     error.getStatus() === 409 && /Nothing was staged/.test(error.message));
   assert.equal(dentonCreated.length, 0, "Denton, MD is not staged from TX plus a bare Denton");
+  const georgiaUsa = database({ rules, venues: [venueRow("hall", { city: "Dallas", region: "GA, USA" })] });
+  const usaCreated = [];
+  await assert.rejects(service(georgiaUsa, usaCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(usaCreated.length, 0, "Dallas with region GA, USA is not staged from Dallas, TX");
+  assert.deepEqual((await service(georgiaUsa).slate(BAND, 2, now)).entries, []);
 });
 
 test("with a drive limit and regions set, staging refuses a venue with no drive time or no region", async () => {

@@ -7,7 +7,10 @@
  * (and its metro alias). Only an entry that is just a state ("TX", "Texas")
  * covers every venue in the state, so "Dallas, TX" is not El Paso. A bare city
  * ("Denton") is limited to states named anywhere else in the list; with no
- * state named at all it still matches that city in any state. Kansas City
+ * state named at all it still matches that city in any state. A venue state
+ * written as "GA, USA", "Georgia, USA", "Dallas, GA 30132" or "Georgia (US)"
+ * is still that state. When an entry limits a city to a state and the venue's
+ * state still can't be recognized, that city does not match. Kansas City
  * covers both KS and MO. Fail-closed: a venue with no region is unknown
  * (callers keep it out), and anything not clearly inside a band region is
  * no_match. Pure and deterministic.
@@ -153,24 +156,104 @@ export function parseBandRegions(entries: readonly string[]): BandRegion {
   return parsed;
 }
 
-/** A state code at the end of "Dallas, GA", or the whole region when it is itself a state. */
-function recognizedVenueState(region: string | null | undefined): string | null {
-  const direct = normalizeUsState(region);
-  if (direct) return direct;
-  const pieces = (region ?? "").split(/[,/]/).map((piece) => piece.trim()).filter(Boolean);
-  return pieces.length >= 2 ? normalizeUsState(pieces[pieces.length - 1]) : null;
+/** US country words only. "Georgia, Canada" is not Georgia. */
+const US_COUNTRY = /^(?:us|usa|u s|u s a|united states|united states of america)$/;
+const TRAILING_COUNTRY_OR_ZIP = /(?:[,/|]|\s+[–—-]\s+|\s)\s*(?:u\.?\s*s\.?(?:\s*a\.?)?|usa|united states(?:\s+of\s+america)?|\d{5}(?:-\d{4})?)\s*$/i;
+
+function isUsCountry(text: string) {
+  return US_COUNTRY.test(clean(text));
+}
+
+function isZip(key: string) {
+  return /^\d{5}(?: \d{4})?$/.test(key);
+}
+
+/** "(US)" and "(U.S.A.)" are country tags. "(TX)" stays, because that is a state. */
+function stripCountryParens(value: string) {
+  return value.replace(/\(([^)]*)\)/g, (full, inner: string) => (isUsCountry(inner) ? " " : full));
+}
+
+/** "GA30132" is Georgia plus a ZIP, not an unknown token. */
+function unglueStateZip(value: string) {
+  return value.replace(/\b([A-Za-z]{2})(?=\d{5}(?:-\d{4})?\b)/g, (code) => (normalizeUsState(code) ? `${code} ` : code));
 }
 
 /**
- * A named place matches when the venue's state is not a recognized US state,
- * or it equals a state the entry named or the metro covers. A recognized
- * state that matches none of those is a miss: Dallas, GA is not Dallas, TX.
+ * The state at the end of a piece. "North Carolina" and "New York" win.
+ * "Oklahoma City" does not become Oklahoma, and a trailing non-state
+ * ("Canada") does not reveal a state written earlier in the piece.
+ */
+function stateFromTail(piece: string): string | null {
+  const words = clean(piece).split(/\s+/).filter(Boolean);
+  for (let size = Math.min(3, words.length); size >= 1; size -= 1) {
+    const state = STATE_BY_NAME.get(words.slice(-size).join(" "));
+    if (state) return state;
+  }
+  return null;
+}
+
+/**
+ * A US state from "TX", "Dallas, GA", "GA, USA", "Georgia, USA", "GA 30303",
+ * "Dallas, GA 30132", "Georgia (US)" and the same shapes with mixed case,
+ * a ZIP+4, or "United States". A country that is not the US hides the state.
+ * Anything still unrecognized is null, and a state-limited entry then misses.
+ */
+function recognizedVenueState(region: string | null | undefined): string | null {
+  const raw = (region ?? "").normalize("NFKC").trim();
+  if (!raw) return null;
+  const direct = normalizeUsState(raw);
+  if (direct) return direct;
+  let text = stripCountryParens(unglueStateZip(raw));
+  for (let i = 0; i < 6; i += 1) {
+    const next = text.replace(TRAILING_COUNTRY_OR_ZIP, "").replace(/[\s,;:|/–—.-]+$/g, "").trim();
+    if (next === text) break;
+    text = next;
+  }
+  const whole = normalizeUsState(text);
+  if (whole) return whole;
+  const pieces = text.split(/[,/]|[\s]*[–—-][\s]*/).map((piece) => piece.trim()).filter(Boolean);
+  while (pieces.length) {
+    const last = pieces[pieces.length - 1]!;
+    if (isUsCountry(last) || isZip(clean(last))) { pieces.pop(); continue; }
+    break;
+  }
+  const last = pieces[pieces.length - 1];
+  if (!last) return null;
+  const trimmed = last.replace(/\s+(?:u\.?\s*s\.?(?:\s*a\.?)?|usa|united states(?:\s+of\s+america)?|\d{5}(?:-\d{4})?)\s*$/i, "").trim();
+  return stateFromTail(trimmed || last);
+}
+
+/**
+ * A place with no state limit matches in any state. A place limited to a
+ * state matches only that state. An unrecognized venue state does not satisfy
+ * a limit: "GA, USA" is not Dallas, TX, and neither is a region we can't read.
  */
 function placeFits(band: BandRegion, place: string, venueState: string | null) {
   const rules = band.placeRules.get(place);
   if (!rules?.length) return false;
-  if (!venueState) return true;
-  return rules.some((states) => states === null || states.has(venueState));
+  return rules.some((states) => states === null || (venueState !== null && states.has(venueState)));
+}
+
+/**
+ * City names the band typed with no state, and that are not a known metro.
+ * "Denton" is one. "Dallas" and "Denton, TX" are not. Used to warn in the
+ * regions field that a bare city matches that city in every state.
+ */
+export function unconstrainedRegionCities(entries: readonly string[]): string[] {
+  const band = parseBandRegions(entries);
+  const found: string[] = [];
+  for (const entry of entries) {
+    const shown = entry.trim();
+    if (!shown || normalizeUsState(shown)) continue;
+    const pieces = shown.split(/[(),;/&|]|\band\b/i).map((piece) => piece.trim()).filter(Boolean);
+    if (pieces.some((piece) => normalizeUsState(piece))) continue;
+    for (const name of pieces) {
+      const place = normalizePlace(name);
+      const rules = place ? band.placeRules.get(place) : undefined;
+      if (rules?.some((rule) => rule === null) && !found.includes(name)) found.push(name);
+    }
+  }
+  return found;
 }
 
 export type RegionMatch =

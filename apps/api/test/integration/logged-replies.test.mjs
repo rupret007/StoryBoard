@@ -179,4 +179,41 @@ test("a logged opt-out blocks the pitched address and does not schedule a re-pit
   assert.equal(declined.reading.optOut, false);
   assert.equal(await client.bookingOptOut.count({ where: { artistId, value: "example-pass@example.com" } }), 0, "a plain pass does not block the address");
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging an opt-out sends nothing");
+  const dotted = await pitched(ctx, "Example Dotted");
+  await client.contact.updateMany({ where: { artistId, email: "example-dotted@example.com" }, data: { email: "Example-Dotted@Example.com." } });
+  await controller.log({ recipientId: dotted.id, channel: "phone", text: "Take us off." }, ctx.member, req, artistId);
+  const cleaned = await client.bookingOptOut.findFirstOrThrow({ where: { artistId, kind: "email", value: "example-dotted@example.com" } });
+  assert.equal(cleaned.value.endsWith("."), false);
+  assert.equal(await client.bookingOptOut.count({ where: { artistId, value: "example-dotted@example.com." } }), 0);
+});
+
+test("a logged reschedule that says take us off does not write an opt-out", async () => {
+  const ctx = await band("reschedule");
+  const { artistId } = ctx;
+  const phrases = [
+    "can you take us off the 12th and move us to the 19th?",
+    "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked",
+    "Take me off the guest list",
+    "take us off the roster",
+    "TAKE US OFF THE 12TH",
+    "take us off Monday",
+    "please take me off Dec 12",
+    "take us off the calendar for Saturday",
+    "take us off the show on the 19th",
+    "take us off the booking",
+    "can you take us off 12/19?",
+    "take us off next Friday",
+    "Take us off the bill",
+    "please take me off June 8",
+    "take us off for a while"
+  ];
+  for (const text of phrases) {
+    const recipient = await pitched(ctx, `Example ${text.replace(/\W+/g, " ").trim().slice(0, 24)}`);
+    const logged = await controller.log({ recipientId: recipient.id, channel: "phone", text }, ctx.member, req, artistId);
+    assert.equal(logged.reading.optOut, false, text);
+    assert.notEqual(logged.reading.intent, "decline", text);
+  }
+  assert.equal(await client.bookingOptOut.count({ where: { artistId } }), 0);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging a reschedule sends nothing");
 });

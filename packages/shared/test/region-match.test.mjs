@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateSlate, dateSlatePair, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes } from "../dist/index.js";
+import { dateSlate, dateSlatePair, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes, unconstrainedRegionCities } from "../dist/index.js";
 
 const METRO = ["Oklahoma City metro (OKC, Norman, Edmond)"];
 
@@ -133,6 +133,60 @@ test("a city-and-state entry limits that city, and a bare city stays inside stat
   assert.equal(dateSlatePair(input(["Dallas, TX"], [slateVenue("elpaso", "El Paso", "TX")]), "elpaso", "2026-12-18").status, "excluded");
   const denton = dateSlate(input(["TX", "Denton"], [slateVenue("md", "Denton", "MD"), slateVenue("tx", "Denton", "TX")]));
   assert.deepEqual(denton.entries.map((row) => row.venueId), ["tx"]);
+});
+
+test("a state written with a country, a ZIP, or odd punctuation still limits the city, and an unreadable state does not match", () => {
+  const dallas = ["Dallas, TX"];
+  const miss = [
+    "GA, USA", "Georgia, USA", "Dallas, GA 30132", "Georgia (US)", "ga, usa", "GA,USA", "Georgia, U.S.A.",
+    "GA / USA", "Dallas, GA, 30132", "Georgia (U.S.)", "GA 30303", "dallas, georgia, united states",
+    "GA, United States", "Georgia — USA", "Ga., USA", "GA 30303-1234", "Dallas, GA USA", "ＧＡ，ＵＳＡ",
+    "Georgia (USA)", "GA, US", "Narnia", "USA", "EU", "Georgia, Canada", "GA30132", "Dallas", "??",
+    "Washington, DC", "U.S.", "United States of America"
+  ];
+  for (const region of miss) {
+    assert.equal(regionMatch(dallas, { city: "Dallas", region }).status, "no_match", region);
+  }
+  assert.equal(regionMatch(["DFW"], { city: "Dallas", region: "GA, USA" }).status, "no_match");
+  assert.equal(regionMatch(["DFW"], { city: "Fort Worth", region: "ga / usa" }).status, "no_match");
+  assert.equal(regionMatch(METRO, { city: "Norman", region: "Arkansas, USA" }).status, "no_match");
+  assert.equal(regionMatch(METRO, { city: "Oklahoma City", region: "ARK." }).status, "no_match");
+  assert.equal(regionMatch(["ATX"], { city: "Austin", region: "MN, USA" }).status, "no_match");
+  assert.equal(regionMatch(["ATX"], { city: "Austin", region: "Austin, MN 55912" }).status, "no_match");
+  assert.equal(regionMatch(["Oklahoma City, OK"], { city: "Guymon", region: "OK, USA" }).status, "no_match");
+  assert.equal(regionMatch(["Oklahoma City, OK"], { city: "Oklahoma City", region: "Oklahoma City" }).status, "no_match", "a city name is not a state");
+  assert.equal(regionMatch(["TX", "Denton"], { city: "Denton", region: "Narnia" }).status, "no_match");
+  assert.equal(regionMatch(["GA"], { city: "Atlanta", region: "Georgia, Canada" }).status, "no_match", "Canada does not become Georgia");
+  assert.equal(regionMatch(dallas, { city: "El Paso", region: "TX 79901" }).status, "no_match");
+  const hit = ["TX, USA", "Texas (US)", "Dallas, TX 75201", "Texas, United States", "tx 75201-1234", "dAlLaS, Tx (US)", "TX / USA", "Tex., U.S.A."];
+  for (const region of hit) {
+    assert.equal(regionMatch(dallas, { city: "Dallas", region }).status, "match", region);
+  }
+  assert.equal(regionMatch(["TX"], { city: "El Paso", region: "TX, USA" }).status, "match");
+  assert.equal(regionMatch(["Texas"], { city: "El Paso", region: "Texas (US)" }).status, "match");
+  assert.equal(regionMatch(["DFW"], { city: "Dallas", region: "TX, USA" }).status, "match");
+  assert.equal(regionMatch(["Kansas City, KS"], { city: "Kansas City", region: "Missouri, USA" }).status, "match");
+  assert.equal(regionMatch(["NY"], { city: "Buffalo", region: "New York, NY 10001" }).status, "match");
+  assert.equal(regionMatch(["NC"], { city: "Durham", region: "North Carolina, USA" }).status, "match");
+  assert.equal(regionMatch(["Denton"], { city: "Denton", region: "Narnia" }).status, "match", "a lone city still has no state limit");
+  assert.equal(regionMatch(["Denton"], { city: "Denton", region: "MD" }).status, "match");
+  assert.equal(regionMatch(["TX", "Denton"], { city: "Denton", region: "TX, USA" }).status, "match");
+  assert.equal(regionMatch(dallas, { city: "Dallas", region: null }).status, "unknown");
+  assert.equal(regionMatch(dallas, { city: "Dallas", region: "   " }).status, "unknown");
+  const slate = dateSlate({
+    today: "2026-12-13", dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: dallas,
+    venues: [slateVenue("gausa", "Dallas", "GA, USA"), slateVenue("tx", "Dallas", "TX, USA")]
+  });
+  assert.deepEqual(slate.entries.map((row) => row.venueId), ["tx"]);
+  assert.equal(dateSlatePair({
+    today: "2026-12-13", dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: dallas,
+    venues: [slateVenue("gausa", "Dallas", "GA, USA")]
+  }, "gausa", "2026-12-18").status, "excluded");
+  assert.deepEqual(unconstrainedRegionCities(["Denton"]), ["Denton"]);
+  assert.deepEqual(unconstrainedRegionCities(["Dallas, TX"]), []);
+  assert.deepEqual(unconstrainedRegionCities(["TX", "Denton"]), []);
+  assert.deepEqual(unconstrainedRegionCities(["DFW", "Oklahoma City", "Austin", "Kansas City"]), []);
+  assert.deepEqual(unconstrainedRegionCities(["Denton", "Paris"]), ["Denton", "Paris"]);
 });
 
 test("trip routing counts OK and Oklahoma in the same city as the same place", () => {

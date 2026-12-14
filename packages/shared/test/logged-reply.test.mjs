@@ -91,6 +91,30 @@ test("an opt-out wins over try-again, the same sentence a Gmail reply calls opt-
   assert.deepEqual(later.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
 });
 
+test("a reschedule that says take us off is not an opt-out and does not close the booking", () => {
+  const schedules = [
+    "can you take us off the 12th and move us to the 19th?", "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked", "TAKE US OFF THE 12TH", "take us off Monday",
+    "take us off the 18th", "please take me off Dec 12", "take us off the calendar for Saturday",
+    "take us off the show on the 19th", "take us off the booking", "Take us off hold",
+    "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
+    "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
+    "take us off the 12th. Try again later", "take us off the gig"
+  ];
+  for (const text of schedules) {
+    const read = readLoggedReply(text, "2026-12-13");
+    assert.equal(read.optOut, false, text);
+    assert.equal(read.intent === "decline" && read.repitch === null && !read.proposedDate, false, text);
+  }
+  const guest = readLoggedReply("Take me off the guest list", "2026-12-13");
+  assert.equal(guest.optOut, false);
+  assert.equal(guest.intent, "unknown");
+  assert.equal(guest.repitch, null);
+  const later = readLoggedReply("take us off the roster. Try again later", "2026-12-13");
+  assert.equal(later.optOut, false);
+  assert.equal(later.repitch, null, "an unclear take-off is not turned into nurture");
+});
+
 test("the input is strict, dates are real, and logged threads are marked", () => {
   const ok = { recipientId: "r1", channel: "phone", text: "Talked to Sam, they want Dec 12" };
   assert.equal(loggedReplySchema.safeParse(ok).success, true);

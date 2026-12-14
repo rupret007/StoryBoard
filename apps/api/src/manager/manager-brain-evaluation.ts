@@ -108,6 +108,18 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
     today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["Dallas, TX"],
     venues: [slateVenue("elpaso", "El Paso", "TX"), slateVenue("dallas", "Dallas", "TX")]
   });
+  const usaSlate = dateSlate({
+    today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["Dallas, TX"],
+    venues: [slateVenue("gausa", "Dallas", "GA, USA"), slateVenue("dallas", "Dallas", "TX, USA")]
+  });
+  const reschedule = (body: string) => ({
+    logged: readLoggedReply(body, TODAY),
+    gmail: readCampaignReply({ fromEmail: "booker@example-hall.test", subject: "Re: Booking", body, receivedAt: `${TODAY}T18:00:00.000Z` })
+  });
+  const moveTheDate = reschedule("can you take us off the 12th and move us to the 19th?");
+  const holdList = reschedule("take us off the hold list for the 18th");
+  const doubleBooked = reschedule("Please take us off Friday, we double booked");
+  const guestList = reschedule("Take me off the guest list");
 
   return [
     {
@@ -237,6 +249,39 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
         && hearLaterGmail.repitch?.repitchOn === "2027-03-01" && /nurture/.test(hearLaterGmail.recommendedNextAction)
         && demoAsk.kind === "asks_links",
       detail: "love to hear from you in the spring is a nurture date, not a Gmail pitch to send now. A demo ask stays a links request."
+    },
+    {
+      name: "brain-unrecognized-venue-state-is-no-match",
+      passed: regionMatch(["Dallas, TX"], { city: "Dallas", region: "GA, USA" }).status === "no_match"
+        && regionMatch(["Dallas, TX"], { city: "Dallas", region: "Georgia, USA" }).status === "no_match"
+        && regionMatch(["Dallas, TX"], { city: "Dallas", region: "Dallas, GA 30132" }).status === "no_match"
+        && regionMatch(["Dallas, TX"], { city: "Dallas", region: "Georgia (US)" }).status === "no_match"
+        && regionMatch(["DFW"], { city: "Dallas", region: "GA, USA" }).status === "no_match"
+        && regionMatch(["Oklahoma City metro (OKC, Norman, Edmond)"], { city: "Norman", region: "Arkansas, USA" }).status === "no_match"
+        && regionMatch(["Dallas, TX"], { city: "Dallas", region: "TX, USA" }).status === "match"
+        && regionMatch(["Dallas, TX"], { city: "Dallas", region: "Dallas, TX 75201" }).status === "match"
+        && usaSlate.entries.every((row) => row.venueId !== "gausa")
+        && usaSlate.entries.some((row) => row.venueId === "dallas")
+        && dateSlatePair({
+          today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["Dallas, TX"],
+          venues: [slateVenue("gausa", "Dallas", "GA, USA")]
+        }, "gausa", "2026-12-18").status === "excluded",
+      detail: "GA, USA and Georgia (US) are Georgia, so Dallas, TX does not rank or stage them. TX, USA still matches Dallas."
+    },
+    {
+      name: "brain-reschedule-take-off-is-not-opt-out",
+      passed: !moveTheDate.logged.optOut && moveTheDate.gmail.kind !== "opt_out"
+        && !holdList.logged.optOut && holdList.gmail.kind !== "opt_out"
+        && !doubleBooked.logged.optOut && doubleBooked.gmail.kind !== "opt_out"
+        && moveTheDate.logged.intent !== "decline" && doubleBooked.logged.intent !== "decline",
+      detail: "Moving a date, a hold, or a double-booked Friday is not an opt-out and does not close the booking."
+    },
+    {
+      name: "brain-ambiguous-take-off-goes-to-a-person",
+      passed: !guestList.logged.optOut && guestList.gmail.kind === "unclear"
+        && /Read it yourself/.test(guestList.gmail.recommendedNextAction)
+        && guestList.gmail.repitch === null,
+      detail: "Take me off the guest list is not an opt-out. Gmail leaves it for a person and does not block the sender."
     }
   ].map((result) => ({ ...result, source: "golden" as const }));
 }

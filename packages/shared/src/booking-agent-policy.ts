@@ -47,7 +47,12 @@ export const bookingOptOutSchema = z.discriminatedUnion("kind", [
 ]);
 export type BookingOptOut = Pick<z.infer<typeof bookingOptOutSchema>, "kind" | "value">;
 
-const normalize = (value: string) => value.trim().toLowerCase();
+/** Trim, lowercase, and drop trailing dots so "Booker@Example.com." is the same address. Interior dots stay. */
+export function normalizeBookingAddress(value: string) {
+  return value.trim().toLowerCase().replace(/\.+$/g, "");
+}
+
+const normalize = normalizeBookingAddress;
 
 /** Local-part before + and host, so plus-aliases of the same mailbox match. */
 function mailboxIdentity(email: string) {

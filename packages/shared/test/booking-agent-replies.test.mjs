@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automatedReplyText, classifyBookingAgentReply as classify } from "../dist/index.js";
+import { automatedReplyText, classifyBookingAgentReply as classify, readTakeOff } from "../dist/index.js";
 
 const cases = [
   ["opt-out wins over yes", "Re: Test Band", "Yes, let's book it. Also please unsubscribe me.", "opt_out"],
@@ -172,3 +172,37 @@ for (const [name, subject, body, expected] of cases) {
     }
   });
 }
+
+test("take-us-off is an opt-out only for a list or the end of a clause", () => {
+  const optOuts = [
+    "Take us off.", "Take us off!", "can you take us off?", "Please take us off the list.",
+    "Please take me off your list.", "take us off your mailing list", "TAKE US OFF THE LIST",
+    "take me off your email list", "Please take us off!", "take us off the mailing list",
+    "take us off our newsletter list", "take us off, thanks", "Take us off. Try again later",
+    "Please unsubscribe.", "remove us from your list"
+  ];
+  for (const text of optOuts) assert.equal(classify("", text, "2026-12-13").kind, "opt_out", text);
+  const schedules = [
+    "can you take us off the 12th and move us to the 19th?", "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked", "TAKE US OFF THE 12TH", "take us off Monday",
+    "take us off the 18th", "please take me off Dec 12", "take us off the calendar for Saturday",
+    "take us off the show on the 19th", "take us off the booking", "Take us off hold",
+    "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
+    "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
+    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY"
+  ];
+  for (const text of schedules) {
+    assert.equal(readTakeOff(text), "schedule", text);
+    assert.notEqual(classify("", text, "2026-12-13").kind, "opt_out", text);
+  }
+  const ambiguous = [
+    "take us off the roster", "take me off now", "please take us off something", "Take me off the guest list",
+    "take us off for a while", "take us off the rotation", "take us off the list and take us off Friday",
+    "TAKE ME OFF THE GUEST LIST", "take us off?? wait, the guest list", "take us off their roster."
+  ];
+  for (const text of ambiguous) {
+    assert.equal(readTakeOff(text), "ambiguous", text);
+    assert.notEqual(classify("", text, "2026-12-13").kind, "opt_out", text);
+  }
+  assert.equal(readTakeOff("We can do June 8."), "none");
+});

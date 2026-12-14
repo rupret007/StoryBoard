@@ -1,3 +1,4 @@
+import { normalizeBookingAddress } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { BookingOptOutKind, BookingOptOutSource } from "../generated/prisma/enums";
 
@@ -11,7 +12,7 @@ export async function blockReplyAddress(
   artistId: string,
   input: { email: string; bookingReplyId: string; source: typeof BookingOptOutSource.reply | typeof BookingOptOutSource.bounce; actorLabel: string; actorOperatorId: string | null }
 ) {
-  const value = input.email.trim().toLowerCase();
+  const value = normalizeBookingAddress(input.email);
   if (!value) return null;
   const entry = { artistId, kind: BookingOptOutKind.email, value };
   const row = await tx.bookingOptOut.upsert({
