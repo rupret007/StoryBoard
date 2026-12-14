@@ -129,10 +129,28 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("list-for-dec-20", "take us off the list for Dec 20", "schedule"),
   row("list-for-that-show", "take us off the list for that show", "schedule"),
   row("list-for-this-weekend", "take us off the list for this weekend", "schedule"),
+  row("list-for-3rd", "take us off the list for the 3rd", "schedule"),
+  row("list-for-december-20th", "take us off the list for December 20th", "schedule"),
+  row("list-for-numeric", "take us off the list for 12/20", "schedule"),
+  row("list-for-tonight", "take us off the list for tonight", "schedule"),
+  row("list-for-tomorrow", "take us off the list for tomorrow", "schedule"),
+  row("list-for-next-weekend", "take us off the list for next weekend", "schedule"),
+  row("list-for-this-show", "take us off the list for this show", "schedule"),
+  row("list-for-the-gig", "take us off the list for the gig", "schedule"),
+  row("list-for-the-night", "take us off the list for the night", "schedule"),
+  row("list-for-the-date", "take us off the list for the date", "schedule"),
   row("your-list-future-shows", "take us off your list for future shows", "opt_out"),
   row("list-for-good", "take us off the list for good", "opt_out"),
   row("list-permanently", "take us off the list permanently", "opt_out"),
-  row("list-all-future-booking", "take us off the list for all future booking", "opt_out")
+  row("list-all-future-booking", "take us off the list for all future booking", "opt_out"),
+  row("your-list-for-shows", "Take us off your list for shows.", "opt_out"),
+  row("list-for-shows", "take us off the list for shows", "opt_out"),
+  row("list-for-gigs", "take us off the list for gigs", "opt_out"),
+  row("list-for-the-shows", "take us off the list for the shows", "opt_out"),
+  row("list-for-the-gigs", "take us off the list for the gigs", "opt_out"),
+  row("list-for-booking", "take us off the list for booking", "opt_out"),
+  row("list-for-now", "take us off the list for now", "opt_out"),
+  row("list-for-a-while", "take us off the list for a while", "opt_out")
 ];
 
 /**

@@ -301,7 +301,13 @@ function regionPieces(text: string): RegionPiece[] {
   return out;
 }
 
-function recognizedVenueState(region: string | null | undefined): string | null {
+function sameWrittenCity(regionText: string, venueCity: string | null | undefined) {
+  const left = clean(regionText);
+  const right = clean(venueCity);
+  return left !== "" && left === right;
+}
+
+function recognizedVenueState(region: string | null | undefined, venueCity?: string | null): string | null {
   const raw = (region ?? "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   if (!raw) return null;
   const text = stripCountryParens(unglueStateZip(raw)).replace(/(\d{5})-(\d{4})\b/g, "$1+$2");
@@ -317,14 +323,17 @@ function recognizedVenueState(region: string | null | undefined): string | null 
     const piece = pieces[index]!;
     // "Some bar - ok" is not Oklahoma. A 2-letter code after " - " counts
     // only when the words before it are a city this file already knows.
-    // After a comma, a lowercase code ("Seems, ok") needs that same city.
-    // An uppercase code ("Winston-Salem, NC", "Tulsa, OK") still counts.
+    // After a comma, a lowercase or mixed-case code ("Bangor, me") counts
+    // when those words are a known city or the venue's own city. An
+    // uppercase code ("Winston-Salem, NC") still counts on its own.
     if (/^[A-Za-z]{2}\.?$/.test(piece.text) && normalizeUsState(piece.text) && (piece.afterSpacedDash || piece.afterComma)) {
       const prior = index > 0 ? pieces[index - 1] : undefined;
-      const known = Boolean(prior && !prior.afterSpacedDash && KNOWN_CITIES.has(normalizePlace(prior.text)));
+      const priorPlace = prior && !prior.afterSpacedDash ? normalizePlace(prior.text) : "";
+      const known = KNOWN_CITIES.has(priorPlace);
+      const ownCity = Boolean(prior && sameWrittenCity(prior.text, venueCity));
       const upper = /^[A-Z]{2}\.?$/.test(piece.text);
       if (piece.afterSpacedDash && !known) continue;
-      if (piece.afterComma && !known && !upper) continue;
+      if (piece.afterComma && !known && !ownCity && !upper) continue;
     }
     const segment = classifySegment(piece.text);
     if (segment.kind === "other") otherCountry = true;
@@ -413,7 +422,7 @@ export function regionMatch(bandRegions: readonly string[], venue: { city: strin
   if (!band.entries.size) return { status: "no_rules" };
   // An empty region is never rescued by the city: the band asked for regions, and this venue has none recorded.
   if (!venue.region?.trim()) return { status: "unknown" };
-  const state = recognizedVenueState(venue.region);
+  const state = recognizedVenueState(venue.region, venue.city);
   if (state && band.states.has(state)) return { status: "match", via: "state" };
   if (placesFor(venue.city).some((place) => placeFits(band, place, state))) return { status: "match", via: "city" };
   const regionPlaces = placesFor(venue.region);

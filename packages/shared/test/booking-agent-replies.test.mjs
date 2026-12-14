@@ -180,6 +180,7 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     "take me off your email list", "Please take us off!", "take us off the mailing list",
     "take us off our newsletter list", "take us off, thanks", "Take us off. Try again later",
     "Please take us off the list for all future shows", "Please take us off your list for future bookings",
+    "Take us off your list for shows.", "take us off the list for shows", "take us off the list for gigs",
     "Take us off your mailing list, we no longer host shows", "Please take us off the list on Friday",
     "Please unsubscribe.", "remove us from your list"
   ];

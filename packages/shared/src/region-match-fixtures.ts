@@ -166,6 +166,11 @@ export const regionMatchFixtures: readonly RegionFixture[] = [
   row("hi-comma-la", ["LA"], "New Orleans", "Hi, la", "no_match"),
   row("tulsa-comma-ok", ["OK"], "Tulsa", "Tulsa, OK", "match"),
   row("tulsa-comma-ok-lower", ["OK"], "Tulsa", "Tulsa, ok", "match"),
+  row("bangor-comma-me", ["ME"], "Bangor", "Bangor, me", "match"),
+  row("bangor-comma-me-mixed", ["ME"], "Bangor", "Bangor, Me", "match"),
+  row("bangor-comma-me-lower", ["ME"], "Bangor", "bangor, me", "match"),
+  row("bangor-comma-me-other-city", ["ME"], "Portland", "Bangor, me", "no_match"),
+  row("winston-salem-comma-nc-lower", ["NC"], "Winston-Salem", "Winston-Salem, nc", "match"),
   row("kansas-city-comma-mo", ["MO"], "Kansas City", "Kansas City, MO", "match"),
   row("dallas-comma-tx", ["TX"], "El Paso", "Dallas, TX", "match")
 ];

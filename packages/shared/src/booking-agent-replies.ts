@@ -10,11 +10,13 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
  * "take us off" is an opt-out when the clause starts as a mailing list
  * ("off your/the/our/this list", optionally mailing, email, newsletter or
  * contact), or when the clause ends there. The word right before "list"
- * must not be hold, guest, waiting, wait or roster. "for future shows",
- * "for good", "permanently" and "for all future booking" stay opt-outs.
- * "for the 18th", "for Friday", "for Dec 20", "for that show" and
- * "for this weekend" qualify that date or show, so they are a reschedule,
- * not a global opt-out. "Off of" is the same list, and so is "take our bar
+ * must not be hold, guest, waiting, wait or roster. After "for", only a
+ * specific occasion is a reschedule: a day number, a weekday, a month plus
+ * a day, a numeric date, tonight, tomorrow, this or next weekend, or
+ * this/that/the plus one show, gig, date or night. "for shows", "for gigs",
+ * "for booking", "for future…", "for good", "for now" and "for a while"
+ * stay opt-outs. A bare plural is never that occasion. "Off of" is the
+ * same list, and so is "take our bar
  * off your list". "drop" and "get" count only in front of a list
  * ("drop us off the mailing list"). A sentence that merely ends on
  * "drop off" or "take off" is logistics, not an opt-out. The bare end of a
@@ -56,32 +58,49 @@ function scheduleToken(token: string) {
   return SCHEDULE_TOKEN.has(token) || /^\d{1,2}(?:st|nd|rd|th)?$/.test(token) || /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(token);
 }
 
-const LIST_DATE_SKIP = new Set(["the", "this", "that", "next", "a", "an", "our", "your"]);
-const LIST_PERMANENT = new Set(["future", "permanently", "permanent", "forever"]);
-const LIST_OCCASION = new Set([
+const LIST_WEEKDAY = new Set([
   "monday", "mon", "tuesday", "tue", "tues", "wednesday", "wed", "thursday", "thu", "thur", "thurs",
-  "friday", "fri", "saturday", "sat", "sunday", "sun", "weekend",
-  "show", "shows", "gig", "gigs",
+  "friday", "fri", "saturday", "sat", "sunday", "sun"
+]);
+const LIST_MONTH = new Set([
   "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june",
   "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november",
   "dec", "december"
 ]);
+const LIST_ONE_EVENT = new Set(["show", "gig", "date", "night"]);
 
-/** "for the 18th" / "for that show". "for future shows" and "for good" are not. */
+function listDayNumber(token: string) {
+  return /^\d{1,2}(?:st|nd|rd|th)?$/.test(token);
+}
+
+function listNumericDate(token: string) {
+  return /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(token);
+}
+
+/**
+ * The words after "for" are one specific night, or they are not.
+ * A bare plural ("shows", "gigs") does not match, and neither does any extra word.
+ */
+function specificListOccasion(tokens: string[]) {
+  const [first, second, third, fourth, extra] = tokens;
+  if (extra !== undefined) return false;
+  if (tokens.length === 1 && (first === "tonight" || first === "tomorrow" || LIST_WEEKDAY.has(first ?? "") || listDayNumber(first ?? "") || listNumericDate(first ?? ""))) return true;
+  if (tokens.length === 2 && (first === "this" || first === "next") && (LIST_WEEKDAY.has(second ?? "") || second === "weekend")) return true;
+  if (tokens.length === 2 && first === "the" && listDayNumber(second ?? "")) return true;
+  if (tokens.length === 2 && LIST_MONTH.has(first ?? "") && listDayNumber(second ?? "")) return true;
+  if (tokens.length === 2 && (first === "this" || first === "that" || first === "the") && LIST_ONE_EVENT.has(second ?? "")) return true;
+  if (tokens.length === 3 && (first === "this" || first === "that" || first === "the") && (listDayNumber(second ?? "") || LIST_WEEKDAY.has(second ?? "")) && LIST_ONE_EVENT.has(third ?? "")) return true;
+  if (tokens.length === 4 && (first === "this" || first === "that" || first === "the") && LIST_MONTH.has(second ?? "") && listDayNumber(third ?? "") && LIST_ONE_EVENT.has(fourth ?? "")) return true;
+  return false;
+}
+
+/** "for the 18th" / "for that show". "for shows" and "for gigs" are not. */
 function datedListRemoval(tokens: string[]) {
   const listAt = tokens.indexOf("list");
   if (listAt < 0) return false;
   const tail = tokens.slice(listAt + 1);
-  if (tail.some((token) => LIST_PERMANENT.has(token))) return false;
-  if (tail[0] === "for" && tail[1] === "good") return false;
-  for (let index = 0; index < tail.length; index += 1) {
-    if (tail[index] !== "for") continue;
-    let cursor = index + 1;
-    while (LIST_DATE_SKIP.has(tail[cursor] ?? "")) cursor += 1;
-    const word = tail[cursor] ?? "";
-    if (LIST_OCCASION.has(word) || /^\d{1,2}(?:st|nd|rd|th)?$/.test(word) || /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(word)) return true;
-  }
-  return false;
+  if (tail[0] !== "for") return false;
+  return specificListOccasion(tail.slice(1));
 }
 
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
