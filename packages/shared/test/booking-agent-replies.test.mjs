@@ -191,7 +191,11 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     "take us off the show on the 19th", "take us off the booking", "Take us off hold",
     "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
     "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
-    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY"
+    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY",
+    "take us off the list for the 18th", "Take us off the list for the 18th.",
+    "Please take us off the list for the 18th", "take us off the list for Friday",
+    "take us off the list for Dec 20", "take us off the list for that show",
+    "take us off the list for this weekend"
   ];
   for (const text of schedules) {
     assert.equal(readTakeOff(text), "schedule", text);

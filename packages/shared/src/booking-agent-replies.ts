@@ -10,14 +10,17 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
  * "take us off" is an opt-out when the clause starts as a mailing list
  * ("off your/the/our/this list", optionally mailing, email, newsletter or
  * contact), or when the clause ends there. The word right before "list"
- * must not be hold, guest, waiting, wait or roster. Words after the list
- * ("future shows", "bookings", "no longer") do not cancel it. "Off of" is
- * the same list, and so is "take our bar off your list". "drop" and "get"
- * count only in front of a list ("drop us off the mailing list"). A sentence
- * that merely ends on "drop off" or "take off" is logistics, not an opt-out.
- * The bare end of a clause opts out only for "take me off" or "take us off",
- * and a question mark does not. A date, show or booking with no list is a
- * schedule change. A hold list is not: a person reads it.
+ * must not be hold, guest, waiting, wait or roster. "for future shows",
+ * "for good", "permanently" and "for all future booking" stay opt-outs.
+ * "for the 18th", "for Friday", "for Dec 20", "for that show" and
+ * "for this weekend" qualify that date or show, so they are a reschedule,
+ * not a global opt-out. "Off of" is the same list, and so is "take our bar
+ * off your list". "drop" and "get" count only in front of a list
+ * ("drop us off the mailing list"). A sentence that merely ends on
+ * "drop off" or "take off" is logistics, not an opt-out. The bare end of a
+ * clause opts out only for "take me off" or "take us off", and a question
+ * mark does not. A date, show or booking with no list is a schedule change.
+ * A hold list is not: a person reads it.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
@@ -53,7 +56,35 @@ function scheduleToken(token: string) {
   return SCHEDULE_TOKEN.has(token) || /^\d{1,2}(?:st|nd|rd|th)?$/.test(token) || /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(token);
 }
 
-/** List form at the start of the clause. Later schedule words are ignored. */
+const LIST_DATE_SKIP = new Set(["the", "this", "that", "next", "a", "an", "our", "your"]);
+const LIST_PERMANENT = new Set(["future", "permanently", "permanent", "forever"]);
+const LIST_OCCASION = new Set([
+  "monday", "mon", "tuesday", "tue", "tues", "wednesday", "wed", "thursday", "thu", "thur", "thurs",
+  "friday", "fri", "saturday", "sat", "sunday", "sun", "weekend",
+  "show", "shows", "gig", "gigs",
+  "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june",
+  "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november",
+  "dec", "december"
+]);
+
+/** "for the 18th" / "for that show". "for future shows" and "for good" are not. */
+function datedListRemoval(tokens: string[]) {
+  const listAt = tokens.indexOf("list");
+  if (listAt < 0) return false;
+  const tail = tokens.slice(listAt + 1);
+  if (tail.some((token) => LIST_PERMANENT.has(token))) return false;
+  if (tail[0] === "for" && tail[1] === "good") return false;
+  for (let index = 0; index < tail.length; index += 1) {
+    if (tail[index] !== "for") continue;
+    let cursor = index + 1;
+    while (LIST_DATE_SKIP.has(tail[cursor] ?? "")) cursor += 1;
+    const word = tail[cursor] ?? "";
+    if (LIST_OCCASION.has(word) || /^\d{1,2}(?:st|nd|rd|th)?$/.test(word) || /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(word)) return true;
+  }
+  return false;
+}
+
+/** List form at the start of the clause. A specific date after "for" is a reschedule. */
 function mailingListAtStart(tokens: string[]) {
   if (!LIST_DETERMINER.has(tokens[0] ?? "")) return false;
   let index = 1;
@@ -99,7 +130,7 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
     return "opt_out";
   }
   const listed = clauseTokens(after);
-  if (mailingListAtStart(listed)) return "opt_out";
+  if (mailingListAtStart(listed)) return datedListRemoval(listed) ? "schedule" : "opt_out";
   // Dropping a hold list is not a date move. A person reads it, and nothing is blocked.
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(listed)) return "opt_out";

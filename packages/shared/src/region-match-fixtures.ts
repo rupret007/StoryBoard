@@ -156,7 +156,18 @@ export const regionMatchFixtures: readonly RegionFixture[] = [
   row("some-bar-dash-ok", ["OK"], "Tulsa", "Some bar - ok", "no_match"),
   row("dallas-spaced-dash-tx", dallas, "Dallas", "Dallas - TX", "match"),
   row("overland-park", ["Kansas City, MO"], "Overland Park", "KS", "match"),
-  row("overland-park-kc", ["KC"], "Overland Park", "KS", "match")
+  row("overland-park-kc", ["KC"], "Overland Park", "KS", "match"),
+  row("seems-comma-ok", ["OK"], "Tulsa", "Seems, ok", "no_match"),
+  row("seems-comma-ok-lower", ["OK"], "Tulsa", "seems, ok", "no_match"),
+  row("bar-comma-ok", ["OK"], "Tulsa", "Bar, ok", "no_match"),
+  row("seems-comma-me", ["ME"], "Portland", "Seems, me", "no_match"),
+  row("bar-comma-in", ["IN"], "Gary", "Bar, in", "no_match"),
+  row("stuff-comma-or", ["OR"], "Portland", "Stuff, or", "no_match"),
+  row("hi-comma-la", ["LA"], "New Orleans", "Hi, la", "no_match"),
+  row("tulsa-comma-ok", ["OK"], "Tulsa", "Tulsa, OK", "match"),
+  row("tulsa-comma-ok-lower", ["OK"], "Tulsa", "Tulsa, ok", "match"),
+  row("kansas-city-comma-mo", ["MO"], "Kansas City", "Kansas City, MO", "match"),
+  row("dallas-comma-tx", ["TX"], "El Paso", "Dallas, TX", "match")
 ];
 
 /** Ids whose parsed status is not the locked expectation. Empty means the table passed. */

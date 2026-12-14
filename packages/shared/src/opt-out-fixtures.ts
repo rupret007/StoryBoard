@@ -76,7 +76,7 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("list-no-longer-bookings", "take us off your list, no longer interested in bookings", "opt_out"),
   row("mailing-18th-and-future", "take us off the mailing list for the 18th and all future", "opt_out"),
   row("this-email-list-no-longer", "Please take us off this email list. We no longer book bands.", "opt_out"),
-  row("newsletter-next-friday", "take us off our newsletter list for next Friday", "opt_out"),
+  row("newsletter-next-friday", "take us off our newsletter list for next Friday", "schedule"),
   row("list-all-future-no-longer", "TAKE US OFF THE LIST, all future, no longer", "opt_out"),
   row("e-mail-list", "please take me off your e-mail list for all future shows", "opt_out"),
   row("hold-list-future", "take us off the hold list for all future shows", "ambiguous"),
@@ -118,7 +118,21 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("where-get-off", "Where do we get off?", "none"),
   row("take-off-at-9", "We take off at 9.", "none"),
   row("take-off-after-load-in", "We take off after load-in.", "none"),
-  row("well-take-off", "We'll take off.", "none")
+  row("well-take-off", "We'll take off.", "none"),
+
+  // A date or show after "for" qualifies that list removal. It is not a global opt-out.
+  // "for future shows", "for good", "permanently" and "for all future booking" still are.
+  row("list-for-18th", "take us off the list for the 18th", "schedule"),
+  row("list-for-18th-dot", "Take us off the list for the 18th.", "schedule"),
+  row("please-list-for-18th", "Please take us off the list for the 18th", "schedule"),
+  row("list-for-friday", "take us off the list for Friday", "schedule"),
+  row("list-for-dec-20", "take us off the list for Dec 20", "schedule"),
+  row("list-for-that-show", "take us off the list for that show", "schedule"),
+  row("list-for-this-weekend", "take us off the list for this weekend", "schedule"),
+  row("your-list-future-shows", "take us off your list for future shows", "opt_out"),
+  row("list-for-good", "take us off the list for good", "opt_out"),
+  row("list-permanently", "take us off the list permanently", "opt_out"),
+  row("list-all-future-booking", "take us off the list for all future booking", "opt_out")
 ];
 
 /**

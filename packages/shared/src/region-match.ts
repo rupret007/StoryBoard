@@ -73,7 +73,7 @@ const FILLER = /\b(?:metro(?:plex)?|area|greater|region|the)\b/g;
 /** Cities this file already treats as metros. "Dallas TX" can name Texas. "Seems ok" cannot. */
 const KNOWN_CITIES = new Set([
   "dallas", "fort worth", "austin", "norman", "edmond", "oklahoma city",
-  "kansas city", "overland park", "new york", "st louis", "salt lake city", "philadelphia"
+  "kansas city", "overland park", "tulsa", "new york", "st louis", "salt lake city", "philadelphia"
 ]);
 
 function clean(text: string | null | undefined) {
@@ -268,7 +268,7 @@ function classifySegment(segment: string): Segment {
  * ("TX 30132") drops the state. Anything else is null, and a state-limited
  * entry then misses.
  */
-type RegionPiece = { text: string; afterSpacedDash: boolean };
+type RegionPiece = { text: string; afterSpacedDash: boolean; afterComma: boolean };
 
 /** "US-TX" is a state. "co-op" and "Winston-Salem" are not. */
 function peelDashState(piece: string): { head: string; state: string | null } {
@@ -282,18 +282,21 @@ function peelDashState(piece: string): { head: string; state: string | null } {
 function regionPieces(text: string): RegionPiece[] {
   const out: RegionPiece[] = [];
   let afterSpacedDash = false;
+  let afterComma = false;
   for (const bit of text.split(/(\s+[–—-]\s+|[,/()])/)) {
     if (!bit.trim()) continue;
-    if (/^\s*[–—-]\s*$/.test(bit)) { afterSpacedDash = true; continue; }
-    if (/^[,/()]$/.test(bit)) { afterSpacedDash = false; continue; }
+    if (/^\s*[–—-]\s*$/.test(bit)) { afterSpacedDash = true; afterComma = false; continue; }
+    if (bit === ",") { afterComma = true; afterSpacedDash = false; continue; }
+    if (/^[()/]$/.test(bit)) { afterSpacedDash = false; afterComma = false; continue; }
     const peeled = peelDashState(bit.trim());
     if (peeled.state) {
-      if (peeled.head) out.push({ text: peeled.head, afterSpacedDash });
-      out.push({ text: peeled.state, afterSpacedDash: false });
+      if (peeled.head) out.push({ text: peeled.head, afterSpacedDash, afterComma });
+      out.push({ text: peeled.state, afterSpacedDash: false, afterComma: false });
     } else {
-      out.push({ text: bit.trim(), afterSpacedDash });
+      out.push({ text: bit.trim(), afterSpacedDash, afterComma });
     }
     afterSpacedDash = false;
+    afterComma = false;
   }
   return out;
 }
@@ -310,13 +313,18 @@ function recognizedVenueState(region: string | null | undefined): string | null 
   let state: string | null = null;
   const zips: string[] = [];
   let otherCountry = false;
-  for (const piece of pieces) {
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index]!;
     // "Some bar - ok" is not Oklahoma. A 2-letter code after " - " counts
     // only when the words before it are a city this file already knows.
-    if (piece.afterSpacedDash && normalizeUsState(piece.text) && piece.text.replace(/[^A-Za-z]/g, "").length === 2) {
-      const prior = pieces[pieces.indexOf(piece) - 1];
-      const city = normalizePlace(prior && !prior.afterSpacedDash ? prior.text : "");
-      if (!KNOWN_CITIES.has(city)) continue;
+    // After a comma, a lowercase code ("Seems, ok") needs that same city.
+    // An uppercase code ("Winston-Salem, NC", "Tulsa, OK") still counts.
+    if (/^[A-Za-z]{2}\.?$/.test(piece.text) && normalizeUsState(piece.text) && (piece.afterSpacedDash || piece.afterComma)) {
+      const prior = index > 0 ? pieces[index - 1] : undefined;
+      const known = Boolean(prior && !prior.afterSpacedDash && KNOWN_CITIES.has(normalizePlace(prior.text)));
+      const upper = /^[A-Z]{2}\.?$/.test(piece.text);
+      if (piece.afterSpacedDash && !known) continue;
+      if (piece.afterComma && !known && !upper) continue;
     }
     const segment = classifySegment(piece.text);
     if (segment.kind === "other") otherCountry = true;

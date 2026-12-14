@@ -3768,7 +3768,9 @@ test("a reschedule that says take us off is not an opt-out, and an unclear one g
     "take us off the show on the 19th", "take us off the booking", "Take us off hold",
     "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
     "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
-    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY"
+    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY",
+    "take us off the list for the 18th", "Take us off the list for the 18th.",
+    "Please take us off the list for the 18th"
   ];
   for (const text of schedules) {
     const reply = read(text);
