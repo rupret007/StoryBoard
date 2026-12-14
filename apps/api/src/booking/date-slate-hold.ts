@@ -9,16 +9,30 @@ export const DATE_SLATE_HOLD_ACTION = "booking_hold_request";
 export const DATE_SLATE_HOLD_POLICY_VERSION = "date_slate_hold_v1";
 const SOURCE_PREFIX = `${DATE_SLATE_HOLD_POLICY_VERSION}:`;
 
-export function dateSlateHoldSourceKey(venueId: string, date: string) {
-  return `${SOURCE_PREFIX}${venueId}:${date}`;
+/**
+ * One key per venue, night and attempt. The first ask uses the bare key; asking
+ * again after a rejected or expired request adds `:r<n>`, so a past "no" never
+ * blocks a new ask and a pending one is never duplicated.
+ */
+export function dateSlateHoldSourceKey(venueId: string, date: string, attempt = 0) {
+  const base = `${SOURCE_PREFIX}${venueId}:${date}`;
+  return attempt > 0 ? `${base}:r${attempt}` : base;
 }
 
-export function dateSlateHoldApproval(entry: DateSlateEntry, actor: { actorLabel: string; actorOperatorId: string }) {
+/** The venue and night a saved hold request asks about, or null when the payload is not one. */
+export function dateSlateHoldTarget(payload: unknown): { venueId: string; date: string } | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const row = payload as Record<string, unknown>;
+  if (row.policyVersion !== DATE_SLATE_HOLD_POLICY_VERSION || typeof row.venueId !== "string" || !row.venueId) return null;
+  return typeof row.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.date) ? { venueId: row.venueId, date: row.date } : null;
+}
+
+export function dateSlateHoldApproval(entry: DateSlateEntry, actor: { actorLabel: string; actorOperatorId: string }, attempt = 0) {
   return {
     title: `Hold request · ${entry.label} · ${entry.venueName}`,
     actionType: DATE_SLATE_HOLD_ACTION,
     status: "pending" as const,
-    sourceKey: dateSlateHoldSourceKey(entry.venueId, entry.date),
+    sourceKey: dateSlateHoldSourceKey(entry.venueId, entry.date, attempt),
     payload: {
       policyVersion: DATE_SLATE_HOLD_POLICY_VERSION,
       venueId: entry.venueId,
@@ -27,7 +41,7 @@ export function dateSlateHoldApproval(entry: DateSlateEntry, actor: { actorLabel
       reason: entry.reason,
       holdPlaced: false,
       sendsNothing: true,
-      nextStep: "If you approve, ask the venue for the date yourself and record the hold in Booking. StoryBoard does not place it."
+      nextStep: "If you approve, ask the venue for the date yourself and record the hold in Booking. StoryBoard does not place it. Approving re-checks the night and the venue first."
     },
     proposedBy: actor.actorLabel,
     actorOperatorId: actor.actorOperatorId
@@ -42,7 +56,8 @@ export type DateSlateRows = {
   dates: readonly string[];
   rules: { maxDriveMinutes: number | null; regions: readonly string[] } | null;
   venues: readonly (Omit<DateSlateVenue, "driveMinutes"> & { artistId: string; driveMinutesFromBase: number | null })[];
-  shows: readonly { artistId: string; date: string; state: "booked" | "held"; title: string; venue: Place }[];
+  /** `date` is the night a show starts; `nights` lists every night it covers when it runs past midnight. */
+  shows: readonly { artistId: string; date: string; nights?: readonly string[]; state: "booked" | "held"; title: string; venue: Place }[];
   away: readonly { artistId: string; date: string; name: string }[];
   /** Nights a shared member gave to another band. Dates only; nothing about that band. */
   otherBandDates: readonly string[];
@@ -63,7 +78,7 @@ export function dateSlateInputFromRows(artistId: string, rows: DateSlateRows): D
       ...own(rows.away).map(({ date, name }) => ({ date, name })),
       ...rows.otherBandDates.map((date) => ({ date, name: "", otherBand: true }))
     ],
-    taken: shows.map(({ date, state }) => ({ date, state })),
+    taken: shows.flatMap(({ date, nights, state }) => [...new Set([date, ...(nights ?? [])])].map((night) => ({ date: night, state }))),
     shows: shows.flatMap((show): DateSlateShow[] => show.venue
       ? [{ date: show.date, title: show.title, venueName: show.venue.name, lat: show.venue.lat, lng: show.venue.lng }]
       : []),
