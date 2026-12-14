@@ -27,7 +27,7 @@ import { buildAdapterRegistry, integrationEnvSlice } from "../integrations/build
 import { RealGmailInboxReader, type GmailReadOnlyClient, type InboxReaderMessage } from "../integrations/adapters/gmail/gmail-inbox-reader.adapter";
 import { FixtureInboxReader, inboxDemoFixtures } from "../integrations/adapters/mock/fixture-inbox-reader";
 import { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, GOOGLE_OAUTH_SCOPES, googleAuthorizeQuery, googleConnectScopes } from "../integrations/google-oauth.constants";
-import { jobMustUseMockGoogle, stampJobDevOrigin } from "../queue/job-dev-origin";
+import { JOB_PAYLOAD_VERSION, jobMustUseMockGoogle, runAsJob, stampJobDevOrigin } from "../queue/job-dev-origin";
 
 // Fictional mail and bands only. Dates are fixed so results never drift.
 const NOW = new Date("2027-03-01T12:00:00Z");
@@ -233,7 +233,25 @@ export function evaluateInboxReader() {
         jobMustUseMockGoogle({ name: "approval.notify", data: { artistId: BAND_A, approvalId: "eval-approval" } }) &&
         !jobMustUseMockGoogle({ name: "approval.notify", data: { originatedFromDevLogin: false } }) &&
         runWithRequestAuthContext(() => stampJobDevOrigin({ approvalId: "eval-approval" }).originatedFromDevLogin === false),
-      detail: "An approval notification queued by Dev login, and one missing its marker, uses mock Gmail. A notification stamped by a real owner does not, and a request that is not Dev login stamps false."
+      detail: "An approval notification queued by Dev login uses mock Gmail. One already waiting with no stamp still uses mock until it finishes. A notification stamped by a real owner does not, and a request that is not Dev login stamps false."
+    },
+    {
+      name: "inbox-background-notify-real",
+      passed: (() => {
+        const background = stampJobDevOrigin({ approvalId: "eval-background", artistId: BAND_A });
+        const fromRealParent = runAsJob({ name: "booking-replies.sync", data: {} }, () =>
+          stampJobDevOrigin({ approvalId: "eval-child-real", artistId: BAND_A }));
+        const fromDevParent = runAsJob({ name: "booking-agent.run", data: { originatedFromDevLogin: true, artistId: BAND_A } }, () =>
+          stampJobDevOrigin({ approvalId: "eval-child-dev", artistId: BAND_A }));
+        return background.originatedFromDevLogin === false && background.jobPayloadVersion === JOB_PAYLOAD_VERSION &&
+          !jobMustUseMockGoogle({ name: "approval.notify", data: background }) &&
+          fromRealParent.originatedFromDevLogin === false &&
+          !jobMustUseMockGoogle({ name: "approval.notify", data: fromRealParent }) &&
+          fromDevParent.originatedFromDevLogin === true &&
+          jobMustUseMockGoogle({ name: "approval.notify", data: fromDevParent }) &&
+          jobMustUseMockGoogle({ name: "approval.notify", data: { artistId: BAND_A, jobPayloadVersion: JOB_PAYLOAD_VERSION } });
+      })(),
+      detail: "A notification queued by background work, with no Dev login session, is stamped false and uses real Gmail. A child keeps its parent's stamp. A versioned job that forgot the stamp still uses mock."
     },
     {
       name: "google-connect-dev-login-blocked",

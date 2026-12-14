@@ -16,6 +16,7 @@ const load = async (path) => {
 const { IntegrationsGoogleLinkController } = await load(
   "integrations/google-oauth.controller.js"
 );
+const { OAuthPkceStore, memoryPkceRedis } = await load("integrations/oauth-pkce-store.js");
 
 function config(values) {
   return {
@@ -63,7 +64,8 @@ function makeController() {
     },
     { configured: () => true },
     { assertMembership: async () => undefined },
-    { assertOwner: async () => undefined }
+    { assertOwner: async () => undefined },
+    new OAuthPkceStore(config({})).useClient(memoryPkceRedis())
   );
 }
 
@@ -106,7 +108,8 @@ test("browser Gmail connect failures return to StoryBoard and API callers keep t
       { provide: MembershipService, useValue: { assertMembership: async () => {} } },
       { provide: RolePolicyService, useValue: { assertOwner: async (id) => {
         if (id !== "owner") throw new ForbiddenException("Owner only");
-      } } }
+      } } },
+      { provide: OAuthPkceStore, useValue: new OAuthPkceStore(config(configValues)).useClient(memoryPkceRedis()) }
     ]
   }).overrideGuard(SessionAuthGuard).useValue({
     canActivate(context) {

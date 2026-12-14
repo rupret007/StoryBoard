@@ -6,8 +6,11 @@ export type OAuthStatePayload = {
   operatorId: string;
   /** Set only by the owner's separate "Connect inbox reading" action. */
   access?: "inbox_read";
-  /** PKCE verifier for this authorize attempt. Required before the code is exchanged. */
-  codeVerifier?: string;
+  /**
+   * Single-use key for the PKCE verifier stored in Redis. The verifier itself
+   * never travels in this signed payload.
+   */
+  nonce?: string;
 };
 
 export function signOAuthState(
@@ -62,7 +65,10 @@ export function verifyOAuthState(
   if (parsed.access !== undefined && parsed.access !== "inbox_read") {
     return null;
   }
-  if (parsed.codeVerifier !== undefined && !/^[A-Za-z0-9_-]{43,128}$/.test(parsed.codeVerifier)) {
+  if ((parsed as { codeVerifier?: unknown }).codeVerifier !== undefined) {
+    return null;
+  }
+  if (parsed.nonce !== undefined && !/^[A-Za-z0-9_-]{43,128}$/.test(parsed.nonce)) {
     return null;
   }
   return parsed;

@@ -11,10 +11,11 @@ const load = async (path) => {
   return module.default ?? module;
 };
 
-const [callbackMod, oauthStateMod, secretBoxMod] = await Promise.all([
+const [callbackMod, oauthStateMod, secretBoxMod, pkceMod] = await Promise.all([
   load("integrations/google-oauth-callback.controller.js"),
   load("integrations/oauth-state.js"),
-  load("integrations/crypto/secret-box.js")
+  load("integrations/crypto/secret-box.js"),
+  load("integrations/oauth-pkce-store.js")
 ]);
 
 function config(values) {
@@ -53,7 +54,8 @@ const googleClientId = "example-integration-client";
 const encryptionKey = "test-integration-secret";
 
 function makeController({ membership, roles, upserts }) {
-  return new callbackMod.GoogleOAuthCallbackController(
+  const pkce = new pkceMod.OAuthPkceStore(config({})).useClient(pkceMod.memoryPkceRedis());
+  const controller = new callbackMod.GoogleOAuthCallbackController(
     config({
       WEB_URL: "https://app.example.test",
       SESSION_SECRET: "callback-test-session-secret",
@@ -83,8 +85,10 @@ function makeController({ membership, roles, upserts }) {
     roles,
     {
       enqueueIntegrationConnectionChanged: async () => undefined
-    }
+    },
+    pkce
   );
+  return Object.assign(controller, { pkce });
 }
 
 test("Google integration callback re-checks current owner membership before storing tokens", async (t) => {
@@ -161,10 +165,13 @@ async function connectAsOwner(t, { profile, idToken = "example-id-token", verifi
   });
   const upserts = [];
   const controller = makeController({ ...ownerAccess, upserts });
+  const nonce = "n".repeat(43);
+  await controller.pkce.put(nonce, pkceVerifier, 900);
   const state = oauthStateMod.signOAuthState(
-    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a", codeVerifier: pkceVerifier },
+    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a", nonce },
     "callback-test-session-secret"
   );
+  assert.equal(state.includes(pkceVerifier), false);
   const reply = replyCapture();
   await controller.callback("auth-code", state, undefined, {}, reply);
   assert.equal(reply.statusCode, 302);
@@ -191,6 +198,39 @@ test("the callback saves the authorized account label with the new connection or
     const secrets = new secretBoxMod.SecretBox(encryptionKey).decryptJson(row.encryptedSecrets.blob);
     assert.deepEqual(secrets, { v: 1, refreshToken: "example-refresh-token" });
   }
+});
+
+test("the same Google connect state cannot be exchanged twice", async (t) => {
+  const oauth = google.auth.OAuth2.prototype;
+  let exchanges = 0;
+  t.mock.method(oauth, "getToken", async () => {
+    exchanges += 1;
+    return { tokens: { refresh_token: "example-refresh-token", scope: grantedScopes } };
+  });
+  const upserts = [];
+  const controller = makeController({ ...ownerAccess, upserts });
+  const nonce = "r".repeat(43);
+  await controller.pkce.put(nonce, pkceVerifier, 900);
+  const state = oauthStateMod.signOAuthState(
+    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a", nonce },
+    "callback-test-session-secret"
+  );
+  const first = replyCapture();
+  await controller.callback("auth-code", state, undefined, {}, first);
+  const second = replyCapture();
+  await controller.callback("auth-code", state, undefined, {}, second);
+  assert.match(first.redirects[0], /googleConnected=1/);
+  assert.match(second.redirects[0], /googleError=state_replayed/);
+  assert.equal(exchanges, 1);
+  assert.equal(upserts.length, 1);
+});
+
+test("a state that carries the PKCE verifier is rejected", () => {
+  const state = oauthStateMod.signOAuthState(
+    { artistId: "artist-a", issuedAt: Date.now(), operatorId: "operator-a", codeVerifier: pkceVerifier },
+    "callback-test-session-secret"
+  );
+  assert.equal(oauthStateMod.verifyOAuthState(state, "callback-test-session-secret", 15 * 60 * 1000), null);
 });
 
 test("the callback clears an old account label when the new account email cannot be verified", async (t) => {

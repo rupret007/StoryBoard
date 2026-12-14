@@ -269,7 +269,9 @@ test("approval producer enqueues a BullMQ-valid id for each event occurrence", a
     assert.deepEqual(added[index].data, {
       artistId: "clartist01",
       approvalId: APPROVAL_ID,
-      event
+      event,
+      originatedFromDevLogin: false,
+      jobPayloadVersion: 1
     });
   }
 });

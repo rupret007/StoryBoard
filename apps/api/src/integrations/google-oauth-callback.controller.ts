@@ -10,6 +10,7 @@ import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { SecretBox } from "./crypto/secret-box";
 import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
+import { OAuthPkceStore } from "./oauth-pkce-store";
 import { verifyOAuthState } from "./oauth-state";
 
 const STATE_TTL_MS = 15 * 60 * 1000;
@@ -23,7 +24,8 @@ export class GoogleOAuthCallbackController {
     private readonly auth: AuthService,
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService,
-    private readonly queue: StoryboardQueueService
+    private readonly queue: StoryboardQueueService,
+    private readonly pkce: OAuthPkceStore
   ) {}
 
   @Get("callback")
@@ -82,12 +84,16 @@ export class GoogleOAuthCallbackController {
       clientSecret.trim(),
       redirectUri.trim()
     );
-    if (!st.codeVerifier) {
+    if (!st.nonce) {
       return failRedirect("pkce_required");
+    }
+    const codeVerifier = await this.pkce.take(st.nonce);
+    if (!codeVerifier) {
+      return failRedirect("state_replayed");
     }
     let tokens;
     try {
-      const exchanged = await oauth2.getToken({ code: code.trim(), codeVerifier: st.codeVerifier });
+      const exchanged = await oauth2.getToken({ code: code.trim(), codeVerifier });
       tokens = exchanged.tokens;
     } catch {
       return failRedirect("token_exchange_failed");

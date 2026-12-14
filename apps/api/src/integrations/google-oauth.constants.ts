@@ -31,7 +31,7 @@ export function googleConnectScopes(access: { inboxRead: boolean }) {
   return GOOGLE_OAUTH_SCOPES;
 }
 
-/** PKCE S256 pair. The verifier travels in the signed OAuth state; the challenge goes to Google. */
+/** PKCE S256 pair. The verifier stays in Redis; only the challenge goes to Google. */
 export function createPkcePair() {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");

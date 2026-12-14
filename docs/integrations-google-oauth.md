@@ -28,7 +28,7 @@ This document describes the **integration** Google OAuth flow (Calendar / Gmail 
 
 ## Flow
 
-1. Signed-in operator opens **`GET {API_URL}/integrations/google/authorize?artistId={id}`** (StoryBoard UI exposes a link; route requires session + an **owner membership** for `artistId`). Add `&access=inbox_read` to ask only for `gmail.readonly` plus `openid` and `email`, with `include_granted_scopes=true` so permissions already granted stay. Any other `access` value is a 400. Both connects use PKCE S256. The verifier is carried in the signed `state`.
+1. Signed-in operator opens **`GET {API_URL}/integrations/google/authorize?artistId={id}`** (StoryBoard UI exposes a link; route requires session + an **owner membership** for `artistId`). Add `&access=inbox_read` to ask only for `gmail.readonly` plus `openid` and `email`, with `include_granted_scopes=true` so permissions already granted stay. Any other `access` value is a 400. Both connects use PKCE S256. The verifier is stored in Redis under a single-use nonce. The signed `state` carries that nonce and not the verifier, so the same state cannot be exchanged twice.
 2. User signs in and consents; Google redirects to **`GET {API_URL}/auth/google/callback?code=…&state=…`**.
 3. API validates `state` (HMAC with `SESSION_SECRET`, includes `operatorId` — must match session), exchanges `code`, **upserts** `IntegrationConnection` with `provider = "google"`, `status = "active"`, and encrypted secrets `{ blob: … }`.
 4. User is redirected to **`WEB_URL/?googleConnected=1`** (or `googleError=…` on failure). An inbox-reading connect returns to **`WEB_URL/booking-inbox?googleConnected=1&inboxReading=on`**, or `inboxReading=not_granted` when the owner unticked Gmail read on the consent screen.
@@ -117,12 +117,14 @@ session:
 - Approvals, reply triage, integration status and every other Google read
   resolve to mock adapters, and executing an approval that would use a band's
   real Google connection returns the same 403. No Gmail draft is created.
-- A job queued during that request is stamped `originatedFromDevLogin`. The
-  worker uses mock Google adapters for it. An invite, approval notification,
-  membership, integration, venue or research job with no stamp also uses mock
-  adapters, so a forgotten stamp cannot open the band's Gmail once the request
-  is gone. Repeat jobs, and the booking-agent schedule written at startup, are
-  not stamped and are unchanged.
+- A job queued during that request is stamped `originatedFromDevLogin: true`.
+  The worker uses mock Google adapters for it, and any job that job queues
+  inherits the same stamp. A job queued outside a request, or by a job stamped
+  false, is stamped false and uses the band's real Gmail. An invite, approval
+  notification, membership, integration, venue or research job that is already
+  waiting with no stamp (queued before this stamp existed) still uses mock
+  adapters until BullMQ finishes it. On startup, a booking-agent schedule a
+  Dev login session armed is removed and is not rewritten as an ordinary job.
 - The Inbox card shows a **Preview** badge with made-up mail; Draft reply is a
   preview only and saves nothing.
 - The Gmail banner and the Settings status strip show **Preview** and a

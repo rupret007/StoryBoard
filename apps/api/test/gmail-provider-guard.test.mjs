@@ -97,4 +97,9 @@ test("an approved draft reply fails closed when Gmail is read-only and real Gmai
     (error) => error instanceof BadRequestException && /Nothing was sent/.test(error.message)
   );
   assert.doesNotThrow(() => assertGmailProviderReady("outbound_email_batch", { mode: readonly.gmail.mode, source }, false));
+  assert.throws(
+    () => guard.assertReadonlyGrantDoesNotSimulate("outbound_email_batch", { mode: readonly.gmail.mode, source }, true),
+    (error) => error instanceof BadRequestException && /reading only/.test(error.message) && /Nothing was sent/.test(error.message)
+  );
+  assert.doesNotThrow(() => guard.assertReadonlyGrantDoesNotSimulate("outbound_email_batch", { mode: "mock", source: "mock" }, false));
 });

@@ -52,3 +52,19 @@ export function assertGmailProviderReady(
     "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."
   );
 }
+
+/**
+ * A band that connected Gmail for reading only still has a stored grant, but
+ * the adapter is mock because compose is missing. Executing must not record a
+ * successful draft. Bands with no Google connection keep the simulated path.
+ */
+export function assertReadonlyGrantDoesNotSimulate(
+  actionType: string,
+  readiness: GmailReadiness,
+  artistConnectionReady: boolean
+): void {
+  if (!GMAIL_ACTIONS.has(actionType) || !artistConnectionReady || readiness.mode === "real") return;
+  throw new BadRequestException(
+    "Gmail is connected for reading only, so this was not drafted. Nothing was sent."
+  );
+}

@@ -58,10 +58,13 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     const managerScheduleScanMs = this.config.get<number>("MANAGER_SCHEDULE_SCAN_MS") ?? FIFTEEN_MINUTES_MS;
 
     if (this.config.get<string>("ENABLE_QUEUE_WORKER") !== "false") {
+      // Startup has no HTTP request. Stamp these false so they are ordinary
+      // jobs, and any child they queue inherits that.
+      const background = () => stampJobDevOrigin({});
       void this.queue
         .add(
           "task.check-overdue",
-          {},
+          background(),
           {
             repeat: { every: repeatMs },
             jobId: "repeat-task-check-overdue"
@@ -70,11 +73,11 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
         .catch((e) =>
           this.log.warn(`schedule task.check-overdue failed: ${String(e)}`)
         );
-      if (this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) void this.queue.add("booking-replies.sync", {}, { repeat: { every: replySyncMs }, jobId: "repeat-booking-replies-sync" }).catch((e) => this.log.warn(`schedule booking-replies.sync failed: ${String(e)}`));
+      if (this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) void this.queue.add("booking-replies.sync", background(), { repeat: { every: replySyncMs }, jobId: "repeat-booking-replies-sync" }).catch((e) => this.log.warn(`schedule booking-replies.sync failed: ${String(e)}`));
       void this.queue
         .add(
           "followup.check-stale",
-          {},
+          background(),
           {
             repeat: { every: repeatMs },
             jobId: "repeat-followup-check-stale"
@@ -86,7 +89,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "urgent.telegram.scan",
-          {},
+          background(),
           {
             repeat: { every: repeatMs },
             jobId: "repeat-urgent-telegram-scan"
@@ -98,7 +101,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "digest.generate.daily",
-          {},
+          background(),
           {
             repeat: { every: digestDailyMs },
             jobId: "repeat-digest-daily"
@@ -110,7 +113,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "digest.generate.weekly",
-          {},
+          background(),
           {
             repeat: { every: digestWeeklyMs },
             jobId: "repeat-digest-weekly"
@@ -122,7 +125,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "manager.schedule.scan",
-          {},
+          background(),
           {
             repeat: { every: managerScheduleScanMs },
             jobId: "repeat-manager-schedule-scan"
@@ -175,9 +178,28 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Every job queued during an HTTP request carries `originatedFromDevLogin`.
-   * The request is refused if that marker is missing, so a background worker
-   * cannot later mistake a Dev login job for an ordinary one.
+   * Drops schedules a Dev login session armed. Startup calls this before it
+   * rewrites the rest, so those bands are not re-armed without the stamp.
+   */
+  async clearDevLoginBookingAgentSchedules(): Promise<string[]> {
+    const rows = await this.queue?.getJobSchedulers() ?? [];
+    const cleared: string[] = [];
+    for (const row of rows) {
+      if (!row.key.startsWith(bookingAgentSchedulePrefix)) continue;
+      const data = row.template?.data as { originatedFromDevLogin?: unknown } | undefined;
+      if (data?.originatedFromDevLogin !== true) continue;
+      await this.queue?.removeJobScheduler(row.key);
+      const artistId = row.key.slice(bookingAgentSchedulePrefix.length);
+      cleared.push(artistId);
+      this.log.warn(`cleared dev-login booking agent schedule for artist ${artistId}`);
+    }
+    return cleared;
+  }
+
+  /**
+   * Every newly queued job carries `originatedFromDevLogin` and
+   * `jobPayloadVersion`. A request uses that session. A running job passes its
+   * stamp to children. A queue with no session is stamped false.
    */
   private async addJob(name: string, data: Record<string, unknown>, opts?: Parameters<Queue["add"]>[2]) {
     if (!this.queue) return;

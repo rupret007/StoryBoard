@@ -78,7 +78,7 @@
 | --- | --- |
 | AppController | `GET /health`, `/ready`, `/meta` are public diagnostics/product metadata. |
 | AuthController | `GET /auth/operator/google/start`, `/auth/operator/google/callback` establish a session via OAuth state. `GET /auth/dev/login` is deployment-gated. |
-| GoogleOAuthCallbackController | `GET /auth/google/callback` uses signed state, the matching operator session and a current owner check for the signed band. Existing `google-oauth-callback.test.mjs` covers denial before token exchange. |
+| GoogleOAuthCallbackController | `GET /auth/google/callback` uses signed state, the matching operator session, a current owner check for the signed band, and a single-use Redis nonce for the PKCE verifier. Existing `google-oauth-callback.test.mjs` covers denial before token exchange and state replay. |
 | SocialOAuthController | `GET /auth/meta/callback`, `/auth/youtube-publish/callback`, `/auth/tiktok/callback` use signed state, the matching operator and current band ownership. Existing `social-oauth.test.mjs` checks the owner boundary. |
 | SocialMediaPublicController | `GET /social/media/:id/public/:token` uses the token for that file. The sweep checks the exception metadata. |
 | StripeWebhookController | `POST /integrations/stripe/webhook` verifies the raw-body signature. The sweep checks the exception metadata. |

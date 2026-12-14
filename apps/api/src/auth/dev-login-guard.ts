@@ -77,7 +77,7 @@ export function currentRequestIsDevBypass() {
   return requestAuthContext.getStore()?.devBypass === true;
 }
 
-/** True once an HTTP request has installed its auth context. Background jobs have none. */
+/** True inside an HTTP request, or while the worker is running a job. */
 export function requestAuthContextActive() {
   return requestAuthContext.getStore() !== undefined;
 }

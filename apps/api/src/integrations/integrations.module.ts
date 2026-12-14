@@ -5,6 +5,7 @@ import { AdapterRegistryResolver } from "./adapter-registry.resolver";
 import { buildAdapterRegistry, integrationEnvSlice } from "./build-registry";
 import { SecretBox } from "./crypto/secret-box";
 import { IntegrationsGoogleLinkController } from "./google-oauth.controller";
+import { OAuthPkceStore } from "./oauth-pkce-store";
 import { IntegrationsStatusController } from "./integrations-status.controller";
 import { StripeWebhookController } from "./stripe-webhook.controller";
 import { StripeWebhookIdempotencyService } from "./stripe-webhook-idempotency.service";
@@ -31,6 +32,7 @@ export const MOCK_ADAPTERS = "MOCK_ADAPTERS";
         new SecretBox(config.get<string | undefined>("INTEGRATION_SECRETS_ENCRYPTION_KEY"))
     },
     AdapterRegistryResolver,
+    OAuthPkceStore,
     {
       provide: MOCK_ADAPTERS,
       inject: [ConfigService],
@@ -41,6 +43,7 @@ export const MOCK_ADAPTERS = "MOCK_ADAPTERS";
   exports: [
     MOCK_ADAPTERS,
     AdapterRegistryResolver,
+    OAuthPkceStore,
     SecretBox,
     StripeWebhookIdempotencyService,
     StripeWebhookService

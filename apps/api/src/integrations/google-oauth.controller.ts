@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   type ArgumentsHost,
   BadRequestException,
@@ -23,6 +24,7 @@ import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { SecretBox } from "./crypto/secret-box";
 import { createPkcePair, googleAuthorizeQuery } from "./google-oauth.constants";
+import { OAuthPkceStore } from "./oauth-pkce-store";
 import { signOAuthState } from "./oauth-state";
 
 const browserConnectErrors: Record<number, string> = {
@@ -61,7 +63,8 @@ export class IntegrationsGoogleLinkController {
     private readonly prisma: PrismaService,
     private readonly secretBox: SecretBox,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    private readonly pkce: OAuthPkceStore
   ) {}
 
   @Get("google/authorize")
@@ -108,12 +111,14 @@ export class IntegrationsGoogleLinkController {
     }
     const sessionSecret = this.config.getOrThrow<string>("SESSION_SECRET");
     const pkce = createPkcePair();
+    const nonce = randomBytes(32).toString("base64url");
+    await this.pkce.put(nonce, pkce.verifier, 15 * 60);
     const state = signOAuthState(
       {
         artistId: id,
         issuedAt: Date.now(),
         operatorId: operator.id,
-        codeVerifier: pkce.verifier,
+        nonce,
         ...(inboxRead ? { access: "inbox_read" as const } : {})
       },
       sessionSecret

@@ -30,7 +30,8 @@ const { MembershipService } = await load("auth/membership.service.js");
 const { ApprovalsService } = await load("approvals/approvals.service.js");
 const { IntegrationsStatusController } = await load("integrations/integrations-status.controller.js");
 const { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, CALENDAR_EVENTS_SCOPE, DRIVE_FILE_SCOPE } = await load("integrations/google-oauth.constants.js");
-const { stampJobDevOrigin, assertJobDevMarker, runAsJob } = await load("queue/job-dev-origin.js");
+const { stampJobDevOrigin, assertJobDevMarker, runAsJob, JOB_PAYLOAD_VERSION } = await load("queue/job-dev-origin.js");
+const { OAuthPkceStore, memoryPkceRedis } = await load("integrations/oauth-pkce-store.js");
 const { StoryboardQueueService } = await load("queue/storyboard-queue.service.js");
 const { WorkflowJobProcessorService } = await load("workflow-automation/workflow-job-processor.service.js");
 const { WorkflowEmailService } = await load("workflow-automation/workflow-email.service.js");
@@ -61,13 +62,16 @@ const oauthConfig = {
 };
 
 function authorizeController(overrides = {}) {
-  return new IntegrationsGoogleLinkController(
+  const pkce = overrides.pkce ?? new OAuthPkceStore(config({})).useClient(memoryPkceRedis());
+  const controller = new IntegrationsGoogleLinkController(
     config(oauthConfig),
     { client: { artist: { findUnique: overrides.findArtist ?? (async ({ where }) => ({ id: where.id, name: "Example Band" })) } } },
     { configured: () => true },
     { assertMembership: overrides.assertMembership ?? (async () => undefined) },
-    { assertOwner: overrides.assertOwner ?? (async () => undefined) }
+    { assertOwner: overrides.assertOwner ?? (async () => undefined) },
+    pkce
   );
+  return Object.assign(controller, { pkce });
 }
 
 test("Dev login can never start Google connect, default or inbox reading", async () => {
@@ -94,7 +98,8 @@ test("default connect never asks for Gmail read; Connect inbox reading asks for 
   assert.equal(defaultUrl.searchParams.get("code_challenge_method"), "S256");
 
   const readReply = replyCapture();
-  await authorizeController().authorize("band-a", owner, readReply, "inbox_read");
+  const readController = authorizeController();
+  await readController.authorize("band-a", owner, readReply, "inbox_read");
   const url = new URL(readReply.redirects[0]);
   assert.deepEqual(url.searchParams.get("scope").split(" "), ["openid", "email", GMAIL_READONLY_SCOPE]);
   assert.equal(url.searchParams.get("include_granted_scopes"), "true");
@@ -102,7 +107,11 @@ test("default connect never asks for Gmail read; Connect inbox reading asks for 
   assert.equal(url.searchParams.get("prompt"), "consent");
   const state = JSON.parse(Buffer.from(url.searchParams.get("state").split(".")[0], "base64url").toString("utf8"));
   assert.equal(state.access, "inbox_read");
-  assert.equal(url.searchParams.get("code_challenge"), createHash("sha256").update(state.codeVerifier).digest("base64url"));
+  assert.equal(state.codeVerifier, undefined);
+  const verifier = await readController.pkce.take(state.nonce);
+  assert.equal(url.searchParams.get("code_challenge"), createHash("sha256").update(verifier).digest("base64url"));
+  assert.equal(await readController.pkce.take(state.nonce), null);
+  assert.equal(JSON.stringify(state).includes(verifier), false);
 
   await assert.rejects(authorizeController().authorize("band-a", owner, replyCapture(), "gmail_modify"), /access must be inbox_read/);
 });
@@ -122,7 +131,8 @@ test("browser Dev login connect returns to StoryBoard with dev_login_blocked; AP
       { provide: PrismaService, useValue: { client: { artist: { findUnique: forbidden("artist lookup") } } } },
       { provide: SecretBox, useValue: { configured: () => true } },
       { provide: MembershipService, useValue: { assertMembership: forbidden("membership") } },
-      { provide: RolePolicyService, useValue: { assertOwner: forbidden("owner check") } }
+      { provide: RolePolicyService, useValue: { assertOwner: forbidden("owner check") } },
+      { provide: OAuthPkceStore, useValue: new OAuthPkceStore(config(oauthConfig)).useClient(memoryPkceRedis()) }
     ]
   }).overrideGuard(SessionAuthGuard).useValue({
     canActivate(context) {
@@ -146,15 +156,18 @@ test("browser Dev login connect returns to StoryBoard with dev_login_blocked; AP
 });
 
 function callbackController({ operator, upserts, membership = { assertMembership: async () => undefined }, roles = { assertOwner: async () => undefined } }) {
-  return new GoogleOAuthCallbackController(
+  const pkce = new OAuthPkceStore(config({})).useClient(memoryPkceRedis());
+  const controller = new GoogleOAuthCallbackController(
     config(oauthConfig),
     { client: { integrationConnection: { upsert: async (args) => { upserts.push(args); return { id: "connection-a" }; } } } },
     new SecretBox("dev-login-test-encryption-key"),
     { operatorFromRequestCookies: async () => operator },
     membership,
     roles,
-    { enqueueIntegrationConnectionChanged: async () => undefined }
+    { enqueueIntegrationConnectionChanged: async () => undefined },
+    pkce
   );
+  return Object.assign(controller, { pkce });
 }
 
 test("the Google callback refuses a Dev login session before any token exchange", async (t) => {
@@ -180,7 +193,9 @@ test("Connect inbox reading returns to the booking inbox and says whether read a
       sub.mock.method(google.auth.OAuth2.prototype, "getToken", async () => ({ tokens: { refresh_token: "example-refresh-token", scope: granted } }));
       const upserts = [];
       const controller = callbackController({ operator: owner, upserts });
-      const state = signOAuthState({ artistId: "band-a", issuedAt: Date.now(), operatorId: owner.id, access: "inbox_read", codeVerifier: PKCE_VERIFIER }, oauthConfig.SESSION_SECRET);
+      const nonce = "n".repeat(43);
+      await controller.pkce.put(nonce, PKCE_VERIFIER, 900);
+      const state = signOAuthState({ artistId: "band-a", issuedAt: Date.now(), operatorId: owner.id, access: "inbox_read", nonce }, oauthConfig.SESSION_SECRET);
       const reply = replyCapture();
       await controller.callback("auth-code", state, undefined, {}, reply);
       assert.deepEqual(reply.redirects, [`https://app.example.test/booking-inbox?googleConnected=1&inboxReading=${expected}`]);
@@ -414,7 +429,8 @@ test("a request cannot enqueue a job without a Dev login marker, and Dev login s
     inviteId: "invite-3", artistId: "band-a", acceptUrl: "https://app.example.test/onboarding?invite=example",
     inviteeEmail: "member@example.com", artistName: "Example Band", role: "member"
   });
-  assert.equal("originatedFromDevLogin" in added[1].data, false);
+  assert.equal(added[1].data.originatedFromDevLogin, false);
+  assert.equal(added[1].data.jobPayloadVersion, JOB_PAYLOAD_VERSION);
 });
 
 function gmailRegistry() {
@@ -494,4 +510,49 @@ test("a Dev login approval notification drafts to members with mock Gmail", asyn
   await runAsJob({ name: "approval.notify", data: { originatedFromDevLogin: false } }, async () => {
     assert.equal((await registry.resolveForArtist()).gmail.mode, "real");
   });
+});
+
+test("a background approval notification on a real band drafts in real Gmail, and a Dev login child stays mock", async () => {
+  const registry = gmailRegistry();
+  const email = new WorkflowEmailService(
+    { client: { operator: { findUnique: async () => ({ workflowEmailEnabled: true }) } } },
+    registry,
+    { log: async () => {} }
+  );
+  const processor = new WorkflowJobProcessorService(
+    { client: {
+      approvalRequest: { findFirst: async () => ({ id: "approval-1", artistId: "band-a", title: "Draft reply", actionType: "outbound_email_batch", status: "pending" }), count: async () => 1 },
+      auditEvent: { count: async () => 0 }
+    } },
+    { log: async () => {} },
+    {},
+    registry,
+    {},
+    { listOwnerAndMembers: async () => [{ operatorId: "member-1", email: "member@example.com" }] },
+    { createForRecipients: async () => undefined },
+    email,
+    { prefsForOperators: async () => new Map([["member-1", {}]]), channelAllows: (_kind, channel) => channel === "email" || channel === "inApp" },
+    { trySendApprovalFailed: async () => undefined }
+  );
+  const added = [];
+  const queue = new StoryboardQueueService({}, {});
+  queue.queue = { add: async (name, data) => { added.push({ name, data }); return { id: "job-1" }; } };
+
+  await runAsJob({ name: "booking-replies.sync", data: {} }, async () => {
+    await queue.enqueueApprovalNotify({ artistId: "band-a", approvalId: "approval-real", event: "failed", occurredAtMs: 1_700_000_000_000 });
+  });
+  assert.equal(added[0].name, "approval.notify");
+  assert.equal(added[0].data.originatedFromDevLogin, false);
+  assert.equal(added[0].data.jobPayloadVersion, JOB_PAYLOAD_VERSION);
+  await processor.process({ name: added[0].name, data: added[0].data });
+  assert.deepEqual(registry.drafted, [{ to: "member@example.com", mode: "real" }]);
+
+  registry.drafted.length = 0;
+  added.length = 0;
+  await runAsJob({ name: "booking-agent.run", data: { artistId: "band-a", originatedFromDevLogin: true, jobPayloadVersion: JOB_PAYLOAD_VERSION } }, async () => {
+    await queue.enqueueApprovalNotify({ artistId: "band-a", approvalId: "approval-dev", event: "failed", occurredAtMs: 1_700_000_000_001 });
+  });
+  assert.equal(added[0].data.originatedFromDevLogin, true);
+  await processor.process({ name: added[0].name, data: added[0].data });
+  assert.deepEqual(registry.drafted, [{ to: "member@example.com", mode: "mock" }]);
 });

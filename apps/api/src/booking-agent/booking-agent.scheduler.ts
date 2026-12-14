@@ -18,12 +18,16 @@ export class BookingAgentScheduler implements OnApplicationBootstrap {
 
   private async reconcile() {
     try {
+      // A Dev login session can arm this schedule. Startup must drop it.
+      // Re-syncing here would stamp it as an ordinary job and use real Gmail.
+      const cleared = new Set(await this.queue.clearDevLoginBookingAgentSchedules());
       const scheduled = await this.queue.scheduledBookingAgentArtists();
       const active = this.queue.bookingAgentSchedulerEnabled()
         ? await this.prisma.client.bookingAgentSettings.findMany({
           where: { enabled: true, killSwitchEngaged: false }, select: { artistId: true }
         }) : [];
       for (const artistId of new Set([...scheduled, ...active.map((row) => row.artistId)])) {
+        if (cleared.has(artistId)) continue;
         if (this.queue.bookingAgentSchedulerEnabled()) await this.sync(artistId);
         else await this.queue.syncBookingAgentSchedule(artistId, false);
       }
