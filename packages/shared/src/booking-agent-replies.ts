@@ -70,8 +70,8 @@ const WEEKDAY_WORD = "monday|mondays|tuesday|tuesdays|wednesday|wednesdays|thurs
  * "Permanently" on a kitchen, patio, stage, room, or bar area is not this either.
  */
 const ATTACHED_PERMANENCE = /\bstop (?:contacting|emailing|sending|mailing)\b|\bnever contact\b|\bunsubscribe\b|(?:^|\n)\s*stop\s*[.!]?\s*(?=\n|$)/i;
-const SUB_AREA = /\b(?:kitchen|patio|stage|room|bar area)\b/i;
-const VENUE_SUBJECT = /\b(?:we|the venue|our business|the club|the bar(?!\s+area))\b/i;
+/** A room or a bar area, not the venue. "The bar" with no qualifier is the venue. */
+const SUB_AREA = /\b(?:kitchen|patio|deck|upstairs\s+bar|back\s+bar|bar\s+area|upstairs|downstairs|rooftop|lounge|room|floor|stage)\b/i;
 const FOR_GOOD_POLITE = /^(?:now|thanks|thank you|please|thx|ty|cheers|sorry)\b/i;
 /**
  * A separate positive clause. "Future" is a hope only inside one of these,
@@ -173,9 +173,11 @@ function firstSentence(after: string): { text: string; question: boolean } {
   return { text: rest.slice(0, end.index), question: end[0] === "?" };
 }
 
-/** "for good" ends the clause. A noun or "measure" after it does not count. */
+/** "for good" ends the clause. A noun or "measure" after it does not count. A sub-area "closed for good" does not either. */
 function forGoodIsPermanent(text: string): boolean {
   for (const match of text.matchAll(/\bfor good\b/gi)) {
+    const before = text.slice(Math.max(0, (match.index ?? 0) - 80), match.index ?? 0);
+    if (SUB_AREA.test(before) && /\b(?:clos(?:ed|ing)|shut(?:ting)? down)\b/i.test(before)) continue;
     let rest = text.slice((match.index ?? 0) + match[0].length);
     rest = rest.replace(/^(?:\s|\p{Extended_Pictographic}|\uFE0F|\u200D)+/u, "");
     if (rest === "" || /^[,.!?;:]/.test(rest) || /^[-—–](?:\s|$)/.test(rest) || FOR_GOOD_POLITE.test(rest)) return true;
@@ -192,11 +194,12 @@ function tailHasOccasionScope(tail: string): boolean {
 
 const MONTH_WORD = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 
-/** "Permanently" counts unless it describes a sub-area closing. */
+/** "Permanently" counts unless the thing being closed is a sub-area, whoever the subject is. */
 function permanentlyAttached(text: string): boolean {
   for (const match of text.matchAll(/\bpermanently\b/gi)) {
-    const before = text.slice(Math.max(0, (match.index ?? 0) - 80), match.index ?? 0);
-    if (SUB_AREA.test(before) && !VENUE_SUBJECT.test(before)) continue;
+    const start = Math.max(0, (match.index ?? 0) - 80);
+    const end = Math.min(text.length, (match.index ?? 0) + match[0].length + 80);
+    if (SUB_AREA.test(text.slice(start, end))) continue;
     return true;
   }
   return false;
@@ -204,14 +207,21 @@ function permanentlyAttached(text: string): boolean {
 
 const SHUTDOWN = /\bclos(?:ed|ing)\s+(?:for good|permanently|down|our doors)\b|\b(?:going )?out of business\b|\bno longer (?:open|booking(?:\s+(?:live\s+)?music)?|(?:book|booking|host|hosting|do|doing) (?:bands|live music|shows))\b/i;
 
+/** "The venue is closed permanently" with no sub-area. A kitchen or an upstairs bar is not this. */
+function venueNamedShutdown(text: string): boolean {
+  if (SUB_AREA.test(text)) return false;
+  return /\b(?:the venue|our place|the club|the bar)\b[^.\n]{0,60}\bclos(?:ed|ing)\s+(?:for good|permanently)\b/i.test(text)
+    || /\bwe(?:'re| are)?\s+clos(?:ed|ing)\s+(?:for good|permanently)\b/i.test(text);
+}
+
 /**
- * The venue or business is closing. A kitchen, patio, stage, room, or bar area is not the venue.
+ * The venue or business is closing: the venue, we, our place, the club, or the bar
+ * with no qualifier. A kitchen, patio, deck, upstairs bar, or other sub-area is not.
  * "We're closed Mondays" is one night, not a shutdown.
  */
 function venueIsClosing(text: string): boolean {
   if (!SHUTDOWN.test(text)) return false;
-  const withoutSubArea = text.replace(/\b(?:kitchen|patio|stage|room|bar area)\b[^.\n]{0,60}\b(?:clos(?:ed|ing)\s+(?:for good|permanently|down|our doors)|permanently)\b/gi, " ");
-  return SHUTDOWN.test(withoutSubArea);
+  return text.split(/(?<=[.!?])\s+|\n+/).some((clause) => SHUTDOWN.test(clause) && !SUB_AREA.test(clause));
 }
 
 /** Permanence sitting on the removal, or the venue itself closing. */
@@ -236,15 +246,51 @@ function withoutHope(text: string): string {
 }
 
 /**
- * A quantifier scope is global: all/any/every/future/upcoming shows, dates,
- * bookings, nights, or gigs; forever; for life; the rest of the year.
- * A specific night is not this.
+ * A quantifier with no time limit: all/any/every/future shows, dates, bookings,
+ * nights, or gigs; forever; for life; the rest of the year.
  */
-function hasGlobalScope(text: string): boolean {
-  const sample = withoutHope(withoutWroteAside(text));
+function hasGlobalMarker(sample: string): boolean {
   if (/\bforever\b|\bfor life\b|\brest of the year\b|\bforeseeable future\b|\ball future\b/i.test(sample)) return true;
   if (/\bevery other (?:night|date|show|gig|booking)s?\b/i.test(sample)) return true;
   return /\b(?:all|any|every|upcoming|future)\b(?:\s+\w+){0,3}\s+(?:shows?|gigs?|dates?|bookings?|nights?)\b/i.test(sample);
+}
+
+/** A time or discussed set that bounds a quantifier. "For Friday and forever" is not this: forever is its own conjunct. */
+const QUANTIFIER_LIMIT = new RegExp(
+  `\\b(?:this|next)\\s+(?:weekend|week|month)\\b|\\bthis\\s+(?:${WEEKDAY_WORD})\\b|\\bon\\s+(?:${WEEKDAY_WORD})\\b|\\bfor\\s+the\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\bin\\s+(?:${MONTH_WORD})\\b|\\b(?:we|the ones we)\\s+discussed\\b|\\bdiscussed\\s+for\\b`,
+  "i"
+);
+const QUANTIFIER_EXCEPTION = /\bexcept\b|\bbut not\b/i;
+
+/**
+ * Unlimited means opt-out. A limiter on the same conjunct is one set of dates.
+ * An exception ("except", "but not") is for a person. "And forever" stays unlimited.
+ */
+function globalKind(text: string): "none" | "unlimited" | "limited" | "exception" {
+  const sample = withoutHope(withoutWroteAside(text));
+  let unlimited = false;
+  let limited = false;
+  let exception = false;
+  for (const sentence of sample.split(/(?<=[.!?])\s+|\n+/)) {
+    if (QUANTIFIER_EXCEPTION.test(sentence) && hasGlobalMarker(sentence)) {
+      exception = true;
+      continue;
+    }
+    for (const part of sentence.split(/\b(?:as well as|and)\b/i)) {
+      if (!hasGlobalMarker(part)) continue;
+      if (QUANTIFIER_LIMIT.test(part)) limited = true;
+      else unlimited = true;
+    }
+  }
+  if (exception) return "exception";
+  if (unlimited) return "unlimited";
+  if (limited) return "limited";
+  return "none";
+}
+
+/** A quantifier scope is an opt-out only when nothing limits it. */
+function hasGlobalScope(text: string): boolean {
+  return globalKind(text) === "unlimited";
 }
 
 /** maybe / might / probably sitting before the removal verb. */
@@ -284,9 +330,12 @@ function occasionAnywhere(text: string): boolean {
 function mailingListVerdict(after: string, full: string): Exclude<TakeOffRead, "none"> {
   const sentence = firstSentence(after);
   const hope = HOPE_CLAUSE.test(full);
+  const kind = globalKind(sentence.text);
+  if (kind === "exception") return "ambiguous";
   if (forGoodIsPermanent(sentence.text) || permanentlyAttached(sentence.text) || venueIsClosing(full)) return "opt_out";
-  // A quantifier on the removal is global, even beside one named night.
-  if (hasGlobalScope(sentence.text) && !hope) return "opt_out";
+  // An unlimited quantifier is global. A limiter makes it one set of dates.
+  if (kind === "unlimited" && !hope) return "opt_out";
+  if (kind === "limited" && !hope) return "schedule";
   const tail = sentence.text.match(/\bfor\b([\s\S]*)$/i)?.[1];
   if (tail === undefined) return occasionAttached(sentence.text) ? (/\bnot\s+booking\b/i.test(full) ? "ambiguous" : "schedule") : "opt_out";
   const cleaned = stripListWords(tail);
@@ -321,6 +370,16 @@ function removalIsNegated(text: string, index: number): boolean {
   if (/\b(?:don't|do not|dont)\s+not\s+$/i.test(clause)) return false;
   if (GOVERNING_NEGATION.test(clause)) return true;
   return /\bnot\s+$/i.test(clause) && /^take\s+(?:us|me)\s+off\b/i.test(text.slice(index));
+}
+
+/** "just kidding" / "never mind" / "scratch that" / "actually keep us" after the removal, including a comma in the same sentence. */
+const REVERSAL_AFTER = /\b(?:just\s+kidding|jk|kidding|never\s+mind|scratch\s+that|actually\s*,?\s*keep\s+us)\b/i;
+
+function reversalAfterRemoval(text: string): boolean {
+  const at = text.search(/\b(?:take|get|drop|remove|unsubscribe|stop)\b/i);
+  if (at < 0) return false;
+  const after = text.slice(at).replace(/\b(?:not|no)(?:\s+just)?\s+kidding\b/gi, " ");
+  return REVERSAL_AFTER.test(after);
 }
 
 /** A later sentence takes the removal back, or escalates it to "for good". */
@@ -375,17 +434,26 @@ function realQuoteHeader(span: string): boolean {
   return names.some((word) => !QUOTE_NAME_SKIP.has(word.toLowerCase()));
 }
 
-/** "On Dec 1 we wrote:" with no ">" lines after it is the sender, not a quoted reply. */
-function senderWroteNarration(header: string, following: string): boolean {
-  if (!/\b(?:we|i)\s*$/i.test(header.trim())) return false;
-  return !/(?:^|\n)\s*>/.test(following);
+/**
+ * "On Dec 1 we wrote:" is the sender, including the ">" lines after it.
+ * Those lines are their own earlier words. "You wrote" and a named person are not.
+ */
+function senderWroteNarration(header: string): boolean {
+  return /\b(?:we|i)\s*$/i.test(header.trim());
 }
 
-function lineEndsRealQuote(line: string, following = ""): boolean {
+/** A first-person "we/I wrote:" line. The text after the colon, if any, is theirs. */
+function firstPersonWroteLine(line: string): { rest: string } | null {
+  const wrote = /^(.*?)\bwrote:\s*(.*)$/i.exec(line.trim());
+  if (!wrote || !senderWroteNarration((wrote[1] ?? "").replace(/^on\s+/i, ""))) return null;
+  return { rest: (wrote[2] ?? "").trim() };
+}
+
+function lineEndsRealQuote(line: string, _following = ""): boolean {
   const wrote = /^(.+?)\s+wrote:$/i.exec(line.trim());
   if (!wrote) return false;
   const header = (wrote[1] ?? "").replace(/^on\s+/i, "");
-  if (senderWroteNarration(header, following)) return false;
+  if (senderWroteNarration(header)) return false;
   return realQuoteHeader(header);
 }
 
@@ -403,7 +471,7 @@ function cutRealQuote(text: string): string {
     if (at >= end) continue;
     const rest = text.slice(at + match[0].length);
     const header = match[1] ?? "";
-    if (senderWroteNarration(header, rest)) continue;
+    if (senderWroteNarration(header)) continue;
     if (!realQuoteHeader(header)) continue;
     const trimmed = rest.replace(/^[ \t]+/, "");
     if (trimmed !== "" && !trimmed.startsWith(">") && !trimmed.startsWith("\n")) continue;
@@ -543,7 +611,10 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(listed)) return "opt_out";
   if (listed.some((token) => UNCLEAR_TOKEN.has(token))) return "ambiguous";
-  if (hasGlobalScope(after) && !HOPE_CLAUSE.test(after)) return "opt_out";
+  const kind = globalKind(after);
+  if (kind === "exception") return "ambiguous";
+  if (kind === "unlimited" && !HOPE_CLAUSE.test(after)) return "opt_out";
+  if (kind === "limited" && !HOPE_CLAUSE.test(after)) return "schedule";
   if (listed.some(scheduleToken)) return "schedule";
   return "ambiguous";
 }
@@ -567,9 +638,22 @@ function removalScan(text: string): { sample: string; onlyAfterSignOff: boolean 
   let signed = false;
   let removalBefore = false;
   let removalAfter = false;
+  let ownQuote = false;
   for (let index = 0; index < source.length; index += 1) {
-    const line = source[index] ?? "";
-    if (!line || line.startsWith(">")) continue;
+    let line = source[index] ?? "";
+    if (!line) continue;
+    const own = firstPersonWroteLine(line);
+    if (own) {
+      ownQuote = true;
+      line = own.rest;
+      if (!line) continue;
+    } else if (line.startsWith(">")) {
+      if (!ownQuote) continue;
+      line = line.replace(/^(?:>\s*)+/, "");
+      if (!line) continue;
+    } else {
+      ownQuote = false;
+    }
     if (fromLineIsHeader(line, source.slice(index + 1)) || /^(?:_{3,}|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "")) break;
     if (/^-{2,}\s*$/.test(line) || SENT_FROM_DEVICE.test(line)) {
       signed = true;
@@ -615,17 +699,18 @@ function applyAsymmetric(verdict: TakeOffRead, sample: string): TakeOffRead {
   const hypothetical = HYPOTHETICAL_REMOVAL.test(sample);
   const hedge = HEDGED_REMOVAL.test(sample) || hedgeBeforeRemoval(sample);
   const permanent = removalIsPermanent(sample);
-  const global = hasGlobalScope(sample);
   const question = /\?/.test(sample);
-  if (hypothetical || hedge) return "ambiguous";
+  const kind = globalKind(sample);
+  if (kind === "exception" || hypothetical || hedge) return "ambiguous";
   if (verdict === "opt_out" && question) return "ambiguous";
   // Permanence on the removal wins over a hope and over one named night.
   // A negated removal is already unclear; the word "unsubscribe" in it is not a second signal.
-  // A quantifier scope also wins over one named night, unless a hope clause blocks it.
+  // An unlimited quantifier wins over one named night. A limiter makes it one set of dates.
   // An already-unclear removal (a hold list, a guest list) stays unclear.
   if (permanent && verdict !== "ambiguous") return "opt_out";
-  if (global && !hope) return verdict === "ambiguous" ? "ambiguous" : "opt_out";
+  if (kind === "unlimited" && !hope) return verdict === "ambiguous" ? "ambiguous" : "opt_out";
   if (hope) return "ambiguous";
+  if (kind === "limited" && verdict !== "ambiguous") return "schedule";
   if (verdict === "opt_out" && scopedRemoval(sample)) return "schedule";
   if (verdict === "opt_out" && occasionAnywhere(sample)) return "ambiguous";
   return verdict;
@@ -674,8 +759,8 @@ export function readTakeOff(text: string): TakeOffRead {
   }
   const reversal = removalReversal(sample);
   const softened = HOPE_CLAUSE.test(sample) || HYPOTHETICAL_REMOVAL.test(sample) || HEDGED_REMOVAL.test(sample) || hedgeBeforeRemoval(sample);
+  if (reversal === "retract" || reversalAfterRemoval(sample) || HEDGED_REMOVAL.test(sample)) return "ambiguous";
   if (reversal === "escalate") return softened || scanned.onlyAfterSignOff ? "ambiguous" : "opt_out";
-  if (reversal === "retract" || HEDGED_REMOVAL.test(sample)) return "ambiguous";
   let verdict: TakeOffRead;
   if (!verdicts.length) verdict = sawNegated || shortSignatureRemoval(text) ? "ambiguous" : "none";
   // One occasion, and nothing else, is a reschedule. A permanent removal
@@ -684,6 +769,7 @@ export function readTakeOff(text: string): TakeOffRead {
   else if (verdicts.every((item) => item === "schedule")) verdict = "schedule";
   else if (verdicts.some((item) => item === "opt_out") && verdicts.every((item) => item !== "schedule")) verdict = "opt_out";
   else verdict = "ambiguous";
+  if (verdict === "none" && venueNamedShutdown(sample)) verdict = "opt_out";
   verdict = applyAsymmetric(verdict, sample);
   // A removal buried in a header, or one that only appears under a sign-off, is at least unclear.
   if (verdict !== "opt_out" && hiddenRemoval) return "ambiguous";
@@ -772,8 +858,23 @@ function dropReaderInstructions(text: string) {
 export function authoredBody(body: string) {
   const lines = [];
   const source = body.split(/\r?\n/).map((line) => line.trim());
+  let ownQuote = false;
   for (const [index, line] of source.entries()) {
-    if (!line || line.startsWith(">")) continue;
+    if (!line) continue;
+    const own = firstPersonWroteLine(line);
+    if (own) {
+      ownQuote = true;
+      if (own.rest) lines.push(own.rest);
+      continue;
+    }
+    if (line.startsWith(">")) {
+      if (ownQuote) {
+        const stripped = line.replace(/^(?:>\s*)+/, "");
+        if (stripped) lines.push(stripped);
+      }
+      continue;
+    }
+    ownQuote = false;
     if (fromLineIsHeader(line, source.slice(index + 1)) || mailBoundary.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "") || (lines.length && signOff.test(line))) break;
     lines.push(line);
   }

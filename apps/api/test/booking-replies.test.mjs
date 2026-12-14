@@ -1071,7 +1071,11 @@ test("a mailing-list opt-out still blocks when future shows follow", async () =>
     "take us off the list for the rest of the year",
     "Thanks,\nPlease remove me.",
     "On Dec 1 we wrote: please take us off your list",
-    "On Dec 1, 2026 we wrote: please take us off your list"
+    "On Dec 1, 2026 we wrote: please take us off your list",
+    "the venue is closed permanently",
+    "Thanks,\nPlease take us off your list",
+    "On Dec 1 we wrote:\n> please take us off your list",
+    "take us off the list for Friday, the venue is closed permanently"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
@@ -1164,7 +1168,26 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "Sent from my iPhone\nPlease take us off your list",
     "Please take me off your list. How about June 8?",
     "take us off the list for Friday, the kitchen is closed permanently but the stage is open",
-    "Maybe take us off the list"
+    "Maybe take us off the list",
+    "take us off all shows this weekend",
+    "take us off all shows on Saturday",
+    "remove us from all shows this Friday",
+    "take us off all the shows we discussed for March",
+    "take us off all future shows for the 18th",
+    "take us off all future dates this month",
+    "take us off the list for all future dates this month",
+    "remove us from all future shows in December",
+    "remove us from every future booking except the 18th",
+    "take us off all nights except Friday",
+    "take us off the list for all shows next week",
+    "take us off the list forever, but not for Friday",
+    "take us off your list, just kidding",
+    "take us off all future shows, just kidding",
+    "take us off the list for Friday, the upstairs bar is closed permanently",
+    "take us off the list for Friday, the patio is closed for good",
+    "take us off the list for Friday, we shut down the kitchen permanently",
+    "take us off the list for Friday, we closed the upstairs bar permanently",
+    "On Dec 1 you wrote:\n> please take us off your list"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({

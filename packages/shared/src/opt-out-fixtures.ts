@@ -278,7 +278,32 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("maybe-take-us-off", "Maybe take us off the list", "ambiguous"),
   row("thanks-please-remove", "Thanks,\nPlease remove me.", "opt_out"),
   row("on-dec-1-we-wrote", "On Dec 1 we wrote: please take us off your list", "opt_out"),
-  row("on-dec-1-2026-we-wrote", "On Dec 1, 2026 we wrote: please take us off your list", "opt_out")
+  row("on-dec-1-2026-we-wrote", "On Dec 1, 2026 we wrote: please take us off your list", "opt_out"),
+
+  // A quantifier with a time limit is one set of dates. An exception or a reversal is for a person.
+  row("all-shows-this-weekend", "take us off all shows this weekend", "schedule"),
+  row("all-shows-on-saturday", "take us off all shows on Saturday", "schedule"),
+  row("all-shows-this-friday", "remove us from all shows this Friday", "schedule"),
+  row("shows-discussed-march", "take us off all the shows we discussed for March", "schedule"),
+  row("all-future-shows-18th", "take us off all future shows for the 18th", "schedule"),
+  row("all-future-dates-this-month", "take us off all future dates this month", "schedule"),
+  row("list-all-future-dates-this-month", "take us off the list for all future dates this month", "schedule"),
+  row("all-future-shows-december", "remove us from all future shows in December", "schedule"),
+  row("every-future-except-18th", "remove us from every future booking except the 18th", "ambiguous"),
+  row("all-nights-except-friday", "take us off all nights except Friday", "ambiguous"),
+  row("list-all-shows-next-week", "take us off the list for all shows next week", "schedule"),
+  row("forever-but-not-friday", "take us off the list forever, but not for Friday", "ambiguous"),
+  row("list-just-kidding", "take us off your list, just kidding", "ambiguous"),
+  row("all-future-just-kidding", "take us off all future shows, just kidding", "ambiguous"),
+  row("upstairs-bar-closed", "take us off the list for Friday, the upstairs bar is closed permanently", "schedule"),
+  row("patio-closed-for-good", "take us off the list for Friday, the patio is closed for good", "schedule"),
+  row("shut-down-kitchen", "take us off the list for Friday, we shut down the kitchen permanently", "schedule"),
+  row("closed-upstairs-bar", "take us off the list for Friday, we closed the upstairs bar permanently", "schedule"),
+  row("venue-closed-permanently", "the venue is closed permanently", "opt_out"),
+  row("thanks-please-take-off", "Thanks,\nPlease take us off your list", "opt_out"),
+  row("on-dec-1-we-wrote-quote", "On Dec 1 we wrote:\n> please take us off your list", "opt_out"),
+  row("on-dec-1-you-wrote-quote", "On Dec 1 you wrote:\n> please take us off your list", "none"),
+  row("name-wrote-quote", "On Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> please take us off your list", "none")
 ];
 
 /**

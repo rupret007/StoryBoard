@@ -510,6 +510,38 @@ test("every removal fixture is never nothing or interest, and scope or hope is n
       fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
     }).kind, "opt_out", text);
   }
+  const limits = ["this weekend", "on Saturday", "this Friday", "for the 18th", "this month", "in December", "next week"];
+  const bounded = ["all shows", "all future shows", "every future booking", "all nights", "all future dates"];
+  for (const quantifier of bounded) {
+    for (const limit of limits) {
+      const text = `take us off ${quantifier} ${limit}`;
+      assert.notEqual(readTakeOff(text), "opt_out", text);
+      assert.equal(readLoggedReply(text, today).optOut, false, text);
+      assert.notEqual(readCampaignReply({
+        fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+      }).kind, "opt_out", text);
+    }
+  }
+  const exceptions = ["except the 18th", "except Friday", "but not for Friday"];
+  for (const quantifier of ["all future shows", "every future booking", "all nights", "forever"]) {
+    for (const exception of exceptions) {
+      const text = `take us off the list for ${quantifier} ${exception}`;
+      assert.notEqual(readTakeOff(text), "opt_out", text);
+      assert.equal(readLoggedReply(text, today).optOut, false, text);
+      assert.notEqual(readCampaignReply({
+        fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+      }).kind, "opt_out", text);
+    }
+  }
+  for (const reversal of ["just kidding", "jk", "kidding", "never mind", "scratch that", "actually keep us"]) {
+    for (const text of [`take us off your list, ${reversal}`, `take us off all future shows, ${reversal}!`]) {
+      assert.notEqual(readTakeOff(text), "opt_out", text);
+      assert.equal(readLoggedReply(text, today).optOut, false, text);
+      assert.notEqual(readCampaignReply({
+        fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+      }).kind, "opt_out", text);
+    }
+  }
   for (const scope of scopes) {
     const text = `take us off the list for ${scope}`;
     assert.notEqual(readTakeOff(text), "opt_out", text);
