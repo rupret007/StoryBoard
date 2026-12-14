@@ -5,6 +5,7 @@ import type { ApprovalWorkQueue, BookingReply, BookingReplySettings } from "@/li
 import type { HoldList } from "../booking/holds-panel";
 import { BookingInboxClient } from "./booking-inbox-client";
 import { DealFlowPanel, type DealFlowItem } from "./deal-flow-panel";
+import { InboxReaderCard, type InboxReaderView } from "./inbox-reader-card";
 import { BookingNextActionsCard, type BookingNextActionsView } from "./booking-next-actions-card";
 import { LogReplyCard } from "./log-reply-card";
 import { MorningBookingInbox } from "./morning-booking-inbox";
@@ -32,6 +33,8 @@ export default async function BookingInboxPage() {
   let voiceLoadError = false;
   let nextActions: BookingNextActionsView | null = null;
   let nextActionsLoadError = false;
+  let inbox: InboxReaderView | null = null;
+  let inboxLoadError = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
@@ -67,6 +70,11 @@ export default async function BookingInboxPage() {
       quietLoadError = true;
     }
     try {
+      inbox = await serverApiFetch<InboxReaderView>("/inbox-reader", { cache: "no-store", artistId });
+    } catch {
+      inboxLoadError = true;
+    }
+    try {
       nextActions = await serverApiFetch<BookingNextActionsView>("/booking-next-actions", { cache: "no-store", artistId });
     } catch {
       nextActionsLoadError = true;
@@ -87,6 +95,7 @@ export default async function BookingInboxPage() {
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <MorningBookingInbox triage={triage} approvals={approvals} holds={holds} />
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
+        <InboxReaderCard key={`inbox-${artistId ?? "unverified"}`} artistId={artistId} isOwner={isOwner} view={inbox} loadError={inboxLoadError} />
         <BookingNextActionsCard view={nextActions} loadError={nextActionsLoadError} />
         <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />

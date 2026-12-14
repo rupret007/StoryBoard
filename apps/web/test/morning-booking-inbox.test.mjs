@@ -77,6 +77,7 @@ async function renderInbox({ responses = {}, accessFails = false } = {}) {
       "./booking-inbox-client": { BookingInboxClient: () => null },
       "./booking-next-actions-card": { BookingNextActionsCard: () => null },
       "./deal-flow-panel": { DealFlowPanel: () => null },
+      "./inbox-reader-card": { InboxReaderCard: () => null },
       "./log-reply-card": { LogReplyCard: () => null },
       "./quiet-venues-card": { QuietVenuesCard: () => null },
       "./reply-triage-panel": { ReplyTriagePanel: () => null },
