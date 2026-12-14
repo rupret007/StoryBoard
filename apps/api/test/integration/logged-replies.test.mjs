@@ -91,7 +91,7 @@ test("a member logs a phone reply; it is read, lands in Needs you, and the pitch
 
   await assert.rejects(controller.preview({ text }, ctx.viewer, req, artistId), (error) => status(error) === 403);
   const reading = await controller.preview({ text }, ctx.member, req, artistId);
-  assert.deepEqual(reading, { intent: "offer", proposedDate: offered, proposedFeeMinor: 30000, questions: ["Load in at 7?"] });
+  assert.deepEqual(reading, { intent: "offer", proposedDate: offered, proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null });
 
   await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text }, ctx.viewer, req, artistId), (error) => status(error) === 403);
   await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text }, other.owner, req, other.artistId), (error) => status(error) === 404, "another band's pitch");
