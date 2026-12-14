@@ -3,7 +3,9 @@
  * line saying why. Pure and deterministic. A night with any member away is
  * left out, as is a night already booked or held. A venue past the band's
  * drive limit or outside its regions is left out unless it is the night after
- * a nearby show on the same trip. Do-not-contact venues never appear.
+ * a nearby show on the same trip. When the band has a drive limit or regions,
+ * a venue with no recorded drive time or region is left out too, with no
+ * exception: an unknown never passes a limit. Do-not-contact venues never appear.
  * Ranking only: nothing here holds a date, drafts, sends or contacts anyone.
  */
 import { tripMiles, TRIP_ROUTING_MAX_MILES } from "./trip-routing";
@@ -45,6 +47,7 @@ export type DateSlateVenue = {
   programmingMonths: readonly number[];
   /** Drive from the band's home base, if recorded. */
   driveMinutes: number | null;
+  /** Marked do not contact, or one of its contacts is on the band's opt-out list. */
   doNotContact: boolean;
   /** Stage of the venue's open booking, if any. */
   activeStage: string | null;
@@ -84,7 +87,8 @@ export type DateSlateEntry = {
   factors: DateSlateFactors;
 };
 
-export type DateSlateExclusionKind = "past" | "member_conflict" | "taken" | "in_progress" | "over_drive" | "outside_region";
+export type DateSlateExclusionKind =
+  | "past" | "member_conflict" | "taken" | "in_progress" | "over_drive" | "outside_region" | "unknown_drive" | "unknown_region";
 
 /** A null date means every night; a null venue means every venue. */
 export type DateSlateExclusion = {
@@ -216,8 +220,19 @@ function rank(input: DateSlateInput): Ranked {
       excluded.push({ ...venueBase, kind: "in_progress", reason: `Already in progress (${venue.activeStage})` });
       continue;
     }
-    const overDrive = cap !== null && venue.driveMinutes !== null && venue.driveMinutes > cap;
-    const outsideRegion = regions.size > 0 && Boolean(norm(venue.region)) && !regions.has(norm(venue.region));
+    const driveKnown = venue.driveMinutes !== null && Number.isFinite(venue.driveMinutes) && venue.driveMinutes >= 0;
+    const regionKnown = Boolean(norm(venue.region));
+    const unknown = [
+      ...(cap !== null && !driveKnown ? [{ kind: "unknown_drive" as const, text: `drive time not recorded; your limit is ${cap} min` }] : []),
+      ...(regions.size > 0 && !regionKnown ? [{ kind: "unknown_region" as const, text: `region not recorded; your regions are ${[...new Set(input.regions.map((region) => region.trim()).filter(Boolean))].join(", ")}` }] : [])
+    ];
+    if (unknown.length) {
+      const reason = `${unknown.map((row) => row.text).join("; ")}. Add it in Venues to rank this venue`;
+      excluded.push({ ...venueBase, kind: unknown[0]!.kind, reason: reason.charAt(0).toUpperCase() + reason.slice(1) });
+      continue;
+    }
+    const overDrive = cap !== null && venue.driveMinutes! > cap;
+    const outsideRegion = regions.size > 0 && !regions.has(norm(venue.region));
     const score = venue.fitScore === null || !Number.isFinite(venue.fitScore) ? null : Math.max(0, Math.min(100, Math.round(venue.fitScore)));
     const fit = score === null ? DATE_SLATE_WEIGHTS.fitUnknown : Math.round((score * DATE_SLATE_WEIGHTS.fitMax) / 100);
     const seasonState = programmingWindow(venue.programmingMonths, seasonAt, "UTC").state;
@@ -228,14 +243,13 @@ function rank(input: DateSlateInput): Ranked {
       const routed = routedFrom(venue, date, showsByDate);
       if ((overDrive || outsideRegion) && !routed) continue;
       if (routed) routedNights += 1;
-      const drive = routed || cap === null || venue.driveMinutes === null
-        ? 0 : Math.max(0, Math.round(DATE_SLATE_WEIGHTS.driveMax * (1 - venue.driveMinutes / cap)));
+      const drive = routed || cap === null || !driveKnown
+        ? 0 : Math.max(0, Math.round(DATE_SLATE_WEIGHTS.driveMax * (1 - venue.driveMinutes! / cap)));
       const routing = routed ? DATE_SLATE_WEIGHTS.routing : 0;
       const parts = [
         ...(routed ? [`night after your ${weekday.format(new Date(`${routed.show.date}T00:00:00Z`))} show at ${routed.show.venueName} (${routed.miles} mi)`] : []),
         fitText(venue, score),
-        ...(!routed && venue.driveMinutes !== null ? [`${venue.driveMinutes} min drive`] : []),
-        ...(!routed && venue.driveMinutes === null && cap !== null ? ["drive time not recorded"] : []),
+        ...(!routed && driveKnown ? [`${venue.driveMinutes} min drive`] : []),
         ...(seasonText(seasonState) ? [seasonText(seasonState)!] : [])
       ];
       const reason = parts.join(", ");

@@ -72,18 +72,53 @@ test("past the drive limit is left out with the reason, except the night after a
   assert.equal(unlimited.entries.length, DATE_SLATE_MAX_PER_VENUE);
 });
 
-test("outside the band's regions is left out; an unrecorded region is kept", () => {
+test("outside the band's regions is left out, and so is an unrecorded region", () => {
   const slate = dateSlate(input({
-    venues: [venue("in", { region: "tx" }), venue("out", { region: "OK" }), venue("unknown", { region: null })],
+    venues: [venue("in", { region: "tx", driveMinutes: 30 }), venue("out", { region: "OK", driveMinutes: 30 }), venue("unknown", { region: null, driveMinutes: 30 })],
     regions: ["TX"]
   }));
-  assert.deepEqual([...new Set(slate.entries.map((row) => row.venueId))].sort(), ["in", "unknown"]);
-  assert.deepEqual(slate.excluded.map((row) => [row.venueId, row.reason]), [["out", "OK is outside your regions"]]);
+  assert.deepEqual([...new Set(slate.entries.map((row) => row.venueId))], ["in"]);
+  assert.deepEqual(slate.excluded.map((row) => [row.venueId, row.kind, row.reason]), [
+    ["out", "outside_region", "OK is outside your regions"],
+    ["unknown", "unknown_region", "Region not recorded; your regions are TX. Add it in Venues to rank this venue"]
+  ]);
+  const anywhere = dateSlate(input({ venues: [venue("unknown", { region: "  ", driveMinutes: 30 })], regions: [] }));
+  assert.equal(anywhere.counts.ranked, 3, "no regions set means no region rule is applied");
+});
+
+test("with a drive limit and regions set, an unknown drive time or region never passes, not even the night after a show", () => {
+  const austin = { lat: 30.2672, lng: -97.7431 };
+  const roundRock = { lat: 30.5083, lng: -97.6789 };
+  const rules = { maxDriveMinutes: 90, regions: ["TX"] };
+  const venues = [
+    venue("known", { fitScore: 80, fitSource: "rating", driveMinutes: 30, region: "TX" }),
+    venue("no-drive", { fitScore: 99, fitSource: "rating", driveMinutes: null, region: "TX", ...roundRock }),
+    venue("no-region", { fitScore: 99, fitSource: "rating", driveMinutes: 20, region: null, ...roundRock }),
+    venue("neither", { fitScore: 99, fitSource: "rating", driveMinutes: null, region: "" }),
+    venue("bad-drive", { fitScore: 99, fitSource: "rating", driveMinutes: Number.NaN, region: "TX" })
+  ];
+  const shows = [{ date: "2026-12-11", title: "Example show", venueName: "Example Anchor", ...austin }];
+  const slate = dateSlate(input({ ...rules, venues, shows, taken: [{ date: "2026-12-11", state: "booked" }] }));
+  assert.deepEqual([...new Set(slate.entries.map((row) => row.venueId))], ["known"]);
+  assert.deepEqual(slate.excluded.filter((row) => row.venueId).map((row) => [row.venueId, row.kind, row.reason]), [
+    ["bad-drive", "unknown_drive", "Drive time not recorded; your limit is 90 min. Add it in Venues to rank this venue"],
+    ["neither", "unknown_drive", "Drive time not recorded; your limit is 90 min; region not recorded; your regions are TX. Add it in Venues to rank this venue"],
+    ["no-drive", "unknown_drive", "Drive time not recorded; your limit is 90 min. Add it in Venues to rank this venue"],
+    ["no-region", "unknown_region", "Region not recorded; your regions are TX. Add it in Venues to rank this venue"]
+  ]);
+  for (const id of ["no-drive", "no-region", "neither", "bad-drive"]) {
+    for (const date of ["2026-12-05", "2026-12-12"]) {
+      const pair = dateSlatePair(input({ ...rules, venues, shows }), id, date);
+      assert.equal(pair.status, "excluded", `${id} ${date} cannot be staged`);
+      assert.match(pair.reason, /not recorded/);
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(slate.entries), /not recorded/, "no ranked row carries an unknown");
 });
 
 test("do-not-contact venues never appear, not even as an exclusion; in-progress venues are listed out", () => {
   const slate = dateSlate(input({
-    venues: [venue("closed", { doNotContact: true, fitScore: 100, fitSource: "rating" }), venue("talking", { activeStage: "conversation" }), venue("hall")]
+    venues: [venue("closed", { doNotContact: true, fitScore: 100, fitSource: "rating" }), venue("talking", { activeStage: "conversation" }), venue("hall", { driveMinutes: 30 })]
   }));
   const text = JSON.stringify(slate);
   assert.equal(text.includes("closed"), false);
@@ -123,7 +158,8 @@ test("each row explains itself in one clean line, and the slate is capped per ve
     assert.equal(row.score, row.factors.fit + row.factors.drive + row.factors.season + row.factors.routing);
   }
   assert.deepEqual(bookingCopyLintViolations(JSON.stringify(slate)), []);
-  assert.match(dateSlate(input({ venues: [venue("x")] })).entries[0].reason, /^Fit not scored yet, drive time not recorded$/);
+  assert.match(dateSlate(input({ venues: [venue("x")], maxDriveMinutes: null })).entries[0].reason, /^Fit not scored yet$/);
+  assert.deepEqual(dateSlate(input({ venues: [venue("x")] })).entries, [], "no drive time under a limit is not ranked");
 });
 
 test("empty inputs give an empty slate, never an error", () => {
