@@ -221,7 +221,7 @@ export function AskManagerDrawer({
               Read only. You can look through this band. An owner or member asks the manager and confirms any change.
             </p>
           ) : null}
-          <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto" aria-live="polite">
+          <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2" aria-live="polite">
             {turns.length === 0 ? (
               <div className="flex min-w-0 flex-wrap gap-2">
                 {ASK_MANAGER_STARTERS.map((prompt) => (
