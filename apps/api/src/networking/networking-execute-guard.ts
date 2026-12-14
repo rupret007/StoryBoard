@@ -45,14 +45,16 @@ export async function assertNetworkDraftStillSendable(
   approval: { id: string; sourceKey: string | null; actionType: string; payload: unknown },
   actorLabel: string,
   actorOperatorId: string | null,
-  now: Date
+  now: Date,
+  /** Where the refusal audit row goes. Pass the base client when `db` is a transaction that the throw rolls back. */
+  auditDb: Db = db
 ) {
   const parsed = parseNetworkSourceKey(approval.sourceKey);
   if (!parsed) return;
   if (approval.actionType !== "outbound_email_batch" && approval.actionType !== "outbound_email_send_batch") return;
 
   const refuse = async (code: string, message: string): Promise<never> => {
-    await db.auditEvent.create({
+    await auditDb.auditEvent.create({
       data: {
         artistId, aggregateType: "ApprovalRequest", aggregateId: approval.id, action: "network.execution_refused",
         actorLabel, actorOperatorId, metadata: { code, connectionId: parsed.connectionId, touchId: parsed.touchId }

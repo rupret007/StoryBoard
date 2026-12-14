@@ -2332,9 +2332,11 @@ export class ApprovalsService {
       throw new BadRequestException("Scheduled follow-ups are Gmail drafts.");
     }
 
-    await assertNetworkDraftStillSendable(this.prisma.client, artistId, approvalRow, actorLabel, actorOperatorId, now);
-
     const claimed = await this.prisma.client.$transaction(async (tx) => {
+      // Networking drafts are re-checked on the claim's own transaction, so the
+      // reads and the claim see one snapshot. The refusal audit goes through the
+      // base client: the throw below rolls the transaction back.
+      await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
       // The whole follow-up stop list is rechecked here, in the claim's own
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.
