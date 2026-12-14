@@ -43,6 +43,8 @@ import { OutcomeLearningController } from "./outcome-learning.controller";
 import { OutcomeLearningService } from "./outcome-learning.service";
 import { WeekendBoardService } from "./weekend-board.service";
 import { BookingNextActionsService } from "./booking-next-actions.service";
+import { DateSlateController } from "./date-slate.controller";
+import { DateSlateService } from "./date-slate.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule],
@@ -65,7 +67,8 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     ReplyVoiceController,
     BookingHoldsController,
     DealFlowController,
-    OfferCoachController
+    OfferCoachController,
+    DateSlateController
   ],
   providers: [
     QuietVenuesService,
@@ -89,6 +92,7 @@ import { BookingNextActionsService } from "./booking-next-actions.service";
     OfferCoachService,
     BookingHoldsService,
     DealFlowService,
+    DateSlateService,
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService },
     { provide: BOOKING_FOLLOW_UPS_SCHEDULED, useExisting: BookingFollowUpsService }
   ],

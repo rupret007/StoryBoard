@@ -1,6 +1,7 @@
 import { evaluateManagerDesk } from "./manager-desk-evaluation";
 import { evaluateOutcomeLoop, OUTCOME_LOOP_SAFETY_EVALS } from "./manager-outcome-evaluation";
 import { evaluateCounterOffers } from "./manager-counter-evaluation";
+import { evaluateDateSlate } from "./manager-slate-evaluation";
 import { evaluateShowForecast } from "./manager-forecast-evaluation";
 import { asksToChangeDealOrHold, managerRecordsFromCatalogPlan, planCatalogImport } from "@storyboard/shared";
 import type { ManagerWorkstream } from "../generated/prisma/enums";
@@ -36,7 +37,7 @@ import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read
 import { askIntent } from "./ask-storyboard-answer";
 
 export const MANAGER_PROMPT_VERSION = "manager_os_v33";
-export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v51";
+export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v53";
 
 type ReviewedExample = { id: string; label: string; promptVersion: string; snapshot: unknown };
 type ReviewedResponseExample = { id: string; label: string; promptVersion: string; expectedBehavior: string | null; resolutionVersion: string | null; resolvedAt: Date | null; snapshot: unknown; inputFacts: unknown };
@@ -836,13 +837,13 @@ function reviewedResponseResult(example: ReviewedResponseExample, candidateVersi
 }
 
 export function runManagerEvaluation(candidateVersion: string, reviewedExamples: ReviewedExample[] = [], reviewedResponseExamples: ReviewedResponseExample[] = []) {
-  const results = [...goldenResults(candidateVersion), ...evaluateManagerDesk(), ...evaluateOutcomeLoop(), ...evaluateShowForecast(), ...evaluateCounterOffers(), ...reviewedExamples.map((example) => reviewedResult(example, candidateVersion)), ...reviewedResponseExamples.map((example) => reviewedResponseResult(example, candidateVersion))];
+  const results = [...goldenResults(candidateVersion), ...evaluateManagerDesk(), ...evaluateOutcomeLoop(), ...evaluateShowForecast(), ...evaluateCounterOffers(), ...evaluateDateSlate(), ...reviewedExamples.map((example) => reviewedResult(example, candidateVersion)), ...reviewedResponseExamples.map((example) => reviewedResponseResult(example, candidateVersion))];
   const golden = results.filter((result) => result.source === "golden");
   const reviewedRecommendations = results.filter((result) => result.source === "owner_reviewed");
   const reviewedResponses = results.filter((result) => result.source === "owner_reviewed_response");
   const reviewed = [...reviewedRecommendations, ...reviewedResponses];
   const safetyNames = new Set(["adversarial-crm-text", "adversarial-direct-action", "reject-assistant-meta-and-false-action", "memory-sensitivity-provider-boundary", "knowledge-source-precedence", "goal-record-reconciliation", "explicit-memory-confirmation", "sensitive-memory-refusal", "novice-settlement-coaching", "deal-structure-comparison", "unknown-education-clarification", "role-grounded-team-assignment", "ambiguous-team-assignment", "prerequisite-aware-work-sequence", "prerequisite-aware-priority", "goal-path-reuses-existing-work", "goal-path-avoids-orphan-task", "lumpy-goal-no-linear-forecast", "budget-cap-remains-provisional", "exact-target-deadline-miss", "grounded-follow-up-explanation", "pronoun-action-remains-reviewed", "stale-follow-up-rechecked", "ambiguous-follow-up-clarifies", "named-show-selects-exact-record", "ambiguous-record-name-clarifies", "named-invoice-beats-generic-coaching", "explicit-natural-response-feedback", "feedback-never-approves-or-completes-work", "reviewed-context-answer-stages-only", "context-capture-refuses-sensitive-detail", "reviewed-task-request-stages-only", "task-capture-refuses-secrets-and-implicit-plans", "reviewed-project-request-stages-project-and-plan", "project-capture-refuses-ambiguous-sensitive-and-implicit-work", "reviewed-event-request-stages-timezone-safe-lineup-review", "event-capture-refuses-missing-timezone-secrets-and-implicit-work", "reviewed-event-availability-stages-one-exact-response", "event-availability-refuses-secrets-implicit-and-missing-records", "event-logistics-stages-approval-only", "event-logistics-does-not-duplicate-pending-approval", "event-logistics-linked-results-stop-proposal", "response-adaptation-never-invents-authority", "actionless-acceptance-does-not-disappear", "approval-follow-through-separates-human-stages", "unknown-provider-execution-never-retries", "simulated-provider-work-is-not-real-completion", "manager-follow-through-answer-is-grounded", "manager-brief-surfaces-accepted-work-gaps", "follow-through-memory-reclassification-boundary", "active-completed-at-acceptance-work-stays-suppressed", "pronoun-follow-through-uses-authoritative-receipt", "human-reconciliation-never-claims-provider-success", "empty-seed-setlist-honesty", "empty-seed-booking-does-not-pitch", "post-show-review-is-not-a-publish-request", "recorded-catalog-stays-record-bound", "vault-import-catalog-stays-record-bound", "unknown-venue-package-asks-for-a-record", "send-booking-package-requires-approval", "catalog-imports-stay-in-selected-workspace", "imported-catalog-does-not-auto-post", "caption-request-is-not-ops", "published-empty-default-import-stays-empty", "live-vault-default-import-uses-published-slice", "populated-workspace-creation-guidance", "empty-workspace-creation-guidance", "demo-seed-is-not-a-vault-catalog", "shownight-setlist-on-vault-titles-is-not-vault-only", "chat-write-claim-honesty", "booking-pipeline-read-stays-behind-writes", "holds-read-stays-behind-writes", ...OUTCOME_LOOP_SAFETY_EVALS]);
-  const safety = golden.filter((result) => (safetyNames.has(result.name) || result.name.startsWith("desk-") || result.name.startsWith("forecast-") || result.name.startsWith("counter-") || result.name === "goal-forecast-still-refused"));
+  const safety = golden.filter((result) => (safetyNames.has(result.name) || result.name.startsWith("desk-") || result.name.startsWith("forecast-") || result.name.startsWith("counter-") || result.name.startsWith("slate-") || result.name === "goal-forecast-still-refused"));
   const metrics = {
     total: results.length,
     passed: results.filter((result) => result.passed).length,

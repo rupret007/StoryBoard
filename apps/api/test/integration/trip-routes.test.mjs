@@ -95,3 +95,34 @@ test("open nights around a confirmed gig and a held booking get this band's near
   assert.ok(Array.isArray(viaController.routes), "any band role can read");
   await assert.rejects(controller.list(viewer, {}, other.artistId), (error) => [403, 404].includes(status(error)));
 });
+
+test("venues on the band's opt-out list are never suggested, and a show past midnight blocks both nights", async () => {
+  const { artistId } = await band("optout");
+  const hall = await client.venue.create({ data: { artistId, name: "Example Hall", city: "Austin", region: "TX", ...AUSTIN } });
+  const nearby = async (name, email) => {
+    const row = await client.venue.create({ data: { artistId, name, city: "Round Rock", region: "TX", lat: 30.5083, lng: -97.6789, fitScore: 70 } });
+    await client.contact.create({ data: { artistId, venueId: row.id, fullName: `${name} booker`, email } });
+    return row;
+  };
+  await nearby("Example Exact", "exact@example-exact.test");
+  await nearby("Example Mixed", "Mixed.Booker@Example-Mixed.TEST");
+  await nearby("Example Domain", "talent@shows.example-domain.test");
+  const open = await nearby("Example Open", "open@example-open.test");
+  await client.bookingOptOut.createMany({ data: [
+    { artistId, kind: "email", value: "exact@example-exact.test", source: "manual" },
+    { artistId, kind: "email", value: "mixed.booker@example-mixed.test", source: "manual" },
+    { artistId, kind: "domain", value: "example-domain.test", source: "manual" }
+  ] });
+  const confirmed = await client.bookingOpportunity.create({ data: { artistId, venueId: hall.id, title: "Example Hall show", stage: "confirmed", targetDate: new Date("2026-12-12T00:00:00Z") } });
+  await client.bandEvent.create({ data: { artistId, type: "gig", title: "Example Hall show", status: "confirmed", startsAt: new Date("2026-12-13T02:00:00Z"), venueId: hall.id, opportunityId: confirmed.id } });
+  // 10 PM Sunday Dec 13 to 1 AM Monday Dec 14, Chicago.
+  await client.bandEvent.create({ data: { artistId, type: "gig", title: "Late set", status: "confirmed", startsAt: new Date("2026-12-14T04:00:00Z"), endsAt: new Date("2026-12-14T07:00:00Z") } });
+
+  const trips = await service.list(artistId, now);
+  const [route] = trips.routes;
+  assert.deepEqual(route.openNights.map((night) => night.date), ["2026-12-10", "2026-12-11"]);
+  assert.deepEqual(route.skipped.map((night) => [night.date, night.reason]), [["2026-12-13", "Already booked or held"], ["2026-12-14", "Already booked or held"]]);
+  for (const night of route.openNights) assert.deepEqual(night.venues.map((row) => row.venueId), [open.id], "exact, mixed-case and domain opt-outs are left out");
+  const text = JSON.stringify(trips);
+  for (const hidden of ["Example Exact", "Example Mixed", "Example Domain", "example-"]) assert.equal(text.includes(hidden), false);
+});

@@ -75,6 +75,7 @@ test("the weekly-loop and first-run campaign entries lock delivery to draft_only
       "./follow-ups-panel": { FollowUpsPanel: "follow-ups-panel" },
       "./short-notice-card": { ShortNoticeCard: "short-notice-card" },
       "./weekend-board-card": { WeekendBoardCard: "weekend-board-card" },
+      "./best-dates-card": { BestDatesCard: "best-dates-card" },
       "./trip-routes-card": { TripRoutesCard: "trip-routes-card" },
       "./outcome-learning-card": { OutcomeLearningCard: "outcome-learning-card" },
       "@/lib/api-server": {
@@ -148,6 +149,7 @@ test("the follow-ups panel is given the band cadence, not hardcoded 7 and 14", a
       "./follow-ups-panel": { FollowUpsPanel: "follow-ups-panel" },
       "./short-notice-card": { ShortNoticeCard: "short-notice-card" },
       "./weekend-board-card": { WeekendBoardCard: "weekend-board-card" },
+      "./best-dates-card": { BestDatesCard: "best-dates-card" },
       "./trip-routes-card": { TripRoutesCard: "trip-routes-card" },
       "./outcome-learning-card": { OutcomeLearningCard: "outcome-learning-card" },
       "@/lib/api-server": {
@@ -165,6 +167,7 @@ test("the follow-ups panel is given the band cadence, not hardcoded 7 and 14", a
   const panel = elements(await CampaignPage({ searchParams: Promise.resolve({}) }))
     .find(({ type }) => type === "follow-ups-panel");
   assert.ok(paths.includes("/booking-campaigns/follow-ups/cadence"));
+  assert.ok(paths.includes("/weekend-board/best-dates"));
   assert.deepEqual(panel.props.cadence, { firstDays: 3, secondDays: 5 });
   assert.equal(panel.props.isOwner, true);
   assert.equal(panel.props.canManage, true);

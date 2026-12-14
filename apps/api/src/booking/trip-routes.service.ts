@@ -3,6 +3,8 @@ import { TRIP_ROUTING_DAYS, TRIP_ROUTING_HORIZON_DAYS, isValidIanaTimeZone, trip
 import { dateOnly, eventLocalDate, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
 import { PrismaService } from "../prisma/prisma.service";
+import { gigNights } from "./gig-nights";
+import { optedOutVenueIds } from "./venue-opt-out";
 
 const DAY_MS = 86_400_000;
 const VENUE_SCAN_LIMIT = 1000;
@@ -13,7 +15,9 @@ const place = (venue: { id: string; name: string; city: string; region: string |
 /**
  * Trip routing for one band: open nights around each confirmed or held date
  * and this band's nearby venues for them. Read-only and advisory: names,
- * cities and miles only; no contacts, addresses or time-off notes.
+ * cities and miles only; no contacts, addresses or time-off notes. Venues
+ * reachable through an address on the band's opt-out list are left out like
+ * do-not-contact venues.
  */
 @Injectable()
 export class TripRoutesService {
@@ -29,10 +33,10 @@ export class TripRoutesService {
     const last = lastDay.toISOString().slice(0, 10);
     const venueSelect = { id: true, name: true, city: true, region: true, lat: true, lng: true } as const;
     const activeMember = { artistId, active: true };
-    const [gigs, bookings, venues, blocks, rules] = await Promise.all([
+    const [gigs, bookings, venues, blocks, rules, optedOut] = await Promise.all([
       db.bandEvent.findMany({
         where: { artistId, type: "gig", status: { not: "cancelled" }, startsAt: { gte: new Date(first.getTime() - DAY_MS), lt: new Date(lastDay.getTime() + 2 * DAY_MS) } },
-        select: { id: true, title: true, status: true, startsAt: true, timezone: true, opportunityId: true, venue: { select: venueSelect } },
+        select: { id: true, title: true, status: true, startsAt: true, endsAt: true, timezone: true, opportunityId: true, venue: { select: venueSelect } },
         orderBy: [{ startsAt: "asc" }, { id: "asc" }]
       }),
       db.bookingOpportunity.findMany({
@@ -55,16 +59,19 @@ export class TripRoutesService {
       db.memberUnavailabilityRule.findMany({
         where: { artistId, bandMember: activeMember, startsOn: { lte: lastDay }, OR: [{ untilOn: null }, { untilOn: { gte: first } }] },
         include: timeOffInclude
-      })
+      }),
+      optedOutVenueIds(db, artistId)
     ]);
 
     const busy = new Set<string>();
     const anchors: TripAnchor[] = [];
     const anchoredOpportunities = new Set<string>();
     for (const gig of gigs) {
-      const date = eventLocalDate({ startsAt: gig.startsAt, timezone: gig.timezone?.trim() || zone });
+      const covered = gigNights(gig, zone);
+      const date = covered[0];
       if (!date) continue;
-      busy.add(date);
+      // A show that runs past midnight takes both nights.
+      for (const night of covered) busy.add(night);
       if (gig.opportunityId) anchoredOpportunities.add(gig.opportunityId);
       if (gig.venue && (gig.status === "confirmed" || gig.status === "hold")) {
         anchors.push({ id: `event:${gig.id}`, kind: gig.status === "confirmed" ? "confirmed" : "held", date, title: gig.title, venue: place(gig.venue) });
@@ -95,7 +102,7 @@ export class TripRoutesService {
       anchors,
       busyDates: [...busy],
       away,
-      venues: venues.map((venue) => ({ ...place(venue), doNotContact: venue.doNotContact, fitScore: venue.fitScore, activeStage: venue.opportunities[0]?.stage ?? null }))
+      venues: venues.map((venue) => ({ ...place(venue), doNotContact: venue.doNotContact || optedOut.has(venue.id), fitScore: venue.fitScore, activeStage: venue.opportunities[0]?.stage ?? null }))
     });
     return { ...routing, timezone: zone, truncated: venues.length === VENUE_SCAN_LIMIT, generatedAt: now.toISOString() };
   }

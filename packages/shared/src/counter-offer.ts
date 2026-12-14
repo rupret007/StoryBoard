@@ -18,6 +18,8 @@ export const COUNTER_TIER_LABEL: Record<CounterTier, string> = { safe: "Safe", t
 export const COUNTER_STEP_PERCENT = 15;
 /** The safe ask is at least this much above a guarantee that already clears the floor. */
 export const COUNTER_MIN_RAISE_PERCENT = 5;
+/** Past pay can set the target only with at least this many comparable shows; one or two are noise. */
+export const COUNTER_MEDIAN_MIN_COMPARABLES = 3;
 
 export type CounterOption = {
   tier: CounterTier;
@@ -70,7 +72,8 @@ export function counterOffers(input: OfferEvaluationInput, evaluation: OfferEval
   const travelKnown = atZero.travelMinor !== null;
   const costsMinor = (atZero.travelMinor ?? 0) + (nonNegative(input.expensesMinor) ? input.expensesMinor : 0);
   const floorPay = floorMinor + costsMinor;
-  const median = evaluation.history?.medianMinor ?? null;
+  const history = evaluation.history;
+  const median = history && history.count >= COUNTER_MEDIAN_MIN_COMPARABLES ? history.medianMinor : null;
 
   const safe = roundUp(Math.max(floorPay, offered + 1, raise(offered, COUNTER_MIN_RAISE_PERCENT)));
   const step = Math.max(raise(safe, COUNTER_STEP_PERCENT), safe + OFFER_COUNTER_ROUND_MINOR);

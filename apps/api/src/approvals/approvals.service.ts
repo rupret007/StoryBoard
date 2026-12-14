@@ -49,6 +49,8 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
+import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
+import { dateSlateHoldProblem } from "../booking/date-slate-rows";
 import { applyStageSignal } from "../booking/stage-automation";
 import { assertVenueHoldCanConfirm } from "../booking/venue-hold-review";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
@@ -1821,6 +1823,7 @@ export class ApprovalsService {
     options?: { send: boolean }
   ) {
     const approvalRow = await this.get(artistId, id);
+    const stale = { reason: "" };
     const updated = await this.prisma.client.$transaction(async (tx) => {
       if (approvalRow.actionType === "social_post_batch") {
         await assertSocialOwner(tx, artistId, actorOperatorId);
@@ -1828,6 +1831,14 @@ export class ApprovalsService {
       const sendFields = options?.send
         ? await this.reviewedCampaignSend(tx, artistId, approvalRow)
         : {};
+      if (approvalRow.actionType === DATE_SLATE_HOLD_ACTION) {
+        const problem = await dateSlateHoldProblem(tx, artistId, approvalRow.payload, new Date());
+        if (problem) {
+          stale.reason = problem;
+          await this.expireStaleHoldRequest(tx, artistId, approvalRow, problem, actorLabel, actorOperatorId ?? null);
+          return null;
+        }
+      }
       const changed = await tx.approvalRequest.updateMany({
         where: {
           id,
@@ -1867,8 +1878,36 @@ export class ApprovalsService {
       );
       return row;
     });
+    if (!updated) {
+      throw new ConflictException(
+        `${stale.reason}${/[.!?]$/.test(stale.reason) ? "" : "."} This hold request is out of date, so it was closed and nothing was approved. Ask again from Best dates if the night opens up.`
+      );
+    }
     if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "approved");
     return updated;
+  }
+
+  /** Closes a hold request whose night or venue no longer fits. Expired, not rejected: nobody said no. */
+  private async expireStaleHoldRequest(
+    tx: Prisma.TransactionClient, artistId: string, approval: ApprovalRequest, problem: string, actorLabel: string, actorOperatorId: string | null
+  ) {
+    const expired = await tx.approvalRequest.updateMany({
+      where: { id: approval.id, artistId, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] } },
+      data: { status: ApprovalStatus.expired, payload: { ...(approval.payload as object), staleReason: problem } as object }
+    });
+    if (expired.count !== 1) throw new BadRequestException("Approval is not pending");
+    await tx.auditEvent.create({
+      data: {
+        artistId,
+        severity: AuditSeverity.warning,
+        aggregateType: "ApprovalRequest",
+        aggregateId: approval.id,
+        action: "approval.expired",
+        actorLabel,
+        actorOperatorId,
+        metadata: { actionType: approval.actionType, stale: true }
+      }
+    });
   }
 
   /** An explicit send decision on the saved campaign message, including older draft-only pitches. */
