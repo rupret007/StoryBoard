@@ -364,7 +364,7 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
 
   return (
     <>
-      <header className="sticky top-0 z-20 mt-5 flex min-h-16 min-w-0 flex-col gap-2 overflow-x-hidden border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 py-2 backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
+      <header className="sticky top-0 z-20 mt-5 flex min-h-16 min-w-0 flex-col gap-2 overflow-x-hidden border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="min-w-0 flex-1 pr-3">
             <p className="text-sm font-semibold text-[var(--text-primary)]">StoryBoard</p>

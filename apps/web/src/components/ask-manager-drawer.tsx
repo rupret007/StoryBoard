@@ -181,19 +181,24 @@ export function AskManagerDrawer({
 
   return (
     <>
-      <button
-        type="button"
-        data-testid="ask-manager-button"
-        aria-label="Ask Manager"
-        className="sb-btn-primary fixed right-4 bottom-24 z-40 min-h-11 shadow-lg lg:bottom-28"
-        onClick={() => {
-          dialogRef.current?.showModal();
-          setOpen(true);
-        }}
-      >
-        <MessageSquare className="h-4 w-4" aria-hidden />
-        Ask Manager
-      </button>
+      {/* Phones open Ask Manager from the Ask tab in the bottom bar, so this floating
+          button only shows on desktop, where it cannot cover page content. The
+          wrapper hides it because .sb-btn-primary sets its own display. */}
+      <div className="hidden lg:contents">
+        <button
+          type="button"
+          data-testid="ask-manager-button"
+          aria-label="Ask Manager"
+          className="sb-btn-primary fixed right-4 bottom-24 z-40 min-h-11 shadow-lg lg:bottom-28"
+          onClick={() => {
+            dialogRef.current?.showModal();
+            setOpen(true);
+          }}
+        >
+          <MessageSquare className="h-4 w-4" aria-hidden />
+          Ask Manager
+        </button>
+      </div>
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
@@ -201,7 +206,7 @@ export function AskManagerDrawer({
         onClose={() => setOpen(false)}
         onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
       >
-        <div className="flex h-full flex-col bg-[var(--surface-1)] p-4 shadow-2xl">
+        <div className="flex h-full flex-col bg-[var(--surface-1)] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] shadow-2xl">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id={titleId} className="text-lg font-semibold">Ask Manager</h2>

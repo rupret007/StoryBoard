@@ -74,7 +74,7 @@ async function expectClearOfFloatingChrome(page: Page, targets: Locator) {
       const box = shown ? await element.boundingBox() : null;
       if (!box) continue;
       for (const cover of chrome) {
-        expect(cover).not.toBeNull();
+        if (!cover) continue; // the floating button is hidden on phones
         const overlaps = box.x < cover!.x + cover!.width && cover!.x < box.x + box.width
           && box.y < cover!.y + cover!.height && cover!.y < box.y + box.height;
         expect(overlaps, `${position}: ${await element.evaluate((node) => node.outerHTML.slice(0, 120))}`).toBe(false);
@@ -98,6 +98,79 @@ test("the floating Ask Manager button never covers the end of the money pages on
   const money = page.getByTestId("show-money");
   await expectClearOfFloatingChrome(page, money.getByLabel("Bonus (USD)"));
   await expectClearOfFloatingChrome(page, money.locator("button, input, select, summary, a"));
+});
+
+/**
+ * Scroll the whole page in steps. At each step, the floating Ask Manager button
+ * (if shown) must not cover any visible control or card inside main, and the
+ * phone tab bar must not cover one either once the page is scrolled to its end.
+ */
+async function expectNoOverlapWhileScrolling(page: Page, label: string) {
+  const height = page.viewportSize()!.height;
+  const total = await page.evaluate(() => document.documentElement.scrollHeight);
+  const problems: string[] = [];
+  for (let y = 0; y <= total; y += Math.round(height / 2)) {
+    await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+    await page.waitForTimeout(50);
+    const atEnd = await page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2);
+    const hits = await page.evaluate((checkTabBar) => {
+      const visible = (el: Element) => (el as HTMLElement).checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true });
+      const box = (el: Element | null) => {
+        if (!el || !visible(el)) return null;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? r : null;
+      };
+      const covers = [
+        { name: "Ask Manager button", rect: box(document.querySelector("[data-testid=ask-manager-button]")) },
+        ...(checkTabBar ? [{ name: "tab bar", rect: box(document.querySelector("[data-testid=band-tab-bar]")) }] : [])
+      ];
+      const main = document.getElementById("main")!;
+      const targets = [...main.querySelectorAll("a, button, input, select, textarea, summary, [role=button], section, article, [class*='rounded-xl'], [class*='rounded-lg']")];
+      const found: string[] = [];
+      for (const el of targets) {
+        if (el.closest("[data-app-chrome]")) continue;
+        const r = box(el);
+        if (!r) continue;
+        if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+        for (const cover of covers) {
+          const c = cover.rect;
+          if (!c) continue;
+          if (r.left < c.right && c.left < r.right && r.top < c.bottom && c.top < r.bottom) {
+            found.push(cover.name + " covers " + el.tagName.toLowerCase() + " \"" + (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40) + "\"");
+          }
+        }
+      }
+      return found;
+    }, atEnd);
+    for (const hit of hits) problems.push("scroll " + y + ": " + hit);
+    if (atEnd) break;
+  }
+  expect([...new Set(problems)], label).toEqual([]);
+}
+
+test("the Ask Manager button never covers controls or cards on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { event } = await createMoneyBand(page, 33);
+
+  await page.goto("/manager");
+  await expect(page.getByRole("main")).toBeVisible();
+  await expectNoOverlapWhileScrolling(page, "/manager");
+
+  await page.goto("/money?month=" + day(33).slice(0, 7));
+  await expect(page.getByRole("main")).toBeVisible();
+  await expectNoOverlapWhileScrolling(page, "/money");
+
+  await page.goto("/operations/events/" + event.id);
+  await expect(page.getByTestId("show-money")).toBeVisible();
+  await expectNoOverlapWhileScrolling(page, "show money");
+
+  // Phones reach Ask Manager from the Ask tab instead of the floating button.
+  await expect(page.getByTestId("band-tab-ask")).toBeVisible();
+  await expect(page.getByTestId("ask-manager-button")).toBeHidden();
+
+  // The viewport opts into the device safe areas.
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute("content");
+  expect(viewport).toContain("viewport-fit=cover");
 });
 
 test("deal, deposit, expense, profit, shares and an invoice draft on a phone, with nothing sent",async ({ page, context }) => {
@@ -169,4 +242,113 @@ test("deal, deposit, expense, profit, shares and an invoice draft on a phone, wi
 
   expect(outside).toEqual([]);
   expect(writes.filter((write) => /approval|send|telegram|gmail|stripe|invoices/i.test(write))).toEqual([]);
+});
+
+test("desktop shows the floating Ask Manager button and it opens the dialog", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await createMoneyBand(page, 35);
+  await page.goto("/manager");
+  const button = page.getByTestId("ask-manager-button");
+  await expect(button).toBeVisible();
+  await expect(page.getByTestId("band-tab-bar")).toHaveCount(0);
+  await button.click();
+  await expect(page.getByRole("dialog", { name: "Ask Manager" })).toBeVisible();
+});
+
+test("a phone tab bar keeps its tabs above the home indicator safe area", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createMoneyBand(page, 36);
+  await page.goto("/manager");
+  const bar = page.getByTestId("band-tab-bar");
+  await expect(bar).toBeVisible();
+  await expect(page.getByTestId("band-tab-ask")).toBeVisible();
+  // Headless Chromium reports a zero safe-area inset, so check the padding is wired
+  // to the inset rather than a pixel value.
+  await expect(bar).toHaveClass(/pb-\[env\(safe-area-inset-bottom\)\]/);
+  const wired = await bar.evaluate((el) => el.className.includes("safe-area-inset-bottom"));
+  expect(wired).toBe(true);
+});
+
+// Fractional widths (1023-1024 CSS px) cannot be emulated reliably here: device
+// metrics take whole pixels and iframe widths snap. test/safe-area-breakpoints.test.mjs
+// checks the phone queries are the exact complement of Tailwind lg instead.
+
+/**
+ * Emulate a notched phone's safe-area insets through CDP. Returns false when the
+ * browser does not support the override, so the caller can fall back.
+ */
+async function setSafeAreaInsets(page: Page, insets: { top: number; bottom: number; left: number; right: number }) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Emulation.setSafeAreaInsetsOverride" as never, { insets } as never);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function expectClearOfInsets(
+  target: import("@playwright/test").Locator,
+  viewport: { width: number; height: number },
+  insets: { top: number; bottom: number; left: number; right: number },
+  label: string
+) {
+  await expect(target, label).toBeVisible();
+  const box = (await target.boundingBox())!;
+  expect(box.y, label + " top").toBeGreaterThanOrEqual(insets.top);
+  expect(box.y + box.height, label + " bottom").toBeLessThanOrEqual(viewport.height - insets.bottom);
+  expect(box.x, label + " left").toBeGreaterThanOrEqual(insets.left);
+  expect(box.x + box.width, label + " right").toBeLessThanOrEqual(viewport.width - insets.right);
+}
+
+for (const shape of [
+  { name: "portrait", viewport: { width: 390, height: 844 }, insets: { top: 47, bottom: 34, left: 0, right: 0 } },
+  { name: "landscape", viewport: { width: 844, height: 390 }, insets: { top: 0, bottom: 21, left: 47, right: 47 } }
+]) {
+  test("the Ask Manager drawer clears the safe-area insets in " + shape.name, async ({ page }) => {
+    await page.setViewportSize(shape.viewport);
+    await createMoneyBand(page, shape.name === "portrait" ? 38 : 41);
+    await page.goto("/manager");
+    await expect(page.getByRole("main")).toBeVisible();
+    const emulated = await setSafeAreaInsets(page, shape.insets);
+    test.skip(!emulated, "this Chromium cannot emulate safe-area insets");
+
+    const tabAsk = page.getByTestId("band-tab-ask");
+    if (await tabAsk.isVisible()) await tabAsk.click();
+    else await page.getByTestId("ask-manager-button").click();
+    const dialog = page.getByRole("dialog", { name: "Ask Manager" });
+    await expect(dialog).toBeVisible();
+    // Confirm the override reached CSS before judging the geometry.
+    const insetTop = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:fixed;padding-top:env(safe-area-inset-top)";
+      document.body.appendChild(probe);
+      const value = getComputedStyle(probe).paddingTop;
+      probe.remove();
+      return value;
+    });
+    expect(insetTop).toBe(shape.insets.top + "px");
+
+    await expectClearOfInsets(dialog.getByRole("button", { name: "Close Ask Manager" }), shape.viewport, shape.insets, "Close");
+    await expectClearOfInsets(dialog.locator("textarea"), shape.viewport, shape.insets, "textarea");
+    await expectClearOfInsets(dialog.getByRole("button", { name: "Send to the manager" }), shape.viewport, shape.insets, "Send");
+  });
+}
+
+test("the tab bar and mobile header clear the safe-area insets on a notched phone", async ({ page }) => {
+  const viewport = { width: 390, height: 844 };
+  const insets = { top: 47, bottom: 34, left: 0, right: 0 };
+  await page.setViewportSize(viewport);
+  await createMoneyBand(page, 39);
+  await page.goto("/manager");
+  await expect(page.getByRole("main")).toBeVisible();
+  const emulated = await setSafeAreaInsets(page, insets);
+  test.skip(!emulated, "this Chromium cannot emulate safe-area insets");
+  const bar = page.getByTestId("band-tab-bar");
+  await expect(bar).toBeVisible();
+  for (const tab of await bar.locator("a, button").all()) {
+    await expectClearOfInsets(tab, viewport, insets, "tab " + (await tab.innerText()));
+  }
+  const header = page.locator("header.sticky").first();
+  await expectClearOfInsets(header.getByRole("button", { name: "Open navigation" }), viewport, insets, "header menu button");
 });

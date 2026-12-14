@@ -24,15 +24,18 @@ function tabActive(href: string, pathname: string | null) {
 /**
  * Phone destinations for the band-manager loop. Desktop keeps the full sidebar.
  * Start hidden so the server HTML matches the first client render; the effect
- * shows the bar only on a phone. Reading matchMedia in the initial state
+ * shows the bar only on a phone.
+ * The query is the exact complement of Tailwind lg (min-width: 64rem), so a
+ * fractional width such as 1023.5px still gets the bar. The bottom padding keeps
+ * the tabs above the home indicator now that the viewport uses viewport-fit=cover. Reading matchMedia in the initial state
  * hydrates a different tree on a phone and throws React 418.
  */
 export function BandTabBar() {
   const pathname = usePathname();
   const [phone, setPhone] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 1023px)");
-    const sync = () => setPhone(query.matches);
+    const query = window.matchMedia("(min-width: 64rem)");
+    const sync = () => setPhone(!query.matches);
     sync();
     query.addEventListener("change", sync);
     return () => query.removeEventListener("change", sync);
@@ -43,7 +46,7 @@ export function BandTabBar() {
       aria-label="Band manager"
       data-app-chrome
       data-testid="band-tab-bar"
-      className="fixed inset-x-0 bottom-0 z-40 overflow-x-hidden border-t border-[var(--border)] bg-[var(--canvas)]/95 backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 overflow-x-hidden border-t border-[var(--border)] bg-[var(--canvas)]/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur lg:hidden"
     >
       <ul className="mx-auto flex max-w-lg">
         {tabs.map((tab) => {
