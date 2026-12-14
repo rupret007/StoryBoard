@@ -403,9 +403,19 @@ function subjectLine(ctx: StarterContext): string {
   if (kind === "band" && ask === "co_bill") return `${them} and ${us}`;
   if (kind === "band" && ask === "show_trade") return `Trading shows with ${them}`;
   if (kind === "band" && ask === "opener") return `${them}, a slot question`;
+  if (kind === "band") return `${us} here`;
   if (kind === "promoter") return `${us}, a question`;
   if (kind === "scene" && ask === "feature") return `${them} and ${us}`;
+  if (kind === "venue_staff") return `${us}, saying hi`;
   return `Hello from ${us}`;
+}
+
+const OTHER_BAND: Record<string, string> = { "rad dad": "Stalemate", stalemate: "Rad Dad" };
+
+/** Jeff's two bands name each other. Any other band is named alone. */
+function bandsLine(artistName: string): string {
+  const other = OTHER_BAND[networkNameKey(artistName)];
+  return other ? `${artistName} and ${other}` : artistName;
 }
 
 function askSentence(ctx: StarterContext, offerSlot: boolean): string {
@@ -413,31 +423,33 @@ function askSentence(ctx: StarterContext, offerSlot: boolean): string {
   const show = ctx.linkedShow;
   const owed = ctx.openWeOwe;
   if (kind === "promoter") {
-    return "I'm not asking for a date. I want to know what you look for in a local band and how you like people to write you.";
+    return "No date ask. I'm just curious what you look for in a local band and how you like people to get in touch.";
   }
   if (SLOT_ASKS.has(ask)) {
     if (offerSlot && show && ask === "opener") {
-      return `I can offer the opening slot at ${show.venueName} on ${show.dayLabel} if you want it. If you don't, say so and I'll drop it.`;
+      return `We've got a show at ${show.venueName} on ${show.dayLabel}, want to open it?`;
     }
     if (offerSlot && show && ask === "co_bill") {
-      return `I can offer a co-bill slot at ${show.venueName} on ${show.dayLabel} if you want it. If you don't, say so and I'll drop it.`;
+      return `We've got a show at ${show.venueName} on ${show.dayLabel}, want to hop on it?`;
     }
     if (offerSlot && owed) {
-      return `I owe you ${owed.what}, so I can put that on a bill if you want it. If you don't, I'll leave it.`;
+      return `I still owe you ${owed.what}, want to cash it in on one of our shows?`;
     }
     if (offerSlot && show && ask === "show_trade") {
-      return `We've got ${show.venueName} on ${show.dayLabel}. I can put you on that one if you'll do the same for us later.`;
+      return `We've got a show at ${show.venueName} on ${show.dayLabel}, want to hop on it? We'd take one of yours down the road.`;
     }
-    if (ask === "co_bill") return "I'm not offering a slot. I only want to know if sharing a bill sometime would interest you.";
-    if (ask === "opener") return "I'm not offering a slot. I only want to know if opening a show sometime would interest you.";
-    return "I'm not offering a date. I only want to know if trading shows sometime would interest you.";
+    if (ask === "co_bill") return "Would you be into sharing a bill sometime?";
+    if (ask === "opener") return "Would you be into opening a show for us sometime?";
+    return "Would you be into swapping shows sometime?";
   }
   if (kind === "scene" && ask === "feature") {
-    if (ctx.sceneRole === "photographer") return "If you shoot shows and want to come to one, I'll put you on the list. Nothing is attached here.";
-    if (ctx.sceneRole === "fb_group") return "If the group shares local shows, I can send a date when we have one. I won't drop a pile of posts in there.";
-    return "If you feature local bands, I can send one song when you want it. I'm not attaching anything in this note.";
+    if (ctx.sceneRole === "photographer") return "If you shoot shows, come to one of ours and I'll put you on the list.";
+    if (ctx.sceneRole === "fb_group") return "If the group shares local shows, I'll send you a date when we've got one.";
+    return "If you ever feature local bands, I can send you one of our songs.";
   }
-  return "No favor in this short note. I just like knowing the people who are out on the same weeks I am too.";
+  if (kind === "venue_staff") return "Figured I'd say hi to the people running rooms around here.";
+  if (kind === "scene") return "Figured I'd say hi since we're both around the local scene.";
+  return "Always good to meet another band out here. Would be cool to cross paths at a show sometime.";
 }
 
 /** A kind × ask the templates cover. Others fall back to hello. */
@@ -455,14 +467,13 @@ export function conversationStarterDraft(input: StarterContext): NetworkDraft {
     evidence.push(`Played ${ctx.playedVenue.name} on ${ctx.playedVenue.lastSeenOn}`);
   }
   if (ctx.introducerName) {
-    facts.push(`${ctx.introducerName} suggested I reach out.`);
+    facts.push(`${ctx.introducerName} said I should say hi.`);
     evidence.push(`Introducer ${ctx.introducerName}`);
   }
-  if (!facts.length) facts.push("I don't have a shared room or a person to name, so this note stays plain.");
   const offerSlot = SLOT_ASKS.has(ctx.ask) && slotEvidence(ctx);
   if (offerSlot && ctx.linkedShow) evidence.push(`Upcoming show at ${ctx.linkedShow.venueName} on ${ctx.linkedShow.dayLabel}`);
   if (offerSlot && ctx.openWeOwe) evidence.push(`Open we owe: ${ctx.openWeOwe.what}`);
-  const self = `I'm Jeff, I play in ${ctx.artistName} and Stalemate around DFW.`;
+  const self = `I'm Jeff, I play in ${bandsLine(ctx.artistName)} around DFW.`;
   const body = [greetFor(ctx), [...facts, self, askSentence(ctx, offerSlot)].join(" "), "Jeff"].join("\n\n");
   return { subject: subjectLine(ctx), body, evidence };
 }
@@ -471,20 +482,19 @@ export type NudgeContext = Pick<StarterContext, "artistName" | "theirName" | "fi
 
 export function networkNudgeDraft(ctx: NudgeContext): NetworkDraft {
   const stripped = ctx.starterSubject.replace(/^re:\s*/i, "").trim();
+  const line = ctx.kind === "band"
+    ? "I figured I'd float my last message back up in case it got buried. No worries either way."
+    : `Jeff from ${ctx.artistName} again. I'm floating my last message back up in case it got buried. No worries if the timing's off.`;
   return {
     subject: stripped || `Note from ${ctx.artistName}`,
-    body: [
-      greetFor(ctx),
-      `I sent a note earlier and I'm bumping it once. I'm Jeff from ${ctx.artistName}. If it's a no, that's fine and I won't write again.`,
-      "Jeff"
-    ].join("\n\n"),
+    body: [greetFor(ctx), line, "Jeff"].join("\n\n"),
     evidence: []
   };
 }
 
 const VOICE_BANS: readonly RegExp[] = [
   /\bi hope\b/i,
-  /\breaching out\b/i,
+  /\breach(?:ing)? out\b/i,
   /\btouch(?:ing)? base\b/i,
   /\bsynergy\b/i,
   /\bopportunit(?:y|ies)\b/i,
@@ -498,7 +508,27 @@ const VOICE_BANS: readonly RegExp[] = [
   /\bto whom it may concern\b/i,
   /\bleverage\b/i,
   /\bjust following up\b/i,
-  /\bper my last\b/i
+  /\bper my last\b/i,
+  // Talk about the message itself, or a disclaimer
+  /\bthis (?:short )?(?:note|message|email)\b/i,
+  /\bshort note\b/i,
+  /\bno favou?r\b/i,
+  /\bi don'?t have\b/i,
+  /\bplain\b/i,
+  /\bi'?m not (?:offering|asking)\b/i,
+  /\bsay so and\b/i,
+  /\bi can offer\b/i,
+  /\bif you want it\b/i,
+  /\bbumping\b/i,
+  // Robotic stock phrases
+  /\bi wanted to\b/i,
+  /\bi(?:'m| am) writing\b/i,
+  /\bfeel free\b/i,
+  /\blet me know\b/i,
+  /\bhappy to\b/i,
+  /\b(?:love|like) to connect\b/i,
+  /\bpick your brain\b/i,
+  /\bat your convenience\b/i
 ];
 
 function voiceBody(body: string) {
@@ -529,8 +559,8 @@ export function networkDraftVoiceProblems(draft: Pick<NetworkDraft, "subject" | 
   if (lines.some((line) => /^(thanks|thank you|best|cheers|sincerely|regards|warmly|yours truly)\b/i.test(line))) problems.push("signature block");
   const words = wordCount(body);
   if (role === "nudge") {
-    if (words < 15 || words > 70) problems.push("length");
-  } else if (words < 40 || words > 80) problems.push("length");
+    if (words < 12 || words > 45) problems.push("length");
+  } else if (words < 20 || words > 70) problems.push("length");
   return problems;
 }
 

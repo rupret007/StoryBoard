@@ -304,8 +304,8 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(body.preview.body.includes("Reply 'unsubscribe'"), false);
   assert.equal(body.preview.headers, undefined);
   assert.ok(Array.isArray(body.evidence));
-  assert.match(body.preview.body, /not offering a slot/);
-  assert.doesNotMatch(body.preview.body, /I can offer/);
+  assert.match(body.preview.body, /into sharing a bill sometime/);
+  assert.doesNotMatch(body.preview.body, /want to hop on it/);
 
   const twin = await call("POST", "/networking/connections", {
     kind: "scene", name: "Same Inbox", sceneRole: "blog", contact: { fullName: "Booker Alias", email: "booker+shows@example.com" }

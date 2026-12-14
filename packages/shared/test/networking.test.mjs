@@ -159,35 +159,35 @@ test("conversation starters use only record evidence, sound like Jeff, and pass 
   const bare = conversationStarterDraft(starter());
   assert.equal(bare.subject, "Bad Genes and Rad Dad");
   assert.equal(bare.evidence.length, 0);
-  assert.match(bare.body, /not offering a slot/);
-  assert.doesNotMatch(bare.body, /Tower|Sam|suggested I reach out|I saw you/);
+  assert.match(bare.body, /into sharing a bill sometime/);
+  assert.doesNotMatch(bare.body, /Tower|Sam|said I should say hi|I saw you/);
   const introduced = conversationStarterDraft(starter({ ask: "hello", introducerName: "Sam" }));
-  assert.match(introduced.body, /Sam suggested I reach out/);
+  assert.match(introduced.body, /Sam said I should say hi/);
   assert.deepEqual(introduced.evidence, ["Introducer Sam"]);
   assert.doesNotMatch(introduced.body, /I saw you|note from the green room/);
   const venueOnly = conversationStarterDraft(starter({
     ask: "co_bill", playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" }
   }));
   assert.match(venueOnly.body, /I saw you at Tower Theatre on Jan 12/);
-  assert.match(venueOnly.body, /not offering a slot/);
-  assert.doesNotMatch(venueOnly.body, /I can offer/);
+  assert.match(venueOnly.body, /into sharing a bill sometime/);
+  assert.doesNotMatch(venueOnly.body, /We've got a show|want to hop on it/);
   const slotted = conversationStarterDraft(starter({
     ask: "co_bill",
     playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" },
     linkedShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" }
   }));
-  assert.match(slotted.body, /co-bill slot at Tower Theatre on June 16/);
+  assert.match(slotted.body, /show at Tower Theatre on June 16, want to hop on it/);
   assert.ok(slotted.evidence.some((line) => line.startsWith("Played")));
   assert.ok(slotted.evidence.some((line) => line.startsWith("Upcoming show")));
   const opener = conversationStarterDraft(starter({
     ask: "opener", linkedShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" }
   }));
-  assert.match(opener.body, /opening slot at Tower Theatre on June 16/);
-  assert.match(conversationStarterDraft(starter({ ask: "opener" })).body, /not offering a slot/);
+  assert.match(opener.body, /show at Tower Theatre on June 16, want to open it/);
+  assert.match(conversationStarterDraft(starter({ ask: "opener" })).body, /into opening a show for us sometime/);
   const nudge = networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Re: Bad Genes and Rad Dad" });
   assert.equal(nudge.subject, "Bad Genes and Rad Dad");
   assert.doesNotMatch(nudge.subject, /^re:/i);
-  assert.match(nudge.body, /bumping it once/);
+  assert.match(nudge.body, /float my last message back up/);
   assert.deepEqual(networkDraftProblems(nudge, "nudge"), []);
   const shoot = conversationStarterDraft(starter({ kind: "scene", ask: "feature", sceneRole: "photographer" }));
   assert.match(shoot.body, /shoot shows/);
@@ -198,6 +198,60 @@ test("conversation starters use only record evidence, sound like Jeff, and pass 
   const flagged = networkDraftVoiceProblems(bad);
   assert.ok(flagged.length >= 3, flagged.join(","));
   assert.ok(flagged.some((problem) => /hope|reaching out|opportunity|signature/i.test(problem)));
+});
+
+test("drafts read like Jeff texting a peer: no meta talk, no duplicate band, one short nudge line", () => {
+  const show = { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" };
+  const evidence = { playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" }, introducerName: "Sam", openWeOwe: { what: "a slot" }, linkedShow: show };
+  const metaOrStock = /this note|no favor|i don't have|short note|plain|not offering|say so and|i can offer|if you want it|bumping|suggested I reach out|just following up|\bre:/i;
+  for (const [kind, asks] of Object.entries(NETWORK_ASKS_BY_KIND)) {
+    for (const ask of asks) {
+      for (const firstName of [null, "Sam"]) {
+        for (const facts of [{}, evidence, { linkedShow: show }, { openWeOwe: { what: "a slot" } }]) {
+          const draft = conversationStarterDraft(starter({ kind, ask, firstName, sceneRole: kind === "scene" ? "blog" : null, ...facts }));
+          const label = `${kind} ${ask}\n${draft.body}`;
+          assert.deepEqual(networkDraftProblems(draft), [], label);
+          assert.doesNotMatch(draft.body, metaOrStock, label);
+          assert.match(draft.body, /\n\nJeff$/, label);
+        }
+      }
+    }
+    for (const firstName of [null, "Sam"]) {
+      const nudge = networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName, kind, starterSubject: "Re: Hello" });
+      assert.deepEqual(networkDraftProblems(nudge, "nudge"), [], `${kind} nudge\n${nudge.body}`);
+      assert.doesNotMatch(`${nudge.subject}\n${nudge.body}`, /\bre:|following up|sorry|still waiting|haven'?t heard/i);
+      assert.equal(nudge.body.split("\n\n").length, 3);
+    }
+  }
+
+  const quiet = conversationStarterDraft(starter({ ask: "hello" }));
+  assert.match(quiet.body, /^Hey,\n\nI'm Jeff, I play in Rad Dad and Stalemate around DFW\./);
+  assert.equal(quiet.evidence.length, 0);
+  assert.doesNotMatch(quiet.body, /Tower|Sam|I saw you/);
+
+  const stalemate = conversationStarterDraft(starter({ artistName: "Stalemate", ask: "hello" }));
+  assert.match(stalemate.body, /I play in Stalemate and Rad Dad around DFW/);
+  assert.doesNotMatch(stalemate.body, /Stalemate and Stalemate/);
+  const other = conversationStarterDraft(starter({ artistName: "Bad Genes", theirName: "Low Fi", ask: "hello" }));
+  assert.match(other.body, /I play in Bad Genes around DFW/);
+  assert.doesNotMatch(other.body, /Stalemate|Rad Dad/);
+
+  assert.notEqual(
+    conversationStarterDraft(starter({ kind: "venue_staff", ask: "hello" })).body,
+    conversationStarterDraft(starter({ kind: "scene", ask: "hello" })).body
+  );
+  assert.notEqual(
+    conversationStarterDraft(starter({ kind: "band", ask: "hello" })).body,
+    conversationStarterDraft(starter({ kind: "venue_staff", ask: "hello" })).body
+  );
+
+  for (const phrase of [
+    "This note stays short.", "No favor here.", "I don't have a room to name.", "A short note, nothing big.",
+    "I'm keeping this plain.", "I wanted to say hi.", "Feel free to write back.", "Let me know what you think.", "I'm writing to say hi."
+  ]) {
+    const flagged = networkDraftVoiceProblems({ subject: "Hello from Rad Dad", body: `Hey,\n\nI'm Jeff and I play in Rad Dad around DFW. ${phrase} Would you be into swapping shows sometime, or sharing a bill?\n\nJeff` });
+    assert.ok(flagged.length >= 1, phrase);
+  }
 });
 
 test("compliance footer is personal-only and booking pitches stay on the old helper", () => {
