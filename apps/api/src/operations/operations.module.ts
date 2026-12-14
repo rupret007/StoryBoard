@@ -13,6 +13,8 @@ import { SettlementSheetController } from "./settlement-sheet.controller";
 import { SettlementSheetService } from "./settlement-sheet.service";
 import { ShowPromotionController } from "./show-promotion.controller";
 import { ShowPromotionService } from "./show-promotion.service";
+import { ShowMoneyController } from "./show-money.controller";
+import { ShowMoneyService } from "./show-money.service";
 
-@Module({ imports: [AuthModule, ApprovalsModule], controllers: [BandAssetsController, EventsController, MemberUnavailabilityController, TimeOffRulesController, RehearsalsController, SongsController, SetlistsController, ProjectsController, DealsController, DocumentTemplatesController, InvoicesController, ExpensesController, SettlementsController, FansController, LedgerController, MerchController, SettlementSheetController, AdvancePacketController, ShowPromotionController], providers: [BandAssetsService, OperationsService, FansService, LedgerService, MerchService, SettlementSheetService, AdvancePacketService, ShowPromotionService], exports: [OperationsService] })
+@Module({ imports: [AuthModule, ApprovalsModule], controllers: [BandAssetsController, EventsController, MemberUnavailabilityController, TimeOffRulesController, RehearsalsController, SongsController, SetlistsController, ProjectsController, DealsController, DocumentTemplatesController, InvoicesController, ExpensesController, SettlementsController, FansController, LedgerController, MerchController, SettlementSheetController, AdvancePacketController, ShowPromotionController, ShowMoneyController], providers: [BandAssetsService, OperationsService, FansService, LedgerService, MerchService, SettlementSheetService, AdvancePacketService, ShowPromotionService, ShowMoneyService], exports: [OperationsService] })
 export class OperationsModule {}

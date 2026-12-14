@@ -9,6 +9,8 @@ import type { FanCounts } from "../../../fans/fans-client";
 import type { EventDayOfResponse } from "@/lib/types";
 import type { MerchItem, MerchSale, MerchSummary } from "../../merch-cards";
 import { DayOfClient } from "./day-of-client";
+import type { ShowMoneyResponse } from "@/lib/money";
+import { ShowMoneyCard } from "./show-money-card";
 
 export default async function EventDayOfPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -47,6 +49,10 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
           ? error.message
           : "The show export could not be loaded. Reload to try again."
       }))
+    : null;
+  // A failed load says so. It never renders as zeros.
+  const money = data.event.type === "gig"
+    ? await serverApiFetch<ShowMoneyResponse>(`/show-money/${encodeURIComponent(id)}`, options).catch(() => "unavailable" as const)
     : null;
   return <div className="space-y-6">
     <PageHeader title={data.event.title} description="Run the assigned set from a recorded cursor, keep the show-day checkpoints honest, and record after-show facts without inventing a result." />
@@ -89,5 +95,8 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
       </p>
     ) : null}
     <DayOfClient key={`${artistId}:${id}`} artistId={artistId} initialData={data} accessState={accessState} merch={merch} />
+    {money === "unavailable"
+      ? <p id="money" role="alert" className="text-sm text-[var(--text-secondary)]">Money for this show could not be loaded. Reload to try again.</p>
+      : money ? <ShowMoneyCard key={`money:${artistId}:${id}`} artistId={artistId} canManage={accessState === "manage"} isOwner={role === "owner"} initial={money} /> : null}
   </div>;
 }
