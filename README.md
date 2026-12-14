@@ -178,6 +178,7 @@ data" in the PostHog project.
 | `pnpm test:e2e` | Resets that test DB, builds production artifacts, and runs Playwright Chromium journeys in `apps/web/e2e` |
 | `pnpm test:e2e:mobile-visual` | Same harness, limited to the 390×844 band-manager visual check. Full-page PNGs go to gitignored `apps/web/e2e-artifacts/mobile-390/` |
 | `pnpm manager:eval` | Build the API and run the offline Manager safety/usefulness gate |
+| `pnpm smoke:live` | Read-only [post-deploy browser smoke](docs/pilot-deployment.md#post-deploy-browser-smoke) against `SMOKE_BASE_URL` |
 | `pnpm infra:up` / `infra:down` | Docker Postgres 16 + Redis 7 |
 | `pnpm container:up` / `container:down` | Local container bundle |
 | `pnpm db:generate` / `db:migrate` / `db:seed` / `db:studio` | Prisma client, migrations, seed, Studio |

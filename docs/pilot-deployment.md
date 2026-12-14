@@ -76,6 +76,62 @@ planned row and exclusion before applying. Rad Dad and Stalemate need deliberate
 separate import selections. Do not opt into all parked songs because Stalemate
 now has an active workspace. Feed selection and song provenance stay explicit.
 
+## Post-deploy browser smoke
+
+Run this from a checkout with dependencies and Chromium installed
+(`pnpm install --frozen-lockfile`, then
+`pnpm --filter @storyboard/web exec playwright install chromium`). A deploy
+script calls it after the new release is serving, and treats a nonzero exit as a
+failed deploy:
+
+```bash
+SMOKE_BASE_URL=https://storyboard.example.com SMOKE_RELEASE="$SENTRY_RELEASE" \
+  pnpm smoke:live || ./rollback.sh   # rollback.sh is your own script
+```
+
+It opens each page at 390×844 (touch) and 1280×800: the signed-out gate, demo
+login through `/api/auth/dev/login` when enabled, Today, venues, booking, the
+booking inbox, campaigns, Show-Day, Stage mode, team, Grok Bot, and Manager. A
+page fails on a load error, console or page error, any 4xx/5xx response (the
+signed-out 401/403 refusals are expected), horizontal overflow, or, on the
+phone, a tap target under 44px.
+
+**It is read-only.** It navigates and reads, clicks nothing, and submits no
+forms. Any non-GET request from a page to the deploy is aborted and reported as
+a failure. Demo login does create an ordinary session.
+
+| Variable | Meaning |
+| --- | --- |
+| `SMOKE_BASE_URL` | Web origin to check. Default `http://localhost:3000` |
+| `SMOKE_API_URL` | API base. Default `<base>/api` |
+| `SMOKE_OUT_DIR` | Report and failure screenshots. Default gitignored `smoke-artifacts/<time>/` |
+| `SMOKE_REQUIRE_LOGIN` | `1` fails when demo login is disabled; otherwise signed-in pages are skipped |
+| `SMOKE_RELEASE` | Sentry release to check. Falls back to `release` in `/api/health` if the API reports one |
+| `SENTRY_AUTH_TOKEN` | Optional, read-only (`event:read`). Without it the Sentry check is skipped |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | Required with the token |
+| `SENTRY_BASE_URL` | Self-hosted Sentry. Default `https://sentry.io` |
+
+With a token, the run also asks for unresolved issues first seen in the release.
+The token is sent only as a request header and is never printed or written to
+the report. Issues that have not reached Sentry when the run ends are not
+counted.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All checks passed (skips are listed in the table) |
+| 1 | A browser check failed, or nothing ran |
+| 2 | Sentry has new issues in this release |
+| 3 | The Sentry query failed |
+| 4 | Bad configuration |
+
+`report.json` in the out dir holds every row. Failure screenshots can show
+workspace data, so treat that directory like the app itself.
+
+`pnpm smoke:local` runs the same gate in CI against servers it starts on
+localhost. It **resets and re-seeds** the database named by
+`STORYBOARD_TEST_DATABASE_URL`, and needs the production build from
+`pnpm test:e2e` made with the same `E2E_WEB_URL` and `E2E_API_URL`.
+
 ## Persistence, backup and restart acceptance
 
 Before real data entry, use [backup and restore](backup-restore.md) to back up

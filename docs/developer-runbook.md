@@ -1626,6 +1626,9 @@ gitignored `apps/web/e2e-artifacts/mobile-390/` and still checks horizontal
 overflow, console errors, page errors, and 44px primary targets. The 375×667
 invitation and team-control cases stay in `pilot-phone-controls.spec.ts`.
 
+`pnpm smoke:local` and `pnpm smoke:live` run the read-only
+[post-deploy browser smoke](pilot-deployment.md#post-deploy-browser-smoke).
+
 On Linux CI images, use `playwright install --with-deps chromium` to install
 the operating-system packages as well. macOS needs only the command above.
 Hosted Quality on the pull-request or `main` tip is the authority for the
