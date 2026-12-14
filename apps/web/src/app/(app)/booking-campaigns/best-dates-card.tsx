@@ -22,7 +22,8 @@ function stageError(cause: unknown) {
   if (typeof message === "string" && /Nothing was staged\.$/.test(message) && message.length <= 200) return `${message} Reload to see the latest Best dates.`;
   return operatorActionErrorMessage(cause,
     "Could not check whether the hold request was staged. Open Approvals before you tap again.", [
-      ["A hold request for this venue and night was already decided in Approvals.", "A hold request for this venue and night was already decided. Check Approvals."],
+      ["A hold request for this venue and night was already approved in Approvals.", "A hold request for this venue and night was already approved. Check Approvals."],
+      ["Another hold request for this venue and night was just decided. Reload Best dates before you ask again.", "Another hold request for this venue and night was just decided. Reload Best dates before you ask again."],
       ["Choose a venue and night from Best dates.", "Reload the page, then choose a venue and night from Best dates."]
     ]);
 }
@@ -74,7 +75,7 @@ export function BestDatesCard({ slate, loadError, artistId, canManage }: {
       <section aria-labelledby="best-dates-heading" data-testid="best-dates">
         <h2 id="best-dates-heading" className="text-lg font-semibold">Best dates</h2>
         <p className="text-sm text-slate-300">
-          Venues and open nights for this band over the next {slate.weeks} weeks, best first. Nights with anyone away and venues past your drive limit are left out.
+          Venues and open nights for this band over the next {slate.weeks} weeks, best first. Nights with anyone away are left out, and so are venues past your drive limit, outside your regions, or missing the drive time or region those rules need.
         </p>
         {slate.entries.length ? (
           <ol className="mt-3 space-y-2" aria-label="Best venue and night pairs">
@@ -104,7 +105,7 @@ export function BestDatesCard({ slate, loadError, artistId, canManage }: {
           <div className="mt-3 text-sm">
             <p className="font-medium">No good dates found</p>
             <p className="text-slate-300">
-              {counts.openNights === 0 ? "Every night in this window is taken or has someone away." : counts.venues === 0 ? "Add venues in Venues to see pairs here." : "Every venue is in progress, past your drive limit, or outside your regions."}
+              {counts.openNights === 0 ? "Every night in this window is taken or has someone away." : counts.venues === 0 ? "Add venues in Venues to see pairs here." : "Every venue is in progress, past your drive limit, outside your regions, or missing a drive time or region. Check Left out below."}
             </p>
           </div>
         )}
@@ -121,7 +122,7 @@ export function BestDatesCard({ slate, loadError, artistId, canManage }: {
         ) : null}
         <p className="mt-2 text-xs text-slate-400">
           Showing {counts.shown} of {counts.ranked} good pairs. {canManage ? "Ask for a hold adds a request to Approvals; you still ask the venue yourself. " : ""}
-          {counts.hiddenDoNotContact ? `${counts.hiddenDoNotContact} do-not-contact venue${counts.hiddenDoNotContact === 1 ? " is" : "s are"} never listed. ` : ""}
+          {counts.hiddenDoNotContact ? `${counts.hiddenDoNotContact} do-not-contact or opted-out venue${counts.hiddenDoNotContact === 1 ? " is" : "s are"} never listed. ` : ""}
           Times are read in {slate.timezone}.
         </p>
       </section>

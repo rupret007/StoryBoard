@@ -54,7 +54,7 @@ test("rows show venue, night and one plain reason; one tap stages a hold request
   assert.match(words, /Your rating 80\/100, 30 min drive, booking now/);
   assert.match(words, /Sam away/);
   assert.match(words, /200 min drive; your limit is 90/);
-  assert.match(words, /1 do-not-contact venue is never listed/);
+  assert.match(words, /1 do-not-contact or opted-out venue is never listed/);
   const tap = buttons(tree);
   assert.equal(tap.length, 2);
   assert.ok(tap.every((button) => /\bmin-h-11\b/.test(button.props.className)));
@@ -83,6 +83,16 @@ test("a refused stage shows the server reason; an unclear failure says to check 
   await flush();
   tree = component.render(props);
   assert.match(text(tree), /Could not check whether the hold request was staged\. Open Approvals before you tap again\./);
+  for (const [server, shown] of [
+    ["A hold request for this venue and night was already approved in Approvals.", "A hold request for this venue and night was already approved. Check Approvals."],
+    ["Another hold request for this venue and night was just decided. Reload Best dates before you ask again.", "Another hold request for this venue and night was just decided. Reload Best dates before you ask again."]
+  ]) {
+    failure = Object.assign(new Error(server), { status: 409 });
+    buttons(tree)[1].props.onClick();
+    await flush();
+    tree = component.render(props);
+    assert.equal(elements(tree).find(({ props }) => props?.role === "alert")?.props.children, shown);
+  }
 });
 
 test("viewers see the slate without a stage button", () => {
@@ -98,6 +108,8 @@ test("empty and failed loads are said plainly; copy is clean", () => {
   assert.match(text(empty), /No good dates found/);
   assert.match(text(empty), /Every night in this window is taken or has someone away\./);
   assert.equal(buttons(empty).length, 0);
+  const allLeftOut = component.render({ slate: slate({ entries: [], counts: { nights: 8, openNights: 6, venues: 3, ranked: 0, shown: 0, hiddenDoNotContact: 0 } }), loadError: false, artistId: "test-band", canManage: true });
+  assert.match(text(allLeftOut), /Every venue is in progress, past your drive limit, outside your regions, or missing a drive time or region\. Check Left out below\./);
   const failed = component.render({ slate: null, loadError: true, artistId: "test-band", canManage: true });
   assert.match(text(failed), /Best dates could not be loaded\. Reload to try again\./);
   const source = readFileSync(new URL("../src/app/(app)/booking-campaigns/best-dates-card.tsx", import.meta.url), "utf8");
