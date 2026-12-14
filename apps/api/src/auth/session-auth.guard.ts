@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { AuthService } from "./auth.service";
+import { markDevBypassRequest } from "./dev-login-guard";
 
 @Injectable()
 export class SessionAuthGuard implements CanActivate {
@@ -19,7 +20,12 @@ export class SessionAuthGuard implements CanActivate {
     }
     const op = await this.auth.loadOperatorOrThrow(session.operatorId);
     req.storyboardSession = session;
-    req.storyboardOperator = op;
+    if (this.auth.isDevBypassSession(op, session)) {
+      markDevBypassRequest();
+      req.storyboardOperator = { ...op, devBypass: true };
+    } else {
+      req.storyboardOperator = op;
+    }
     return true;
   }
 }

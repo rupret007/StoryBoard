@@ -2,11 +2,13 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
 import type { StoryboardAdapterRegistry } from "./adapters/adapter.types";
-import { buildAdapterRegistry, cred, type IntegrationEnvSlice } from "./build-registry";
+import { buildAdapterRegistry, cred, integrationEnvSlice, type IntegrationEnvSlice } from "./build-registry";
+import { currentRequestGoogleMode, currentRequestIsDevBypass, DevLoginGoogleBlockedException } from "../auth/dev-login-guard";
 import { SecretBox } from "./crypto/secret-box";
 import type { GoogleAuthForRegistry } from "./google-auth.types";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
-import { GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { RealGmailInboxReader, revokeGoogleGrant, type GmailReadOnlyClientFactory, type InboxReaderAdapter } from "./adapters/gmail/gmail-inbox-reader.adapter";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS, withGoogleAuthHealth } from "./google-auth-health";
 
 @Injectable()
@@ -20,32 +22,25 @@ export class AdapterRegistryResolver {
   ) {}
 
   private envSlice(): IntegrationEnvSlice {
-    return {
-      GOOGLE_CLIENT_ID: this.config.get<string | undefined>("GOOGLE_CLIENT_ID"),
-      GOOGLE_CLIENT_SECRET: this.config.get<string | undefined>(
-        "GOOGLE_CLIENT_SECRET"
-      ),
-      GOOGLE_OAUTH_REFRESH_TOKEN: this.config.get<string | undefined>(
-        "GOOGLE_OAUTH_REFRESH_TOKEN"
-      ),
-      GOOGLE_CALENDAR_DEFAULT_ID: this.config.get<string | undefined>(
-        "GOOGLE_CALENDAR_DEFAULT_ID"
-      ),
-      GOOGLE_DRIVE_ROOT_FOLDER_ID: this.config.get<string | undefined>(
-        "GOOGLE_DRIVE_ROOT_FOLDER_ID"
-      ),
-      BANDSINTOWN_APP_ID: this.config.get<string | undefined>(
-        "BANDSINTOWN_APP_ID"
-      ),
-      TICKETMASTER_API_KEY: this.config.get<string | undefined>(
-        "TICKETMASTER_API_KEY"
-      )
-    };
+    return integrationEnvSlice(this.config);
   }
 
+  /**
+   * Adapters for this band. A Dev login request never gets a real Google
+   * adapter: when the band has a real connection this throws the 403.
+   */
   async resolveForArtist(artistId: string): Promise<StoryboardAdapterRegistry> {
     const env = this.envSlice();
+    // A job queued by Dev login has no HTTP request left. It still must not
+    // open the band's stored grant or the shared refresh token: mock adapters,
+    // and no read of the encrypted token.
+    if (currentRequestIsDevBypass() && currentRequestGoogleMode() === "mock") {
+      return buildAdapterRegistry({ ...env, GOOGLE_OAUTH_REFRESH_TOKEN: undefined });
+    }
     const override = await this.googleOverrideForArtist(artistId, env);
+    if (override && currentRequestIsDevBypass()) {
+      throw new DevLoginGoogleBlockedException();
+    }
     if (override) {
       const registry = buildAdapterRegistry(env, override);
       const onRevoked = () => this.markReconnectRequired(artistId);
@@ -60,6 +55,32 @@ export class AdapterRegistryResolver {
   }
 
   /**
+   * Same as resolveForArtist for showing provider modes. A Dev login request
+   * sees the band's Google providers as mock instead of a 403, and
+   * `googleBlocked` says why.
+   */
+  async resolveForDisplay(artistId: string): Promise<{ registry: StoryboardAdapterRegistry; googleBlocked: boolean }> {
+    if (currentRequestIsDevBypass()) {
+      const env = this.envSlice();
+      // A Dev-login job has no HTTP request. Drop the shared refresh token
+      // here too, so a display read cannot open real Gmail after the request.
+      const registry = currentRequestGoogleMode() === "mock"
+        ? buildAdapterRegistry({ ...env, GOOGLE_OAUTH_REFRESH_TOKEN: undefined })
+        : buildAdapterRegistry(env);
+      return { registry, googleBlocked: true };
+    }
+    return { registry: await this.resolveForArtist(artistId), googleBlocked: false };
+  }
+
+  /** Throws the Dev login 403 when this request would reach the band's real Google connection. */
+  async assertRealGoogleAllowed(artistId: string): Promise<void> {
+    if (!currentRequestIsDevBypass()) return;
+    if (await this.googleOverrideForArtist(artistId, this.envSlice())) {
+      throw new DevLoginGoogleBlockedException();
+    }
+  }
+
+  /**
    * True only when this band has an active Google connection that decrypts and
    * can construct adapters. A deployment-wide GOOGLE_OAUTH_REFRESH_TOKEN is not
    * enough — that path is shared across every band.
@@ -67,6 +88,46 @@ export class AdapterRegistryResolver {
   async artistHasGoogleConnection(artistId: string): Promise<boolean> {
     const override = await this.googleOverrideForArtist(artistId, this.envSlice());
     return override != null;
+  }
+
+  /**
+   * The inbox reader for this band's own Google connection, only when the
+   * stored scopes include gmail.readonly. The deployment-wide refresh token is
+   * never used to read an inbox, and a Dev login request never reads one.
+   */
+  async inboxReaderForArtist(artistId: string, clientFactory?: GmailReadOnlyClientFactory): Promise<InboxReaderAdapter | null> {
+    if (currentRequestIsDevBypass()) throw new DevLoginGoogleBlockedException();
+    const override = await this.googleOverrideForArtist(artistId, this.envSlice());
+    if (!override?.scopes || !override.scopes.includes(GMAIL_READONLY_SCOPE)) return null;
+    const reader = new RealGmailInboxReader(
+      { clientId: override.clientId, clientSecret: override.clientSecret, refreshToken: override.refreshToken },
+      clientFactory
+    );
+    return withGoogleAuthHealth(reader, () => this.markReconnectRequired(artistId));
+  }
+
+  /**
+   * Revokes this band's stored Google grant at Google. Returns false when there
+   * is no usable stored grant or Google could not be reached; the caller still
+   * deletes the stored tokens.
+   */
+  async revokeGoogleGrantForArtist(artistId: string, revoke: typeof revokeGoogleGrant = revokeGoogleGrant): Promise<boolean> {
+    const env = this.envSlice();
+    const row = await this.prisma.client.integrationConnection.findUnique({
+      where: { artistId_provider: { artistId, provider: GOOGLE_CONNECTION_PROVIDER } },
+      select: { encryptedSecrets: true }
+    });
+    const wrap = row?.encryptedSecrets as { blob?: unknown } | null | undefined;
+    if (typeof wrap?.blob !== "string" || !this.secretBox.configured() || !cred(env.GOOGLE_CLIENT_ID) || !cred(env.GOOGLE_CLIENT_SECRET)) return false;
+    try {
+      const secrets = this.secretBox.decryptJson<GoogleStoredSecretsV1>(wrap.blob);
+      if (!cred(secrets.refreshToken)) return false;
+      await revoke({ clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET!, refreshToken: secrets.refreshToken.trim() });
+      return true;
+    } catch {
+      this.log.warn(`google grant revoke did not complete for artist ${artistId}`);
+      return false;
+    }
   }
 
   /**

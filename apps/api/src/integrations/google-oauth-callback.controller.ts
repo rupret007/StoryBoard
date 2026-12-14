@@ -8,8 +8,9 @@ import { RolePolicyService } from "../auth/role-policy.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { SecretBox } from "./crypto/secret-box";
-import { GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
+import { OAuthPkceStore } from "./oauth-pkce-store";
 import { verifyOAuthState } from "./oauth-state";
 
 const STATE_TTL_MS = 15 * 60 * 1000;
@@ -23,7 +24,8 @@ export class GoogleOAuthCallbackController {
     private readonly auth: AuthService,
     private readonly membership: MembershipService,
     private readonly roles: RolePolicyService,
-    private readonly queue: StoryboardQueueService
+    private readonly queue: StoryboardQueueService,
+    private readonly pkce: OAuthPkceStore
   ) {}
 
   @Get("callback")
@@ -58,6 +60,9 @@ export class GoogleOAuthCallbackController {
     if (!operator || operator.id !== st.operatorId) {
       return failRedirect("session_mismatch");
     }
+    if (operator.devBypass === true) {
+      return failRedirect("dev_login_blocked");
+    }
     try {
       await this.membership.assertMembership(operator.id, st.artistId);
       await this.roles.assertOwner(operator.id, st.artistId);
@@ -79,9 +84,16 @@ export class GoogleOAuthCallbackController {
       clientSecret.trim(),
       redirectUri.trim()
     );
+    if (!st.nonce) {
+      return failRedirect("pkce_required");
+    }
+    const codeVerifier = await this.pkce.take(st.nonce);
+    if (!codeVerifier) {
+      return failRedirect("state_replayed");
+    }
     let tokens;
     try {
-      const exchanged = await oauth2.getToken(code.trim());
+      const exchanged = await oauth2.getToken({ code: code.trim(), codeVerifier });
       tokens = exchanged.tokens;
     } catch {
       return failRedirect("token_exchange_failed");
@@ -147,6 +159,10 @@ export class GoogleOAuthCallbackController {
       });
     } catch {
       /* enqueue is best-effort */
+    }
+    if (st.access === "inbox_read") {
+      const reading = scopes.includes(GMAIL_READONLY_SCOPE) ? "on" : "not_granted";
+      return reply.code(302).redirect(`${webUrl}/booking-inbox?googleConnected=1&inboxReading=${reading}`);
     }
     return reply.code(302).redirect(`${webUrl}/?googleConnected=1`);
   }

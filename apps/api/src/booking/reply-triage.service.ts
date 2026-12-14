@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import {
   isLoggedReplyThread,
   buildReplyTriage,
@@ -143,7 +144,9 @@ export class ReplyTriageService {
       this.prisma.client.artistBookingReplySettings.findUnique({
         where: { artistId }, select: { syncEnabled: true, lastSyncedAt: true, lastSyncError: true }
       }),
-      this.registry.resolveForArtist(artistId)
+      currentRequestIsDevBypass()
+        ? this.registry.resolveForDisplay(artistId).then((display) => display.registry)
+        : this.registry.resolveForArtist(artistId)
     ]);
     return {
       ...buildReplyTriage(items),

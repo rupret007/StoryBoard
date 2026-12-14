@@ -1,4 +1,5 @@
-import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired, isConfirmedGmailRejection } from "./gmail-provider-guard";
+import { assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, isConfirmedGmailRejection } from "./gmail-provider-guard";
+import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
@@ -2060,6 +2061,10 @@ export class ApprovalsService {
         `Execution not enabled for action type: ${approvalRow.actionType}`
       );
     }
+    if (currentRequestIsDevBypass()) {
+      // Before the one-shot claim, so a refused Dev login execute leaves the approval executable.
+      await this.registryResolver.assertRealGoogleAllowed(artistId);
+    }
     const dryRun = options?.dryRun === true;
     const actorOperatorId = options?.actorOperatorId ?? null;
     const now = new Date();
@@ -2151,16 +2156,21 @@ export class ApprovalsService {
       });
     }
 
-    if (gmailRealRequired() && (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch")) {
+    if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
       // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
       // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
       const gmailAdapters = await this.registryResolver.resolveForArtist(artistId);
-      const artistConnection = await this.registryResolver.artistHasGoogleConnection(artistId);
-      assertGmailProviderReady(
-        approvalRow.actionType,
-        { mode: gmailAdapters.gmail.mode, source: classifyGmailSource(artistConnection, gmailAdapters.gmail.mode) },
-        true
-      );
+      // Test doubles that only stub resolveForArtist are mock providers with no
+      // stored grant. A missing lookup is not a read-only connection.
+      const lookupConnection = this.registryResolver.artistHasGoogleConnection;
+      const artistConnection = typeof lookupConnection === "function"
+        ? await lookupConnection.call(this.registryResolver, artistId)
+        : false;
+      const readiness = { mode: gmailAdapters.gmail.mode, source: classifyGmailSource(artistConnection, gmailAdapters.gmail.mode) };
+      if (gmailRealRequired()) {
+        assertGmailProviderReady(approvalRow.actionType, readiness, true);
+      }
+      assertReadonlyGrantDoesNotSimulate(approvalRow.actionType, readiness, artistConnection);
     }
 
     const followUpContext = approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch"

@@ -5,8 +5,9 @@ import { Mail } from "lucide-react";
 import { apiBaseUrl, apiFetch } from "@/lib/api";
 
 type StatusResponse = {
-  googleConnection: { status: string; hasEncryptedSecrets: boolean; reconnectRequired?: boolean };
+  googleConnection: { status: string; hasEncryptedSecrets: boolean; reconnectRequired?: boolean; readAccessNeeded?: boolean };
   googleOauthConfigured?: boolean;
+  googleConnectBlocked?: "dev_login" | null;
 };
 
 type GmailState = "connected" | "absent" | "reconnect";
@@ -23,9 +24,10 @@ export function gmailBannerState(conn: StatusResponse["googleConnection"]): Gmai
  * connects or reconnects.
  */
 export function ConnectGmailBanner({ artistId, artistName }: { artistId: string; artistName: string }) {
-  const [result, setResult] = useState<{ artistId: string; state: GmailState | "unavailable"; oauthConfigured?: boolean } | null>(null);
-  const state = result?.artistId === artistId ? result.state : null;
-  const oauthConfigured = result?.artistId === artistId ? result.oauthConfigured : undefined;
+  const [result, setResult] = useState<{ artistId: string; state: GmailState | "unavailable"; oauthConfigured?: boolean; devLogin?: boolean; readAccess?: boolean } | null>(null);
+  const current = result?.artistId === artistId ? result : null;
+  const state = current?.state ?? null;
+  const oauthConfigured = current?.oauthConfigured;
 
   useEffect(() => {
     let cancelled = false;
@@ -35,6 +37,8 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
           setResult({
             artistId,
             state: gmailBannerState(res.googleConnection),
+            devLogin: res.googleConnectBlocked === "dev_login",
+            readAccess: res.googleConnection.readAccessNeeded === true,
             ...(typeof res.googleOauthConfigured === "boolean" ? { oauthConfigured: res.googleOauthConfigured } : {})
           });
         }
@@ -57,8 +61,9 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
   }
   const reconnect = state === "reconnect";
   const oauthOff = oauthConfigured === false;
+  const devLogin = current?.devLogin === true;
 
-  const connectHref = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
+  const connectHref = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}${current?.readAccess ? "&access=inbox_read" : ""}`;
   return (
     <aside
       data-app-chrome
@@ -82,13 +87,15 @@ export function ConnectGmailBanner({ artistId, artistName }: { artistId: string;
           )}
         </span>
       </span>
-      {oauthOff ? (
+      {oauthOff || devLogin ? (
         <span className="inline-flex w-full shrink-0 flex-col gap-2 sm:w-auto">
           <span className="inline-flex w-fit items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Preview</span>
           <button type="button" disabled className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-[var(--accent)] px-4 font-semibold text-[var(--on-accent)] opacity-60 sm:w-auto">
             {reconnect ? "Reconnect Gmail" : "Connect Gmail"}
           </button>
-          <span className="text-xs text-[var(--text-secondary)]">Credentials are not configured on this server yet.</span>
+          <span className="text-xs text-[var(--text-secondary)]">
+            {devLogin ? "Dev login is a shared preview, so it can’t connect Gmail. Sign in with Google to connect it." : "Credentials are not configured on this server yet."}
+          </span>
         </span>
       ) : (
         <a

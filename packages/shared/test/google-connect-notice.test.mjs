@@ -26,7 +26,8 @@ test("every callback failure code reads as plain English and never echoes the co
     token_exchange_failed: /choose Connect Gmail or Reconnect Gmail/i,
     no_refresh_token_retry_with_consent: /connect Gmail again/,
     oauth_not_configured: /Ask the person who runs StoryBoard/,
-    encryption_not_configured: /Ask the person who runs StoryBoard/
+    encryption_not_configured: /Ask the person who runs StoryBoard/,
+    dev_login_blocked: /Sign in with Google/
   };
   for (const [code, nextStep] of Object.entries(nextSteps)) {
     const notice = googleConnectNotice({ error: code });
@@ -49,4 +50,18 @@ test("unknown or hostile codes get a generic message; an error wins over success
   assert.equal(googleConnectNotice({ connected: "1", error: "access_denied" }).tone, "error");
   assert.equal(googleConnectNotice({}), null);
   assert.equal(googleConnectNotice({ connected: "0" }), null);
+});
+
+test("Connect inbox reading says whether Gmail read access was granted", () => {
+  const on = googleConnectNotice({ connected: "1", inboxReading: "on" });
+  assert.equal(on.tone, "success");
+  assert.match(on.detail, /never sends, marks mail read or changes labels/);
+  assert.match(on.detail, /Turn it off/);
+  const notGranted = googleConnectNotice({ connected: "1", inboxReading: "not_granted" });
+  assert.equal(notGranted.tone, "error");
+  assert.match(notGranted.detail, /Connect inbox reading/);
+  assert.equal(googleConnectNotice({ connected: "1", inboxReading: "<b>" }).title, "Gmail connected");
+  for (const notice of [on, notGranted, googleConnectNotice({ error: "dev_login_blocked" })]) {
+    assert.deepEqual(bookingCopyLintViolations(`${notice.title} ${notice.detail}`), []);
+  }
 });

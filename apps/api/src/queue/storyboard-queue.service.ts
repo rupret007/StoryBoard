@@ -8,6 +8,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue, Worker } from "bullmq";
 import Redis from "ioredis";
 import { reportFailedJob } from "../observability/sentry";
+import { assertJobDevMarker, runAsJob, stampJobDevOrigin } from "./job-dev-origin";
 import { WorkflowJobProcessorService } from "../workflow-automation/workflow-job-processor.service";
 import {
   approvalNotifyJobId,
@@ -57,10 +58,13 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     const managerScheduleScanMs = this.config.get<number>("MANAGER_SCHEDULE_SCAN_MS") ?? FIFTEEN_MINUTES_MS;
 
     if (this.config.get<string>("ENABLE_QUEUE_WORKER") !== "false") {
+      // Startup has no HTTP request. Stamp these false so they are ordinary
+      // jobs, and any child they queue inherits that.
+      const background = () => stampJobDevOrigin({});
       void this.queue
         .add(
           "task.check-overdue",
-          {},
+          background(),
           {
             repeat: { every: repeatMs },
             jobId: "repeat-task-check-overdue"
@@ -69,11 +73,11 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
         .catch((e) =>
           this.log.warn(`schedule task.check-overdue failed: ${String(e)}`)
         );
-      if (this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) void this.queue.add("booking-replies.sync", {}, { repeat: { every: replySyncMs }, jobId: "repeat-booking-replies-sync" }).catch((e) => this.log.warn(`schedule booking-replies.sync failed: ${String(e)}`));
+      if (this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) void this.queue.add("booking-replies.sync", background(), { repeat: { every: replySyncMs }, jobId: "repeat-booking-replies-sync" }).catch((e) => this.log.warn(`schedule booking-replies.sync failed: ${String(e)}`));
       void this.queue
         .add(
           "followup.check-stale",
-          {},
+          background(),
           {
             repeat: { every: repeatMs },
             jobId: "repeat-followup-check-stale"
@@ -85,7 +89,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "urgent.telegram.scan",
-          {},
+          background(),
           {
             repeat: { every: repeatMs },
             jobId: "repeat-urgent-telegram-scan"
@@ -97,7 +101,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "digest.generate.daily",
-          {},
+          background(),
           {
             repeat: { every: digestDailyMs },
             jobId: "repeat-digest-daily"
@@ -109,7 +113,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "digest.generate.weekly",
-          {},
+          background(),
           {
             repeat: { every: digestWeeklyMs },
             jobId: "repeat-digest-weekly"
@@ -121,7 +125,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       void this.queue
         .add(
           "manager.schedule.scan",
-          {},
+          background(),
           {
             repeat: { every: managerScheduleScanMs },
             jobId: "repeat-manager-schedule-scan"
@@ -137,9 +141,9 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     }
     this.worker = new Worker(
       STORYBOARD_ENRICHMENT_QUEUE,
-      async (job) => job.name === BOOKING_AGENT_RUN_JOB
+      async (job) => runAsJob(job, () => job.name === BOOKING_AGENT_RUN_JOB
         ? this.runScheduledBookingAgent(job.data.artistId)
-        : this.jobProcessor.process(job),
+        : this.jobProcessor.process(job)),
       { connection: this.connection }
     );
     this.worker.on("failed", reportFailedJob);
@@ -157,8 +161,10 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
   async syncBookingAgentSchedule(artistId: string, active: boolean) {
     const key = bookingAgentSchedulePrefix + artistId;
     if (active && this.bookingAgentSchedulerEnabled()) {
+      const data = stampJobDevOrigin({ artistId });
+      assertJobDevMarker(data);
       await this.queue?.upsertJobScheduler(key, { every: FIFTEEN_MINUTES_MS }, {
-        name: BOOKING_AGENT_RUN_JOB, data: { artistId }, opts: { removeOnComplete: true, removeOnFail: 100 }
+        name: BOOKING_AGENT_RUN_JOB, data, opts: { removeOnComplete: true, removeOnFail: 100 }
       });
     } else {
       await this.queue?.removeJobScheduler(key);
@@ -171,18 +177,43 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       .map(({ key }) => key.slice(bookingAgentSchedulePrefix.length));
   }
 
-  async enqueueVenueEnrich(venueId: string) {
-    if (!this.queue) {
-      return;
+  /**
+   * Drops schedules a Dev login session armed. Startup calls this before it
+   * rewrites the rest, so those bands are not re-armed without the stamp.
+   */
+  async clearDevLoginBookingAgentSchedules(): Promise<string[]> {
+    const rows = await this.queue?.getJobSchedulers() ?? [];
+    const cleared: string[] = [];
+    for (const row of rows) {
+      if (!row.key.startsWith(bookingAgentSchedulePrefix)) continue;
+      const data = row.template?.data as { originatedFromDevLogin?: unknown } | undefined;
+      if (data?.originatedFromDevLogin !== true) continue;
+      await this.queue?.removeJobScheduler(row.key);
+      const artistId = row.key.slice(bookingAgentSchedulePrefix.length);
+      cleared.push(artistId);
+      this.log.warn(`cleared dev-login booking agent schedule for artist ${artistId}`);
     }
-    await this.queue.add("venue.enrich", { venueId });
+    return cleared;
+  }
+
+  /**
+   * Every newly queued job carries `originatedFromDevLogin` and
+   * `jobPayloadVersion`. A request uses that session. A running job passes its
+   * stamp to children. A queue with no session is stamped false.
+   */
+  private async addJob(name: string, data: Record<string, unknown>, opts?: Parameters<Queue["add"]>[2]) {
+    if (!this.queue) return;
+    const stamped = stampJobDevOrigin(data);
+    assertJobDevMarker(stamped);
+    await this.queue.add(name, stamped, opts);
+  }
+
+  async enqueueVenueEnrich(venueId: string) {
+    await this.addJob("venue.enrich", { venueId });
   }
 
   async enqueueResearchRefresh(artistId: string, city?: string) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("research.refresh", { artistId, city });
+    await this.addJob("research.refresh", { artistId, city });
   }
 
   async enqueueInviteSend(input: {
@@ -193,14 +224,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     artistName: string;
     role: string;
   }) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add(
-      "invite.send",
-      { ...input },
-      { jobId: inviteSendJobId(input.inviteId) }
-    );
+    await this.addJob("invite.send", { ...input }, { jobId: inviteSendJobId(input.inviteId) });
   }
 
   async enqueueApprovalNotify(input: {
@@ -209,24 +233,11 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     event: ApprovalNotifyEvent;
     occurredAtMs?: number;
   }) {
-    if (!this.queue) {
-      return;
-    }
     const occurredAtMs = input.occurredAtMs ?? Date.now();
-    await this.queue.add(
+    await this.addJob(
       "approval.notify",
-      {
-        artistId: input.artistId,
-        approvalId: input.approvalId,
-        event: input.event
-      },
-      {
-        jobId: approvalNotifyJobId(
-          input.approvalId,
-          input.event,
-          occurredAtMs
-        )
-      }
+      { artistId: input.artistId, approvalId: input.approvalId, event: input.event },
+      { jobId: approvalNotifyJobId(input.approvalId, input.event, occurredAtMs) }
     );
   }
 
@@ -235,20 +246,14 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     inviteeEmail: string;
     role: string;
   }) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("membership.invite_accepted", input);
+    await this.addJob("membership.invite_accepted", { ...input });
   }
 
   async enqueueIntegrationConnectionChanged(input: {
     artistId: string;
     provider: string;
   }) {
-    if (!this.queue) {
-      return;
-    }
-    await this.queue.add("integration.connection_changed", input);
+    await this.addJob("integration.connection_changed", { ...input });
   }
 
   readiness() {

@@ -6,6 +6,8 @@ export type SessionPayloadV1 = {
   v: 1;
   operatorId: string;
   currentArtistId: string | null;
+  /** Set only on sessions Dev login (AUTH_DEV_BYPASS) created. */
+  devBypass?: true;
   iat: number;
   exp: number;
 };
@@ -54,6 +56,9 @@ export function verifySessionPayload(
     return null;
   }
   if (parsed.currentArtistId !== null && typeof parsed.currentArtistId !== "string") {
+    return null;
+  }
+  if (parsed.devBypass !== undefined && parsed.devBypass !== true) {
     return null;
   }
   if (typeof parsed.exp !== "number" || Date.now() > parsed.exp) {

@@ -31,6 +31,7 @@ import { WorkflowEmailService } from "./workflow-email.service";
 import { WorkflowNotificationService } from "./workflow-notification.service";
 import { WorkflowNotifyPreferenceService } from "./workflow-notify-preference.service";
 import { WorkflowTelegramService } from "./workflow-telegram.service";
+import { runAsJob } from "../queue/job-dev-origin";
 
 function startOfUtcDay(d: Date): Date {
   return new Date(
@@ -75,6 +76,10 @@ export class WorkflowJobProcessorService {
   ) {}
 
   async process(job: Job): Promise<Record<string, unknown>> {
+    return runAsJob(job, () => this.dispatch(job));
+  }
+
+  private async dispatch(job: Job): Promise<Record<string, unknown>> {
     switch (job.name) {
       case "venue.enrich":
         return this.venueEnrich(job);

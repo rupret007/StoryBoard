@@ -307,7 +307,8 @@ test("feed token lifecycle, date window, tenant isolation, uniform 404s and HTTP
       { provide: AuthService, useValue: {
         parseSessionFromRequest: (req) => req.headers.cookie === "viewer=a" ? { operatorId: actor.id, currentArtistId: "band-a" }
           : req.headers.cookie === "viewer=b" ? { operatorId: "other-operator", currentArtistId: "band-b" } : null,
-        loadOperatorOrThrow: async (id) => ({ ...actor, id })
+        loadOperatorOrThrow: async (id) => ({ ...actor, id }),
+        isDevBypassSession: () => false
       } }
     ]
   }).compile();

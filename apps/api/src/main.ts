@@ -6,6 +6,7 @@ import { NestFactory } from "@nestjs/core";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
 import { attachAuthIntegrationRateLimit } from "./auth/auth-integration-rate-limit";
+import { installRequestAuthContext } from "./auth/dev-login-guard";
 import "./auth/request-operator";
 import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
 import { apiLogger } from "./config/api-logger";
@@ -53,6 +54,7 @@ async function bootstrap() {
     devLoginEnabled: config.get<string>("NODE_ENV") === "development" &&
       config.get<boolean>("AUTH_DEV_BYPASS") === true
   });
+  installRequestAuthContext(fastify);
   attachStripeWebhookRawBody(fastify);
   attachGrokBotRawBody(fastify);
 

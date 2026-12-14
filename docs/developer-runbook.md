@@ -344,7 +344,7 @@ unsupported search radius.
 
 ## Phase 2B providers (real vs mock, artist-aware Google)
 
-Integration env vars are **optional**. **Google surfaces** (Gmail, Calendar, Drive) resolve per **`artistId`**: if an active `IntegrationConnection` (`provider = google`) exists with encrypted refresh token and recorded scopes, real adapters are used when scopes match; otherwise StoryBoard falls back to env `GOOGLE_OAUTH_REFRESH_TOKEN` when set with client id/secret. Missing scope or credentials → **mock** adapters (StoryBoard always boots).
+Integration env vars are **optional**. **Google surfaces** (Gmail, Calendar, Drive) resolve per **`artistId`**: if an active `IntegrationConnection` (`provider = google`) exists with encrypted refresh token and recorded scopes, real adapters are used when scopes match; otherwise StoryBoard falls back to env `GOOGLE_OAUTH_REFRESH_TOKEN` when set with client id/secret. The env fallback is ignored while `AUTH_DEV_BYPASS` is on, and Dev login sessions never use a real Google connection. Missing scope or credentials → **mock** adapters (StoryBoard always boots).
 
 | Provider | Credentials | Behavior |
 | -------- | ----------- | -------- |
@@ -1358,7 +1358,10 @@ tasks only for confirmed successful sends. Existing and draft-only campaigns
 continue to create Gmail drafts. Unknown delivery is never retried automatically.
 
 When the deployment explicitly enables `GMAIL_REPLY_SYNC_ENABLED`, an owner can
-reconnect Google with `gmail.readonly` and opt the artist into tracked replies:
+reconnect Google with `gmail.readonly` (**Connect inbox reading**,
+`access=inbox_read`, which asks only for Gmail read plus the account email and
+keeps permissions already granted; the default connect never asks for Gmail
+read) and opt the artist into tracked replies:
 
 - `GET /booking-replies` and `GET /booking-replies/:id` — known campaign-thread replies.
 - `GET` / `PATCH /booking-replies/settings` — readiness plus owner-only sync/AI consent.
@@ -1385,6 +1388,14 @@ The periodic worker uses `GMAIL_REPLY_SYNC_REPEAT_MS` (15 minutes by default),
 checks at most 50 threads per artist from the prior 180 days, and stores no raw
 message body or attachment. `gmail.readonly` is restricted by Google; production
 enablement requires the applicable OAuth verification and security review.
+
+The same read grant turns on the owner-only **Inbox** card in Booking inbox
+(`GET /inbox-reader`, `POST /inbox-reader/messages/:messageId/draft-reply`,
+`POST /inbox-reader/turn-off`). It reads the last 30 days (at most 25
+messages), classifies them with rules in `packages/shared/src/inbox-reader.ts`,
+keeps results in process memory for 5 minutes, and only creates pending
+Approvals. Owner setup is in
+[integrations-google-oauth.md](integrations-google-oauth.md#owner-setup-for-inbox-reading-gmailreadonly).
 
 After checking a sent pitch, the worker can prepare a follow-up in Approvals.
 Scheduled drafts default to days 7 and 14 after the original send, and the

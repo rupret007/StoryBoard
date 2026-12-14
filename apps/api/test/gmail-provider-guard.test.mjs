@@ -71,3 +71,35 @@ test("a band with no connection is refused even when GOOGLE_OAUTH_REFRESH_TOKEN 
     assertGmailProviderReady("outbound_email_send_batch", { mode: artist.gmail.mode, source: classifyGmailSource(true, artist.gmail.mode) }, true)
   );
 });
+
+test("an approved draft reply fails closed when Gmail is read-only and real Gmail is required", () => {
+  const env = {
+    GOOGLE_CLIENT_ID: "example-client",
+    GOOGLE_CLIENT_SECRET: "example-placeholder",
+    GOOGLE_OAUTH_REFRESH_TOKEN: undefined,
+    GOOGLE_CALENDAR_DEFAULT_ID: undefined,
+    GOOGLE_DRIVE_ROOT_FOLDER_ID: undefined,
+    BANDSINTOWN_APP_ID: undefined,
+    TICKETMASTER_API_KEY: undefined
+  };
+  const readonly = registry.buildAdapterRegistry(env, {
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    refreshToken: "this-band-refresh-token",
+    scopes: ["openid", "email", scopes.GMAIL_READONLY_SCOPE],
+    calendarId: "primary"
+  });
+  assert.equal(readonly.gmail.mode, "mock", "read access cannot create a Gmail draft");
+  const source = classifyGmailSource(true, readonly.gmail.mode);
+  assert.equal(source, "mock");
+  assert.throws(
+    () => assertGmailProviderReady("outbound_email_batch", { mode: readonly.gmail.mode, source }, true),
+    (error) => error instanceof BadRequestException && /Nothing was sent/.test(error.message)
+  );
+  assert.doesNotThrow(() => assertGmailProviderReady("outbound_email_batch", { mode: readonly.gmail.mode, source }, false));
+  assert.throws(
+    () => guard.assertReadonlyGrantDoesNotSimulate("outbound_email_batch", { mode: readonly.gmail.mode, source }, true),
+    (error) => error instanceof BadRequestException && /reading only/.test(error.message) && /Nothing was sent/.test(error.message)
+  );
+  assert.doesNotThrow(() => guard.assertReadonlyGrantDoesNotSimulate("outbound_email_batch", { mode: "mock", source: "mock" }, false));
+});

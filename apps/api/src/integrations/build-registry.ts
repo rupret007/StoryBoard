@@ -27,6 +27,26 @@ export type IntegrationEnvSlice = {
   TICKETMASTER_API_KEY: string | undefined;
 };
 
+type ConfigReader = { get<T = unknown>(key: string): T | undefined };
+
+/**
+ * Integration env for the registry. While AUTH_DEV_BYPASS is on, anyone can open
+ * Dev login, so the deployment-wide GOOGLE_OAUTH_REFRESH_TOKEN fallback is
+ * dropped: no band reaches a shared real Google account through it.
+ */
+export function integrationEnvSlice(config: ConfigReader): IntegrationEnvSlice {
+  const devBypass = config.get<boolean | string>("AUTH_DEV_BYPASS");
+  return {
+    GOOGLE_CLIENT_ID: config.get<string>("GOOGLE_CLIENT_ID"),
+    GOOGLE_CLIENT_SECRET: config.get<string>("GOOGLE_CLIENT_SECRET"),
+    GOOGLE_OAUTH_REFRESH_TOKEN: devBypass === true || devBypass === "true" ? undefined : config.get<string>("GOOGLE_OAUTH_REFRESH_TOKEN"),
+    GOOGLE_CALENDAR_DEFAULT_ID: config.get<string>("GOOGLE_CALENDAR_DEFAULT_ID"),
+    GOOGLE_DRIVE_ROOT_FOLDER_ID: config.get<string>("GOOGLE_DRIVE_ROOT_FOLDER_ID"),
+    BANDSINTOWN_APP_ID: config.get<string>("BANDSINTOWN_APP_ID"),
+    TICKETMASTER_API_KEY: config.get<string>("TICKETMASTER_API_KEY")
+  };
+}
+
 function googleAuthFromEnv(env: IntegrationEnvSlice): GoogleAuthForRegistry | null {
   if (
     !cred(env.GOOGLE_CLIENT_ID) ||

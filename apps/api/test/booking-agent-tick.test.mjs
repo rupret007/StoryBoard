@@ -1103,6 +1103,33 @@ test("periodic jobs are opt-in, unique per band, removed on changes, and recheck
   assert.equal(f.audit.length, 0);
 });
 
+test("startup clears a Dev login booking-agent schedule instead of re-arming it", async () => {
+  const env = validateEnv({ DATABASE_URL: "example", REDIS_URL: "example", SESSION_SECRET: "example-fixture" });
+  env.BOOKING_AGENT_SCHEDULER_ENABLED = true;
+  const jobs = new Map();
+  const devKey = "booking-agent-run-dev-band";
+  const realKey = "booking-agent-run-real-band";
+  jobs.set(devKey, { key: devKey, template: { data: { artistId: "dev-band", originatedFromDevLogin: true, jobPayloadVersion: 1 } } });
+  jobs.set(realKey, { key: realKey, template: { data: { artistId: "real-band", originatedFromDevLogin: false, jobPayloadVersion: 1 } } });
+  const queue = new StoryboardQueueService({ get: (key) => env[key] });
+  queue.queue = {
+    getJobSchedulers: async () => [...jobs.values()],
+    upsertJobScheduler: async (key, interval, template) => jobs.set(key, { key, interval, template }),
+    removeJobScheduler: async (key) => jobs.delete(key)
+  };
+  const prisma = {
+    client: {
+      bookingAgentSettings: { findMany: async () => [{ artistId: "dev-band" }, { artistId: "real-band" }] },
+      $transaction: async (fn) => fn({ $queryRaw: async () => [] })
+    }
+  };
+  const scheduler = new BookingAgentScheduler(queue, prisma, { settings: async () => ({ enabled: true, killSwitchEngaged: false }) });
+  await scheduler.reconcile();
+  assert.equal(jobs.has(devKey), false);
+  assert.equal(jobs.get(realKey).template.data.artistId, "real-band");
+  assert.equal(jobs.get(realKey).template.data.originatedFromDevLogin, false);
+});
+
 test("reply matching prefers one provider thread, then one RFC message ID", () => {
   const first = { providerThreadId: "example-thread", rfcMessageId: "<first@example.com>" };
   const second = { providerThreadId: "example-other-thread", rfcMessageId: "<second@example.com>" };

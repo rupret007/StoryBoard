@@ -119,7 +119,7 @@ export class AuthController {
     }
     await this.membership.assertMembership(operator.id, id);
     await this.roles.assertCanRead(operator.id, id);
-    await this.auth.setCurrentArtist(operator.id, id, reply);
+    await this.auth.setCurrentArtist(operator.id, id, reply, { devBypass: operator.devBypass === true });
     return { ok: true as const, currentArtistId: id };
   }
 }

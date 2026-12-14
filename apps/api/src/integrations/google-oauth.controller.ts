@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   type ArgumentsHost,
   BadRequestException,
@@ -15,13 +16,15 @@ import { ConfigService } from "@nestjs/config";
 import { BaseExceptionFilter, HttpAdapterHost } from "@nestjs/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
+import { assertNotDevLogin, DevLoginGoogleBlockedException } from "../auth/dev-login-guard";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { SecretBox } from "./crypto/secret-box";
-import { GMAIL_READONLY_SCOPE, GOOGLE_OAUTH_SCOPES } from "./google-oauth.constants";
+import { createPkcePair, googleAuthorizeQuery } from "./google-oauth.constants";
+import { OAuthPkceStore } from "./oauth-pkce-store";
 import { signOAuthState } from "./oauth-state";
 
 const browserConnectErrors: Record<number, string> = {
@@ -41,7 +44,7 @@ class GoogleAuthorizeBrowserFilter extends BaseExceptionFilter {
   override catch(error: HttpException, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const request = http.getRequest<FastifyRequest>();
-    const reason = browserConnectErrors[error.getStatus()];
+    const reason = error instanceof DevLoginGoogleBlockedException ? "dev_login_blocked" : browserConnectErrors[error.getStatus()];
     if (reason && request.headers.accept?.split(",").some((media) => media.split(";")[0]?.trim() === "text/html")) {
       const url = new URL("/", this.config.getOrThrow<string>("WEB_URL"));
       url.searchParams.set("googleError", reason);
@@ -60,7 +63,8 @@ export class IntegrationsGoogleLinkController {
     private readonly prisma: PrismaService,
     private readonly secretBox: SecretBox,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    private readonly pkce: OAuthPkceStore
   ) {}
 
   @Get("google/authorize")
@@ -68,14 +72,20 @@ export class IntegrationsGoogleLinkController {
   async authorize(
     @Query("artistId") artistId: string | undefined,
     @CurrentOperator() operator: RequestOperator,
-    @Res({ passthrough: false }) reply: FastifyReply
+    @Res({ passthrough: false }) reply: FastifyReply,
+    @Query("access") access?: string
   ) {
     if (!artistId?.trim()) {
       throw new BadRequestException("artistId is required");
     }
     const id = artistId.trim();
+    assertNotDevLogin(operator);
     await this.membership.assertMembership(operator.id, id);
     await this.roles.assertOwner(operator.id, id);
+    if (access !== undefined && access !== "inbox_read") {
+      throw new BadRequestException("access must be inbox_read when set");
+    }
+    const inboxRead = access === "inbox_read";
     const clientId = this.config.get<string | undefined>("GOOGLE_CLIENT_ID");
     const clientSecret = this.config.get<string | undefined>(
       "GOOGLE_CLIENT_SECRET"
@@ -100,18 +110,25 @@ export class IntegrationsGoogleLinkController {
       throw new BadRequestException("Artist not found");
     }
     const sessionSecret = this.config.getOrThrow<string>("SESSION_SECRET");
+    const pkce = createPkcePair();
+    const nonce = randomBytes(32).toString("base64url");
+    await this.pkce.put(nonce, pkce.verifier, 15 * 60);
     const state = signOAuthState(
-      { artistId: id, issuedAt: Date.now(), operatorId: operator.id },
+      {
+        artistId: id,
+        issuedAt: Date.now(),
+        operatorId: operator.id,
+        nonce,
+        ...(inboxRead ? { access: "inbox_read" as const } : {})
+      },
       sessionSecret
     );
-    const params = new URLSearchParams({
-      client_id: clientId.trim(),
-      redirect_uri: redirectUri.trim(),
-      response_type: "code",
-      scope: [GOOGLE_OAUTH_SCOPES, ...(this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED") ? [GMAIL_READONLY_SCOPE] : [])].join(" "),
-      access_type: "offline",
-      prompt: "consent",
-      state
+    const params = googleAuthorizeQuery({
+      clientId: clientId.trim(),
+      redirectUri: redirectUri.trim(),
+      state,
+      inboxRead,
+      codeChallenge: pkce.challenge
     });
     const url = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
     reply.code(302).redirect(url);

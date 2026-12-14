@@ -24,8 +24,10 @@ display the general inbox.
 1. Sign in as an owner of the band you are booking for.
 2. Tap **Reconnect Gmail** on the amber banner. That opens the per-band Google
    authorize route (`/integrations/google/authorize`).
-3. Allow Gmail sending during Google consent. If you use reply checks, allow
-   **read-only Gmail** (`gmail.readonly`) so StoryBoard can check threads it created.
+3. Allow Gmail sending during Google consent. **Reconnect Gmail** does not ask
+   to read mail. If you use reply checks or the Booking inbox **Inbox** card,
+   tap **Connect inbox reading** in Booking inbox instead and allow
+   **read-only Gmail** (`gmail.readonly`).
 4. StoryBoard returns with **Gmail connected**. Nothing was sent. To send a
    pitch, open **Approvals**, review the email, and choose **Approve and send**.
 5. If the result says Google did not give lasting access, remove StoryBoard

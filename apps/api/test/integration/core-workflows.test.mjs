@@ -215,7 +215,8 @@ test("database integration: the calendar serves a gig and rehearsal to a band vi
       { provide: RolePolicyService, useValue: new RolePolicyService(prisma) },
       { provide: AuthService, useValue: {
         parseSessionFromRequest: () => ({ operatorId: viewer.id, currentArtistId: artist.id }),
-        loadOperatorOrThrow: async () => viewer
+        loadOperatorOrThrow: async () => viewer,
+        isDevBypassSession: () => false
       } }
     ]
   }).compile();
