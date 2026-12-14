@@ -67,15 +67,20 @@ const WEEKDAY_WORD = "monday|mondays|tuesday|tuesdays|wednesday|wednesdays|thurs
 /**
  * Permanence attached to the removal itself, not a word somewhere else in the note.
  * "no longer available" and "shut down the patio" are not this.
+ * "Permanently" on a kitchen, patio, stage, room, or bar area is not this either.
  */
-const ATTACHED_PERMANENCE = /\bpermanently\b|\bstop (?:contacting|emailing|sending|mailing)\b|\bnever contact\b|\bunsubscribe\b|(?:^|\n)\s*stop\s*[.!]?\s*(?=\n|$)/i;
-/** The venue is done, not one room or one night. */
-const VENUE_SHUTDOWN = /\bclos(?:ed|ing)\s+(?:for good|permanently|down|our doors)\b|\b(?:going )?out of business\b|\bno longer (?:open|booking(?:\s+(?:live\s+)?music)?)\b|\bno longer (?:book|booking|host|hosting|do|doing) (?:bands|live music|shows)\b/i;
+const ATTACHED_PERMANENCE = /\bstop (?:contacting|emailing|sending|mailing)\b|\bnever contact\b|\bunsubscribe\b|(?:^|\n)\s*stop\s*[.!]?\s*(?=\n|$)/i;
+const SUB_AREA = /\b(?:kitchen|patio|stage|room|bar area)\b/i;
+const VENUE_SUBJECT = /\b(?:we|the venue|our business|the club|the bar(?!\s+area))\b/i;
 const FOR_GOOD_POLITE = /^(?:now|thanks|thank you|please|thx|ty|cheers|sorry)\b/i;
-/** A later hope, or the word "future", when nothing permanent is attached to the removal. "Try again later" is not this. */
-const FUTURE_INTEREST = /\b(?:future|spring|other dates?|love to|hope to|keep us posted|works for (?:us|me)|we(?:'d| would) love|circle back)\b/i;
-/** A hope beside a one-night removal. Bare "future shows" is not this. */
-const FUTURE_ASIDE = /\b(?:spring|other dates?|love to|hope to|keep us posted|works for (?:us|me)|we(?:'d| would) love|circle back|in the future)\b/i;
+/**
+ * A separate positive clause. "Future" is a hope only inside one of these,
+ * never when it is the object of the removal ("future shows").
+ * "Try again later" is not this. "Try again in spring" is.
+ */
+const HOPE_CLAUSE = /\b(?:love to|hope to|we(?:'d| would) love|would like|happy to|open to|keep (?:us |me )?in mind|keep us posted|works for (?:us|me)|circle back|(?:every other |other )?dates? works?|in (?:the )?(?:spring|summer|fall|autumn|winter)|try again in (?:the )?(?:spring|summer|fall|autumn|winter))\b/i;
+/** maybe / perhaps / might / possibly / probably / I guess, or "we may need you to", before the removal. */
+const HEDGE_BEFORE = /\b(?:maybe|perhaps|might|possibly|probably)\b|\bi guess\b|\bwe may need you to\b/i;
 /** "Don't hesitate" and "if you prefer" are offers, not instructions. */
 const HYPOTHETICAL_REMOVAL = /\bdon't hesitate to\b|\bif you prefer\b|\bif it(?:'s| is) not too much trouble\b|\bif you (?:want|would like|need|prefer)\b/i;
 /** A negator that ends the clause, so it governs the removal verb that follows. */
@@ -185,14 +190,68 @@ function tailHasOccasionScope(tail: string): boolean {
   return takeOffTokens(tail).some((token) => LIST_WEEKDAY.has(token) || token === "tonight" || token === "tomorrow" || listDayNumber(token) || listNumericDate(token));
 }
 
-/** Permanence sitting on the removal, or the venue itself closing. */
-function removalIsPermanent(text: string): boolean {
-  return forGoodIsPermanent(text) || ATTACHED_PERMANENCE.test(text) || VENUE_SHUTDOWN.test(text);
+const MONTH_WORD = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+
+/** "Permanently" counts unless it describes a sub-area closing. */
+function permanentlyAttached(text: string): boolean {
+  for (const match of text.matchAll(/\bpermanently\b/gi)) {
+    const before = text.slice(Math.max(0, (match.index ?? 0) - 80), match.index ?? 0);
+    if (SUB_AREA.test(before) && !VENUE_SUBJECT.test(before)) continue;
+    return true;
+  }
+  return false;
 }
 
-/** Weekday narrative ("On Friday we wrote") is not a night they want off. */
+const SHUTDOWN = /\bclos(?:ed|ing)\s+(?:for good|permanently|down|our doors)\b|\b(?:going )?out of business\b|\bno longer (?:open|booking(?:\s+(?:live\s+)?music)?|(?:book|booking|host|hosting|do|doing) (?:bands|live music|shows))\b/i;
+
+/**
+ * The venue or business is closing. A kitchen, patio, stage, room, or bar area is not the venue.
+ * "We're closed Mondays" is one night, not a shutdown.
+ */
+function venueIsClosing(text: string): boolean {
+  if (!SHUTDOWN.test(text)) return false;
+  const withoutSubArea = text.replace(/\b(?:kitchen|patio|stage|room|bar area)\b[^.\n]{0,60}\b(?:clos(?:ed|ing)\s+(?:for good|permanently|down|our doors)|permanently)\b/gi, " ");
+  return SHUTDOWN.test(withoutSubArea);
+}
+
+/** Permanence sitting on the removal, or the venue itself closing. */
+function removalIsPermanent(text: string): boolean {
+  return forGoodIsPermanent(text) || permanentlyAttached(text) || ATTACHED_PERMANENCE.test(text) || venueIsClosing(text);
+}
+
+/** Weekday or date narrative ("On Friday we wrote", "On Dec 1 we wrote") is not a night they want off. */
 function withoutWroteAside(text: string): string {
-  return text.replace(new RegExp(`\\bon\\s+(?:${WEEKDAY_WORD})\\b(?:\\s+\\w+){0,4}\\s+wrote\\b`, "gi"), " ");
+  return text
+    .replace(new RegExp(`\\bon\\s+(?:${WEEKDAY_WORD})\\b(?:\\s+\\w+){0,6}\\s+wrote\\b`, "gi"), " ")
+    .replace(new RegExp(`\\bon\\s+(?:${MONTH_WORD})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?\\s+we\\s+wrote\\b`, "gi"), " ");
+}
+
+/** Drop a positive clause so "we'd love future dates" is not read as the scope "future dates". */
+function withoutHope(text: string): string {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.split(/,(?=\s)/).filter((part) => !HOPE_CLAUSE.test(part)).join(", "))
+    .filter((sentence) => sentence.trim() && !HOPE_CLAUSE.test(sentence))
+    .join(". ");
+}
+
+/**
+ * A quantifier scope is global: all/any/every/future/upcoming shows, dates,
+ * bookings, nights, or gigs; forever; for life; the rest of the year.
+ * A specific night is not this.
+ */
+function hasGlobalScope(text: string): boolean {
+  const sample = withoutHope(withoutWroteAside(text));
+  if (/\bforever\b|\bfor life\b|\brest of the year\b|\bforeseeable future\b|\ball future\b/i.test(sample)) return true;
+  if (/\bevery other (?:night|date|show|gig|booking)s?\b/i.test(sample)) return true;
+  return /\b(?:all|any|every|upcoming|future)\b(?:\s+\w+){0,3}\s+(?:shows?|gigs?|dates?|bookings?|nights?)\b/i.test(sample);
+}
+
+/** maybe / might / probably sitting before the removal verb. */
+function hedgeBeforeRemoval(text: string): boolean {
+  const at = text.search(/\b(?:take|get|drop|remove|unsubscribe|stop)\b/i);
+  if (at < 0) return false;
+  return HEDGE_BEFORE.test(text.slice(0, at));
 }
 
 /** An occasion tied to the removal with for/on, or a named weekend, week, or discussed date. */
@@ -224,20 +283,21 @@ function occasionAnywhere(text: string): boolean {
  */
 function mailingListVerdict(after: string, full: string): Exclude<TakeOffRead, "none"> {
   const sentence = firstSentence(after);
-  if (forGoodIsPermanent(sentence.text) || /\bpermanently\b/i.test(sentence.text) || VENUE_SHUTDOWN.test(full)) return "opt_out";
+  const hope = HOPE_CLAUSE.test(full);
+  if (forGoodIsPermanent(sentence.text) || permanentlyAttached(sentence.text) || venueIsClosing(full)) return "opt_out";
+  // A quantifier on the removal is global, even beside one named night.
+  if (hasGlobalScope(sentence.text) && !hope) return "opt_out";
   const tail = sentence.text.match(/\bfor\b([\s\S]*)$/i)?.[1];
   if (tail === undefined) return occasionAttached(sentence.text) ? (/\bnot\s+booking\b/i.test(full) ? "ambiguous" : "schedule") : "opt_out";
   const cleaned = stripListWords(tail);
   if (!cleaned) return "opt_out";
   if (temporaryTail(cleaned)) return "ambiguous";
   if (tailHasOccasionScope(tail)) {
-    if (/\bnot\s+booking\b/i.test(full)) return "ambiguous";
-    // "for the 18th and all future" is not one clean night.
-    if (/\bfuture\b/i.test(tail) || FUTURE_ASIDE.test(full)) return "ambiguous";
+    if (/\bnot\s+booking\b/i.test(full) || hope) return "ambiguous";
     return "schedule";
   }
   if (allowlistTail(cleaned)) {
-    if (sentence.question || FUTURE_INTEREST.test(full)) return "ambiguous";
+    if (sentence.question || hope) return "ambiguous";
     return "opt_out";
   }
   return "ambiguous";
@@ -315,16 +375,24 @@ function realQuoteHeader(span: string): boolean {
   return names.some((word) => !QUOTE_NAME_SKIP.has(word.toLowerCase()));
 }
 
-function lineEndsRealQuote(line: string): boolean {
+/** "On Dec 1 we wrote:" with no ">" lines after it is the sender, not a quoted reply. */
+function senderWroteNarration(header: string, following: string): boolean {
+  if (!/\b(?:we|i)\s*$/i.test(header.trim())) return false;
+  return !/(?:^|\n)\s*>/.test(following);
+}
+
+function lineEndsRealQuote(line: string, following = ""): boolean {
   const wrote = /^(.+?)\s+wrote:$/i.exec(line.trim());
   if (!wrote) return false;
-  return realQuoteHeader((wrote[1] ?? "").replace(/^on\s+/i, ""));
+  const header = (wrote[1] ?? "").replace(/^on\s+/i, "");
+  if (senderWroteNarration(header, following)) return false;
+  return realQuoteHeader(header);
 }
 
 /** A line that starts quoted mail: a real "On … wrote:" header, or "On <date>" wrapped onto the next line. */
 export function isQuotedReplyLine(line: string, next = ""): boolean {
-  if (lineEndsRealQuote(line)) return true;
-  return /^on\b/i.test(line.trim()) && lineEndsRealQuote(next);
+  if (lineEndsRealQuote(line, next)) return true;
+  return /^on\b/i.test(line.trim()) && lineEndsRealQuote(next, "");
 }
 
 function cutRealQuote(text: string): string {
@@ -332,9 +400,13 @@ function cutRealQuote(text: string): string {
   let end = forward?.index ?? text.length;
   for (const match of text.matchAll(/(?:^|\s)On\s+([\s\S]{0,300}?)\s+wrote:/gi)) {
     const at = match.index ?? 0;
-    if (at >= end || !realQuoteHeader(match[1] ?? "")) continue;
-    const rest = text.slice(at + match[0].length).replace(/^[ \t]+/, "");
-    if (rest !== "" && !rest.startsWith(">") && !rest.startsWith("\n")) continue;
+    if (at >= end) continue;
+    const rest = text.slice(at + match[0].length);
+    const header = match[1] ?? "";
+    if (senderWroteNarration(header, rest)) continue;
+    if (!realQuoteHeader(header)) continue;
+    const trimmed = rest.replace(/^[ \t]+/, "");
+    if (trimmed !== "" && !trimmed.startsWith(">") && !trimmed.startsWith("\n")) continue;
     end = at;
     break;
   }
@@ -471,6 +543,7 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(listed)) return "opt_out";
   if (listed.some((token) => UNCLEAR_TOKEN.has(token))) return "ambiguous";
+  if (hasGlobalScope(after) && !HOPE_CLAUSE.test(after)) return "opt_out";
   if (listed.some(scheduleToken)) return "schedule";
   return "ambiguous";
 }
@@ -498,7 +571,12 @@ function removalScan(text: string): { sample: string; onlyAfterSignOff: boolean 
     const line = source[index] ?? "";
     if (!line || line.startsWith(">")) continue;
     if (fromLineIsHeader(line, source.slice(index + 1)) || /^(?:_{3,}|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "")) break;
-    if (/^-{2,}\s*$/.test(line) || SENT_FROM_DEVICE.test(line) || SIGN_OFF_LINE.test(line)) {
+    if (/^-{2,}\s*$/.test(line) || SENT_FROM_DEVICE.test(line)) {
+      signed = true;
+      continue;
+    }
+    // "Thanks," starts a signature only when a name follows it. "Please remove me." does not.
+    if (SIGN_OFF_LINE.test(line) && nameLikeSignatureLine(followingLine(source, index))) {
       signed = true;
       continue;
     }
@@ -515,25 +593,41 @@ function removalScan(text: string): { sample: string; onlyAfterSignOff: boolean 
  * Opt-out only for a global removal or permanence on that removal.
  * A clean occasion is a reschedule. Anything mixed is for a person.
  */
+/** 1–4 capitalized words and no verb: "Dana", "Example Booker". */
+function nameLikeSignatureLine(line: string): boolean {
+  const words = line.replace(/[.!,]+$/g, "").trim().split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 4) return false;
+  if (!words.every((word) => /^[A-Z][A-Za-z'.-]*$/.test(word))) return false;
+  return !words.some((word) => /^(?:take|takes|get|gets|drop|drops|remove|removes|please|stop|unsubscribe|can|could|would|will|is|are|was|were|have|has|do|did|keep|let|make|need|needs)$/i.test(word));
+}
+
+function followingLine(lines: readonly string[], index: number): string {
+  for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+    const line = (lines[cursor] ?? "").trim();
+    if (line && !line.startsWith(">")) return line;
+  }
+  return "";
+}
+
 function applyAsymmetric(verdict: TakeOffRead, sample: string): TakeOffRead {
-  const future = FUTURE_INTEREST.test(sample);
-  const aside = FUTURE_ASIDE.test(sample);
+  if (verdict === "none") return "none";
+  const hope = HOPE_CLAUSE.test(sample);
   const hypothetical = HYPOTHETICAL_REMOVAL.test(sample);
-  const hedge = HEDGED_REMOVAL.test(sample);
+  const hedge = HEDGED_REMOVAL.test(sample) || hedgeBeforeRemoval(sample);
   const permanent = removalIsPermanent(sample);
+  const global = hasGlobalScope(sample);
   const question = /\?/.test(sample);
-  if (verdict === "opt_out") {
-    if (hypothetical || hedge || question) return "ambiguous";
-    if (!permanent && (future || aside)) return "ambiguous";
-    if (!permanent && scopedRemoval(sample)) return "schedule";
-    if (!permanent && occasionAnywhere(sample)) return "ambiguous";
-    return "opt_out";
-  }
-  if (verdict === "schedule") {
-    if (hypothetical || hedge || (aside && !permanent)) return "ambiguous";
-    if (permanent) return "opt_out";
-    return "schedule";
-  }
+  if (hypothetical || hedge) return "ambiguous";
+  if (verdict === "opt_out" && question) return "ambiguous";
+  // Permanence on the removal wins over a hope and over one named night.
+  // A negated removal is already unclear; the word "unsubscribe" in it is not a second signal.
+  // A quantifier scope also wins over one named night, unless a hope clause blocks it.
+  // An already-unclear removal (a hold list, a guest list) stays unclear.
+  if (permanent && verdict !== "ambiguous") return "opt_out";
+  if (global && !hope) return verdict === "ambiguous" ? "ambiguous" : "opt_out";
+  if (hope) return "ambiguous";
+  if (verdict === "opt_out" && scopedRemoval(sample)) return "schedule";
+  if (verdict === "opt_out" && occasionAnywhere(sample)) return "ambiguous";
   return verdict;
 }
 
@@ -579,7 +673,7 @@ export function readTakeOff(text: string): TakeOffRead {
     consider(match.index ?? 0, "opt_out");
   }
   const reversal = removalReversal(sample);
-  const softened = FUTURE_INTEREST.test(sample) || HYPOTHETICAL_REMOVAL.test(sample) || HEDGED_REMOVAL.test(sample);
+  const softened = HOPE_CLAUSE.test(sample) || HYPOTHETICAL_REMOVAL.test(sample) || HEDGED_REMOVAL.test(sample) || hedgeBeforeRemoval(sample);
   if (reversal === "escalate") return softened || scanned.onlyAfterSignOff ? "ambiguous" : "opt_out";
   if (reversal === "retract" || HEDGED_REMOVAL.test(sample)) return "ambiguous";
   let verdict: TakeOffRead;

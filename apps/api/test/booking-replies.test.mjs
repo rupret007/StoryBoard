@@ -1060,7 +1060,18 @@ test("a mailing-list opt-out still blocks when future shows follow", async () =>
     "take us off the list for good - we are done",
     "On Friday we wrote: please take us off your list. We meant it.",
     "On Monday we wrote: take us off the list for good",
-    "From: our booking team: please remove us"
+    "From: our booking team: please remove us",
+    "Please take us off the list for all future shows",
+    "Please take us off your list for future bookings",
+    "Take us off the list for Friday as well as all future dates",
+    "Please take us off any future shows",
+    "take us off all future shows",
+    "take us off the list for Friday and forever",
+    "take us off the list for Friday, and every other night too",
+    "take us off the list for the rest of the year",
+    "Thanks,\nPlease remove me.",
+    "On Dec 1 we wrote: please take us off your list",
+    "On Dec 1, 2026 we wrote: please take us off your list"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
@@ -1134,9 +1145,6 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "take us off for good. Actually only Friday, Saturday, and Sunday.",
     "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list.",
     "Sounds good.\n\nFrom: The Band\nSent: Monday\n\nReply STOP to unsubscribe and we will take you off our list.",
-    "Please take us off the list for all future shows",
-    "Please take us off your list for future bookings",
-    "Take us off the list for Friday as well as all future dates",
     "Never mind the Friday slot, take us off the list",
     "don't hesitate to take us off the list",
     "If it's not too much trouble, take us off the list",
@@ -1154,7 +1162,9 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "Thanks,\nDana\nPlease take us off your list",
     "don't hesitate to remove us from the list if you prefer",
     "Sent from my iPhone\nPlease take us off your list",
-    "Please take me off your list. How about June 8?"
+    "Please take me off your list. How about June 8?",
+    "take us off the list for Friday, the kitchen is closed permanently but the stage is open",
+    "Maybe take us off the list"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({

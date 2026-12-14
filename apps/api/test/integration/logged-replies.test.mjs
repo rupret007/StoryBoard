@@ -193,12 +193,17 @@ test("a logged mailing-list opt-out still blocks when future shows follow", asyn
   const phrases = [
     ["Example No Longer", "Take us off your mailing list, we no longer host shows"],
     ["Example Stop", "STOP"],
-    ["Example Permanently", "Remove us permanently"]
-  ];
-  const hopes = [
+    ["Example Permanently", "Remove us permanently"],
     ["Example Future Shows", "Please take us off the list for all future shows"],
     ["Example Future Books", "Please take us off your list for future bookings"],
-    ["Example Spring Remove", "Please remove me from your list. Try again in spring."]
+    ["Example Any Future", "Please take us off any future shows"],
+    ["Example Forever", "take us off the list for Friday and forever"]
+  ];
+  const hopes = [
+    ["Example Spring Remove", "Please remove me from your list. Try again in spring."],
+    ["Example Love Future", "take us off the list for Friday, we'd love future dates though"],
+    ["Example Kitchen", "take us off the list for Friday, the kitchen is closed permanently but the stage is open"],
+    ["Example Maybe", "Maybe take us off the list"]
   ];
   for (const [name, text] of phrases) {
     const recipient = await pitched(ctx, name);
