@@ -403,6 +403,28 @@ test("every removal fixture agrees across all four readers", () => {
   }
 });
 
+test("any later occasion narrows a global removal on every reader", () => {
+  const triggers = ["No,", "Only", "Just", "I mean", "I meant", "Actually"];
+  const scopes = ["Friday and Saturday", "the 18th and 19th", "this weekend", "next week", "Friday through Sunday", "the 18th-20th", "Friday, Saturday, and Sunday"];
+  const today = "2026-12-13";
+  for (const trigger of triggers) {
+    for (const scope of scopes) {
+      const text = `take us off the list for good. ${trigger} ${scope}.`;
+      assert.equal(readTakeOff(text), "ambiguous", text);
+      assert.notEqual(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+      const logged = readLoggedReply(text, today);
+      const gmail = readCampaignReply({
+        fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+      });
+      assert.equal(logged.optOut, false, text);
+      assert.notEqual(logged.intent, "interested", text);
+      assert.notEqual(gmail.kind, "opt_out", text);
+      assert.notEqual(gmail.intent, "interested", text);
+      assert.equal(gmail.kind, "unclear", text);
+    }
+  }
+});
+
 test("an unparsed list-for tail is unclear on every reader", () => {
   const tails = ["loading dock", "soundcheck", "green room", "other band", "parking lot", "merch table", "side stage", "back line", "the purple wagon", "our cousin", "the loader's bay", "the weekend of the band"];
   const follows = ["", ".", "!", ", we double booked", "; since the room changed", " because the truck broke", " as discussed", " we already have a band", " i meant someone else"];

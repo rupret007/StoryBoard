@@ -254,14 +254,28 @@ function removalReversal(text: string): "escalate" | "retract" | null {
 }
 
 const HEDGED_REMOVAL = /\b(?:it'?s |it is )?not that\b[\s\S]{0,120}\b(?:don't|do not|dont)\b|\b(?:can't|cannot|can not) say\b[\s\S]{0,120}\b(?:don't|do not|dont)\b/i;
-const SCOPE_CORRECTION = new RegExp(`^(?:no[,\\s]+)?(?:i mean(?:t)?[,\\s]+)?(?:just|only)(?:\\s+(?:for|this|the|that))?\\s+(?:(?:this|the|that)\\s+)?(?:${WEEKDAY_WORD}|tonight|tomorrow|\\d{1,2}(?:st|nd|rd|th)?)$`, "i");
 const QUOTE_NAME_SKIP = new Set(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "we", "i", "us", "our", "my", "me", "the", "a", "an", "and", "at", "am", "pm", "day"]);
+const NARROWING_WORD = /^(?:i meant|i mean|actually|only|just|no|for)(?:[,:]|\s)+/i;
+const OCCASION_JOIN = /\s*(?:,|&|\/|\band\b|\bor\b|\bthrough\b|\bthru\b|\bto\b|[-–—])\s*/i;
 
-/** "No, just Friday" / "Only for the 18th": a later sentence that narrows a removal to one night. */
+/** One occasion, a list of them, or a range. "next week" is the same class as "this weekend". */
+function isOccasionSpan(raw: string): boolean {
+  const cleaned = stripListWords(raw);
+  if (!cleaned) return false;
+  if (/^(?:this|next)\s+week$/i.test(cleaned)) return true;
+  if (occasionGrammar(takeOffTokens(cleaned))) return true;
+  const parts = cleaned.split(OCCASION_JOIN).map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2 || parts.join(" ") === cleaned) return /^\d{1,2}(?:st|nd|rd|th)?[-–—]\d{1,2}(?:st|nd|rd|th)?$/i.test(cleaned);
+  return parts.every((part) => isOccasionSpan(part));
+}
+
+/** A later "no / only / just / I mean / actually" that names an occasion, and nothing else. */
 function isScopeCorrection(sentence: string): boolean {
-  const cleaned = sentence.replace(/[.!?]+$/g, "").replace(/(?:\s*,\s*|\s+)(?:thanks|thank you|please)\s*$/i, "").trim();
-  if (/\b(?:take|get|drop|unsubscribe|remove|stop)\b/i.test(cleaned)) return false;
-  return SCOPE_CORRECTION.test(cleaned);
+  let rest = sentence.replace(/[.!?]+$/g, "").replace(/(?:\s*,\s*|\s+)(?:thanks|thank you|please)\s*$/i, "").trim();
+  if (!/^(?:no|only|just|i meant|i mean|actually)\b/i.test(rest)) return false;
+  if (/\b(?:take|get|drop|unsubscribe|remove|stop)\b/i.test(rest)) return false;
+  for (let pass = 0; pass < 8 && NARROWING_WORD.test(rest); pass += 1) rest = rest.replace(NARROWING_WORD, "").trim();
+  return isOccasionSpan(rest);
 }
 
 /** A quote header names a date, an email, or a person. "On Friday we wrote" does not. */
@@ -329,6 +343,48 @@ function questionOnSignature(text: string, index: number): boolean {
   }
   // A name and a title. One short line, or a "Re:" subject, is not a signature.
   return labels.length >= 2;
+}
+
+/** "From:" is a header only when Sent, To, Subject, or Date follows within three lines. */
+function fromLineIsHeader(line: string, following: readonly string[]): boolean {
+  if (!/^from:/i.test(line.trim())) return false;
+  return following.slice(0, 3).some((row) => /^(?:sent|date|subject|to):/i.test(row.trim()));
+}
+
+/** Band-pitch footer wording. It is not the venue asking to be removed. */
+function pitchBoilerplateOnly(text: string): boolean {
+  const stripped = text
+    .replace(/\breply\s+(?:stop|unsubscribe|remove)\b/gi, " ")
+    .replace(/\b(?:stop|unsubscribe|remove)\s+to\b/gi, " ")
+    .replace(/\bto\s+unsubscribe\b/gi, " ")
+    .replace(/\bwe will take you off\b/gi, " ");
+  return !textHasRemoval(stripped);
+}
+
+/**
+ * A removal under a From/Sent/Subject/To block, wherever that block sits.
+ * Quoted ">" lines and "On … wrote:" are not this block. Pitch boilerplate is not a removal.
+ */
+function headerHiddenRemoval(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  const hidden: string[] = [];
+  let collecting = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = (lines[index] ?? "").trim();
+    if (line.startsWith(">")) {
+      collecting = false;
+      continue;
+    }
+    if (isQuotedReplyLine(line, lines[index + 1] ?? "")) break;
+    if (/^(?:sent|date|subject|to):/i.test(line) || fromLineIsHeader(line, lines.slice(index + 1))) {
+      collecting = true;
+      continue;
+    }
+    if (collecting && line) hidden.push(line);
+  }
+  const body = hidden.join("\n");
+  if (!body.trim() || pitchBoilerplateOnly(body)) return false;
+  return textHasRemoval(body);
 }
 
 /** Drop a real quoted reply, a forwarded block, and a signature. The sender's words only. */
@@ -402,9 +458,10 @@ function spanVerdict(after: string, matched: string, full: string): Exclude<Take
  */
 export function readTakeOff(text: string): TakeOffRead {
   const sample = ownWords(text).normalize("NFKC").replace(/[‘’]/g, "'");
-  // A leading header or a quote with nothing of the sender's own is not a decision.
-  // A removal in what was stripped still needs a person. It is not an opt-out.
-  if (!sample.trim()) return textHasRemoval(text) ? "ambiguous" : "none";
+  const hiddenRemoval = headerHiddenRemoval(text);
+  // A header block with nothing of the sender's own is not a decision.
+  // A real removal inside that block still needs a person. Pitch boilerplate does not.
+  if (!sample.trim()) return hiddenRemoval ? "ambiguous" : "none";
   const seen = new Set<number>();
   const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
   const consider = (index: number, verdict: Exclude<TakeOffRead, "none">) => {
@@ -431,13 +488,17 @@ export function readTakeOff(text: string): TakeOffRead {
   const reversal = removalReversal(sample);
   if (reversal === "escalate") return "opt_out";
   if (reversal === "retract" || HEDGED_REMOVAL.test(sample)) return "ambiguous";
-  if (!verdicts.length) return shortSignatureRemoval(text) ? "ambiguous" : "none";
+  let verdict: TakeOffRead;
+  if (!verdicts.length) verdict = shortSignatureRemoval(text) ? "ambiguous" : "none";
   // One occasion, and nothing else, is a reschedule. A permanent removal
   // wins over an unclear second span. A mix of opt-out and reschedule stays
   // with a person. A live removal is never "none".
-  if (verdicts.every((item) => item === "schedule")) return "schedule";
-  if (verdicts.some((item) => item === "opt_out") && verdicts.every((item) => item !== "schedule")) return "opt_out";
-  return "ambiguous";
+  else if (verdicts.every((item) => item === "schedule")) verdict = "schedule";
+  else if (verdicts.some((item) => item === "opt_out") && verdicts.every((item) => item !== "schedule")) verdict = "opt_out";
+  else verdict = "ambiguous";
+  // A removal buried in a header is at least unclear. It does not undo a real opt-out.
+  if (verdict !== "opt_out" && hiddenRemoval) return "ambiguous";
+  return verdict;
 }
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
@@ -452,7 +513,7 @@ const monthNames = ["january", "february", "march", "april", "may", "june", "jul
 const month = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/gi;
 const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?:next|this) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
 
-const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
+const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:sent|date|subject|to):.*|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
 /** A sentence that is only "never", not "never book Mondays" or "never been more sure". */
 const STANDALONE_NEVER = /(?:^|[.!?]\s+)never[.!]+/i;
@@ -523,7 +584,7 @@ export function authoredBody(body: string) {
   const source = body.split(/\r?\n/).map((line) => line.trim());
   for (const [index, line] of source.entries()) {
     if (!line || line.startsWith(">")) continue;
-    if (mailBoundary.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "") || (lines.length && signOff.test(line))) break;
+    if (fromLineIsHeader(line, source.slice(index + 1)) || mailBoundary.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "") || (lines.length && signOff.test(line))) break;
     lines.push(line);
   }
   return lines.join("\n");

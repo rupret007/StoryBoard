@@ -230,7 +230,17 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("for-good-emdash", "take us off the list for good — we are done", "opt_out"),
   row("sig-question", "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed", "ambiguous"),
   row("on-friday-we-wrote", "On Friday we wrote: please take us off your list. We meant it.", "opt_out"),
-  row("on-monday-we-wrote", "On Monday we wrote: take us off the list for good", "opt_out")
+  row("on-monday-we-wrote", "On Monday we wrote: take us off the list for good", "opt_out"),
+
+  // Any later occasion narrows a global removal. A header block is not the sender,
+  // unless the From line is their own sentence. Pitch boilerplate is not a removal.
+  row("no-friday-and-saturday", "take us off the list for good. No, just Friday and Saturday.", "ambiguous"),
+  row("only-18th-and-19th", "take us off the list for good. Only the 18th and 19th.", "ambiguous"),
+  row("i-meant-this-weekend", "Take us off the list. I meant just this weekend.", "ambiguous"),
+  row("actually-only-three-days", "take us off for good. Actually only Friday, Saturday, and Sunday.", "ambiguous"),
+  row("header-mid-removal", "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list.", "ambiguous"),
+  row("header-boilerplate", "Sounds good.\n\nFrom: The Band\nSent: Monday\n\nReply STOP to unsubscribe and we will take you off our list.", "none"),
+  row("from-our-team", "From: our booking team: please remove us", "opt_out")
 ];
 
 /**

@@ -1062,7 +1062,8 @@ test("a mailing-list opt-out still blocks when future shows follow", async () =>
     "Why not take us off the list?",
     "take us off the list for good - we are done",
     "On Friday we wrote: please take us off your list. We meant it.",
-    "On Monday we wrote: take us off the list for good"
+    "On Monday we wrote: take us off the list for good",
+    "From: our booking team: please remove us"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
@@ -1129,7 +1130,13 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "take us off the list for good?\nNo, just Friday.",
     "From: The Band\nSent: Tuesday\nSubject: Booking\n\nPlease take us off your list.",
     "Thanks for reaching out.\n--\nDana\nBooking Manager\nPlease take us off your list",
-    "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed"
+    "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed",
+    "take us off the list for good. No, just Friday and Saturday.",
+    "take us off the list for good. Only the 18th and 19th.",
+    "Take us off the list. I meant just this weekend.",
+    "take us off for good. Actually only Friday, Saturday, and Sunday.",
+    "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list.",
+    "Sounds good.\n\nFrom: The Band\nSent: Monday\n\nReply STOP to unsubscribe and we will take you off our list."
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
