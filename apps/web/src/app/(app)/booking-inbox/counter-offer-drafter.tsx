@@ -69,6 +69,7 @@ export function CounterOfferDrafter({ check, counters, artistId, canPrepare, pri
                   <input
                     type="radio" name={`counter-${check.source}-${check.id}`} value={option.tier} checked={selected}
                     disabled={busy} onChange={() => setTier(option.tier)} className="mt-1 accent-[var(--accent)]"
+                    aria-describedby={`counter-basis-${check.source}-${check.id}-${option.tier}`}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -77,13 +78,18 @@ export function CounterOfferDrafter({ check, counters, artistId, canPrepare, pri
                     </span>
                     <span className="block text-base font-semibold tabular-nums wrap-anywhere">{money(option.amountMinor)}</span>
                     <span className="block text-xs text-[var(--text-secondary)] wrap-anywhere">Take-home {money(option.takeHomeMinor)}</span>
+                    <span
+                      id={`counter-basis-${check.source}-${check.id}-${option.tier}`} data-testid={`counter-basis-${option.tier}`}
+                      className="mt-1 block text-xs text-[var(--text-muted)] wrap-anywhere"
+                    >
+                      {option.basis}
+                    </span>
                   </span>
                 </label>
               );
             })}
           </div>
         </fieldset>
-        <p className="text-[var(--text-secondary)]">{chosen.basis}</p>
         <p className="text-[var(--text-secondary)]">{COUNTER_RECOMMENDATION_COPY[counters.recommendedBecause]}</p>
         {chosen.members.length ? (
           <div>

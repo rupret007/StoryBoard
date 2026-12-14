@@ -11,6 +11,8 @@ import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { configuredManagerModel, openAiSdkOptions } from "../integrations/openai-sdk";
 import { PrismaService } from "../prisma/prisma.service";
+import { bandTimeZone } from "@storyboard/shared";
+import { loadUnsettledShows } from "../booking/unsettled-shows";
 import {
   deterministicManagerBriefCandidates,
   deterministicManagerChat,
@@ -1151,7 +1153,9 @@ export class ManagerService {
       settlements,
       outcomeReview,
       recommendationHistory,
-      followThrough
+      followThrough,
+      managerSettings,
+      finalizedSettlementCount
     ] = await Promise.all([
       this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { id: true, name: true } }),
       this.profile(artistId),
@@ -1175,16 +1179,21 @@ export class ManagerService {
       this.prisma.client.settlement.findMany({ where: { artistId, status: "draft" }, select: { id: true, status: true, currency: true, grossMinor: true, expenseMinor: true, netMinor: true, updatedAt: true, event: { select: { title: true } } }, orderBy: { updatedAt: "asc" }, take: 20 }),
       this.outcomeReview(artistId, 90),
       this.prisma.client.managerRecommendation.findMany({ where: { managerRun: { artistId }, outcome: { not: "suggested" } }, select: { id: true, stableKey: true, outcome: true, outcomeReason: true, outcomeAt: true, updatedAt: true, proposedAction: true, memoryFact: { select: { id: true, sensitivity: true, archivedAt: true } }, task: { select: { status: true } }, managerRun: { select: { trace: true, message: { select: { visibility: true } } } } }, orderBy: { updatedAt: "desc" }, take: 100 }),
-      this.followThrough(artistId)
+      this.followThrough(artistId),
+      this.prisma.client.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } }),
+      this.prisma.client.settlement.count({ where: { artistId, status: "finalized" } })
     ]);
+    const timeZone = bandTimeZone(managerSettings?.timezone);
+    const unsettled = await loadUnsettledShows(this.prisma.client, artistId, new Date(), timeZone);
     const goalMeasurements = await this.measurementsForGoals(this.prisma.client, artistId, goals);
     const knowledgeHealth = deterministicManagerKnowledgeHealth({ profile, memoryFacts: memoryFacts.filter((fact) => fact.sensitivity === "normal") });
     const reasoningMemoryFacts = projectManagerMemoryForReasoning(profile, memoryFacts);
     const eventsWithSignals = events.map(({ venue, contact, ...event }) => {
       const logisticsAssessment = assessEventLogistics({ ...event, venue, contact }, event.approvals);
-      if (event.type !== "gig") return { ...event, readiness: null, dayOf: null, logisticsAssessment };
+      const venueName = venue?.name ?? null;
+      if (event.type !== "gig") return { ...event, venueName, readiness: null, dayOf: null, logisticsAssessment };
       const readiness = deterministicShowReadiness(event, members);
-      return { ...event, readiness, dayOf: deterministicEventDayOf(event, readiness, members), logisticsAssessment };
+      return { ...event, venueName, readiness, dayOf: deterministicEventDayOf(event, readiness, members), logisticsAssessment };
     });
     const projectsWithSignals = projects.map((project) => ({ ...project, readiness: deterministicProjectReadiness(project) }));
     const contextHealth = deterministicManagerContextHealth({ profile, members, goals, events, projects, opportunities });
@@ -1195,6 +1204,8 @@ export class ManagerService {
     const goalPath = deterministicManagerGoalPath({ goals, measurements: goalMeasurements, initiatives, tasks, workSequence });
     return {
       artist,
+      timeZone,
+      moneyRecord: { finalizedSettlementCount, unsettled },
       profile,
       members,
       goals,

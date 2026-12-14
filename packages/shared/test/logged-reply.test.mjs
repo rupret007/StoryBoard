@@ -49,7 +49,7 @@ test("fees: dollars, thousands and words; splits are left to the person", () => 
 
 test("intent: offer, date, interest, question, decline and out of office", () => {
   const read = (text) => readLoggedReply(text, today);
-  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"] });
+  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null });
   assert.equal(read("We could use you next Friday").intent, "interested");
   assert.equal(read("Sounds good, let's do it").intent, "interested");
   assert.equal(read("Door deal, 70/30").intent, "offer");
@@ -60,6 +60,20 @@ test("intent: offer, date, interest, question, decline and out of office", () =>
   assert.equal(read("We're booked Friday but have Dec 19").intent, "interested", "a date beats a soft no");
   assert.equal(read("I'm out of the office until Monday").intent, "out_of_office");
   assert.equal(read("ok").intent, "unknown");
+  assert.equal(read("Sorry, we're booked through March").repitch, null, "a closure with no ask to come back is not a re-pitch");
+});
+
+test("a 'try us again later' reply is a pass with a re-pitch day, not a drop", () => {
+  const read = (text) => readLoggedReply(text, "2026-12-13");
+  const spring = read("Try us again in the spring");
+  assert.equal(spring.intent, "decline");
+  assert.deepEqual(spring.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
+  // The busy season must not win over the come-back season.
+  assert.deepEqual(read("Thanks! We're full this winter, try us in spring.").repitch, { phrase: "in spring", repitchOn: "2027-03-01" });
+  assert.deepEqual(read("Reach out in a couple months").repitch, { phrase: "in a couple months", repitchOn: "2027-02-13" });
+  assert.equal(read("We're fully booked this winter.").repitch, null);
+  // A date or a fee is an offer, not a later.
+  assert.equal(read("Can you do Jan 9 for $400? Otherwise try us in the spring").repitch, null);
 });
 
 test("the input is strict, dates are real, and logged threads are marked", () => {

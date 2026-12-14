@@ -19,8 +19,12 @@ export type BookingNextActionsView = {
 const TONES: Record<BookingNextAction, string> = {
   follow_up: "border-sky-400 bg-sky-500/10",
   counter: "border-amber-400 bg-amber-500/10",
+  accept: "border-emerald-400 bg-emerald-500/10",
+  ask: "border-sky-400 bg-sky-500/10",
+  compare: "border-amber-400 bg-amber-500/10",
   hold: "border-violet-400 bg-violet-500/10",
   call: "border-emerald-400 bg-emerald-500/10",
+  nurture: "border-slate-500 bg-slate-500/10",
   drop: "border-rose-400 bg-rose-500/10",
   wait: "border-slate-500 bg-slate-500/10"
 };
@@ -49,8 +53,8 @@ export function BookingNextActionsCard({ view, loadError }: { view: BookingNextA
           {view.items.map((item) => (
             <li key={item.id} data-action={item.action} className={`rounded border p-3 ${TONES[item.action]}`}>
               <p className="font-medium">
-                <span>{BOOKING_NEXT_ACTION_LABELS[item.action]}:</span>{" "}
-                <Link href={item.href} className="underline">{item.title}</Link>
+                <span>{item.label || BOOKING_NEXT_ACTION_LABELS[item.action]}:</span>{" "}
+                <Link href={item.href} className="inline-flex min-h-11 items-center underline">{item.title}</Link>
                 {item.venueName ? ` at ${item.venueName}` : ""}
               </p>
               <p className="mt-1 text-sm text-slate-200">{item.reason}</p>

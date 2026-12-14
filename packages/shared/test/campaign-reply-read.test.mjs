@@ -107,7 +107,10 @@ test("not booking, try later, opt out and wrong contact", () => {
   assert.match(pass.recommendedNextAction, /no follow-up/);
   const later = read("We're fully booked through January, try us again in the spring.");
   assert.equal(later.kind, "not_booking");
-  assert.match(later.recommendedNextAction, /try later/);
+  assert.match(later.recommendedNextAction, /hear from you later/);
+  assert.match(later.recommendedNextAction, /moves to nurture, not drop/);
+  assert.equal(later.repitch?.phrase, "in the spring");
+  assert.equal(pass.repitch, null, "a plain pass has no re-pitch date");
   const optOut = read("Please remove us from your list.");
   assert.equal(optOut.kind, "opt_out");
   assert.equal(optOut.intent, "decline");

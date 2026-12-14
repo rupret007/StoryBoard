@@ -23,6 +23,7 @@ const stageStyle: Record<string, "accent" | "violet" | "neutral" | "success" | "
   target: "neutral",
   outreach: "accent",
   conversation: "violet",
+  nurture: "neutral",
   offer: "violet",
   hold: "warning",
   confirmed: "success",
