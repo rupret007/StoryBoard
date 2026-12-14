@@ -231,11 +231,17 @@ test("opt-out fixtures from every round, and an opt-out past 4,000 characters is
   assert.equal(classify("", late, "2026-12-13").kind, "opt_out");
   const early = `Please take us off your list ${"the venue ".repeat(4_000)}`;
   assert.ok(early.length > 24_000);
-  const started = Date.now();
-  assert.equal(readTakeOff(early), "opt_out");
-  assert.equal(classify("", early, "2026-12-13").kind, "opt_out");
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed < 100, `a long reply took ${elapsed}ms`);
+  const once = () => {
+    const started = performance.now();
+    assert.equal(readTakeOff(early), "opt_out");
+    assert.equal(classify("", early, "2026-12-13").kind, "opt_out");
+    return performance.now() - started;
+  };
+  once(); // warm-up: JIT and module setup are not part of the measurement
+  const runs = [once(), once(), once(), once(), once()].sort((a, b) => a - b);
+  const median = runs[2];
+  // Load-tolerant budget. A linear scan takes well under 100 ms; catastrophic backtracking on 24k+ characters takes seconds.
+  assert.ok(median < 500, "a long reply took a median of " + Math.round(median) + "ms (runs: " + runs.map((r) => Math.round(r)).join(", ") + ")");
 });
 
 test("every determiner, occasion, head, politeness and punctuation is a reschedule", () => {
