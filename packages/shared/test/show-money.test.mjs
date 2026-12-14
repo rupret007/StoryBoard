@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MONEY_MINOR_MAX,
   basisPointsOfMinor,
+  buildShowInvoiceDraft,
   memberSharesSchema,
   profitRollup,
   showExpenseBucket,
@@ -151,7 +152,71 @@ test("balance is the deal pay less receipts, and finalized means squared up", ()
   const later = showMoneySummary(input({}, { ...past, balance: { dueAt: date("2026-12-30"), receivedMinor: null, receivedAt: null } }), NOW);
   assert.equal(later.balance.status, "due");
   const finalized = showMoneySummary(input({}, { ...past, settled: { status: "finalized", grossMinor: 50000, merchAppliedMinor: 0, depositReceivedMinor: null } }), NOW);
-  assert.deepEqual([finalized.finalized, finalized.balance.status, finalized.balance.dueMinor], [true, "paid", 0]);
+  assert.deepEqual([finalized.finalized, finalized.balance.status, finalized.balance.dueMinor], [true, "settled", 0]);
+});
+
+test("a finalized balance reads as received only when a receipt says so", () => {
+  const settled = { status: "finalized", grossMinor: 50000, merchAppliedMinor: 0, depositReceivedMinor: null };
+  const status = (deposit, balance) => showMoneySummary(input({}, {
+    settled,
+    deposit: { dueMinor: null, dueAt: null, receivedMinor: deposit, receivedAt: deposit ? NOW : null },
+    balance: { dueAt: null, receivedMinor: balance, receivedAt: balance ? NOW : null }
+  }), NOW).balance.status;
+  assert.equal(status(null, null), "settled");
+  assert.equal(status(null, 100), "paid");
+  assert.equal(status(null, 50000), "paid");
+  assert.equal(status(50000, null), "paid");
+});
+
+test("a checked-off deposit task is never overdue and counts as collected without a receipt", () => {
+  const summary = (deposit) => showMoneySummary(input({}, {
+    showDate: date("2026-12-01"),
+    deposit: { dueMinor: 25000, dueAt: date("2026-12-10"), receivedMinor: null, receivedAt: null, ...deposit }
+  }), NOW);
+  const open = summary({ checkedOff: false });
+  assert.deepEqual([open.deposit.status, open.balance.dueMinor, open.balance.status], ["overdue", 50000, "overdue"]);
+  const done = summary({ checkedOff: true });
+  assert.deepEqual(
+    [done.deposit.status, done.deposit.receivedMinor, done.deposit.checkedOffMinor, done.deposit.outstandingMinor, done.balance.dueMinor, done.balance.status],
+    ["settled", 0, 25000, 0, 25000, "overdue"]
+  );
+  // A short receipt stays visible as short, and still counts only what arrived.
+  const short = summary({ checkedOff: true, receivedMinor: 10000, receivedAt: NOW });
+  assert.deepEqual([short.deposit.status, short.deposit.outstandingMinor, short.deposit.checkedOffMinor, short.balance.dueMinor], ["partial", 15000, 0, 40000]);
+  assert.equal(summary({ checkedOff: true, dueMinor: null }).deposit.status, "settled");
+  const invoice = buildShowInvoiceDraft({
+    kind: "invoice", eventId: "show-a", bandName: "Example Band", show: { title: "Example Hall", startsAt: date("2026-12-01") },
+    venue: null, contact: null, buyer: null, terms: input().plan, summary: done
+  }, NOW);
+  assert.deepEqual(invoice.lineItems.map((line) => line.amountMinor), [50000, -25000]);
+  assert.equal(invoice.balanceMinor, 25000);
+  assert.doesNotMatch(invoice.email.body, /Deposit: /);
+});
+
+test("a blank unfinalized settlement leaves the booked plan in charge", () => {
+  const blank = { status: "draft", grossMinor: 0, merchAppliedMinor: 0, depositReceivedMinor: null };
+  for (const status of ["draft", "ready"]) {
+    const summary = showMoneySummary(input({}, { settled: { ...blank, status } }), NOW);
+    assert.deepEqual([summary.basis, summary.dealGrossMinor, summary.balance.dueMinor, summary.balance.status], ["projected", 50000, 50000, "due"]);
+    const invoice = buildShowInvoiceDraft({
+      kind: "invoice", eventId: "show-a", bandName: "Example Band", show: { title: "Example Hall", startsAt: date("2026-12-20") },
+      venue: null, contact: null, buyer: null, terms: input().plan, summary
+    }, NOW);
+    assert.equal(invoice.totalMinor, 50000);
+    assert.doesNotMatch(invoice.email.body, /per settlement|\$0\.00/);
+  }
+  // Real figures, or a finalized night that paid nothing, still win.
+  assert.equal(showMoneySummary(input({}, { settled: { ...blank, grossMinor: 100 } }), NOW).dealGrossMinor, 100);
+  assert.equal(showMoneySummary(input({}, { settled: { ...blank, status: "finalized" } }), NOW).dealGrossMinor, 0);
+});
+
+test("a receipt against no agreed deposit amount is recorded, not received", () => {
+  const status = (patch) => showMoneySummary(input({}, {
+    deposit: { dueMinor: null, dueAt: null, receivedMinor: 1, receivedAt: NOW, ...patch }
+  }), NOW).deposit.status;
+  assert.equal(status({}), "recorded");
+  assert.equal(status({ dueAt: date("2026-12-10") }), "recorded");
+  assert.equal(status({ dueAt: date("2026-12-10"), checkedOff: true }), "paid");
 });
 
 const members = (...shares) => shares.map((share, index) => ({ id: `m${index}`, name: `Player ${index}`, active: true, defaultSplitBasisPoints: share }));

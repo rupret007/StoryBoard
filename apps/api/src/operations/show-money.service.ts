@@ -95,6 +95,8 @@ export class ShowMoneyService {
       await this.prisma.client.$transaction(async (tx) => {
         const db = tx as unknown as Db;
         const expected = new Date(expectedUpdatedAt);
+        const receiptRemoved = fields.depositReceivedAt === null
+          && (await this.show(db, artistId, eventId)).depositReceivedAt != null;
         const updated = await db.bandEvent.updateMany({
           where: { id: eventId, artistId, type: BandEventType.gig, updatedAt: expected },
           data: { ...data, updatedAt: new Date(Math.max(Date.now(), +expected + 1)) }
@@ -102,6 +104,16 @@ export class ShowMoneyService {
         if (updated.count !== 1) {
           await this.show(db, artistId, eventId);
           throw new ConflictException(STALE);
+        }
+        if (receiptRemoved) {
+          const deal = (await this.show(db, artistId, eventId)).deals[0];
+          // Taking the receipt back means the deposit is unchecked again, so overdue can show.
+          if (deal) {
+            await db.task.updateMany({
+              where: { artistId, sourceKey: dealTaskKey(deal.id, "deposit"), status: TaskStatus.done },
+              data: { status: TaskStatus.todo }
+            });
+          }
         }
         if (typeof fields.depositReceivedAt === "string") {
           const row = await this.show(db, artistId, eventId);

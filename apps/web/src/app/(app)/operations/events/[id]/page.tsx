@@ -50,8 +50,8 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
           : "The show export could not be loaded. Reload to try again."
       }))
     : null;
-  // A failed load says so. It never renders as zeros.
-  const money = data.event.type === "gig"
+  // Money is for band members, so viewers get no section. A failed load says so. It never renders as zeros.
+  const money = data.event.type === "gig" && accessState === "manage"
     ? await serverApiFetch<ShowMoneyResponse>(`/show-money/${encodeURIComponent(id)}`, options).catch(() => "unavailable" as const)
     : null;
   return <div className="space-y-6">

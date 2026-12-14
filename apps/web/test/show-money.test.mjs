@@ -37,6 +37,30 @@ test("Money is in navigation, under More on a phone", () => {
   assert.ok(!shared.mobileNavRootRows().some((row) => row.kind === "link" && row.href === "/money"));
 });
 
+test("a balance squared only by the settlement is labelled Settled, not Received", () => {
+  const badges = read("lib/money.ts");
+  assert.match(badges, /paid: \{ label: "Received"/);
+  assert.match(badges, /settled: \{ label: "Settled"/);
+  assert.match(card, /DEPOSIT_BADGES\[summary\.balance\.status\]/);
+  const summary = shared.showMoneySummary({
+    currency: "USD",
+    settled: { status: "finalized", grossMinor: 50000, merchAppliedMinor: 0, depositReceivedMinor: null },
+    plan: { dealType: "guarantee", guaranteeMinor: 50000, bonusMinor: null, doorGrossMinor: null, doorSplitBasisPoints: null },
+    merchGrossMinor: null, expenses: [], agentCommissionBasisPoints: null, merchHouseCutBasisPoints: null,
+    deposit: { dueMinor: null, dueAt: null, receivedMinor: null, receivedAt: null },
+    balance: { dueAt: null, receivedMinor: null, receivedAt: null },
+    showDate: null
+  }, new Date("2026-12-14T12:00:00.000Z"));
+  assert.equal(summary.balance.status, "settled");
+});
+
+test("viewers get no per-show Money section, matching the Money page", () => {
+  const page = read("app/(app)/operations/events/[id]/page.tsx");
+  assert.match(page, /role === "owner" \|\| role === "member" \? "manage"/);
+  assert.match(page, /data\.event\.type === "gig" && accessState === "manage"\s*\? await serverApiFetch<ShowMoneyResponse>/);
+  assert.match(moneyPage, /Profit totals are for band members/);
+});
+
 test("a failed money load is stated, never drawn as zeros", () => {
   assert.match(read("app/(app)/operations/events/[id]/page.tsx"), /Money for this show could not be loaded/);
   assert.match(moneyPage, /Money could not be loaded/);

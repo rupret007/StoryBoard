@@ -34,6 +34,8 @@ export type ShowInvoiceDraft = {
   depositMinor: number | null;
   depositDueOn: string | null;
   depositReceivedMinor: number;
+  /** Deposit counted as collected because its task is done, with no receipt recorded. */
+  depositCheckedOffMinor: number;
   balanceMinor: number | null;
   balanceDueOn: string | null;
   missing: string[];
@@ -108,7 +110,7 @@ export function showInvoiceEmailText(draft: Omit<ShowInvoiceDraft, "email">): { 
   if (draft.kind === "deposit_request") {
     if (draft.totalMinor != null) lines.push(`Deposit requested: ${money(draft.totalMinor)}${due(draft.depositDueOn)}`);
   } else {
-    if (draft.depositMinor != null && draft.depositMinor > draft.depositReceivedMinor) {
+    if (draft.depositMinor != null && draft.depositMinor > draft.depositReceivedMinor + draft.depositCheckedOffMinor) {
       lines.push(`Deposit: ${money(draft.depositMinor)}${due(draft.depositDueOn)}`);
     }
     if (draft.balanceMinor != null) lines.push(`Balance due: ${money(draft.balanceMinor)}${due(draft.balanceDueOn)}`);
@@ -134,13 +136,15 @@ export function buildShowInvoiceDraft(input: ShowInvoiceInput, now: Date): ShowI
     totalMinor = deposit.outstandingMinor && deposit.outstandingMinor > 0 ? deposit.outstandingMinor : null;
     lineItems = totalMinor == null ? [] : [{ label: "Show deposit", amountMinor: totalMinor }];
     if (totalMinor == null) {
-      missing.push(deposit.status === "paid" ? "The deposit is already recorded as received." : "No deposit amount is recorded for this show.");
+      missing.push(deposit.status === "paid" ? "The deposit is already recorded as received."
+        : deposit.status === "settled" ? "The deposit task is already checked off." : "No deposit amount is recorded for this show.");
     } else if (!deposit.dueOn) missing.push("No deposit due date is recorded.");
   } else {
     lineItems = dealLines(input);
     totalMinor = summary.dealGrossMinor;
     if (totalMinor == null) missing.push("The deal terms are incomplete, so no total is shown.");
     if (summary.deposit.receivedMinor > 0) lineItems.push({ label: "Less deposit received", amountMinor: -summary.deposit.receivedMinor });
+    if (summary.deposit.checkedOffMinor > 0) lineItems.push({ label: "Less deposit (checked off as received)", amountMinor: -summary.deposit.checkedOffMinor });
     if (summary.balance.receivedMinor > 0) lineItems.push({ label: "Less balance received", amountMinor: -summary.balance.receivedMinor });
     if (summary.basis === "projected" && input.terms.dealType && input.terms.dealType !== "guarantee") {
       missing.push("Door figures are estimates until the night is settled.");
@@ -161,6 +165,7 @@ export function buildShowInvoiceDraft(input: ShowInvoiceInput, now: Date): ShowI
     depositMinor: summary.deposit.dueMinor,
     depositDueOn: summary.deposit.dueOn,
     depositReceivedMinor: summary.deposit.receivedMinor,
+    depositCheckedOffMinor: summary.deposit.checkedOffMinor,
     balanceMinor: kind === "deposit_request" ? null : summary.balance.dueMinor,
     balanceDueOn: summary.balance.dueOn,
     missing,

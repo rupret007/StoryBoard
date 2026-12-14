@@ -235,6 +235,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
                 <p className="text-sm text-[var(--text-secondary)]">
                   {part === "deposit" ? "Agreed" : "Still due"} {money(state.dueMinor, "not recorded")}
                   {state.dueOn ? ` · due ${state.dueOn}` : ""} · received {money(state.receivedMinor)}
+                  {part === "deposit" && summary.deposit.status === "settled" ? " · deposit task checked off" : ""}
                 </p>
                 {canManage ? (
                   state.receivedOn ? (
@@ -245,7 +246,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
                   ) : (
                     <form key={view.event.updatedAt} onSubmit={(submit) => recordReceipt(part, submit)} className="grid gap-3 sm:grid-cols-2" aria-label={`Record ${part}`}>
                       <Field label={`${label} received (${summary.currency})`} name="amount" inputMode="decimal"
-                        value={dollarsValue(part === "deposit" ? summary.deposit.outstandingMinor : summary.balance.dueMinor || null)} />
+                        value={dollarsValue(part === "deposit" ? summary.deposit.outstandingMinor || summary.deposit.checkedOffMinor || null : summary.balance.dueMinor || null)} />
                       <Field label={`${label} date received`} name="day" type="date" value={today} />
                       <button type="submit" className="sb-btn-secondary min-h-11 sm:col-span-2" disabled={busy}>Record {part} received</button>
                     </form>
