@@ -74,7 +74,7 @@ async function expectClearOfFloatingChrome(page: Page, targets: Locator) {
       const box = shown ? await element.boundingBox() : null;
       if (!box) continue;
       for (const cover of chrome) {
-        expect(cover).not.toBeNull();
+        if (!cover) continue; // the floating button is hidden on phones
         const overlaps = box.x < cover!.x + cover!.width && cover!.x < box.x + box.width
           && box.y < cover!.y + cover!.height && cover!.y < box.y + box.height;
         expect(overlaps, `${position}: ${await element.evaluate((node) => node.outerHTML.slice(0, 120))}`).toBe(false);
@@ -98,6 +98,79 @@ test("the floating Ask Manager button never covers the end of the money pages on
   const money = page.getByTestId("show-money");
   await expectClearOfFloatingChrome(page, money.getByLabel("Bonus (USD)"));
   await expectClearOfFloatingChrome(page, money.locator("button, input, select, summary, a"));
+});
+
+/**
+ * Scroll the whole page in steps. At each step, the floating Ask Manager button
+ * (if shown) must not cover any visible control or card inside main, and the
+ * phone tab bar must not cover one either once the page is scrolled to its end.
+ */
+async function expectNoOverlapWhileScrolling(page: Page, label: string) {
+  const height = page.viewportSize()!.height;
+  const total = await page.evaluate(() => document.documentElement.scrollHeight);
+  const problems: string[] = [];
+  for (let y = 0; y <= total; y += Math.round(height / 2)) {
+    await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+    await page.waitForTimeout(50);
+    const atEnd = await page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2);
+    const hits = await page.evaluate((checkTabBar) => {
+      const visible = (el: Element) => (el as HTMLElement).checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true });
+      const box = (el: Element | null) => {
+        if (!el || !visible(el)) return null;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? r : null;
+      };
+      const covers = [
+        { name: "Ask Manager button", rect: box(document.querySelector("[data-testid=ask-manager-button]")) },
+        ...(checkTabBar ? [{ name: "tab bar", rect: box(document.querySelector("[data-testid=band-tab-bar]")) }] : [])
+      ];
+      const main = document.getElementById("main")!;
+      const targets = [...main.querySelectorAll("a, button, input, select, textarea, summary, [role=button], section, article, [class*='rounded-xl'], [class*='rounded-lg']")];
+      const found: string[] = [];
+      for (const el of targets) {
+        if (el.closest("[data-app-chrome]")) continue;
+        const r = box(el);
+        if (!r) continue;
+        if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+        for (const cover of covers) {
+          const c = cover.rect;
+          if (!c) continue;
+          if (r.left < c.right && c.left < r.right && r.top < c.bottom && c.top < r.bottom) {
+            found.push(cover.name + " covers " + el.tagName.toLowerCase() + " \"" + (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40) + "\"");
+          }
+        }
+      }
+      return found;
+    }, atEnd);
+    for (const hit of hits) problems.push("scroll " + y + ": " + hit);
+    if (atEnd) break;
+  }
+  expect([...new Set(problems)], label).toEqual([]);
+}
+
+test("the Ask Manager button never covers controls or cards on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { event } = await createMoneyBand(page, 33);
+
+  await page.goto("/manager");
+  await expect(page.getByRole("main")).toBeVisible();
+  await expectNoOverlapWhileScrolling(page, "/manager");
+
+  await page.goto("/money?month=" + day(33).slice(0, 7));
+  await expect(page.getByRole("main")).toBeVisible();
+  await expectNoOverlapWhileScrolling(page, "/money");
+
+  await page.goto("/operations/events/" + event.id);
+  await expect(page.getByTestId("show-money")).toBeVisible();
+  await expectNoOverlapWhileScrolling(page, "show money");
+
+  // Phones reach Ask Manager from the Ask tab instead of the floating button.
+  await expect(page.getByTestId("band-tab-ask")).toBeVisible();
+  await expect(page.getByTestId("ask-manager-button")).toBeHidden();
+
+  // The viewport opts into the device safe areas.
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute("content");
+  expect(viewport).toContain("viewport-fit=cover");
 });
 
 test("deal, deposit, expense, profit, shares and an invoice draft on a phone, with nothing sent",async ({ page, context }) => {

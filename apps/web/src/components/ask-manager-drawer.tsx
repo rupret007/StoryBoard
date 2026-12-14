@@ -181,19 +181,24 @@ export function AskManagerDrawer({
 
   return (
     <>
-      <button
-        type="button"
-        data-testid="ask-manager-button"
-        aria-label="Ask Manager"
-        className="sb-btn-primary fixed right-4 bottom-24 z-40 min-h-11 shadow-lg lg:bottom-28"
-        onClick={() => {
-          dialogRef.current?.showModal();
-          setOpen(true);
-        }}
-      >
-        <MessageSquare className="h-4 w-4" aria-hidden />
-        Ask Manager
-      </button>
+      {/* Phones open Ask Manager from the Ask tab in the bottom bar, so this floating
+          button only shows on desktop, where it cannot cover page content. The
+          wrapper hides it because .sb-btn-primary sets its own display. */}
+      <div className="hidden lg:contents">
+        <button
+          type="button"
+          data-testid="ask-manager-button"
+          aria-label="Ask Manager"
+          className="sb-btn-primary fixed right-4 bottom-24 z-40 min-h-11 shadow-lg lg:bottom-28"
+          onClick={() => {
+            dialogRef.current?.showModal();
+            setOpen(true);
+          }}
+        >
+          <MessageSquare className="h-4 w-4" aria-hidden />
+          Ask Manager
+        </button>
+      </div>
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
