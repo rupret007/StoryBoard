@@ -70,6 +70,7 @@
 | SettlementsController `/settlements` | Header | Member | List, plus `POST /settlements/:id/merch`, which adds show merch to a draft gross once (server-recorded, idempotent). Settlement edits and finalization are otherwise untested at the service layer here. |
 | LedgerController `/ledger` | Header. CSV also accepts a band in the URL through MembershipService. | Member | `GET /ledger/currencies` lists codes from the resolved band's entries and finalized settlements, including for viewers. Summary, member history, writes, and CSV cover foreign-band records. |
 | MerchController `/merch` | Header | Member | Inventory, low-stock alerts, sales and summaries. Viewers can read their band's low-stock list. Foreign item, sale and event IDs cannot be used. |
+| InboxReaderController `/inbox-reader` | Header | Any band role may call `GET`, but only owners get the list; owner to `POST /messages/:messageId/draft-reply` and `POST /turn-off` | Reads only this band's Google connection (never the env fallback) and links mail to this band's venues and deals by `artistId`. Draft reply creates a pending Approval only. Dev login always gets fixture mail and can't turn reading off. |
 
 ## Routes with other authentication or write boundaries
 

@@ -210,7 +210,7 @@ off. Omit optional numbers entirely to use their defaults.
 | `GMAIL_REPLY_SYNC_ENABLED` | `false` | Yes. See the [Google OAuth integration guide](integrations-google-oauth.md) before enabling restricted inbox scopes. |
 | `GMAIL_REPLY_SYNC_REPEAT_MS`, `MANAGER_SCHEDULE_SCAN_MS` | Both `900000` (15 minutes) | Yes. Manager scan minimum is `60000` (one minute). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | None | Local Dev login only. Required by the production override for Google sign-in. Also used by Google integrations. |
-| `GOOGLE_OAUTH_REFRESH_TOKEN` | None | Yes. Leave unset to avoid enabling an environment-wide Google integration fallback. |
+| `GOOGLE_OAUTH_REFRESH_TOKEN` | None | Yes. Leave unset to avoid enabling an environment-wide Google integration fallback. Ignored while `AUTH_DEV_BYPASS` is on. |
 | `GOOGLE_REDIRECT_URI` | None. `.env.example` provides a local integration callback. | Yes for operator sign-in only. Required for the separate integration connect flow. |
 | `GOOGLE_CALENDAR_DEFAULT_ID` | `primary` for a real Calendar adapter | Yes. |
 | `GOOGLE_DRIVE_ROOT_FOLDER_ID` | None | Yes. Optional parent folder for the real Drive adapter. |
