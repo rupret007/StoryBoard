@@ -54,6 +54,9 @@ is the [band-manager quickstart](docs/band-manager-quickstart.md).
 - **Manager, booking, and approvals.** Evidence-grounded briefs, the booking
   pipeline, pitch campaigns, and an approval step before Gmail, Calendar,
   Drive, or social work. Adapters are mock until configured.
+- **Network.** Bands, promoters, venue people, and scene folks worth knowing.
+  StoryBoard ranks who to talk to and drafts a hello or a nudge for Approvals.
+  Nothing is sent until a person sends it from Gmail.
 
 Demo songs and the fictional demo workspace are opt-in
 ([`docs/demo-workspace.md`](docs/demo-workspace.md)). They are not a live
