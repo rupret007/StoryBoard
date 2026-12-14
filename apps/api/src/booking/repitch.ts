@@ -2,11 +2,13 @@ import type { RepitchLater } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { AuditSeverity } from "../generated/prisma/enums";
 import { applyStageSignal, type StageSignalActor } from "./stage-automation";
+import { optedOutVenueIds } from "./venue-opt-out";
 
 /**
  * A "try us again later" reply: the booking moves to nurture and the venue gets
- * a re-pitch date. Do-not-contact venues are left alone, so an opt-out always
- * wins. Nothing is drafted or sent; the re-pitch is a reminder for a person.
+ * a re-pitch date. Do-not-contact venues and venues on the opt-out list are
+ * left alone, using the same `isBookingOptedOut` match as the send gate.
+ * Nothing is drafted or sent; the re-pitch is a reminder for a person.
  */
 export async function scheduleRepitch(
   tx: Prisma.TransactionClient,
@@ -19,7 +21,7 @@ export async function scheduleRepitch(
     : null;
   const venueId = opportunity?.venueId ?? input.venueId ?? null;
   const venue = venueId ? await tx.venue.findFirst({ where: { id: venueId, artistId }, select: { id: true, doNotContact: true } }) : null;
-  if (venue?.doNotContact) return { stage: null, venueId: null };
+  if (venue?.doNotContact || (venue && (await optedOutVenueIds(tx, artistId)).has(venue.id))) return { stage: null, venueId: null };
 
   const stage = await applyStageSignal(tx, artistId, opportunity?.id, "later_received", actor,
     { bookingReplyId: input.bookingReplyId, repitchOn: input.repitch.repitchOn });

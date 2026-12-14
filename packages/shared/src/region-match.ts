@@ -1,9 +1,11 @@
 /**
  * Band regions against a venue's city and region. "OK", "Okla." and "Oklahoma"
  * are one state, and a metro entry such as "Oklahoma City metro (OKC, Norman,
- * Edmond)" matches venues in those cities. Fail-closed: a venue with no region
- * is unknown (callers keep it out), and anything not clearly inside a band
- * region is no_match. Pure and deterministic.
+ * Edmond)" matches venues in those cities. A recognized venue state must equal
+ * the entry's state or that metro's state, so Dallas, GA is not inside
+ * "Dallas, TX" or DFW. Kansas City covers both KS and MO. Fail-closed: a venue
+ * with no region is unknown (callers keep it out), and anything not clearly
+ * inside a band region is no_match. Pure and deterministic.
  */
 export const US_STATES: Readonly<Record<string, string>> = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
@@ -37,6 +39,22 @@ const PLACE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   slc: ["salt lake city"], atx: ["austin"], philly: ["philadelphia"]
 };
 
+/**
+ * States a named metro actually covers. A city match may use these only when
+ * the band entry did not name a different state. Kansas City is the one metro
+ * here that sits in two states.
+ */
+const METRO_STATES: Readonly<Record<string, readonly string[]>> = {
+  okc: ["OK"], "oklahoma city": ["OK"], norman: ["OK"], edmond: ["OK"],
+  dfw: ["TX"], dallas: ["TX"], "fort worth": ["TX"],
+  atx: ["TX"], austin: ["TX"],
+  kc: ["KS", "MO"], "kansas city": ["KS", "MO"],
+  nyc: ["NY"], "new york": ["NY"],
+  stl: ["MO"], "st louis": ["MO"],
+  slc: ["UT"], "salt lake city": ["UT"],
+  philly: ["PA"], philadelphia: ["PA"]
+};
+
 const FILLER = /\b(?:metro(?:plex)?|area|greater|region|the)\b/g;
 
 function clean(text: string | null | undefined) {
@@ -56,27 +74,82 @@ export function normalizePlace(text: string | null | undefined): string {
   return stripped || key;
 }
 
-export type BandRegion = { states: Set<string>; places: Set<string>; entries: Set<string> };
+/** `null` means the entry named a city and no state, and the city is not a known metro. */
+type PlaceRule = Set<string> | null;
+
+export type BandRegion = {
+  states: Set<string>;
+  places: Set<string>;
+  /** One rule per time a place was named. A venue matches if any rule accepts its state. */
+  placeRules: Map<string, PlaceRule[]>;
+  entries: Set<string>;
+};
+
+/**
+ * States a place match will accept. A known metro with no state on the entry
+ * uses the metro's states. An explicit state wins, except Kansas City, where
+ * naming either side still covers KS and MO. A plain city with no state and
+ * no metro stays unconstrained (`null`).
+ */
+function statesForPlace(entryStates: ReadonlySet<string>, place: string): PlaceRule {
+  const metro = METRO_STATES[place];
+  if (entryStates.size === 0) return metro ? new Set(metro) : null;
+  const border = metro && metro.length > 1 && metro.some((state) => entryStates.has(state));
+  return new Set(border ? [...entryStates, ...metro] : entryStates);
+}
+
+function addPlace(parsed: BandRegion, place: string, entryStates: ReadonlySet<string>) {
+  if (!place) return;
+  parsed.places.add(place);
+  const rules = parsed.placeRules.get(place) ?? [];
+  rules.push(statesForPlace(entryStates, place));
+  parsed.placeRules.set(place, rules);
+}
 
 /** Parse band region entries into states, place names (with metro aliases), and whole entries. */
 export function parseBandRegions(entries: readonly string[]): BandRegion {
-  const parsed: BandRegion = { states: new Set(), places: new Set(), entries: new Set() };
+  const parsed: BandRegion = { states: new Set(), places: new Set(), placeRules: new Map(), entries: new Set() };
   for (const entry of entries) {
     const whole = normalizePlace(entry);
     if (!whole) continue;
     parsed.entries.add(whole);
     const wholeState = normalizeUsState(entry);
     if (wholeState) { parsed.states.add(wholeState); continue; }
-    for (const piece of entry.split(/[(),;/&|]|\band\b/i)) {
+    const pieces = entry.split(/[(),;/&|]|\band\b/i);
+    const entryStates = new Set<string>();
+    const names: string[] = [];
+    for (const piece of pieces) {
       const state = normalizeUsState(piece);
-      if (state) { parsed.states.add(state); continue; }
+      if (state) { entryStates.add(state); parsed.states.add(state); continue; }
       const place = normalizePlace(piece);
-      if (!place) continue;
-      parsed.places.add(place);
-      for (const alias of PLACE_ALIASES[place] ?? []) parsed.places.add(alias);
+      if (place) names.push(place);
+    }
+    for (const place of names) {
+      addPlace(parsed, place, entryStates);
+      for (const alias of PLACE_ALIASES[place] ?? []) addPlace(parsed, alias, entryStates);
     }
   }
   return parsed;
+}
+
+/** A state code at the end of "Dallas, GA", or the whole region when it is itself a state. */
+function recognizedVenueState(region: string | null | undefined): string | null {
+  const direct = normalizeUsState(region);
+  if (direct) return direct;
+  const pieces = (region ?? "").split(/[,/]/).map((piece) => piece.trim()).filter(Boolean);
+  return pieces.length >= 2 ? normalizeUsState(pieces[pieces.length - 1]) : null;
+}
+
+/**
+ * A named place matches when the venue's state is not a recognized US state,
+ * or it equals a state the entry named or the metro covers. A recognized
+ * state that matches none of those is a miss: Dallas, GA is not Dallas, TX.
+ */
+function placeFits(band: BandRegion, place: string, venueState: string | null) {
+  const rules = band.placeRules.get(place);
+  if (!rules?.length) return false;
+  if (!venueState) return true;
+  return rules.some((states) => states === null || states.has(venueState));
 }
 
 export type RegionMatch =
@@ -90,12 +163,12 @@ export function regionMatch(bandRegions: readonly string[], venue: { city: strin
   if (!band.entries.size) return { status: "no_rules" };
   // An empty region is never rescued by the city: the band asked for regions, and this venue has none recorded.
   if (!venue.region?.trim()) return { status: "unknown" };
-  const state = normalizeUsState(venue.region);
+  const state = recognizedVenueState(venue.region);
   if (state && band.states.has(state)) return { status: "match", via: "state" };
   const city = normalizePlace(venue.city);
-  if (city && band.places.has(city)) return { status: "match", via: "city" };
+  if (city && placeFits(band, city, state)) return { status: "match", via: "city" };
   const region = normalizePlace(venue.region);
-  if (band.places.has(region) || band.entries.has(region)) return { status: "match", via: "region" };
+  if (placeFits(band, region, state) || band.entries.has(region)) return { status: "match", via: "region" };
   return { status: "no_match" };
 }
 

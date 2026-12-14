@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { classifyBookingAgentReply } from "./booking-agent-replies";
 import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
 import { readRepitchLater, type RepitchLater } from "./repitch-later";
 
@@ -135,6 +136,10 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   const proposedDate = readLoggedReplyDate(text, today);
   const proposedFeeMinor = readLoggedReplyFee(text);
   const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
+  // Same opt-out classifier as a Gmail reply. It wins over "try again in the spring".
+  if (classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
+    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null };
+  }
   let intent: LoggedReplyIntent = "unknown";
   if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";
   else if (DECLINE.test(text) && !proposedDate) intent = "decline";

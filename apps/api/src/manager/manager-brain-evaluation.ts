@@ -1,6 +1,7 @@
 import {
-  bandDay, bandInstantDay, bookingHealthLabel, bookingNextAction, counterOffers, evaluateOffer, offerMove, offerMoves, readRepitchLater,
-  recommendedCounter, regionMatch, unsettledShowsHint, weekendBoard, type BookingNextActionFact, type OfferEvaluationInput
+  bandDay, bandInstantDay, bookingHealthLabel, bookingNextAction, counterOffers, dateSlate, dateSlatePair, evaluateOffer, offerMove, offerMoves,
+  readCampaignReply, readLoggedReply, readRepitchLater, recommendedCounter, regionMatch, unsettledShowsHint, weekendBoard,
+  type BookingNextActionFact, type OfferEvaluationInput
 } from "@storyboard/shared";
 import { managerQuestionAsksAboutShowPay, nextShowPayAnswer, type ManagerFacts } from "./manager-intelligence";
 
@@ -66,6 +67,32 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
   const prefill = recommendedCounter(belowEvaluation, counters);
   const recommendedOption = counters.status === "ready" ? counters.options.find((option) => option.tier === counters.recommended) : undefined;
   const metro = ["Oklahoma City metro (OKC, Norman, Edmond)"];
+  const slateVenue = (id: string, city: string, region: string) => ({
+    id, name: `Fixture ${id}`, city, region, lat: null, lng: null, fitScore: 70, fitSource: "rating" as const,
+    programmingMonths: [], driveMinutes: 30, doNotContact: false, activeStage: null
+  });
+  const dallasInput = (ids: readonly string[]) => ({
+    today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["Dallas, TX"],
+    venues: ids.map((id) => slateVenue(id, "Dallas", id === "ga" ? "GA" : "TX"))
+  });
+  const dallasSlate = dateSlate(dallasInput(["ga", "tx"]));
+  const belowFloor = {
+    id: "low", title: "Fixture low offer",
+    evaluation: {
+      verdict: "below_floor" as const, nextStep: { kind: "counter" as const, amountMinor: 40000 }, currency: "USD", date: "2026-12-18",
+      takeHome: { lowMinor: 20000, highMinor: 20000 }, minimumTakeHomeMinor: 40000
+    }
+  };
+  const optedDrop = offerMove({ ...belowFloor, optedOut: true });
+  const quietDrop = offerMove({ ...belowFloor, doNotContact: true });
+  const openCounter = offerMove(belowFloor);
+  const lowOffer = { feeMinor: 20000, currency: "USD", belowFloor: true, sameNightHigher: false };
+  const nextOptOut = bookingNextAction(fact({ optedOut: true, openOffer: { ...lowOffer, move: optedDrop } }));
+  const nextQuiet = bookingNextAction(fact({ doNotContact: true, openOffer: { ...lowOffer, move: quietDrop } }));
+  const loggedOptOut = readLoggedReply("Please remove me from your list. Try again in spring.", TODAY);
+  const gmailOptOut = readCampaignReply({
+    fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: "Please remove me from your list. Try again in spring.", receivedAt: `${TODAY}T18:00:00.000Z`
+  });
 
   return [
     {
@@ -129,6 +156,41 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
         && regionMatch(metro, { city: "Tulsa", region: "OK" }).status === "no_match"
         && regionMatch(metro, { city: "Norman", region: null }).status === "unknown",
       detail: "OK, Oklahoma and Okla. match; metro cities match; a venue with no region stays unknown and is never let through."
+    },
+    {
+      name: "brain-region-state-beats-same-city",
+      passed: regionMatch(["Dallas, TX"], { city: "Dallas", region: "GA" }).status === "no_match"
+        && regionMatch(["Oklahoma City metro (OKC, Norman, Edmond)"], { city: "Oklahoma City", region: "TX" }).status === "no_match"
+        && regionMatch(["Oklahoma City metro (OKC, Norman, Edmond)"], { city: "Norman", region: "Arkansas" }).status === "no_match"
+        && regionMatch(["DFW"], { city: "Dallas", region: "GA" }).status === "no_match"
+        && regionMatch(["ATX"], { city: "Austin", region: "MN" }).status === "no_match"
+        && regionMatch(["Kansas City, KS"], { city: "Kansas City", region: "MO" }).status === "match"
+        && regionMatch(["Kansas"], { city: "Kansas City", region: "MO" }).status === "no_match"
+        && regionMatch(["Dallas, GA"], { city: "Dallas", region: "TX" }).status === "no_match"
+        && dallasSlate.entries.every((row) => row.venueId !== "ga")
+        && dallasSlate.entries.some((row) => row.venueId === "tx")
+        && dateSlatePair(dallasInput(["ga"]), "ga", "2026-12-18").status === "excluded",
+      detail: "A recognized venue state must match the entry or the metro. Dallas, GA is not ranked and would not be staged."
+    },
+    {
+      name: "brain-opt-out-overrides-offer-move",
+      passed: optedDrop.action === "drop" && optedDrop.label === "Drop" && quietDrop.action === "drop"
+        && openCounter.action === "counter"
+        && nextOptOut.action === "drop" && nextOptOut.label === "Drop" && nextQuiet.action === "drop" && nextQuiet.label === "Drop",
+      detail: "A $200 offer under a $400 floor is Counter until the venue is opted out or do-not-contact, and then Offer Check and Next both say Drop."
+    },
+    {
+      name: "brain-opt-out-beats-try-again",
+      passed: loggedOptOut.intent === "decline" && loggedOptOut.repitch === null
+        && gmailOptOut.kind === "opt_out" && gmailOptOut.repitch === null
+        && readRepitchLater("Try us again in the spring", "2026-03-15")?.repitchOn === "2026-04-01",
+      detail: "Please remove me, try again in spring is an opt-out with no re-pitch. Spring said in March stays this spring."
+    },
+    {
+      name: "brain-sound-guy-is-not-show-pay",
+      passed: managerQuestionAsksAboutShowPay("Who's paying the sound guy for the next show?") === false
+        && managerQuestionAsksAboutShowPay("What do we make on the next show?") === true,
+      detail: "Paying the sound guy is crew, not the band's take-home on the next show."
     }
   ].map((result) => ({ ...result, source: "golden" as const }));
 }

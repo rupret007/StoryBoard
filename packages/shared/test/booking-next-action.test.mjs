@@ -63,6 +63,8 @@ test("an open approval waits, even if a follow-up is also due", () => {
 test("opt-out, a confident no, a decline flag, a bounce, and too many unanswered follow-ups all drop", () => {
   assert.equal(decided({ optedOut: true }).action, "drop");
   assert.match(decided({ optedOut: true }).reason, /asked not to be pitched/);
+  assert.match(decided({ doNotContact: true }).reason, /do not contact/);
+  assert.match(decided({ doNotContact: true, optedOut: true }).reason, /do not contact/, "the venue flag wins when both are set");
   assert.equal(decided({ declined: true }).action, "drop");
   assert.equal(decided({ latestReply: "no", replyConfidence: 0.9 }).action, "drop");
   assert.equal(decided({ bounced: true }).action, "drop");
@@ -181,6 +183,7 @@ test("every decision includes the facts it used, and the batch keeps titles and 
     replyConfidence: null,
     declined: false,
     optedOut: false,
+    doNotContact: false,
     bounced: false,
     belowFloor: null,
     sameNightHigher: null,

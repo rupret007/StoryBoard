@@ -1930,7 +1930,7 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await page.reload();
     const picker = page.getByLabel("View booking stage", { exact: true });
     await expect(picker).toHaveValue("hold");
-    await expect(picker.locator("option")).toHaveText(["target (0)", "outreach (0)", "conversation (0)", "offer (0)", "hold (1)", "confirmed (0)", "closed (0)"]);
+    await expect(picker.locator("option")).toHaveText(["target (0)", "outreach (0)", "conversation (0)", "nurture (0)", "offer (0)", "hold (1)", "confirmed (0)", "closed (0)"]);
     await expect(page.locator("#booking-stage-count")).toHaveText("1 of 1 recorded opportunities shown.");
     await expect(page.locator('[data-testid^="booking-column-"]:visible')).toHaveCount(1);
     const editor = page.getByTestId(`booking-stage-editor-${booking.id}`);
@@ -1955,7 +1955,7 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect(picker).toBeHidden();
-    await expect(page.locator('[data-testid^="booking-column-"]:visible')).toHaveCount(7);
+    await expect(page.locator('[data-testid^="booking-column-"]:visible')).toHaveCount(8);
     await expect(review).toBeVisible();
     expect(writes).toBe(0);
   } finally {

@@ -203,6 +203,19 @@ test("the opt-out lookup keeps only this band's venues and never returns an addr
   assert.deepEqual(none.queries.map(([name]) => name), ["bookingOptOut"]);
 });
 
+test("staging a same-named city in another state refuses the hold and writes nothing", async () => {
+  const rules = { maxDriveMinutes: null, preferredNights: [], regions: ["Dallas, TX"] };
+  const created = [];
+  const georgia = database({ rules, venues: [venueRow("hall", { city: "Dallas", region: "GA" })] });
+  await assert.rejects(service(georgia, created).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(created.length, 0);
+  const texas = database({ rules, venues: [venueRow("hall", { city: "Dallas", region: "TX" })] });
+  const staged = await service(texas, created).stage(BAND, "hall", "2026-12-05", actor, now);
+  assert.equal(staged.reused, false);
+  assert.equal(created.length, 1);
+});
+
 test("with a drive limit and regions set, staging refuses a venue with no drive time or no region", async () => {
   const rules = { maxDriveMinutes: 90, preferredNights: [], regions: ["TX"] };
   const created = [];

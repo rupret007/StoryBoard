@@ -162,6 +162,24 @@ test("a clarifying question stays the next step and counter options sit behind i
   assert.equal(drafter(blocked).props.canPrepare, false);
 });
 
+test("a drop move hides the counter and says why, even when the offer is below the floor", () => {
+  const component = mount([]);
+  const tree = component.render({
+    check: {
+      ...belowFloor(readyCounters),
+      draftBlocked: "This venue is marked do not contact.",
+      move: { action: "drop", label: "Drop", reason: "This venue is marked do not contact.", policy: "next_move_v1" }
+    },
+    artistId: "example-band", canManage: true
+  });
+  assert.match(text(tree), /Next move:\s+Drop/);
+  assert.match(text(tree), /This venue is marked do not contact/);
+  assert.equal(drafter(tree), undefined);
+  assert.equal(button(tree), undefined);
+  assert.doesNotMatch(text(tree), /Choose a counter/);
+  assert.doesNotMatch(text(tree), /Prepare counter/);
+});
+
 test("without counter options the card says why and keeps the plain counter question", () => {
   const component = mount([]);
   const tree = component.render({

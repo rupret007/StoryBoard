@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateSlate, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes } from "../dist/index.js";
+import { dateSlate, dateSlatePair, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes } from "../dist/index.js";
 
 const METRO = ["Oklahoma City metro (OKC, Norman, Edmond)"];
 
@@ -88,6 +88,30 @@ test("a nurtured venue is in progress, so it is not re-suggested as a fresh targ
   const base = { fitLevel: "strong", fitScore: null, tier: null, doNotContact: false, hasEmail: true, hasWebsite: false, lastContactedOn: null, season: "unknown", driveMinutes: null, city: "Norman", region: "OK" };
   const list = rankVenueTargets([{ ...base, venueId: "n", name: "Nurtured", activeStage: "nurture" }], { maxDriveMinutes: null, regions: [] }, "2026-12-13");
   assert.deepEqual(list.excluded.map((row) => row.reason), ["Already in progress (nurture)"]);
+});
+
+test("a known venue state must match the entry or the metro, so a same-named city in another state stays out", () => {
+  const dallas = ["Dallas, TX"];
+  const input = (regions, venues) => ({
+    today: "2026-12-13", dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions, venues
+  });
+  assert.equal(regionMatch(dallas, { city: "Dallas", region: "GA" }).status, "no_match");
+  assert.equal(regionMatch(dallas, { city: "Dallas", region: "TX" }).status, "match");
+  assert.equal(regionMatch(METRO, { city: "Oklahoma City", region: "TX" }).status, "no_match");
+  assert.equal(regionMatch(METRO, { city: "Norman", region: "Arkansas" }).status, "no_match");
+  assert.equal(regionMatch(METRO, { city: "Norman", region: "OK" }).status, "match");
+  assert.equal(regionMatch(["DFW"], { city: "Dallas", region: "GA" }).status, "no_match");
+  assert.equal(regionMatch(["DFW"], { city: "Fort Worth", region: "TX" }).status, "match");
+  assert.equal(regionMatch(["ATX"], { city: "Austin", region: "MN" }).status, "no_match");
+  assert.equal(regionMatch(["ATX"], { city: "Austin", region: "TX" }).status, "match");
+  assert.equal(regionMatch(["Kansas City, KS"], { city: "Kansas City", region: "MO" }).status, "match", "Kansas City covers both states");
+  assert.equal(regionMatch(["Kansas City, MO"], { city: "Kansas City", region: "KS" }).status, "match");
+  assert.equal(regionMatch(["Kansas"], { city: "Kansas City", region: "MO" }).status, "no_match", "a state-only Kansas entry does not pull in Missouri");
+  assert.equal(regionMatch(["Kansas"], { city: "Lawrence", region: "KS" }).status, "match");
+  assert.equal(regionMatch(["Dallas, GA"], { city: "Dallas", region: "TX" }).status, "no_match", "an explicit other state is not widened to the Texas metro");
+  const slate = dateSlate(input(dallas, [slateVenue("ga", "Dallas", "GA"), slateVenue("tx", "Dallas", "TX")]));
+  assert.deepEqual(slate.entries.map((row) => row.venueId), ["tx"]);
+  assert.equal(dateSlatePair(input(dallas, [slateVenue("ga", "Dallas", "GA")]), "ga", "2026-12-18").status, "excluded");
 });
 
 test("trip routing counts OK and Oklahoma in the same city as the same place", () => {

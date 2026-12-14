@@ -885,7 +885,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const received = new Date(message.receivedAt);
   const receivedOn = Number.isFinite(received.getTime()) ? received.toISOString().slice(0, 10) : "";
   const softPass = kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms);
-  const repitch = softPass && automated.kind === "human" ? readRepitchLater(text, receivedOn) : null;
+  // Opt-out wins over "try again", the same classifier logged replies use.
+  const repitch = kind === "opt_out" || !softPass || automated.kind !== "human" ? null : readRepitchLater(text, receivedOn);
   if (repitch && kind !== "not_booking") { kind = "not_booking"; confidence = 0.8; }
   const later = kind === "not_booking" && (Boolean(repitch) || LATER.test(text));
   if (later) evidence.push(repitch ? `Says to try again later (“${repitch.phrase}”).` : "Says to try again later.");

@@ -114,6 +114,9 @@ test("not booking, try later, opt out and wrong contact", () => {
   const optOut = read("Please remove us from your list.");
   assert.equal(optOut.kind, "opt_out");
   assert.equal(optOut.intent, "decline");
+  const both = read("Please remove me from your list. Try again in spring.");
+  assert.equal(both.kind, "opt_out");
+  assert.equal(both.repitch, null, "opt-out wins over try-again");
   const wrong = read(`I don't handle booking anymore, please reach out to talent@example-hall.test.${PITCH}`);
   assert.equal(wrong.kind, "wrong_contact");
   assert.equal(wrong.redirectEmail, "talent@example-hall.test");

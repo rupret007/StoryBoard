@@ -94,7 +94,7 @@ test("open bookings get one explainable next step; other bands, contacts and clo
   assert.equal(byTitle["Example Hall show"].venueName, "Example Hall");
   assert.equal(byTitle["Example Hall show"].href, "/booking");
   assert.equal(byTitle["Quiet Room show"].action, "drop");
-  assert.match(byTitle["Quiet Room show"].reason, /asked not to be pitched/);
+  assert.match(byTitle["Quiet Room show"].reason, /do not contact/);
   assert.equal(byTitle["Example Room hold"].action, "hold");
   assert.match(byTitle["Example Room hold"].reason, /ends in 2 days/);
   assert.equal(byTitle["Already booked"], undefined);

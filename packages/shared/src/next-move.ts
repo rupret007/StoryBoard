@@ -11,7 +11,7 @@ import { offerNetMoney } from "./offer-net";
 
 export const NEXT_MOVE_POLICY_VERSION = "next_move_v1";
 
-export const OFFER_MOVE_ACTIONS = ["accept", "counter", "ask", "compare", "wait"] as const;
+export const OFFER_MOVE_ACTIONS = ["accept", "counter", "ask", "compare", "wait", "drop"] as const;
 export type OfferMoveAction = (typeof OFFER_MOVE_ACTIONS)[number];
 
 export const OFFER_MOVE_LABELS: Record<OfferMoveAction, string> = {
@@ -19,7 +19,8 @@ export const OFFER_MOVE_LABELS: Record<OfferMoveAction, string> = {
   counter: "Counter",
   ask: "Ask a question",
   compare: "Compare offers",
-  wait: "Wait"
+  wait: "Wait",
+  drop: "Drop"
 };
 
 export const OFFER_VERDICT_LABELS: Record<OfferEvaluation["verdict"], string> = {
@@ -62,7 +63,18 @@ export type OfferMoveInput = {
   counters?: CounterOffers | null;
   /** A draft for this offer already waits in Approvals. */
   draftWaiting?: boolean;
+  /** A contact address is on the band's opt-out list. */
+  optedOut?: boolean;
+  /** The venue is marked do not contact. */
+  doNotContact?: boolean;
 };
+
+/** Opt-out and do-not-contact beat every offer verdict. One rule for Offer Check, Next, and the weekend board. */
+export function offerContactBlock(input: { optedOut?: boolean; doNotContact?: boolean }): { action: "drop"; reason: string } | null {
+  if (input.doNotContact) return { action: "drop", reason: "This venue is marked do not contact." };
+  if (input.optedOut) return { action: "drop", reason: "They asked not to be pitched again." };
+  return null;
+}
 
 const REVIEW = "Accept after reviewing the date, pay, and contract terms.";
 
@@ -94,6 +106,8 @@ function move(input: OfferMoveInput, action: OfferMoveAction, reason: string, ri
 
 /** The next move for one offer. Rules run in order; the first match wins. */
 export function offerMove(input: OfferMoveInput, rival: OfferRival | null = null): OfferMove {
+  const blocked = offerContactBlock(input);
+  if (blocked) return move(input, blocked.action, blocked.reason);
   const { evaluation } = input;
   const step = evaluation.nextStep;
   if (input.draftWaiting) return move(input, "wait", "A draft for this offer is already waiting in Approvals. Decide that first.");
@@ -132,7 +146,7 @@ export function offerMoves(inputs: readonly OfferMoveInput[]): Record<string, Of
     let rival: OfferRival | null = null;
     if (date && currency && pay !== null) {
       for (const other of inputs) {
-        if (other.id === input.id || other.evaluation.date !== date || other.evaluation.currency !== currency) continue;
+        if (other.id === input.id || offerContactBlock(other) || other.evaluation.date !== date || other.evaluation.currency !== currency) continue;
         const otherPay = offerComparablePay(other.evaluation);
         if (otherPay === null || otherPay <= pay) continue;
         if (!rival || otherPay > rival.payMinor || (otherPay === rival.payMinor && other.id < rival.id)) {

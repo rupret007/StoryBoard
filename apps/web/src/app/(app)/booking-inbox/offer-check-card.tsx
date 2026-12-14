@@ -98,7 +98,8 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
   const minimum = evaluation.minimumTakeHomeMinor !== null && currency ? formatDealFee(evaluation.minimumTakeHomeMinor, currency) : null;
   const history = evaluation.history;
   const counters = check.counters?.status === "ready" ? check.counters : null;
-  const canDraft = Boolean(artistId && canManage && !waiting && !check.draftBlocked);
+  const dropped = check.move?.action === "drop";
+  const canDraft = Boolean(artistId && canManage && !waiting && !check.draftBlocked && !dropped);
   // With counter options, the drafter replaces the single floor counter.
   const canPrepare = canDraft && nextStep.kind !== "accept" && !(counters && nextStep.kind === "counter");
   const onPrepared = () => {
@@ -160,18 +161,18 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
       ) : null}
       {check.move ? (
         <p data-testid="offer-next-move" data-action={check.move.action} className="font-medium wrap-anywhere">
-          Next move: {check.move.label}.{["accept", "compare", "wait"].includes(check.move.action) ? ` ${check.move.reason}` : ""}
+          Next move: {check.move.label}.{["accept", "compare", "wait", "drop"].includes(check.move.action) ? ` ${check.move.reason}` : ""}
         </p>
       ) : nextStep.kind === "accept" ? <p className="font-medium">Accept after reviewing the date, pay, and contract terms.</p> : null}
-      {nextStep.kind === "counter" && !counters ? (
+      {!dropped && nextStep.kind === "counter" && !counters ? (
         <>
           <p className="font-medium">{counter ? `Ask for a ${counter} guarantee, the band’s saved floor.` : "Ask whether there’s room to raise the guaranteed fee."}</p>
           {check.counters?.status === "unavailable" ? <p className="text-[var(--text-secondary)]">{check.counters.reason}</p> : null}
         </>
       ) : null}
-      {nextStep.kind === "counter" && counters ? <p className="font-medium">Choose a counter. Each one keeps the band at or above its floor.</p> : null}
-      {question ? <p className="font-medium">{question}</p> : null}
-      {counters ? (
+      {!dropped && nextStep.kind === "counter" && counters ? <p className="font-medium">Choose a counter. Each one keeps the band at or above its floor.</p> : null}
+      {!dropped && question ? <p className="font-medium">{question}</p> : null}
+      {!dropped && counters ? (
         <CounterOfferDrafter
           check={check} counters={counters} artistId={artistId} canPrepare={canDraft}
           primary={nextStep.kind === "counter"} onPrepared={onPrepared}

@@ -100,6 +100,61 @@ test("a later reply moves the booking to nurture with a re-pitch date; a do-not-
   assert.equal((await client.venue.findUniqueOrThrow({ where: { id: blocked.id } })).nextContactAt, null, "do not contact is never scheduled");
 });
 
+test("a below-floor offer at an opted-out or do-not-contact venue is Drop on Offer Check, Next and the weekend board", async () => {
+  const artistId = await band("blocked-offer");
+  const quiet = await client.venue.create({ data: { artistId, name: "Example Quiet Hall", city: "Example City", region: "OK", doNotContact: true } });
+  const quietBooking = await client.bookingOpportunity.create({ data: { artistId, venueId: quiet.id, title: "Quiet Hall show", stage: "offer", targetDate: new Date("2026-12-18T00:00:00Z") } });
+  const quietDeal = await client.dealOffer.create({ data: {
+    artistId, opportunityId: quietBooking.id, status: "proposed", title: "Quiet Hall offer", currency: "USD", offerAmountMinor: 20000,
+    performanceDate: new Date("2026-12-18T12:00:00Z")
+  } });
+  const opted = await client.venue.create({ data: { artistId, name: "Example Opted Hall", city: "Example City", region: "OK" } });
+  await client.contact.create({ data: { artistId, venueId: opted.id, fullName: "Example Booker", email: "booker@optout.example" } });
+  await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "optout.example", source: "manual" } });
+  const optedBooking = await client.bookingOpportunity.create({ data: { artistId, venueId: opted.id, title: "Opted Hall show", stage: "offer", targetDate: new Date("2026-12-18T00:00:00Z") } });
+  const optedDeal = await client.dealOffer.create({ data: {
+    artistId, opportunityId: optedBooking.id, status: "proposed", title: "Opted Hall offer", currency: "USD", offerAmountMinor: 20000,
+    performanceDate: new Date("2026-12-18T12:00:00Z")
+  } });
+
+  const views = await offers.list(artistId, now);
+  const quietView = views.find((row) => row.id === quietDeal.id);
+  const optedView = views.find((row) => row.id === optedDeal.id);
+  assert.equal(quietView?.move?.action, "drop");
+  assert.equal(quietView?.move?.label, "Drop");
+  assert.match(quietView?.move?.reason ?? "", /do not contact/);
+  assert.equal(optedView?.move?.action, "drop");
+  assert.match(optedView?.move?.reason ?? "", /asked not to be pitched/);
+
+  const items = await nextActions.list(artistId, now);
+  const quietNext = items.items.find((row) => row.id === quietBooking.id);
+  const optedNext = items.items.find((row) => row.id === optedBooking.id);
+  assert.equal(quietNext?.action, "drop");
+  assert.equal(quietNext?.label, "Drop");
+  assert.equal(optedNext?.action, "drop");
+  assert.equal(optedNext?.label, quietView?.move?.label);
+
+  const board = await weekends.board(artistId, 2, now);
+  const moves = Object.fromEntries(board.weekends.flatMap((weekend) => weekend.nights).flatMap((night) => night.offers).map((offer) => [offer.dealId, offer.move?.action]));
+  assert.equal(moves[quietDeal.id], "drop");
+  assert.equal(moves[optedDeal.id], "drop");
+});
+
+test("a domain opt-out is not moved to nurture and is not given a re-pitch date", async () => {
+  const artistId = await band("optout-nurture");
+  const venue = await client.venue.create({ data: { artistId, name: "Example Opted Room", city: "Example City" } });
+  await client.contact.create({ data: { artistId, venueId: venue.id, fullName: "Example Booker", email: "booker@optout.example" } });
+  await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "optout.example", source: "manual" } });
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: "Opted room show", stage: "outreach" } });
+  const repitch = { phrase: "in the spring", repitchOn: "2027-03-01" };
+  await client.$transaction((tx) => repitchMod.scheduleRepitch(tx, artistId, { opportunityId: opportunity.id, venueId: venue.id, repitch, bookingReplyId: null }, actor));
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: opportunity.id } })).stage, "outreach");
+  assert.equal((await client.venue.findUniqueOrThrow({ where: { id: venue.id } })).nextContactAt, null);
+  const later = new Date("2027-03-02T18:00:00Z");
+  const due = (await nextActions.list(artistId, later)).items.find((row) => row.id === opportunity.id);
+  assert.notEqual(due?.action, "nurture");
+});
+
 test("pitches a person sent from a draft count as sent; another band's pitches never do", async () => {
   const artistId = await band("pitches");
   const other = await band("pitches-other");

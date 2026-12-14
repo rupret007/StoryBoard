@@ -16,8 +16,12 @@ export type RepitchLater = {
 /** Generic "later" with no season or month: come back after this many days. */
 export const REPITCH_LATER_DEFAULT_DAYS = 60;
 export const REPITCH_NEXT_SEASON_DAYS = 90;
+/** A re-pitch never lands further out than this many calendar months. */
+export const REPITCH_MAX_MONTHS = 12;
 
-const SEASON_START: Record<string, number> = { spring: 3, summer: 6, fall: 9, autumn: 9, winter: 12 };
+const SEASON_MONTHS: Record<string, readonly number[]> = {
+  spring: [3, 4, 5], summer: [6, 7, 8], fall: [9, 10, 11], autumn: [9, 10, 11], winter: [12, 1, 2]
+};
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const NUMBER_WORDS: Record<string, number> = { a: 1, one: 1, two: 2, couple: 2, three: 3, few: 3, four: 4, six: 6 };
 
@@ -35,6 +39,38 @@ function monthStartAfter(today: string, month: number) {
   const year = Number(today.slice(0, 4));
   const start = (y: number) => `${y}-${String(month).padStart(2, "0")}-01`;
   return start(year) > today ? start(year) : start(year + 1);
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** Keep a re-pitch inside the next year. A date that is not after the reply is dropped. */
+function capRepitch(receivedOn: string, day: string | null): string | null {
+  if (!day || day <= receivedOn) return null;
+  const cap = addMonths(receivedOn, REPITCH_MAX_MONTHS);
+  return day > cap ? cap : day;
+}
+
+/**
+ * "In the spring" on a day that is still spring means a day still in this
+ * spring. "Next summer" while summer is underway means next year's summer.
+ * A season that has not started, or has already ended, uses its next start.
+ */
+function seasonDay(receivedOn: string, season: string, cue: string): string | null {
+  const months = SEASON_MONTHS[season];
+  if (!months) return null;
+  const start = months[0]!;
+  const month = Number(receivedOn.slice(5, 7));
+  const inSeason = months.includes(month);
+  if (!inSeason || cue === "next") return monthStartAfter(receivedOn, start);
+  const year = Number(receivedOn.slice(0, 4));
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+  if (months.includes(nextMonth)) return `${nextYear}-${pad(nextMonth)}-01`;
+  const endMonth = months[months.length - 1]!;
+  const endYear = season === "winter" && month === 12 ? year + 1 : year;
+  const endDay = new Date(Date.UTC(endYear, endMonth, 0)).getUTCDate();
+  const end = `${endYear}-${pad(endMonth)}-${pad(endDay)}`;
+  return end > receivedOn ? end : monthStartAfter(receivedOn, start);
 }
 
 function addMonths(today: string, months: number) {
@@ -56,25 +92,26 @@ export function readRepitchLater(text: string, receivedOn: string): RepitchLater
 
   const seasons = [...body.matchAll(SEASON)];
   const season = seasons.filter((match) => !BUSY_BEFORE.test(body.slice(0, match.index))).at(-1);
-  if (season) return found(season, monthStartAfter(receivedOn, SEASON_START[season[2]!.toLowerCase()]!));
+  if (season) return found(season, capRepitch(receivedOn, seasonDay(receivedOn, season[2]!.toLowerCase(), season[1]!.toLowerCase())));
   const month = MONTH.exec(body);
-  if (month) return found(month, monthStartAfter(receivedOn, MONTHS.indexOf(month[1]!.slice(0, 3).toLowerCase()) + 1));
+  if (month) return found(month, capRepitch(receivedOn, monthStartAfter(receivedOn, MONTHS.indexOf(month[1]!.slice(0, 3).toLowerCase()) + 1)));
   const newYear = NEW_YEAR.exec(body);
-  if (newYear) return found(newYear, `${Number(receivedOn.slice(0, 4)) + 1}-01-05`);
+  if (newYear) return found(newYear, capRepitch(receivedOn, `${Number(receivedOn.slice(0, 4)) + 1}-01-05`));
   const nextSeason = NEXT_SEASON.exec(body);
-  if (nextSeason) return found(nextSeason, bandAddDays(receivedOn, REPITCH_NEXT_SEASON_DAYS));
+  if (nextSeason) return found(nextSeason, capRepitch(receivedOn, bandAddDays(receivedOn, REPITCH_NEXT_SEASON_DAYS)));
   const span = IN_SPAN.exec(body);
   if (span) {
     const raw = span[1]!.toLowerCase();
     const count = NUMBER_WORDS[raw] ?? Number(raw);
     if (count > 0 && count <= 24) {
-      return found(span, span[2]!.toLowerCase().startsWith("week") ? bandAddDays(receivedOn, count * 7) : addMonths(receivedOn, count));
+      const rawDay = span[2]!.toLowerCase().startsWith("week") ? bandAddDays(receivedOn, count * 7) : addMonths(receivedOn, count);
+      return found(span, capRepitch(receivedOn, rawDay));
     }
   }
   const laterThisYear = LATER_THIS_YEAR.exec(body);
-  if (laterThisYear) return found(laterThisYear, bandAddDays(receivedOn, REPITCH_NEXT_SEASON_DAYS));
+  if (laterThisYear) return found(laterThisYear, capRepitch(receivedOn, bandAddDays(receivedOn, REPITCH_NEXT_SEASON_DAYS)));
   const later = LATER.exec(body);
-  if (later) return found(later, bandAddDays(receivedOn, REPITCH_LATER_DEFAULT_DAYS));
+  if (later) return found(later, capRepitch(receivedOn, bandAddDays(receivedOn, REPITCH_LATER_DEFAULT_DAYS)));
   return null;
 }
 

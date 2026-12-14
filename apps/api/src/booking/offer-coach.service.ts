@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
-  counterOffers, evaluateOffer, knownIanaTimeZone, OFFER_DATE_UNCERTAIN, offerMoves, OPEN_DEAL_STATUSES, showDateTiming,
+  counterOffers, evaluateOffer, isBookingOptedOut, knownIanaTimeZone, offerContactBlock, OFFER_DATE_UNCERTAIN, offerMoves, OPEN_DEAL_STATUSES, showDateTiming,
   type CounterTier, type OfferCheckView, type OfferCheckSource
 } from "@storyboard/shared";
 import { createHash } from "node:crypto";
@@ -16,6 +16,7 @@ import {
 } from "./offer-coach-sources";
 import { loadUnsettledShows } from "./unsettled-shows";
 import { assertOutboundStillContactable, assertRecipientsContactable, assertVenuesContactable } from "./venue-do-not-contact";
+import { optedOutVenueIds } from "./venue-opt-out";
 
 type Db = Prisma.TransactionClient;
 type Actor = { actorLabel: string; actorOperatorId: string };
@@ -119,9 +120,27 @@ export class OfferCoachService {
     const dealReplies = new Set(dealRecords.map((record) => record.campaignReplyId).filter(Boolean));
     const records = [...dealRecords, ...sources.filter((record) => !dealReplies.has(record.id)), ...agentRecords];
     const waiting = new Set(pending.flatMap((row) => openKeys(row.payload)));
+    const [optOutRows, optedOutVenues, dncVenues] = await Promise.all([
+      db.bookingOptOut.findMany({ where: { artistId, NOT: { source: "bounce" } }, select: { kind: true, value: true } }),
+      optedOutVenueIds(db, artistId),
+      db.venue.findMany({ where: { artistId, doNotContact: true }, select: { id: true } })
+    ]);
+    const optOuts = optOutRows.map(({ kind, value }) => ({ kind, value }));
+    const doNotContactIds = new Set(dncVenues.map((row) => row.id));
+    const contactOf = (record: OfferSource) => {
+      const venueId = record.venue?.id ?? record.contactVenueId;
+      return {
+        doNotContact: Boolean(venueId && doNotContactIds.has(venueId)),
+        optedOut: Boolean((record.to && isBookingOptedOut(record.to, optOuts)) || (venueId && optedOutVenues.has(venueId)))
+      };
+    };
     const views = (await this.checks(db, artistId, records, now)).map((check, index) => {
       const record = records[index]!;
-      return { ...check, title: record.title, opportunityId: record.opportunityId, draftWaiting: waiting.has(checkKey(record)) ||
+      const contact = contactOf(record);
+      const block = offerContactBlock(contact);
+      return { ...check, ...contact, title: record.title, opportunityId: record.opportunityId,
+        draftBlocked: check.draftBlocked ?? block?.reason ?? null,
+        draftWaiting: waiting.has(checkKey(record)) ||
         Boolean(record.providerMessageId && waiting.has(messageKey(record.providerMessageId))) };
     });
     // One move per offer from the shared brain; same-night rivals are compared across every open offer.

@@ -181,7 +181,8 @@ export class BookingNextActionsService {
         latestReply: campaignIntentToReply((latestReply?.intent ?? null) as CampaignReplyIntent),
         replyConfidence: latestReply?.confidence ?? null,
         declined: rows.some((row) => row.status === BookingCampaignRecipientStatus.declined),
-        optedOut: Boolean(booking.venue?.doNotContact) || rows.some((row) => {
+        doNotContact: Boolean(booking.venue?.doNotContact),
+        optedOut: rows.some((row) => {
           const email = row.contact?.email;
           return Boolean(email && isBookingOptedOut(email, optOuts));
         }),

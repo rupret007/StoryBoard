@@ -6,7 +6,7 @@
  * sends, calls, or changes a booking.
  */
 import { bandDayLabel } from "./band-time";
-import { OFFER_MOVE_LABELS, type OfferMove } from "./next-move";
+import { offerContactBlock, OFFER_MOVE_LABELS, type OfferMove } from "./next-move";
 
 export const BOOKING_NEXT_ACTIONS = ["follow_up", "counter", "accept", "ask", "compare", "hold", "call", "nurture", "drop", "wait"] as const;
 export type BookingNextAction = (typeof BOOKING_NEXT_ACTIONS)[number];
@@ -69,6 +69,8 @@ export type BookingNextActionFact = {
   replyConfidence: number | null;
   declined: boolean;
   optedOut: boolean;
+  /** Venue flag, separate from an address opt-out so both screens use one rule. */
+  doNotContact?: boolean;
   bounced: boolean;
   openOffer: BookingNextActionOffer | null;
   pendingApproval: boolean;
@@ -91,6 +93,7 @@ export type BookingNextActionInputs = {
   replyConfidence: number | null;
   declined: boolean;
   optedOut: boolean;
+  doNotContact: boolean;
   bounced: boolean;
   belowFloor: boolean | null;
   sameNightHigher: boolean | null;
@@ -156,6 +159,7 @@ function decide(action: BookingNextAction, reason: string, fact: BookingNextActi
       replyConfidence: fact.replyConfidence,
       declined: fact.declined,
       optedOut: fact.optedOut,
+      doNotContact: fact.doNotContact === true,
       bounced: fact.bounced,
       belowFloor: fact.openOffer ? fact.openOffer.belowFloor : null,
       sameNightHigher: fact.openOffer ? fact.openOffer.sameNightHigher : null,
@@ -187,9 +191,8 @@ export function bookingNextAction(fact: BookingNextActionFact): BookingNextActio
   if (fact.pendingApproval) {
     return decide("wait", "A decision is already waiting in Approvals. Nothing else should go out until that is decided.", fact);
   }
-  if (fact.optedOut) {
-    return decide("drop", "They asked not to be pitched again.", fact);
-  }
+  const blocked = offerContactBlock(fact);
+  if (blocked) return decide("drop", blocked.reason, fact);
   if (fact.bounced) {
     return decide("drop", "The last message bounced, so that address is blocked. Find a working email, or reach them by phone or their booking form, before pitching again.", fact);
   }

@@ -76,6 +76,12 @@ test("a 'try us again later' reply is a pass with a re-pitch day, not a drop", (
   assert.equal(read("Can you do Jan 9 for $400? Otherwise try us in the spring").repitch, null);
 });
 
+test("an opt-out wins over try-again, the same sentence a Gmail reply calls opt-out", () => {
+  const read = readLoggedReply("Please remove me from your list. Try again in spring.", "2026-12-13");
+  assert.equal(read.intent, "decline");
+  assert.equal(read.repitch, null);
+});
+
 test("the input is strict, dates are real, and logged threads are marked", () => {
   const ok = { recipientId: "r1", channel: "phone", text: "Talked to Sam, they want Dec 12" };
   assert.equal(loggedReplySchema.safeParse(ok).success, true);

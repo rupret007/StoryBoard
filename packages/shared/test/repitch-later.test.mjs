@@ -11,6 +11,16 @@ test("a season to come back in becomes the first day of that season", () => {
   assert.equal(readRepitchLater("Hit us up next summer", "2026-07-10")?.repitchOn, "2027-06-01", "a season already under way means next year's");
 });
 
+test("a season said while it is still going stays inside this season, and nothing lands more than a year out", () => {
+  assert.equal(readRepitchLater("Try us again in the spring", "2026-03-15")?.repitchOn, "2026-04-01");
+  assert.equal(readRepitchLater("Try us again in the spring", "2026-05-20")?.repitchOn, "2026-05-31");
+  assert.equal(readRepitchLater("Try us again in the winter", "2026-01-15")?.repitchOn, "2026-02-01");
+  assert.equal(readRepitchLater("Try us again in the winter", "2026-12-13")?.repitchOn, "2027-01-01");
+  assert.equal(readRepitchLater("Hit us up next summer", "2026-07-10")?.repitchOn, "2027-06-01", "next still means next year's season");
+  assert.equal(readRepitchLater("Try us in 18 months", "2026-12-13")?.repitchOn, "2027-12-13");
+  assert.equal(readRepitchLater("Try us next year", "2026-01-01")?.repitchOn, "2027-01-01");
+});
+
 test("spans, months and plain later all give a future day", () => {
   assert.equal(readRepitchLater("Check back in a couple months", RECEIVED)?.repitchOn, "2027-02-13");
   assert.equal(readRepitchLater("Ask again in 3 weeks", RECEIVED)?.repitchOn, "2027-01-03");

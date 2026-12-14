@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  NEXT_MOVE_POLICY_VERSION, OFFER_MOVE_ACTIONS, bookingHealthLabel, counterOffers, evaluateOffer, offerMove, offerMoves, recommendedCounter
+  NEXT_MOVE_POLICY_VERSION, OFFER_MOVE_ACTIONS, bookingHealthLabel, counterOffers, evaluateOffer, offerContactBlock, offerMove, offerMoves, recommendedCounter
 } from "../dist/index.js";
 
 const evaluation = (over = {}) => ({
@@ -12,7 +12,7 @@ const offer = (id, over = {}, extra = {}) => ({ id, title: `Offer ${id}`, evalua
 
 test("the move follows the Offer Check verdict, one move per offer", () => {
   assert.equal(NEXT_MOVE_POLICY_VERSION, "next_move_v1");
-  assert.deepEqual([...OFFER_MOVE_ACTIONS], ["accept", "counter", "ask", "compare", "wait"]);
+  assert.deepEqual([...OFFER_MOVE_ACTIONS], ["accept", "counter", "ask", "compare", "wait", "drop"]);
   const strong = offerMove(offer("a"));
   assert.equal(strong.action, "accept");
   assert.equal(strong.verdictLabel, "Strong");
@@ -37,6 +37,23 @@ test("a strong offer is never told to counter; a richer same-night offer makes i
   assert.equal(moves.other.action, "accept", "the higher offer is not pointed at the lower one");
   assert.equal(moves.elsewhere.action, "accept", "a different night is no rival");
   assert.notEqual(moves.rusty.action, "counter");
+});
+
+test("opt-out and do-not-contact beat a below-floor counter, and a blocked offer is not a rival", () => {
+  const low = offer("low", { verdict: "below_floor", nextStep: { kind: "counter", amountMinor: 40000 }, takeHome: { lowMinor: 20000, highMinor: 20000 } });
+  assert.equal(offerMove({ ...low, optedOut: true }).action, "drop");
+  assert.equal(offerMove({ ...low, optedOut: true }).label, "Drop");
+  assert.match(offerMove({ ...low, optedOut: true }).reason, /asked not to be pitched/);
+  assert.match(offerMove({ ...low, doNotContact: true }).reason, /do not contact/);
+  assert.equal(offerMove(low).action, "counter", "the same offer without a block still counters");
+  assert.equal(offerMove({ ...low, optedOut: true, draftWaiting: true }).action, "drop", "a block beats a draft that is already waiting");
+  assert.equal(offerContactBlock({}), null);
+  const moves = offerMoves([
+    offer("open", { takeHome: { lowMinor: 50000, highMinor: 50000 } }),
+    { ...offer("quiet", { takeHome: { lowMinor: 80000, highMinor: 80000 } }), doNotContact: true }
+  ]);
+  assert.equal(moves.quiet.action, "drop");
+  assert.equal(moves.open.action, "accept", "a do-not-contact offer is not a rival to beat");
 });
 
 test("a waiting draft means wait, whatever the verdict", () => {
