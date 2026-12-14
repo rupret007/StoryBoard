@@ -47,9 +47,12 @@ export class ShowMoneyController {
     return this.money.setMemberShares(artistId, this.parse(memberSharesSchema, body), { actorLabel: op.email, actorOperatorId: op.id });
   }
 
+  /** Profit, payouts and expenses are for band members, as on the rollup. */
   @Get(":eventId")
   async summary(@Param("eventId") eventId: string, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
-    return this.money.summary(await this.artistId(op.id, req, h), eventId);
+    const artistId = await this.artistId(op.id, req, h);
+    await this.roles.assertMinRole(op.id, artistId, "member");
+    return this.money.summary(artistId, eventId);
   }
 
   @Patch(":eventId")

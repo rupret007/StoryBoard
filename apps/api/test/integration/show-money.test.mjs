@@ -225,7 +225,11 @@ test("another band cannot read, change, draft or total this band's money, and vi
 
   const viewer = await operator(a.artist.id, "viewer");
   const readOnly = as(viewer.id, a.artist.id);
-  assert.equal((await readOnly("GET", `/show-money/${a.event.id}`)).status, 200);
+  // Per-show profit, payouts and expenses are for band members, like the rollup.
+  assert.equal((await readOnly("GET", `/show-money/${a.event.id}`)).status, 403);
+  assert.equal((await readOnly("GET", `/show-money/rollup?month=${month}`)).status, 403);
+  const member = await operator(a.artist.id, "member");
+  assert.equal((await as(member.id, a.artist.id)("GET", `/show-money/${a.event.id}`)).status, 200);
   assert.equal((await readOnly("PATCH", `/show-money/${a.event.id}`, change)).status, 403);
   assert.equal((await readOnly("GET", `/show-money/${a.event.id}/invoice-draft`)).status, 403);
   assert.equal((await client.bandEvent.findUniqueOrThrow({ where: { id: a.event.id } })).guaranteeMinor, 70000);
@@ -255,6 +259,53 @@ test("an overdue deposit reaches only its own band's Today and clears once recor
   assert.ok(!(await today.today(artistId, now)).items.some((item) => item.key === key));
   assert.equal((await client.task.findUniqueOrThrow({ where: { id: task.id } })).status, "done");
   assert.deepEqual(await outbound(artistId), before);
+});
+
+/** A booked show with an accepted deal whose deposit was due two days ago. */
+async function lateDeposit(label, { depositMinor = 25000, taskStatus = "todo" } = {}) {
+  const ctx = await band(label);
+  const artistId = ctx.artist.id;
+  const deal = await client.dealOffer.create({ data: { artistId, eventId: ctx.event.id, title: "Example offer", status: "accepted", offerAmountMinor: 50000, currency: "USD", acceptedAt: now } });
+  const task = await client.task.create({ data: { artistId, eventId: ctx.event.id, title: "Check the deposit arrived", status: taskStatus, sourceKey: `deal-flow:${deal.id}:deposit`, dueAt: daysFromNow(-2) } });
+  await client.bandEvent.update({ where: { id: ctx.event.id }, data: { dealType: "guarantee", depositMinor, depositDueAt: daysFromNow(-2) } });
+  const record = async (depositReceivedMinor) => {
+    const event = await client.bandEvent.findUniqueOrThrow({ where: { id: ctx.event.id } });
+    return money.patch(artistId, ctx.event.id, {
+      expectedUpdatedAt: event.updatedAt.toISOString(), depositReceivedMinor,
+      depositReceivedAt: depositReceivedMinor == null ? null : now.toISOString()
+    }, { actorLabel: ctx.owner.email, actorOperatorId: ctx.owner.id });
+  };
+  const taskNow = async () => (await client.task.findUniqueOrThrow({ where: { id: task.id } })).status;
+  const overdueKeys = async () => (await todayService().today(artistId, now)).items.filter((item) => item.kind === "money_overdue").map((item) => item.key);
+  return { ...ctx, record, taskNow, overdueKeys, key: `money_overdue:deposit:${ctx.event.id}` };
+}
+
+test("a checked-off deposit task from before receipts raises no overdue deposit", async () => {
+  const paid = await lateDeposit("legacy-done", { taskStatus: "done" });
+  assert.deepEqual(await paid.overdueKeys(), []);
+  const view = await money.summary(paid.artist.id, paid.event.id, now);
+  assert.deepEqual([view.summary.deposit.status, view.summary.deposit.receivedMinor, view.summary.deposit.checkedOffMinor], ["settled", 0, 25000]);
+  assert.equal(view.summary.balance.dueMinor, 25000);
+
+  const open = await lateDeposit("legacy-open");
+  assert.deepEqual(await open.overdueKeys(), [open.key]);
+  assert.equal((await money.summary(open.artist.id, open.event.id, now)).summary.deposit.status, "overdue");
+});
+
+test("removing a deposit receipt reopens its task so overdue shows again", async () => {
+  const show = await lateDeposit("undo");
+  await show.record(25000);
+  assert.equal(await show.taskNow(), "done");
+  await show.record(null);
+  assert.equal(await show.taskNow(), "todo");
+  assert.deepEqual(await show.overdueKeys(), [show.key]);
+});
+
+test("a receipt against no agreed deposit amount is recorded and leaves the task open", async () => {
+  const show = await lateDeposit("unknown-amount", { depositMinor: null });
+  const view = await show.record(1);
+  assert.deepEqual([view.summary.deposit.status, view.summary.deposit.receivedMinor], ["recorded", 1]);
+  assert.equal(await show.taskNow(), "todo");
 });
 
 test("an unpaid balance surfaces after the show date and not once the settlement is finalized", async () => {

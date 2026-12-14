@@ -50,6 +50,8 @@ export function parsePercent(value: string): { ok: true; basisPoints: number | n
 export const DEPOSIT_BADGES: Record<ShowDepositStatus, { label: string; variant: "neutral" | "success" | "warning" | "danger" }> = {
   none: { label: "No deposit", variant: "neutral" },
   paid: { label: "Received", variant: "success" },
+  settled: { label: "Settled", variant: "success" },
+  recorded: { label: "Recorded", variant: "warning" },
   partial: { label: "Part received", variant: "warning" },
   due: { label: "Due", variant: "warning" },
   overdue: { label: "Overdue", variant: "danger" }

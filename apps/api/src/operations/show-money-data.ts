@@ -1,6 +1,15 @@
-import { showMoneySummary, type MoneyOverdueRow, type ShowMoneyInput, MONEY_OVERDUE_WINDOW_DAYS } from "@storyboard/shared";
+import {
+  DEAL_DEPOSIT_TASK,
+  DEAL_FLOW_TASK_PREFIX,
+  MONEY_OVERDUE_WINDOW_DAYS,
+  dealTaskKey,
+  settlementHasFigures,
+  showMoneySummary,
+  type MoneyOverdueRow,
+  type ShowMoneyInput
+} from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
-import { BandEventStatus, BandEventType, DealStatus, SettlementStatus } from "../generated/prisma/enums";
+import { BandEventStatus, BandEventType, DealStatus, SettlementStatus, TaskStatus } from "../generated/prisma/enums";
 
 import { summarizeMerchSales } from "./merch.service";
 
@@ -30,6 +39,10 @@ export function showMoneySelect(artistId: string) {
         buyerName: true, buyerEmail: true
       }
     },
+    tasks: {
+      where: { artistId, status: TaskStatus.done, sourceKey: { startsWith: DEAL_FLOW_TASK_PREFIX, endsWith: `:${DEAL_DEPOSIT_TASK[0]}` } },
+      select: { sourceKey: true }
+    },
     expenses: {
       where: { artistId },
       select: { id: true, category: true, description: true, amountMinor: true, currency: true },
@@ -48,7 +61,9 @@ export type ShowMoneyRow = Prisma.BandEventGetPayload<{ select: ReturnType<typeo
 export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
   const settlement = row.settlement && row.settlement.artistId === row.artistId && row.settlement.status !== SettlementStatus.voided
     ? row.settlement : null;
-  const currency = (settlement?.currency ?? row.currency ?? "USD").toUpperCase();
+  // A blank draft does not get to change the show's currency either.
+  const settlementSetsCurrency = settlement && (settlementHasFigures(settlement) || settlement.depositReceivedMinor);
+  const currency = ((settlementSetsCurrency ? settlement.currency : row.currency ?? settlement?.currency) ?? "USD").toUpperCase();
   const accepted = row.deals[0];
   const deal = accepted && accepted.currency.toUpperCase() === currency ? accepted : null;
   const sales = row.merchSales.filter((sale) => sale.item.currency.toUpperCase() === currency);
@@ -70,7 +85,8 @@ export function showMoneyInput(row: ShowMoneyRow): ShowMoneyInput {
       dueMinor: row.depositMinor ?? deal?.depositMinor ?? null,
       dueAt: row.depositDueAt ?? deal?.depositDueAt ?? null,
       receivedMinor: row.depositReceivedMinor,
-      receivedAt: row.depositReceivedAt
+      receivedAt: row.depositReceivedAt,
+      checkedOff: accepted != null && row.tasks.some((task) => task.sourceKey === dealTaskKey(accepted.id, DEAL_DEPOSIT_TASK[0]))
     },
     balance: {
       dueAt: row.balanceDueAt ?? deal?.balanceDueAt ?? null,

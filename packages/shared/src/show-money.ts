@@ -78,13 +78,21 @@ export type ShowMoneyInput = {
   expenses: readonly { category: string; amountMinor: number; currency: string }[];
   agentCommissionBasisPoints: number | null;
   merchHouseCutBasisPoints: number | null;
-  deposit: { dueMinor: number | null; dueAt: Date | null; receivedMinor: number | null; receivedAt: Date | null };
+  deposit: {
+    dueMinor: number | null;
+    dueAt: Date | null;
+    receivedMinor: number | null;
+    receivedAt: Date | null;
+    /** A person finished the deal's "check the deposit arrived" task, with or without a receipt here. */
+    checkedOff?: boolean;
+  };
   balance: { dueAt: Date | null; receivedMinor: number | null; receivedAt: Date | null };
   showDate: Date | null;
 };
 
-export type ShowDepositStatus = "none" | "paid" | "partial" | "due" | "overdue";
-export type ShowBalanceStatus = "none" | "paid" | "due" | "overdue";
+/** "settled" means squared up with no receipt here; "recorded" means a receipt against no agreed amount. */
+export type ShowDepositStatus = "none" | "paid" | "settled" | "recorded" | "partial" | "due" | "overdue";
+export type ShowBalanceStatus = "none" | "paid" | "settled" | "due" | "overdue";
 
 export type ShowMoneySummary = {
   currency: string;
@@ -110,6 +118,8 @@ export type ShowMoneySummary = {
     receivedMinor: number;
     receivedOn: string | null;
     outstandingMinor: number | null;
+    /** The agreed deposit counted as collected because its task is done and no receipt is recorded. */
+    checkedOffMinor: number;
     status: ShowDepositStatus;
   };
   balance: {
@@ -141,15 +151,22 @@ function dealFromPlan(input: ShowMoneyInput): { dealGrossMinor: number | null; v
     : { dealGrossMinor: null, versusPaid: null, missing: ["total_too_large"] };
 }
 
+/** A blank draft must not hide the booked plan. A finalized settlement always counts. */
+export function settlementHasFigures(settlement: { status: string; grossMinor: number; merchAppliedMinor: number }): boolean {
+  return settlement.status === "finalized" || settlement.grossMinor > 0 || settlement.merchAppliedMinor > 0;
+}
+
 export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySummary {
   const currency = input.currency.toUpperCase();
   const settled = input.settled && input.settled.status !== "voided" ? input.settled : null;
   const finalized = settled?.status === "finalized";
 
-  const planned = settled ? null : dealFromPlan(input);
-  const merchGrossMinor = settled ? settled.merchAppliedMinor : input.merchGrossMinor ?? 0;
-  const dealGrossMinor = settled ? Math.max(0, settled.grossMinor - settled.merchAppliedMinor) : planned!.dealGrossMinor;
-  const grossMinor = settled ? settled.grossMinor : dealGrossMinor == null ? null : dealGrossMinor + merchGrossMinor;
+  const figures = settled && settlementHasFigures(settled) ? settled : null;
+
+  const planned = figures ? null : dealFromPlan(input);
+  const merchGrossMinor = figures ? figures.merchAppliedMinor : input.merchGrossMinor ?? 0;
+  const dealGrossMinor = figures ? Math.max(0, figures.grossMinor - figures.merchAppliedMinor) : planned!.dealGrossMinor;
+  const grossMinor = figures ? figures.grossMinor : dealGrossMinor == null ? null : dealGrossMinor + merchGrossMinor;
 
   const expensesByCategory: Record<ShowExpenseCategory, number> = { gas: 0, food: 0, gear: 0, merch_cost: 0, other: 0 };
   let expenseTotalMinor = 0;
@@ -170,29 +187,41 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
   const depositDueOn = moneyDay(input.deposit.dueAt);
   const depositReceived = input.deposit.receivedMinor ?? settled?.depositReceivedMinor ?? 0;
   const depositExpected = depositDueMinor != null ? depositDueMinor > 0 : depositDueOn != null;
+  const checkedOff = input.deposit.checkedOff === true;
   let depositStatus: ShowDepositStatus;
   let depositOutstanding: number | null = null;
-  if (!depositExpected) depositStatus = depositReceived > 0 ? "paid" : "none";
-  else if (depositReceived > 0 && (depositDueMinor == null || depositReceived >= depositDueMinor)) {
+  let depositCheckedOff = 0;
+  if (depositExpected && depositReceived > 0 && depositDueMinor != null && depositReceived >= depositDueMinor) {
     depositStatus = "paid";
     depositOutstanding = 0;
+  } else if (depositReceived > 0 && depositDueMinor == null) {
+    // With no agreed amount, only a person can say a receipt covers it.
+    depositStatus = checkedOff ? "paid" : "recorded";
+  } else if (!depositExpected) {
+    depositStatus = depositReceived > 0 ? "paid" : "none";
+  } else if (checkedOff && depositReceived === 0) {
+    depositStatus = "settled";
+    depositOutstanding = 0;
+    depositCheckedOff = depositDueMinor ?? 0;
   } else {
     depositOutstanding = depositDueMinor == null ? null : depositDueMinor - depositReceived;
-    depositStatus = depositDueOn && depositDueOn < today ? "overdue" : depositReceived > 0 ? "partial" : "due";
+    // A checked-off task is never overdue, though a short receipt still shows as short.
+    depositStatus = !checkedOff && depositDueOn && depositDueOn < today ? "overdue" : depositReceived > 0 ? "partial" : "due";
   }
 
   const balanceReceived = input.balance.receivedMinor ?? 0;
   const balanceDueOn = moneyDay(input.balance.dueAt) ?? moneyDay(input.showDate);
-  const collected = depositReceived + balanceReceived;
+  const collected = depositReceived + depositCheckedOff + balanceReceived;
   const balanceDueMinor = dealGrossMinor == null ? null : finalized ? 0 : Math.max(0, dealGrossMinor - collected);
   const balanceStatus: ShowBalanceStatus =
     dealGrossMinor == null || dealGrossMinor === 0 ? "none"
-      : balanceDueMinor === 0 ? "paid"
+      // Say "settled" when only the finalized settlement squares it, not a receipt.
+      : balanceDueMinor === 0 ? (finalized && balanceReceived === 0 && collected < dealGrossMinor ? "settled" : "paid")
         : balanceDueOn && balanceDueOn < today ? "overdue" : "due";
 
   return {
     currency,
-    basis: settled ? "settled" : grossMinor == null ? "incomplete" : "projected",
+    basis: figures ? "settled" : grossMinor == null ? "incomplete" : "projected",
     finalized,
     missing: planned?.missing ?? [],
     dealGrossMinor,
@@ -212,6 +241,7 @@ export function showMoneySummary(input: ShowMoneyInput, now: Date): ShowMoneySum
       receivedMinor: depositReceived,
       receivedOn: moneyDay(input.deposit.receivedAt),
       outstandingMinor: depositOutstanding,
+      checkedOffMinor: depositCheckedOff,
       status: depositStatus
     },
     balance: {

@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { TAP_TARGET_SELECTOR, collectTapFacts, findSmallTapTargets } from "../../../scripts/smoke/smoke-lib.mjs";
 
 const api = (process.env.E2E_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -91,4 +92,36 @@ test("older pages have 44px tap targets and fit on a phone", async ({ page }) =>
       expect(scrollWidth, `${path} page width`).toBeLessThanOrEqual(clientWidth);
     });
   }
+});
+
+test("Manager answers and their feedback buttons have 44px tap targets on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const headers = { origin: web };
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers,
+    data: {
+      sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId,
+      name: `Test Band Manager Taps ${Date.now()}`
+    }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const selected = await page.request.post(`${api}/auth/session/artist`, { headers, data: { artistId } });
+  expect(selected.ok(), await selected.text()).toBe(true);
+  const answer = await page.request.post(`${api}/manager/chat`, {
+    headers: { ...headers, "x-artist-id": artistId },
+    data: { message: "What should we do this week?" }
+  });
+  expect(answer.ok(), await answer.text()).toBe(true);
+
+  await page.goto("/manager");
+  const main = page.getByRole("main");
+  await expectTapTarget(main.getByRole("button", { name: "Helpful", exact: true }).first(), "Helpful");
+  await expectTapTarget(main.getByRole("button", { name: "Needs work", exact: true }).first(), "Needs work");
+  // The same audit the post-deploy smoke runs as G5.
+  const facts = await page.evaluate(collectTapFacts, TAP_TARGET_SELECTOR);
+  expect(findSmallTapTargets(facts.candidates, facts.vw)).toEqual([]);
+  expect(facts.overflow).toBeLessThanOrEqual(0);
 });
