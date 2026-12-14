@@ -37,7 +37,7 @@ import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read
 import { askIntent } from "./ask-storyboard-answer";
 
 export const MANAGER_PROMPT_VERSION = "manager_os_v33";
-export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v52";
+export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v53";
 
 type ReviewedExample = { id: string; label: string; promptVersion: string; snapshot: unknown };
 type ReviewedResponseExample = { id: string; label: string; promptVersion: string; expectedBehavior: string | null; resolutionVersion: string | null; resolvedAt: Date | null; snapshot: unknown; inputFacts: unknown };
