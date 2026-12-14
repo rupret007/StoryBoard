@@ -127,7 +127,7 @@ test("the dashboard loads Today on its own and shows a load error instead of an 
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<ManagerToday>\("\/manager\/today", \{ cache: "no-store" \}\)/);
   assert.match(page, /if \(todayResult\.status === "fulfilled"\) today = todayResult\.value;\n\s*else todayLoadError = true;/);
-  assert.match(page, /<ComingUpCard week=\{bandWeek\} \/>\s*<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>/);
+  assert.match(page, /<ComingUpCard week=\{bandWeek\} \/>\s*<NetworkingLeadsCard list=\{networkLeads\} loadError=\{networkLoadError\} \/>\s*<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>/);
 });
 
 test("a post-show settle prompt is a plain link with no prepare button", () => {

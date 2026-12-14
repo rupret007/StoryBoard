@@ -151,6 +151,7 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
       } },
       "./coming-up-card": { ComingUpCard: "coming-up" },
       "./today-card": { TodayCard: "today-card" },
+      "./networking-leads-card": { NetworkingLeadsCard: "networking-leads" },
       "./whats-working-card": { WhatsWorkingCard: "whats-working" },
       "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
