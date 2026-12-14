@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 
 type StepJson =
-  | { state: "starter"; reason: "first" | "they_replied" | "rested" }
+  | { state: "starter"; reason: "first" | "they_replied" | "reopened" }
   | { state: "nudge"; dueSince: string }
   | { state: "wait"; reason: NextStep extends { state: "wait" } ? NextStep["reason"] : never; until?: string }
   | { state: "stop"; reason: NextStep extends { state: "stop" } ? NextStep["reason"] : never };
@@ -32,11 +32,10 @@ type DraftFacts = {
   kind: NetworkKind;
   sceneRole?: string | null;
   city: string | null;
-  sharedVenue: { name: string; when: "recently" | null } | null;
-  ourNextShow: { dayLabel: string; venueName: string; city: string } | null;
-  genreLine: string | null;
-  linkUrl: string | null;
-  introducedByName: string | null;
+  playedVenue: { name: string; lastSeenOn: string } | null;
+  introducerName: string | null;
+  openWeOwe: { what: string } | null;
+  linkedShow: { dayLabel: string; venueName: string; city: string } | null;
   starterSubject: string | null;
 };
 
@@ -66,10 +65,11 @@ type NetworkRow = {
   openLedger: { weOwe: number; theyOwe: number };
   sharedVenues: { venueId: string; name: string; relation: string }[];
   evidence: string[];
+  markSentTouchId?: string | null;
   introducedBy: { id: string; name: string; note: string | null } | null;
   introduced: { id: string; name: string; kind: string }[];
   draftFacts: DraftFacts;
-  touches?: { id: string; kind: string; summary: string; occurredAt: string; approvalStatus: string | null }[];
+  touches?: { id: string; kind: string; summary: string; occurredAt: string; approvalStatus: string | null; sentAt?: string | null }[];
   ledger?: { id: string; direction: "we_owe" | "they_owe"; what: string; openedOn: string; settledOn: string | null }[];
 };
 
@@ -85,7 +85,6 @@ function stepWords(step: StepJson) {
   const live = revive(step);
   if (live.state === "wait" && live.until) {
     const due = describeTaskDueDate(live.until);
-    if (due && live.reason === "resting") return `Resting until ${due.label}`;
     if (due && live.reason === "too_soon") return `Too soon to follow up. Try ${due.label}`;
     if (due && live.reason === "weekly_cap") return `Weekly draft limit reached. Try again ${due.label}`;
   }
@@ -99,7 +98,7 @@ function renderDraft(row: NetworkRow, ask: NetworkAskValue) {
       theirName: row.name,
       firstName: row.draftFacts.firstName,
       kind: row.kind,
-      starterSubject: row.draftFacts.starterSubject ?? `Hi from ${row.draftFacts.artistName}`
+      starterSubject: row.draftFacts.starterSubject ?? `Hello from ${row.draftFacts.artistName}`
     });
   }
   return conversationStarterDraft({ ...row.draftFacts, kind: row.kind, ask });
@@ -115,7 +114,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
   const [adding, setAdding] = useState(false);
   const [accepting, setAccepting] = useState<NetworkRow | null>(null);
   const [asks, setAsks] = useState<Record<string, NetworkAskValue>>({});
-  const [preview, setPreview] = useState<{ id: string; subject: string; body: string } | null>(null);
+  const [preview, setPreview] = useState<{ id: string; subject: string; body: string; evidence: string[] } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, NetworkRow>>({});
 
@@ -261,6 +260,13 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                         </button>
                       </>
                     ) : <p className="text-sm text-[var(--text-secondary)]">{words}</p>}
+                    {row.markSentTouchId ? (
+                      <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => run(async () => {
+                        await fetchForBand(`/networking/touches/${encodeURIComponent(row.markSentTouchId!)}/mark-sent`, { method: "POST", json: {} });
+                        setNotice("Marked sent. Nothing else was sent.");
+                        await reload(view);
+                      })}>Mark sent</button>
+                    ) : null}
                     <button type="button" className="sb-btn-ghost" onClick={() => setOpenId(openId === `reply-${row.id}` ? null : `reply-${row.id}`)}>Log reply</button>
                     <button type="button" className="sb-btn-ghost" onClick={() => loadDetails(row.id).catch((caught) => setError(caught instanceof Error ? caught.message : "Details could not be opened."))}>Details</button>
                   </div>
@@ -280,6 +286,11 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                   }}>
                     <label className="sb-label" htmlFor={`subject-${row.id}`}>Subject</label>
                     <input id={`subject-${row.id}`} className="sb-input" value={preview.subject} onChange={(event) => setPreview({ ...preview, subject: event.target.value })} />
+                    {preview.evidence.length ? (
+                      <ul className="space-y-1 text-sm text-[var(--text-secondary)]">
+                        {preview.evidence.map((line) => <li key={line}>Evidence: {line}</li>)}
+                      </ul>
+                    ) : <p className="text-sm text-[var(--text-muted)]">No record evidence in this draft. It does not name a room, a person, or a slot.</p>}
                     <label className="sb-label" htmlFor={`body-${row.id}`}>Note</label>
                     <textarea id={`body-${row.id}`} className="sb-input" rows={8} value={preview.body} onChange={(event) => setPreview({ ...preview, body: event.target.value })} />
                     <button type="submit" className="sb-btn-secondary" disabled={busy}>Add to Approvals</button>
@@ -357,20 +368,23 @@ function ConnectionForm({ seed, busy, onSubmit, onCancel }: {
   );
 }
 
-function ReplyForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: { kind: "reply_logged"; occurredOn: string; summary: string; optOut?: boolean }) => void }) {
+function ReplyForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: { kind: "reply_logged"; occurredOn: string; summary: string; outcome?: "interested" | "declined" | "asked_to_stop" }) => void }) {
   const [occurredOn, setOccurredOn] = useState(new Date().toISOString().slice(0, 10));
   const [summary, setSummary] = useState("");
-  const [optOut, setOptOut] = useState(false);
+  const [outcome, setOutcome] = useState<"" | "interested" | "declined" | "asked_to_stop">("");
   return (
-    <form className="mt-3 space-y-2" onSubmit={(event) => { event.preventDefault(); onSubmit({ kind: "reply_logged", occurredOn, summary: summary.trim(), ...(optOut ? { optOut: true } : {}) }); }}>
+    <form className="mt-3 space-y-2" onSubmit={(event) => { event.preventDefault(); onSubmit({ kind: "reply_logged", occurredOn, summary: summary.trim(), ...(outcome ? { outcome } : {}) }); }}>
       <label className="sb-label" htmlFor="reply-date">When</label>
       <input id="reply-date" className="sb-input" type="date" required value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
       <label className="sb-label" htmlFor="reply-summary">What they said</label>
       <input id="reply-summary" className="sb-input" required maxLength={500} value={summary} onChange={(event) => setSummary(event.target.value)} />
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input type="checkbox" checked={optOut} onChange={(event) => setOptOut(event.target.checked)} />
-        They asked us to stop emailing
-      </label>
+      <label className="sb-label" htmlFor="reply-outcome">Outcome</label>
+      <select id="reply-outcome" className="sb-select" value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}>
+        <option value="">Not sure yet</option>
+        <option value="interested">Interested</option>
+        <option value="declined">Declined</option>
+        <option value="asked_to_stop">Asked us to stop</option>
+      </select>
       <button type="submit" className="sb-btn-secondary" disabled={busy}>Save reply</button>
     </form>
   );
@@ -384,20 +398,29 @@ function ConnectionDetails({ row, canManage, busy, onChange, onRun, fetchForBand
   onRun: (action: () => Promise<void>) => Promise<void>;
   fetchForBand: <T>(path: string, init?: { method?: string; json?: unknown; cache?: RequestCache }) => Promise<T>;
 }) {
+  const [reason, setReason] = useState("");
   const [what, setWhat] = useState("");
   const [direction, setDirection] = useState<"we_owe" | "they_owe">("they_owe");
   const [openedOn, setOpenedOn] = useState(new Date().toISOString().slice(0, 10));
   return (
     <div className="mt-4 space-y-3 border-t border-[var(--border)] pt-3 text-sm">
-      {row.introducedBy ? <p>Introduced by {row.introducedBy.name}{row.introducedBy.note ? ` — ${row.introducedBy.note}` : ""}</p> : null}
+      {row.introducedBy ? <p>Introduced by {row.introducedBy.name}{row.introducedBy.note ? ` · ${row.introducedBy.note}` : ""}</p> : null}
       {row.introduced.length ? <p>Introduced {row.introduced.map((person) => person.name).join(", ")}</p> : null}
       {row.sharedVenues.length ? (
         <ul>{row.sharedVenues.map((venue) => <li key={venue.venueId}>{venue.name} · {venue.relation}</li>)}</ul>
       ) : null}
       <h3 className="font-semibold">Touches</h3>
-      <ul className="space-y-1">
+      <ul className="space-y-2">
         {(row.touches ?? []).map((touch) => (
-          <li key={touch.id} className="break-words">{touch.occurredAt.slice(0, 10)} · {touch.summary}{touch.approvalStatus ? ` · ${touch.approvalStatus}` : ""}</li>
+          <li key={touch.id} className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words">{touch.occurredAt.slice(0, 10)} · {touch.summary}{touch.approvalStatus ? ` · ${touch.approvalStatus}` : ""}{touch.sentAt ? " · sent" : ""}</span>
+            {canManage && (touch.kind === "starter_drafted" || touch.kind === "nudge_drafted") && touch.approvalStatus === "executed" && !touch.sentAt ? (
+              <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => onRun(async () => {
+                await fetchForBand(`/networking/touches/${encodeURIComponent(touch.id)}/mark-sent`, { method: "POST", json: {} });
+                await onChange();
+              })}>Mark sent</button>
+            ) : null}
+          </li>
         ))}
       </ul>
       <h3 className="font-semibold">Ledger</h3>
@@ -433,6 +456,22 @@ function ConnectionDetails({ row, canManage, busy, onChange, onRun, fetchForBand
           <input className="sb-input sm:max-w-xs" aria-label="What is owed" required maxLength={200} value={what} onChange={(event) => setWhat(event.target.value)} />
           <input className="sb-input sm:max-w-[11rem]" aria-label="Opened on" type="date" required value={openedOn} onChange={(event) => setOpenedOn(event.target.value)} />
           <button type="submit" className="sb-btn-secondary" disabled={busy}>Add</button>
+        </form>
+      ) : null}
+      {canManage ? (
+        <form className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap" onSubmit={(event) => {
+          event.preventDefault();
+          onRun(async () => {
+            await fetchForBand(`/networking/connections/${encodeURIComponent(row.id)}/touches`, {
+              method: "POST", json: { kind: "note", occurredOn: new Date().toISOString().slice(0, 10), summary: reason.trim(), reopen: true }
+            });
+            setReason("");
+            await onChange();
+          });
+        }}>
+          <label className="sb-label" htmlFor={`reopen-${row.id}`}>New reason to write again</label>
+          <input id={`reopen-${row.id}`} className="sb-input sm:max-w-xs" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+          <button type="submit" className="sb-btn-secondary min-h-11" disabled={busy}>Log new reason</button>
         </form>
       ) : null}
       {canManage ? (
