@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import {
   CAMPAIGN_OUTBOUND_ACTION_TYPES,
   OUTBOUND_PAYLOAD_INVALID_PREFIX,
+  campaignFollowUpDueAtSchema,
   campaignFollowUpRepairNeeded,
   campaignFollowUpUnresolvedMessage,
   defaultCampaignFollowUpDueAt,
+  followUpDueAtIsMalformed,
   isCampaignOutboundActionType,
   operatorApiErrorMessage,
   outboundEmailBatchPayloadSchema,
@@ -98,6 +100,18 @@ test("follow-up approvals and payloads without a campaign block are never touche
     assert.equal(campaignFollowUpRepairNeeded(payload), null);
     assert.deepEqual(repairCampaignFollowUpDueAt(payload, null, now).changes, []);
   }
+});
+
+test("a present follow-up date is malformed only when it is not an offset datetime", () => {
+  assert.equal(campaignFollowUpDueAtSchema.safeParse("2026-12-24T12:00:00.000Z").success, true);
+  assert.equal(followUpDueAtIsMalformed(undefined), false);
+  assert.equal(followUpDueAtIsMalformed(null), false);
+  assert.equal(followUpDueAtIsMalformed(""), false);
+  assert.equal(followUpDueAtIsMalformed("   "), false);
+  assert.equal(followUpDueAtIsMalformed("soon"), true);
+  assert.equal(followUpDueAtIsMalformed("2026-12-24"), true);
+  assert.equal(followUpDueAtIsMalformed("2026-12-24T12:00:00"), true);
+  assert.equal(followUpDueAtIsMalformed("2026-12-24T12:00:00.000Z"), false);
 });
 
 test("a malformed but present date is not overwritten", () => {
