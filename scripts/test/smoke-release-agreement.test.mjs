@@ -4,16 +4,16 @@ import { spawn, spawnSync } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:https";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // End-to-end stub: the real smoke-live.mjs against a stub API /health whose release
-// comes from the compiled API resolver, with the browser step shimmed to pass.
+// comes from the API release resolver source, with the browser step shimmed to pass.
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const apiDist = join(root, "apps/api/dist/health-release.js");
+// Read the TypeScript source directly (Node strips types), so CI runs this without an API build.
+const apiSource = join(root, "apps/api/src/health-release.ts");
 const TOKEN = "stub-token-value";
 
 let tls;
@@ -23,8 +23,7 @@ async function runSmoke(apiEnv) {
   const certDir = mkdtempSync(join(tmpdir(), "sb-release-cert-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(certDir, "k.pem"), "-out", join(certDir, "c.pem"), "-days", "1", "-subj", "/CN=127.0.0.1"], { stdio: "ignore" });
   tls = { key: readFileSync(join(certDir, "k.pem")), cert: readFileSync(join(certDir, "c.pem")) };
-  const require = createRequire(import.meta.url);
-  const { apiReleaseName } = require(apiDist);
+  const { apiReleaseName } = await import(pathToFileURL(apiSource).href);
   const healthRelease = apiReleaseName(apiEnv);
   const sentryQueries = [];
   const api = createHttpServer((req, res) => {
@@ -72,7 +71,7 @@ async function runSmoke(apiEnv) {
   }
 }
 
-test("stub smoke: a SHA-only deploy reports no health release, so a token with no SMOKE_RELEASE exits 4", { skip: !existsSync(apiDist) && "build the API first" }, async () => {
+test("stub smoke: a SHA-only deploy reports no health release, so a token with no SMOKE_RELEASE exits 4", async () => {
   for (const apiEnv of [{ GIT_SHA: "6f8842dd" }, { COMMIT_SHA: "c0ffee00" }, { SOURCE_VERSION: "50urce00" }, { SENTRY_RELEASE: "", GIT_SHA: "6f8842dd" }, {}]) {
     const run = await runSmoke(apiEnv);
     assert.equal(run.healthRelease, undefined);
@@ -82,7 +81,7 @@ test("stub smoke: a SHA-only deploy reports no health release, so a token with n
   }
 });
 
-test("stub smoke: with SENTRY_RELEASE set, health reports it and the Sentry check queries that release", { skip: !existsSync(apiDist) && "build the API first" }, async () => {
+test("stub smoke: with SENTRY_RELEASE set, health reports it and the Sentry check queries that release", async () => {
   const run = await runSmoke({ SENTRY_RELEASE: "storyboard@abc123", GIT_SHA: "6f8842dd" });
   assert.equal(run.healthRelease, "storyboard@abc123");
   assert.equal(run.sentryQueries.length, 1);
