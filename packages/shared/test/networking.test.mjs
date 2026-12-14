@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
 const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 const {
-  NETWORK_ASKS_BY_KIND, conversationStarterDraft, networkConnectionCreateSchema, networkDraftProblems,
-  networkNudgeDraft, networkTouchCreateSchema, networkWarmth, networkingNextStep, networkingPriority, splitActNames
+  NETWORK_ASKS_BY_KIND, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
+  networkDraftProblems, networkDraftVoiceProblems, networkNudgeDraft, networkTouchCreateSchema, networkWarmth,
+  networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
 } = shared;
 
 const DAY = 86_400_000;
@@ -19,14 +20,14 @@ const baseStep = (over = {}) => ({
   status: "active", doNotContact: false, linkedVenueDoNotContact: false, email: "booker@example.com",
   optOuts: [], touches: [], recentDraftTimes: [], lastCampaignRecipientAt: null, ...over
 });
-const sent = (kind, at) => ({ kind, occurredAt: at, approvalStatus: "executed", executedAt: at });
+const sent = (kind, at) => ({ kind, occurredAt: at, approvalStatus: "executed", executedAt: at, sentAt: at, createdAt: at });
 const priorityInput = (over = {}) => ({
   kind: "band", reach: null, sharedVenues: [], openTheyOwe: 0, openWeOwe: 0,
   bandGenres: [], theirGenres: [], touches: [], introducedById: null, ...over
 });
 const starter = (over = {}) => ({
   artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", ask: "co_bill",
-  city: null, sharedVenue: null, ourNextShow: null, genreLine: null, linkUrl: null, introducedByName: null, ...over
+  city: null, playedVenue: null, introducerName: null, openWeOwe: null, linkedShow: null, ...over
 });
 
 test("warmth decays from the touch, ignores unsent drafts, and caps at 100", () => {
@@ -35,7 +36,8 @@ test("warmth decays from the touch, ignores unsent drafts, and caps at 100", () 
   assert.equal(networkWarmth([{ kind: "reply_logged", occurredAt: daysAgo(45) }], now), 15);
   assert.equal(networkWarmth(Array.from({ length: 4 }, () => ({ kind: "played_together", occurredAt: now })), now), 100);
   assert.equal(networkWarmth([{ kind: "starter_drafted", occurredAt: now, approvalStatus: "pending" }], now), 0);
-  assert.equal(networkWarmth([{ kind: "nudge_drafted", occurredAt: now, approvalStatus: "approved" }], now), 0);
+  assert.equal(networkWarmth([{ kind: "nudge_drafted", occurredAt: now, approvalStatus: "executed", executedAt: now }], now), 0);
+  assert.equal(networkWarmth([{ kind: "starter_drafted", occurredAt: daysAgo(45), sentAt: daysAgo(45) }], now), 3);
 });
 
 test("priority weights reach, rooms, reciprocity, genre, and a warm introducer", () => {
@@ -97,27 +99,32 @@ test("next step follows the nudge rules in order", () => {
   assert.equal(capped.until.toISOString(), new Date(daysAgo(4).getTime() + 7 * DAY).toISOString());
 
   const pitched = networkingNextStep(baseStep({ lastCampaignRecipientAt: daysAgo(13) }), now);
-  assert.equal(pitched.reason, "booking_pitch_recent");
+  assert.equal(pitched.reason, "booking_overlap");
+  assert.equal(networkingNextStep(baseStep({ lastCampaignRecipientAt: daysAgo(14) }), now).reason, "first");
   assert.equal(networkingNextStep(baseStep({ lastCampaignRecipientAt: daysAgo(15) }), now).reason, "first");
+  assert.equal(networkingNextStep(baseStep({ openOutreachToMailbox: true }), now).reason, "booking_overlap");
   assert.deepEqual(networkingNextStep(baseStep(), now), { state: "starter", reason: "first" });
   assert.deepEqual(networkingNextStep(baseStep({
-    touches: [sent("starter_drafted", daysAgo(5)), { kind: "reply_logged", occurredAt: daysAgo(1) }]
+    touches: [sent("starter_drafted", daysAgo(5)), { kind: "reply_logged", occurredAt: daysAgo(1), outcome: "interested" }]
   }), now), { state: "starter", reason: "they_replied" });
   assert.equal(networkingNextStep(baseStep({ touches: [sent("starter_drafted", daysAgo(10))] }), now).state, "nudge");
-  const soon = networkingNextStep(baseStep({ touches: [sent("starter_drafted", daysAgo(9))] }), now);
+  const boundary = networkingNextStep(baseStep({ touches: [sent("starter_drafted", new Date(now.getTime() - 10 * DAY))] }), now);
+  assert.equal(boundary.state, "nudge");
+  const soon = networkingNextStep(baseStep({ touches: [sent("starter_drafted", new Date(now.getTime() - 10 * DAY + 1))] }), now);
   assert.equal(soon.reason, "too_soon");
-  assert.equal(soon.until.toISOString(), new Date(daysAgo(9).getTime() + 10 * DAY).toISOString());
-  const resting = networkingNextStep(baseStep({
+  assert.equal(networkingNextStep(baseStep({ touches: [sent("starter_drafted", daysAgo(9))] }), now).reason, "too_soon");
+  assert.deepEqual(networkingNextStep(baseStep({
     touches: [sent("starter_drafted", daysAgo(20)), sent("nudge_drafted", daysAgo(10))]
-  }), now);
-  assert.equal(resting.reason, "resting");
-  assert.equal(resting.until.toISOString(), new Date(daysAgo(10).getTime() + 90 * DAY).toISOString());
-  assert.deepEqual(networkingNextStep(baseStep({
-    touches: [sent("starter_drafted", daysAgo(100)), sent("nudge_drafted", daysAgo(90))]
-  }), now), { state: "starter", reason: "rested" });
-  assert.deepEqual(networkingNextStep(baseStep({
-    touches: [sent("starter_drafted", daysAgo(40)), sent("starter_drafted", daysAgo(20)), sent("starter_drafted", daysAgo(1))]
-  }), now), { state: "stop", reason: "no_response_3x" });
+  }), now), { state: "stop", reason: "ended_silent" });
+  assert.equal(networkingNextStep(baseStep({
+    touches: [sent("starter_drafted", daysAgo(30)), sent("nudge_drafted", daysAgo(12)), { kind: "note", occurredAt: daysAgo(1), reopensSequence: true }]
+  }), now).reason, "reopened");
+  assert.equal(networkingNextStep(baseStep({
+    touches: [sent("starter_drafted", daysAgo(20)), { kind: "reply_logged", occurredAt: daysAgo(1), outcome: "declined" }]
+  }), now).reason, "declined");
+  assert.equal(networkingNextStep(baseStep({
+    touches: [{ kind: "starter_drafted", occurredAt: now, createdAt: now, approvalStatus: "executed", executedAt: now }]
+  }), now).reason, "first");
 });
 
 test("splitActNames keeps band-name punctuation and drops our own name", () => {
@@ -127,38 +134,122 @@ test("splitActNames keeps band-name punctuation and drops our own name", () => {
   assert.deepEqual(splitActNames("Open Mic with Rad Dad", "rad dad"), []);
 });
 
-test("conversation starters use only the facts they were given and pass the copy lint", () => {
+test("conversation starters use only record evidence, sound like Jeff, and pass the copy lint", () => {
+  const evidence = {
+    playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" },
+    introducerName: "Sam",
+    openWeOwe: { what: "a slot" },
+    linkedShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" }
+  };
   for (const [kind, asks] of Object.entries(NETWORK_ASKS_BY_KIND)) {
     for (const ask of asks) {
-      const draft = conversationStarterDraft(starter({
-        kind, ask, city: "Oklahoma City", genreLine: "a punk band", linkUrl: "https://example.com/rad-dad",
-        sharedVenue: { name: "Tower Theatre", when: "recently" },
-        ourNextShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" },
-        sceneRole: kind === "scene" ? "podcast" : null
-      }));
-      assert.ok(draft.subject.trim());
-      assert.ok(draft.body.trim());
-      assert.doesNotMatch(`${draft.subject}\n${draft.body}`, /undefined|null|\$\{/);
-      assert.deepEqual(networkDraftProblems(draft), []);
+      for (const facts of [{}, evidence]) {
+        const draft = conversationStarterDraft(starter({
+          kind, ask, city: "Oklahoma City", sceneRole: kind === "scene" ? "podcast" : null, ...facts
+        }));
+        assert.ok(draft.subject.trim());
+        assert.ok(draft.body.trim());
+        assert.doesNotMatch(`${draft.subject}\n${draft.body}`, /undefined|null|\$\{|—/);
+        assert.equal(draft.body.trim().endsWith("Jeff"), true);
+        assert.deepEqual(networkDraftProblems(draft), [], `${kind} ${ask} ${facts.playedVenue ? "evidence" : "plain"}: ${networkDraftProblems(draft).join(",")}\n${draft.body}`);
+        assert.deepEqual(networkDraftVoiceProblems(draft), []);
+      }
     }
   }
   const bare = conversationStarterDraft(starter());
-  assert.equal(bare.subject, "Rad Dad + Bad Genes?");
-  assert.doesNotMatch(bare.body, /undefined|null|\$\{|around |Saw you|said we|https:/);
-  const introduced = conversationStarterDraft(starter({ introducedByName: "Jeff", sharedVenue: { name: "Tower Theatre", when: "recently" } }));
-  assert.match(introduced.body, /Jeff said we should say hi/);
-  assert.doesNotMatch(introduced.body, /Saw you played/);
-  const opener = conversationStarterDraft(starter({
-    ask: "opener", ourNextShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" }
+  assert.equal(bare.subject, "Bad Genes and Rad Dad");
+  assert.equal(bare.evidence.length, 0);
+  assert.match(bare.body, /not offering a slot/);
+  assert.doesNotMatch(bare.body, /Tower|Sam|suggested I reach out|I saw you/);
+  const introduced = conversationStarterDraft(starter({ ask: "hello", introducerName: "Sam" }));
+  assert.match(introduced.body, /Sam suggested I reach out/);
+  assert.deepEqual(introduced.evidence, ["Introducer Sam"]);
+  assert.doesNotMatch(introduced.body, /I saw you|note from the green room/);
+  const venueOnly = conversationStarterDraft(starter({
+    ask: "co_bill", playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" }
   }));
-  assert.match(opener.body, /Tower Theatre on June 16/);
-  assert.match(conversationStarterDraft(starter({ ask: "opener" })).body, /If you ever need an opener/);
-  const nudge = networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Rad Dad + Bad Genes?" });
-  assert.equal(nudge.subject, "Re: Rad Dad + Bad Genes?");
-  assert.match(nudge.body, /No pressure either way/);
-  assert.deepEqual(networkDraftProblems(nudge), []);
+  assert.match(venueOnly.body, /I saw you at Tower Theatre on Jan 12/);
+  assert.match(venueOnly.body, /not offering a slot/);
+  assert.doesNotMatch(venueOnly.body, /I can offer/);
+  const slotted = conversationStarterDraft(starter({
+    ask: "co_bill",
+    playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" },
+    linkedShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" }
+  }));
+  assert.match(slotted.body, /co-bill slot at Tower Theatre on June 16/);
+  assert.ok(slotted.evidence.some((line) => line.startsWith("Played")));
+  assert.ok(slotted.evidence.some((line) => line.startsWith("Upcoming show")));
+  const opener = conversationStarterDraft(starter({
+    ask: "opener", linkedShow: { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" }
+  }));
+  assert.match(opener.body, /opening slot at Tower Theatre on June 16/);
+  assert.match(conversationStarterDraft(starter({ ask: "opener" })).body, /not offering a slot/);
+  const nudge = networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Re: Bad Genes and Rad Dad" });
+  assert.equal(nudge.subject, "Bad Genes and Rad Dad");
+  assert.doesNotMatch(nudge.subject, /^re:/i);
+  assert.match(nudge.body, /bumping it once/);
+  assert.deepEqual(networkDraftProblems(nudge, "nudge"), []);
   const shoot = conversationStarterDraft(starter({ kind: "scene", ask: "feature", sceneRole: "photographer" }));
-  assert.match(shoot.body, /shoot a show/);
+  assert.match(shoot.body, /shoot shows/);
+  const bad = {
+    subject: "Quick synergy opportunity",
+    body: "I hope this finds you well! I am reaching out to touch base about an exciting opportunity. Looking forward to it. Don't hesitate to circle back!\n\nBest regards,\nThe Team"
+  };
+  const flagged = networkDraftVoiceProblems(bad);
+  assert.ok(flagged.length >= 3, flagged.join(","));
+  assert.ok(flagged.some((problem) => /hope|reaching out|opportunity|signature/i.test(problem)));
+});
+
+test("compliance footer is personal-only and booking pitches stay on the old helper", () => {
+  assert.equal(networkDraftNeedsComplianceFooter("band", "hello"), false);
+  assert.equal(networkDraftNeedsComplianceFooter("band", "co_bill"), false);
+  assert.equal(networkDraftNeedsComplianceFooter("venue_staff", "hello"), false);
+  assert.equal(networkDraftNeedsComplianceFooter("scene", "hello"), false);
+  assert.equal(networkDraftNeedsComplianceFooter("scene", "opener"), false);
+  assert.equal(networkDraftNeedsComplianceFooter("promoter", "hello"), true);
+  assert.equal(networkDraftNeedsComplianceFooter("scene", "feature"), true);
+  assert.equal(networkDraftNeedsComplianceFooter("band", "feature"), true);
+});
+
+test("execute guard refuses a stale, capped, overlapping, or silent draft and ignores this approval", () => {
+  const guard = (over = {}) => networkingExecuteGuard({
+    status: "active", doNotContact: false, linkedVenueDoNotContact: false,
+    contactEmail: "jeff@gmail.com", recipientEmail: "j.e.f.f+rad@googlemail.com", optOuts: [],
+    touches: [{ id: "touch-1", kind: "starter_drafted", occurredAt: daysAgo(1), createdAt: daysAgo(1), approvalStatus: "approved" }],
+    approvalTouchId: "touch-1", draftAt: daysAgo(1), recentDraftTimes: [], lastCampaignRecipientAt: null,
+    openOutreachToMailbox: false, now, ...over
+  });
+  assert.equal(guard().ok, true);
+  assert.equal(normalizeMailbox("j.e.f.f+rad@googlemail.com"), normalizeMailbox("jeff@gmail.com"));
+  assert.equal(guard({ status: "archived" }).code, "archived");
+  assert.equal(guard({ doNotContact: true }).code, "do_not_contact");
+  assert.equal(guard({ optOuts: [{ kind: "email", value: "jeff@gmail.com" }] }).code, "opt_out");
+  assert.equal(guard({ contactEmail: "other@example.com" }).code, "recipient_changed");
+  assert.equal(guard({
+    draftAt: daysAgo(3),
+    touches: [
+      { id: "touch-1", kind: "starter_drafted", occurredAt: daysAgo(3), createdAt: daysAgo(3), approvalStatus: "approved" },
+      { id: "reply", kind: "met_in_person", occurredAt: daysAgo(1) }
+    ]
+  }).code, "stale_draft");
+  assert.equal(guard({ recentDraftTimes: [0, 1, 2, 3, 4].map((days) => daysAgo(days)) }).code, "weekly_cap");
+  assert.equal(guard({ recentDraftTimes: [1, 2, 3, 4].map((days) => daysAgo(days)) }).ok, true);
+  assert.equal(guard({ openOutreachToMailbox: true }).code, "booking_overlap");
+  assert.equal(guard({ lastCampaignRecipientAt: daysAgo(13) }).code, "booking_overlap");
+  assert.equal(guard({ lastCampaignRecipientAt: daysAgo(14) }).ok, true);
+  assert.equal(guard({
+    touches: [
+      { id: "touch-1", kind: "nudge_drafted", occurredAt: now, createdAt: now, approvalStatus: "approved" },
+      sent("starter_drafted", daysAgo(2))
+    ]
+  }).code, "cooldown");
+  assert.equal(guard({
+    touches: [
+      { id: "touch-1", kind: "starter_drafted", occurredAt: now, createdAt: now, approvalStatus: "approved" },
+      sent("starter_drafted", daysAgo(20)),
+      sent("nudge_drafted", daysAgo(5))
+    ]
+  }).code, "ended_silent");
 });
 
 test("connection DTOs reject mixed contacts, the wrong role, http, opt-out on a note, and unknown keys", () => {

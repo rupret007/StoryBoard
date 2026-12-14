@@ -6,14 +6,14 @@
  */
 import { z } from "zod";
 import { bookingCopyLintViolations } from "./booking-cadence";
-import { isBookingOptedOut, type BookingOptOut } from "./booking-agent-policy";
+import { isBookingOptedOut, normalizeMailbox, type BookingOptOut } from "./booking-agent-policy";
 
 const DAY_MS = 86_400_000;
 
 export const NETWORK_NUDGE_AFTER_DAYS = 10;
-export const NETWORK_REST_DAYS = 90;
 export const NETWORK_WEEKLY_DRAFT_CAP = 5;
-export const NETWORK_MAX_UNANSWERED_STARTERS = 3;
+/** Confirmed sends (starter + its one nudge) with no answer. Then the sequence ends. */
+export const NETWORK_MAX_UNANSWERED_SENDS = 2;
 export const NETWORK_BOOKING_OVERLAP_DAYS = 14;
 export const NETWORK_SOURCE_KEY_PREFIX = "network:";
 
@@ -26,6 +26,8 @@ export type NetworkAskValue = (typeof NETWORK_ASKS)[number];
 export type NetworkSceneRole = (typeof NETWORK_SCENE_ROLES)[number];
 export type NetworkVenueRelation = (typeof NETWORK_VENUE_RELATIONS)[number];
 export type NetworkTouchKindValue = "starter_drafted" | "nudge_drafted" | "reply_logged" | "met_in_person" | "played_together" | "note";
+export const NETWORK_REPLY_OUTCOMES = ["interested", "declined", "asked_to_stop"] as const;
+export type NetworkReplyOutcome = (typeof NETWORK_REPLY_OUTCOMES)[number];
 
 export const NETWORK_KIND_LABELS: Record<NetworkKind, string> = {
   band: "Band", promoter: "Promoter", venue_staff: "Venue staff", scene: "Scene"
@@ -68,13 +70,19 @@ export function parseNetworkSourceKey(value: string | null | undefined): { conne
 // ---------------------------------------------------------------------------
 
 export type NetworkTouchInput = {
+  id?: string | undefined;
   kind: NetworkTouchKindValue;
   occurredAt: Date;
   /** Outbound touches only: the linked approval's status. */
   approvalStatus?: string | null | undefined;
-  /** Outbound touches only: when the approval was executed. */
+  /** When the Gmail draft approval executed. Clocks do not use this. */
   executedAt?: Date | null | undefined;
+  /** Person confirmed the note was sent. Outbound clocks use this. */
+  sentAt?: Date | null | undefined;
   createdAt?: Date | undefined;
+  outcome?: NetworkReplyOutcome | null | undefined;
+  /** A note that starts the sequence again. The summary is the reason. */
+  reopensSequence?: boolean | undefined;
 };
 
 const WEIGHTS: Record<NetworkTouchKindValue, number> = {
@@ -91,11 +99,20 @@ export function approvalBlocksDraft(status: string | null | undefined) {
   return status === "executing" || (OPEN_APPROVAL_STATUSES as readonly string[]).includes(status ?? "");
 }
 
-/** When a touch counts from. Outbound drafts count only once their approval executed. */
+/** When a touch counts from. Outbound notes count only after a person marks them sent. */
 export function touchEffectiveAt(touch: NetworkTouchInput): Date | null {
   if (!isOutboundTouch(touch.kind)) return touch.occurredAt;
-  if (touch.approvalStatus !== "executed") return null;
-  return touch.executedAt ?? touch.occurredAt;
+  return touch.sentAt ?? null;
+}
+
+/**
+ * Instant that counts toward the weekly draft cap.
+ * A confirmed send uses sentAt. An unsent draft uses createdAt and nothing else.
+ */
+export function networkDraftCapInstant(touch: NetworkTouchInput): Date | null {
+  if (!isOutboundTouch(touch.kind)) return null;
+  if (touch.sentAt) return touch.sentAt;
+  return touch.createdAt ?? null;
 }
 
 function warmthAt(touches: readonly NetworkTouchInput[], at: Date) {
@@ -221,10 +238,10 @@ export function networkingPriority(input: NetworkPriorityInput, now: Date): Netw
 // ---------------------------------------------------------------------------
 
 export type NextStep =
-  | { state: "starter"; reason: "first" | "they_replied" | "rested" }
+  | { state: "starter"; reason: "first" | "they_replied" | "reopened" }
   | { state: "nudge"; dueSince: Date }
-  | { state: "wait"; reason: "no_email" | "draft_waiting" | "weekly_cap" | "booking_pitch_recent" | "too_soon" | "resting"; until?: Date }
-  | { state: "stop"; reason: "suggested" | "archived" | "do_not_contact" | "opt_out" | "no_response_3x" };
+  | { state: "wait"; reason: "no_email" | "draft_waiting" | "weekly_cap" | "booking_overlap" | "too_soon"; until?: Date }
+  | { state: "stop"; reason: "suggested" | "archived" | "do_not_contact" | "opt_out" | "ended_silent" | "declined" };
 
 export type NextStepInput = {
   status: "suggested" | "active" | "archived";
@@ -234,11 +251,16 @@ export type NextStepInput = {
   email: string | null;
   optOuts: readonly BookingOptOut[];
   touches: readonly NetworkTouchInput[];
-  /** When this band prepared each networking draft (any connection) in the last 7 days. */
+  /** Cap instants for this band (sentAt for sends, createdAt for unsent drafts). */
   recentDraftTimes: readonly Date[];
-  /** Newest booking campaign recipient row created for this connection's Contact. */
+  /** Latest booking delivery or first-pitch timestamp for this mailbox. Not a recipient createdAt. */
   lastCampaignRecipientAt: Date | null;
+  /** Another open outreach approval already addresses this mailbox. */
+  openOutreachToMailbox?: boolean | undefined;
 };
+
+const sequenceReset = (touch: NetworkTouchInput) =>
+  isInboundTouch(touch.kind) || (touch.kind === "note" && touch.reopensSequence === true);
 
 export function networkingNextStep(c: NextStepInput, now: Date): NextStep {
   if (c.status === "suggested") return { state: "stop", reason: "suggested" };
@@ -254,33 +276,32 @@ export function networkingNextStep(c: NextStepInput, now: Date): NextStep {
   if (recent.length >= NETWORK_WEEKLY_DRAFT_CAP) {
     return { state: "wait", reason: "weekly_cap", until: new Date(recent[0]!.getTime() + 7 * DAY_MS) };
   }
+  if (c.openOutreachToMailbox) return { state: "wait", reason: "booking_overlap" };
   if (c.lastCampaignRecipientAt && now.getTime() - c.lastCampaignRecipientAt.getTime() < NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS) {
-    return { state: "wait", reason: "booking_pitch_recent", until: new Date(c.lastCampaignRecipientAt.getTime() + NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS) };
+    return { state: "wait", reason: "booking_overlap", until: new Date(c.lastCampaignRecipientAt.getTime() + NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS) };
   }
+
+  const resets = c.touches.filter(sequenceReset).sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+  const latestReset = resets[0] ?? null;
+  if (latestReset?.kind === "reply_logged" && latestReset.outcome === "declined") return { state: "stop", reason: "declined" };
+  if (latestReset?.kind === "reply_logged" && latestReset.outcome === "asked_to_stop") return { state: "stop", reason: "do_not_contact" };
 
   const sent = c.touches.flatMap((touch) => {
     if (!isOutboundTouch(touch.kind)) return [];
     const at = touchEffectiveAt(touch);
-    return at ? [{ kind: touch.kind, at }] : [];
+    if (!at) return [];
+    if (latestReset && at.getTime() <= latestReset.occurredAt.getTime()) return [];
+    return [{ kind: touch.kind, at }];
   }).sort((a, b) => a.at.getTime() - b.at.getTime());
-  const lastOut = sent[sent.length - 1];
-  if (!lastOut) return { state: "starter", reason: "first" };
 
-  const lastInbound = c.touches.filter((touch) => isInboundTouch(touch.kind))
-    .reduce<Date | null>((latest, touch) => (!latest || touch.occurredAt > latest ? touch.occurredAt : latest), null);
-  if (lastInbound && lastInbound > lastOut.at) return { state: "starter", reason: "they_replied" };
-
-  const startersSinceInbound = sent.filter((row) => row.kind === "starter_drafted" && (!lastInbound || row.at > lastInbound)).length;
-  if (startersSinceInbound >= NETWORK_MAX_UNANSWERED_STARTERS) return { state: "stop", reason: "no_response_3x" };
-
-  const lastStarter = [...sent].reverse().find((row) => row.kind === "starter_drafted");
-  const nudgeSent = sent.some((row) => row.kind === "nudge_drafted" && (!lastStarter || row.at >= lastStarter.at));
-  if (!nudgeSent) {
-    const due = new Date(lastOut.at.getTime() + NETWORK_NUDGE_AFTER_DAYS * DAY_MS);
-    return now >= due ? { state: "nudge", dueSince: due } : { state: "wait", reason: "too_soon", until: due };
+  if (sent.length >= NETWORK_MAX_UNANSWERED_SENDS) return { state: "stop", reason: "ended_silent" };
+  if (sent.length === 1 && sent[0]!.kind === "nudge_drafted") return { state: "stop", reason: "ended_silent" };
+  if (sent.length === 0) {
+    if (!latestReset) return { state: "starter", reason: "first" };
+    return { state: "starter", reason: latestReset.kind === "reply_logged" ? "they_replied" : "reopened" };
   }
-  const restEnds = new Date(lastOut.at.getTime() + NETWORK_REST_DAYS * DAY_MS);
-  return now >= restEnds ? { state: "starter", reason: "rested" } : { state: "wait", reason: "resting", until: restEnds };
+  const due = new Date(sent[0]!.at.getTime() + NETWORK_NUDGE_AFTER_DAYS * DAY_MS);
+  return now >= due ? { state: "nudge", dueSince: due } : { state: "wait", reason: "too_soon", until: due };
 }
 
 const monthDay = (date: Date) => date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -294,16 +315,16 @@ export function networkNextStepLabel(step: NextStep): string | null {
       archived: "Archived",
       do_not_contact: "Marked do not contact",
       opt_out: "Opted out of booking email",
-      no_response_3x: "No answer after 3 notes. Consider archiving."
+      ended_silent: "No answer after the nudge. Log a reply, a meeting, or a new reason to start again.",
+      declined: "They declined. Log a new reason to start again."
     }[step.reason];
   }
   switch (step.reason) {
     case "no_email": return "Add an email to start";
     case "draft_waiting": return "Draft waiting in Approvals";
     case "weekly_cap": return `Weekly draft limit reached${step.until ? `. Try again ${monthDay(step.until)}` : ""}`;
-    case "booking_pitch_recent": return "Got a booking pitch recently. Waiting so we don't double up.";
+    case "booking_overlap": return `network_booking_overlap: This inbox already has an open note or a booking pitch in the last ${NETWORK_BOOKING_OVERLAP_DAYS} days.`;
     case "too_soon": return `Too soon to follow up${step.until ? `. Try ${monthDay(step.until)}` : ""}`;
-    case "resting": return `Resting${step.until ? ` until ${monthDay(step.until)}` : ""}`;
   }
 }
 
@@ -342,14 +363,31 @@ export type StarterContext = {
   ask: NetworkAskValue;
   sceneRole?: string | null;
   city: string | null;
-  sharedVenue: { name: string; when: "recently" | null } | null;
-  ourNextShow: { dayLabel: string; venueName: string; city: string } | null;
-  genreLine: string | null;
-  linkUrl: string | null;
-  introducedByName: string | null;
+  /** relation=played and a lastSeenOn date. Never a room we only heard about. */
+  playedVenue: { name: string; lastSeenOn: string } | null;
+  /** A same-band connection. A free-text introducedByNote is never passed here. */
+  introducerName: string | null;
+  /** Open we_owe ledger line for this connection. */
+  openWeOwe: { what: string } | null;
+  /** Confirmed upcoming show at a venue this connection is linked to. */
+  linkedShow: { dayLabel: string; venueName: string; city: string } | null;
 };
 
-export type NetworkDraft = { subject: string; body: string };
+export type NetworkDraft = { subject: string; body: string; evidence: string[] };
+
+const PERSONAL_KINDS = new Set(["band", "venue_staff", "scene"]);
+const PERSONAL_ASKS = new Set(["hello", "intro", "co_bill", "show_trade", "opener"]);
+
+/** Personal hellos and intros skip the unsubscribe footer. Promoter and commercial asks keep it. */
+export function networkDraftNeedsComplianceFooter(kind: string, ask: string) {
+  return !(PERSONAL_KINDS.has(kind) && PERSONAL_ASKS.has(ask));
+}
+
+const SLOT_ASKS = new Set<NetworkAskValue>(["co_bill", "opener", "show_trade"]);
+
+function slotEvidence(ctx: StarterContext) {
+  return Boolean(ctx.openWeOwe || ctx.linkedShow);
+}
 
 /** "a punk and garage band" from up to two genres. Null when there are none. */
 export function networkGenreLine(genres: readonly string[]): string | null {
@@ -358,39 +396,48 @@ export function networkGenreLine(genres: readonly string[]): string | null {
   return `a ${picked.join(" and ")} band`;
 }
 
-const greetFor = (ctx: Pick<StarterContext, "kind" | "firstName" | "theirName">) =>
-  ctx.kind === "band" ? `Hey ${ctx.firstName ?? `${ctx.theirName} folks`},` : `Hi ${ctx.firstName ?? "there"},`;
-
-function askLine(ctx: StarterContext): string {
-  const { ask, kind, ourNextShow: show } = ctx;
-  if (kind === "band" && ask === "co_bill") {
-    return "Low-key idea: want to share a bill sometime? We'd push it hard on both sides. No dates in mind yet, just saying hi first.";
-  }
-  if (kind === "band" && ask === "show_trade") {
-    return "Want to trade shows? We'd get you on a bill in our town and you'd do the same in yours. Happy to go first.";
-  }
-  if (kind === "band" && ask === "opener") {
-    return show ? `We're playing ${show.venueName} on ${show.dayLabel}. Want the opening slot?` : "If you ever need an opener, we'd love to.";
-  }
-  if (kind === "promoter") return "Not pitching a date today. What do you look for in a local band, and how do you like to be approached?";
-  if (kind === "scene" && ask === "feature") {
-    const base = ctx.sceneRole === "photographer" ? "Would you want to shoot a show? We'll put you on the list."
-      : ctx.sceneRole === "fb_group" ? "Mind if we share our shows in the group now and then?"
-      : "If you ever feature local bands, we'd love to send a track.";
-    return show ? `${base} Next up: ${show.venueName} in ${show.city} on ${show.dayLabel}.` : base;
-  }
-  if (kind === "scene") return "Big fans of what you do for the scene. Just saying hi.";
-  return "No ask, just wanted to put a face to the name. Hope to catch a show soon.";
-}
+const greetFor = (ctx: Pick<StarterContext, "firstName">) => ctx.firstName ? `Hey ${ctx.firstName},` : "Hey,";
 
 function subjectLine(ctx: StarterContext): string {
-  const { artistName: us, theirName: them, city, kind, ask } = ctx;
-  if (kind === "band" && ask === "co_bill") return `${us} + ${them}${city ? ` in ${city}` : ""}?`;
-  if (kind === "band" && ask === "show_trade") return `Show trade? ${us} / ${them}`;
-  if (kind === "band" && ask === "opener") return `Opening slot for ${them}?`;
-  if (kind === "promoter") return `${us}, on your radar?`;
-  if (kind === "scene" && ask === "feature") return `${us} for ${them}?`;
-  return `Hi from ${us}`;
+  const { artistName: us, theirName: them, kind, ask } = ctx;
+  if (kind === "band" && ask === "co_bill") return `${them} and ${us}`;
+  if (kind === "band" && ask === "show_trade") return `Trading shows with ${them}`;
+  if (kind === "band" && ask === "opener") return `${them}, a slot question`;
+  if (kind === "promoter") return `${us}, a question`;
+  if (kind === "scene" && ask === "feature") return `${them} and ${us}`;
+  return `Hello from ${us}`;
+}
+
+function askSentence(ctx: StarterContext, offerSlot: boolean): string {
+  const { ask, kind } = ctx;
+  const show = ctx.linkedShow;
+  const owed = ctx.openWeOwe;
+  if (kind === "promoter") {
+    return "I'm not asking for a date. I want to know what you look for in a local band and how you like people to write you.";
+  }
+  if (SLOT_ASKS.has(ask)) {
+    if (offerSlot && show && ask === "opener") {
+      return `I can offer the opening slot at ${show.venueName} on ${show.dayLabel} if you want it. If you don't, say so and I'll drop it.`;
+    }
+    if (offerSlot && show && ask === "co_bill") {
+      return `I can offer a co-bill slot at ${show.venueName} on ${show.dayLabel} if you want it. If you don't, say so and I'll drop it.`;
+    }
+    if (offerSlot && owed) {
+      return `I owe you ${owed.what}, so I can put that on a bill if you want it. If you don't, I'll leave it.`;
+    }
+    if (offerSlot && show && ask === "show_trade") {
+      return `We've got ${show.venueName} on ${show.dayLabel}. I can put you on that one if you'll do the same for us later.`;
+    }
+    if (ask === "co_bill") return "I'm not offering a slot. I only want to know if sharing a bill sometime would interest you.";
+    if (ask === "opener") return "I'm not offering a slot. I only want to know if opening a show sometime would interest you.";
+    return "I'm not offering a date. I only want to know if trading shows sometime would interest you.";
+  }
+  if (kind === "scene" && ask === "feature") {
+    if (ctx.sceneRole === "photographer") return "If you shoot shows and want to come to one, I'll put you on the list. Nothing is attached here.";
+    if (ctx.sceneRole === "fb_group") return "If the group shares local shows, I can send a date when we have one. I won't drop a pile of posts in there.";
+    return "If you feature local bands, I can send one song when you want it. I'm not attaching anything in this note.";
+  }
+  return "No favor in this short note. I just like knowing the people who are out on the same weeks I am too.";
 }
 
 /** A kind × ask the templates cover. Others fall back to hello. */
@@ -401,27 +448,179 @@ export function resolveNetworkAsk(kind: NetworkKind, ask: NetworkAskValue | unde
 
 export function conversationStarterDraft(input: StarterContext): NetworkDraft {
   const ctx = { ...input, ask: resolveNetworkAsk(input.kind, input.ask) };
-  const hook = ctx.introducedByName ? `${ctx.introducedByName} said we should say hi.`
-    : ctx.sharedVenue ? `Saw you played ${ctx.sharedVenue.name}${ctx.sharedVenue.when === "recently" ? " recently" : ""}.`
-    : `Been hearing good things about ${ctx.theirName}${ctx.city ? ` around ${ctx.city}` : ""}.`;
-  const us = `We're ${ctx.artistName}${ctx.genreLine ? `, ${ctx.genreLine}` : ""}.`;
-  const parts = [greetFor(ctx), `${hook} ${us}`, askLine(ctx), ctx.linkUrl ?? "", `— ${ctx.artistName}`].filter(Boolean);
-  return { subject: subjectLine(ctx), body: parts.join("\n\n") };
+  const evidence: string[] = [];
+  const facts: string[] = [];
+  if (ctx.playedVenue) {
+    facts.push(`I saw you at ${ctx.playedVenue.name} on ${ctx.playedVenue.lastSeenOn}.`);
+    evidence.push(`Played ${ctx.playedVenue.name} on ${ctx.playedVenue.lastSeenOn}`);
+  }
+  if (ctx.introducerName) {
+    facts.push(`${ctx.introducerName} suggested I reach out.`);
+    evidence.push(`Introducer ${ctx.introducerName}`);
+  }
+  if (!facts.length) facts.push("I don't have a shared room or a person to name, so this note stays plain.");
+  const offerSlot = SLOT_ASKS.has(ctx.ask) && slotEvidence(ctx);
+  if (offerSlot && ctx.linkedShow) evidence.push(`Upcoming show at ${ctx.linkedShow.venueName} on ${ctx.linkedShow.dayLabel}`);
+  if (offerSlot && ctx.openWeOwe) evidence.push(`Open we owe: ${ctx.openWeOwe.what}`);
+  const self = `I'm Jeff, I play in ${ctx.artistName} and Stalemate around DFW.`;
+  const body = [greetFor(ctx), [...facts, self, askSentence(ctx, offerSlot)].join(" "), "Jeff"].join("\n\n");
+  return { subject: subjectLine(ctx), body, evidence };
 }
 
 export type NudgeContext = Pick<StarterContext, "artistName" | "theirName" | "firstName" | "kind"> & { starterSubject: string };
 
 export function networkNudgeDraft(ctx: NudgeContext): NetworkDraft {
-  const subject = /^re:/i.test(ctx.starterSubject) ? ctx.starterSubject : `Re: ${ctx.starterSubject}`;
+  const stripped = ctx.starterSubject.replace(/^re:\s*/i, "").trim();
   return {
-    subject,
-    body: [greetFor(ctx), "Floating this back up in case it got buried. No pressure either way.", `— ${ctx.artistName}`].join("\n\n")
+    subject: stripped || `Note from ${ctx.artistName}`,
+    body: [
+      greetFor(ctx),
+      `I sent a note earlier and I'm bumping it once. I'm Jeff from ${ctx.artistName}. If it's a no, that's fine and I won't write again.`,
+      "Jeff"
+    ].join("\n\n"),
+    evidence: []
   };
 }
 
-/** Empty when the draft is clean. */
-export function networkDraftProblems(draft: NetworkDraft): string[] {
-  return [...bookingCopyLintViolations(draft.subject), ...bookingCopyLintViolations(draft.body)];
+const VOICE_BANS: readonly RegExp[] = [
+  /\bi hope\b/i,
+  /\breaching out\b/i,
+  /\btouch(?:ing)? base\b/i,
+  /\bsynergy\b/i,
+  /\bopportunit(?:y|ies)\b/i,
+  /\bexcited to\b/i,
+  /\blooking forward\b/i,
+  /\bcircle back\b/i,
+  /\bdon'?t hesitate\b/i,
+  /\bdo not hesitate\b/i,
+  /\bbest regards\b/i,
+  /\bkind regards\b/i,
+  /\bto whom it may concern\b/i,
+  /\bleverage\b/i,
+  /\bjust following up\b/i,
+  /\bper my last\b/i
+];
+
+function voiceBody(body: string) {
+  return body.split(/\n\nReply 'unsubscribe'/)[0]?.trim() ?? body.trim();
+}
+
+function wordCount(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/** Flags generic or AI-sounding copy. Empty when the draft can be queued. */
+export function networkDraftVoiceProblems(draft: Pick<NetworkDraft, "subject" | "body">, role: "starter" | "nudge" = "starter"): string[] {
+  const problems: string[] = [];
+  const text = `${draft.subject}\n${voiceBody(draft.body)}`;
+  for (const pattern of VOICE_BANS) {
+    const match = pattern.exec(text);
+    if (match) problems.push(match[0]);
+  }
+  if (/[—–]/.test(text)) problems.push("em dash");
+  if (/\p{Extended_Pictographic}/u.test(text)) problems.push("emoji");
+  const bangs = text.match(/!/g)?.length ?? 0;
+  if (bangs > 1) problems.push("exclamation");
+  const body = voiceBody(draft.body);
+  if (!/\bI(?:'m|'d|'ll|'ve|’m|’d|’ll|’ve)?\b/.test(body)) problems.push("missing first person");
+  const lines = body.split(/\n/).map((line) => line.trim()).filter(Boolean);
+  const last = lines[lines.length - 1] ?? "";
+  if (!/^-?\s*jeff$/i.test(last)) problems.push("signature");
+  if (lines.some((line) => /^(thanks|thank you|best|cheers|sincerely|regards|warmly|yours truly)\b/i.test(line))) problems.push("signature block");
+  const words = wordCount(body);
+  if (role === "nudge") {
+    if (words < 15 || words > 70) problems.push("length");
+  } else if (words < 40 || words > 80) problems.push("length");
+  return problems;
+}
+
+/** Empty when the draft is clean enough to queue. */
+export function networkDraftProblems(draft: NetworkDraft, role: "starter" | "nudge" = "starter"): string[] {
+  return [
+    ...bookingCopyLintViolations(draft.subject),
+    ...bookingCopyLintViolations(draft.body),
+    ...networkDraftVoiceProblems(draft, role)
+  ];
+}
+
+export type NetworkingExecuteCode =
+  | "archived" | "suggested" | "do_not_contact" | "opt_out" | "recipient_changed" | "stale_draft"
+  | "cooldown" | "weekly_cap" | "booking_overlap" | "ended_silent" | "declined" | "draft_waiting";
+
+const EXECUTE_MESSAGES: Record<NetworkingExecuteCode, string> = {
+  archived: "This connection is archived. Nothing was sent.",
+  suggested: "This connection is still a suggestion. Nothing was sent.",
+  do_not_contact: "This connection is marked do not contact. Nothing was sent.",
+  opt_out: "This inbox opted out of booking email. Nothing was sent.",
+  recipient_changed: "The contact email no longer matches this draft. Nothing was sent.",
+  stale_draft: "A reply or meeting was logged after this draft. Nothing was sent.",
+  cooldown: "It's too soon to send this note. Nothing was sent.",
+  weekly_cap: "The weekly draft limit is full. Nothing was sent.",
+  booking_overlap: `network_booking_overlap: This inbox already has an open note or a booking pitch in the last ${NETWORK_BOOKING_OVERLAP_DAYS} days. Nothing was sent.`,
+  ended_silent: "This sequence ended after no answer. Nothing was sent.",
+  declined: "They declined. Nothing was sent.",
+  draft_waiting: "Another draft is still open. Nothing was sent."
+};
+
+export type NetworkingExecuteGuardInput = {
+  status: "suggested" | "active" | "archived";
+  doNotContact: boolean;
+  linkedVenueDoNotContact: boolean;
+  contactEmail: string | null;
+  recipientEmail: string;
+  optOuts: readonly BookingOptOut[];
+  touches: readonly NetworkTouchInput[];
+  approvalTouchId: string;
+  draftAt: Date;
+  recentDraftTimes: readonly Date[];
+  lastCampaignRecipientAt: Date | null;
+  openOutreachToMailbox: boolean;
+  now: Date;
+};
+
+/** Re-check a networking draft at approval execute time. Pure. */
+export function networkingExecuteGuard(input: NetworkingExecuteGuardInput): { ok: true } | { ok: false; code: NetworkingExecuteCode; message: string } {
+  const refuse = (code: NetworkingExecuteCode) => ({ ok: false as const, code, message: EXECUTE_MESSAGES[code] });
+  if (input.status === "archived") return refuse("archived");
+  if (input.status === "suggested") return refuse("suggested");
+  if (input.doNotContact || input.linkedVenueDoNotContact) return refuse("do_not_contact");
+  if (!input.contactEmail || normalizeMailbox(input.contactEmail) !== normalizeMailbox(input.recipientEmail)) return refuse("recipient_changed");
+  if (isBookingOptedOut(input.recipientEmail, input.optOuts) || isBookingOptedOut(input.contactEmail, input.optOuts)) return refuse("opt_out");
+  const stale = input.touches.some((touch) =>
+    touch.id !== input.approvalTouchId &&
+    (touch.kind === "reply_logged" || touch.kind === "met_in_person" || touch.kind === "played_together" || touch.reopensSequence) &&
+    touch.occurredAt.getTime() > input.draftAt.getTime()
+  );
+  if (stale) return refuse("stale_draft");
+  const windowStart = input.now.getTime() - 7 * DAY_MS;
+  const recent = input.recentDraftTimes.filter((at) => at.getTime() > windowStart);
+  if (recent.length >= NETWORK_WEEKLY_DRAFT_CAP) return refuse("weekly_cap");
+  if (input.openOutreachToMailbox) return refuse("booking_overlap");
+  if (input.lastCampaignRecipientAt && input.now.getTime() - input.lastCampaignRecipientAt.getTime() < NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS) {
+    return refuse("booking_overlap");
+  }
+  const touches = input.touches.map((touch) => touch.id === input.approvalTouchId
+    ? { ...touch, approvalStatus: null, sentAt: null }
+    : touch);
+  const step = networkingNextStep({
+    status: input.status,
+    doNotContact: input.doNotContact,
+    linkedVenueDoNotContact: input.linkedVenueDoNotContact,
+    email: input.contactEmail,
+    optOuts: input.optOuts,
+    touches,
+    recentDraftTimes: input.recentDraftTimes,
+    lastCampaignRecipientAt: input.lastCampaignRecipientAt,
+    openOutreachToMailbox: false
+  }, input.now);
+  if (step.state === "wait" && step.reason === "draft_waiting") return refuse("draft_waiting");
+  if (step.state === "wait" && step.reason === "too_soon") return refuse("cooldown");
+  if (step.state === "wait" && step.reason === "weekly_cap") return refuse("weekly_cap");
+  if (step.state === "wait" && step.reason === "booking_overlap") return refuse("booking_overlap");
+  if (step.state === "stop" && step.reason === "ended_silent") return refuse("ended_silent");
+  if (step.state === "stop" && step.reason === "declined") return refuse("declined");
+  if (step.state === "stop" && (step.reason === "do_not_contact" || step.reason === "opt_out" || step.reason === "archived")) return refuse(step.reason);
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -481,9 +680,22 @@ export const networkTouchCreateSchema = z.object({
   occurredOn: z.iso.date(),
   summary: z.string().trim().min(1).max(500),
   /** Only with reply_logged: they asked us to stop. */
-  optOut: z.boolean().optional()
-}).strict().refine((value) => !value.optOut || value.kind === "reply_logged", { message: "Opt-out only applies to a logged reply." });
+  optOut: z.boolean().optional(),
+  /** Only with reply_logged. asked_to_stop also opts the mailbox out. */
+  outcome: z.enum(NETWORK_REPLY_OUTCOMES).optional(),
+  /** Only with note: the summary is a new reason to start the sequence again. */
+  reopen: z.boolean().optional()
+}).strict()
+  .refine((value) => !value.optOut || value.kind === "reply_logged", { message: "Opt-out only applies to a logged reply." })
+  .refine((value) => !value.outcome || value.kind === "reply_logged", { message: "Outcome only applies to a logged reply." })
+  .refine((value) => !value.reopen || value.kind === "note", { message: "A new reason is a note." })
+  .refine((value) => !(value.optOut && value.outcome && value.outcome !== "asked_to_stop"), { message: "Opt-out only pairs with asked_to_stop." });
 export type NetworkTouchCreateInput = z.infer<typeof networkTouchCreateSchema>;
+
+export const networkMarkSentSchema = z.object({
+  sentAt: z.iso.datetime({ offset: true }).optional()
+}).strict();
+export type NetworkMarkSentInput = z.infer<typeof networkMarkSentSchema>;
 
 export const networkLedgerCreateSchema = z.object({
   direction: z.enum(["we_owe", "they_owe"]),
