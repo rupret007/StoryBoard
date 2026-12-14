@@ -109,6 +109,34 @@ test("operator OAuth state cookie is signed, short-lived, and callback-scoped", 
   assert.equal(reply.clearedCookies[0][0], stateMod.OPERATOR_OAUTH_STATE_COOKIE);
 });
 
+test("operator OAuth state cookie path follows the public callback path behind an API prefix", () => {
+  assert.equal(
+    stateMod.operatorOAuthStateCookiePath("https://demo.example.test/api/auth/operator/google/callback"),
+    "/api/auth/operator/google/callback"
+  );
+  assert.equal(
+    stateMod.operatorOAuthStateCookiePath("https://api.example.test/auth/operator/google/callback"),
+    "/auth/operator/google/callback"
+  );
+  for (const bad of [undefined, null, "", "not a url", "https://api.example.test", "https://api.example.test/"]) {
+    assert.equal(stateMod.operatorOAuthStateCookiePath(bad), "/auth/operator/google/callback");
+  }
+
+  const auth = new authServiceMod.AuthService(
+    config({
+      NODE_ENV: "production",
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_OPERATOR_REDIRECT_URI: "https://demo.example.test/api/auth/operator/google/callback"
+    }),
+    { client: {} }
+  );
+  const reply = replyCapture();
+  auth.applyOperatorOAuthStateCookie(reply, "state-value");
+  auth.clearOperatorOAuthStateCookie(reply);
+  assert.equal(reply.setCookies[0][2].path, "/api/auth/operator/google/callback");
+  assert.equal(reply.clearedCookies[0][1].path, "/api/auth/operator/google/callback");
+});
+
 test("operator callback exchanges a code only once for a matching state", async () => {
   let storedState = "expected-state";
   let completed = 0;
