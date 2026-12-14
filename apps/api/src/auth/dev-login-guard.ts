@@ -83,6 +83,15 @@ export function requestAuthContextActive() {
 }
 
 /**
+ * Runs `fn` with no request auth context. The release gate calls evals from
+ * an HTTP request, including Dev login. A background-job check has to leave
+ * that request or it inherits the session.
+ */
+export function runOutsideRequestAuthContext<T>(fn: () => T): T {
+  return requestAuthContext.exit(fn);
+}
+
+/**
  * How this Dev login context may touch Google. Null when the caller is not a
  * Dev login session. Jobs opt into `mock`; HTTP requests stay on `forbid`.
  */

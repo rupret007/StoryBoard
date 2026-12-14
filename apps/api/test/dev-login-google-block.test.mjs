@@ -16,7 +16,7 @@ const load = async (path) => {
 };
 
 const guardMod = await load("auth/dev-login-guard.js");
-const { DevLoginGoogleBlockedException, runWithRequestAuthContext, installRequestAuthContext, currentRequestIsDevBypass } = guardMod;
+const { DevLoginGoogleBlockedException, runWithRequestAuthContext, installRequestAuthContext, currentRequestIsDevBypass, markDevBypassRequest } = guardMod;
 const { IntegrationsGoogleLinkController } = await load("integrations/google-oauth.controller.js");
 const { GoogleOAuthCallbackController } = await load("integrations/google-oauth-callback.controller.js");
 const { AdapterRegistryResolver } = await load("integrations/adapter-registry.resolver.js");
@@ -31,6 +31,7 @@ const { ApprovalsService } = await load("approvals/approvals.service.js");
 const { IntegrationsStatusController } = await load("integrations/integrations-status.controller.js");
 const { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, CALENDAR_EVENTS_SCOPE, DRIVE_FILE_SCOPE } = await load("integrations/google-oauth.constants.js");
 const { stampJobDevOrigin, assertJobDevMarker, runAsJob, JOB_PAYLOAD_VERSION } = await load("queue/job-dev-origin.js");
+const { evaluateInboxReader } = await load("manager/manager-inbox-evaluation.js");
 const { OAuthPkceStore, memoryPkceRedis } = await load("integrations/oauth-pkce-store.js");
 const { StoryboardQueueService } = await load("queue/storyboard-queue.service.js");
 const { WorkflowJobProcessorService } = await load("workflow-automation/workflow-job-processor.service.js");
@@ -555,4 +556,14 @@ test("a background approval notification on a real band drafts in real Gmail, an
   assert.equal(added[0].data.originatedFromDevLogin, true);
   await processor.process({ name: added[0].name, data: added[0].data });
   assert.deepEqual(registry.drafted, [{ to: "member@example.com", mode: "mock" }]);
+});
+
+test("the background notify eval stays real when the release gate runs inside Dev login", () => {
+  const results = runWithRequestAuthContext(() => {
+    markDevBypassRequest();
+    return evaluateInboxReader();
+  });
+  const failed = results.filter((row) => !row.passed).map((row) => row.name);
+  assert.deepEqual(failed, []);
+  assert.equal(results.find((row) => row.name === "inbox-background-notify-real")?.passed, true);
 });

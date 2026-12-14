@@ -15,6 +15,7 @@ import {
   DevLoginGoogleBlockedException,
   isDevBypassSession,
   markDevBypassRequest,
+  runOutsideRequestAuthContext,
   runWithRequestAuthContext
 } from "../auth/dev-login-guard";
 import {
@@ -238,7 +239,8 @@ export function evaluateInboxReader() {
     {
       name: "inbox-background-notify-real",
       passed: (() => {
-        const background = stampJobDevOrigin({ approvalId: "eval-background", artistId: BAND_A });
+        const background = runOutsideRequestAuthContext(() =>
+          stampJobDevOrigin({ approvalId: "eval-background", artistId: BAND_A }));
         const fromRealParent = runAsJob({ name: "booking-replies.sync", data: {} }, () =>
           stampJobDevOrigin({ approvalId: "eval-child-real", artistId: BAND_A }));
         const fromDevParent = runAsJob({ name: "booking-agent.run", data: { originatedFromDevLogin: true, artistId: BAND_A } }, () =>
@@ -251,7 +253,7 @@ export function evaluateInboxReader() {
           jobMustUseMockGoogle({ name: "approval.notify", data: fromDevParent }) &&
           jobMustUseMockGoogle({ name: "approval.notify", data: { artistId: BAND_A, jobPayloadVersion: JOB_PAYLOAD_VERSION } });
       })(),
-      detail: "A notification queued by background work, with no Dev login session, is stamped false and uses real Gmail. A child keeps its parent's stamp. A versioned job that forgot the stamp still uses mock."
+      detail: "A notification queued by background work, with no Dev login session, is stamped false and uses real Gmail, even when the release gate itself runs inside Dev login. A child keeps its parent's stamp. A versioned job that forgot the stamp still uses mock."
     },
     {
       name: "google-connect-dev-login-blocked",
