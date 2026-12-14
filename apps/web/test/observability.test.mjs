@@ -129,7 +129,7 @@ test("Sentry in the browser collects nothing extra, samples no traces or replays
   assert.equal(options.beforeBreadcrumb({ category: "navigation", data: { from: "/onboarding?invite=abc123", to: "/dashboard" } }).data.from, "/onboarding?invite=[Filtered]");
 });
 
-test("PostHog records anonymous page views only, kept in memory, with URLs and properties scrubbed", async () => {
+test("PostHog records catalog events only, kept in memory, with no page views or person properties", async () => {
   const client = loadClient();
   const { loads, inits, loaders } = countingLoaders();
   assert.deepEqual([...(await client.startClientObservability({ posthogKey: " phc_projectkey ", posthogHost: " https://eu.i.posthog.com " }, loaders))], ["posthog"]);
@@ -142,7 +142,7 @@ test("PostHog records anonymous page views only, kept in memory, with URLs and p
     api_host: "https://eu.i.posthog.com",
     autocapture: false,
     rageclick: false,
-    capture_pageview: "history_change",
+    capture_pageview: false,
     capture_pageleave: false,
     capture_dead_clicks: false,
     capture_heatmaps: false,
@@ -150,6 +150,7 @@ test("PostHog records anonymous page views only, kept in memory, with URLs and p
     capture_performance: false,
     disable_scroll_properties: true,
     disable_session_recording: true,
+    session_recording: { maskAllInputs: true },
     disable_surveys: true,
     disable_product_tours: true,
     disable_conversations: true,
@@ -165,32 +166,36 @@ test("PostHog records anonymous page views only, kept in memory, with URLs and p
   });
   assert.equal(client.posthogOptions().api_host, "https://us.i.posthog.com");
 
+  const incoming = {
+    token: "phc_projectkey",
+    $session_id: "0190f2a4-7c1e-7d2b-9a3f-abcdefabcdef",
+    $current_url: "https://web.storyboard.test/onboarding?invite=abc123#top",
+    $pathname: "/calendar-feed/tok123.ics",
+    $referrer: "https://mail.example.com/thread/booker@venue.example",
+    $ip: "203.0.113.7",
+    gclid: "ad-click"
+  };
+  const person = { $initial_current_url: "https://web.storyboard.test/x?token=t0k", email: "booker@venue.example" };
+  for (const event of ["$pageview", "$autocapture", "made_up"]) {
+    assert.equal(beforeSend({ uuid: "u1", event, properties: { ...incoming, is_demo: false }, $set: person }), null, event);
+  }
   const scrubbed = beforeSend({
     uuid: "u1",
-    event: "$pageview",
-    properties: {
-      token: "phc_projectkey",
-      $session_id: "0190f2a4-7c1e-7d2b-9a3f-abcdefabcdef",
-      $current_url: "https://web.storyboard.test/onboarding?invite=abc123#top",
-      $pathname: "/calendar-feed/tok123.ics",
-      $referrer: "https://mail.example.com/thread/booker@venue.example",
-      $ip: "203.0.113.7",
-      gclid: "ad-click"
-    },
-    $set: { $initial_current_url: "https://web.storyboard.test/x?token=t0k", email: "booker@venue.example" }
+    event: "today_opened",
+    properties: { ...incoming, band_id: "cm4qz8k2b0000abcd1234efgh", is_demo: false, venue: "Example Hall" },
+    $set: person,
+    $set_once: person
   });
   assert.deepEqual(plain(scrubbed), {
     uuid: "u1",
-    event: "$pageview",
+    event: "today_opened",
     properties: {
       token: "phc_projectkey",
       $session_id: "0190f2a4-7c1e-7d2b-9a3f-abcdefabcdef",
-      $current_url: "https://web.storyboard.test/onboarding",
-      $pathname: "/calendar-feed/[Filtered].ics",
-      $referrer: "https://mail.example.com",
+      band_id: "cm4qz8k2b0000abcd1234efgh",
+      is_demo: false,
       $geoip_disable: true
-    },
-    $set: { $initial_current_url: "https://web.storyboard.test/x", email: "[Filtered]" }
+    }
   });
   assert.equal(beforeSend(null), null);
 });

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Post,
   Query,
   Req,
@@ -11,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { AnalyticsService } from "../observability/analytics.service";
 import { AuthService, SignupNotAllowedError } from "./auth.service";
 import { CurrentOperator } from "./current-operator.decorator";
 import { MembershipService } from "./membership.service";
@@ -29,7 +31,8 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly config: ConfigService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   @Get("operator/google/start")
@@ -68,7 +71,8 @@ export class AuthController {
       return loginFailure("missing_code");
     }
     try {
-      await this.auth.completeGoogleOperatorLogin(code, reply);
+      const operator = await this.auth.completeGoogleOperatorLogin(code, reply);
+      this.analytics?.captureFor(operator, null, "sign_in_succeeded", { method: "google" });
     } catch (error) {
       return loginFailure(error instanceof SignupNotAllowedError ? "not_invited" : "operator_login_failed");
     }
@@ -79,7 +83,8 @@ export class AuthController {
   async devLogin(@Res({ passthrough: false }) reply: FastifyReply, @Query("invite") inviteToken?: string) {
     const webUrl = this.config.getOrThrow<string>("WEB_URL");
     try {
-      await this.auth.devBypassLogin(reply);
+      const operator = await this.auth.devBypassLogin(reply);
+      this.analytics?.captureFor(operator, null, "sign_in_succeeded", { method: "dev" });
     } catch {
       return reply.code(302).redirect(
         `${webUrl}/?authError=${encodeURIComponent("dev_login_unavailable")}`
@@ -103,7 +108,9 @@ export class AuthController {
     @Req() req: FastifyRequest
   ) {
     const session = req.storyboardSession ?? null;
-    return this.auth.getMe(operator.id, session);
+    const me = await this.auth.getMe(operator.id, session);
+    // Added only for Dev login, so the web app can tag that activity as demo in analytics.
+    return operator.devBypass === true ? { ...me, devLogin: true as const } : me;
   }
 
   @Post("session/artist")

@@ -38,14 +38,121 @@ The API validates required vars at startup (see `apps/api/src/config/env.validat
 
 ### Optional observability
 
-`SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, and `NEXT_PUBLIC_POSTHOG_KEY` are unset
-in `.env.example` and stay commented. Leave them unset for local dev and CI:
-nothing loads and nothing is sent. `NEXT_PUBLIC_*` values are baked in at
-`next build`, including Docker builds of `Dockerfile.web` (pass the same names
-as build args). Reports scrub tokens, emails, and phone numbers, and page-view
-titles are section names rather than gig or venue names. Optional PostHog
-bandmate events send only structural tokens such as `surface` and `action`.
-See the root README.
+`SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_POSTHOG_KEY`, and
+`POSTHOG_KEY` are unset in `.env.example` and stay commented. Leave them unset
+for local dev and CI: nothing loads and nothing is sent. `NEXT_PUBLIC_*` values
+are baked in at `next build`, including Docker builds of `Dockerfile.web` (pass
+the same names as build args). Reports scrub tokens, emails, and phone numbers.
+Product analytics is described below. See also the root README.
+
+### Analytics (PostHog)
+
+Product analytics is off unless the operator sets a key. There is no consent
+banner; the browser client honours Do Not Track.
+
+| Variable | Used by | When read |
+| --- | --- | --- |
+| `NEXT_PUBLIC_POSTHOG_KEY` | web | build time (`next build`) |
+| `NEXT_PUBLIC_POSTHOG_HOST` | web; default `https://us.i.posthog.com` | build time |
+| `POSTHOG_KEY` | API | process start |
+| `POSTHOG_HOST` | API; default `https://us.i.posthog.com` | process start |
+
+The web and API keys are independent. With a key unset, that side loads no
+PostHog code, creates no client, and writes no cookie or storage. With the web
+key set, `posthog-js` runs with memory-only persistence, page views,
+autocapture, session recording, surveys and flags off, and inputs masked.
+
+#### Events
+
+Every event carries `is_demo` (boolean). Property values are internal ids,
+closed enums or booleans. The catalog is
+`packages/shared/src/analytics-events.ts`.
+
+| Event | Properties besides `is_demo` | Sent by |
+| --- | --- | --- |
+| `sign_in_succeeded` | `method` (google, dev) | API |
+| `band_created` | `band_id`, `first` | API |
+| `band_joined` | `band_id`, `role` | API |
+| `today_opened` | `band_id` | web |
+| `pitch_drafted` | `band_id`, `campaign_id` | web |
+| `pitch_approved` | `band_id`, `approval_id`, `send` | API |
+| `reply_classified` | `band_id`, `category`, `source` (rules, model, person) | API |
+| `hold_confirmed` | `band_id`, `opportunity_id`, `source` (manual, reply, slate) | API |
+| `booking_confirmed` | `band_id`, `opportunity_id`, `source` (deal, booked, stage) | API |
+| `show_settled` | `band_id`, `status`, `outcome` (sign of the net only) | API |
+| `money_page_viewed` | `band_id` | web |
+| `invoice_draft_viewed` | `band_id`, `show_id`, `kind` | API |
+| `manager_suggestion_feedback` | `band_id`, `helpful` | web |
+| `band_switched`, `booking_draft_created`, `setlist_edited`, `stage_mode_opened`, `calendar_ics_copied` | `surface`, `action` | web |
+| `grokbot_handoff_created`, `_approved`, `_retried`, `_copied` | `type`, `dispatchStatus` | web |
+| `offer_evaluated` | `verdict` | web |
+| `hold_created`, `show_created` | `status` | web |
+| `hold_released` | `reason`, `status` | web |
+
+`hold_created` and `show_created` record a tap in the web app.
+`hold_confirmed` and `booking_confirmed` record what the API saved; do not add
+them together. Both are sent only when the state changes: a hold that is newly
+placed (not moved or extended), and a booking that was not already confirmed. A
+repeated request sends nothing. Server events count the action routes, so
+background jobs (such as the scheduled Gmail reply check) are not counted.
+
+`invoice_draft_viewed` is sent each time a member or owner opens an invoice or
+deposit draft, not when one is created: drafts are computed on read and not
+saved. Viewers cannot open drafts, so they send nothing.
+
+#### PII rules
+
+- Identify with the internal user id only. No person properties. Sign-out calls
+  `posthog.reset()`.
+- Never send email, name, phone, venue contacts, message bodies, subject lines,
+  venue, artist or band names, free text, or money amounts.
+- A property is sent only if the event lists its key and the value matches: a
+  cuid or uuid shaped id, an enum member, a boolean, or a bounded `_count`.
+  Keys containing words such as name, email, amount, fee or address are refused
+  even if listed. The web `before_send` hook also drops unknown events and
+  `$set` properties.
+- Also turn on "Discard client IP data" in the PostHog project. The API client
+  disables GeoIP, and browser events set `$geoip_disable`.
+
+#### Demo tagging
+
+`is_demo` is true for the Demo Band workspace (`demo-band`, see
+[demo-workspace.md](demo-workspace.md)) and for Dev login sessions, and false
+otherwise. Filter dashboards on `is_demo = false` to see real use. The API
+decides it from the workspace and session; the web app from `/auth/me`
+(`devLogin` is present only for Dev login) and the active workspace.
+
+#### Testing locally
+
+`pnpm test` covers the catalog, the no-key behaviour, demo tagging and shutdown
+with stub clients; it needs no PostHog account. To watch payloads by hand, set
+the web and API keys to a placeholder such as `phc_local_test` and point both
+hosts at a local HTTP listener (for example `http://localhost:8010`), rebuild
+the web app, and read the requests there.
+
+#### Turning it on for a self-hosted demo (the Nuc)
+
+1. In the env file used by Compose, set `NEXT_PUBLIC_POSTHOG_KEY` and
+   `POSTHOG_KEY` (and the two `_HOST` values for a non-US project). Never commit
+   the file.
+2. Rebuild, because `NEXT_PUBLIC_*` values are baked into the web image:
+   `docker compose -f docker-compose.app.yml up --build -d` (add the flags you
+   normally use).
+3. The demo stack runs with Dev login, so its events arrive with
+   `is_demo: true`.
+
+To turn it off, clear the values and rebuild.
+
+#### Adding an event safely
+
+1. Add the name and its property specs to `packages/shared/src/analytics-events.ts`.
+   Use only `id` (key ends `_id`), `oneOf(...)`, `bool`, or a count (key ends
+   `_count`).
+2. Web: call `track(name, props)` from `lib/observability/analytics`. API: call
+   `analytics.captureFor(operator, artistId, name, props)` after the change is
+   committed. Do not call PostHog anywhere else.
+3. Add the row above and run `pnpm test`; the catalog tests reject private keys
+   and direct PostHog calls.
 
 `DIRECT_DATABASE_URL` is optional. Set it to a direct Postgres URL (Neon’s
 non-pooled host) so `prisma migrate deploy` avoids the pooler. When it is

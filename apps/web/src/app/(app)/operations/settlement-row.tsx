@@ -1,23 +1,10 @@
 "use client";
 
 import { Badge } from "@storyboard/ui";
-import { captureBandEvent } from "@/lib/observability/band-events";
 import type { Settlement } from "@/lib/types";
 import { merchMoney } from "./merch-cards";
 
 type Mutate = (path: string, json: unknown, method?: string, signal?: AbortSignal) => Promise<unknown>;
-
-/**
- * The sign of the net the server finalized, or null when the response does not
- * show a finalized settlement with a whole-number net. Finalize recomputes the
- * net from the expenses recorded at that moment, so the row on screen can be stale.
- */
-export function finalizedNetOutcome(saved: unknown): "net_positive" | "net_zero" | "net_negative" | null {
-  if (!saved || typeof saved !== "object") return null;
-  const { status, netMinor } = saved as { status?: unknown; netMinor?: unknown };
-  if (status !== "finalized" || typeof netMinor !== "number" || !Number.isSafeInteger(netMinor)) return null;
-  return netMinor > 0 ? "net_positive" : netMinor < 0 ? "net_negative" : "net_zero";
-}
 
 export function SettlementRow({ settlement, canManage, isOwner, busy, save }: { settlement: Settlement; canManage: boolean; isOwner: boolean; busy: boolean; save: Mutate }) {
   const { id, status, currency, grossMinor, netMinor, merch } = settlement;
@@ -32,12 +19,8 @@ export function SettlementRow({ settlement, canManage, isOwner, busy, save }: { 
     }
   }
   function finalize() {
+    // The API records show_settled, so the browser does not count it a second time.
     void save(`/settlements/${id}/finalize`, { expectedUpdatedAt: settlement.updatedAt })
-      .then((saved) => {
-        // Only the sign of the net leaves the browser, never the amount, title or date.
-        const outcome = finalizedNetOutcome(saved);
-        if (outcome) captureBandEvent("show_settled", { status: "finalized", outcome });
-      })
       .catch(() => { /* Workspace displays the error. */ });
   }
   return <div id={`settlement-${id}`} className="flex scroll-mt-20 flex-col gap-3 rounded-lg border border-[var(--border)] p-3 sm:flex-row sm:items-center">

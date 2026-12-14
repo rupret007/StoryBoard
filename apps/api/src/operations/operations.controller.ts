@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, HttpCode, Optional, Param,Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
-import { isPitchTemplateKind } from "@storyboard/shared";
+import { analyticsNetOutcome, isPitchTemplateKind } from "@storyboard/shared";
+import { AnalyticsService } from "../observability/analytics.service";
 import { BAND_ASSET_KINDS } from "@storyboard/shared";
 import { BandAssetsService } from "../assets/band-assets.service";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -231,7 +232,7 @@ export class ExpensesController extends ArtistController {
 
 @Controller("settlements") @UseGuards(SessionAuthGuard)
 export class SettlementsController extends ArtistController {
-  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
+  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService, @Optional() private readonly analytics?: AnalyticsService) { super(operations, membership, roles); }
   @Get() async list(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.settlements(await this.artistId(op.id, req, h)); }
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createSettlement(artistId, this.parse(settlementCreateSchema, body), op.email, op.id); }
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSettlement(artistId, id, this.parse(settlementPatchSchema, body), op.email, op.id); }
@@ -241,7 +242,10 @@ export class SettlementsController extends ArtistController {
     const artistId = await this.artistId(op.id, req, h);
     await this.roles.assertOwner(op.id, artistId);
     const input = this.parse(z.object({ expectedUpdatedAt: z.iso.datetime({ offset: true }).optional() }).strict(), body);
-    return this.operations.finalizeSettlement(artistId, id, op.email, op.id, input.expectedUpdatedAt);
+    const settled = await this.operations.finalizeSettlement(artistId, id, op.email, op.id, input.expectedUpdatedAt);
+    // Only the sign of the net is recorded, never the amount.
+    this.analytics?.captureFor(op, artistId, "show_settled", { status: "finalized", outcome: analyticsNetOutcome(settled.netMinor) });
+    return settled;
   }
 }
 

@@ -76,7 +76,8 @@ Leave these commented. Nothing is loaded or sent until a value is set.
 
 - `SENTRY_DSN`, `SENTRY_ENVIRONMENT` — API 5xx responses and failed jobs
 - `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_ENVIRONMENT` — web errors
-- `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` — anonymous page views and structural bandmate events (no email, name, message, or venue contact)
+- `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` — typed web product events (ids and enums only; no email, name, message, or venue contact)
+- `POSTHOG_KEY`, `POSTHOG_HOST` — the same catalog for server-side actions
 
 Page-view titles are section names. Tokens, emails, and phone numbers are
 scrubbed. See the root README.

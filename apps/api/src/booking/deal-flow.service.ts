@@ -505,7 +505,10 @@ export class DealFlowService {
    * Gmail-draft approval. Only a person calls this, after the venue offered
    * these terms or said yes to the counter.
    */
-  async accept(artistId: string, dealId: string, input: DealAcceptInput, actor: Actor, now = new Date()) {
+  async accept(
+    artistId: string, dealId: string, input: DealAcceptInput, actor: Actor, now = new Date(),
+    onConfirmed?: (newlyConfirmed: boolean) => void
+  ) {
     const createdIds: string[] = [];
     const result = await this.serializable(async (tx) => {
       const deal = await this.lockDeal(tx, artistId, dealId);
@@ -536,7 +539,7 @@ export class DealFlowService {
       const booked = await this.opportunities.bookedWithin(tx, artistId, deal.opportunityId, {
         date: day, ...(trackedOffer || terms.feeMinor !== null ? { feeMinor: terms.feeMinor } : {}), currency: terms.currency,
         acknowledgeConflicts: input.acknowledgeConflicts
-      }, actor);
+      }, actor, onConfirmed);
 
       const accepted = await tx.dealOffer.update({
         where: { id: deal.id },

@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
@@ -19,6 +20,7 @@ import { CurrentOperator } from "../auth/current-operator.decorator";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
+import { AnalyticsService } from "../observability/analytics.service";
 import { InvitesService } from "./invites.service";
 import { MembershipsAdminService } from "./memberships-admin.service";
 
@@ -35,7 +37,8 @@ export class MembershipsController {
   constructor(
     private readonly invites: InvitesService,
     private readonly admin: MembershipsAdminService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   @Get()
@@ -110,13 +113,15 @@ export class MembershipsController {
     @CurrentOperator() operator: RequestOperator,
     @Res({ passthrough: true }) reply: FastifyReply
   ) {
-    return this.invites.accept(
+    const joined = await this.invites.accept(
       body.token ?? "",
       operator.id,
       operator.email,
       operator.email,
       reply
     );
+    this.analytics?.captureFor(operator, joined.artistId, "band_joined", { role: joined.role });
+    return joined;
   }
 
   @Post("invites/:id/revoke")

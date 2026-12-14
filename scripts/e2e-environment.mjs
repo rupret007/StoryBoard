@@ -17,6 +17,8 @@ export function buildE2eEnvironment(inherited = process.env) {
     TELEGRAM_WEBHOOK_SECRET: "",
     BANDSINTOWN_APP_ID: "",
     TICKETMASTER_API_KEY: "",
+    POSTHOG_KEY: "",
+    NEXT_PUBLIC_POSTHOG_KEY: "",
     YOUTUBE_API_KEY: "",
     SOCIAL_ADAPTER: "mock",
     SOCIAL_MEDIA_DIR: "",

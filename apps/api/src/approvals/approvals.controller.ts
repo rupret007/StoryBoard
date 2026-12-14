@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Headers,
+  Optional,
   Param,
   Post,
   Query,
@@ -21,6 +22,8 @@ import {
   ApprovalStatus,
   ArtistMembershipRole
 } from "../generated/prisma/enums";
+import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
+import { AnalyticsService } from "../observability/analytics.service";
 import { presentApprovalResponse } from "./approval-response";
 import { ApprovalsService } from "./approvals.service";
 import { approvalReconciliationInputSchema } from "./approval-reconciliation";
@@ -59,7 +62,8 @@ export class ApprovalsController {
   constructor(
     private readonly approvals: ApprovalsService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private async artistId(
@@ -199,9 +203,16 @@ export class ApprovalsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.present(operator.id, artistId, await this.approvals.approve(
+    const approved = await this.approvals.approve(
       artistId, id, operator.email, operator.id, { send: body?.send === true }
-    ));
+    );
+    // A campaign pitch, not a reply draft or other email.
+    if ((approved.payload as { campaign?: unknown } | null)?.campaign) {
+      this.analytics?.captureFor(operator, artistId, "pitch_approved", { approval_id: approved.id, send: approved.actionType === "outbound_email_send_batch" });
+    } else if (approved.actionType === DATE_SLATE_HOLD_ACTION) {
+      this.analytics?.captureFor(operator, artistId, "hold_confirmed", { opportunity_id: approved.opportunityId ?? undefined, source: "slate" });
+    }
+    return this.present(operator.id, artistId, approved);
   }
 
   @Post(":id/reject")

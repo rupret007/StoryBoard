@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { ConfigService } from "@nestjs/config";
 import OpenAI from "openai";
 import { z } from "zod";
@@ -126,7 +128,8 @@ export class BookingRepliesService {
     private readonly prisma: PrismaService, private readonly config: ConfigService,
     private readonly registry: AdapterRegistryResolver, private readonly audit: AuditService,
     private readonly approvals: ApprovalsService, private readonly holds: BookingHoldsService,
-    private readonly deals: DealFlowService
+    private readonly deals: DealFlowService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   async settings(artistId: string, includeSendStatus = false) {
@@ -351,6 +354,10 @@ export class BookingRepliesService {
             return null;
           });
           if (!replyId) continue;
+          // Worker syncs have no person behind them, so only a signed-in check is counted.
+          if (rules && actorOperatorId) {
+            this.analytics?.captureFor({ id: actorOperatorId, devBypass: currentRequestIsDevBypass() }, artistId, "reply_classified", { category: rules.read.intent, source: "rules" });
+          }
           if (rules?.read.kind === "wrong_contact" && rules.read.redirectEmail) {
             // Best effort: the reply is already stored with its next step even if the proposal fails.
             try { await this.proposeRedirectContact(artistId, replyId, delivery.recipient, rules.read.redirectEmail, actorLabel, actorOperatorId); } catch { /* the next step still names the address */ }
@@ -513,7 +520,7 @@ export class BookingRepliesService {
    * dates and confirms the last day. Delegates to the holds service so
    * conflict detection, audit and task creation are shared.
    */
-  async placeHold(artistId: string, id: string, input: { date: string; expiresOn: string; acknowledgeConflicts?: boolean | undefined; note?: string | undefined }, actorLabel: string, actorOperatorId: string) {
+  async placeHold(artistId: string, id: string, input: { date: string; expiresOn: string; acknowledgeConflicts?: boolean | undefined; note?: string | undefined }, actorLabel: string, actorOperatorId: string, onPlaced?: (newlyHeld: boolean) => void) {
     const reply = await this.get(artistId, id);
     if (!reply.opportunityId) {
       throw new BadRequestException("Link an opportunity before holding a date from this reply");
@@ -525,7 +532,7 @@ export class BookingRepliesService {
     if (!offered.includes(input.date)) {
       throw new BadRequestException("Pick one of the dates the venue offered, or hold from the booking page.");
     }
-    const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId });
+    const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId }, undefined, onPlaced);
     await this.audit.log({
       artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.hold_placed",
       actorLabel, actorOperatorId,

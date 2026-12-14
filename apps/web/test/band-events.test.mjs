@@ -331,16 +331,21 @@ test("stage-editor and settlement emit sites send tokens only, after the server 
   assert.match(ops, /import \{ SettlementRow \} from "\.\/settlement-row";/);
   assert.match(ops, /<SettlementRow key=\{settlement\.id\}/);
   const row = read("operations/settlement-row.tsx");
-  assert.match(row, /\.then\(\(saved\) => \{[\s\S]*?const outcome = finalizedNetOutcome\(saved\);\s*\n\s*if \(outcome\) captureBandEvent\("show_settled", \{ status: "finalized", outcome \}\);/,
-    "show_settled sends the sign of the server's finalized net only, and only when finalize resolves");
-  assert.doesNotMatch(row, /outcome: netMinor/, "the row's own net at click time never decides the sign");
+  assert.doesNotMatch(row, /captureBandEvent|show_settled",/, "the API records show_settled, so the row does not count it again");
 });
 
 test("PostHog startup binds band events to capture and leaves them unbound when PostHog is off", async () => {
   const sent = [];
   const bound = [];
+  const tracked = [];
   const client = loadWebModule("../src/lib/observability/client.ts", {
     imports: {
+      "./analytics": {
+        track(event, properties) {
+          tracked.push({ event, properties });
+        },
+        bindAnalyticsTransport() {}
+      },
       "./band-events": {
         bindBandEventTransport(capture) {
           bound.push(capture);
@@ -360,7 +365,8 @@ test("PostHog startup binds band events to capture and leaves them unbound when 
   }))], ["posthog"]);
   assert.equal(bound.length, 1);
   bound[0]("setlist_edited", { surface: "setlist", action: "save" });
-  assert.deepEqual(sent, [{ event: "setlist_edited", properties: { surface: "setlist", action: "save" } }]);
+  assert.deepEqual(tracked, [{ event: "setlist_edited", properties: { surface: "setlist", action: "save" } }], "band events go through the typed builder");
+  assert.deepEqual(sent, []);
 
   bound.length = 0;
   assert.deepEqual([...(await client.startClientObservability({}, {

@@ -3,9 +3,11 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import { Logger } from "@nestjs/common";
 import { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { AppModule } from "./app.module";
 import { attachAuthIntegrationRateLimit } from "./auth/auth-integration-rate-limit";
+import { armShutdownDeadline } from "./common/shutdown";
 import { installRequestAuthContext } from "./auth/dev-login-guard";
 import "./auth/request-operator";
 import { calendarFeedHttpOptions } from "./calendar-feed/calendar-feed-http";
@@ -23,6 +25,13 @@ async function bootstrap() {
     new SocialMediaUploadAdapter(calendarFeedHttpOptions),
     logger ? { logger } : undefined
   );
+
+  // Lets providers flush on SIGTERM, such as queued analytics events.
+  app.enableShutdownHooks();
+  armShutdownDeadline(() => {
+    new Logger("Shutdown").warn("Shutdown deadline reached; exiting");
+    process.exit(0);
+  });
 
   const config = app.get(ConfigService);
   if (startApiObservability({

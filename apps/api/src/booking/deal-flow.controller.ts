@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, Optional, Param, Post, Req, UseGuards } from "@nestjs/common";
 import { dealAcceptSchema, dealCounterSchema, dealStartSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import type { z } from "zod";
@@ -7,6 +7,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { AnalyticsService } from "../observability/analytics.service";
 import { DealFlowService } from "./deal-flow.service";
 
 function parse<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
@@ -22,7 +23,8 @@ export class DealFlowController {
   constructor(
     private readonly deals: DealFlowService,
     private readonly membership: MembershipService,
-    private readonly roles: RolePolicyService
+    private readonly roles: RolePolicyService,
+    @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
   private artistId(operatorId: string, req: FastifyRequest, artistHeader?: string) {
@@ -55,7 +57,11 @@ export class DealFlowController {
   @Post(":id/accept")
   async accept(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") artistHeader?: string) {
     const artistId = await this.mutable(operator, req, artistHeader);
-    return this.deals.accept(artistId, id, parse(dealAcceptSchema, body), { actorLabel: operator.email, actorOperatorId: operator.id });
+    let newlyConfirmed = false;
+    const accepted = await this.deals.accept(artistId, id, parse(dealAcceptSchema, body), { actorLabel: operator.email, actorOperatorId: operator.id },
+      undefined, (value) => { newlyConfirmed = value; });
+    if (newlyConfirmed) this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: accepted.opportunity?.id, source: "deal" });
+    return accepted;
   }
 
   @Post(":id/pass")

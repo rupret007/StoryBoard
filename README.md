@@ -153,16 +153,16 @@ The commented names live only in `.env.example`.
 | `SENTRY_RELEASE` | API: optional non-secret release (git SHA or `package@version`). Blank is ignored. URLs, `user:pass@` credentials, `/` paths, `..`, and hidden characters are rejected at startup |
 | `NEXT_PUBLIC_SENTRY_DSN` | Web: browser errors and server-render errors |
 | `NEXT_PUBLIC_SENTRY_RELEASE` | Web: optional release baked at build time. The same unsafe shapes as `SENTRY_RELEASE` are omitted instead of tagging the event |
-| `NEXT_PUBLIC_POSTHOG_KEY` | Web: anonymous page views, plus allowlisted bandmate events. Properties are structural tokens only (`surface`, `action`, `type`, `dispatchStatus`, `verdict`, `status`). Venue names, dates, money, notes, and contacts are dropped |
+| `NEXT_PUBLIC_POSTHOG_KEY` | Web: typed product events from a fixed catalog, tied to the internal user id. Properties are ids, closed enums and booleans only. No page views; venue names, dates, money, notes, and contacts are dropped |
+| `POSTHOG_KEY` | API: the same catalog for server-side actions (sign-in, band, pitch approval, holds, bookings, settlements, invoice drafts). See the [developer runbook](docs/developer-runbook.md#analytics-posthog) |
 
 `NEXT_PUBLIC_*` values are baked in at `next build` and at the `Dockerfile.web`
 image build. That image accepts optional build args of the same names; leave
 them empty to keep reporting off. Reports drop user, IP, cookies, headers, and
 request bodies. Tokens, emails, and phone numbers are
-scrubbed. Page-view `$title` is a section name (`Today`, `Show day`, `Stage`),
-not the gig or venue on screen. PostHog is memory-only (no cookies), with
-autocapture, session replay, and heatmaps off. Also turn on "Discard client IP
-data" in the PostHog project.
+scrubbed. PostHog is memory-only (no cookies), honours Do Not Track, and has
+page views, autocapture, session replay, and heatmaps off. Also turn on
+"Discard client IP data" in the PostHog project.
 
 ## Workspace commands
 

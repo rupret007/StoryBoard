@@ -30,6 +30,17 @@ test("Gmail reply synchronization remains disabled unless explicitly enabled", (
   assert.equal(envMod.validateEnv(base({ GMAIL_REPLY_SYNC_ENABLED: "true" })).GMAIL_REPLY_SYNC_ENABLED, true);
 });
 
+test("product analytics settings are optional and blank means off", () => {
+  assert.equal(envMod.validateEnv(base()).POSTHOG_KEY, undefined);
+  const blank = envMod.validateEnv(base({ POSTHOG_KEY: "  ", POSTHOG_HOST: "" }));
+  assert.equal(blank.POSTHOG_KEY, undefined);
+  assert.equal(blank.POSTHOG_HOST, undefined);
+  const set = envMod.validateEnv(base({ POSTHOG_KEY: " phc_placeholder ", POSTHOG_HOST: " https://eu.i.posthog.com " }));
+  assert.equal(set.POSTHOG_KEY, "phc_placeholder");
+  assert.equal(set.POSTHOG_HOST, "https://eu.i.posthog.com");
+  assert.throws(() => envMod.validateEnv(base({ POSTHOG_HOST: "not-a-url" })), /POSTHOG_HOST/);
+});
+
 test("development still accepts the documented local session placeholder", () => {
   const config = envMod.validateEnv(base({
     NODE_ENV: "development",

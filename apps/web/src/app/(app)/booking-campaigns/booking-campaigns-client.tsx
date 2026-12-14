@@ -5,6 +5,7 @@ import { CheckCircle2, MailCheck, Plus, Send, UserRoundPlus } from "lucide-react
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { track } from "@/lib/observability/analytics";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import { BuyerContactLinker } from "@/components/buyer-contact-linker";
 import {
@@ -135,7 +136,7 @@ export function BookingCampaignsClient({
     setAnnouncement("");
     const deliveryMode = (lockDraftOnly || firstRunPitch) ? "draft_only" : form.deliveryMode;
     try {
-      await apiFetch("/booking-campaigns", {
+      const created = await apiFetch<{ id?: string } | undefined>("/booking-campaigns", {
         method: "POST",
         json: {
           name: form.name,
@@ -148,6 +149,7 @@ export function BookingCampaignsClient({
       });
       if (deliveryMode === "draft_only") {
         captureBandEvent("booking_draft_created", { surface: "booking", action: "create" });
+        if (artistId) track("pitch_drafted", { band_id: artistId, campaign_id: created?.id });
       }
       setForm({ ...form, name: "", deliveryMode: "draft_only" });
       setPitchDraft(null);

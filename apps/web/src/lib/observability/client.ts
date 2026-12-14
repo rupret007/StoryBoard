@@ -1,7 +1,8 @@
 import type { BrowserOptions, breadcrumbsIntegration as BreadcrumbsIntegration, getDefaultIntegrations as GetDefaultIntegrations } from "@sentry/browser";
 import type { ExhaustiveDataCollection } from "@sentry/core";
-import type { CaptureResult, PostHogConfig, Properties } from "posthog-js";
-import { scrubAnalyticsProperties, scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@storyboard/shared";
+import type { CaptureResult, PostHogConfig } from "posthog-js";
+import { sanitizeAnalyticsCapture, scrubAnalyticsProperties, scrubSentryBreadcrumb, scrubSentryEvent, sentryDataCollection } from "@storyboard/shared";
+import { bindAnalyticsTransport, track } from "./analytics";
 import { bindBandEventTransport } from "./band-events";
 import { sentryReleaseName } from "./release";
 
@@ -23,7 +24,9 @@ type SentryBrowser = {
 type PostHogModule = {
   default: {
     init: (token: string, config: Partial<PostHogConfig>) => unknown;
-    capture: (event: string, properties?: Record<string, string>) => void;
+    capture: (event: string, properties?: Record<string, string | number | boolean>) => void;
+    identify: (distinctId: string) => void;
+    reset: () => void;
   };
 };
 
@@ -61,27 +64,19 @@ export function sentryBrowserOptions(sentry: Pick<SentryBrowser, "getDefaultInte
   };
 }
 
-function scrubPersonProperties(properties: Properties): Properties {
-  const scrubbed = scrubAnalyticsProperties(properties);
-  delete scrubbed.$geoip_disable;
-  return scrubbed;
+/** Drops everything outside the event catalog, then applies the shared scrubber. */
+function analyticsBeforeSend(capture: CaptureResult | null): CaptureResult | null {
+  const cleaned = sanitizeAnalyticsCapture(capture);
+  return cleaned ? { ...cleaned, properties: scrubAnalyticsProperties(cleaned.properties) } : null;
 }
 
-function scrubCapture(capture: CaptureResult | null): CaptureResult | null {
-  if (!capture) return null;
-  const scrubbed: CaptureResult = { ...capture, properties: scrubAnalyticsProperties(capture.properties ?? {}) };
-  if (capture.$set) scrubbed.$set = scrubPersonProperties(capture.$set);
-  if (capture.$set_once) scrubbed.$set_once = scrubPersonProperties(capture.$set_once);
-  return scrubbed;
-}
-
-/** Page views only: no autocapture, recordings, surveys, flags, storage, or remote scripts. */
+/** Typed catalog events only: no page views, autocapture, recordings, surveys, flags, storage, or remote scripts. */
 export function posthogOptions(host?: string): Partial<PostHogConfig> {
   return {
     api_host: host?.trim() || DEFAULT_POSTHOG_HOST,
     autocapture: false,
     rageclick: false,
-    capture_pageview: "history_change",
+    capture_pageview: false,
     capture_pageleave: false,
     capture_dead_clicks: false,
     capture_heatmaps: false,
@@ -89,6 +84,7 @@ export function posthogOptions(host?: string): Partial<PostHogConfig> {
     capture_performance: false,
     disable_scroll_properties: true,
     disable_session_recording: true,
+    session_recording: { maskAllInputs: true },
     disable_surveys: true,
     disable_product_tours: true,
     disable_conversations: true,
@@ -101,7 +97,7 @@ export function posthogOptions(host?: string): Partial<PostHogConfig> {
     respect_dnt: true,
     mask_all_text: true,
     mask_all_element_attributes: true,
-    before_send: scrubCapture
+    before_send: analyticsBeforeSend
   };
 }
 
@@ -112,7 +108,7 @@ const browserLoaders: ClientObservabilityLoaders = {
 };
 
 /**
- * Starts error reporting and page-view analytics only for the services whose key is set.
+ * Starts error reporting and product analytics only for the services whose key is set.
  * With neither key set nothing is loaded and nothing is sent.
  */
 export async function startClientObservability(env: ClientObservabilityEnv, loaders: ClientObservabilityLoaders = browserLoaders) {
@@ -133,7 +129,12 @@ export async function startClientObservability(env: ClientObservabilityEnv, load
       const { default: posthog } = await loaders.posthog();
       posthog.init(posthogKey, posthogOptions(env.posthogHost));
       bindBandEventTransport((event, properties) => {
-        posthog.capture(event, properties);
+        track(event, properties as never);
+      });
+      bindAnalyticsTransport({
+        capture: (event, properties) => posthog.capture(event, properties),
+        identify: (userId) => posthog.identify(userId),
+        reset: () => posthog.reset()
       });
       started.push("posthog");
     } catch (error) {

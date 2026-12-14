@@ -1,6 +1,7 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import Redis from "ioredis";
+import { closeRedisQuietly } from "../common/shutdown";
 
 const KEY_PREFIX = "storyboard:oauth-pkce:";
 const VERIFIER_PATTERN = /^[A-Za-z0-9_-]{43,128}$/;
@@ -37,7 +38,7 @@ export class OAuthPkceStore implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await this.owned?.quit();
+    await closeRedisQuietly(this.owned);
   }
 
   async put(nonce: string, verifier: string, ttlSeconds: number): Promise<void> {
