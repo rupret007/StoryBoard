@@ -520,7 +520,7 @@ export class BookingRepliesService {
    * dates and confirms the last day. Delegates to the holds service so
    * conflict detection, audit and task creation are shared.
    */
-  async placeHold(artistId: string, id: string, input: { date: string; expiresOn: string; acknowledgeConflicts?: boolean | undefined; note?: string | undefined }, actorLabel: string, actorOperatorId: string) {
+  async placeHold(artistId: string, id: string, input: { date: string; expiresOn: string; acknowledgeConflicts?: boolean | undefined; note?: string | undefined }, actorLabel: string, actorOperatorId: string, onPlaced?: (newlyHeld: boolean) => void) {
     const reply = await this.get(artistId, id);
     if (!reply.opportunityId) {
       throw new BadRequestException("Link an opportunity before holding a date from this reply");
@@ -532,7 +532,7 @@ export class BookingRepliesService {
     if (!offered.includes(input.date)) {
       throw new BadRequestException("Pick one of the dates the venue offered, or hold from the booking page.");
     }
-    const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId });
+    const result = await this.holds.place(artistId, reply.opportunityId, input, { actorLabel, actorOperatorId }, undefined, onPlaced);
     await this.audit.log({
       artistId, aggregateType: "BookingReply", aggregateId: id, action: "booking_reply.hold_placed",
       actorLabel, actorOperatorId,

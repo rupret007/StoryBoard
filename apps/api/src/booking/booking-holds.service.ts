@@ -100,10 +100,14 @@ export class BookingHoldsService {
   }
 
   /** Hold a date (or move/extend an existing hold). */
-  async place(artistId: string, id: string, input: HoldPlaceInput, actor: Actor, now = new Date()) {
+  async place(
+    artistId: string, id: string, input: HoldPlaceInput, actor: Actor, now = new Date(),
+    onPlaced?: (newlyHeld: boolean) => void
+  ) {
     return this.serializable(async (tx) => {
       const existing = await this.lock(tx, artistId, id);
       const wasHeld = existing.stage === BookingStage.hold;
+      onPlaced?.(!wasHeld);
       if (!wasHeld && !nextBookingStages(existing.stage).includes("hold")) {
         throw new BadRequestException(existing.stage === BookingStage.confirmed
           ? "This booking is already confirmed. There is nothing to hold."

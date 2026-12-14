@@ -81,7 +81,7 @@ closed enums or booleans. The catalog is
 | `booking_confirmed` | `band_id`, `opportunity_id`, `source` (deal, booked, stage) | API |
 | `show_settled` | `band_id`, `status`, `outcome` (sign of the net only) | API |
 | `money_page_viewed` | `band_id` | web |
-| `invoice_draft_created` | `band_id`, `show_id`, `kind` | API |
+| `invoice_draft_viewed` | `band_id`, `show_id`, `kind` | API |
 | `manager_suggestion_feedback` | `band_id`, `helpful` | web |
 | `band_switched`, `booking_draft_created`, `setlist_edited`, `stage_mode_opened`, `calendar_ics_copied` | `surface`, `action` | web |
 | `grokbot_handoff_created`, `_approved`, `_retried`, `_copied` | `type`, `dispatchStatus` | web |
@@ -91,8 +91,14 @@ closed enums or booleans. The catalog is
 
 `hold_created` and `show_created` record a tap in the web app.
 `hold_confirmed` and `booking_confirmed` record what the API saved; do not add
-them together. Server events count the action routes, so background jobs (such
-as the scheduled Gmail reply check) are not counted.
+them together. Both are sent only when the state changes: a hold that is newly
+placed (not moved or extended), and a booking that was not already confirmed. A
+repeated request sends nothing. Server events count the action routes, so
+background jobs (such as the scheduled Gmail reply check) are not counted.
+
+`invoice_draft_viewed` is sent each time a member or owner opens an invoice or
+deposit draft, not when one is created: drafts are computed on read and not
+saved. Viewers cannot open drafts, so they send nothing.
 
 #### PII rules
 

@@ -17,6 +17,8 @@ const { BookingOpportunitiesController } = require("../dist/booking/booking-oppo
 const { BookingRepliesController } = require("../dist/booking/booking-replies.controller.js");
 const { SettlementsController } = require("../dist/operations/operations.controller.js");
 const { ShowMoneyController } = require("../dist/operations/show-money.controller.js");
+const { DealFlowController } = require("../dist/booking/deal-flow.controller.js");
+const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
 
 const USER = "cm4qz8k2b0000abcd1234user";
 const DEMO = "cm4qz8k2b0000abcd1234demo";
@@ -231,11 +233,13 @@ test("approvals record a pitch or a slate hold, and nothing for other drafts", a
 
 test("holds, bookings, replies, settlements and invoice drafts are recorded with ids and enums only", async () => {
   const { events, analytics } = recorder();
-  const holds = new BookingHoldsController({ place: async () => ({ id: ROW }) }, membership, roles, analytics);
+  const holds = new BookingHoldsController({
+    place: async (a, id, input, actor, now, onPlaced) => { onPlaced(true); return { id: ROW }; }
+  }, membership, roles, analytics);
   await holds.place(ROW, { date: "2027-03-13", expiresOn: "2027-03-01" }, operator, req, REAL);
 
   const opportunities = new BookingOpportunitiesController(
-    { updateStage: async () => ({ id: ROW }), booked: async () => ({ id: ROW }) }, membership, roles, analytics
+    { updateStage: async () => ({ id: ROW }) }, membership, roles, analytics
   );
   await opportunities.stage(ROW, { stage: "confirmed", expectedUpdatedAt: "2026-12-01T10:00:00.000Z" }, operator, req, REAL).catch(() => {});
 
@@ -243,7 +247,10 @@ test("holds, bookings, replies, settlements and invoice drafts are recorded with
     {
       patch: async () => ({ id: ROW }),
       analyze: async () => ({ intent: "offer", analysisMode: "rules", summary: "They offered $400" }),
-      placeHold: async () => ({ opportunity: { id: ROW, title: "Example Hall show" }, conflicts: [] })
+      placeHold: async (a, id, input, label, operatorId, onPlaced) => {
+        onPlaced(true);
+        return { opportunity: { id: ROW, title: "Example Hall show" }, conflicts: [] };
+      }
     }, membership, roles, analytics
   );
   await replies.placeHold(ROW, { date: "2027-03-13", expiresOn: "2027-03-01" }, operator, req, REAL);
@@ -268,6 +275,97 @@ test("holds, bookings, replies, settlements and invoice drafts are recorded with
   ]);
   const payload = JSON.stringify(events);
   for (const secret of ["venue.example", "40000", "$400", "-5"]) assert.equal(payload.includes(secret), false, secret);
+});
+
+/** Each stub reports a change on its first call and none after, as the services do. */
+function once() {
+  let changed = true;
+  return () => { const now = changed; changed = false; return now; };
+}
+
+test("holds and bookings are recorded once, and an idempotent repeat records nothing", async () => {
+  const { events, analytics } = recorder();
+  const show = { date: "2027-03-13", expiresOn: "2027-03-01" };
+
+  const placed = once();
+  const holds = new BookingHoldsController({
+    place: async (a, id, input, actor, now, onPlaced) => { onPlaced(placed()); return { id: ROW }; }
+  }, membership, roles, analytics);
+  await holds.place(ROW, show, operator, req, REAL);
+  await holds.place(ROW, show, operator, req, REAL);
+
+  const replyPlaced = once();
+  const replies = new BookingRepliesController({
+    placeHold: async (a, id, input, label, operatorId, onPlaced) => { onPlaced(replyPlaced()); return { opportunity: { id: ROW } }; }
+  }, membership, roles, analytics);
+  await replies.placeHold(ROW, show, operator, req, REAL);
+  await replies.placeHold(ROW, show, operator, req, REAL);
+
+  const staged = once();
+  const booked = once();
+  const opportunities = new BookingOpportunitiesController({
+    updateStage: async (a, id, input, label, operatorId, onConfirmed) => { onConfirmed(staged()); return { id: ROW }; },
+    booked: async (a, id, input, label, operatorId, onConfirmed) => { onConfirmed(booked()); return { id: ROW }; }
+  }, membership, roles, analytics);
+  const stage = { stage: "confirmed", expectedUpdatedAt: "2026-12-01T10:00:00.000Z" };
+  await opportunities.stage(ROW, stage, operator, req, REAL);
+  await opportunities.stage(ROW, stage, operator, req, REAL);
+  await opportunities.booked(ROW, { date: "2027-03-13" }, operator, req, REAL);
+  await opportunities.booked(ROW, { date: "2027-03-13" }, operator, req, REAL);
+
+  const accepted = once();
+  const deals = new DealFlowController({
+    accept: async (a, id, input, actor, now, onConfirmed) => { onConfirmed(accepted()); return { opportunity: { id: ROW } }; }
+  }, membership, roles, analytics);
+  await deals.accept(ROW, { basis: "their_offer" }, operator, req, REAL);
+  await deals.accept(ROW, { basis: "their_offer" }, operator, req, REAL);
+
+  // A slate hold approval moves pending to approved once; the service refuses a repeat.
+  const approved = once();
+  const approvals = new ApprovalsController({
+    approve: async () => {
+      if (!approved()) throw new Error("Approval is not pending");
+      return { id: ROW, actionType: "booking_hold_request", opportunityId: ROW, payload: {} };
+    }
+  }, membership, roles, analytics);
+  await approvals.approve(ROW, operator, req, REAL, {}).catch(() => {});
+  await assert.rejects(approvals.approve(ROW, operator, req, REAL, {}), /not pending/);
+
+  assert.deepEqual(events.map(([name, , props]) => [name, props.source]), [
+    ["hold_confirmed", "manual"], ["hold_confirmed", "reply"],
+    ["booking_confirmed", "stage"], ["booking_confirmed", "booked"], ["booking_confirmed", "deal"],
+    ["hold_confirmed", "slate"]
+  ]);
+});
+
+test("a viewer cannot open an invoice draft, so records nothing", async () => {
+  const { events, analytics } = recorder();
+  const viewerRoles = new RolePolicyService({ client: { artistMembership: { findUnique: async () => ({ role: "viewer" }) } } });
+  const money = new ShowMoneyController({ invoiceDraft: async () => ({}) }, membership, viewerRoles, analytics);
+  await assert.rejects(money.invoiceDraft(ROW, {}, operator, req, REAL), (error) => error.status === 403);
+  assert.deepEqual(events, []);
+});
+
+test("shutdown gives up on a lookup that never returns, and records nothing afterwards", { timeout: 10_000 }, async () => {
+  const sent = [];
+  let lookups = 0;
+  let stopped = 0;
+  const analytics = new AnalyticsService(
+    config({ POSTHOG_KEY: "phc_placeholder" }),
+    { client: { artist: { findUnique: () => { lookups += 1; return new Promise(() => {}); } } } },
+    () => ({ capture: (message) => sent.push(message), shutdown: async () => { stopped += 1; } })
+  );
+  analytics.captureFor({ id: USER }, REAL, "today_opened", {});
+  const started = Date.now();
+  const stopping = analytics.onApplicationShutdown();
+  analytics.captureFor({ id: USER }, DEMO, "today_opened", {});
+  analytics.captureFor({ id: USER }, null, "sign_in_succeeded", { method: "google" });
+  await stopping;
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 1900 && elapsed < 3500, String(elapsed));
+  assert.equal(stopped, 1);
+  assert.equal(lookups, 1);
+  assert.deepEqual(sent, []);
 });
 
 test("auth/me says devLogin only for a Dev login session", async () => {

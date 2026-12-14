@@ -146,14 +146,16 @@ export class BookingOpportunitiesController {
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.flatten());
     }
+    let newlyConfirmed = false;
     const updated = await this.booking.updateStage(
       artistId,
       id,
       parsed.data,
       operator.email,
-      operator.id
+      operator.id,
+      (value) => { newlyConfirmed = value; }
     );
-    if (parsed.data.stage === "confirmed") {
+    if (newlyConfirmed) {
       this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: id, source: "stage" });
     }
     return updated;
@@ -171,8 +173,10 @@ export class BookingOpportunitiesController {
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const parsed = bookedOpportunitySchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    const booked = await this.booking.booked(artistId, id, parsed.data, operator.email, operator.id);
-    this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: id, source: "booked" });
+    let newlyConfirmed = false;
+    const booked = await this.booking.booked(artistId, id, parsed.data, operator.email, operator.id,
+      (value) => { newlyConfirmed = value; });
+    if (newlyConfirmed) this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: id, source: "booked" });
     return booked;
   }
 

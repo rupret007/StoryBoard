@@ -128,7 +128,8 @@ export class BookingOpportunitiesService {
     id: string,
     input: BookingOpportunityStageInput,
     actorLabel?: string | null,
-    actorOperatorId?: string | null
+    actorOperatorId?: string | null,
+    onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
     const expectedVersion = new Date(input.expectedUpdatedAt);
     if (!Number.isFinite(expectedVersion.getTime())) {
@@ -148,13 +149,18 @@ export class BookingOpportunitiesService {
         ? await assertShowDateReviewed(tx, artistId, { date: day, excludeOpportunityId: id }, input.acknowledgeConflicts) : [];
       const actor = { actorLabel: actorLabel ?? null, actorOperatorId: actorOperatorId ?? null };
       const event = await this.applyStage(tx, existing, input.stage, actor, undefined, linked, acknowledgedConflicts, day) ?? linked;
+      // An unchanged stage returned above, so reaching here is a real move.
+      onConfirmed?.(input.stage === BookingStage.confirmed);
       if (event && this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, event, actor);
       return tx.bookingOpportunity.findFirstOrThrow({ where: { id, artistId }, include: { venue: true } });
     });
   }
 
-  async booked(artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string) {
-    return this.stageTransaction((tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }), 1);
+  async booked(
+    artistId: string, id: string, input: BookedOpportunityInput, actorLabel: string, actorOperatorId: string,
+    onConfirmed?: (newlyConfirmed: boolean) => void
+  ) {
+    return this.stageTransaction((tx) => this.bookedWithin(tx, artistId, id, input, { actorLabel, actorOperatorId }, onConfirmed), 1);
   }
 
   /**
@@ -164,13 +170,15 @@ export class BookingOpportunitiesService {
   async bookedWithin(
     tx: Prisma.TransactionClient, artistId: string, id: string,
     input: Omit<BookedOpportunityInput, "feeMinor"> & { feeMinor?: number | null | undefined },
-    actor: { actorLabel: string; actorOperatorId: string }
+    actor: { actorLabel: string; actorOperatorId: string },
+    onConfirmed?: (newlyConfirmed: boolean) => void
   ) {
     const existing = await this.loadForStage(tx, artistId, id);
     const prior = await tx.auditEvent.findFirst({
       where: { artistId, aggregateType: "BookingOpportunity", aggregateId: id, action: "booking.booked" },
       select: { id: true }
     });
+    onConfirmed?.(!prior && existing.stage !== BookingStage.confirmed);
     if (!prior) {
       const linked = await this.linkedEvent(tx, artistId, id);
       if (linked && (linked.status === "completed" || linked.status === "cancelled")) {

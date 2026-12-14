@@ -1,12 +1,15 @@
 import { Global, Inject, Injectable, Module, Optional, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { ANALYTICS_EVENTS, buildAnalyticsEvent, type AnalyticsEventName, type AnalyticsProps } from "@storyboard/shared";
+import { withDeadline } from "../common/shutdown";
 import { PrismaService } from "../prisma/prisma.service";
 
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 /** The seeded demo workspace; see docs/demo-workspace.md. */
 const DEMO_WORKSPACE_SLUG = "demo-band";
 const SHUTDOWN_TIMEOUT_MS = 3000;
+/** How long shutdown waits for demo-band lookups that are still running. */
+const IN_FLIGHT_TIMEOUT_MS = 2000;
 
 export type AnalyticsClient = {
   capture: (message: { distinctId: string; event: string; properties: Record<string, string | number | boolean> }) => void;
@@ -42,6 +45,10 @@ export class AnalyticsService implements OnApplicationShutdown {
   private readonly client: AnalyticsClient | null = null;
   private readonly demoBands = new Map<string, boolean>();
   private readonly inFlight = new Set<Promise<void>>();
+  /** Set when shutdown starts: no new captures. */
+  private stopping = false;
+  /** Set when the client is being shut down: late lookups are dropped. */
+  private closed = false;
 
   constructor(
     config: ConfigService,
@@ -73,7 +80,7 @@ export class AnalyticsService implements OnApplicationShutdown {
     name: N,
     props: Omit<AnalyticsProps<N>, "is_demo" | "band_id">
   ): void {
-    if (!this.client) return;
+    if (!this.client || this.stopping) return;
     const task: Promise<void> = this.send(actor, artistId, name, props)
       .catch(() => {})
       .finally(() => this.inFlight.delete(task));
@@ -87,7 +94,7 @@ export class AnalyticsService implements OnApplicationShutdown {
       ...(artistId && ANALYTICS_EVENTS[name].band_id ? { band_id: artistId } : {}),
       is_demo: isDemo
     } as AnalyticsProps<AnalyticsEventName>);
-    if (built) this.client?.capture({ distinctId: actor.id, event: built.event, properties: built.properties });
+    if (built && !this.closed) this.client?.capture({ distinctId: actor.id, event: built.event, properties: built.properties });
   }
 
   private async isDemoBand(artistId: string) {
@@ -101,8 +108,10 @@ export class AnalyticsService implements OnApplicationShutdown {
 
   async onApplicationShutdown() {
     if (!this.client) return;
+    this.stopping = true;
     try {
-      await Promise.allSettled([...this.inFlight]);
+      await withDeadline(Promise.allSettled([...this.inFlight]), IN_FLIGHT_TIMEOUT_MS);
+      this.closed = true;
       await this.client.shutdown(SHUTDOWN_TIMEOUT_MS);
     } catch {
       // Analytics must never hold up or break shutdown.

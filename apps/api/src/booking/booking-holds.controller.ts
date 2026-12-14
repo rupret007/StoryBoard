@@ -40,8 +40,10 @@ export class BookingHoldsController {
     const artistId = await this.mutable(operator, req, artistHeader);
     const parsed = holdPlaceSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    const held = await this.holds.place(artistId, id, parsed.data, { actorLabel: operator.email, actorOperatorId: operator.id });
-    this.analytics?.captureFor(operator, artistId, "hold_confirmed", { opportunity_id: id, source: "manual" });
+    let newlyHeld = false;
+    const held = await this.holds.place(artistId, id, parsed.data, { actorLabel: operator.email, actorOperatorId: operator.id },
+      undefined, (value) => { newlyHeld = value; });
+    if (newlyHeld) this.analytics?.captureFor(operator, artistId, "hold_confirmed", { opportunity_id: id, source: "manual" });
     return held;
   }
 

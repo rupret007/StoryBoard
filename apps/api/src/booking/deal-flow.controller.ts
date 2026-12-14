@@ -57,8 +57,10 @@ export class DealFlowController {
   @Post(":id/accept")
   async accept(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") artistHeader?: string) {
     const artistId = await this.mutable(operator, req, artistHeader);
-    const accepted = await this.deals.accept(artistId, id, parse(dealAcceptSchema, body), { actorLabel: operator.email, actorOperatorId: operator.id });
-    this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: accepted.opportunity?.id, source: "deal" });
+    let newlyConfirmed = false;
+    const accepted = await this.deals.accept(artistId, id, parse(dealAcceptSchema, body), { actorLabel: operator.email, actorOperatorId: operator.id },
+      undefined, (value) => { newlyConfirmed = value; });
+    if (newlyConfirmed) this.analytics?.captureFor(operator, artistId, "booking_confirmed", { opportunity_id: accepted.opportunity?.id, source: "deal" });
     return accepted;
   }
 
