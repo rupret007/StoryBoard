@@ -318,9 +318,16 @@ function recognizedVenueState(region: string | null | undefined, venueCity?: str
   const pieces = regionPieces(text);
   let state: string | null = null;
   const zips: string[] = [];
+  const stateCodes = new Set<string>();
   let otherCountry = false;
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index]!;
+    // Every 2-letter code counts, including one the city rule will ignore.
+    // Two different codes ("Bangor, me - ok") is not a state.
+    for (const match of [piece.text.match(/^([A-Za-z]{2})\.?$/), piece.text.match(/^([A-Za-z]{2})\.?\s+\d/)]) {
+      const code = match?.[1] ? normalizeUsState(match[1]) : null;
+      if (code) stateCodes.add(code);
+    }
     // "Some bar - ok" is not Oklahoma. A 2-letter code after " - " counts
     // only when the words before it are a city this file already knows.
     // After a comma, a lowercase or mixed-case code ("Bangor, me") counts
@@ -351,7 +358,7 @@ function recognizedVenueState(region: string | null | undefined, venueCity?: str
       if (segment.zip) zips.push(segment.zip);
     }
   }
-  if (otherCountry) return null;
+  if (otherCountry || stateCodes.size > 1) return null;
   // "Dallas TX" is Texas. "Seems ok" and "Near me" are not, because the
   // word before the code is not a city this file already knows.
   if (!state && zips.length === 0 && pieces.length === 1) state = stateFromKnownCity(pieces[0]!.text);

@@ -10,13 +10,14 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
  * "take us off" is an opt-out when the clause starts as a mailing list
  * ("off your/the/our/this list", optionally mailing, email, newsletter or
  * contact), or when the clause ends there. The word right before "list"
- * must not be hold, guest, waiting, wait or roster. After "for", only a
- * specific occasion is a reschedule: a day number, a weekday, a month plus
- * a day, a numeric date, tonight, tomorrow, this or next weekend, or
- * this/that/the plus one show, gig, date or night. "for shows", "for gigs",
- * "for booking", "for future…", "for good", "for now" and "for a while"
- * stay opt-outs. A bare plural is never that occasion. "Off of" is the
- * same list, and so is "take our bar
+ * must not be hold, guest, waiting, wait or roster. The words after
+ * "for" are a reschedule only when the whole tail, once politeness and
+ * trailing punctuation are stripped, is one occasion: an optional
+ * determiner, a core (weekday, day, month and day, numeric date, tonight,
+ * tomorrow, weekend), and an optional head (night, show, gig, date, set,
+ * slot), or a determiner plus that head alone. Anything else stays an
+ * opt-out, and a permanence word (future, good, permanently, all, any,
+ * anymore, ever) always does. "Off of" is the same list, and so is "take our bar
  * off your list". "drop" and "get" count only in front of a list
  * ("drop us off the mailing list"). A sentence that merely ends on
  * "drop off" or "take off" is logistics, not an opt-out. The bare end of a
@@ -67,7 +68,9 @@ const LIST_MONTH = new Set([
   "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november",
   "dec", "december"
 ]);
-const LIST_ONE_EVENT = new Set(["show", "gig", "date", "night"]);
+const LIST_DETERMINER_WORD = new Set(["the", "this", "that", "next", "our"]);
+const LIST_HEAD = new Set(["night", "show", "gig", "date", "set", "slot"]);
+const LIST_PERMANENT = new Set(["future", "good", "permanently", "all", "any", "anymore", "ever"]);
 
 function listDayNumber(token: string) {
   return /^\d{1,2}(?:st|nd|rd|th)?$/.test(token);
@@ -77,30 +80,60 @@ function listNumericDate(token: string) {
   return /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(token);
 }
 
-/**
- * The words after "for" are one specific night, or they are not.
- * A bare plural ("shows", "gigs") does not match, and neither does any extra word.
- */
-function specificListOccasion(tokens: string[]) {
-  const [first, second, third, fourth, extra] = tokens;
-  if (extra !== undefined) return false;
-  if (tokens.length === 1 && (first === "tonight" || first === "tomorrow" || LIST_WEEKDAY.has(first ?? "") || listDayNumber(first ?? "") || listNumericDate(first ?? ""))) return true;
-  if (tokens.length === 2 && (first === "this" || first === "next") && (LIST_WEEKDAY.has(second ?? "") || second === "weekend")) return true;
-  if (tokens.length === 2 && first === "the" && listDayNumber(second ?? "")) return true;
-  if (tokens.length === 2 && LIST_MONTH.has(first ?? "") && listDayNumber(second ?? "")) return true;
-  if (tokens.length === 2 && (first === "this" || first === "that" || first === "the") && LIST_ONE_EVENT.has(second ?? "")) return true;
-  if (tokens.length === 3 && (first === "this" || first === "that" || first === "the") && (listDayNumber(second ?? "") || LIST_WEEKDAY.has(second ?? "")) && LIST_ONE_EVENT.has(third ?? "")) return true;
-  if (tokens.length === 4 && (first === "this" || first === "that" || first === "the") && LIST_MONTH.has(second ?? "") && listDayNumber(third ?? "") && LIST_ONE_EVENT.has(fourth ?? "")) return true;
-  return false;
+/** Trailing please/thanks/emoji, with or without a comma, any number of times. */
+function stripTrailingOccasionNoise(raw: string): string {
+  let text = raw.toLowerCase();
+  for (let pass = 0; pass < 8; pass += 1) {
+    const next = text
+      .replace(/(?:\p{Extended_Pictographic}|\uFE0F|\u200D)+\s*$/gu, "")
+      .replace(/[\s,;:!?.…~'"“”]+$/g, "")
+      .replace(/(?:^|[\s,])(?:thank you|please|thanks|thx|ty|cheers|sorry)$/g, "")
+      .trim();
+    if (next === text.trim()) return next;
+    text = next;
+  }
+  return text.trim();
 }
 
-/** "for the 18th" / "for that show". "for shows" and "for gigs" are not. */
-function datedListRemoval(tokens: string[]) {
-  const listAt = tokens.indexOf("list");
-  if (listAt < 0) return false;
-  const tail = tokens.slice(listAt + 1);
-  if (tail[0] !== "for") return false;
-  return specificListOccasion(tail.slice(1));
+/** How many tokens a core occupies at `index`, or null when the next word is not a core. */
+function occasionCoreLength(tokens: string[], index: number): number | null {
+  const word = tokens[index] ?? "";
+  if (LIST_WEEKDAY.has(word) || word === "tonight" || word === "tomorrow" || word === "weekend" || listDayNumber(word) || listNumericDate(word)) return 1;
+  if (LIST_MONTH.has(word) && listDayNumber(tokens[index + 1] ?? "")) return 2;
+  return null;
+}
+
+/**
+ * Optional determiner, then a core, then an optional head.
+ * Or a determiner and a head with no core ("that show"). The whole tail must match.
+ */
+function occasionGrammar(tokens: string[]): boolean {
+  if (!tokens.length) return false;
+  let index = 0;
+  const hasDeterminer = LIST_DETERMINER_WORD.has(tokens[0] ?? "");
+  if (hasDeterminer) index = 1;
+  const core = occasionCoreLength(tokens, index);
+  if (core === null) return hasDeterminer && tokens.length === 2 && LIST_HEAD.has(tokens[1] ?? "");
+  index += core;
+  if (index === tokens.length) return true;
+  return index === tokens.length - 1 && LIST_HEAD.has(tokens[index] ?? "");
+}
+
+/** The clause after "off", stopping at the next sentence. */
+function occasionClause(after: string): string {
+  const rest = after.replace(/^[ \t]+/, "");
+  return (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
+}
+
+/** "for Friday night, thanks" is one night. "for shows" and "for good" are not. */
+function datedListRemoval(after: string): boolean {
+  const clause = occasionClause(after);
+  const afterList = clause.match(/\blist\b([\s\S]*)$/i)?.[1] ?? "";
+  const tail = afterList.match(/^\s*for\b([\s\S]*)$/i)?.[1];
+  if (tail === undefined) return false;
+  const tokens = takeOffTokens(stripTrailingOccasionNoise(tail));
+  if (tokens.some((token) => LIST_PERMANENT.has(token))) return false;
+  return occasionGrammar(tokens);
 }
 
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
@@ -149,7 +182,7 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
     return "opt_out";
   }
   const listed = clauseTokens(after);
-  if (mailingListAtStart(listed)) return datedListRemoval(listed) ? "schedule" : "opt_out";
+  if (mailingListAtStart(listed)) return datedListRemoval(after) ? "schedule" : "opt_out";
   // Dropping a hold list is not a date move. A person reads it, and nothing is blocked.
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(listed)) return "opt_out";

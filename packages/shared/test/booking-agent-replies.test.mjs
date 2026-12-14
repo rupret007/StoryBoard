@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automatedReplyText, CLASSIFIER_TEXT_LIMIT, classifyBookingAgentReply as classify, failingOptOutFixtures, failingReplyIntentFixtures, readTakeOff } from "../dist/index.js";
+import { automatedReplyText, CLASSIFIER_TEXT_LIMIT, classifyBookingAgentReply as classify, failingOptOutFixtures, failingReplyIntentFixtures, readCampaignReply, readLoggedReply, readTakeOff } from "../dist/index.js";
 
 const cases = [
   ["opt-out wins over yes", "Re: Test Band", "Yes, let's book it. Also please unsubscribe me.", "opt_out"],
@@ -230,4 +230,63 @@ test("opt-out fixtures from every round, and an opt-out past 4,000 characters is
   assert.equal(classify("", early, "2026-12-13").kind, "opt_out");
   const elapsed = Date.now() - started;
   assert.ok(elapsed < 100, `a long reply took ${elapsed}ms`);
+});
+
+test("every determiner, occasion, head, politeness and punctuation is a reschedule", () => {
+  const determiners = ["", "the", "this", "that", "next", "our"];
+  const cores = ["friday", "saturday", "mon", "18th", "3rd", "3", "dec 20", "december 20th", "12/20", "tonight", "tomorrow", "weekend"];
+  const heads = ["", "night", "show", "gig", "date", "set", "slot"];
+  const politeness = ["", " thanks", ", thanks", " please", ", please", " thank you", ", thank you", " thx", ", thx", " ty", ", ty", " cheers", ", cheers", " sorry", ", sorry", " 🙏", ", 🙏", " thanks thanks", ", thanks, please"];
+  const punctuation = ["", ".", "!", "?"];
+  const today = "2026-12-13";
+  const seen = new Set();
+  function assertNotOptOut(text) {
+    if (seen.has(text)) return;
+    seen.add(text);
+    assert.notEqual(readTakeOff(text), "opt_out", text);
+    assert.notEqual(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+    assert.equal(readLoggedReply(text, today).optOut, false, text);
+    assert.notEqual(readCampaignReply({
+      fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+    }).kind, "opt_out", text);
+  }
+  for (const determiner of determiners) {
+    for (const core of cores) {
+      for (const head of heads) {
+        const words = [determiner, core, head].filter(Boolean).join(" ");
+        for (const polite of politeness) {
+          for (const mark of punctuation) assertNotOptOut(`take us off the list for ${words}${mark}${polite}`);
+        }
+      }
+    }
+  }
+  for (const determiner of determiners.filter(Boolean)) {
+    for (const head of heads.filter(Boolean)) {
+      for (const polite of politeness) {
+        for (const mark of punctuation) assertNotOptOut(`take us off the list for ${determiner} ${head}${mark}${polite}`);
+      }
+    }
+  }
+});
+
+test("every permanence word with politeness stays an opt-out", () => {
+  const forms = ["future", "good", "permanently", "all", "any", "anymore", "ever", "future shows", "all future booking", "the 18th and all future", "friday and all future", "any shows", "good night"];
+  const politeness = ["", " thanks", ", thanks", " please", ", please", " thank you", " thx", " ty", " cheers", " sorry", " 🙏", " thanks please"];
+  const punctuation = ["", ".", "!"];
+  const today = "2026-12-13";
+  for (const form of forms) {
+    for (const polite of politeness) {
+      for (const mark of punctuation) {
+        const text = `take us off the list for ${form}${mark}${polite}`;
+        assert.equal(readTakeOff(text), "opt_out", text);
+        assert.equal(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+        const logged = readLoggedReply(text, today);
+        assert.equal(logged.optOut, true, text);
+        assert.equal(logged.intent, "decline", text);
+        assert.equal(readCampaignReply({
+          fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+        }).kind, "opt_out", text);
+      }
+    }
+  }
 });

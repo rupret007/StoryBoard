@@ -216,3 +216,26 @@ test("trip routing counts OK and Oklahoma in the same city as the same place", (
   assert.ok(ideas.length > 0, JSON.stringify(plan));
   assert.ok(ideas.every((idea) => idea.venueId === "v" && /Same city/.test(idea.reason)), "a same-named city in another state is not near");
 });
+
+test("two different state codes in one region fail closed", () => {
+  const cities = [["Bangor", "ME"], ["Tulsa", "OK"], ["Dallas", "TX"], ["Winston-Salem", "NC"]];
+  const codes = ["me", "ME", "Me", "ok", "OK", "Ok", "tx", "TX", "Tx", "nc", "NC", "Nc", "la", "LA", "La", "in", "IN", "or", "OR", "ga", "GA"];
+  function casings(code) {
+    const lower = code.toLowerCase();
+    const upper = code.toUpperCase();
+    return [lower, upper, `${upper.slice(0, 1)}${lower.slice(1)}`];
+  }
+  for (const [city, home] of cities) {
+    for (const own of casings(home)) {
+      assert.equal(regionMatch([home], { city, region: `${city}, ${own}` }).status, "match", `${city}, ${own}`);
+      assert.equal(regionMatch([home], { city, region: `${city}, ${own} - ${own}` }).status, "match", `${city}, ${own} - ${own}`);
+      for (const other of codes) {
+        const otherState = normalizeUsState(other);
+        const region = `${city}, ${own} - ${other}`;
+        const status = regionMatch([home], { city, region }).status;
+        if (!otherState || otherState === home) assert.equal(status, "match", region);
+        else assert.equal(status, "no_match", region);
+      }
+    }
+  }
+});
