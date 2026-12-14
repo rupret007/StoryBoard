@@ -583,6 +583,59 @@ export function networkDraftProblems(draft: NetworkDraft, role: "starter" | "nud
   ];
 }
 
+// ---------------------------------------------------------------------------
+// Evidence check for operator-edited drafts
+// ---------------------------------------------------------------------------
+
+export type NetworkClaimContext = Pick<StarterContext, "introducerName" | "playedVenue" | "openWeOwe" | "linkedShow">;
+
+/** Words that start a sentence like "<word> said" without naming an introducer. */
+const NOT_A_NAME = new Set(["i", "you", "he", "she", "they", "we", "it", "that", "this", "who", "which", "what", "and", "but", "so", "then"]);
+const INTRODUCER_CLAIM = /\b([A-Z][\w'’-]*(?:[ ]+[A-Z][\w'’-]*){0,2})[ ]+(?:said|suggested|told me|told us|recommended|mentioned|sent me|put me onto)\b/g;
+const SLOT_CLAIM = /\bslots?\b|we['’]ve got a show at|we have a show at|\bopen a show\b|\bhop on\b/gi;
+const VENUE_CLAIM = /\b(?:saw (?:you|y['’]all)(?:\s+(?:guys|all|play(?:ing)?))?\s+(?:at|in)|(?:you|you guys|y['’]all|they)\s+played\s+(?:at|in))\b/gi;
+/** A stock subject asks a question. It does not offer a slot. */
+const SLOT_QUESTION_SUBJECT = /a slot question/gi;
+
+/**
+ * Claims in the written words that the record has to back: who introduced us,
+ * a slot or show we are offering, and a room we say we saw them at. Template
+ * drafts only state claims they have evidence for. A person's edit can add any
+ * of them, so the same facts are checked against the text. Empty when clean.
+ */
+export function networkDraftClaimProblems(draft: Pick<NetworkDraft, "subject" | "body">, context: NetworkClaimContext): string[] {
+  const problems: string[] = [];
+  const subject = draft.subject.replace(SLOT_QUESTION_SUBJECT, "");
+  const text = `${subject}\n${voiceBody(draft.body)}`;
+
+  for (const match of text.matchAll(INTRODUCER_CLAIM)) {
+    const name = match[1]!.trim();
+    const first = name.split(/\s+/)[0]!.toLowerCase();
+    if (NOT_A_NAME.has(first)) continue;
+    const known = context.introducerName ? networkNameKey(context.introducerName) : null;
+    if (!known) {
+      problems.push(`names an introducer ("${match[0].trim()}") but no introducer is on record`);
+    } else if (!networkNameKey(name).includes(known) && !known.includes(networkNameKey(name))) {
+      problems.push(`names "${name}" as the introducer but the record says ${context.introducerName}`);
+    }
+  }
+
+  if (!context.linkedShow && !context.openWeOwe) {
+    for (const match of text.matchAll(SLOT_CLAIM)) problems.push(`offers a slot or show ("${match[0].trim()}") with no confirmed show or open slot on record`);
+  }
+
+  for (const match of text.matchAll(VENUE_CLAIM)) {
+    const venue = context.playedVenue?.name.trim().toLowerCase();
+    const after = text.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 80).toLowerCase();
+    if (!venue) {
+      problems.push(`says they played a room ("${match[0].trim()}") but no shared room is on record`);
+    } else if (!after.includes(venue)) {
+      problems.push(`names a room other than ${context.playedVenue!.name} for where they played`);
+    }
+  }
+  return [...new Set(problems)];
+}
+
 export type NetworkingExecuteCode =
   | "archived" | "suggested" | "do_not_contact" | "opt_out" | "recipient_changed" | "stale_draft"
   | "cooldown" | "weekly_cap" | "booking_overlap" | "ended_silent" | "declined" | "draft_waiting" | "mark_sent_first";

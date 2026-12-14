@@ -9,7 +9,7 @@ const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 const {
   NETWORK_ASKS_BY_KIND, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
   networkDraftProblems, networkDraftVoiceProblems, networkNudgeDraft, networkTouchCreateSchema, networkWarmth,
-  networkNextStepLabel, networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
+  networkDraftClaimProblems, networkNextStepLabel, networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
 } = shared;
 
 const DAY = 86_400_000;
@@ -353,6 +353,47 @@ test("execute guard refuses a reply logged the same day as the draft and never r
   assert.equal(guard([sameDay("reply_logged", { outcome: "interested", createdAt: new Date("2026-12-14T13:00:00.000Z") })]).ok, true);
   // A touch with no createdAt falls back to occurredAt.
   assert.equal(guard([{ id: "later", kind: "met_in_person", occurredAt: new Date("2026-12-15T12:00:00.000Z") }]).code, "stale_draft");
+});
+
+test("edited drafts must back introducer, slot, and venue claims with the record", () => {
+  const show = { dayLabel: "June 16", venueName: "Tower Theatre", city: "Oklahoma City" };
+  const none = { introducerName: null, playedVenue: null, openWeOwe: null, linkedShow: null };
+  const full = { introducerName: "Sam", playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" }, openWeOwe: { what: "a slot" }, linkedShow: show };
+  const edit = (line) => ({ subject: "Bad Genes and Rad Dad", body: `Hey,\n\nI'm Jeff, I play in Rad Dad around DFW. ${line}\n\nJeff` });
+
+  // Every template passes with the facts it was built from, and the bare ones need none.
+  for (const [kind, asks] of Object.entries(NETWORK_ASKS_BY_KIND)) {
+    for (const ask of asks) {
+      for (const facts of [none, full, { ...none, linkedShow: show }, { ...none, openWeOwe: { what: "a slot" } }]) {
+        const draft = conversationStarterDraft(starter({ kind, ask, sceneRole: kind === "scene" ? "blog" : null, ...facts }));
+        assert.deepEqual(networkDraftClaimProblems(draft, facts), [], `${kind} ${ask}\n${draft.body}`);
+      }
+    }
+  }
+  assert.deepEqual(networkDraftClaimProblems({ subject: "Bad Genes, a slot question", body: conversationStarterDraft(starter({ ask: "opener" })).body }, none), []);
+  assert.deepEqual(networkDraftClaimProblems(networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Hello" }), none), []);
+
+  // Introducer
+  assert.equal(networkDraftClaimProblems(edit("Sam said I should say hi."), none).length, 1);
+  assert.equal(networkDraftClaimProblems(edit("Sam suggested we trade shows."), none).length, 1);
+  assert.deepEqual(networkDraftClaimProblems(edit("Sam said I should say hi."), full), []);
+  assert.equal(networkDraftClaimProblems(edit("Alex said I should say hi."), full).length, 1);
+  assert.deepEqual(networkDraftClaimProblems(edit("You said it was a good night. I said so too."), none), []);
+  // Slot offers
+  for (const line of ["Want a slot on our next one?", "We've got a show at Tower Theatre on June 16.", "Want to open a show with us?", "Want to hop on it?"]) {
+    assert.ok(networkDraftClaimProblems(edit(line), none).length >= 1, line);
+    assert.deepEqual(networkDraftClaimProblems(edit(line), { ...none, linkedShow: show }), [], line);
+  }
+  assert.deepEqual(networkDraftClaimProblems(edit("Want a slot on our next one?"), { ...none, openWeOwe: { what: "a slot" } }), []);
+  assert.ok(networkDraftClaimProblems({ subject: "We've got a show at Tower Theatre", body: edit("Hi.").body }, none).length >= 1);
+  // Venue
+  assert.equal(networkDraftClaimProblems(edit("I saw you at Tower Theatre."), none).length, 1);
+  assert.equal(networkDraftClaimProblems(edit("You guys played at the Rail Club."), none).length, 1);
+  assert.deepEqual(networkDraftClaimProblems(edit("I saw you at Tower Theatre in January."), full), []);
+  assert.equal(networkDraftClaimProblems(edit("I saw you at Club Dada."), full).length, 1);
+  assert.deepEqual(networkDraftClaimProblems(edit("We played at Club Dada last month."), none), []);
+  // The compliance footer is not scanned.
+  assert.deepEqual(networkDraftClaimProblems({ subject: "Hello", body: `${edit("Hi.").body}\n\nReply 'unsubscribe' and we won't write again. Sam said so.` }, none), []);
 });
 
 test("connection DTOs reject mixed contacts, the wrong role, http, opt-out on a note, and unknown keys", () => {
