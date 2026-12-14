@@ -274,7 +274,7 @@ test("every determiner, occasion, head, politeness and punctuation is a reschedu
 });
 
 test("every permanence word with politeness stays an opt-out", () => {
-  const forms = ["future", "good", "permanently", "all", "any", "anymore", "ever", "future shows", "all future booking", "the 18th and all future", "friday and all future", "any shows", "good night", "shows", "gigs", "the shows", "the gigs", "booking", "bookings", "dates", "now", "a while", "emails", "mailing", "outreach", "the season", "the year", "any more"];
+  const forms = ["future", "good", "permanently", "forever", "every", "anymore", "any more", "no longer", "closing", "closed", "future shows", "all future booking", "the 18th and all future", "friday and all future", "shows", "gigs", "the shows", "the gigs", "booking", "bookings", "dates", "emails", "mailing", "outreach", "rest of the year", "for life", "never again"];
   const politeness = ["", " thanks", ", thanks", " please", ", please", " thank you", " thx", " ty", " cheers", " sorry", " 🙏", " thanks please"];
   const punctuation = ["", ".", "!"];
   const today = "2026-12-13";
@@ -282,6 +282,51 @@ test("every permanence word with politeness stays an opt-out", () => {
     for (const polite of politeness) {
       for (const mark of punctuation) {
         const text = `take us off the list for ${form}${mark}${polite}`;
+        assert.equal(readTakeOff(text), "opt_out", text);
+        assert.equal(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+        const logged = readLoggedReply(text, today);
+        assert.equal(logged.optOut, true, text);
+        assert.equal(logged.intent, "decline", text);
+        assert.equal(readCampaignReply({
+          fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+        }).kind, "opt_out", text);
+      }
+    }
+  }
+});
+
+test("a negated removal is not an opt-out on any reader", () => {
+  const negations = ["don't", "do not", "dont", "never", "won't", "no need to", "not", "please don't"];
+  const removals = [
+    "take us off the list", "take me off your list", "remove us from your list", "unsubscribe",
+    "stop emailing us", "drop us off the mailing list", "get us off your list"
+  ];
+  const tails = ["", " for Friday", " for shows", " for the 18th", " for Saturday night"];
+  const today = "2026-12-13";
+  for (const negation of negations) {
+    for (const removal of removals) {
+      for (const tail of tails) {
+        const text = `${negation} ${removal}${tail}`;
+        assert.notEqual(readTakeOff(text), "opt_out", text);
+        assert.notEqual(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+        assert.equal(readLoggedReply(text, today).optOut, false, text);
+        assert.notEqual(readCampaignReply({
+          fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+        }).kind, "opt_out", text);
+      }
+    }
+  }
+});
+
+test("permanence anywhere with an occasion tail is an opt-out", () => {
+  const phrases = ["permanently", "for good", "forever", "all future", "any future", "every", "no longer", "anymore", "any more", "closing", "closed", "shutting down", "out of business", "rest of the year", "for life", "never again", "stop emailing", "future"];
+  const occasions = ["Friday", "Saturday night", "the 18th", "tonight"];
+  const joins = [", ", ". "];
+  const today = "2026-12-13";
+  for (const occasion of occasions) {
+    for (const phrase of phrases) {
+      for (const join of joins) {
+        const text = `take us off the list for ${occasion}${join}${phrase}`;
         assert.equal(readTakeOff(text), "opt_out", text);
         assert.equal(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
         const logged = readLoggedReply(text, today);

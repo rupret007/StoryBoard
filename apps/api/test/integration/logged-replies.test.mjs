@@ -237,3 +237,42 @@ test("a logged reschedule that says take us off does not write an opt-out", asyn
   assert.equal(await client.bookingOptOut.count({ where: { artistId } }), 0);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging a reschedule sends nothing");
 });
+
+async function heldPitch(ctx, name) {
+  const { artistId } = ctx;
+  const venue = await client.venue.create({ data: { artistId, name, city: "Example City" } });
+  const opportunity = await client.bookingOpportunity.create({ data: { artistId, venueId: venue.id, title: name, stage: "hold" } });
+  const email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com`;
+  const contact = await client.contact.create({ data: { artistId, fullName: `${name} Booker`, email, venueId: venue.id } });
+  const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", status: "qualified", name, city: "Example City", contactId: contact.id, venueId: venue.id } });
+  const recipient = await client.bookingCampaignRecipient.create({
+    data: { campaignId: ctx.campaign.id, prospectId: prospect.id, contactId: contact.id, status: "sent", opportunityId: opportunity.id }
+  });
+  return { recipient, opportunity, email };
+}
+
+test("a negated removal writes no opt-out and leaves the hold open", async () => {
+  const ctx = await band("negated-hold");
+  const { artistId } = ctx;
+  const phrases = [
+    ["Example Do Not", "Do not take us off your list"],
+    ["Example Please Dont", "Please don't take us off your list, we just can't do Friday"]
+  ];
+  for (const [name, text] of phrases) {
+    const held = await heldPitch(ctx, name);
+    const logged = await controller.log({ recipientId: held.recipient.id, channel: "phone", text }, ctx.member, req, artistId);
+    assert.equal(logged.reading.optOut, false, text);
+    assert.notEqual(logged.reading.intent, "decline", text);
+    assert.equal(await client.bookingOptOut.count({ where: { artistId, kind: "email", value: held.email } }), 0, text);
+    assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: held.opportunity.id } })).stage, "hold", text);
+  }
+  const closing = await heldPitch(ctx, "Example Closed Saturday");
+  const closed = await controller.log({
+    recipientId: closing.recipient.id, channel: "phone", text: "take us off the list for Saturday, we closed permanently"
+  }, ctx.member, req, artistId);
+  assert.equal(closed.reading.optOut, true);
+  assert.equal(closed.reading.intent, "decline");
+  assert.equal(await client.bookingOptOut.count({ where: { artistId, kind: "email", value: closing.email } }), 1);
+  assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: closing.opportunity.id } })).stage, "closed");
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging sends nothing");
+});

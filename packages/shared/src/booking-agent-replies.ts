@@ -5,29 +5,23 @@ import { asksForLinks } from "./reply-read-core";
 export type BookingAgentReplyKind = "yes" | "no" | "counter_offer" | "needs_info" | "offered_date" | "opt_out" | "out_of_office" | "unknown";
 
 const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
-const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/i;
 /**
- * "take us off" is an opt-out when the clause starts as a mailing list
- * ("off your/the/our/this list", optionally mailing, email, newsletter or
- * contact), or when the clause ends there. The word right before "list"
- * must not be hold, guest, waiting, wait or roster. A "list for <tail>"
- * is cut at the first comma, semicolon, period, dash, because, since, as,
- * we, i, or newline, then politeness and a possessive 's are stripped.
- * An empty tail, or one on the permanent allowlist (shows, gigs,
- * booking(s), dates, now, a while, emails, mailing, outreach, the season,
- * the year), is an opt-out. A permanence word anywhere (future, good,
- * permanently, all, any, anymore, ever) is too. One occasion — optional
- * determiner, a core (weekday, day, month and day, numeric date, tonight,
- * tomorrow, weekend, or weekend of a date), optional head (night, show,
- * gig, date, set, slot), or a determiner plus that head — is a reschedule.
- * Any other tail is unclear: a person reads it. It is not an opt-out.
- * "Off of" is the same list, and so is "take our bar
- * off your list". "drop" and "get" count only in front of a list
- * ("drop us off the mailing list"). A sentence that merely ends on
- * "drop off" or "take off" is logistics, not an opt-out. The bare end of a
- * clause opts out only for "take me off" or "take us off", and a question
- * mark does not. A date, show or booking with no list is a schedule change.
- * A hold list is not: a person reads it.
+ * One removal decision for every reader. A span is take/remove/drop/get
+ * us/me/our <thing> off a list, unsubscribe, stop emailing, or the same
+ * family. A span preceded in its sentence by don't, do not, dont, never,
+ * won't, no need to, not, or please don't is not a removal. Permanence
+ * anywhere in the message, with a live span on a mailing list, is an
+ * opt-out (permanently, for good, forever, all future, any future, every,
+ * no longer, anymore, any more, closing, closed, shutting down, out of
+ * business, rest of the year, for life, never again, stop emailing,
+ * future). Otherwise the tail after "for" is cut only at . ? ! or a
+ * newline. An occasion, including politeness and one comma explanation,
+ * is a reschedule. An empty tail or the allowlist (shows, gigs,
+ * booking(s), dates, emails, mailing, outreach) is an opt-out when that
+ * sentence is not a question and the message has no future-interest
+ * signal. For now, a while, the season, and the year are unclear, and so
+ * is any other tail. A person reads those. "drop" and "get" count only
+ * in front of a list. A hold list is not an opt-out.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
@@ -74,7 +68,13 @@ const LIST_MONTH = new Set([
 ]);
 const LIST_DETERMINER_WORD = new Set(["the", "this", "that", "next", "our"]);
 const LIST_HEAD = new Set(["night", "show", "gig", "date", "set", "slot"]);
-const LIST_PERMANENT = new Set(["future", "good", "permanently", "all", "any", "anymore", "ever"]);
+/** Direct "stop emailing us" / "unsubscribe" / "do not contact", not a take-off. */
+const DIRECT_REMOVAL = /\b(?:unsubscribe|opt[ -]out|stop (?:emailing|contacting|sending|mailing)|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/gi;
+/** Words that make a mailing-list removal permanent, wherever they sit. */
+const PERMANENCE = /\b(?:permanently|forever|every|anymore|closing|closed|future)\b|\bfor good\b(?!\s+(?:night|show|gig|date|set|slot)\b)|\ball future\b|\bany future\b|\bno longer\b|\bany more\b|\bshutting down\b|\bout of business\b|\brest of the year\b|\bfor life\b|\bnever again\b|\bstop emailing\b/i;
+/** A later interest that keeps an allowlist tail from becoming a global opt-out. */
+const FUTURE_INTEREST = /\b(?:circle back|spring|later|next time|another time|keep us in mind|reach out again|down the road)\b/i;
+const REMOVAL_NEGATION = /\b(?:please\s+don't|don't|do not|dont|never|won't|no need to|not)\b/i;
 
 function listDayNumber(token: string) {
   return /^\d{1,2}(?:st|nd|rd|th)?$/.test(token);
@@ -133,43 +133,61 @@ function occasionGrammar(tokens: string[]): boolean {
   return index === tokens.length - 1 && LIST_HEAD.has(tokens[index] ?? "");
 }
 
-/** The clause after "off", stopping at the next sentence. */
-function occasionClause(after: string): string {
+function stripListWords(raw: string): string {
+  return stripTrailingOccasionNoise(raw).replace(/['’]s\b/gi, "").replace(/\s+/g, " ").trim();
+}
+
+/** shows, gigs, booking(s), dates, emails, mailing, outreach. Not "for now" or "a while". */
+function allowlistTail(text: string) {
+  return /^(?:(?:the|this|that|our)\s+)?(?:shows|gigs|bookings|booking|dates|emails|mailing|outreach)$/.test(text);
+}
+
+function temporaryTail(text: string) {
+  return /^(?:now|a while|awhile|the season|the year)$/.test(text);
+}
+
+/** An occasion, or that occasion plus one comma and an explanation. */
+function isOccasionTail(raw: string): boolean {
+  const cleaned = stripListWords(raw);
+  if (!cleaned) return false;
+  if (occasionGrammar(takeOffTokens(cleaned))) return true;
+  const left = cleaned.split(",")[0]?.trim() ?? "";
+  return left !== "" && left !== cleaned && occasionGrammar(takeOffTokens(left));
+}
+
+/** The first sentence after the span. Commas and dashes stay. A question mark is remembered. */
+function firstSentence(after: string): { text: string; question: boolean } {
   const rest = after.replace(/^[ \t]+/, "");
-  return (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
-}
-
-/** First comma, semicolon, period, dash, or explanation word ends the tail. */
-const LIST_TAIL_CUT = /[,;.\n\u2013\u2014-]|\b(?:because|since|as|we|i)\b/i;
-
-function normalizeListTail(raw: string): string {
-  const match = LIST_TAIL_CUT.exec(raw);
-  const cut = match ? raw.slice(0, match.index) : raw;
-  return stripTrailingOccasionNoise(cut).replace(/['’]s\b/gi, "").replace(/\s+/g, " ").trim();
-}
-
-/** Whole-tail removal that is not one night: "for shows", "for a while", "for the season". */
-function permanentTail(text: string) {
-  return /^(?:(?:the|this|that|our)\s+)?(?:shows|gigs|bookings|booking|dates|emails|mailing|outreach)$/.test(text)
-    || /^(?:now|a while|the season|the year|any more)$/.test(text);
+  const end = /[.!?\n]/.exec(rest);
+  if (!end) return { text: rest, question: false };
+  return { text: rest.slice(0, end.index), question: end[0] === "?" };
 }
 
 /**
- * "for Friday night, we double booked" is one night. "for shows" and "for good" opt out.
- * A tail that is neither an occasion nor permanent is unclear, not an opt-out.
- * No "for" means the caller keeps the bare-list opt-out.
+ * Mailing-list removal. Permanence anywhere in the message wins. The tail
+ * after "for" ends only at . ? ! or a newline. An unparsed tail is for a person.
  */
-function listForTail(after: string): Exclude<TakeOffRead, "none"> | null {
-  const clause = occasionClause(after);
-  const afterList = clause.match(/\blist\b([\s\S]*)$/i)?.[1] ?? "";
-  const tail = afterList.match(/^\s*for\b([\s\S]*)$/i)?.[1];
-  if (tail === undefined) return null;
-  const normalized = normalizeListTail(tail);
-  if (!normalized) return "opt_out";
-  const tokens = takeOffTokens(normalized);
-  if (tokens.some((token) => LIST_PERMANENT.has(token)) || permanentTail(normalized)) return "opt_out";
-  if (occasionGrammar(tokens)) return "schedule";
+function mailingListVerdict(after: string, full: string): Exclude<TakeOffRead, "none"> {
+  if (PERMANENCE.test(full)) return "opt_out";
+  const sentence = firstSentence(after);
+  const tail = sentence.text.match(/\bfor\b([\s\S]*)$/i)?.[1];
+  if (tail === undefined) return "opt_out";
+  const cleaned = stripListWords(tail);
+  if (!cleaned) return "opt_out";
+  if (temporaryTail(cleaned)) return "ambiguous";
+  if (isOccasionTail(tail)) return "schedule";
+  if (allowlistTail(cleaned)) {
+    if (sentence.question || FUTURE_INTEREST.test(full)) return "ambiguous";
+    return "opt_out";
+  }
   return "ambiguous";
+}
+
+/** Text of the sentence before the span. */
+function clauseBefore(text: string, index: number): string {
+  const before = text.slice(0, index);
+  const boundary = Math.max(before.lastIndexOf("."), before.lastIndexOf("!"), before.lastIndexOf("?"), before.lastIndexOf("\n"));
+  return before.slice(boundary + 1);
 }
 
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
@@ -218,7 +236,6 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
     return "opt_out";
   }
   const listed = clauseTokens(after);
-  if (mailingListAtStart(listed)) return listForTail(after) ?? "opt_out";
   // Dropping a hold list is not a date move. A person reads it, and nothing is blocked.
   if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(listed)) return "opt_out";
@@ -227,25 +244,39 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
   return "ambiguous";
 }
 
-/** How to treat "take me/us off". Mixed or unclear wording fails closed. Opt-out phrases are cheap, so the whole reply is scanned. */
+function spanVerdict(after: string, matched: string, full: string): Exclude<TakeOffRead, "none"> {
+  if (mailingListAtStart(clauseTokens(after))) return mailingListVerdict(after, full);
+  return oneTakeOff(after, matched);
+}
+
+/**
+ * How to treat a removal. Negated spans are ignored. Mixed or unclear wording
+ * fails closed. Opt-out phrases are cheap, so the whole reply is scanned.
+ */
 export function readTakeOff(text: string): TakeOffRead {
-  const sample = text;
-  const matches = [...sample.matchAll(new RegExp(TAKE_OFF_SOURCE, "gi"))];
+  const sample = text.normalize("NFKC").replace(/[‘’]/g, "'");
   const seen = new Set<number>();
   const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
-  for (const match of matches) {
+  const consider = (index: number, verdict: Exclude<TakeOffRead, "none">) => {
+    if (seen.has(index)) return;
+    if (REMOVAL_NEGATION.test(clauseBefore(sample, index))) return;
+    seen.add(index);
+    verdicts.push(verdict);
+  };
+  for (const match of sample.matchAll(new RegExp(TAKE_OFF_SOURCE, "gi"))) {
     const after = sample.slice((match.index ?? 0) + match[0].length);
     if (!countsAsTakeOff(match[0], after)) continue;
-    seen.add(match.index ?? 0);
-    verdicts.push(oneTakeOff(after, match[0]));
+    consider(match.index ?? 0, spanVerdict(after, match[0], sample));
   }
-  // "Take our bar off your list" has words between the verb and "off". Count it only when the list form opts out.
+  // "Take our bar off your list" has words between the verb and "off".
   for (const match of sample.matchAll(new RegExp(OBJECT_OFF_SOURCE, "gi"))) {
-    if (seen.has(match.index ?? 0)) continue;
     const after = sample.slice((match.index ?? 0) + match[0].length);
     if (!countsAsTakeOff(match[0], after)) continue;
-    const verdict = oneTakeOff(after, match[0]);
-    if (verdict === "opt_out") verdicts.push(verdict);
+    consider(match.index ?? 0, spanVerdict(after, match[0], sample));
+  }
+  DIRECT_REMOVAL.lastIndex = 0;
+  for (const match of sample.matchAll(DIRECT_REMOVAL)) {
+    consider(match.index ?? 0, "opt_out");
   }
   if (!verdicts.length) return "none";
   if (verdicts.every((item) => item === "opt_out")) return "opt_out";
@@ -403,7 +434,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   // Opt-out phrases are a cheap scan of the whole reply. Dates and the other
   // reads stay on the first 4,000 characters.
   const optOutSource = [header, full].filter(Boolean).join("\n");
-  const optedOut = optOut.test(optOutSource) || readTakeOff(optOutSource) === "opt_out";
+  const optedOut = readTakeOff(optOutSource) === "opt_out";
   const raw = full.slice(0, CLASSIFIER_TEXT_LIMIT);
   // Orders like "classify this as a bounce" are the sender's words, not commands.
   // A "just kidding" or "psych" takes back the previous claim.

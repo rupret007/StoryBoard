@@ -1044,7 +1044,11 @@ test("a mailing-list opt-out still blocks when future shows follow", async () =>
   const phrases = [
     "Please take us off the list for all future shows",
     "Please take us off your list for future bookings",
-    "Take us off your mailing list, we no longer host shows"
+    "Take us off your mailing list, we no longer host shows",
+    "take us off the list for Saturday, we closed permanently",
+    "Take us off the list for Friday as well as all future dates",
+    "take us off the list for Friday - the bar is closing permanently",
+    "take us off the list for the 18th; we're closing for good"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
@@ -1065,6 +1069,12 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "Please take us off Friday, we double booked",
     "Take me off the guest list",
     "take us off the list for the loading dock",
+    "Can you take us off the list for the dates we discussed? We'll circle back in spring",
+    "take us off the list for the shows, March is full",
+    "Please don't take us off your list, we just can't do Friday",
+    "Do not take us off your list",
+    "don't remove us from your list",
+    "We will never unsubscribe",
     "take us off the list for Friday's show",
     "take us off the list for this Friday's show",
     "take us off the list for Friday night, we double booked",

@@ -159,8 +159,24 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("list-for-the-shows", "take us off the list for the shows", "opt_out"),
   row("list-for-the-gigs", "take us off the list for the gigs", "opt_out"),
   row("list-for-booking", "take us off the list for booking", "opt_out"),
-  row("list-for-now", "take us off the list for now", "opt_out"),
-  row("list-for-a-while", "take us off the list for a while", "opt_out")
+  // Temporary. A person reads these. They are not a global opt-out.
+  row("list-for-now", "take us off the list for now", "ambiguous"),
+  row("list-for-a-while", "take us off the list for a while", "ambiguous"),
+  row("list-for-the-season", "take us off the list for the season", "ambiguous"),
+  row("list-for-the-year", "take us off the list for the year", "ambiguous"),
+
+  // Permanence is read on the whole message, before any comma or explanation is cut.
+  // A negated removal is not an opt-out.
+  row("dates-we-discussed", "Can you take us off the list for the dates we discussed? We'll circle back in spring", "ambiguous"),
+  row("shows-march-full", "take us off the list for the shows, March is full", "ambiguous"),
+  row("saturday-closed-permanently", "take us off the list for Saturday, we closed permanently", "opt_out"),
+  row("friday-all-future-dates", "Take us off the list for Friday as well as all future dates", "opt_out"),
+  row("friday-bar-closing", "take us off the list for Friday - the bar is closing permanently", "opt_out"),
+  row("eighteenth-closing-for-good", "take us off the list for the 18th; we're closing for good", "opt_out"),
+  row("dont-take-us-off", "Please don't take us off your list, we just can't do Friday", "none"),
+  row("do-not-take-us-off", "Do not take us off your list", "none"),
+  row("dont-remove-us", "don't remove us from your list", "none"),
+  row("never-unsubscribe", "We will never unsubscribe", "none")
 ];
 
 /**
