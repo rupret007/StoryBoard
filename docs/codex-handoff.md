@@ -27,6 +27,31 @@ Current [dependency security assessment](dependency-security-assessment-2026-09-
 records fresh advisory counts, actual runtime/build paths and feature/deployment
 reassessment gates. No dependency upgrade or blanket security clearance is implied.
 
+### Campaign pitches missing a follow-up date are repaired, not refused generically
+
+Some pending campaign pitch approvals (`outbound_email_send_batch` /
+`outbound_email_batch`) were saved with `campaign.recipients` holding only
+`recipientId`. Approve and send then failed with a flattened schema error, and
+Approvals showed "StoryBoard refused this pitch." with nothing logged. Now:
+`ApprovalsService.createMany` fills a missing `followUpDueAt` in the same
+transaction (recipient's own date, else now + `defaultFollowUpDays`) or refuses
+with a readable 400. Approve, approve-to-send and execute refuse an invalid
+saved pitch with a plain sentence that starts with
+`OUTBOUND_PAYLOAD_INVALID_PREFIX` and ends with "Nothing was sent.", and log a
+warning with the approval id and issue paths and codes only. Approvals shows
+that reason and a repair step. Existing rows are fixed by an audited,
+dry-run-first backfill (never run against a real database from an agent session):
+
+```bash
+pnpm --filter @storyboard/shared build
+pnpm exec node scripts/backfill-approval-followup-due-at.mjs [--artist-id <id>] [--statuses proposed,pending[,approved]] [--apply] (--apply requires --artist-id; approved-but-never-executed pitches are included only with --statuses)
+```
+
+Rationale and scope: [`developer-runbook.md`](developer-runbook.md#pitch-follow-up-dates-campaign-approvals).
+Helpers: `packages/shared/src/approval-follow-up-due.ts`,
+`packages/shared/src/approval-follow-up-backfill.ts`. Drafts-only and the
+approval gate are unchanged; nothing is sent automatically.
+
 ### Day-of task due dates no longer shift by a day on phone
 
 The Band operations day-of (show-day) view's **Advance work** panel rendered
