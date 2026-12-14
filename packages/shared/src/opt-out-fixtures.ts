@@ -29,7 +29,7 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("try-again-later", "Take us off. Try again later", "opt_out"),
   row("list-then-june", "Please take me off your list. How about June 8?", "opt_out"),
   row("move-the-date", "can you take us off the 12th and move us to the 19th?", "schedule"),
-  row("hold-list", "take us off the hold list for the 18th", "schedule"),
+  row("hold-list", "take us off the hold list for the 18th", "ambiguous"),
   row("friday-double", "Please take us off Friday, we double booked", "schedule"),
   row("the-12th", "TAKE US OFF THE 12TH", "schedule"),
   row("monday", "take us off Monday", "schedule"),
@@ -79,7 +79,7 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("newsletter-next-friday", "take us off our newsletter list for next Friday", "opt_out"),
   row("list-all-future-no-longer", "TAKE US OFF THE LIST, all future, no longer", "opt_out"),
   row("e-mail-list", "please take me off your e-mail list for all future shows", "opt_out"),
-  row("hold-list-future", "take us off the hold list for all future shows", "schedule"),
+  row("hold-list-future", "take us off the hold list for all future shows", "ambiguous"),
   row("friday-no-longer", "take us off Friday, we no longer need the 18th", "schedule"),
   row("future-shows-without-list", "take us off all future shows", "schedule"),
   row("guest-list-future", "take us off the guest list for future shows", "ambiguous"),
@@ -97,7 +97,16 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("want-off", "We want off your list", "opt_out"),
   row("this-address", "Take this address off your list", "opt_out"),
   row("drop-off-friday", "Please drop us off Friday", "schedule"),
-  row("get-off-hold-list", "Please get us off the hold list", "schedule")
+  row("get-off-hold-list", "Please get us off the hold list", "ambiguous"),
+
+  // Red team, second pass. "off of" is the list. A named thing taken off the list is too.
+  // A hold list is for a person, not a reschedule.
+  row("off-of-your-list", "Please take us off of your list.", "opt_out"),
+  row("our-bar", "Take our bar off your list.", "opt_out"),
+  row("our-venue", "Take our venue off your list.", "opt_out"),
+  row("my-name", "Take my name off your list.", "opt_out"),
+  row("this-email", "Take this email off your list.", "opt_out"),
+  row("your-hold-list", "Take us off your hold list.", "ambiguous")
 ];
 
 /**

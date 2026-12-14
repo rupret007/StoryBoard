@@ -11,9 +11,10 @@ const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|op
  * ("off your/the/our/this list", optionally mailing, email, newsletter or
  * contact), or when the clause ends there. The word right before "list"
  * must not be hold, guest, waiting, wait or roster. Words after the list
- * ("future shows", "bookings", "no longer") do not cancel it. A date, hold,
- * show or booking with no list is a schedule change. A guest list, a roster
- * or "for a while" is ambiguous and must not auto-block.
+ * ("future shows", "bookings", "no longer") do not cancel it. "Off of" is
+ * the same list, and so is "take our bar off your list". A date, show or
+ * booking with no list is a schedule change. A hold list is not: a person
+ * reads it. A guest list, a roster or "for a while" is the same.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
@@ -23,6 +24,8 @@ export const CLASSIFIER_TEXT_LIMIT = 4_000;
  * decide list versus schedule.
  */
 const TAKE_OFF_SOURCE = "\\b(?:(?:take|get|drop)\\s+(?:(?:me|us|this(?:\\s+address)?)\\s+)?off|want\\s+off)\\b";
+/** "Take our bar / my name / this email off your list." The words between the verb and "off" are the thing being removed. A hit counts only when what follows is a mailing list. */
+const OBJECT_OFF_SOURCE = "\\b(?:take|get|drop)\\s+(?:[a-z]+\\s+){1,4}off\\b";
 const LIST_DETERMINER = new Set(["your", "the", "our", "this"]);
 const LIST_KIND = new Set(["mailing", "email", "newsletter", "contact"]);
 const LIST_BLOCKER = new Set(["hold", "holds", "guest", "guests", "waiting", "wait", "roster"]);
@@ -72,7 +75,11 @@ function oneTakeOff(after: string): Exclude<TakeOffRead, "none"> {
   }
   const clause = (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
   const tokens = takeOffTokens(clause);
-  if (mailingListAtStart(tokens)) return "opt_out";
+  // "off of your list" is the same list as "off your list".
+  const listed = tokens[0] === "of" ? tokens.slice(1) : tokens;
+  if (mailingListAtStart(listed)) return "opt_out";
+  // Dropping a hold list is not a date move. A person reads it, and nothing is blocked.
+  if (listed.some((token, index) => token === "list" && (listed[index - 1] === "hold" || listed[index - 1] === "holds"))) return "ambiguous";
   if (politenessOnly(tokens)) return "opt_out";
   if (tokens.some((token) => UNCLEAR_TOKEN.has(token))) return "ambiguous";
   if (tokens.some(scheduleToken)) return "schedule";
@@ -83,8 +90,15 @@ function oneTakeOff(after: string): Exclude<TakeOffRead, "none"> {
 export function readTakeOff(text: string): TakeOffRead {
   const sample = text.slice(0, CLASSIFIER_TEXT_LIMIT);
   const matches = [...sample.matchAll(new RegExp(TAKE_OFF_SOURCE, "gi"))];
-  if (!matches.length) return "none";
+  const seen = new Set(matches.map((match) => match.index ?? 0));
   const verdicts = matches.map((match) => oneTakeOff(sample.slice((match.index ?? 0) + match[0].length)));
+  // "Take our bar off your list" has words between the verb and "off". Count it only when the list form opts out, so a date move that never matched before stays untouched.
+  for (const match of sample.matchAll(new RegExp(OBJECT_OFF_SOURCE, "gi"))) {
+    if (seen.has(match.index ?? 0)) continue;
+    const verdict = oneTakeOff(sample.slice((match.index ?? 0) + match[0].length));
+    if (verdict === "opt_out") verdicts.push(verdict);
+  }
+  if (!verdicts.length) return "none";
   if (verdicts.every((item) => item === "opt_out")) return "opt_out";
   if (verdicts.every((item) => item === "schedule")) return "schedule";
   return "ambiguous";

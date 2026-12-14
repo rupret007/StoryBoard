@@ -185,7 +185,7 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
   ];
   for (const text of optOuts) assert.equal(classify("", text, "2026-12-13").kind, "opt_out", text);
   const schedules = [
-    "can you take us off the 12th and move us to the 19th?", "take us off the hold list for the 18th",
+    "can you take us off the 12th and move us to the 19th?",
     "Please take us off Friday, we double booked", "TAKE US OFF THE 12TH", "take us off Monday",
     "take us off the 18th", "please take me off Dec 12", "take us off the calendar for Saturday",
     "take us off the show on the 19th", "take us off the booking", "Take us off hold",
@@ -198,6 +198,7 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     assert.notEqual(classify("", text, "2026-12-13").kind, "opt_out", text);
   }
   const ambiguous = [
+    "take us off the hold list for the 18th", "Take us off your hold list.",
     "take us off the roster", "take me off now", "please take us off something", "Take me off the guest list",
     "take us off for a while", "take us off the rotation", "take us off the list and take us off Friday",
     "TAKE ME OFF THE GUEST LIST", "take us off?? wait, the guest list", "take us off their roster."
