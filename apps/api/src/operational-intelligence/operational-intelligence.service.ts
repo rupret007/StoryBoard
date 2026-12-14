@@ -8,6 +8,7 @@ import {
 import { APPROVAL_RECONCILIATION_CONCLUSIVE_OUTCOMES } from "../approvals/approval-reconciliation";
 import { ApprovalStatus, BookingStage, TaskStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
+import { plural } from "./plural";
 import { TasksService } from "../tasks/tasks.service";
 import { URGENT_TELEGRAM_RULES } from "../workflow-automation/urgent-channel.constants";
 import { WorkflowTelegramService } from "../workflow-automation/workflow-telegram.service";
@@ -398,7 +399,7 @@ export class OperationalIntelligenceService {
       factors.push({
         code: "overdue_tasks",
         impact,
-        detail: `${overdue.length} task(s) past due (after grace).`
+        detail: `${plural(overdue.length, "task")} past due (after grace).`
       });
     }
     if (stale.length > 0) {
@@ -407,7 +408,7 @@ export class OperationalIntelligenceService {
       factors.push({
         code: "stale_followups",
         impact,
-        detail: `${stale.length} incomplete task(s) stale (${staleDays}+ days without update).`
+        detail: `${stale.length} incomplete ${stale.length === 1 ? "task" : "tasks"} stale (${staleDays}+ days without update).`
       });
     }
     if (approvalAttention.needsReconciliation > 0) {
@@ -608,7 +609,7 @@ export class OperationalIntelligenceService {
         severity: input.meetsApprovalAgingUrgent ? "high" : "med"
       });
     }
-    if (input.eventReadinessRiskCount > 0) actions.push({ id: "event-readiness", title: "Resolve upcoming show readiness", reason: `${input.eventReadinessRiskCount} confirmed event(s) in the next 14 days have unknown/unavailable people or no advance work.`, href: "/operations", severity: "high" });
+    if (input.eventReadinessRiskCount > 0) actions.push({ id: "event-readiness", title: "Resolve upcoming show readiness", reason: `${plural(input.eventReadinessRiskCount, "confirmed event")} in the next 14 days ${input.eventReadinessRiskCount === 1 ? "has" : "have"} unknown/unavailable people or no advance work.`, href: "/operations", severity: "high" });
     if (input.overdueInvoiceCount > 0) actions.push({ id: "invoice-overdue", title: "Collect overdue balances", reason: `${input.overdueInvoiceCount} invoice(s) are overdue with money still outstanding.`, href: "/operations", severity: "high" });
     if (input.overdueProjectCount > 0) actions.push({ id: "projects-overdue", title: "Re-plan overdue projects", reason: `${input.overdueProjectCount} active project(s) passed their deadline.`, href: "/operations", severity: "med" });
     if (input.unreadBookingReplyCount > 0) actions.push({ id: "booking-replies-unread", title: "Review new booking replies", reason: `${input.unreadBookingReplyCount} tracked campaign repl${input.unreadBookingReplyCount === 1 ? "y is" : "ies are"} waiting for a response.`, href: "/booking-inbox", severity: "high" });
@@ -616,7 +617,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "tasks-overdue",
         title: "Catch up on overdue tasks",
-        reason: `${input.overdueCount} task(s) are past due — reduces booking health and follow-up risk.`,
+        reason: `${plural(input.overdueCount, "task")} ${input.overdueCount === 1 ? "is" : "are"} past due — reduces booking health and follow-up risk.`,
         href: "/tasks",
         severity: input.meetsOverdueClusterUrgent ? "high" : "med"
       });
@@ -625,7 +626,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "tasks-stale",
         title: "Refresh stale follow-ups",
-        reason: `${input.staleCount} task(s) haven't been updated in a while — momentum is slipping.`,
+        reason: `${plural(input.staleCount, "task")} ${input.staleCount === 1 ? "hasn't" : "haven't"} been updated in a while — momentum is slipping.`,
         href: "/tasks",
         severity: input.meetsStaleClusterUrgent ? "high" : "med"
       });
@@ -648,7 +649,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "pipeline-move",
         title: "Move stalled pipeline deals",
-        reason: `${stuck.length} active opportunity/opportunities in outreach/conversation — define the next step or close loop.`,
+        reason: `${plural(stuck.length, "active opportunity", "active opportunities")} in outreach/conversation — define the next step or close loop.`,
         href: "/booking",
         severity: "low"
       });
