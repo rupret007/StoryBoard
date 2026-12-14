@@ -8,7 +8,7 @@
  *
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
-import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, readTakeOff, stackedNeverExcept } from "./booking-agent-replies";
+import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, isQuotedReplyLine, readTakeOff, stackedNeverExcept } from "./booking-agent-replies";
 import { asksForLinks, hearsFromYouLater } from "./reply-read-core";
 import { detectAutomated } from "./reply-signals";
 import { readRepitchLater, repitchLaterCopy, type RepitchLater } from "./repitch-later";
@@ -692,7 +692,7 @@ function ownPart(body: string) {
   for (const [index, raw] of source.entries()) {
     const line = raw.trim();
     if (line.startsWith(">")) break;
-    if (/^on .+ wrote:$/i.test(line) || (/^on /i.test(line) && /wrote:$/i.test(source[index + 1]?.trim() ?? ""))) break;
+    if (isQuotedReplyLine(line, source[index + 1]?.trim() ?? "")) break;
     if (/^(?:-{2,}\s*)?(?:original message|forwarded message|begin forwarded message)/i.test(line) || /^from:\s/i.test(line)) break;
     lines.push(line);
   }

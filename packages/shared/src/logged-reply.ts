@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { classifyBookingAgentReply, readTakeOff } from "./booking-agent-replies";
+import { classifyBookingAgentReply, ownWords, readTakeOff } from "./booking-agent-replies";
 import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
 import { readRepitchLater, type RepitchLater } from "./repitch-later";
 import { asksForLinks, hearsFromYouLater } from "./reply-read-core";
@@ -153,10 +153,14 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
     return { intent: "needs_info", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: false };
   }
   let intent: LoggedReplyIntent = "unknown";
+  // Interest has to be in the sender's own words. A header, a quote, or an
+  // empty strip cannot make the reply interested.
+  const sender = ownWords(text).trim();
+  const senderInterested = sender !== "" && (Boolean(readLoggedReplyDate(sender, today)) || INTERESTED.test(sender));
   if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";
   else if (DECLINE.test(text) && !proposedDate) intent = "decline";
   else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
-  else if (proposedDate || INTERESTED.test(text)) intent = "interested";
+  else if (senderInterested) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
   // A removal is not interest and not a close. One night is a schedule change.
   // Anything else stays with a person. Neither is a nurture.

@@ -8,17 +8,17 @@ const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
 /**
  * One removal decision for every reader. A span is take/remove/drop/get
  * us/me/our <thing> off a list, unsubscribe, stop emailing, or the same
- * family, read on the sender's own words. Quoted mail, a forwarded
- * block, and a signature are not the sender. A span is negated only when
- * a single negator sits on its verb. "Why not" and "don't not" are not
- * refusals. A shutdown anywhere (closed permanently, closing for good,
- * shutting down, out of business, no longer booking music, and the same
- * family) makes a mailing-list removal an opt-out. "for good" counts only
- * when it ends the clause. "every Monday", "closed Mondays", and "shut
- * down early" do not. An occasion on the removal is a reschedule unless
- * a shutdown is present. A later sentence that keeps them on, or takes it
- * back, is for a person, unless that sentence escalates to "for good".
- * "drop" and "get" count only in front of a list.
+ * family, read on the sender's own words. A real quote header, a forwarded
+ * block, and a long signature are not the sender. "On Friday we wrote:"
+ * is the sender. A span is negated only when a single negator sits on its
+ * verb. "Why not" and "don't not" are not refusals. A shutdown anywhere
+ * makes a mailing-list removal an opt-out. "for good" counts only when it
+ * ends the clause, including before a dash or a colon. An occasion on the
+ * removal is a reschedule unless a shutdown is present. A later sentence
+ * that keeps them on, narrows it to one night, or takes it back is for a
+ * person, unless that sentence escalates to "for good". Empty sender text
+ * with a removal in what was stripped is for a person. "drop" and "get"
+ * count only in front of a list.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
@@ -181,7 +181,7 @@ function forGoodIsPermanent(text: string): boolean {
   for (const match of text.matchAll(/\bfor good\b/gi)) {
     let rest = text.slice((match.index ?? 0) + match[0].length);
     rest = rest.replace(/^(?:\s|\p{Extended_Pictographic}|\uFE0F|\u200D)+/u, "");
-    if (rest === "" || /^[,.!?;:]/.test(rest) || FOR_GOOD_POLITE.test(rest)) return true;
+    if (rest === "" || /^[,.!?;:]/.test(rest) || /^[-—–](?:\s|$)/.test(rest) || FOR_GOOD_POLITE.test(rest)) return true;
   }
   return false;
 }
@@ -247,17 +247,93 @@ function removalReversal(text: string): "escalate" | "retract" | null {
     if (seenRemoval && removes && endsForGood) return "escalate";
     if (seenRemoval && /\b(?:keep us on|just kidding|never mind|on second thought|we(?:'d| would) love to)\b/i.test(sentence)) return "retract";
     if (seenRemoval && /\bactually\b/i.test(sentence) && /\b(?:just for|only for|keep us)\b/i.test(sentence)) return "retract";
+    if (seenRemoval && isScopeCorrection(sentence)) return "retract";
     if (removes) seenRemoval = true;
   }
   return null;
 }
 
 const HEDGED_REMOVAL = /\b(?:it'?s |it is )?not that\b[\s\S]{0,120}\b(?:don't|do not|dont)\b|\b(?:can't|cannot|can not) say\b[\s\S]{0,120}\b(?:don't|do not|dont)\b/i;
+const SCOPE_CORRECTION = new RegExp(`^(?:no[,\\s]+)?(?:i mean(?:t)?[,\\s]+)?(?:just|only)(?:\\s+(?:for|this|the|that))?\\s+(?:(?:this|the|that)\\s+)?(?:${WEEKDAY_WORD}|tonight|tomorrow|\\d{1,2}(?:st|nd|rd|th)?)$`, "i");
+const QUOTE_NAME_SKIP = new Set(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "we", "i", "us", "our", "my", "me", "the", "a", "an", "and", "at", "am", "pm", "day"]);
 
-/** Drop quoted replies, forwarded blocks, and signature lines. The sender's words only. */
-function ownWords(text: string): string {
-  const cut = text.split(/\s+(?:On\s+[\s\S]{0,300}?wrote:|(?:-{2,}\s*)?(?:Original Message|Begin forwarded message|Forwarded message))\s*/i)[0] ?? "";
-  return authoredBody(cut);
+/** "No, just Friday" / "Only for the 18th": a later sentence that narrows a removal to one night. */
+function isScopeCorrection(sentence: string): boolean {
+  const cleaned = sentence.replace(/[.!?]+$/g, "").replace(/(?:\s*,\s*|\s+)(?:thanks|thank you|please)\s*$/i, "").trim();
+  if (/\b(?:take|get|drop|unsubscribe|remove|stop)\b/i.test(cleaned)) return false;
+  return SCOPE_CORRECTION.test(cleaned);
+}
+
+/** A quote header names a date, an email, or a person. "On Friday we wrote" does not. */
+function realQuoteHeader(span: string): boolean {
+  if (/@/.test(span) || /\b(?:19|20)\d{2}\b/.test(span) || /\b\d{1,2}:\d{2}\b/.test(span)) return true;
+  if (/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(span)) return true;
+  const names = span.match(/\b[A-Z][a-zA-Z]+\b/g) ?? [];
+  return names.some((word) => !QUOTE_NAME_SKIP.has(word.toLowerCase()));
+}
+
+function lineEndsRealQuote(line: string): boolean {
+  const wrote = /^(.+?)\s+wrote:$/i.exec(line.trim());
+  if (!wrote) return false;
+  return realQuoteHeader((wrote[1] ?? "").replace(/^on\s+/i, ""));
+}
+
+/** A line that starts quoted mail: a real "On … wrote:" header, or "On <date>" wrapped onto the next line. */
+export function isQuotedReplyLine(line: string, next = ""): boolean {
+  if (lineEndsRealQuote(line)) return true;
+  return /^on\b/i.test(line.trim()) && lineEndsRealQuote(next);
+}
+
+function cutRealQuote(text: string): string {
+  const forward = /(?:^|\s)(?:-{2,}\s*)?(?:Original Message|Begin forwarded message|Forwarded message)\b/i.exec(text);
+  let end = forward?.index ?? text.length;
+  for (const match of text.matchAll(/(?:^|\s)On\s+([\s\S]{0,300}?)\s+wrote:/gi)) {
+    const at = match.index ?? 0;
+    if (at >= end || !realQuoteHeader(match[1] ?? "")) continue;
+    const rest = text.slice(at + match[0].length).replace(/^[ \t]+/, "");
+    if (rest !== "" && !rest.startsWith(">") && !rest.startsWith("\n")) continue;
+    end = at;
+    break;
+  }
+  return text.slice(0, end);
+}
+
+function textHasRemoval(text: string): boolean {
+  if (new RegExp(TAKE_OFF_SOURCE, "i").test(text) || new RegExp(OBJECT_OFF_SOURCE, "i").test(text)) return true;
+  DIRECT_REMOVAL.lastIndex = 0;
+  return DIRECT_REMOVAL.test(text);
+}
+
+/** A removal under a short "--" signature is not the sender's sentence, and it is not nothing. */
+function shortSignatureRemoval(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  const cut = lines.findIndex((line) => /^-{2,}\s*$/.test(line.trim()));
+  if (cut < 0) return false;
+  const signature = lines.slice(cut + 1).map((line) => line.trim()).filter(Boolean);
+  return signature.length > 0 && signature.length <= 6 && textHasRemoval(signature.join("\n"));
+}
+
+/** "Dana / Owner / Remove me from list?" is a signature question, not a list removal. */
+function questionOnSignature(text: string, index: number): boolean {
+  const lineStart = text.lastIndexOf("\n", Math.max(0, index - 1)) + 1;
+  const lineEnd = text.indexOf("\n", index);
+  const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
+  const mark = line.indexOf("?");
+  if (mark < 0 || index - lineStart > mark) return false;
+  const above = text.slice(0, lineStart).split(/\n/).map((row) => row.trim()).filter(Boolean);
+  const labels: string[] = [];
+  for (let cursor = above.length - 1; cursor >= 0 && labels.length < 4; cursor -= 1) {
+    const row = above[cursor] ?? "";
+    if (/[.!?]$/.test(row) || row.includes(":") || row.split(/\s+/).length > 4 || row.length > 40) break;
+    labels.push(row);
+  }
+  // A name and a title. One short line, or a "Re:" subject, is not a signature.
+  return labels.length >= 2;
+}
+
+/** Drop a real quoted reply, a forwarded block, and a signature. The sender's words only. */
+export function ownWords(text: string): string {
+  return authoredBody(cutRealQuote(text));
 }
 
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
@@ -326,13 +402,16 @@ function spanVerdict(after: string, matched: string, full: string): Exclude<Take
  */
 export function readTakeOff(text: string): TakeOffRead {
   const sample = ownWords(text).normalize("NFKC").replace(/[‘’]/g, "'");
+  // A leading header or a quote with nothing of the sender's own is not a decision.
+  // A removal in what was stripped still needs a person. It is not an opt-out.
+  if (!sample.trim()) return textHasRemoval(text) ? "ambiguous" : "none";
   const seen = new Set<number>();
   const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
   const consider = (index: number, verdict: Exclude<TakeOffRead, "none">) => {
     if (seen.has(index)) return;
     if (removalIsNegated(sample, index)) return;
     seen.add(index);
-    verdicts.push(verdict);
+    verdicts.push(questionOnSignature(sample, index) ? "ambiguous" : verdict);
   };
   for (const match of sample.matchAll(new RegExp(TAKE_OFF_SOURCE, "gi"))) {
     const after = sample.slice((match.index ?? 0) + match[0].length);
@@ -352,7 +431,7 @@ export function readTakeOff(text: string): TakeOffRead {
   const reversal = removalReversal(sample);
   if (reversal === "escalate") return "opt_out";
   if (reversal === "retract" || HEDGED_REMOVAL.test(sample)) return "ambiguous";
-  if (!verdicts.length) return "none";
+  if (!verdicts.length) return shortSignatureRemoval(text) ? "ambiguous" : "none";
   // One occasion, and nothing else, is a reschedule. A permanent removal
   // wins over an unclear second span. A mix of opt-out and reschedule stays
   // with a person. A live removal is never "none".
@@ -373,7 +452,7 @@ const monthNames = ["january", "february", "march", "april", "may", "june", "jul
 const month = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/gi;
 const relative = /\b(?:today|tomorrow|(?:next|this) (?:week|month|weekend)|(?:(?:next|this) )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
 
-const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|.+ wrote:|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
+const mailBoundary = /^(?:-{2,}|_{3,}|sent from my .+|(?:from|sent|date|subject|to):.*|begin forwarded message:|(?:-+\s*)?(?:forwarded|original) message:?(?:\s*-+)?)$/i;
 const signOff = /^(?:thanks|thank you|best(?: regards)?|regards|cheers),$/i;
 /** A sentence that is only "never", not "never book Mondays" or "never been more sure". */
 const STANDALONE_NEVER = /(?:^|[.!?]\s+)never[.!]+/i;
@@ -444,8 +523,7 @@ export function authoredBody(body: string) {
   const source = body.split(/\r?\n/).map((line) => line.trim());
   for (const [index, line] of source.entries()) {
     if (!line || line.startsWith(">")) continue;
-    const wrappedQuote = /^on /i.test(line) && /.+ wrote:$/i.test(source[index + 1] ?? "");
-    if (mailBoundary.test(line) || wrappedQuote || (lines.length && signOff.test(line))) break;
+    if (mailBoundary.test(line) || isQuotedReplyLine(line, source[index + 1] ?? "") || (lines.length && signOff.test(line))) break;
     lines.push(line);
   }
   return lines.join("\n");

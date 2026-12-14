@@ -216,7 +216,21 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("closed-sundays", "We're closed Sundays, take us off the list for Sunday night", "schedule"),
   row("not-booking-friday", "We are not booking right now, take us off the list for Friday", "ambiguous"),
   row("shows-on-friday", "take us off the list for shows on Friday", "schedule"),
-  row("friday-or-saturday", "take us off the list for Friday or Saturday", "schedule")
+  row("friday-or-saturday", "take us off the list for Friday or Saturday", "schedule"),
+
+  // A later one-night correction, an empty sender, and a short signature.
+  row("no-just-friday", "take us off the list for good?\nNo, just Friday.", "ambiguous"),
+  row("no-only-friday", "take us off the list for good. No, only Friday", "ambiguous"),
+  row("just-friday", "take us off the list. Just Friday.", "ambiguous"),
+  row("i-mean-this-friday", "Please take us off your list. I mean just this Friday", "ambiguous"),
+  row("only-for-18th", "take us off the list for good. Only for the 18th", "ambiguous"),
+  row("outlook-header", "From: The Band\nSent: Tuesday\nSubject: Booking\n\nPlease take us off your list.", "ambiguous"),
+  row("sig-dash-removal", "Thanks for reaching out.\n--\nDana\nBooking Manager\nPlease take us off your list", "ambiguous"),
+  row("for-good-dash", "take us off the list for good - we are done", "opt_out"),
+  row("for-good-emdash", "take us off the list for good — we are done", "opt_out"),
+  row("sig-question", "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed", "ambiguous"),
+  row("on-friday-we-wrote", "On Friday we wrote: please take us off your list. We meant it.", "opt_out"),
+  row("on-monday-we-wrote", "On Monday we wrote: take us off the list for good", "opt_out")
 ];
 
 /**

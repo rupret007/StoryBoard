@@ -284,7 +284,11 @@ test("a one-night removal does not read as interest and does not close the hold"
     ["Example Closed Mondays", "we're closed Mondays, take us off the list for Monday"],
     ["Example Kitchen Friday", "take us off the list for Friday, the kitchen is closed that night"],
     ["Example Closed Sundays", "We're closed Sundays, take us off the list for Sunday night"],
-    ["Example Not Booking Friday", "We are not booking right now, take us off the list for Friday"]
+    ["Example Not Booking Friday", "We are not booking right now, take us off the list for Friday"],
+    ["Example Just Friday", "take us off the list for good?\nNo, just Friday."],
+    ["Example Outlook Header", "From: The Band\nSent: Tuesday\nSubject: Booking\n\nPlease take us off your list."],
+    ["Example Signature Removal", "Thanks for reaching out.\n--\nDana\nBooking Manager\nPlease take us off your list"],
+    ["Example Signature Question", "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed"]
   ];
   for (const [name, text] of phrases) {
     const held = await heldPitch(ctx, name);
