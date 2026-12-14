@@ -117,7 +117,7 @@ test("a member logs a phone reply; it is read, lands in Needs you, and the pitch
   assert.equal(item.from, "Example Hall");
 
   const event = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: stored.id, action: "booking_reply.logged" } });
-  assert.deepEqual(event.metadata, { recipientId: hall.id, channel: "phone", intent: "offer", readIntent: "offer", corrected: false, hasDate: true, hasFee: true });
+  assert.deepEqual(event.metadata, { recipientId: hall.id, channel: "phone", intent: "offer", readIntent: "offer", corrected: false, hasDate: true, hasFee: true, repitchOn: null });
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging sends nothing");
   assert.equal(ctx.mailbox.realProviderCalls, 0);
 });
