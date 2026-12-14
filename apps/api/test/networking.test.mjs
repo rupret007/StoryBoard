@@ -1,0 +1,317 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
+import test from "node:test";
+import { ConfigService } from "@nestjs/config";
+import { FastifyAdapter } from "@nestjs/platform-fastify";
+import { Test } from "@nestjs/testing";
+
+const require = createRequire(import.meta.url);
+const { AuthService } = require("../dist/auth/auth.service.js");
+const { SignupPolicyService } = require("../dist/auth/signup-policy.service.js");
+const { MembershipService } = require("../dist/auth/membership.service.js");
+const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
+const { SessionAuthGuard } = require("../dist/auth/session-auth.guard.js");
+const { signSessionPayload } = require("../dist/auth/session-cookie.js");
+const { NetworkingController } = require("../dist/networking/networking.controller.js");
+const { NetworkingService } = require("../dist/networking/networking.service.js");
+const { PrismaService } = require("../dist/prisma/prisma.service.js");
+
+const active = "band-a";
+const other = "band-b";
+const operatorId = "operator-1";
+
+function memory() {
+  let n = 0;
+  const id = () => `id-${++n}`;
+  const connections = [];
+  const links = [];
+  const touches = [];
+  const ledger = [];
+  const contacts = [
+    { id: "contact-a", artistId: active, fullName: "Booker", email: "booker@example.com" },
+    { id: "contact-b", artistId: other, fullName: "Other", email: "other@example.com" },
+    { id: "contact-out", artistId: active, fullName: "Opt Out", email: "optout@example.com" }
+  ];
+  const venues = [
+    { id: "venue-a", artistId: active, name: "Tower Theatre", city: "Oklahoma City", doNotContact: false, relationshipTier: null },
+    { id: "venue-dnc", artistId: active, name: "Closed Room", city: "Oklahoma City", doNotContact: true, relationshipTier: null },
+    { id: "venue-b", artistId: other, name: "Other Room", city: "Dallas", doNotContact: false, relationshipTier: null }
+  ];
+  const optOuts = [{ id: "opt-1", artistId: active, kind: "email", value: "optout@example.com", source: "manual" }];
+  const audits = [];
+  const approvals = [];
+  const prospects = [];
+  const artist = { id: active, name: "Rad Dad" };
+  const profile = { artistId: active, genres: ["punk"] };
+
+  const match = (row, where) => {
+    if (!where) return true;
+    if (where.NOT && match(row, where.NOT)) return false;
+    for (const [key, expected] of Object.entries(where)) {
+      if (key === "NOT") continue;
+      if (expected && typeof expected === "object" && !(expected instanceof Date)) {
+        if ("in" in expected && !expected.in.includes(row[key])) return false;
+        else if ("not" in expected && row[key] === expected.not) return false;
+        else if ("gt" in expected && !(row[key] > expected.gt)) return false;
+        else if ("gte" in expected && !(row[key] >= expected.gte)) return false;
+        else if ("lte" in expected && !(row[key] <= expected.lte)) return false;
+        else if (!("in" in expected) && !("not" in expected) && !("gt" in expected) && !("gte" in expected) && !("lte" in expected)) {
+          if (row[key] == null || !match(row[key], expected)) return false;
+        }
+      } else if (row[key] !== expected) return false;
+    }
+    return true;
+  };
+
+  const presentConnection = (row) => ({
+    ...row,
+    contact: contacts.find((contact) => contact.id === row.contactId) ?? null,
+    venues: links.filter((link) => link.connectionId === row.id).map((link) => ({
+      ...link, venue: venues.find((venue) => venue.id === link.venueId) ?? null
+    })),
+    introducedBy: (() => {
+      const intro = connections.find((item) => item.id === row.introducedById);
+      return intro ? { id: intro.id, name: intro.name, artistId: intro.artistId } : null;
+    })(),
+    introduced: connections.filter((item) => item.introducedById === row.id).map((item) => ({ id: item.id, name: item.name, kind: item.kind }))
+  });
+  const presentTouch = (row) => ({
+    ...row,
+    approvalRequest: approvals.find((approval) => approval.id === row.approvalRequestId) ?? null
+  });
+
+  const client = {
+    networkConnection: {
+      findMany: async ({ where }) => connections.filter((row) => match(row, where)).map(presentConnection),
+      findFirst: async ({ where }) => {
+        const row = connections.find((item) => match(item, where));
+        return row ? presentConnection(row) : null;
+      },
+      findUnique: async ({ where }) => {
+        const key = where.artistId_kind_nameKey;
+        const row = key
+          ? connections.find((item) => item.artistId === key.artistId && item.kind === key.kind && item.nameKey === key.nameKey)
+          : connections.find((item) => item.id === where.id);
+        return row ? { id: row.id, status: row.status, nameKey: row.nameKey } : null;
+      },
+      create: async ({ data }) => {
+        const row = { id: id(), createdAt: new Date(), updatedAt: new Date(), doNotContact: false, doNotContactReason: null, doNotContactAt: null, sceneRole: null, contactId: null, homeCity: null, genres: [], reach: null, link: null, introducedById: null, introducedByNote: null, notes: null, sourceMetadata: null, ...data };
+        connections.push(row);
+        return row;
+      },
+      update: async ({ where, data }) => {
+        const row = connections.find((item) => item.id === where.id);
+        if (data.contact?.connect) row.contactId = data.contact.connect.id;
+        if (data.contact?.disconnect) row.contactId = null;
+        if (data.introducedBy?.connect) row.introducedById = data.introducedBy.connect.id;
+        if (data.introducedBy?.disconnect) row.introducedById = null;
+        const { contact, introducedBy, ...rest } = data;
+        void contact; void introducedBy;
+        Object.assign(row, rest, { updatedAt: new Date() });
+        return row;
+      }
+    },
+    networkConnectionVenue: {
+      deleteMany: async ({ where }) => {
+        const before = links.length;
+        for (let index = links.length - 1; index >= 0; index -= 1) if (links[index].connectionId === where.connectionId) links.splice(index, 1);
+        return { count: before - links.length };
+      },
+      createMany: async ({ data }) => { links.push(...data.map((row) => ({ ...row, lastSeenOn: row.lastSeenOn ?? null, createdAt: new Date() }))); return { count: data.length }; },
+      upsert: async ({ where, create, update }) => {
+        const key = where.connectionId_venueId;
+        let row = links.find((link) => link.connectionId === key.connectionId && link.venueId === key.venueId);
+        if (!row) { row = { ...create, createdAt: new Date() }; links.push(row); }
+        else Object.assign(row, update);
+        return row;
+      }
+    },
+    networkTouch: {
+      findMany: async ({ where }) => touches.filter((row) => match(row, where)).map(presentTouch),
+      create: async ({ data }) => {
+        const row = { id: id(), createdAt: new Date(), ask: null, approvalRequestId: null, ...data };
+        touches.push(row);
+        return row;
+      },
+      update: async ({ where, data }) => {
+        const row = touches.find((item) => item.id === where.id);
+        Object.assign(row, data);
+        return row;
+      }
+    },
+    networkLedgerEntry: {
+      findMany: async ({ where }) => ledger.filter((row) => match(row, where)),
+      findFirst: async ({ where }) => ledger.find((row) => match(row, where)) ?? null,
+      create: async ({ data }) => { const row = { id: id(), settledOn: null, ...data }; ledger.push(row); return row; },
+      update: async ({ where, data }) => { const row = ledger.find((item) => item.id === where.id); Object.assign(row, data); return row; }
+    },
+    contact: {
+      findFirst: async ({ where }) => contacts.find((row) => match(row, where)) ?? null,
+      create: async ({ data }) => { const row = { id: id(), ...data }; contacts.push(row); contactCreates.push(row); return row; }
+    },
+    venue: {
+      findMany: async ({ where }) => venues.filter((row) => match(row, where)),
+      findFirst: async ({ where }) => venues.find((row) => match(row, where)) ?? null
+    },
+    bookingMarketSprint: { findMany: async () => [] },
+    bookingOpportunity: { findMany: async () => [] },
+    bookingCampaignRecipient: { findMany: async () => [] },
+    bookingOptOut: {
+      findMany: async ({ where }) => optOuts.filter((row) => match(row, where)),
+      upsert: async ({ where, create }) => {
+        const key = where.artistId_kind_value;
+        let row = optOuts.find((item) => item.artistId === key.artistId && item.kind === key.kind && item.value === key.value);
+        if (!row) { row = { id: id(), ...create }; optOuts.push(row); }
+        return row;
+      }
+    },
+    bookingProspect: {
+      findMany: async ({ where }) => prospects.filter((row) => match(row, where))
+    },
+    artist: { findFirst: async ({ where }) => where.id === artist.id ? artist : null },
+    artistBookingProfile: { findUnique: async () => profile },
+    bandEvent: { findMany: async () => [] },
+    auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
+    operator: { findUnique: async () => ({ id: operatorId, email: "operator@example.com", name: "Operator" }) },
+    artistMembership: {
+      findUnique: async ({ where }) => where.operatorId_artistId.artistId === active ? { role } : null
+    },
+    $transaction: async (fn) => fn(client)
+  };
+  const contactCreates = [];
+  let role = "member";
+  return { client, connections, touches, links, contacts, optOuts, audits, approvals, prospects, contactCreates, setRole: (next) => { role = next; } };
+}
+
+test("networking stays a draft, refuses the wrong band, and refreshes suggestions without creating contacts", async (t) => {
+  const db = memory();
+  const prepared = [];
+  const approvals = {
+    createMany: async (_artistId, specs, options) => {
+      const spec = specs[0];
+      const row = { id: `approval-${db.approvals.length + 1}`, status: "pending", ...spec };
+      db.approvals.push(row);
+      prepared.push(spec);
+      options?.collectCreatedIds?.push(row.id);
+      return [row];
+    },
+    notifyCreatedApprovals() {}
+  };
+  const signingKey = randomBytes(32).toString("hex");
+  const module = await Test.createTestingModule({
+    controllers: [NetworkingController],
+    providers: [
+      AuthService, SignupPolicyService, MembershipService, RolePolicyService, SessionAuthGuard, NetworkingService,
+      { provide: PrismaService, useValue: { client: db.client } },
+      { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: signingKey }) },
+      { provide: require("../dist/approvals/approvals.service.js").ApprovalsService, useValue: approvals }
+    ]
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter(), { logger: false });
+  t.after(() => app.close());
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+
+  const timestamp = Date.now();
+  const cookie = `sb_session=${signSessionPayload({
+    v: 1, operatorId, currentArtistId: active, iat: timestamp, exp: timestamp + 60_000
+  }, signingKey)}`;
+  const headers = { cookie, "x-artist-id": active, "content-type": "application/json" };
+  const call = (method, url, payload, extra = {}) => app.inject({ method, url, headers: { ...headers, ...extra }, ...(payload === undefined ? {} : { payload }) });
+
+  assert.equal((await app.inject({ method: "GET", url: "/networking/connections" })).statusCode, 401);
+  assert.equal((await call("GET", "/networking/connections", undefined, { "x-artist-id": other })).statusCode, 403);
+
+  db.setRole("viewer");
+  assert.equal((await call("GET", "/networking/connections")).statusCode, 200);
+  assert.equal((await call("POST", "/networking/connections", { kind: "band", name: "Bad Genes" })).statusCode, 403);
+  assert.equal((await call("PATCH", "/networking/connections/missing", { notes: "Hi" })).statusCode, 403);
+  assert.equal((await call("POST", "/networking/connections/missing/prepare", {})).statusCode, 403);
+
+  db.setRole("member");
+  const created = await call("POST", "/networking/connections", { kind: "band", name: "Bad Genes", contactId: "contact-a", homeCity: "Oklahoma City" });
+  assert.equal(created.statusCode, 201);
+  const connection = created.json();
+  assert.equal(connection.email, "booker@example.com");
+  assert.equal(connection.nextStep.state, "starter");
+  assert.equal((await call("POST", "/networking/connections", { kind: "band", name: "Cross Band", contactId: "contact-b" })).statusCode, 404);
+  assert.equal((await call("POST", "/networking/connections", { kind: "band", name: "Other Band", venues: [{ venueId: "venue-b", relation: "played" }] })).statusCode, 404);
+
+  const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, { ask: "co_bill" });
+  assert.equal(draft.statusCode, 201);
+  const body = draft.json();
+  assert.equal(prepared.length, 1);
+  assert.deepEqual(Object.keys(prepared[0].payload), ["drafts"]);
+  assert.equal(prepared[0].payload.campaign, undefined);
+  assert.equal(prepared[0].payload.followUp, undefined);
+  assert.equal(prepared[0].actionType, "outbound_email_batch");
+  assert.equal(prepared[0].sourceKey, `network:${connection.id}:${db.touches.find((touch) => touch.connectionId === connection.id).id}`);
+  assert.equal(db.touches.find((touch) => touch.connectionId === connection.id).approvalRequestId, body.approval.id);
+  assert.ok(db.audits.some((audit) => audit.action === "network.starter_prepared" && audit.aggregateType === "NetworkConnection"));
+  const again = await call("POST", `/networking/connections/${connection.id}/prepare`, {});
+  assert.equal(again.statusCode, 409);
+  assert.match(again.body, /Nothing was prepared/);
+
+  const opted = await call("POST", "/networking/connections", { kind: "promoter", name: "Opted Promoter", contactId: "contact-out" });
+  assert.equal(opted.statusCode, 201);
+  const optedDraft = await call("POST", `/networking/connections/${opted.json().id}/prepare`, {});
+  assert.equal(optedDraft.statusCode, 409);
+  assert.match(optedDraft.body, /Nothing was prepared/);
+
+  const blocked = await call("POST", "/networking/connections", { kind: "band", name: "Do Not", contactId: "contact-a" });
+  assert.equal((await call("PATCH", `/networking/connections/${blocked.json().id}`, { doNotContact: true })).statusCode, 200);
+  const blockedDraft = await call("POST", `/networking/connections/${blocked.json().id}/prepare`, {});
+  assert.equal(blockedDraft.statusCode, 409);
+  assert.match(blockedDraft.body, /Nothing was prepared/);
+
+  const staff = await call("POST", "/networking/connections", {
+    kind: "venue_staff", name: "Room Person", contact: { fullName: "Room Person", email: "room@example.com" },
+    venues: [{ venueId: "venue-dnc", relation: "works" }]
+  });
+  assert.equal(staff.statusCode, 201);
+  const staffDraft = await call("POST", `/networking/connections/${staff.json().id}/prepare`, {});
+  assert.equal(staffDraft.statusCode, 409);
+  assert.match(staffDraft.body, /Nothing was prepared/);
+
+  for (let index = 0; index < 5; index += 1) {
+    db.touches.push({ id: `cap-${index}`, artistId: active, connectionId: connection.id, kind: "starter_drafted", occurredAt: new Date(), summary: "cap", approvalRequestId: null, createdAt: new Date(), ask: "hello" });
+  }
+  const fresh = await call("POST", "/networking/connections", { kind: "scene", name: "Local Hour", sceneRole: "podcast", contact: { fullName: "Local Hour", email: "hour@example.com" } });
+  assert.equal(fresh.statusCode, 201);
+  const capped = await call("POST", `/networking/connections/${fresh.json().id}/prepare`, {});
+  assert.equal(capped.statusCode, 409);
+  assert.match(capped.body, /Nothing was prepared/);
+
+  const reply = await call("POST", `/networking/connections/${fresh.json().id}/touches`, {
+    kind: "reply_logged", occurredOn: "2026-06-15", summary: "Please stop", optOut: true
+  });
+  assert.equal(reply.statusCode, 201);
+  assert.equal(reply.json().doNotContact, true);
+  assert.ok(db.optOuts.some((row) => row.kind === "email" && row.value === "hour@example.com" && row.source === "manual"));
+  assert.ok(db.audits.some((audit) => audit.action === "opt_out_added" && audit.aggregateType === "booking_agent" && audit.metadata.kind === "email" && audit.metadata.value === "hour@example.com"));
+
+  const beforeContacts = db.contactCreates.length;
+  db.connections.push({
+    id: "active-low-fi", artistId: active, kind: "band", status: "active", name: "Low Fi", nameKey: "low fi",
+    doNotContact: false, genres: [], contactId: null, introducedById: null, sourceMetadata: null, updatedAt: new Date()
+  });
+  db.prospects.push(
+    { id: "prospect-1", artistId: active, kind: "venue", status: "discovered", name: "Tower Theatre", venueId: "venue-a", sourceMetadata: { discoverySources: { ticketmaster: { recentActs: ["Green Room w/ Rad Dad, Low Fi"], recentShows: ["2026-01-12"] } } } },
+    { id: "prospect-2", artistId: active, kind: "venue", status: "discovered", name: "DIY House", venueId: null, sourceMetadata: { discoverySources: { mock_venue_discovery: { recentActs: ["Tribute Night"], recentShows: [] } } } },
+    { id: "prospect-3", artistId: active, kind: "venue", status: "disqualified", name: "Skip", venueId: null, sourceMetadata: { discoverySources: { ticketmaster: { recentActs: ["Should Skip"], recentShows: [] } } } }
+  );
+  const refresh = await call("POST", "/networking/suggestions/refresh", {});
+  assert.equal(refresh.statusCode, 201);
+  assert.equal(refresh.json().created, 1);
+  const suggested = db.connections.filter((row) => row.status === "suggested");
+  assert.deepEqual(suggested.map((row) => row.name), ["Green Room"]);
+  assert.equal(db.contactCreates.length, beforeContacts);
+  assert.ok(db.links.some((link) => link.connectionId === suggested[0].id && link.venueId === "venue-a" && link.relation === "played"));
+  assert.equal(db.connections.filter((row) => row.nameKey === "low fi" && row.status === "active").length, 1);
+  const againRefresh = await call("POST", "/networking/suggestions/refresh", {});
+  assert.equal(againRefresh.json().created, 0);
+  assert.equal(db.connections.filter((row) => row.status === "suggested").length, 1);
+  assert.ok(db.audits.some((audit) => audit.action === "network.suggestions_refreshed"));
+});

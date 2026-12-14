@@ -32,6 +32,7 @@ import { SocialModule } from "./social/social.module";
 import { SetupModule } from "./setup/setup.module";
 import { EpkModule } from "./epk/epk.module";
 import { GrokBotModule } from "./grokbot/grokbot.module";
+import { NetworkingModule } from "./networking/networking.module";
 import { AnalyticsModule } from "./observability/analytics.service";
 
 @Module({
@@ -69,7 +70,8 @@ import { AnalyticsModule } from "./observability/analytics.service";
     SocialModule,
     SetupModule,
     EpkModule,
-    GrokBotModule
+    GrokBotModule,
+    NetworkingModule
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]
