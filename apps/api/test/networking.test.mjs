@@ -1,8 +1,11 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ConfigService } from "@nestjs/config";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
@@ -17,6 +20,28 @@ const { signSessionPayload } = require("../dist/auth/session-cookie.js");
 const { NetworkingController } = require("../dist/networking/networking.controller.js");
 const { NetworkingService } = require("../dist/networking/networking.service.js");
 const { PrismaService } = require("../dist/prisma/prisma.service.js");
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+test("booking pitches still apply the compliance footer on their own path", () => {
+  const agent = readFileSync(join(root, "apps/api/src/booking-agent/booking-agent.service.ts"), "utf8");
+  const first = readFileSync(join(root, "apps/api/src/booking-agent/first-pitch-approval.ts"), "utf8");
+  assert.match(agent, /withComplianceHooks/);
+  assert.doesNotMatch(agent, /networkDraftNeedsComplianceFooter/);
+  assert.doesNotMatch(first, /networkDraftNeedsComplianceFooter/);
+});
+
+test("same-band migration installs before-write triggers and the send snapshot", () => {
+  const sql = readFileSync(join(root, "prisma/migrations/20261214190000_networking_same_band/migration.sql"), "utf8");
+  for (const name of ["network_connection_same_band", "network_connection_venue_same_band", "network_touch_same_band", "network_ledger_same_band"]) {
+    assert.match(sql, new RegExp(`CREATE TRIGGER ${name}`));
+  }
+  assert.match(sql, /BEFORE INSERT OR UPDATE/);
+  assert.match(sql, /RAISE EXCEPTION/);
+  assert.match(sql, /"sentAt"/);
+  assert.match(sql, /"sentTo"/);
+  assert.doesNotMatch(sql, /20261214180000/);
+});
 
 const active = "band-a";
 const other = "band-b";
@@ -42,6 +67,8 @@ function memory() {
   const optOuts = [{ id: "opt-1", artistId: active, kind: "email", value: "optout@example.com", source: "manual" }];
   const audits = [];
   const approvals = [];
+  const deliveries = [];
+  const pitches = [];
   const prospects = [];
   const artist = { id: active, name: "Rad Dad" };
   const profile = { artistId: active, genres: ["punk"] };
@@ -130,8 +157,15 @@ function memory() {
     },
     networkTouch: {
       findMany: async ({ where }) => touches.filter((row) => match(row, where)).map(presentTouch),
+      findFirst: async ({ where }) => {
+        const row = touches.find((item) => match(item, where));
+        if (!row) return null;
+        const connection = connections.find((item) => item.id === row.connectionId);
+        const contact = contacts.find((item) => item.id === connection?.contactId) ?? null;
+        return { ...presentTouch(row), connection: { contact } };
+      },
       create: async ({ data }) => {
-        const row = { id: id(), createdAt: new Date(), ask: null, approvalRequestId: null, ...data };
+        const row = { id: id(), createdAt: new Date(), ask: null, approvalRequestId: null, sentAt: null, sentTo: null, outcome: null, reopensSequence: false, ...data };
         touches.push(row);
         return row;
       },
@@ -148,6 +182,7 @@ function memory() {
       update: async ({ where, data }) => { const row = ledger.find((item) => item.id === where.id); Object.assign(row, data); return row; }
     },
     contact: {
+      findMany: async ({ where }) => contacts.filter((row) => match(row, where)),
       findFirst: async ({ where }) => contacts.find((row) => match(row, where)) ?? null,
       create: async ({ data }) => { const row = { id: id(), ...data }; contacts.push(row); contactCreates.push(row); return row; }
     },
@@ -158,6 +193,9 @@ function memory() {
     bookingMarketSprint: { findMany: async () => [] },
     bookingOpportunity: { findMany: async () => [] },
     bookingCampaignRecipient: { findMany: async () => [] },
+    bookingCampaignDelivery: { findMany: async () => deliveries },
+    bookingAgentAction: { findMany: async () => pitches },
+    approvalRequest: { findMany: async ({ where }) => approvals.filter((row) => match(row, where)) },
     bookingOptOut: {
       findMany: async ({ where }) => optOuts.filter((row) => match(row, where)),
       upsert: async ({ where, create }) => {
@@ -182,7 +220,7 @@ function memory() {
   };
   const contactCreates = [];
   let role = "member";
-  return { client, connections, touches, links, contacts, optOuts, audits, approvals, prospects, contactCreates, setRole: (next) => { role = next; } };
+  return { client, connections, touches, links, contacts, optOuts, audits, approvals, deliveries, pitches, prospects, contactCreates, setRole: (next) => { role = next; } };
 }
 
 test("networking stays a draft, refuses the wrong band, and refreshes suggestions without creating contacts", async (t) => {
@@ -191,7 +229,7 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   const approvals = {
     createMany: async (_artistId, specs, options) => {
       const spec = specs[0];
-      const row = { id: `approval-${db.approvals.length + 1}`, status: "pending", ...spec };
+      const row = { id: `approval-${db.approvals.length + 1}`, status: "pending", ...spec, artistId: _artistId };
       db.approvals.push(row);
       prepared.push(spec);
       options?.collectCreatedIds?.push(row.id);
@@ -205,7 +243,12 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
     providers: [
       AuthService, SignupPolicyService, MembershipService, RolePolicyService, SessionAuthGuard, NetworkingService,
       { provide: PrismaService, useValue: { client: db.client } },
-      { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: signingKey }) },
+      { provide: ConfigService, useValue: new ConfigService({
+        SESSION_SECRET: signingKey,
+        BOOKING_UNSUBSCRIBE_MAILTO: "unsubscribe@example.com",
+        BOOKING_UNSUBSCRIBE_URL: "https://example.com/unsubscribe",
+        BOOKING_POSTAL_ADDRESS: "1 Example St, Dallas TX"
+      }) },
       { provide: require("../dist/approvals/approvals.service.js").ApprovalsService, useValue: approvals }
     ]
   }).compile();
@@ -229,6 +272,7 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal((await call("POST", "/networking/connections", { kind: "band", name: "Bad Genes" })).statusCode, 403);
   assert.equal((await call("PATCH", "/networking/connections/missing", { notes: "Hi" })).statusCode, 403);
   assert.equal((await call("POST", "/networking/connections/missing/prepare", {})).statusCode, 403);
+  assert.equal((await call("POST", "/networking/touches/missing/mark-sent", {})).statusCode, 403);
 
   db.setRole("member");
   const created = await call("POST", "/networking/connections", { kind: "band", name: "Bad Genes", contactId: "contact-a", homeCity: "Oklahoma City" });
@@ -238,6 +282,10 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(connection.nextStep.state, "starter");
   assert.equal((await call("POST", "/networking/connections", { kind: "band", name: "Cross Band", contactId: "contact-b" })).statusCode, 404);
   assert.equal((await call("POST", "/networking/connections", { kind: "band", name: "Other Band", venues: [{ venueId: "venue-b", relation: "played" }] })).statusCode, 404);
+
+  const badAsk = await call("POST", `/networking/connections/${connection.id}/prepare`, { ask: "feature" });
+  assert.equal(badAsk.statusCode, 400);
+  assert.match(badAsk.body, /does not fit/);
 
   const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, { ask: "co_bill" });
   assert.equal(draft.statusCode, 201);
@@ -253,6 +301,52 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   const again = await call("POST", `/networking/connections/${connection.id}/prepare`, {});
   assert.equal(again.statusCode, 409);
   assert.match(again.body, /Nothing was prepared/);
+  assert.equal(body.preview.body.includes("Reply 'unsubscribe'"), false);
+  assert.equal(body.preview.headers, undefined);
+  assert.ok(Array.isArray(body.evidence));
+  assert.match(body.preview.body, /not offering a slot/);
+  assert.doesNotMatch(body.preview.body, /I can offer/);
+
+  const twin = await call("POST", "/networking/connections", {
+    kind: "scene", name: "Same Inbox", sceneRole: "blog", contact: { fullName: "Booker Alias", email: "booker+shows@example.com" }
+  });
+  assert.equal(twin.statusCode, 201);
+  const overlapped = await call("POST", `/networking/connections/${twin.json().id}/prepare`, {});
+  assert.equal(overlapped.statusCode, 409);
+  assert.match(overlapped.body, /network_booking_overlap/);
+
+  const touchId = db.touches.find((touch) => touch.connectionId === connection.id).id;
+  const future = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() + 86_400_000).toISOString() });
+  assert.equal(future.statusCode, 400);
+  db.approvals[0].status = "executed";
+  db.approvals[0].executionAttemptedAt = new Date();
+  const marked = await call("POST", `/networking/touches/${touchId}/mark-sent`, {});
+  assert.equal(marked.statusCode, 200);
+  assert.ok(db.audits.some((audit) => audit.action === "network.touch_marked_sent"));
+  const sentAt = db.touches.find((touch) => touch.id === touchId).sentAt;
+  const markedAgain = await call("POST", `/networking/touches/${touchId}/mark-sent`, {});
+  assert.equal(markedAgain.statusCode, 200);
+  assert.equal(db.touches.find((touch) => touch.id === touchId).sentAt, sentAt);
+  assert.equal(db.audits.filter((audit) => audit.action === "network.touch_marked_sent").length, 1);
+
+  const noted = await call("POST", "/networking/connections", {
+    kind: "band", name: "Note Only", introducedByNote: "met at a party that nobody logged",
+    contact: { fullName: "Note Only", email: "note@example.com" }
+  });
+  assert.equal(noted.statusCode, 201);
+  const notedDraft = await call("POST", `/networking/connections/${noted.json().id}/prepare`, { ask: "hello" });
+  assert.equal(notedDraft.statusCode, 201);
+  assert.doesNotMatch(notedDraft.json().preview.body, /met at a party/);
+  assert.equal(notedDraft.json().preview.body.includes("Reply 'unsubscribe'"), false);
+
+  const promoter = await call("POST", "/networking/connections", {
+    kind: "promoter", name: "Local Promoter", contact: { fullName: "Local Promoter", email: "promo@example.com" }
+  });
+  assert.equal(promoter.statusCode, 201);
+  const promoterDraft = await call("POST", `/networking/connections/${promoter.json().id}/prepare`, { ask: "hello" });
+  assert.equal(promoterDraft.statusCode, 201);
+  assert.match(promoterDraft.json().preview.body, /Reply 'unsubscribe'/);
+  assert.ok(prepared.at(-1).payload.drafts[0].message.headers["List-Unsubscribe"]);
 
   const opted = await call("POST", "/networking/connections", { kind: "promoter", name: "Opted Promoter", contactId: "contact-out" });
   assert.equal(opted.statusCode, 201);

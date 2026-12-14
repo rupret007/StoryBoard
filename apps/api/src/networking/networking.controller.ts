@@ -1,10 +1,11 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import {
   networkConnectionCreateSchema,
   networkConnectionPatchSchema,
   networkLedgerCreateSchema,
   networkLedgerSettleSchema,
   networkListQuerySchema,
+  networkMarkSentSchema,
   networkPrepareSchema,
   networkTouchCreateSchema
 } from "@storyboard/shared";
@@ -129,6 +130,22 @@ export class NetworkingController {
     const parsed = networkLedgerSettleSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     return this.networking.settleLedger(artistId, entryId, parsed.data.settledOn, this.actor(operator));
+  }
+
+  @Post("touches/:touchId/mark-sent")
+  @HttpCode(200)
+  async markSent(
+    @Param("touchId") touchId: string,
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = networkMarkSentSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.networking.markSent(artistId, touchId, parsed.data, this.actor(operator));
   }
 
   @Post("connections/:id/prepare")

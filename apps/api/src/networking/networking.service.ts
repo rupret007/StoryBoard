@@ -2,12 +2,18 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from "@nestjs/config";
 import {
   NETWORK_ASK_LABELS,
+  NETWORK_ASKS_BY_KIND,
+  NETWORK_BOOKING_OVERLAP_DAYS,
   NETWORK_KIND_LABELS,
   NETWORK_WEEKLY_DRAFT_CAP,
+  bookingCopyLintViolations,
   bookingOptOutSchema,
   conversationStarterDraft,
+  defaultNetworkAsk,
+  isOutboundTouch,
+  networkDraftCapInstant,
+  networkDraftNeedsComplianceFooter,
   networkDraftProblems,
-  networkGenreLine,
   networkNameKey,
   networkNextStepLabel,
   networkNudgeDraft,
@@ -16,14 +22,17 @@ import {
   networkWarmthBand,
   networkingNextStep,
   networkingPriority,
+  normalizeMailbox,
   resolveNetworkAsk,
   splitActNames,
   touchEffectiveAt,
+  type NetworkAskValue,
   type NetworkConnectionCreateInput,
   type NetworkConnectionPatchInput,
   type NetworkKind,
   type NetworkLedgerCreateInput,
   type NetworkListQuery,
+  type NetworkMarkSentInput,
   type NetworkPrepareInput,
   type NetworkTouchCreateInput,
   type NetworkTouchInput,
@@ -31,6 +40,7 @@ import {
   type StarterContext
 } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
+import { ApprovalStatus, BookingAgentActionStatus, BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { withComplianceHooks } from "../booking-agent/outbound-compliance";
 import { assertNotOptedOut, assertVenuesContactable } from "../booking/venue-do-not-contact";
@@ -40,7 +50,6 @@ const DAY_MS = 86_400_000;
 const LIST_CAP = 200;
 /** Open booking stages from target through hold, including a "try later" nurture. */
 const OPEN_STAGES = ["target", "outreach", "conversation", "nurture", "offer", "hold"] as const;
-const DRAFT_KINDS = ["starter_drafted", "nudge_drafted"] as const;
 
 type Tx = Prisma.TransactionClient;
 type Actor = { actorLabel: string; actorOperatorId: string };
@@ -83,6 +92,10 @@ type TouchRow = {
   occurredAt: Date;
   summary: string;
   approvalRequestId: string | null;
+  sentAt: Date | null;
+  sentTo: string | null;
+  outcome: NetworkTouchInput["outcome"];
+  reopensSequence: boolean;
   createdAt: Date;
   approvalRequest: { id: string; status: string; executionAttemptedAt: Date | null } | null;
 };
@@ -117,13 +130,33 @@ const monthDay = (day: string) => new Date(`${day}T00:00:00.000Z`).toLocaleDateS
 
 function asTouch(row: TouchRow): NetworkTouchInput {
   return {
+    id: row.id,
     kind: row.kind,
     occurredAt: row.occurredAt,
     approvalStatus: row.approvalRequest?.status ?? null,
     executedAt: row.approvalRequest?.executionAttemptedAt ?? null,
-    createdAt: row.createdAt
+    sentAt: row.sentAt,
+    createdAt: row.createdAt,
+    outcome: row.outcome,
+    reopensSequence: row.reopensSequence
   };
 }
+
+const OPEN_OUTREACH = [ApprovalStatus.proposed, ApprovalStatus.pending, ApprovalStatus.approved] as const;
+const COUNTED_PITCH_APPROVALS = [ApprovalStatus.pending, ApprovalStatus.approved, ApprovalStatus.executed] as const;
+const RECENT_DELIVERY = [BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.sending, BookingCampaignDeliveryStatus.unknown] as const;
+const RECENT_PITCH = [BookingAgentActionStatus.drafted, BookingAgentActionStatus.sent, BookingAgentActionStatus.approval_requested] as const;
+
+function payloadEmails(payload: unknown) {
+  const drafts = asObject(payload).drafts;
+  if (!Array.isArray(drafts)) return [];
+  return drafts.flatMap((draft) => {
+    const to = asObject(asObject(draft).message).to;
+    return typeof to === "string" && to.trim() ? [to.trim()] : [];
+  });
+}
+
+const dayLabel = (date: Date) => date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** A room we would be writing because this person works or books there, not merely played it. */
 function staffedVenueIds(connection: ConnectionRow) {
@@ -179,7 +212,6 @@ export class NetworkingService {
   /** Fixed query set for one band. Safe inside a transaction: each read waits its turn. */
   private async load(db: Tx, artistId: string, now: Date) {
     const since7 = new Date(now.getTime() - 7 * DAY_MS);
-    const since14 = new Date(now.getTime() - 14 * DAY_MS);
     const showEnd = new Date(now.getTime() + 120 * DAY_MS);
     const connections = await db.networkConnection.findMany({
       where: { artistId }, select: connectionSelect, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: LIST_CAP
@@ -188,7 +220,7 @@ export class NetworkingService {
       where: { artistId },
       select: {
         id: true, connectionId: true, kind: true, ask: true, occurredAt: true, summary: true,
-        approvalRequestId: true, createdAt: true,
+        approvalRequestId: true, sentAt: true, sentTo: true, outcome: true, reopensSequence: true, createdAt: true,
         approvalRequest: { select: { id: true, status: true, executionAttemptedAt: true } }
       },
       orderBy: [{ occurredAt: "desc" }, { id: "asc" }]
@@ -203,24 +235,35 @@ export class NetworkingService {
       where: { artistId, stage: { in: [...OPEN_STAGES] }, venueId: { not: null } },
       select: { venueId: true }
     });
-    const recipients = await db.bookingCampaignRecipient.findMany({
-      where: { contact: { artistId }, createdAt: { gt: since14 } },
-      select: { contactId: true, createdAt: true },
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }]
-    });
     const optOuts = await db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
     const artist = await db.artist.findFirst({ where: { id: artistId }, select: { name: true } });
     const profile = await db.artistBookingProfile.findUnique({ where: { artistId }, select: { genres: true } });
     const shows = await db.bandEvent.findMany({
       where: { artistId, status: "confirmed", startsAt: { gte: now, lte: showEnd } },
-      select: { startsAt: true, venue: { select: { name: true, city: true } } },
+      select: { startsAt: true, venueId: true, venue: { select: { id: true, name: true, city: true } } },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }]
     });
-    return { connections, touches, ledger, sprints, opportunities, recipients, optOuts, artist, profile, shows, since7, now, artistId };
+    const openApprovals = await db.approvalRequest.findMany({
+      where: { artistId, actionType: { in: ["outbound_email_batch", "outbound_email_send_batch"] }, status: { in: [...OPEN_OUTREACH] } },
+      select: { id: true, payload: true, status: true }
+    });
+    const deliveries = await db.bookingCampaignDelivery.findMany({
+      where: { artistId, status: { in: [...RECENT_DELIVERY] } },
+      select: {
+        status: true, sentAt: true, attemptedAt: true,
+        approval: { select: { status: true, payload: true } },
+        recipient: { select: { contact: { select: { email: true, artistId: true } } } }
+      }
+    });
+    const pitches = await db.bookingAgentAction.findMany({
+      where: { artistId, kind: "first_pitch", status: { in: [...RECENT_PITCH] } },
+      select: { targetEmail: true, updatedAt: true, status: true }
+    });
+    return { connections, touches, ledger, sprints, opportunities, optOuts, artist, profile, shows, openApprovals, deliveries, pitches, since7, now, artistId };
   }
 
   private compose(loaded: Awaited<ReturnType<NetworkingService["load"]>>) {
-    const { connections, touches, ledger, sprints, opportunities, recipients, optOuts, artist, profile, shows, since7, now, artistId } = loaded;
+    const { connections, touches, ledger, sprints, opportunities, optOuts, artist, shows, openApprovals, deliveries, pitches, since7, now, artistId } = loaded;
     const byConnection = new Map<string, TouchRow[]>();
     for (const touch of touches) {
       const list = byConnection.get(touch.connectionId) ?? [];
@@ -239,15 +282,40 @@ export class NetworkingService {
       return openVenues.has(venue.id) || venue.relationshipTier === "warm" || venue.relationshipTier === "regular"
         || sprintCities.has(networkNameKey(venue.city));
     };
-    const recentDraftTimes = touches
-      .filter((touch) => (DRAFT_KINDS as readonly string[]).includes(touch.kind) && touch.createdAt.getTime() > since7.getTime())
-      .map((touch) => touch.createdAt);
-    const latestPitch = new Map<string, Date>();
-    for (const recipient of recipients) {
-      if (recipient.contactId && !latestPitch.has(recipient.contactId)) latestPitch.set(recipient.contactId, recipient.createdAt);
+    const recentDraftTimes = touches.flatMap((touch) => {
+      const at = networkDraftCapInstant(asTouch(touch));
+      return at && at.getTime() > since7.getTime() ? [at] : [];
+    });
+    const overlapSince = now.getTime() - NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS;
+    const overlap = new Map<string, { openIds: string[]; latest: Date | null }>();
+    const noteMailbox = (email: string, openId: string | null, at: Date | null) => {
+      const key = normalizeMailbox(email);
+      if (!key.includes("@")) return;
+      const row = overlap.get(key) ?? { openIds: [], latest: null };
+      if (openId) row.openIds.push(openId);
+      if (at && at.getTime() > overlapSince && (!row.latest || at > row.latest)) row.latest = at;
+      overlap.set(key, row);
+    };
+    for (const approval of openApprovals) {
+      if (!(OPEN_OUTREACH as readonly string[]).includes(approval.status)) continue;
+      for (const email of payloadEmails(approval.payload)) noteMailbox(email, approval.id, null);
+    }
+    for (const delivery of deliveries) {
+      const at = delivery.sentAt ?? delivery.attemptedAt ?? null;
+      const approvalStatus = delivery.approval?.status ?? "";
+      if (!at || !(COUNTED_PITCH_APPROVALS as readonly string[]).includes(approvalStatus)) continue;
+      const emails = [
+        ...payloadEmails(delivery.approval?.payload),
+        ...(delivery.recipient?.contact?.artistId === artistId && delivery.recipient.contact.email ? [delivery.recipient.contact.email] : [])
+      ];
+      for (const email of emails) noteMailbox(email, null, at);
+    }
+    for (const pitch of pitches) {
+      if (!(RECENT_PITCH as readonly string[]).includes(pitch.status)) continue;
+      noteMailbox(pitch.targetEmail, null, pitch.updatedAt);
     }
     const artistName = artist?.name?.trim() || "The band";
-    const bandGenres = profile?.genres ?? [];
+    const bandGenres = loaded.profile?.genres ?? [];
 
     const project = (connection: ConnectionRow) => {
       const ownTouches = (byConnection.get(connection.id) ?? []).map(asTouch);
@@ -274,6 +342,8 @@ export class NetworkingService {
         return connection.kind === "venue_staff" || link.relation === "books" || link.relation === "works";
       });
       const email = connection.contact?.artistId === artistId ? connection.contact.email?.trim() || null : null;
+      const ownApprovalIds = new Set((byConnection.get(connection.id) ?? []).flatMap((touch) => touch.approvalRequestId ? [touch.approvalRequestId] : []));
+      const mailbox = email ? overlap.get(normalizeMailbox(email)) : undefined;
       const step = networkingNextStep({
         status: connection.status,
         doNotContact: connection.doNotContact,
@@ -282,22 +352,26 @@ export class NetworkingService {
         optOuts,
         touches: ownTouches,
         recentDraftTimes,
-        lastCampaignRecipientAt: connection.contactId ? latestPitch.get(connection.contactId) ?? null : null
+        lastCampaignRecipientAt: mailbox?.latest ?? null,
+        openOutreachToMailbox: mailbox?.openIds.some((id) => !ownApprovalIds.has(id)) ?? false
       }, now);
-      const played = shared.filter((venue) => venue.relation === "played")
-        .sort((a, b) => Number(b.target) - Number(a.target) || (b.link.lastSeenOn?.getTime() ?? 0) - (a.link.lastSeenOn?.getTime() ?? 0));
+      const played = connection.venues
+        .filter((link) => link.relation === "played" && link.lastSeenOn && link.venue && link.venue.artistId === artistId)
+        .sort((a, b) => (b.lastSeenOn?.getTime() ?? 0) - (a.lastSeenOn?.getTime() ?? 0));
       const room = played[0];
-      const sharedVenue = room ? {
-        name: room.name,
-        when: room.link.lastSeenOn && now.getTime() - room.link.lastSeenOn.getTime() <= 180 * DAY_MS ? "recently" as const : null
-      } : null;
-      const show = connection.homeCity ? shows.find((event) => event.startsAt && event.venue?.city && networkNameKey(event.venue.city) === networkNameKey(connection.homeCity ?? "")) : null;
+      const playedVenue = room?.lastSeenOn && room.venue ? { name: room.venue.name, lastSeenOn: dayLabel(room.lastSeenOn) } : null;
+      const owed = openLedger.find((entry) => entry.direction === "we_owe") ?? null;
+      const linkedIds = new Set(connection.venues.map((link) => link.venueId));
+      const show = shows.find((event) => event.startsAt && event.venueId && linkedIds.has(event.venueId) && event.venue);
       const fullName = connection.contact?.artistId === artistId ? connection.contact.fullName.trim() : "";
       const token = fullName.split(/\s+/)[0] ?? "";
       const firstName = token.length >= 2 && networkNameKey(token) !== networkNameKey(connection.name) && networkNameKey(fullName) !== networkNameKey(connection.name) ? token : null;
       const executedStarter = (byConnection.get(connection.id) ?? [])
-        .filter((touch) => touch.kind === "starter_drafted" && touchEffectiveAt(asTouch(touch)))
-        .sort((a, b) => (touchEffectiveAt(asTouch(b))?.getTime() ?? 0) - (touchEffectiveAt(asTouch(a))?.getTime() ?? 0))[0];
+        .filter((touch) => touch.kind === "starter_drafted" && touch.sentAt)
+        .sort((a, b) => (b.sentAt?.getTime() ?? 0) - (a.sentAt?.getTime() ?? 0))[0];
+      const markSent = (byConnection.get(connection.id) ?? []).find((touch) =>
+        isOutboundTouch(touch.kind) && touch.approvalRequest?.status === "executed" && !touch.sentAt
+      );
       const lastTouch = ownTouches.reduce<Date | null>((latest, touch) => {
         const at = touchEffectiveAt(touch);
         return at && (!latest || at > latest) ? at : latest;
@@ -310,15 +384,14 @@ export class NetworkingService {
         ask: resolveNetworkAsk(connection.kind, undefined),
         sceneRole: connection.sceneRole,
         city: connection.homeCity,
-        sharedVenue,
-        ourNextShow: show?.startsAt && show.venue ? {
+        playedVenue,
+        introducerName: introducer?.name ?? null,
+        openWeOwe: owed ? { what: owed.what } : null,
+        linkedShow: show?.startsAt && show.venue ? {
           dayLabel: show.startsAt.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }),
           venueName: show.venue.name,
           city: show.venue.city
         } : null,
-        genreLine: networkGenreLine(bandGenres),
-        linkUrl: connection.link,
-        introducedByName: introducer?.name ?? null,
         starterSubject: executedStarter?.summary ?? null
       };
       return {
@@ -347,6 +420,7 @@ export class NetworkingService {
           venueId: link.venueId, name, relation, target, lastSeenOn: link.lastSeenOn?.toISOString().slice(0, 10) ?? null
         })),
         evidence: evidenceLines(connection.sourceMetadata),
+        markSentTouchId: markSent?.id ?? null,
         introducedBy: introducer ? { id: introducer.id, name: introducer.name, note: connection.introducedByNote } : null,
         introduced: connection.introduced,
         draftFacts
@@ -388,7 +462,8 @@ export class NetworkingService {
     if (!row) throw new NotFoundException("Connection not found.");
     const touches = (composed.byConnection.get(id) ?? []).map((touch) => ({
       id: touch.id, kind: touch.kind, ask: touch.ask, occurredAt: touch.occurredAt.toISOString(),
-      summary: touch.summary, approvalStatus: touch.approvalRequest?.status ?? null
+      summary: touch.summary, approvalStatus: touch.approvalRequest?.status ?? null,
+      sentAt: touch.sentAt?.toISOString() ?? null, outcome: touch.outcome ?? null, reopensSequence: touch.reopensSequence
     }));
     const ledger = composed.ledger.filter((entry) => entry.connectionId === id).map((entry) => ({
       id: entry.id, direction: entry.direction, what: entry.what,
@@ -537,19 +612,22 @@ export class NetworkingService {
       });
       if (!connection) throw new NotFoundException("Connection not found.");
       const email = connection.contact?.artistId === artistId ? connection.contact.email : null;
-      const optOut = input.optOut ? bookingOptOutSchema.safeParse({ kind: "email", value: email ?? "" }) : null;
-      if (input.optOut && !optOut?.success) throw new BadRequestException("Add an email before recording an opt-out.");
+      const stop = input.kind === "reply_logged" && (input.outcome === "asked_to_stop" || input.optOut === true);
+      const optOut = stop ? bookingOptOutSchema.safeParse({ kind: "email", value: email ?? "" }) : null;
+      if (stop && !optOut?.success) throw new BadRequestException("Add an email before recording an opt-out.");
+      const outcome = input.kind === "reply_logged" ? (input.outcome ?? (input.optOut ? "asked_to_stop" : null)) : null;
       const touch = await tx.networkTouch.create({
         data: {
           artistId, connectionId: id, kind: input.kind, occurredAt: noon(input.occurredOn),
-          summary: input.summary, createdByOperatorId: actor.actorOperatorId
+          summary: input.summary, outcome, reopensSequence: input.kind === "note" && input.reopen === true,
+          createdByOperatorId: actor.actorOperatorId
         }
       });
       await tx.auditEvent.create({
         data: {
           artistId, aggregateType: "NetworkConnection", aggregateId: id, action: "network.touch_logged",
           actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
-          metadata: { touchId: touch.id, kind: input.kind, optOut: Boolean(input.optOut) }
+          metadata: { touchId: touch.id, kind: input.kind, optOut: Boolean(stop), outcome: outcome ?? null }
         }
       });
       if (optOut?.success) {
@@ -638,27 +716,36 @@ export class NetworkingService {
       if (Boolean(input.subject) !== Boolean(input.body)) {
         throw new BadRequestException("Edit the subject and the note together, or leave both blank. Nothing was prepared.");
       }
-      const ask = resolveNetworkAsk(row.kind, input.ask);
-      const template = row.nextStep.state === "nudge"
+      if (input.ask && !NETWORK_ASKS_BY_KIND[row.kind].includes(input.ask)) {
+        throw new BadRequestException("That ask does not fit this connection.");
+      }
+      const ask: NetworkAskValue = input.ask ?? defaultNetworkAsk(row.kind);
+      const role = row.nextStep.state === "nudge" ? "nudge" : "starter";
+      const template = role === "nudge"
         ? networkNudgeDraft({
           artistName: row.draftFacts.artistName, theirName: row.name, firstName: row.draftFacts.firstName,
-          kind: row.kind, starterSubject: row.draftFacts.starterSubject ?? `Hi from ${row.draftFacts.artistName}`
+          kind: row.kind, starterSubject: row.draftFacts.starterSubject ?? `Hello from ${row.draftFacts.artistName}`
         })
         : conversationStarterDraft({ ...row.draftFacts, ask });
-      const written = input.subject && input.body ? { subject: input.subject, body: input.body } : template;
-      const hooked = withComplianceHooks(written, this.compliance());
-      if (networkDraftProblems({ subject: hooked.subject, body: hooked.body }).length) {
+      const written = input.subject && input.body
+        ? { subject: input.subject, body: input.body, evidence: template.evidence }
+        : template;
+      if (networkDraftProblems(written, role).length) throw new BadRequestException("Nothing was prepared.");
+      const hooked = networkDraftNeedsComplianceFooter(row.kind, ask)
+        ? withComplianceHooks(written, this.compliance())
+        : { ...written, headers: undefined as Record<string, string> | undefined };
+      if (bookingCopyLintViolations(hooked.subject).length || bookingCopyLintViolations(hooked.body).length) {
         throw new BadRequestException("Nothing was prepared.");
       }
       const touch = await tx.networkTouch.create({
         data: {
-          artistId, connectionId, kind: row.nextStep.state === "nudge" ? "nudge_drafted" : "starter_drafted",
+          artistId, connectionId, kind: role === "nudge" ? "nudge_drafted" : "starter_drafted",
           ask, occurredAt: now, summary: hooked.subject.slice(0, 500), createdByOperatorId: actor.actorOperatorId
         }
       });
       const headers = hooked.headers && Object.keys(hooked.headers).length ? hooked.headers : undefined;
       const [approval] = await this.approvals.createMany(artistId, [{
-        title: `${row.nextStep.state === "nudge" ? "Draft nudge" : "Draft hello"} — ${row.name} (${NETWORK_ASK_LABELS[ask]})`,
+        title: `${row.nextStep.state === "nudge" ? "Draft nudge" : "Draft hello"} - ${row.name} (${NETWORK_ASK_LABELS[ask]})`,
         actionType: "outbound_email_batch",
         payload: { drafts: [{ message: { to: email, subject: hooked.subject, body: hooked.body, ...(headers ? { headers } : {}) } }] },
         sourceKey: networkSourceKey(connectionId, touch.id),
@@ -678,11 +765,48 @@ export class NetworkingService {
       return {
         approval: { id: approval.id, status: approval.status },
         preview: { subject: hooked.subject, body: hooked.body },
+        evidence: template.evidence,
         step: serializeStep(row.nextStep)
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     this.approvals.notifyCreatedApprovals(artistId, createdIds);
     return result;
+  }
+
+  /** Record that a person sent the Gmail draft. Idempotent. Nothing here sends mail. */
+  async markSent(artistId: string, touchId: string, input: NetworkMarkSentInput, actor: Actor, now = new Date()) {
+    const sentAt = input.sentAt ? new Date(input.sentAt) : now;
+    if (Number.isNaN(sentAt.getTime()) || sentAt.getTime() > now.getTime()) {
+      throw new BadRequestException("Sent time can't be in the future.");
+    }
+    const connectionId = await this.prisma.client.$transaction(async (tx) => {
+      const touch = await tx.networkTouch.findFirst({
+        where: { id: touchId, artistId },
+        select: {
+          id: true, connectionId: true, kind: true, sentAt: true,
+          approvalRequest: { select: { status: true } },
+          connection: { select: { contact: { select: { email: true, artistId: true } } } }
+        }
+      });
+      if (!touch) throw new NotFoundException("Touch not found.");
+      if (!isOutboundTouch(touch.kind)) throw new BadRequestException("Only a drafted hello or nudge can be marked sent.");
+      if (touch.sentAt) return touch.connectionId;
+      if (touch.approvalRequest?.status !== "executed") {
+        throw new ConflictException("Execute the draft in Approvals before marking it sent.");
+      }
+      const sentTo = touch.connection.contact?.artistId === artistId ? touch.connection.contact.email?.trim() || null : null;
+      if (!sentTo) throw new BadRequestException("Add an email before marking this note sent.");
+      await tx.networkTouch.update({ where: { id: touch.id }, data: { sentAt, sentTo } });
+      await tx.auditEvent.create({
+        data: {
+          artistId, aggregateType: "NetworkConnection", aggregateId: touch.connectionId, action: "network.touch_marked_sent",
+          actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
+          metadata: { touchId: touch.id, sentAt: sentAt.toISOString(), sentTo }
+        }
+      });
+      return touch.connectionId;
+    });
+    return this.get(artistId, connectionId);
   }
 
   /** Turn discovery event titles into suggested bands. Never writes a contact or an active row. */

@@ -50,6 +50,7 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
+import { assertNetworkDraftStillSendable } from "../networking/networking-execute-guard";
 import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { dateSlateHoldProblem } from "../booking/date-slate-rows";
 import { applyStageSignal } from "../booking/stage-automation";
@@ -2179,6 +2180,8 @@ export class ApprovalsService {
     if (followUpContext?.followUp?.scheduledPitchSentAt && approvalRow.actionType !== "outbound_email_batch") {
       throw new BadRequestException("Scheduled follow-ups are Gmail drafts.");
     }
+
+    await assertNetworkDraftStillSendable(this.prisma.client, artistId, approvalRow, actorLabel, actorOperatorId, now);
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
       // The whole follow-up stop list is rechecked here, in the claim's own
