@@ -243,3 +243,32 @@ test("deal, deposit, expense, profit, shares and an invoice draft on a phone, wi
   expect(outside).toEqual([]);
   expect(writes.filter((write) => /approval|send|telegram|gmail|stripe|invoices/i.test(write))).toEqual([]);
 });
+
+test("desktop shows the floating Ask Manager button and it opens the dialog", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await createMoneyBand(page, 35);
+  await page.goto("/manager");
+  const button = page.getByTestId("ask-manager-button");
+  await expect(button).toBeVisible();
+  await expect(page.getByTestId("band-tab-bar")).toHaveCount(0);
+  await button.click();
+  await expect(page.getByRole("dialog", { name: "Ask Manager" })).toBeVisible();
+});
+
+test("a phone tab bar keeps its tabs above the home indicator safe area", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createMoneyBand(page, 36);
+  await page.goto("/manager");
+  const bar = page.getByTestId("band-tab-bar");
+  await expect(bar).toBeVisible();
+  await expect(page.getByTestId("band-tab-ask")).toBeVisible();
+  // Headless Chromium reports a zero safe-area inset, so check the padding is wired
+  // to the inset rather than a pixel value.
+  await expect(bar).toHaveClass(/pb-\[env\(safe-area-inset-bottom\)\]/);
+  const wired = await bar.evaluate((el) => el.className.includes("safe-area-inset-bottom"));
+  expect(wired).toBe(true);
+});
+
+// Fractional widths (1023-1024 CSS px) cannot be emulated reliably here: device
+// metrics take whole pixels and iframe widths snap. test/safe-area-breakpoints.test.mjs
+// checks the phone queries are the exact complement of Tailwind lg instead.
