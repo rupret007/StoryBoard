@@ -14,7 +14,7 @@
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm test:e2e-env && pnpm test:recovery && pnpm test:karen-preflight && pnpm test:smoke-lib && pnpm -r --if-present test",
-    "test:smoke-lib": "node --test scripts/test/smoke-lib.test.mjs scripts/test/smoke-sentry.test.mjs",
+    "test:smoke-lib": "node --test scripts/test/smoke-lib.test.mjs scripts/test/smoke-sentry.test.mjs scripts/test/test-database-direct.test.mjs",
     "smoke:live": "node scripts/smoke-live.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "test:e2e-env": "node --test scripts/test/e2e-environment.test.mjs",

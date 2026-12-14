@@ -154,8 +154,9 @@ export function resolveSmokeConfig(env, { root = process.cwd(), now = new Date()
   };
 }
 
-/** 1 browser failure, 2 new Sentry issues, 3 Sentry query error, 0 otherwise. */
+/** 1 browser failure, 2 new Sentry issues, 3 Sentry query error, 4 Sentry config error, 0 otherwise. */
 export function smokeExitCode({ browserFailed, sentryStatus }) {
+  if (sentryStatus === "config") return 4;
   if (browserFailed) return 1;
   if (sentryStatus === "fail") return 2;
   if (sentryStatus === "error") return 3;

@@ -15,7 +15,8 @@ export function buildSentryIssuesRequest({ baseUrl = "https://sentry.io", org, p
   } catch {
     throw new Error("invalid SENTRY_BASE_URL");
   }
-  if (base.protocol !== "http:" && base.protocol !== "https:") throw new Error("invalid SENTRY_BASE_URL");
+  // The token travels in a header, so only https is allowed.
+  if (base.protocol !== "https:") throw new Error("invalid SENTRY_BASE_URL (https required)");
   const query = new URLSearchParams({ query: `is:unresolved firstRelease:"${release}"`, statsPeriod: "14d", limit: "25" });
   return {
     url: `${baseUrl.replace(/\/+$/, "")}/api/0/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/issues/?${query}`,
@@ -37,8 +38,11 @@ export async function runSentryCheck({ env, release, fetchImpl = fetch }) {
   const done = (status, line, issues = []) => ({ status, line: `sentry: ${line}`, issues });
   const token = env.SENTRY_AUTH_TOKEN;
   if (!token) return done("skipped", "skipped (no token)");
-  if (!env.SENTRY_ORG || !env.SENTRY_PROJECT) return done("skipped", "skipped (SENTRY_ORG/SENTRY_PROJECT not set)");
-  if (!release) return done("skipped", "skipped (no release)");
+  // A token means the deploy wants the Sentry gate: missing settings fail closed.
+  const missing = [!env.SENTRY_ORG && "SENTRY_ORG", !env.SENTRY_PROJECT && "SENTRY_PROJECT", !release && "a release (SMOKE_RELEASE or /api/health release)"].filter(Boolean);
+  if (missing.length) return done("config", `config error (token set but missing ${missing.join(", ")})`);
+  if (!SLUG.test(env.SENTRY_ORG) || !SLUG.test(env.SENTRY_PROJECT)) return done("config", "config error (invalid SENTRY_ORG or SENTRY_PROJECT)");
+  if (release.length > 200 || BAD_RELEASE.test(release)) return done("config", "config error (invalid release name)");
 
   let request;
   try {
@@ -50,7 +54,7 @@ export async function runSentryCheck({ env, release, fetchImpl = fetch }) {
       token
     });
   } catch (error) {
-    return done("error", `query failed (${error.message})`);
+    return done("config", `config error (${error.message})`);
   }
 
   let result;

@@ -20,6 +20,11 @@ export function requireTestDatabaseUrl(env = process.env) {
   if (inheritedUrl && inheritedUrl !== value) {
     throw new Error("Unset DATABASE_URL before running database tests. Set STORYBOARD_TEST_DATABASE_URL to a disposable PostgreSQL database.");
   }
+  // Prisma migrate prefers DIRECT_DATABASE_URL, which may point at production.
+  const direct = env.DIRECT_DATABASE_URL?.trim();
+  if (direct && direct !== value) {
+    throw new Error("Unset DIRECT_DATABASE_URL before running database tests, or set it to STORYBOARD_TEST_DATABASE_URL.");
+  }
   for (const key of connectionOverrides) {
     if (env[key]) {
       throw new Error(`Unset ${key} before running database tests. Put any needed connection settings in STORYBOARD_TEST_DATABASE_URL.`);

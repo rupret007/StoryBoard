@@ -19,7 +19,12 @@ for (const value of [webUrl, apiUrl]) {
     throw new Error("smoke:local only starts servers on localhost");
   }
 }
-const inherited = { ...process.env, DATABASE_URL: requireTestDatabaseUrl() };
+const testDatabaseUrl = requireTestDatabaseUrl();
+const testDbHost = new URL(testDatabaseUrl).hostname.replace(/^\[|\]$/g, "");
+if (!["127.0.0.1", "localhost", "::1"].includes(testDbHost) && process.env.SMOKE_LOCAL_ALLOW_REMOTE_DB !== "1") {
+  throw new Error("smoke:local refuses a test database that is not on localhost; set SMOKE_LOCAL_ALLOW_REMOTE_DB=1 to allow it");
+}
+const inherited = { ...process.env, DATABASE_URL: testDatabaseUrl };
 delete inherited.SENTRY_AUTH_TOKEN;
 const portOf = (value) => new URL(value).port || "80";
 

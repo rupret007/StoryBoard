@@ -1,5 +1,6 @@
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
 import { getMvpModules } from "@storyboard/shared";
+import { apiReleaseName } from "./health-release";
 import { PrismaService } from "./prisma/prisma.service";
 import { StoryboardQueueService } from "./queue/storyboard-queue.service";
 
@@ -11,9 +12,11 @@ export class AppController {
   ) {}
   @Get("health")
   health() {
+    const release = apiReleaseName();
     return {
       name: "storyboard-api",
-      status: "ok"
+      status: "ok",
+      ...(release ? { release } : {})
     };
   }
 
@@ -51,3 +54,4 @@ export class AppController {
     };
   }
 }
+

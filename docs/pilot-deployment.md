@@ -106,10 +106,10 @@ a failure. Demo login does create an ordinary session.
 | `SMOKE_API_URL` | API base. Default `<base>/api` |
 | `SMOKE_OUT_DIR` | Report and failure screenshots. Default gitignored `smoke-artifacts/<time>/` |
 | `SMOKE_REQUIRE_LOGIN` | `1` fails when demo login is disabled; otherwise signed-in pages are skipped |
-| `SMOKE_RELEASE` | Sentry release to check. Falls back to `release` in `/api/health` if the API reports one |
+| `SMOKE_RELEASE` | Sentry release to check. Falls back to `release` in `/api/health`, which the API reports from `SENTRY_RELEASE` (or `GIT_SHA`, `COMMIT_SHA`, `SOURCE_VERSION`). With a token and no release from either, the run exits 4 |
 | `SENTRY_AUTH_TOKEN` | Optional, read-only (`event:read`). Without it the Sentry check is skipped |
-| `SENTRY_ORG`, `SENTRY_PROJECT` | Required with the token |
-| `SENTRY_BASE_URL` | Self-hosted Sentry. Default `https://sentry.io` |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | Required with the token. With a token, a missing or invalid value exits 4 |
+| `SENTRY_BASE_URL` | Self-hosted Sentry, https only. Default `https://sentry.io` |
 
 With a token, the run also asks for unresolved issues first seen in the release.
 The token is sent only as a request header and is never printed or written to
@@ -122,7 +122,11 @@ counted.
 | 1 | A browser check failed, or nothing ran |
 | 2 | Sentry has new issues in this release |
 | 3 | The Sentry query failed |
-| 4 | Bad configuration |
+| 4 | Bad configuration, including a token with a missing org, project or release, or a malformed release name |
+
+When demo login is off and signed-in pages were skipped, a passing run ends with `PASS (logged-out only)`. Set `SMOKE_REQUIRE_LOGIN=1` on deploys where the signed-in pages must be checked.
+
+`pnpm smoke:local` refuses a test database that is not on localhost unless `SMOKE_LOCAL_ALLOW_REMOTE_DB=1` is set. Database test scripts refuse an inherited `DIRECT_DATABASE_URL` that differs from `STORYBOARD_TEST_DATABASE_URL`, and `prepare-test-database` always points `DIRECT_DATABASE_URL` at the test database.
 
 `report.json` in the out dir holds every row. Failure screenshots can show
 workspace data, so treat that directory like the app itself.

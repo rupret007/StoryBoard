@@ -82,5 +82,7 @@ const report = {
 };
 const reportFile = join(outDir, "report.json");
 writeFileSync(reportFile, `${redact(JSON.stringify(report, null, 2))}\n`);
-console.log(`smoke: ${exitCode === 0 ? "PASS" : "FAIL"} (${counts.pass} pass, ${counts.fail} fail, ${counts.skip} skip) -> ${reportFile}`);
+const loggedOutOnly = rows.length > 0 && rows.every((row) => row.status === "skip" || /^A\d/.test(row.id));
+const verdict = exitCode !== 0 ? "FAIL" : loggedOutOnly ? "PASS (logged-out only)" : "PASS";
+console.log(`smoke: ${verdict} (${counts.pass} pass, ${counts.fail} fail, ${counts.skip} skip) -> ${reportFile}`);
 process.exitCode = exitCode;

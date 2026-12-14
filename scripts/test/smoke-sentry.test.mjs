@@ -26,12 +26,36 @@ test("without a token the check is skipped and nothing is queried", async () => 
   assert.equal(calls.length, 0);
 });
 
-test("a missing org, project or release skips the query", async () => {
+test("with a token, a missing org, project or release is a config error, not a skip", async () => {
   const noOrg = await check({ env: { SENTRY_AUTH_TOKEN: TOKEN } });
-  assert.equal(noOrg.result.line, "sentry: skipped (SENTRY_ORG/SENTRY_PROJECT not set)");
+  assert.equal(noOrg.result.status, "config");
+  assert.equal(noOrg.result.line, "sentry: config error (token set but missing SENTRY_ORG, SENTRY_PROJECT)");
+  const noProject = await check({ env: { SENTRY_AUTH_TOKEN: TOKEN, SENTRY_ORG: "example" } });
+  assert.equal(noProject.result.line, "sentry: config error (token set but missing SENTRY_PROJECT)");
   const noRelease = await check({ release: null });
-  assert.equal(noRelease.result.line, "sentry: skipped (no release)");
-  assert.equal(noOrg.calls.length + noRelease.calls.length, 0);
+  assert.equal(noRelease.result.status, "config");
+  assert.match(noRelease.result.line, /missing a release/);
+  const emptyRelease = await check({ release: "" });
+  assert.equal(emptyRelease.result.status, "config");
+  assert.equal(noOrg.calls.length + noProject.calls.length + noRelease.calls.length + emptyRelease.calls.length, 0);
+});
+
+test("a malformed release name or org is a config error, and http base URLs are refused", async () => {
+  for (const release of ["a b", 'x" OR is:resolved', "r".repeat(201)]) {
+    const { result, calls } = await check({ release });
+    assert.equal(result.status, "config", release);
+    assert.equal(calls.length, 0);
+  }
+  const badOrg = await check({ env: { ...env, SENTRY_ORG: "a/b" } });
+  assert.equal(badOrg.result.status, "config");
+  const http = await check({ env: { ...env, SENTRY_BASE_URL: "http://sentry.example.com" } });
+  assert.equal(http.result.status, "config");
+  assert.equal(http.calls.length, 0);
+});
+
+test("without a token, missing settings still skip", async () => {
+  const { result } = await check({ env: {}, release: null });
+  assert.equal(result.status, "skipped");
 });
 
 test("the request asks for unresolved issues first seen in the release", () => {
@@ -85,6 +109,6 @@ test("bad names are refused without the token in the message", async () => {
     );
   }
   const { result, calls } = await check({ release: "a b" });
-  assert.equal(result.status, "error");
+  assert.equal(result.status, "config");
   assert.equal(calls.length, 0);
 });

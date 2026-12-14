@@ -128,6 +128,8 @@ test("exit codes rank browser failures above Sentry results", () => {
   assert.equal(smokeExitCode({ browserFailed: true, sentryStatus: "fail" }), 1);
   assert.equal(smokeExitCode({ browserFailed: false, sentryStatus: "fail" }), 2);
   assert.equal(smokeExitCode({ browserFailed: false, sentryStatus: "error" }), 3);
+  assert.equal(smokeExitCode({ browserFailed: false, sentryStatus: "config" }), 4);
+  assert.equal(smokeExitCode({ browserFailed: true, sentryStatus: "config" }), 4);
 });
 
 test("the key pages are all covered once", () => {
