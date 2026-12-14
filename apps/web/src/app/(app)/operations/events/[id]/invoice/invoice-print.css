@@ -1,0 +1,34 @@
+@media print {
+  body:has(.invoice-sheet) {
+    background: #fff;
+    color: #161616;
+    color-scheme: light;
+  }
+
+  /* Keep the sheet in normal flow so a long invoice can span pages. */
+  body:has(.invoice-sheet) :has(.invoice-sheet) {
+    display: block;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  body:has(.invoice-sheet) > :not(.invoice-sheet, :has(.invoice-sheet)),
+  body :has(.invoice-sheet) > :not(.invoice-sheet, :has(.invoice-sheet)) {
+    display: none !important;
+  }
+
+  .invoice-sheet {
+    --border: #ccc;
+    --text-secondary: #404040;
+    background: transparent;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .invoice-sheet li {
+    break-inside: avoid;
+  }
+}

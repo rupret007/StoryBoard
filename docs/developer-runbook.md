@@ -1288,6 +1288,29 @@ re-dated tasks. The focused project workspace manages owners/status, facts,
 metrics, budget, and asset links. Manager uses the same readiness result for
 release/project questions and weekly prioritization.
 
+## Show money (deposits, profit, invoice drafts)
+
+Records and calculates only. There is no send, charge or payment-link route.
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `/show-money/:eventId` | any member of the band |
+| PATCH | `/show-money/:eventId` | member or owner; needs `expectedUpdatedAt` |
+| GET | `/show-money/:eventId/invoice-draft?kind=invoice\|deposit_request` | member or owner; confirmed or completed shows |
+| GET | `/show-money/rollup?month=YYYY-MM` | member or owner |
+| PUT | `/show-money/member-shares` | owner; active members, totalling 10000 basis points |
+
+- A saved settlement sets the gross; otherwise the show's deal terms project it,
+  falling back to the accepted deal where the show is blank. Missing terms give
+  `null`, never zero.
+- Profit is gross less this show's expenses, agent commission (on deal pay) and
+  the house cut (on merch). The settlement sheet's net is unchanged and takes off
+  expenses only.
+- Today raises `money_overdue` for a booked show whose deposit date passed
+  unreceived, or whose balance is unpaid after its due date (show date by
+  default), for 120 days. A finalized settlement counts as squared up. While
+  Today is asking to settle a show, its balance item is held back.
+
 ## Booking acquisition
 
 ### Reviewed pipeline stage changes

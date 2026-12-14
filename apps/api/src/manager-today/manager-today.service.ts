@@ -14,6 +14,7 @@ import {
   SETTLE_PROMPT_AFTER_HOURS,
   SETTLE_PROMPT_WINDOW_DAYS,
   settlePromptCandidate,
+  moneyOverdueCandidates,
   type ManagerTodayCandidate,
   type ManagerTodayList,
   type ManagerTodayPrepareInput,
@@ -36,6 +37,7 @@ import { BookingNextActionsService } from "../booking/booking-next-actions.servi
 import { OutcomeLearningService } from "../booking/outcome-learning.service";
 import { ReplyTriageService } from "../booking/reply-triage.service";
 import { OperationsService } from "../operations/operations.service";
+import { moneyOverdueRows } from "../operations/show-money-data";
 import { MANAGER_TODAY_ADVANCE_DAYS, todayAdvanceCandidates, todayPromotionCandidates } from "./manager-today-show-work";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -381,7 +383,12 @@ export class ManagerTodayService {
       });
     }
 
-    return candidates.map((item) => item.dueOn ? item : { ...item, dueOn: today, dueType: "suggested" });
+    // Overdue show money. A show already waiting to be settled keeps one item.
+    const settlePrompts = new Set(candidates.filter((item) => item.kind === "settle_shows").map((item) => item.key.split(":")[1] ?? ""));
+    const money = moneyOverdueCandidates(artistId, await moneyOverdueRows(db, artistId, now, settlePrompts), now);
+    candidates.push(...money.sort((a, b) => (b.urgency ?? 0) - (a.urgency ?? 0)).slice(0, PER_KIND));
+
+    return candidates.map((item) => item.dueOn ? item :{ ...item, dueOn: today, dueType: "suggested" });
   }
 
   /**

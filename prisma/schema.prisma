@@ -1770,6 +1770,21 @@ model BandEvent {
   depositMinor           Int?
   depositDueAt           DateTime?
   balanceDueAt           DateTime?
+  /// Booked deal plan (before show night). Null on every existing show. A saved settlement wins.
+  dealType                   SettlementDealType?
+  doorSplitBasisPoints       Int?
+  /// Expected door take, used only to project a door deal before the night.
+  expectedDoorGrossMinor     Int?
+  bonusMinor                 Int?
+  /// Booker or agent commission on the deal pay, in basis points (1000 = 10%).
+  agentCommissionBasisPoints Int?
+  /// Venue or house cut of merch sales, in basis points.
+  merchHouseCutBasisPoints   Int?
+  /// What the buyer actually paid. A record only; StoryBoard never moves money.
+  depositReceivedMinor       Int?
+  depositReceivedAt          DateTime?
+  balanceReceivedMinor       Int?
+  balanceReceivedAt          DateTime?
   stagePlotUrl           String?
   inputListUrl           String?
   techRiderUrl           String?
@@ -1808,6 +1823,7 @@ model BandEvent {
   socialPosts            SocialPost[]
 
   @@index([artistId, status, startsAt])
+  @@index([artistId, depositDueAt])
   @@index([liveSetlistItemId])
   @@unique([bookingAgentHoldReplyId, artistId])
 }
@@ -2117,6 +2133,7 @@ model Expense {
   settlement   Settlement?    @relation(fields: [settlementId], references: [id], onDelete: SetNull)
 
   @@index([artistId, incurredAt])
+  @@index([artistId, eventId])
 }
 
 model MerchItem {
