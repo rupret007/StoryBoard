@@ -84,7 +84,7 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   collect(approvalsBody);
   const mine = found.filter((a) => /Sample Band One/.test(a.title ?? ""));
   expect(mine.length, JSON.stringify(approvalsBody).slice(0, 400)).toBe(1);
-  expect(["proposed", "pending"]).toContain(mine[0].status);
+  expect(["proposed", "pending"]).toContain(mine[0]?.status ?? "missing");
 
   // Other views and desktop width
   await page.getByRole("tab", { name: "Everyone" }).click();
