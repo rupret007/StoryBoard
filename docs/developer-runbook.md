@@ -1646,6 +1646,58 @@ curl -s -X POST http://localhost:4000/commands/execute \
   -d '{"intent":"list_overdue_tasks"}'
 ```
 
+### Pitch follow-up dates (campaign approvals)
+
+A campaign pitch approval (`outbound_email_batch` / `outbound_email_send_batch`
+with a `campaign` block) must store `campaign.recipients[].followUpDueAt`;
+execution turns it into the follow-up task. One rule fills it everywhere
+(`packages/shared/src/approval-follow-up-due.ts`): the recipient's own
+`BookingCampaignRecipient.followUpDueAt` when set, else now + the campaign's
+`defaultFollowUpDays`. Follow-up approvals (a `followUp` block) carry only
+`recipientId` by design and are never changed.
+
+- **Creation:** `ApprovalsService.createMany` fills a missing date inside the
+  same transaction and records `followUpDueAtFilled` on `approval.created`.
+  If the campaign or recipient cannot be found for the band, it refuses with a
+  readable 400 and stores nothing.
+- **Approve / execute:** a saved pitch that fails the payload schema is refused
+  with a readable 400 that starts with
+  `This pitch's saved details are incomplete or invalid` (exported as
+  `OUTBOUND_PAYLOAD_INVALID_PREFIX`), names the problem in plain words, and ends
+  with `Nothing was sent.` The API logs a warning with the approval id and the
+  schema issue paths and codes only (no addresses or message text). Approvals
+  shows the reason and asks for the saved pitch to be repaired.
+- **Existing rows: backfill.** Approvals saved before this guard may lack the
+  date. Preview, then apply:
+
+  ```bash
+  pnpm --filter @storyboard/shared build
+  pnpm exec node scripts/backfill-approval-followup-due-at.mjs                    # dry run: counts and ids only
+  pnpm exec node scripts/backfill-approval-followup-due-at.mjs --artist-id <id>   # dry run for one band
+  pnpm exec node scripts/backfill-approval-followup-due-at.mjs --apply [--artist-id <id>]
+  ```
+
+  It reads `DATABASE_URL` (via `.env`) like the other `scripts/`. Scope:
+  the two action types, status `proposed` or `pending`, or `approved` with no
+  `executionAttemptedAt`. A send-batch pitch reaches that state when approve
+  succeeded but execute refused the payload before its claim. Executed, failed,
+  rejected and expired approvals, and any approval with an execution attempt,
+  are never touched. It only fills missing dates, never changes drafts, runs one
+  transaction per approval (re-read `FOR UPDATE`), and writes an
+  `approval.followup_due_backfilled` AuditEvent (`actorLabel`
+  `backfill-script`) per approval changed. A second run changes nothing.
+  Approvals whose campaign or recipient cannot be found are listed as
+  unresolved and left alone; reject those and prepare the pitch again. Logic
+  and tests: `packages/shared/src/approval-follow-up-backfill.ts`.
+
+**Why a backfill and not a default at execution time.** An execution-time
+default would silently create follow-up tasks with dates the operator never
+saw. It would also leave the stored payload invalid for the other readers of the
+schema (`pitch-queue.ts`, `first-pitch-history.ts`, `follow-up-guard.ts`,
+Manager evaluations), which today silently drop unparseable rows, and it could
+not be previewed. The backfill is auditable, previewable with a dry run, and
+fixes every reader at once. Creation-time normalization stops new rows.
+
 ## 8. Run the web app
 
 Development:
