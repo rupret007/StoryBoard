@@ -1,15 +1,16 @@
 import { NO_AUTO_PITCH_COPY } from "./operator-copy";
 
 export const bookingStages = [
-  "target", "outreach", "conversation", "offer", "hold", "confirmed", "closed"
+  "target", "outreach", "conversation", "nurture", "offer", "hold", "confirmed", "closed"
 ] as const;
 
 export type BookingStageValue = (typeof bookingStages)[number];
 
 const transitions: Record<BookingStageValue, readonly BookingStageValue[]> = {
-  target: ["outreach", "conversation", "offer", "hold", "confirmed", "closed"],
-  outreach: ["conversation", "offer", "hold", "confirmed", "closed"],
-  conversation: ["offer", "hold", "confirmed", "closed"],
+  target: ["outreach", "conversation", "nurture", "offer", "hold", "confirmed", "closed"],
+  outreach: ["conversation", "nurture", "offer", "hold", "confirmed", "closed"],
+  conversation: ["nurture", "offer", "hold", "confirmed", "closed"],
+  nurture: ["outreach", "conversation", "offer", "hold", "confirmed", "closed"],
   offer: ["hold", "confirmed", "closed"],
   hold: ["offer", "confirmed", "closed"],
   confirmed: ["closed"],

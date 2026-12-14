@@ -20,13 +20,13 @@ const [
   { PrismaService }, { MembershipService }, { RolePolicyService }, { OperationsService }, { ExpensesController },
   { ShowMoneyController }, { ShowMoneyService }, { SettlementSheetService }, { moneyOverdueRows },
   { ApprovalsService }, { BookingCampaignsService }, { BookingProfilesService }, { BookingFollowUpsService },
-  { OperationalIntelligenceService }, { BookingNextActionsService }, { ManagerTodayService }, { ReplyTriageService }, mockMod
+  { OperationalIntelligenceService }, { BookingNextActionsService }, { OfferCoachService }, { ManagerTodayService }, { ReplyTriageService }, mockMod
 ] = await Promise.all([
   load("lib/prisma.js"), load("audit/audit.service.js"), load("auth/auth.service.js"), load("auth/session-cookie.js"), load("auth/signup-policy.service.js"),
   load("prisma/prisma.service.js"), load("auth/membership.service.js"), load("auth/role-policy.service.js"), load("operations/operations.service.js"), load("operations/operations.controller.js"),
   load("operations/show-money.controller.js"), load("operations/show-money.service.js"), load("operations/settlement-sheet.service.js"), load("operations/show-money-data.js"),
   load("approvals/approvals.service.js"), load("booking/booking-campaigns.service.js"), load("booking/booking-profiles.service.js"), load("booking/booking-follow-ups.service.js"),
-  load("operational-intelligence/operational-intelligence.service.js"), load("booking/booking-next-actions.service.js"), load("manager-today/manager-today.service.js"), load("booking/reply-triage.service.js"), load("integrations/adapters/mock/mock-adapters.js")
+  load("operational-intelligence/operational-intelligence.service.js"), load("booking/booking-next-actions.service.js"), load("booking/offer-coach.service.js"), load("manager-today/manager-today.service.js"), load("booking/reply-triage.service.js"), load("integrations/adapters/mock/mock-adapters.js")
 ]);
 
 const client = createPrismaClient();
@@ -120,7 +120,7 @@ function todayService() {
     new OperationalIntelligenceService(prisma, {}, { get: () => undefined }),
     new BookingFollowUpsService(prisma, approvals),
     campaigns,
-    new BookingNextActionsService(prisma),
+    new BookingNextActionsService(prisma, new OfferCoachService(prisma, {})),
     new ReplyTriageService(prisma, approvals, registry),
     new OperationsService(prisma, audit, approvals)
   );

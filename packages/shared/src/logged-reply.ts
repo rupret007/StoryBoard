@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { classifyBookingAgentReply, ownWords, readTakeOff } from "./booking-agent-replies";
 import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
+import { readRepitchLater, type RepitchLater } from "./repitch-later";
+import { asksForLinks, hearsFromYouLater } from "./reply-read-core";
 
 /**
  * Replies that came outside Gmail (a call, a text, an Instagram message, a
@@ -34,7 +37,16 @@ export const loggedReplySchema = z.object({
 }).strict();
 export type LoggedReplyInput = z.infer<typeof loggedReplySchema>;
 
-export type LoggedReplyReading = { intent: LoggedReplyIntent; proposedDate: string | null; proposedFeeMinor: number | null; questions: string[] };
+export type LoggedReplyReading = {
+  intent: LoggedReplyIntent;
+  proposedDate: string | null;
+  proposedFeeMinor: number | null;
+  questions: string[];
+  /** "Try us again in the spring": a pass for now with a re-pitch day. */
+  repitch: RepitchLater | null;
+  /** True when the same opt-out classifier a Gmail reply uses matched. The address is blocked; try-again does not nurture. */
+  optOut: boolean;
+};
 
 function isRealDay(value: string) {
   const parsed = new Date(`${value}T12:00:00Z`);
@@ -127,13 +139,44 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   const proposedDate = readLoggedReplyDate(text, today);
   const proposedFeeMinor = readLoggedReplyFee(text);
   const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
+  const takeOff = readTakeOff(text);
+  const classified = classifyBookingAgentReply("", text, today, { checkAutomated: false });
+  // The shared read is the decision. A classifier opt-out cannot override a
+  // reversal, a limiter, or an exception. It can still catch a note the reader
+  // did not treat as a removal at all.
+  if (takeOff === "opt_out" || (takeOff === "none" && classified.kind === "opt_out")) {
+    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
+  }
+  // A removal that is not a clean opt-out or a one-night move is for a person.
+  // It is not a question, and it is not interest.
+  if (takeOff === "ambiguous") {
+    return { intent: "unknown", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: false };
+  }
+  // Same later-note the Gmail reader uses. "We'd love to…" must not win.
+  if (hearsFromYouLater(text) && !proposedDate && proposedFeeMinor === null) {
+    const repitch = readRepitchLater(text, today);
+    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch, optOut: false };
+  }
+  if (asksForLinks(text) && proposedFeeMinor === null && takeOff !== "schedule") {
+    return { intent: "needs_info", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: false };
+  }
   let intent: LoggedReplyIntent = "unknown";
+  // Interest has to be in the sender's own words. A header, a quote, or an
+  // empty strip cannot make the reply interested.
+  const sender = ownWords(text).trim();
+  const senderInterested = sender !== "" && (Boolean(readLoggedReplyDate(sender, today)) || INTERESTED.test(sender));
   if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";
   else if (DECLINE.test(text) && !proposedDate) intent = "decline";
   else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
-  else if (proposedDate || INTERESTED.test(text)) intent = "interested";
+  else if (senderInterested) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
-  return { intent, proposedDate, proposedFeeMinor, questions };
+  // A removal is not interest and not a close. One night is a schedule change.
+  // Anything else stays with a person. Neither is a nurture.
+  if (takeOff === "schedule" && (intent === "interested" || intent === "offer" || intent === "decline" || intent === "needs_info")) intent = "unknown";
+  const softPass = intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null);
+  const repitch = softPass ? readRepitchLater(text, today) : null;
+  if (repitch) intent = "decline";
+  return { intent, proposedDate, proposedFeeMinor, questions, repitch, optOut: false };
 }
 
 /** Logged replies have no Gmail thread of their own unless the pitch went out by Gmail. */

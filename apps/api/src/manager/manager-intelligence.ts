@@ -1,4 +1,7 @@
-import { describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime } from "@storyboard/shared";
+import {
+  bandInstantDay, bandShortDayLabel, describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime, SHOW_FORECAST_MIN_COMPARABLES,
+  type UnsettledShowsHint
+} from "@storyboard/shared";
 import type { ManagerGoalTargetDirection, ManagerWorkstream } from "../generated/prisma/enums";
 import { approvalLifecycleStage, type ApprovalLifecycleStage } from "../approvals/approval-lifecycle";
 import type { ShowReadiness } from "../operations/event-readiness";
@@ -87,6 +90,10 @@ export type ManagerBrief = {
 
 export type ManagerFacts = {
   artist: { id: string; name: string };
+  /** Band zone from Manager settings. Show dates in answers are read here; America/Chicago when unset. */
+  timeZone?: string | null;
+  /** Money record depth, so pay answers can say when data is thin and which past shows still need settling. */
+  moneyRecord?: { finalizedSettlementCount: number; unsettled: UnsettledShowsHint | null };
   currentMemberId?: string | null;
   profile: {
     intakeCompletedAt: Date | null;
@@ -126,6 +133,10 @@ export type ManagerFacts = {
     participants: { id?: string; response: string; bandMemberId: string; respondedAt?: Date | null }[];
     readiness?: ShowReadiness | null;
     dayOf?: EventDayOfView | null;
+    guaranteeMinor?: number | null;
+    currency?: string | null;
+    venueName?: string | null;
+    deals?: { id: string; status: string; offerAmountMinor?: number | null; currency?: string }[];
   }[];
   projects: { id: string; name: string; type?: string; status: string; dueAt: Date | null; updatedAt?: Date; readiness?: ProjectReadiness | null }[];
   deals: { id: string; title: string; status: string; expiresAt: Date | null; updatedAt?: Date }[];
@@ -433,6 +444,85 @@ function money(minor: number, currency: string) {
 function eventDate(value: Date | null) {
   if (!value) return "date not set";
   return value.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** A show or rehearsal start is a real instant: read it in the event's zone, else the band's (America/Chicago by default), never UTC. */
+function showDate(event: { startsAt: Date | null; timezone?: string | null }, facts: Pick<ManagerFacts, "timeZone">) {
+  const day = bandInstantDay(event.startsAt, facts.timeZone, event.timezone);
+  return day ? bandShortDayLabel(day) : "date not set";
+}
+
+/** Deal statuses that carry a fee for a show, best first. Accepted is agreed; the rest are offered. */
+const SHOW_PAY_DEAL_STATUSES = ["accepted", "negotiating", "proposed", "draft"];
+
+type ManagerEvent = ManagerFacts["events"][number];
+
+function recordedShowPay(event: ManagerEvent) {
+  const deal = (event.deals ?? [])
+    .filter((row) => row.offerAmountMinor != null && row.offerAmountMinor > 0 && SHOW_PAY_DEAL_STATUSES.includes(row.status))
+    .sort((a, b) => SHOW_PAY_DEAL_STATUSES.indexOf(a.status) - SHOW_PAY_DEAL_STATUSES.indexOf(b.status) || a.id.localeCompare(b.id))[0];
+  if (deal) return { amountMinor: deal.offerAmountMinor!, currency: deal.currency ?? event.currency ?? "USD", dealId: deal.id, agreed: deal.status === "accepted" };
+  if (event.guaranteeMinor != null && event.guaranteeMinor > 0) return { amountMinor: event.guaranteeMinor, currency: event.currency ?? "USD", dealId: null, agreed: true };
+  return null;
+}
+
+/** "What do we make on the next show?": pay questions about the next show, not schedule or setlist questions. */
+export function managerQuestionAsksAboutShowPay(question: string) {
+  const normalized = question.toLowerCase();
+  // "Who's paying the sound guy for the next show?" is crew, not the band's take-home.
+  const crewPay = /\bpaying\b[^?\n]{0,48}\bsound\s+(?:guy|person|engineer|tech)\b/.test(normalized);
+  const bandPay = /\b(earn|earning|fee|guarantee|money|take[- ]home|gross|\$)\b/.test(normalized)
+    || /\b(what|how\s+much)\b[^?]*\b(make|making|clear|clearing|pay|paid)\b/.test(normalized);
+  if (crewPay && !bandPay) return false;
+  // "Make" only counts as money with "what/how much ... make ... on/from/at"; "can everyone make the next show" is attendance.
+  const moneyWord = /\b(earn|earning|pay|pays|paying|paid|fee|guarantee|money|take[- ]home|gross|\$)/.test(normalized)
+    || /\b(what|how\s+much)\b[^?]*\b(make|making|clear|clearing)\b[^?]*\b(on|from|at|for)\s+(?:the\s+)?(next|upcoming|coming)\b/.test(normalized);
+  return moneyWord && /\b(next|upcoming|coming)\s+(?:paid\s+)?(show|gig|date|booking|one)\b/.test(normalized);
+}
+
+/**
+ * The next paid gig and its recorded figure. Rehearsals and other non-gig events
+ * never answer a money question. The figure is the recorded guarantee or offered
+ * fee, never the internal show forecast (SHOW_FORECAST_POLICY), and a thin
+ * settlement record is called out with the shows still waiting to be settled.
+ */
+export function nextShowPayAnswer(facts: ManagerFacts, now: Date): ManagerChatResult {
+  const gigs = facts.events
+    .filter((event) => event.type === "gig" && (event.status === "confirmed" || event.status === "hold") && event.startsAt && event.startsAt.getTime() >= now.getTime())
+    .sort((a, b) => a.startsAt!.getTime() - b.startsAt!.getTime() || a.id.localeCompare(b.id));
+  const next = gigs[0] ?? null;
+  const paid = gigs.find((event) => recordedShowPay(event)) ?? null;
+  const settled = facts.moneyRecord?.finalizedSettlementCount ?? 0;
+  const unsettled = facts.moneyRecord?.unsettled ?? null;
+  const when = (event: ManagerEvent) => showDate(event, facts);
+  const lines: string[] = [];
+  const citations: string[] = [];
+  if (!paid) {
+    lines.push(next
+      ? `The next show is ${next.title} on ${when(next)}, but no guarantee or deal fee is recorded for it, so I can't name a figure.`
+      : "No upcoming show is on the calendar, so there is no pay to report.");
+    if (next) citations.push(next.id);
+    lines.push("Record the deal or guarantee on the show before counting on the money.");
+  } else {
+    const pay = recordedShowPay(paid)!;
+    if (next && next.id !== paid.id) {
+      lines.push(`The next show, ${next.title} on ${when(next)}, has no fee recorded.`);
+      citations.push(next.id);
+    }
+    lines.push(`${next && next.id !== paid.id ? "The next paid show is" : "Next show:"} ${paid.title}${paid.venueName ? ` at ${paid.venueName}` : ""} on ${when(paid)}${paid.status === "hold" ? " (on hold, not confirmed)" : ""}. ${pay.agreed ? "Recorded guarantee" : "Offered fee (not yet accepted)"}: ${money(pay.amountMinor, pay.currency)}.`);
+    lines.push("That is gross pay before expenses, commission, and splits.");
+    citations.push(paid.id, ...(pay.dealId ? [pay.dealId] : []));
+  }
+  if (settled < SHOW_FORECAST_MIN_COMPARABLES) {
+    lines.push(`Thin data: only ${settled} settled show${settled === 1 ? "" : "s"} on record, so there is no take-home history to check this against.`);
+  }
+  if (unsettled?.shows.length) {
+    const first = unsettled.shows[0]!;
+    const more = unsettled.total - 1;
+    lines.push(`Settle ${first.title} (${bandShortDayLabel(first.date)})${more > 0 ? ` and ${more} other past show${more === 1 ? "" : "s"}` : ""} so the money record is complete.`);
+    citations.push(...unsettled.shows.map((show) => show.eventId));
+  }
+  return { answer: lines.join(" "), citations: unique(citations).slice(0, 10), recommendation: null };
 }
 
 // Invoice due dates are calendar days, never payment deadlines inferred from a clock.
@@ -782,7 +872,7 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     addToday({
       stableKey: `event-${upcomingEvent.id}`,
       title: showDay ? `Run ${upcomingEvent.title} day-of` : upcomingEvent.readiness?.status === "ready" ? `Keep ${upcomingEvent.title} show-ready` : `Get ${upcomingEvent.title} show-ready`,
-      reason: showDay ? `${upcomingEvent.dayOf!.headline} ${upcomingEvent.readiness?.headline ?? availabilitySummary}` : upcomingEvent.readiness ? `${eventDate(upcomingEvent.startsAt)} is within three weeks. ${upcomingEvent.readiness.headline} Confidence is ${upcomingEvent.readiness.confidenceLabel}.` : `${eventDate(upcomingEvent.startsAt)} is within three weeks. ${availabilitySummary}`,
+      reason: showDay ? `${upcomingEvent.dayOf!.headline} ${upcomingEvent.readiness?.headline ?? availabilitySummary}` : upcomingEvent.readiness ? `${showDate(upcomingEvent, facts)} is within three weeks. ${upcomingEvent.readiness.headline} Confidence is ${upcomingEvent.readiness.confidenceLabel}.` : `${showDate(upcomingEvent, facts)} is within three weeks. ${availabilitySummary}`,
       nextAction: showDay ? upcomingEvent.dayOf!.nextAction : upcomingEvent.readiness?.nextAction ?? "Open Band operations and review availability, schedule, contacts, payment terms, and the advance checklist.",
       workstream: "live",
       priority: showDay || upcomingEvent.readiness ? (["blocked", "not_ready"].includes(upcomingEvent.readiness?.status ?? "") || (upcomingEvent.dayOf?.overdueTaskCount ?? 0) > 0 ? "high" : "med") : unavailable > 0 || unresolved > 0 ? "high" : "med",
@@ -1278,6 +1368,9 @@ function deterministicManagerChatBase(
     citations: [],
     recommendation: null
   };
+
+  // A pay question gets a figure from the next paid gig, never a rehearsal or a schedule list.
+  if (!subject && continuity?.status !== "resolved" && managerQuestionAsksAboutShowPay(question)) return nextShowPayAnswer(facts, now);
 
   if (continuity?.status === "resolved" && continuity.recommendation && continuity.intent) {
     const prior = continuity.recommendation;
@@ -1793,12 +1886,12 @@ function deterministicManagerChatBase(
       const showDay = event.dayOf && event.startsAt && event.startsAt.getTime() <= now.getTime() + DAY_MS;
       if (event.readiness) {
         const firstGap = event.readiness.gaps[0];
-        return `• ${event.title} — ${eventDate(event.startsAt)}; ${event.readiness.status.replaceAll("_", " ")} at ${event.readiness.score}/100 (${event.readiness.confidenceLabel} confidence)${showDay ? `; ${event.dayOf!.headline.toLowerCase()}` : firstGap ? `; first gap: ${firstGap.title.toLowerCase()}` : ""}`;
+        return `• ${event.title} — ${showDate(event, facts)}; ${event.readiness.status.replaceAll("_", " ")} at ${event.readiness.score}/100 (${event.readiness.confidenceLabel} confidence)${showDay ? `; ${event.dayOf!.headline.toLowerCase()}` : firstGap ? `; first gap: ${firstGap.title.toLowerCase()}` : ""}`;
       }
       const unavailable = event.participants.filter((participant) => participant.response === "unavailable").length;
       const responses = new Set(event.participants.map((participant) => participant.bandMemberId));
       const unresolved = facts.members.filter((member) => !responses.has(member.id)).length + event.participants.filter((participant) => ["unknown", "tentative"].includes(participant.response)).length;
-      return `• ${event.title} — ${eventDate(event.startsAt)}${unavailable ? `; ${unavailable} unavailable` : unresolved ? `; ${unresolved} availability response${unresolved === 1 ? "" : "s"} unresolved` : "; recorded availability is clear"}`;
+      return `• ${event.title} — ${showDate(event, facts)}${unavailable ? `; ${unavailable} unavailable` : unresolved ? `; ${unresolved} availability response${unresolved === 1 ? "" : "s"} unresolved` : "; recorded availability is clear"}`;
     });
     const recommendation = subject?.kind === "event"
       ? [...brief.today, ...brief.thisWeek].find((item) => item.evidenceIds.includes(subject.id)) ?? null

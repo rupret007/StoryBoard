@@ -360,6 +360,12 @@ export default async function DashboardPage() {
             <p className="mt-2 text-xs text-[var(--text-muted)]">
               Overdue tasks, late follow-ups, approvals waiting for review, and early bookings lower the score.
             </p>
+            {(insights.bookingHealth.urgentCount ?? 0) > 0 && insights.bookingHealth.score >= 80 ? (
+              <p data-testid="booking-health-urgent-cap" className="mt-2 text-xs text-[var(--warning)]">
+                Not Healthy while {insights.bookingHealth.urgentCount} urgent{" "}
+                {insights.bookingHealth.urgentCount === 1 ? "item is" : "items are"} open in Priority actions.
+              </p>
+            ) : null}
             {insights.bookingHealth.factors.length > 0 ? (
               <ul className="mt-4 space-y-2 border-t border-[var(--border)] pt-4 text-sm text-[var(--text-secondary)]">
                 {insights.bookingHealth.factors.slice(0, 5).map((f) => (

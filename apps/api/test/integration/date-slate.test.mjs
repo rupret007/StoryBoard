@@ -228,3 +228,69 @@ test("a show that runs past midnight blocks both nights", async () => {
   assert.deepEqual(slate.excluded.filter((row) => row.kind === "taken").map((row) => row.date).sort(), [friday, saturday]);
   assert.equal(slate.entries.some((row) => row.date === friday || row.date === saturday), false);
 });
+
+test("a city-and-state region does not rank or stage the rest of the state", async () => {
+  const { artistId, actor } = await band("regions");
+  await client.bandBookingRules.create({ data: { artistId, regions: ["Dallas, TX"] } });
+  const dallas = await client.venue.create({ data: { artistId, name: "Example Dallas Room", city: "Dallas", region: "TX", fitScore: 80 } });
+  const elPaso = await client.venue.create({ data: { artistId, name: "Example El Paso Room", city: "El Paso", region: "TX", fitScore: 90 } });
+  const guymon = await client.venue.create({ data: { artistId, name: "Example Guymon Room", city: "Guymon", region: "OK", fitScore: 70 } });
+  const dentonMd = await client.venue.create({ data: { artistId, name: "Example Denton Room", city: "Denton", region: "MD", fitScore: 70 } });
+  const dentonTx = await client.venue.create({ data: { artistId, name: "Example Denton Hall", city: "Denton", region: "TX", fitScore: 75 } });
+
+  const dallasSlate = await slates.slate(artistId, 2, now);
+  assert.equal(dallasSlate.entries.some((row) => row.venueId === elPaso.id), false);
+  assert.equal(dallasSlate.entries.some((row) => row.venueId === dallas.id), true);
+  const before = await client.approvalRequest.count({ where: { artistId } });
+  await assert.rejects(slates.stage(artistId, elPaso.id, first, actor, now), (error) =>
+    status(error) === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "El Paso stages nothing");
+
+  await client.bandBookingRules.update({ where: { artistId }, data: { regions: ["Oklahoma City, OK"] } });
+  const okSlate = await slates.slate(artistId, 2, now);
+  assert.equal(okSlate.entries.some((row) => row.venueId === guymon.id), false);
+  await assert.rejects(slates.stage(artistId, guymon.id, first, actor, now), (error) => status(error) === 409 && /Nothing was staged/.test(error.message));
+
+  await client.bandBookingRules.update({ where: { artistId }, data: { regions: ["TX", "Denton"] } });
+  const dentonSlate = await slates.slate(artistId, 2, now);
+  assert.equal(dentonSlate.entries.some((row) => row.venueId === dentonMd.id), false);
+  assert.equal(dentonSlate.entries.some((row) => row.venueId === dentonTx.id), true);
+  assert.equal(dentonSlate.entries.some((row) => row.venueId === elPaso.id), true, "a lone TX entry still covers El Paso");
+  await assert.rejects(slates.stage(artistId, dentonMd.id, first, actor, now), (error) => status(error) === 409 && /Nothing was staged/.test(error.message));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before);
+});
+
+test("Dallas with a region of GA, USA is not ranked and stage writes no hold", async () => {
+  const { artistId, actor } = await band("ga-usa");
+  await client.bandBookingRules.create({ data: { artistId, regions: ["Dallas, TX"] } });
+  const dallas = await client.venue.create({ data: { artistId, name: "Example Dallas USA", city: "Dallas", region: "GA, USA", fitScore: 90 } });
+  const real = await client.venue.create({ data: { artistId, name: "Example Dallas Room", city: "Dallas", region: "TX, USA", fitScore: 80 } });
+  const slate = await slates.slate(artistId, 2, now);
+  assert.equal(slate.entries.some((row) => row.venueId === dallas.id), false, "GA, USA is not ranked under Dallas, TX");
+  assert.equal(slate.entries.some((row) => row.venueId === real.id), true, "TX, USA is still Dallas");
+  const before = await client.approvalRequest.count({ where: { artistId } });
+  await assert.rejects(slates.stage(artistId, dallas.id, first, actor, now), (error) =>
+    status(error) === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "GA, USA stages nothing");
+});
+
+test("Los Angeles with region Greater LA or East LA is not ranked and stage writes no hold", async () => {
+  const { artistId, actor } = await band("louisiana");
+  await client.bandBookingRules.create({ data: { artistId, regions: ["LA"] } });
+  const greater = await client.venue.create({ data: { artistId, name: "Example Greater", city: "Los Angeles", region: "Greater LA", fitScore: 90 } });
+  const east = await client.venue.create({ data: { artistId, name: "Example East", city: "Los Angeles", region: "East LA", fitScore: 85 } });
+  const real = await client.venue.create({ data: { artistId, name: "Example Shreveport", city: "Shreveport", region: "LA", fitScore: 70 } });
+  const slate = await slates.slate(artistId, 2, now);
+  assert.equal(slate.entries.some((row) => row.venueId === greater.id), false, "Greater LA is not Louisiana");
+  assert.equal(slate.entries.some((row) => row.venueId === east.id), false, "East LA is not Louisiana");
+  assert.equal(slate.entries.some((row) => row.venueId === real.id), true, "a region of LA is Louisiana");
+  const before = await client.approvalRequest.count({ where: { artistId } });
+  await assert.rejects(slates.stage(artistId, greater.id, first, actor, now), (error) =>
+    status(error) === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  await assert.rejects(slates.stage(artistId, east.id, first, actor, now), (error) =>
+    status(error) === 409 && /Nothing was staged/.test(error.message));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "Los Angeles stages nothing");
+  const staged = await slates.stage(artistId, real.id, first, actor, now);
+  assert.equal(staged.reused, false);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before + 1, "Shreveport stages a hold");
+});

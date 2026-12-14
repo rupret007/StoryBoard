@@ -1034,6 +1034,200 @@ test("a reply asking not to be contacted blocks the address it came from", async
   assert.deepEqual(state.optOuts.map(({ value, source }) => ({ value, source })), [{ value: "owner@example.test", source: "reply" }]);
 });
 
+test("a trailing dot on an opt-out address is stored without the dot", async () => {
+  const { service, state } = serviceFixture({ threadMessages: venueReply("Take us off.", { fromEmail: "Booker@Example.com." }) });
+  await service.sync("artist-a");
+  assert.deepEqual(state.optOuts.map(({ value }) => value), ["booker@example.com"]);
+});
+
+test("a mailing-list opt-out still blocks when future shows follow", async () => {
+  const phrases = [
+    "Take us off your mailing list, we no longer host shows",
+    "take us off the list for Saturday, we closed permanently",
+    "take us off the list for Friday - the bar is closing permanently",
+    "take us off the list for the 18th; we're closing for good",
+    "Take us off the list for Friday. Actually take us off for good.",
+    "I don't care, just take us off the list",
+    "Not sure about the fee, but please take us off your list",
+    "take us off the list for good, thanks",
+    "we're closed, take us off the list",
+    "Keep us on the list. On second thought, take us off for good.",
+    "Don't not take us off the list",
+    "STOP",
+    "Remove us permanently",
+    "We're closing for good, please take us off your list",
+    "Never mind the booking, take us off for good",
+    "take us off the list for good - we are done",
+    "On Friday we wrote: please take us off your list. We meant it.",
+    "On Monday we wrote: take us off the list for good",
+    "From: our booking team: please remove us",
+    "Please take us off the list for all future shows",
+    "Please take us off your list for future bookings",
+    "Take us off the list for Friday as well as all future dates",
+    "Please take us off any future shows",
+    "take us off all future shows",
+    "take us off the list for Friday and forever",
+    "take us off the list for Friday, and every other night too",
+    "take us off the list for the rest of the year",
+    "Thanks,\nPlease remove me.",
+    "On Dec 1 we wrote: please take us off your list",
+    "On Dec 1, 2026 we wrote: please take us off your list",
+    "the venue is closed permanently",
+    "Thanks,\nPlease take us off your list",
+    "On Dec 1 we wrote:\n> please take us off your list",
+    "take us off the list for Friday, the venue is closed permanently",
+    "Never mind the Friday slot, take us off the list",
+    "Take us off all future shows, we are moving to Austin next month.",
+    "Remove us from your list. We close for the season on December 20."
+  ];
+  for (const body of phrases) {
+    const { service, state } = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") },
+      threadMessages: venueReply(body, { fromEmail: "Booker@Example.test", messageId: `list-${body.length}` })
+    });
+    await service.sync("artist-a");
+    assert.equal(state.replies[0].intent, "decline", body);
+    assert.deepEqual(state.optOuts.map(({ value }) => value), ["booker@example.test"], body);
+    assert.equal(state.opportunities[0].stage, "closed", body);
+  }
+});
+
+test("a reschedule or an unclear take-off does not block the sender or close the hold", async () => {
+  const phrases = [
+    "can you take us off the 12th and move us to the 19th?",
+    "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked",
+    "Take me off the guest list",
+    "take us off the list for the loading dock",
+    "Can you take us off the list for the dates we discussed? We'll circle back in spring",
+    "take us off the list for the shows, March is full",
+    "Please don't take us off your list, we just can't do Friday",
+    "Do not take us off your list",
+    "don't remove us from your list",
+    "We will never unsubscribe",
+    "take us off the list for Friday's show",
+    "take us off the list for this Friday's show",
+    "take us off the list for Friday night, we double booked",
+    "take us off the list for the weekend of the 18th",
+    "we're closed Mondays, take us off the list for Monday",
+    "take us off the list for Friday, the kitchen is closed that night",
+    "take us off the roster",
+    "take us off for a while",
+    "TAKE US OFF THE 12TH",
+    "take us off Monday",
+    "please take me off Dec 12",
+    "take us off the calendar for Saturday",
+    "take us off the show on the 19th",
+    "take us off the booking",
+    "can you take us off 12/19?",
+    "take us off next Friday",
+    "Take us off the bill",
+    "please take me off June 8",
+    "take us off the list for Friday, and for good measure move us to the 19th",
+    "take us off the list for Friday for good measure",
+    "We're all for good vibes, take us off the list for the 18th",
+    "We're all for good music, take us off the list for Friday",
+    "Thanks for good communication, take us off the list for Friday",
+    "we're closed every Monday, take us off the list for Monday",
+    "take us off the list for Friday, we shut down early that night",
+    "take us off the list for good vibes night",
+    "Take us off the list. Actually, keep us on for Friday.",
+    "Please take us off your list. Just kidding, we'd love to play!",
+    "Take us off the list for good. Actually just for Friday.",
+    "Take us off the list for Friday. Never mind, keep us on.",
+    "It's not that we don't want off your list",
+    "We can't say we don't want to be removed from your list",
+    "We're closed Sundays, take us off the list for Sunday night",
+    "We are not booking right now, take us off the list for Friday",
+    "take us off the list for shows on Friday",
+    "take us off the list for Friday or Saturday",
+    "Sounds good.\n\nOn Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> Reply unsubscribe and we will take you off our list.",
+    "take us off the list for good?\nNo, just Friday.",
+    "From: The Band\nSent: Tuesday\nSubject: Booking\n\nPlease take us off your list.",
+    "Thanks for reaching out.\n--\nDana\nBooking Manager\nPlease take us off your list",
+    "Sure.\n\nDana\nOwner\nRemove me from list? No longer needed",
+    "take us off the list for good. No, just Friday and Saturday.",
+    "take us off the list for good. Only the 18th and 19th.",
+    "Take us off the list. I meant just this weekend.",
+    "take us off for good. Actually only Friday, Saturday, and Sunday.",
+    "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list.",
+    "Sounds good.\n\nFrom: The Band\nSent: Monday\n\nReply STOP to unsubscribe and we will take you off our list.",
+    "don't hesitate to take us off the list",
+    "If it's not too much trouble, take us off the list",
+    "Why not take us off the list?",
+    "Can we get off your mailing list?",
+    "take us off the list for Friday, we'd love future dates though",
+    "take us off the list for the 18th, every other date works",
+    "take us off the list for the 18th, the room is no longer available that night",
+    "Please take us off the list for Friday. We hope to work with you in the future!",
+    "Take us off the list for Saturday. We shut down the patio for a private event.",
+    "Can you take us off the list for the dates we discussed? We'd love future shows in spring",
+    "I don't think you should take us off the list",
+    "we're not asking you to remove us",
+    "Take us off your list. Well, just for March.",
+    "Thanks,\nDana\nPlease take us off your list",
+    "don't hesitate to remove us from the list if you prefer",
+    "Sent from my iPhone\nPlease take us off your list",
+    "Please take me off your list. How about June 8?",
+    "take us off the list for Friday, the kitchen is closed permanently but the stage is open",
+    "Maybe take us off the list",
+    "take us off all shows this weekend",
+    "take us off all shows on Saturday",
+    "remove us from all shows this Friday",
+    "take us off all the shows we discussed for March",
+    "take us off all future shows for the 18th",
+    "take us off all future dates this month",
+    "take us off the list for all future dates this month",
+    "remove us from all future shows in December",
+    "remove us from every future booking except the 18th",
+    "take us off all nights except Friday",
+    "take us off the list for all shows next week",
+    "take us off the list forever, but not for Friday",
+    "take us off your list, just kidding",
+    "take us off all future shows, just kidding",
+    "take us off the list for Friday, the upstairs bar is closed permanently",
+    "take us off the list for Friday, the patio is closed for good",
+    "take us off the list for Friday, we shut down the kitchen permanently",
+    "take us off the list for Friday, we closed the upstairs bar permanently",
+    "On Dec 1 you wrote:\n> please take us off your list",
+    "take us off all shows this coming weekend",
+    "take us off all shows for the weekend of the 18th",
+    "take us off all shows next weekend",
+    "take us off all shows that weekend",
+    "take us off all shows over the holidays",
+    "take us off all shows during the 18th-20th",
+    "remove us from all future bookings apart from the 18th",
+    "take us off all future shows. Ha, kidding."
+  ];
+  for (const body of phrases) {
+    const { service, state } = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") },
+      threadMessages: venueReply(body, { fromEmail: "Booker@Example.test", messageId: `reply-${body.length}` })
+    });
+    await service.sync("artist-a");
+    assert.deepEqual(state.optOuts, [], body);
+    assert.equal(state.opportunities[0].stage, "hold", body);
+    assert.equal(state.replies[0].intent === "decline" && /opt/.test(state.replies[0].recommendedNextAction ?? ""), false, body);
+  }
+  const guest = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" },
+    threadMessages: venueReply("Take me off the guest list", { fromEmail: "Booker@Example.test" })
+  });
+  await guest.service.sync("artist-a");
+  assert.match(guest.state.replies[0].recommendedNextAction, /Read it yourself/);
+  assert.deepEqual(guest.state.optOuts, []);
+  assert.equal(guest.state.opportunities[0].stage, "hold");
+  const unparsed = serviceFixture({
+    existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold" },
+    threadMessages: venueReply("take us off the list for the loading dock", { fromEmail: "Booker@Example.test" })
+  });
+  await unparsed.service.sync("artist-a");
+  assert.equal(unparsed.state.replies[0].intent, "unknown");
+  assert.match(unparsed.state.replies[0].recommendedNextAction, /Read it yourself/);
+  assert.deepEqual(unparsed.state.optOuts, []);
+  assert.equal(unparsed.state.opportunities[0].stage, "hold");
+});
+
 const isoDay = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const fridaysBetween = (start, end) => {
   const out = [];

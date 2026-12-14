@@ -47,7 +47,12 @@ export const bookingOptOutSchema = z.discriminatedUnion("kind", [
 ]);
 export type BookingOptOut = Pick<z.infer<typeof bookingOptOutSchema>, "kind" | "value">;
 
-const normalize = (value: string) => value.trim().toLowerCase();
+/** Trim, lowercase, and drop trailing dots so "Booker@Example.com." is the same address. Interior dots stay. */
+export function normalizeBookingAddress(value: string) {
+  return value.trim().toLowerCase().replace(/\.+$/g, "");
+}
+
+const normalize = normalizeBookingAddress;
 
 /** Local-part before + and host, so plus-aliases of the same mailbox match. */
 function mailboxIdentity(email: string) {
@@ -76,10 +81,15 @@ export function isDuplicateFirstPitch(target: PitchIdentity, history: readonly P
   return history.some(({ venueId, email }) => venueId === target.venueId || mailboxIdentity(email) === mailboxIdentity(target.email));
 }
 
+/** Past this, the note is a person review. The money pattern is expensive on very long text. */
+export const ESCALATION_TEXT_LIMIT = 8_000;
+const PAYING_THE_SOUND = /\bpaying\s+(?:the\s+|our\s+|a\s+)?sound\s+(?:guy|person|engineer|tech)\b/gi;
+
 export function requiresHumanEscalation(text: string): boolean {
-  const normalized = text.normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  if (text.length > ESCALATION_TEXT_LIMIT) return true;
+  const normalized = text.normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "").replace(PAYING_THE_SOUND, " ");
   const money = /\p{Sc}|%|\b\d+(?:[.,]\d+)?\s?k\b|\b(?:fees?|deposits?|pay\w*|compensat\w*|remunerat\w*|honorari\w*|guarant\w*|money|cash|dollars?|bucks|grand|euros?|pounds?|USD|CAD|AUD|GBP|EUR|rates?|prices?|pric\w*|cost\w*|budget\w*|settle\w*|splits?|percent\w*|net|gross|revenue|commissions?|expenses?|reimburs\w*|buyouts?|invoic\w*|royalt\w*|retain(?:er|ers)|back[- ]?end|door (?:deal|cut|take|percentage)|merch cut|per head|all[- ]in|balance due|refund\w*)\b/iu;
-  const contract = /\b(?:contracts?\w*|riders?|insur\w*|exclusiv\w*|non[- ]?compete|legal\w*|terms?|conditions?|agreements?|amendments?|stipulat\w*|sign\w*|w[- ]?9|tax\w*|indemn\w*|liabilit\w*|waiv\w*|hold[- ]harmless|force majeure|jurisdiction|arbitrat\w*|licen[cs]\w*|rights?|penalt\w*|cancel\w*|bond|COI|deductible|binding|obligat\w*|clause\w*|breach)\b/iu;
+  const contract = /\b(?:contracts?\w*|riders?|insur\w*|exclusiv\w*|non[- ]?compete|legal\w*|terms?|conditions?|agreements?|amendments?|stipulat\w*|sign\w*|w[- ]?9|tax\w*|indemn\w*|liabilit\w*|waiv\w*|hold[- ]harmless|force majeure|jurisdiction|arbitrat\w*|licen[cs]\w*|rights?(?!\s+now\b)|penalt\w*|cancel\w*|bond|COI|deductible|binding|obligat\w*|clause\w*|breach)\b/iu;
   return money.test(normalized) || contract.test(normalized);
 }
 

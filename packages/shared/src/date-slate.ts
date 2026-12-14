@@ -8,6 +8,7 @@
  * exception: an unknown never passes a limit. Do-not-contact venues never appear.
  * Ranking only: nothing here holds a date, drafts, sends or contacts anyone.
  */
+import { regionMatch } from "./region-match";
 import { tripMiles, TRIP_ROUTING_MAX_MILES } from "./trip-routing";
 import { programmingWindow, type ProgrammingWindow } from "./venue-season";
 
@@ -29,8 +30,12 @@ export const DATE_SLATE_LIMIT = 10;
 export const DATE_SLATE_MAX_PER_VENUE = 2;
 /** At most this many venues per night. */
 export const DATE_SLATE_MAX_PER_DATE = 3;
-/** Booking stages that mean the venue is already being worked. */
-export const DATE_SLATE_IN_PROGRESS_STAGES: readonly string[] = Object.freeze(["outreach", "conversation", "offer", "hold", "confirmed"]);
+/** Booking stages that mean the venue is already being worked (nurture: they asked to hear from you later). */
+export const DATE_SLATE_IN_PROGRESS_STAGES: readonly string[] = Object.freeze(["outreach", "conversation", "nurture", "offer", "hold", "confirmed"]);
+
+export type DateSlateTakenState = "booked" | "held" | "offer";
+const TAKEN_RANK: Record<DateSlateTakenState, number> = { booked: 0, held: 1, offer: 2 };
+const TAKEN_REASON: Record<DateSlateTakenState, string> = { booked: "Already booked", held: "Already held", offer: "Offer pending" };
 
 export type DateSlateVenue = {
   id: string;
@@ -65,7 +70,8 @@ export type DateSlateInput = {
   /** One row per member away on a night. `otherBand` hides who and why. */
   memberBusy: readonly { date: string; name: string; otherBand?: boolean }[];
   /** Nights already booked or held (any venue). */
-  taken: readonly { date: string; state: "booked" | "held" }[];
+  /** "offer": a live offer is on the table for the night, so it is not open to pitch. */
+  taken: readonly { date: string; state: DateSlateTakenState }[];
   shows: readonly DateSlateShow[];
   /** The band's drive limit from home, if set. */
   maxDriveMinutes: number | null;
@@ -116,7 +122,6 @@ const fmt = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short",
 const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-const norm = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
 const hasPoint = (place: { lat: number | null; lng: number | null }): place is { lat: number; lng: number } =>
   place.lat !== null && place.lng !== null && Number.isFinite(place.lat) && Number.isFinite(place.lng);
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -176,8 +181,11 @@ function rank(input: DateSlateInput): Ranked {
     else if (row.name.trim()) entry.names.add(row.name.trim());
     away.set(row.date, entry);
   }
-  const taken = new Map<string, "booked" | "held">();
-  for (const row of input.taken) if (taken.get(row.date) !== "booked") taken.set(row.date, row.state);
+  const taken = new Map<string, DateSlateTakenState>();
+  for (const row of input.taken) {
+    const current = taken.get(row.date);
+    if (!current || TAKEN_RANK[row.state] < TAKEN_RANK[current]) taken.set(row.date, row.state);
+  }
 
   const open: string[] = [];
   for (const date of nights) {
@@ -192,19 +200,19 @@ function rank(input: DateSlateInput): Ranked {
       const parts = [
         ...(who.length ? [`${who.join(", ")} away`] : []),
         ...(busy.otherBand ? ["a member is busy with another band"] : []),
-        ...(state ? [state === "booked" ? "already booked" : "already held"] : [])
+        ...(state ? [TAKEN_REASON[state].toLowerCase()] : [])
       ];
       const reason = parts.join("; ");
       excluded.push({ ...base, kind: "member_conflict", reason: reason.charAt(0).toUpperCase() + reason.slice(1) });
       continue;
     }
-    if (state) { excluded.push({ ...base, kind: "taken", reason: state === "booked" ? "Already booked" : "Already held" }); continue; }
+    if (state) { excluded.push({ ...base, kind: "taken", reason: TAKEN_REASON[state] }); continue; }
     open.push(date);
   }
 
   const showsByDate = new Map<string, DateSlateShow[]>();
   for (const show of input.shows) showsByDate.set(show.date, [...(showsByDate.get(show.date) ?? []), show]);
-  const regions = new Set(input.regions.map(norm).filter(Boolean));
+  const regionRules = input.regions.map((region) => region.trim()).filter(Boolean);
   const cap = input.maxDriveMinutes !== null && Number.isFinite(input.maxDriveMinutes) && input.maxDriveMinutes > 0 ? input.maxDriveMinutes : null;
   const seasonAt = new Date(`${today}T12:00:00Z`);
   const doNotContact = new Set<string>();
@@ -221,10 +229,10 @@ function rank(input: DateSlateInput): Ranked {
       continue;
     }
     const driveKnown = venue.driveMinutes !== null && Number.isFinite(venue.driveMinutes) && venue.driveMinutes >= 0;
-    const regionKnown = Boolean(norm(venue.region));
+    const region = regionMatch(regionRules, venue);
     const unknown = [
       ...(cap !== null && !driveKnown ? [{ kind: "unknown_drive" as const, text: `drive time not recorded; your limit is ${cap} min` }] : []),
-      ...(regions.size > 0 && !regionKnown ? [{ kind: "unknown_region" as const, text: `region not recorded; your regions are ${[...new Set(input.regions.map((region) => region.trim()).filter(Boolean))].join(", ")}` }] : [])
+      ...(region.status === "unknown" ? [{ kind: "unknown_region" as const, text: `region not recorded; your regions are ${[...new Set(regionRules)].join(", ")}` }] : [])
     ];
     if (unknown.length) {
       const reason = `${unknown.map((row) => row.text).join("; ")}. Add it in Venues to rank this venue`;
@@ -232,7 +240,7 @@ function rank(input: DateSlateInput): Ranked {
       continue;
     }
     const overDrive = cap !== null && venue.driveMinutes! > cap;
-    const outsideRegion = regions.size > 0 && !regions.has(norm(venue.region));
+    const outsideRegion = region.status === "no_match";
     const score = venue.fitScore === null || !Number.isFinite(venue.fitScore) ? null : Math.max(0, Math.min(100, Math.round(venue.fitScore)));
     const fit = score === null ? DATE_SLATE_WEIGHTS.fitUnknown : Math.round((score * DATE_SLATE_WEIGHTS.fitMax) / 100);
     const seasonState = programmingWindow(venue.programmingMonths, seasonAt, "UTC").state;

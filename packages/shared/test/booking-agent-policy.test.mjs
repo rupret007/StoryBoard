@@ -67,6 +67,12 @@ test("escalation catches financial and contractual language", () => {
     assert.equal(requiresHumanEscalation(text), true, text);
   }
   assert.equal(requiresHumanEscalation("Would Test Band play Example Hall on Friday?"), false);
+  assert.equal(requiresHumanEscalation("We are not booking right now, take us off the list for Friday"), false);
+  assert.equal(requiresHumanEscalation("Who is paying the sound guy tonight?"), false);
+  assert.equal(requiresHumanEscalation("They are paying us $500."), true);
+  const started = Date.now();
+  assert.equal(requiresHumanEscalation("a".repeat(50_000)), true);
+  assert.ok(Date.now() - started < 50, "a long note returns before the money pattern runs");
 });
 
 test("plus-addressed aliases of an opted-out mailbox are suppressed", () => {
@@ -78,6 +84,11 @@ test("plus-addressed aliases of an opted-out mailbox are suppressed", () => {
   assert.equal(isBookingOptedOut("booking+stalemate@example.com", tagged), true);
   assert.equal(isBookingOptedOut("bookings@example.com", canonical), false, "a different local part is a different mailbox");
   assert.equal(isBookingOptedOut("booking@otherexample.com", canonical), false);
+  assert.equal(isBookingOptedOut("Booker@Example.com.", [{ kind: "email", value: "booker@example.com" }]), true);
+  assert.equal(isBookingOptedOut("booker@example.com", [{ kind: "email", value: "Booker@Example.com." }]), true);
+  assert.equal(isBookingOptedOut("booker.name@example.com", [{ kind: "email", value: "booker.name@example.com" }]), true);
+  assert.equal(isBookingOptedOut("booker.name@example.com.", [{ kind: "email", value: "booker.name@example.com" }]), true);
+  assert.equal(isBookingOptedOut("booker@example.com", [{ kind: "email", value: "booker.name@example.com." }]), false);
   assert.equal(evaluateOutboundDecision({
     target: { ...target, email: "booking+shows@example.com" }, now, text: "Test Band would love to play Example Hall.",
     sentToday: 0, optOuts: canonical, kind: "first_pitch", pitchHistory: [], settings

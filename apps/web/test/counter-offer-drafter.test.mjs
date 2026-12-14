@@ -63,7 +63,10 @@ test("choosing stretch updates the member math and the ask, then prepares only a
   const tree = component.render(props);
   assert.equal(radios(tree)[2].props.checked, true);
   assert.match(text(tree), /Take-home per member at \$850\.00.*Example Singer\s+\$363\.00/);
-  assert.match(text(tree), /About 15% above the target/);
+  assert.match(text(tree), /About 15% above the \$725\.00 target/, "the 15% line names the option it steps from");
+  const basis = elements(tree).filter(({ props }) => /^counter-basis-/.test(props?.["data-testid"] ?? ""));
+  assert.deepEqual(basis.map(({ props }) => props["data-testid"]), ["counter-basis-safe", "counter-basis-target", "counter-basis-stretch"], "each option carries its own basis line");
+  assert.ok(radios(tree).every((radio) => /^counter-basis-/.test(radio.props["aria-describedby"] ?? "")), "each choice is described by its basis");
   assert.equal(text(button(tree)), "Prepare stretch counter at $850.00");
   assert.match(button(tree).props.className, /\bsb-btn-secondary\b/);
   button(tree).props.onClick();

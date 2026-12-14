@@ -8,7 +8,6 @@ import {
   ApprovalStatus,
   BookingCampaignDeliveryStatus,
   BookingCampaignRecipientStatus,
-  BookingOptOutKind,
   BookingOptOutSource,
   BookingReplyIntent,
   BookingReplyProcessingStatus,
@@ -30,6 +29,8 @@ import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { campaignOpenDates } from "./open-dates";
+import { blockReplyAddress } from "./reply-address-block";
+import { scheduleRepitch } from "./repitch";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 import type { CheckedCampaignPitch } from "./booking-replies.tokens";
@@ -286,16 +287,18 @@ export class BookingRepliesService {
           // Contact rules apply on arrival even when analysis waits for the model.
           const read = rules?.read ?? readTrackedReply(message, bandFacts);
           const venueEvidence = rules ? [] : venueDateEvidence(read);
-          const venuePassed = read.kind === "opt_out" || (read.kind === "not_booking" && !read.offeredDates.length);
+          // "Try us again in the spring" parks the booking in nurture with a re-pitch date; it is not a pass.
+          const repitch = read.kind === "not_booking" && !read.offeredDates.length ? read.repitch : null;
+          const venuePassed = read.kind === "opt_out" || (read.kind === "not_booking" && !read.offeredDates.length && !repitch);
           const venueOffered = read.kind === "offer" || read.kind === "offered_date" ||
             (read.kind === "said_yes" && read.offeredDates.length > 0);
           const replyId = await this.prisma.client.$transaction(async (tx) => {
             // Serialize decisive replies to the same opportunity, including across tracked threads.
-            if (resolvedOpportunityId && (venuePassed || venueOffered)) {
+            if (resolvedOpportunityId && (venuePassed || venueOffered || repitch)) {
               await tx.$queryRaw`SELECT id FROM "BookingOpportunity" WHERE id = ${resolvedOpportunityId} AND "artistId" = ${artistId} FOR NO KEY UPDATE`;
             }
             const reply = await tx.bookingReply.create({ data: { artistId, recipientId: delivery.recipientId, deliveryId: delivery.id, opportunityId: resolvedOpportunityId, providerMessageId: message.messageId, providerThreadId: message.threadId, fromEmail: message.fromEmail, fromName: message.fromName ?? null, subject: message.subject ?? null, snippet: message.snippet?.slice(0, 500) ?? null, receivedAt: new Date(message.receivedAt), ...(rules ? rules.data : venueEvidence.length ? { evidence: venueEvidence } : {}) } });
-            const latestDecision = (venuePassed || venueOffered) &&
+            const latestDecision = (venuePassed || venueOffered || Boolean(repitch)) &&
               !await tx.bookingReply.findFirst({
                 where: {
                   artistId, id: { not: reply.id }, receivedAt: { gte: reply.receivedAt },
@@ -316,7 +319,9 @@ export class BookingRepliesService {
             if (members.length) await tx.workflowNotification.createMany({ data: members.map((member) => ({ artistId, recipientOperatorId: member.operatorId, kind: "booking_reply_detected" as const, title: `New booking reply from ${delivery.recipient.contact?.email ?? message.fromEmail}`, body: message.snippet?.slice(0, 500) ?? "Open Booking inbox to review it.", metadata: { bookingReplyId: reply.id } })) });
             await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingReply", aggregateId: reply.id, action: "booking_reply.detected", actorLabel, actorOperatorId, metadata: { recipientId: delivery.recipientId, providerThreadId: message.threadId, ...(rules ? { read: "rules", kind: rules.read.kind, intent: rules.read.intent, confidence: rules.read.confidence } : {}) } } });
             // A bounce or an automatic message is not a conversation, so the booking stays where it is.
-            if (!AUTOMATED_KINDS.has(read.kind) && (read.intent !== "decline" || declined)) {
+            if (repitch && latestDecision) {
+              await scheduleRepitch(tx, artistId, { opportunityId: resolvedOpportunityId, repitch, bookingReplyId: reply.id }, { actorLabel, actorOperatorId });
+            } else if (!AUTOMATED_KINDS.has(read.kind) && (read.intent !== "decline" || declined)) {
               const signal = declined ? "decline_received" : read.intent === "offer" ? "offer_received" : "reply_received";
               const trackedOffer = venueOffered && latestDecision
                 ? { receivedAt: reply.receivedAt, recipientId: reply.recipientId, fromEmail: reply.fromEmail, contactEmail: delivery.recipient.contact?.email ?? null }
@@ -326,16 +331,12 @@ export class BookingRepliesService {
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
             const blocked = read.bounce === "hard" ? delivery.recipient.contact?.email : read.kind === "opt_out" ? message.fromEmail : null;
-            const value = blocked?.trim().toLowerCase();
-            if (value) {
-              const source = read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce;
-              const entry = { artistId, kind: BookingOptOutKind.email, value };
-              const row = await tx.bookingOptOut.upsert({
-                where: { artistId_kind_value: entry },
-                create: { ...entry, source, reason: source === BookingOptOutSource.bounce ? "Hard bounce on a campaign pitch" : "Asked not to be contacted in a reply" },
-                update: {}
+            if (blocked?.trim()) {
+              await blockReplyAddress(tx, artistId, {
+                email: blocked, bookingReplyId: reply.id,
+                source: read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce,
+                actorLabel, actorOperatorId
               });
-              await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked", actorLabel, actorOperatorId, metadata: { bookingReplyId: reply.id, source } } });
             }
             if (read.kind === "offer" && resolvedOpportunityId) {
               await this.deals.captureTrackedOffer(tx, artistId, reply, read, { actorLabel, actorOperatorId });

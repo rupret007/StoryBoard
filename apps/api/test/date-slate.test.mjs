@@ -25,7 +25,7 @@ const venueRow = (id, patch = {}) => ({
 
 /** A fake client that answers from fixtures and records every query's filter. */
 function database({
-  venues = [venueRow("hall")], gigs = [], bookings = [], blocks = [], approvals = [], winner = null,
+  venues = [venueRow("hall")], gigs = [], bookings = [], blocks = [], approvals = [], winner = null, deals = [],
   optOuts = [], contacts = [], prospects = [], rules = { maxDriveMinutes: 120, preferredNights: [], regions: [] }
 } = {}) {
   const queries = [];
@@ -45,7 +45,8 @@ function database({
     approvalRequest: table("approvalRequest", approvals, winner),
     bookingOptOut: table("bookingOptOut", optOuts),
     contact: table("contact", contacts),
-    bookingProspect: table("bookingProspect", prospects)
+    bookingProspect: table("bookingProspect", prospects),
+    dealOffer: table("dealOffer", deals)
   };
   return { prisma: { client }, queries };
 }
@@ -71,7 +72,7 @@ test("every read is scoped to the requested band", async () => {
     assert.equal(scoped, BAND, `${name} is read for this band only`);
   }
   assert.deepEqual(db.queries.map(([name]) => name).sort(), [
-    "artistBookingProfile", "bandBookingRules", "bandEvent", "bookingOpportunity", "bookingOptOut", "managerSettings", "memberUnavailability", "memberUnavailabilityRule", "venue"
+    "artistBookingProfile", "bandBookingRules", "bandEvent", "bookingOpportunity", "bookingOptOut", "dealOffer", "managerSettings", "memberUnavailability", "memberUnavailabilityRule", "venue"
   ], "with no opt-outs, no contact is read");
   const listed = database({ optOuts: [{ kind: "domain", value: "example.org" }], contacts: [contactAt("hall", "booker@example.com")] });
   await service(listed).slate(BAND, 2, now);
@@ -200,6 +201,48 @@ test("the opt-out lookup keeps only this band's venues and never returns an addr
   const none = database();
   assert.equal((await optedOutVenueIds(none.prisma.client, BAND)).size, 0);
   assert.deepEqual(none.queries.map(([name]) => name), ["bookingOptOut"]);
+});
+
+test("staging a same-named city in another state refuses the hold and writes nothing", async () => {
+  const rules = { maxDriveMinutes: null, preferredNights: [], regions: ["Dallas, TX"] };
+  const created = [];
+  const georgia = database({ rules, venues: [venueRow("hall", { city: "Dallas", region: "GA" })] });
+  await assert.rejects(service(georgia, created).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(created.length, 0);
+  const texas = database({ rules, venues: [venueRow("hall", { city: "Dallas", region: "TX" })] });
+  const staged = await service(texas, created).stage(BAND, "hall", "2026-12-05", actor, now);
+  assert.equal(staged.reused, false);
+  assert.equal(created.length, 1);
+  const elPaso = database({ rules, venues: [venueRow("hall", { city: "El Paso", region: "TX" })] });
+  const elPasoCreated = [];
+  await assert.rejects(service(elPaso, elPasoCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(elPasoCreated.length, 0, "El Paso is not staged from a Dallas, TX region");
+  const dentonMd = database({ rules: { ...rules, regions: ["TX", "Denton"] }, venues: [venueRow("hall", { city: "Denton", region: "MD" })] });
+  const dentonCreated = [];
+  await assert.rejects(service(dentonMd, dentonCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /Nothing was staged/.test(error.message));
+  assert.equal(dentonCreated.length, 0, "Denton, MD is not staged from TX plus a bare Denton");
+  const georgiaUsa = database({ rules, venues: [venueRow("hall", { city: "Dallas", region: "GA, USA" })] });
+  const usaCreated = [];
+  await assert.rejects(service(georgiaUsa, usaCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(usaCreated.length, 0, "Dallas with region GA, USA is not staged from Dallas, TX");
+  assert.deepEqual((await service(georgiaUsa).slate(BAND, 2, now)).entries, []);
+  const louisiana = { maxDriveMinutes: null, preferredNights: [], regions: ["LA"] };
+  for (const region of ["Greater LA", "East LA"]) {
+    const createdLa = [];
+    const losAngeles = database({ rules: louisiana, venues: [venueRow("hall", { city: "Los Angeles", region })] });
+    await assert.rejects(service(losAngeles, createdLa).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+      error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+    assert.equal(createdLa.length, 0, region);
+    assert.deepEqual((await service(losAngeles).slate(BAND, 2, now)).entries, [], region);
+  }
+  const shreveportCreated = [];
+  const shreveport = database({ rules: louisiana, venues: [venueRow("hall", { city: "Shreveport", region: "LA" })] });
+  await service(shreveport, shreveportCreated).stage(BAND, "hall", "2026-12-05", actor, now);
+  assert.equal(shreveportCreated.length, 1, "a venue whose region is LA still stages");
 });
 
 test("with a drive limit and regions set, staging refuses a venue with no drive time or no region", async () => {

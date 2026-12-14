@@ -44,7 +44,41 @@ test("each night is booked, held, someone away, or open, with conflicts flagged"
   assert.deepEqual(second.nights[0].talks.map((row) => row.title), ["Example Bar show"], "talks do not take the night");
   assert.equal(second.nights[1].holds.length + second.nights[1].talks.length, 0, "closed bookings are ignored");
   assert.equal(first.nights[0].label, "Fri, Dec 4");
-  assert.deepEqual(board.counts, { open: 1, booked: 1, held: 1, away: 1, conflicts: 1 });
+  assert.deepEqual(board.counts, { open: 1, booked: 1, held: 1, offer_pending: 0, away: 1, conflicts: 1 });
+});
+
+test("a night with a live offer is Offer pending, not Open", () => {
+  const offer = (date, dealId, title, extra = {}) => ({ date, dealId, title, feeMinor: 60000, currency: "USD", opportunityId: null, move: null, ...extra });
+  const board = weekendBoard({
+    today: "2026-12-04", weeks: 3,
+    gigs: [{ date: "2026-12-04", eventId: "e1", title: "Booked Hall", venueName: null, status: "confirmed", opportunityId: "o1" }],
+    bookings: [
+      { date: "2026-12-05", opportunityId: "o2", title: "Held Room", stage: "hold" },
+      { date: "2026-12-12", opportunityId: "o6", title: "Offer stage, no deal yet", stage: "offer" },
+      { date: "2026-12-18", opportunityId: "o7", title: "Rusty Amp booking", stage: "offer" }
+    ],
+    away: [{ date: "2026-12-11", name: "Sam" }],
+    offers: [
+      offer("2026-12-04", "d1", "Linked to the booked gig", { opportunityId: "o1" }),
+      offer("2026-12-05", "d2", "Offer on a held night"),
+      offer("2026-12-11", "d3", "Offer while Sam is away"),
+      offer("2026-12-18", "d5", "Zeta offer"),
+      offer("2026-12-18", "d4", "Rusty Amp $600", { opportunityId: "o7", move: { action: "accept", label: "Accept" } })
+    ]
+  });
+  const nights = Object.fromEntries(board.weekends.flatMap((weekend) => weekend.nights.map((night) => [night.date, night])));
+  assert.equal(nights["2026-12-04"].state, "booked", "a gig beats an offer");
+  assert.equal(nights["2026-12-04"].offers.length, 0, "a deal linked to the gig on that night is not listed again");
+  assert.equal(nights["2026-12-05"].state, "held", "a hold beats an offer");
+  assert.equal(nights["2026-12-11"].state, "offer_pending");
+  assert.equal(nights["2026-12-11"].conflict, true, "an offer with someone away is a conflict");
+  assert.equal(nights["2026-12-12"].state, "offer_pending", "an offer-stage booking with no deal is a live offer, not a hold");
+  assert.equal(nights["2026-12-12"].holds.length, 0);
+  assert.equal(nights["2026-12-18"].state, "offer_pending");
+  assert.deepEqual(nights["2026-12-18"].offers.map((row) => [row.title, row.move?.label ?? null]), [["Rusty Amp $600", "Accept"], ["Zeta offer", null]],
+    "a deal for an offer-stage booking is listed once, sorted by title");
+  assert.equal(nights["2026-12-19"].state, "open");
+  assert.equal(board.counts.offer_pending, 3);
 });
 
 test("a Saturday start groups tonight under its Friday", () => {

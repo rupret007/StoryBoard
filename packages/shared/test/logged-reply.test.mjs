@@ -49,7 +49,7 @@ test("fees: dollars, thousands and words; splits are left to the person", () => 
 
 test("intent: offer, date, interest, question, decline and out of office", () => {
   const read = (text) => readLoggedReply(text, today);
-  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"] });
+  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null, optOut: false });
   assert.equal(read("We could use you next Friday").intent, "interested");
   assert.equal(read("Sounds good, let's do it").intent, "interested");
   assert.equal(read("Door deal, 70/30").intent, "offer");
@@ -60,6 +60,59 @@ test("intent: offer, date, interest, question, decline and out of office", () =>
   assert.equal(read("We're booked Friday but have Dec 19").intent, "interested", "a date beats a soft no");
   assert.equal(read("I'm out of the office until Monday").intent, "out_of_office");
   assert.equal(read("ok").intent, "unknown");
+  assert.equal(read("Sorry, we're booked through March").repitch, null, "a closure with no ask to come back is not a re-pitch");
+});
+
+test("a 'try us again later' reply is a pass with a re-pitch day, not a drop", () => {
+  const read = (text) => readLoggedReply(text, "2026-12-13");
+  const spring = read("Try us again in the spring");
+  assert.equal(spring.intent, "decline");
+  assert.deepEqual(spring.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
+  // The busy season must not win over the come-back season.
+  assert.deepEqual(read("Thanks! We're full this winter, try us in spring.").repitch, { phrase: "in spring", repitchOn: "2027-03-01" });
+  assert.deepEqual(read("Reach out in a couple months").repitch, { phrase: "in a couple months", repitchOn: "2027-02-13" });
+  assert.equal(read("We're fully booked this winter.").repitch, null);
+  // A date or a fee is an offer, not a later.
+  assert.equal(read("Can you do Jan 9 for $400? Otherwise try us in the spring").repitch, null);
+});
+
+test("an opt-out wins over try-again, the same sentence a Gmail reply calls opt-out", () => {
+  const read = readLoggedReply("Please remove me from your list. Try again in spring.", "2026-12-13");
+  assert.equal(read.intent, "unknown");
+  assert.equal(read.repitch, null);
+  assert.equal(read.optOut, false);
+  const takenOff = readLoggedReply("Take us off. Try again later", "2026-12-13");
+  assert.equal(takenOff.intent, "decline");
+  assert.equal(takenOff.repitch, null);
+  assert.equal(takenOff.optOut, true);
+  const later = readLoggedReply("love to hear from you in the spring!", "2026-12-13");
+  assert.equal(later.intent, "decline");
+  assert.equal(later.optOut, false);
+  assert.deepEqual(later.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
+});
+
+test("a reschedule that says take us off is not an opt-out and does not close the booking", () => {
+  const schedules = [
+    "can you take us off the 12th and move us to the 19th?", "take us off the hold list for the 18th",
+    "Please take us off Friday, we double booked", "TAKE US OFF THE 12TH", "take us off Monday",
+    "take us off the 18th", "please take me off Dec 12", "take us off the calendar for Saturday",
+    "take us off the show on the 19th", "take us off the booking", "Take us off hold",
+    "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
+    "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
+    "take us off the 12th. Try again later", "take us off the gig"
+  ];
+  for (const text of schedules) {
+    const read = readLoggedReply(text, "2026-12-13");
+    assert.equal(read.optOut, false, text);
+    assert.equal(read.intent === "decline" && read.repitch === null && !read.proposedDate, false, text);
+  }
+  const guest = readLoggedReply("Take me off the guest list", "2026-12-13");
+  assert.equal(guest.optOut, false);
+  assert.equal(guest.intent, "unknown");
+  assert.equal(guest.repitch, null);
+  const later = readLoggedReply("take us off the roster. Try again later", "2026-12-13");
+  assert.equal(later.optOut, false);
+  assert.equal(later.repitch, null, "an unclear take-off is not turned into nurture");
 });
 
 test("the input is strict, dates are real, and logged threads are marked", () => {

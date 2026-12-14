@@ -19,7 +19,8 @@ const [prismaMod, serviceMod, controllerMod, membershipMod] = await Promise.all(
 
 const client = prismaMod.createPrismaClient();
 const prisma = { client };
-const service = new serviceMod.BookingNextActionsService(prisma);
+const { OfferCoachService } = await load("booking/offer-coach.service.js");
+const service = new serviceMod.BookingNextActionsService(prisma, new OfferCoachService(prisma, {}));
 const controller = new controllerMod.BookingNextActionsController(service, new membershipMod.MembershipService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
@@ -93,7 +94,7 @@ test("open bookings get one explainable next step; other bands, contacts and clo
   assert.equal(byTitle["Example Hall show"].venueName, "Example Hall");
   assert.equal(byTitle["Example Hall show"].href, "/booking");
   assert.equal(byTitle["Quiet Room show"].action, "drop");
-  assert.match(byTitle["Quiet Room show"].reason, /asked not to be pitched/);
+  assert.match(byTitle["Quiet Room show"].reason, /do not contact/);
   assert.equal(byTitle["Example Room hold"].action, "hold");
   assert.match(byTitle["Example Room hold"].reason, /ends in 2 days/);
   assert.equal(byTitle["Already booked"], undefined);

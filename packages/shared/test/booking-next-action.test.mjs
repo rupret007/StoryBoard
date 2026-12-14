@@ -11,7 +11,7 @@ import {
   bookingNextActions,
   campaignIntentToReply,
   replyConfidenceIsLow
-} from "../src/booking-next-action.ts";
+} from "../dist/index.js";
 
 const today = "2026-12-04";
 
@@ -63,6 +63,8 @@ test("an open approval waits, even if a follow-up is also due", () => {
 test("opt-out, a confident no, a decline flag, a bounce, and too many unanswered follow-ups all drop", () => {
   assert.equal(decided({ optedOut: true }).action, "drop");
   assert.match(decided({ optedOut: true }).reason, /asked not to be pitched/);
+  assert.match(decided({ doNotContact: true }).reason, /do not contact/);
+  assert.match(decided({ doNotContact: true, optedOut: true }).reason, /do not contact/, "the venue flag wins when both are set");
   assert.equal(decided({ declined: true }).action, "drop");
   assert.equal(decided({ latestReply: "no", replyConfidence: 0.9 }).action, "drop");
   assert.equal(decided({ bounced: true }).action, "drop");
@@ -181,11 +183,14 @@ test("every decision includes the facts it used, and the batch keeps titles and 
     replyConfidence: null,
     declined: false,
     optedOut: false,
+    doNotContact: false,
     bounced: false,
     belowFloor: null,
     sameNightHigher: null,
     pendingApproval: false,
     callPreferred: false,
+    offerMove: null,
+    repitchOn: null,
     today
   });
   const list = bookingNextActions([fact({ id: "a", title: "A" }), fact({ id: "b", title: "B", followUpDue: true })]);
@@ -206,4 +211,42 @@ test("campaign reply intents map onto this engine without inventing a yes", () =
   assert.equal(campaignIntentToReply("unknown"), "unclear");
   assert.equal(campaignIntentToReply("out_of_office"), "none");
   assert.equal(campaignIntentToReply(null), "none");
+});
+
+const strongMove = { policy: "next_move_v1", action: "accept", label: "Accept", verdict: "strong", verdictLabel: "Strong", reason: "Strong offer: the low estimate clears your fee floor by at least 20%.", counter: null, rival: null };
+
+test("an open offer's step is the shared Offer Check move, even when the old fee rule says counter", () => {
+  // The Rusty Amp case: the gross-fee rule flagged a counter while Offer Check called the take-home Strong.
+  const result = decided({ stage: "offer", openOffer: { feeMinor: 60000, currency: "USD", belowFloor: true, sameNightHigher: true, move: strongMove } });
+  assert.equal(result.action, "accept");
+  assert.equal(result.label, "Accept");
+  assert.equal(result.reason, strongMove.reason);
+  assert.equal(result.policy, "next_move_v1");
+  assert.equal(result.inputs.offerMove, "accept");
+  // Without a move the older rule still applies, and the decision says no shared policy decided it.
+  const legacy = decided({ stage: "offer", openOffer: { feeMinor: 30000, currency: "USD", belowFloor: true, sameNightHigher: false } });
+  assert.equal(legacy.action, "counter");
+  assert.equal(legacy.policy, null);
+});
+
+test("opt-out, bounce and pending approvals still beat the offer move", () => {
+  const offer = { feeMinor: 60000, currency: "USD", belowFloor: false, sameNightHigher: false, move: strongMove };
+  assert.equal(decided({ openOffer: offer, optedOut: true }).action, "drop");
+  assert.equal(decided({ openOffer: offer, bounced: true }).action, "drop");
+  assert.equal(decided({ openOffer: offer, pendingApproval: true }).action, "wait");
+});
+
+test("nurture waits for the band-local re-pitch day, then follows up; it runs before the decline rule", () => {
+  const waiting = decided({ stage: "nurture", latestReply: "no", replyConfidence: 0.9, declined: false, repitchOn: "2027-03-01" });
+  assert.equal(waiting.action, "nurture");
+  assert.match(waiting.reason, /Re-pitch on Mon, Mar 1, 2027/);
+  assert.equal(bookingNextActionNeedsPerson(waiting.action), false);
+  assert.equal(waiting.inputs.repitchOn, "2027-03-01");
+  const due = decided({ stage: "nurture", latestReply: "no", repitchOn: "2027-03-01", today: "2027-03-01" });
+  assert.equal(due.action, "follow_up");
+  assert.match(due.reason, /nothing is sent/);
+  assert.equal(decided({ stage: "nurture", repitchOn: null }).action, "nurture");
+  // An opt-out still wins over a re-pitch date.
+  assert.equal(decided({ stage: "nurture", repitchOn: "2027-03-01", optedOut: true }).action, "drop");
+  assert.equal(BOOKING_NEXT_ACTION_LABELS.nurture, "Nurture");
 });

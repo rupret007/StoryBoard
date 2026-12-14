@@ -1,6 +1,9 @@
 "use client";
 
-import { HOLD_CONFLICT_PREFIX, formatDealDate, formatDealFee, type OfferCheckView as OfferCoachView } from "@storyboard/shared";
+import {
+  COUNTER_TIER_LABEL, HOLD_CONFLICT_PREFIX, formatDealDate, formatDealFee, recommendedCounter,
+  type OfferCheckView as OfferCoachView, type OfferMoveCounter
+} from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Handshake } from "lucide-react";
 import Link from "next/link";
@@ -96,7 +99,11 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  function openCounter(dealId: string, suggestedFee?: string) {
+  /** The recommended counter the form opened with, so its basis line shows only while that amount is untouched. */
+  const [prefill, setPrefill] = useState<{ dealId: string; amount: string; counter: OfferMoveCounter } | null>(null);
+
+  function openCounter(dealId: string, suggestedFee?: string, counter: OfferMoveCounter | null = null) {
+    setPrefill(counter && suggestedFee !== undefined ? { dealId, amount: suggestedFee, counter } : null);
     if (draftFor !== dealId) {
       setDraftFor(dealId);
       setFee("");
@@ -184,6 +191,11 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
               const suggestion = netCounter !== null && (ruleCounter === null || netCounter > ruleCounter)
                 ? { feeMinor: netCounter }
                 : ruleCounter !== null ? { feeMinor: ruleCounter } : null;
+              // Offer Check's recommended counter (the shared move) fills the form, so Counter never opens blank.
+              const coachedCounter = coached
+                ? coached.move?.counter ?? (coached.evaluation?.nextStep ? recommendedCounter(coached.evaluation, coached.counters) : null)
+                : null;
+              const prefillShown = prefill && prefill.dealId === deal.id && fee.trim() === prefill.amount ? prefill.counter : null;
               return (
                 <li key={deal.id} id={`deal-${deal.id}`} className="scroll-mt-6 rounded-lg border border-[var(--border-subtle)] p-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -231,7 +243,11 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                   {open && canManage ? (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {!counterWaiting ? (
-                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => { if (counterFor === deal.id) setCounterFor(null); else openCounter(deal.id); }}>
+                        <button type="button" className="sb-btn-secondary min-h-11" disabled={busy !== null} onClick={() => {
+                          if (counterFor === deal.id) setCounterFor(null);
+                          else if (coachedCounter) openCounter(deal.id, String(coachedCounter.amountMinor / 100), coachedCounter);
+                          else openCounter(deal.id);
+                        }}>
                           Counter
                         </button>
                       ) : null}
@@ -296,8 +312,14 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                   ) : null}
                   {open && canManage && !counterWaiting && counterFor === deal.id ? (
                     <form className="mt-3 grid gap-2 text-sm sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); submitCounter(deal); }}>
-                      <label className="grid gap-1">Fee ({deal.offer.currency})<input className="sb-input" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} placeholder="500" /></label>
+                      <label className="grid gap-1">Fee ({deal.offer.currency})<input className="sb-input" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} placeholder="500" aria-describedby={prefillShown ? `counter-prefill-${deal.id}` : undefined} /></label>
                       <label className="grid gap-1">Date<input className="sb-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+                      {prefillShown ? (
+                        <p id={`counter-prefill-${deal.id}`} data-testid="counter-prefill-basis" className="text-[var(--text-secondary)] sm:col-span-3 wrap-anywhere">
+                          {prefillShown.tier ? `Filled in with the recommended ${COUNTER_TIER_LABEL[prefillShown.tier].toLowerCase()} counter` : "Filled in with your fee floor"}
+                          {` at ${formatDealFee(prefillShown.amountMinor, prefillShown.currency)}. ${prefillShown.basis}`}
+                        </p>
+                      ) : null}
                       <label className="grid gap-1 sm:col-span-3">Note<textarea className="sb-input" value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></label>
                       <div className="sm:col-span-3">
                         <button type="submit" className="sb-btn-primary min-h-11" disabled={busy !== null || !deal.hasBuyerEmail}>

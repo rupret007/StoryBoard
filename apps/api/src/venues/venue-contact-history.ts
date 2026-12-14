@@ -1,10 +1,10 @@
 // Pattern adapted from MioPalco (MIT) — reimplemented, no code copied.
-import { isValidIanaTimeZone } from "@storyboard/shared";
+import { bandTimeZone } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 
 export async function venueTimeZone(db: PrismaClient, artistId: string) {
   const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
-  return settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
+  return bandTimeZone(settings?.timezone);
 }
 
 export async function venueContactHistory(db: PrismaClient, artistId: string, venueIds: string[]) {

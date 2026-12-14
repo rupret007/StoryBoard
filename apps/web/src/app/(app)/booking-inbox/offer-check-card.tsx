@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  OFFER_QUESTIONS, SHOW_FORECAST_COPY, SHOW_FORECAST_SMALL_SAMPLE, formatDealFee,
-  type OfferCheckView, type OfferEvaluation, type ShowForecast, type ShowForecastRange
+  OFFER_QUESTIONS, SHOW_FORECAST_COPY, SHOW_FORECAST_SMALL_SAMPLE, bandShortDayLabel, formatDealFee,
+  type OfferCheckView, type OfferEvaluation, type ShowForecast, type ShowForecastRange, type UnsettledShowsHint
 } from "@storyboard/shared";
 import { Badge } from "@storyboard/ui";
 import Link from "next/link";
@@ -34,14 +34,22 @@ function forecastPoints(range: ShowForecastRange, format: (value: number) => str
 const pastShows = (n: number) => `${n} past ${n === 1 ? "show" : "shows"}`;
 
 /** Internal read-only show forecast. Band members only; never part of a draft. */
-export function ShowForecastBlock({ forecast }: { forecast: ShowForecast }) {
+export function ShowForecastBlock({ forecast, settle = null }: { forecast: ShowForecast; settle?: UnsettledShowsHint | null }) {
   if (forecast.status === "not_enough") {
+    const first = settle?.shows[0];
+    const more = settle ? settle.total - 1 : 0;
     return (
       <div data-testid="show-forecast" className="space-y-1 rounded-md border border-[var(--border)] p-2">
         <p className="font-medium">{SHOW_FORECAST_COPY.heading}</p>
         <p className="text-[var(--text-secondary)]">
           {forecast.message}. {forecast.comparables} comparable {forecast.comparables === 1 ? "show" : "shows"} so far; {forecast.minimum} needed.
         </p>
+        {first ? (
+          <p data-testid="show-forecast-settle" className="wrap-anywhere">
+            <Link href={first.href} className="inline-flex min-h-11 items-center underline">Settle {first.title} ({bandShortDayLabel(first.date)})</Link>
+            {more > 0 ? ` and ${more} more` : ""} to add {more > 0 ? "them" : "it"} to the forecast.
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -90,7 +98,8 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
   const minimum = evaluation.minimumTakeHomeMinor !== null && currency ? formatDealFee(evaluation.minimumTakeHomeMinor, currency) : null;
   const history = evaluation.history;
   const counters = check.counters?.status === "ready" ? check.counters : null;
-  const canDraft = Boolean(artistId && canManage && !waiting && !check.draftBlocked);
+  const dropped = check.move?.action === "drop";
+  const canDraft = Boolean(artistId && canManage && !waiting && !check.draftBlocked && !dropped);
   // With counter options, the drafter replaces the single floor counter.
   const canPrepare = canDraft && nextStep.kind !== "accept" && !(counters && nextStep.kind === "counter");
   const onPrepared = () => {
@@ -133,7 +142,7 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
             : ` from ${history.count} accepted ${history.count === 1 ? "deal" : "deals"}.`}
         </p>
       ) : currency ? <p className="text-[var(--text-secondary)]">No comparable past pay recorded.</p> : null}
-      {check.forecast ? <ShowForecastBlock forecast={check.forecast} /> : null}
+      {check.forecast ? <ShowForecastBlock forecast={check.forecast} settle={check.forecastSettle ?? null} /> : null}
       {evaluation.risks.map((risk) => <p key={risk} className="text-amber-100">{risk}</p>)}
       {evaluation.assumptions.length || evaluation.members.length ? (
         <details className="text-[var(--text-secondary)]">
@@ -150,16 +159,20 @@ export function OfferCheckCard({ check, artistId, canManage }: { check: OfferChe
           </div>
         </details>
       ) : null}
-      {nextStep.kind === "accept" ? <p className="font-medium">Accept after reviewing the date, pay, and contract terms.</p> : null}
-      {nextStep.kind === "counter" && !counters ? (
+      {check.move ? (
+        <p data-testid="offer-next-move" data-action={check.move.action} className="font-medium wrap-anywhere">
+          Next move: {check.move.label}.{["accept", "compare", "wait", "drop"].includes(check.move.action) ? ` ${check.move.reason}` : ""}
+        </p>
+      ) : nextStep.kind === "accept" ? <p className="font-medium">Accept after reviewing the date, pay, and contract terms.</p> : null}
+      {!dropped && nextStep.kind === "counter" && !counters ? (
         <>
           <p className="font-medium">{counter ? `Ask for a ${counter} guarantee, the band’s saved floor.` : "Ask whether there’s room to raise the guaranteed fee."}</p>
           {check.counters?.status === "unavailable" ? <p className="text-[var(--text-secondary)]">{check.counters.reason}</p> : null}
         </>
       ) : null}
-      {nextStep.kind === "counter" && counters ? <p className="font-medium">Choose a counter. Each one keeps the band at or above its floor.</p> : null}
-      {question ? <p className="font-medium">{question}</p> : null}
-      {counters ? (
+      {!dropped && nextStep.kind === "counter" && counters ? <p className="font-medium">Choose a counter. Each one keeps the band at or above its floor.</p> : null}
+      {!dropped && question ? <p className="font-medium">{question}</p> : null}
+      {!dropped && counters ? (
         <CounterOfferDrafter
           check={check} counters={counters} artistId={artistId} canPrepare={canDraft}
           primary={nextStep.kind === "counter"} onPrepared={onPrepared}

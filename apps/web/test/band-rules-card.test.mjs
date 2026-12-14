@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { EMPTY_BAND_RULES, WEEKDAY_NAMES, bandRulesPatchSchema, bookingCopyLintViolations } from "@storyboard/shared";
+import { EMPTY_BAND_RULES, WEEKDAY_NAMES, bandRulesPatchSchema, bookingCopyLintViolations, unconstrainedRegionCities } from "@storyboard/shared";
 import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const view = (patch = {}, rules = {}) => ({
@@ -12,7 +12,7 @@ function load(requests, respond = async () => view()) {
   let component;
   const { BandRulesCard } = loadWebModule("../src/app/(app)/band/band-rules-card.tsx", {
     imports: {
-      "@storyboard/shared": { WEEKDAY_NAMES, bandRulesPatchSchema },
+      "@storyboard/shared": { WEEKDAY_NAMES, bandRulesPatchSchema, unconstrainedRegionCities },
       "@storyboard/ui": { SurfaceCard: "section", Badge: "span" },
       "@/lib/api": { scopedApiFetch: (scope) => async (path, init) => { requests.push({ scope, path, init }); return respond(path, init); } },
       react: { useState: (initial) => component.useState(initial) }
@@ -72,6 +72,23 @@ test("saving sends whole numbers in cents and minutes, then waits for an owner",
   assert.deepEqual(sent(requests).at(-1), ["test-band", "/band-rules/approve", "POST", { updatedAt: savedAt }]);
   assert.match(text(component.render(props)), /Approved by an owner/);
   assert.match(text(component.render(props)), /Booking rules approved\. StoryBoard will use this saved version to check offers/);
+});
+
+test("a bare city in regions warns that it matches every state, and a state on that city clears the warning", () => {
+  const component = load([]);
+  const props = { artistId: "test-band", canManage: true, isOwner: true, initial: view() };
+  input(component.render(props), "Regions").props.onChange({ target: { value: "Denton" } });
+  assert.match(text(component.render(props)), /Denton has no state, so it matches that city in every state\. Add the state on that city, such as Denton, TX/);
+  input(component.render(props), "Regions").props.onChange({ target: { value: "Dallas" } });
+  assert.doesNotMatch(text(component.render(props)), /has no state/);
+  input(component.render(props), "Regions").props.onChange({ target: { value: "TX, Denton" } });
+  assert.doesNotMatch(text(component.render(props)), /has no state/);
+  input(component.render(props), "Regions").props.onChange({ target: { value: "Denton, TX" } });
+  assert.doesNotMatch(text(component.render(props)), /has no state/);
+  input(component.render(props), "Regions").props.onChange({ target: { value: "Denton, Paris" } });
+  const both = text(component.render(props));
+  assert.match(both, /Denton and Paris have no state/);
+  assert.deepEqual(bookingCopyLintViolations(both), []);
 });
 
 test("an owner must save edits before approving the version shown on screen", () => {

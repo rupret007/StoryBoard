@@ -1,6 +1,6 @@
 "use client";
 
-import { bandRulesPatchSchema, WEEKDAY_NAMES } from "@storyboard/shared";
+import { bandRulesPatchSchema, unconstrainedRegionCities, WEEKDAY_NAMES } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -147,6 +147,10 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
 
   const status = !view.configured ? ["neutral", "Not set yet"] : view.approved ? ["success", "Approved by an owner"] : ["warning", "Waiting for owner approval"];
   const editable = canManage && !busy;
+  const bareCities = unconstrainedRegionCities(draft.regions.split(",").map((region) => region.trim()).filter(Boolean));
+  const regionHint = bareCities.length
+    ? `${bareCities.length === 1 ? bareCities[0] : `${bareCities.slice(0, -1).join(", ")} and ${bareCities.at(-1)}`} ${bareCities.length === 1 ? "has" : "have"} no state, so ${bareCities.length === 1 ? "it matches" : "each one matches"} that city in every state. Add the state on that city, such as ${bareCities[0]}, TX.`
+    : null;
 
   return (
     <SurfaceCard>
@@ -168,7 +172,7 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
           <label className="grid gap-1">Usual set length (minutes)<input className="sb-input" inputMode="numeric" disabled={!editable} value={draft.setLength} onChange={(event) => set({ setLength: event.target.value })} placeholder="Not set" /></label>
           <label className="grid gap-1">Merch cut the band accepts (%)<input className="sb-input" inputMode="numeric" disabled={!editable} value={draft.merchCut} onChange={(event) => set({ merchCut: event.target.value })} placeholder="Not set" /></label>
           <label className="grid gap-1">Shows a month (goal)<input className="sb-input" inputMode="numeric" disabled={!editable} value={draft.showsPerMonth} onChange={(event) => set({ showsPerMonth: event.target.value })} placeholder="Not set" /></label>
-          <label className="grid gap-1 sm:col-span-2">Regions (comma separated)<input className="sb-input" disabled={!editable} value={draft.regions} onChange={(event) => set({ regions: event.target.value })} placeholder="Not set" /></label>
+          <label className="grid gap-1 sm:col-span-2">Regions (comma separated)<input className="sb-input" disabled={!editable} value={draft.regions} onChange={(event) => set({ regions: event.target.value })} placeholder="Not set" />{regionHint ? <span className="text-sm text-[var(--text-secondary)]">{regionHint}</span> : null}</label>
           <label className="grid gap-1 sm:col-span-2">Backline notes<textarea className="sb-input" disabled={!editable} value={draft.backline} maxLength={2000} onChange={(event) => set({ backline: event.target.value })} placeholder="Not set" /></label>
           <fieldset className="sm:col-span-2">
             <legend>Preferred nights</legend>

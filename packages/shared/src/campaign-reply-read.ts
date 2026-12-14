@@ -8,8 +8,10 @@
  *
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
-import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, stackedNeverExcept } from "./booking-agent-replies";
+import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, isQuotedReplyLine, readTakeOff, stackedNeverExcept } from "./booking-agent-replies";
+import { asksForLinks, hearsFromYouLater } from "./reply-read-core";
 import { detectAutomated } from "./reply-signals";
+import { readRepitchLater, repitchLaterCopy, type RepitchLater } from "./repitch-later";
 
 export const CAMPAIGN_REPLY_READ_VERSION = "booking-reply-rules-v1";
 
@@ -87,6 +89,8 @@ export type CampaignReplyRead = {
   /** A different address the reply says to write to. */
   redirectEmail: string | null;
   recommendedNextAction: string;
+  /** "Try us again in the spring": when to pitch again (from the reply's UTC day). The booking moves to nurture instead of closing. */
+  repitch: RepitchLater | null;
   /** Pay or contract language must be reviewed by a person. */
   needsTermsReview: boolean;
   /** Only when every question can be answered from saved facts. Never sent from here. */
@@ -688,7 +692,7 @@ function ownPart(body: string) {
   for (const [index, raw] of source.entries()) {
     const line = raw.trim();
     if (line.startsWith(">")) break;
-    if (/^on .+ wrote:$/i.test(line) || (/^on /i.test(line) && /wrote:$/i.test(source[index + 1]?.trim() ?? ""))) break;
+    if (isQuotedReplyLine(line, source[index + 1]?.trim() ?? "")) break;
     if (/^(?:-{2,}\s*)?(?:original message|forwarded message|begin forwarded message)/i.test(line) || /^from:\s/i.test(line)) break;
     lines.push(line);
   }
@@ -814,6 +818,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const conditions = [feeForReview && `Confirm “${feeForReview}” with the venue.`, door].filter(Boolean).join("\n");
   const hasTerms = fee !== null || feeForReview !== null || door !== null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
+  const takeOff = readTakeOff(message.body ?? "");
   const questions = classified.questions.slice(0, 10).map((question) => clip(question, 300));
   const contactName = campaignReplySigner(message.body ?? "", message.fromName);
 
@@ -829,9 +834,17 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (quoted.trim() && isForwardPointer(own)) {
     kind = "unclear"; confidence = 0.25;
     evidence.push("Only points at quoted mail; no own booking decision.");
-  } else if (classified.kind === "opt_out") {
+  } else if (takeOff === "opt_out" || (takeOff === "none" && classified.kind === "opt_out")) {
     kind = "opt_out"; confidence = 1;
     evidence.push("Asks not to be contacted.");
+  } else if (classified.kind === "needs_info" && takeOff !== "none") {
+    kind = "unclear"; confidence = 0.4;
+    evidence.push("A removal in a question stays with a person.");
+  } else if ((takeOff === "ambiguous" || takeOff === "schedule") && !(takeOff === "ambiguous" && /\b(?:just kidding|psych|jk)\b/i.test(message.body ?? "") && dates.length > 0)) {
+    // A one-night removal is not interest and not a global opt-out. An unclear
+    // removal is the same: a person reads it, and the sender is not blocked.
+    kind = "unclear"; confidence = 0.4;
+    evidence.push(takeOff === "schedule" ? "They want off one night. A person should move the date." : "Take-off wording is not a clear opt-out. A person should read it.");
   } else if (WRONG_CONTACT.test(text)) {
     kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
     evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");
@@ -853,8 +866,12 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (offeredDates.length && (holds.length || classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text) || DATE_INVITATION.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
+  } else if (hearsFromYouLater(text)) {
+    // "love to hear from you in the spring" is a later note. It is not a music ask and not a pitch to send now.
+    kind = "not_booking"; confidence = 0.8;
+    evidence.push("Asks to hear from you later.");
   } else {
-    const ask = firstAsk(text, questions);
+    const ask = firstAsk(text, questions) ?? (asksForLinks(text) ? "asks_links" : null);
     if (ask === "asks_dates") {
       kind = "asks_dates"; confidence = 0.85;
       evidence.push("Asks which dates you want.");
@@ -878,8 +895,15 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
 
   // Money changes a yes or a date into something a person must look at.
   if ((kind === "said_yes" || kind === "offered_date") && hasTerms) kind = "offer";
-  const later = kind === "not_booking" && LATER.test(text);
-  if (later) evidence.push("Says to try again later.");
+  // "Try us again in the spring": a pass for now with a date to come back. The booking moves to nurture, not closed.
+  const received = new Date(message.receivedAt);
+  const receivedOn = Number.isFinite(received.getTime()) ? received.toISOString().slice(0, 10) : "";
+  const softPass = takeOff !== "ambiguous" && (kind === "not_booking" || ((kind === "unclear" || kind === "question") && !dates.length && !hasTerms));
+  // Opt-out wins over "try again", the same classifier logged replies use.
+  const repitch = kind === "opt_out" || !softPass || automated.kind !== "human" ? null : readRepitchLater(text, receivedOn);
+  if (repitch && kind !== "not_booking") { kind = "not_booking"; confidence = 0.8; }
+  const later = kind === "not_booking" && (Boolean(repitch) || LATER.test(text));
+  if (later) evidence.push(repitch ? `Says to try again later (“${repitch.phrase}”).` : "Says to try again later.");
   const venueHolds = kind === "offered_date" || kind === "offer" || kind === "said_yes" ? holds : [];
   if (dates.length) evidence.push(`Dates named: ${dates.slice(0, 4).map(dayText).join(", ")}.`);
   if (door) evidence.push(`Deal in their words: ${clip(door, 120)}`);
@@ -929,7 +953,8 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   return {
     ...read,
     summary: `${LABEL[kind]}.${venueHolds.length ? ` ${venueHolds.slice(0, 4).map(campaignReplyHoldLabel).join(" ")}` : holdNight ? ` Date: ${dayText(holdNight)}.` : ""}${fee !== null ? ` Money: ${money(fee)}.` : ""}${read.redirectEmail ? " Gave another contact." : ""}`,
-    recommendedNextAction: nextAction(kind, read, later),
+    recommendedNextAction: repitch ? repitchLaterCopy(repitch) : nextAction(kind, read, later),
+    repitch,
     evidence: evidence.slice(0, 5).map((line) => clip(line, 500))
   };
 }

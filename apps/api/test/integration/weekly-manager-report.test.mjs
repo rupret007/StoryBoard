@@ -11,6 +11,7 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const load = async (path) => { const module = await import(pathToFileURL(join(dir, "..", "..", "dist", path)).href); return module.default ?? module; };
+const { OfferCoachService } = await load("booking/offer-coach.service.js");
 const [prismaMod, auditMod, approvalsMod, campaignsMod, profilesMod, followUpsMod, intelligenceMod, nextActionsMod, todayMod, feedbackMod, digestMod, controllerMod, membershipMod, rolesMod, mockMod, triageMod, operationsMod] = await Promise.all([
   load("lib/prisma.js"),
   load("audit/audit.service.js"),
@@ -55,7 +56,7 @@ const today = new todayMod.ManagerTodayService(
   new intelligenceMod.OperationalIntelligenceService(prisma, {}, { get: () => undefined }),
   new followUpsMod.BookingFollowUpsService(prisma, approvals),
   new campaignsMod.BookingCampaignsService(prisma, audit, profiles, approvals),
-  new nextActionsMod.BookingNextActionsService(prisma),
+  new nextActionsMod.BookingNextActionsService(prisma, new OfferCoachService(prisma, {})),
   new triageMod.ReplyTriageService(prisma, approvals, registry),
   new operationsMod.OperationsService(prisma, audit, approvals)
 );

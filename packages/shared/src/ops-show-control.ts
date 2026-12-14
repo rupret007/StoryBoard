@@ -190,6 +190,8 @@ export function showControlActionLabel(code: string): string {
       return "Review booking terms";
     case "conversation":
       return "Open booking inbox";
+    case "nurture":
+      return "Open venues";
     case "outreach":
       return "Open campaigns";
     case "target":
@@ -230,6 +232,7 @@ export function showControlActionContextLabel(code: string): string {
     case "hold":
     case "offer":
     case "conversation":
+    case "nurture":
     case "outreach":
     case "target":
       return "Booking pipeline";

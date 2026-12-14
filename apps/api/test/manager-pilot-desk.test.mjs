@@ -224,7 +224,11 @@ test("Manager facts queries retain band scope and exclude completed follow-ups i
     const client = new Proxy({}, { get: (_, model) => model === "artist" ? { findUniqueOrThrow: async (input) => {
       assert.equal(input.where.id, artistId);
       return { id: artistId, name: artistId };
-    } } : { findMany: async (input) => { queries.set(model, input); return []; } } });
+    } } : {
+      findMany: async (input) => { queries.set(model, input); return []; },
+      findUnique: async (input) => { queries.set(`${model}.findUnique`, input); return null; },
+      count: async (input) => { queries.set(`${model}.count`, input); return 0; }
+    } });
     const service = new ManagerService({ client }, { log: async () => {} }, {});
     service.profile = async () => null;
     service.outcomeReview = async () => ({ recordedLessons: [] });
@@ -239,5 +243,7 @@ test("Manager facts queries retain band scope and exclude completed follow-ups i
     assert.equal(queries.get("bandMember").select.linkedOperatorId, true);
     assert.deepEqual(queries.get("bookingCampaignRecipient").where.NOT, { followUpTask: { is: { artistId, status: "done" } } });
     assert.equal(queries.get("bookingCampaignRecipient").select.opportunityId, true);
+    assert.deepEqual(queries.get("settlement.count").where, { artistId, status: "finalized" }, "the money caveat counts this band's settlements only");
+    assert.equal(facts.timeZone, "America/Chicago", "no saved zone reads in the band default");
   }
 });

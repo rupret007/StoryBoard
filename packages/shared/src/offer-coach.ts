@@ -6,6 +6,8 @@ import type { OfferQuestion, OfferTerms } from "./offer-coach-terms";
 import { settlementDealGross } from "./settlement-sheet";
 import type { CounterOffers } from "./counter-offer";
 import type { ShowForecast } from "./show-forecast";
+import type { OfferMove } from "./next-move";
+import type { UnsettledShowsHint } from "./post-show-settle";
 
 type MoneyRange = { lowMinor: number; highMinor: number };
 type AttendanceRange = { low: number; high: number };
@@ -78,6 +80,12 @@ export type OfferCheckView = {
   forecast?: ShowForecast | null;
   /** Safe, target and stretch counters. Only the chosen amount ever reaches a draft. */
   counters?: CounterOffers | null;
+  title?: string;
+  opportunityId?: string | null;
+  /** The shared next move (next_move_v1). Every screen that names this offer's next step reads this. */
+  move?: OfferMove;
+  /** Past shows still waiting to be settled, so the forecast can ask for them. Internal; never in a draft. */
+  forecastSettle?: UnsettledShowsHint | null;
 };
 
 export const OFFER_QUESTIONS: Record<OfferQuestion, string> = {

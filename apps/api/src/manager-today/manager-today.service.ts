@@ -4,6 +4,10 @@ import {
   MANAGER_TODAY_LIMIT,
   MANAGER_TODAY_STALLED_DAYS,
   applyTodayFeedback,
+  bandAddDays,
+  bandCalendarDay,
+  bandInstantDay,
+  bandTimeZone,
   bandToday,
   buildReplyTriage,
   holdNextStep,
@@ -33,7 +37,7 @@ import {
 } from "../generated/prisma/enums";
 import { BookingCampaignsService } from "../booking/booking-campaigns.service";
 import { BookingFollowUpsService } from "../booking/booking-follow-ups.service";
-import { BookingNextActionsService } from "../booking/booking-next-actions.service";
+import { BookingNextActionsService, movesByOpportunity } from "../booking/booking-next-actions.service";
 import { OutcomeLearningService } from "../booking/outcome-learning.service";
 import { ReplyTriageService } from "../booking/reply-triage.service";
 import { OperationsService } from "../operations/operations.service";
@@ -50,7 +54,6 @@ const PER_KIND = 3;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const daysBetween = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / DAY_MS));
-const utcDay = (value: Date) => value.toISOString().slice(0, 10);
 const holdDateLabel = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 
 export type ManagerTodayResponse = ManagerTodayList & { hidden: TodayHiddenItem[]; generatedAt: string };
@@ -110,8 +113,13 @@ export class ManagerTodayService {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
     const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
-    const zone = settings?.timezone ?? "UTC";
+    const zone = bandTimeZone(settings?.timezone);
     const today = bandToday(now, zone);
+    const localDay = (value: Date) => bandCalendarDay(value, zone) ?? today;
+    // One read of Offer Check: Today's offer items and Next on each booking show the same move.
+    const offerViews = await this.nextActions.offerViews(artistId, now);
+    const dealMoves = new Map(offerViews.flatMap((view) => (view.source === "deal" && view.move ? [[view.id, view.move] as const] : [])));
+    const bookingMoves = movesByOpportunity(offerViews);
     const calendarStart = new Date(`${today}T00:00:00Z`);
     const holdWindow = { gte: calendarStart, lte: new Date(+calendarStart + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
     const [attention, replyItems, pendingApproval, offers, deals, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions, advance, promotion] =
@@ -195,7 +203,7 @@ export class ManagerTodayService {
           orderBy: [{ startsAt: "desc" }, { id: "asc" }],
           take: PER_KIND
         }),
-        this.nextActions.list(artistId, now),
+        this.nextActions.list(artistId, now, offerViews),
         this.operations.eventReadinessList(artistId, MANAGER_TODAY_ADVANCE_DAYS, now, [BandEventStatus.confirmed]),
         todayPromotionCandidates(db, artistId, zone, now)
       ]);
@@ -259,22 +267,24 @@ export class ManagerTodayService {
     }
     for (const offer of offers) {
       const waiting = daysBetween(offer.updatedAt, now);
+      const move = bookingMoves.get(offer.id);
       candidates.push({
         kind: "offer_waiting",
         key: `offer_waiting:${offer.id}`,
         title: `Answer the offer: ${offer.title}`,
-        detail: `${offer.venue?.name ? `${offer.venue.name}. ` : ""}Waiting ${plural(waiting, "day")} for a decision.`,
+        detail: `${offer.venue?.name ? `${offer.venue.name}. ` : ""}${move ? `${move.verdictLabel} offer. Next: ${move.label}. ` : ""}Waiting ${plural(waiting, "day")} for a decision.`,
         href: `/booking?opportunity=${encodeURIComponent(offer.id)}#opportunity-${encodeURIComponent(offer.id)}`,
         urgency: waiting
       });
     }
     for (const deal of deals) {
       const waiting = daysBetween(deal.updatedAt, now);
+      const move = dealMoves.get(deal.id);
       candidates.push({
         kind: "offer_waiting",
         key: `offer_waiting:deal:${deal.id}`,
-        title: `Review offer · ${deal.title}`,
-        detail: "Check the terms and choose whether to accept, counter, or pass.",
+        title: move ? `${move.label} · ${deal.title}` : `Review offer · ${deal.title}`,
+        detail: move ? `${move.verdictLabel} offer. ${move.reason}` : "Check the terms and choose whether to accept, counter, or pass.",
         href: `/booking-inbox#deal-${encodeURIComponent(deal.id)}`,
         ...(deal.expiresAt ? { dueOn: bandToday(deal.expiresAt, zone) } : {}),
         urgency: deal.expiresAt ? Math.max(waiting, 9 - daysBetween(now, deal.expiresAt)) : waiting
@@ -300,20 +310,21 @@ export class ManagerTodayService {
     for (const show of shows) {
       const candidate = settlePromptCandidate({ ...show, venueName: show.venue?.name ?? null }, now);
       if (candidate && show.startsAt) {
-        const showOn = bandToday(show.startsAt, show.timezone ?? zone);
-        const nextDay = new Date(Date.parse(showOn) + DAY_MS);
-        candidates.push({ ...candidate, dueOn: utcDay(nextDay), dueType: "suggested" });
+        const showOn = bandInstantDay(show.startsAt, zone, show.timezone) ?? today;
+        candidates.push({ ...candidate, dueOn: bandAddDays(showOn, 1), dueType: "suggested" });
       }
     }
     for (const hold of holds) {
       const deadline = hold.holdExpiresOn ?? hold.targetDate;
       const daysLeft = deadline ? daysBetween(calendarStart, deadline) : MANAGER_TODAY_HOLD_WINDOW_DAYS;
-      const state = holdState(hold.holdExpiresOn ? utcDay(hold.holdExpiresOn) : null, today);
+      const expiresOn = hold.holdExpiresOn ? localDay(hold.holdExpiresOn) : null;
+      const dayLabel = (value: Date) => holdDateLabel.format(new Date(`${localDay(value)}T12:00:00Z`));
+      const state = holdState(expiresOn, today);
       const detail = [
         hold.venue ? `${hold.venue.name}.` : null,
-        hold.targetDate ? `Show date ${holdDateLabel.format(hold.targetDate)}.` : null,
-        hold.holdExpiresOn ? `Hold deadline ${holdDateLabel.format(hold.holdExpiresOn)}.` : null,
-        state === "expired" ? holdNextStep(state, hold.holdExpiresOn ? utcDay(hold.holdExpiresOn) : null, today)
+        hold.targetDate ? `Show date ${dayLabel(hold.targetDate)}.` : null,
+        hold.holdExpiresOn ? `Hold deadline ${dayLabel(hold.holdExpiresOn)}.` : null,
+        state === "expired" ? holdNextStep(state, expiresOn, today)
           : "Record the show once the venue agrees to the date and terms."
       ].filter(Boolean).join(" ");
       const id = encodeURIComponent(hold.id);
@@ -323,7 +334,7 @@ export class ManagerTodayService {
         title: `Show on hold: ${hold.title}`,
         detail,
         href: `/booking?opportunity=${id}#opportunity-${id}`,
-        ...(deadline ? { dueOn: utcDay(deadline) } : {}),
+        ...(deadline ? { dueOn: localDay(deadline) } : {}),
         ...(!hold.holdExpiresOn ? { dueType: "show_date" as const } : {}),
         urgency: 9 - Math.min(9, Math.floor(daysLeft / 4))
       });
@@ -354,7 +365,7 @@ export class ManagerTodayService {
         detail: `The oldest is ${plural(oldest, "day")} late.`,
         href: "/tasks",
         count: overdueTasks.length,
-        ...(overdueTasks[0]?.dueAt ? { dueOn: utcDay(overdueTasks[0].dueAt) } : {}),
+        ...(overdueTasks[0]?.dueAt ? { dueOn: localDay(overdueTasks[0].dueAt) } : {}),
         urgency: oldest
       });
     }

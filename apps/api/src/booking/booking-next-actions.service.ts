@@ -1,5 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import {
+  bandCalendarDay,
+  bandDay,
+  bandTimeZone,
   bookingNextAction,
   bookingNextActionNeedsPerson,
   campaignIntentToReply,
@@ -9,10 +12,13 @@ import {
   type BookingNextActionFact,
   type BookingNextActionStage,
   type CampaignReplyIntent,
-  type OfferCheckInput
+  type OfferCheckInput,
+  type OfferCheckView,
+  type OfferMove
 } from "@storyboard/shared";
 import { ApprovalStatus, BookingCampaignRecipientStatus, DealStatus } from "../generated/prisma/enums";
 import { bandRulesFromRow } from "./band-rules.service";
+import { OfferCoachService } from "./offer-coach.service";
 import { PrismaService } from "../prisma/prisma.service";
 
 const DAY_MS = 86_400_000;
@@ -32,22 +38,43 @@ export type BookingNextActionsView = {
   /** Items that need a person, useful for Today. */
   needsPerson: BookingNextActionItem[];
   generatedAt: string;
+  /** Band-local today the decisions used, and the band zone. */
+  today: string;
+  timeZone: string;
 };
 
-const utcDay = (value: Date) => value.toISOString().slice(0, 10);
 const daysSince = (from: Date, now: Date) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / DAY_MS));
+
+/** The Offer Check move for each booking with an open offer. A saved deal beats a reply that named terms. */
+export function movesByOpportunity(views: readonly OfferCheckView[]) {
+  const rank = (view: OfferCheckView) => (view.source === "deal" ? 0 : view.source === "campaign" ? 1 : 2);
+  const moves = new Map<string, OfferMove>();
+  for (const view of [...views].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))) {
+    if (view.opportunityId && view.move && !moves.has(view.opportunityId)) moves.set(view.opportunityId, view.move);
+  }
+  return moves;
+}
 
 /**
  * This band's open bookings, each with one next step and the reason for it.
- * Read-only; titles and venue names only (no contacts, notes, or addresses).
+ * An open offer's step is the shared Offer Check move, so this list and Offer
+ * Check always agree. Read-only; titles and venue names only.
  */
 @Injectable()
 export class BookingNextActionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly offers: OfferCoachService) {}
 
-  async list(artistId: string, now = new Date()): Promise<BookingNextActionsView> {
+  /** Offer Check views, so callers that show offers and next actions read one set of moves. */
+  offerViews(artistId: string, now = new Date()) {
+    return this.offers.list(artistId, now);
+  }
+
+  async list(artistId: string, now = new Date(), offerViews?: readonly OfferCheckView[]): Promise<BookingNextActionsView> {
     const db = this.prisma.client;
-    const today = utcDay(now);
+    const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
+    const timeZone = bandTimeZone(settings?.timezone);
+    const today = bandDay(now, timeZone);
+    const localDay = (value: Date | null) => (value ? bandCalendarDay(value, timeZone) : null);
     const bookings = await db.bookingOpportunity.findMany({
       where: { artistId, stage: { notIn: ["confirmed", "closed"] } },
       select: {
@@ -56,12 +83,12 @@ export class BookingNextActionsService {
         stage: true,
         targetDate: true,
         holdExpiresOn: true,
-        venue: { where: { artistId }, select: { name: true, relationshipTier: true, doNotContact: true } }
+        venue: { where: { artistId }, select: { name: true, relationshipTier: true, doNotContact: true, nextContactAt: true } }
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }]
     });
     const ids = bookings.map((row) => row.id);
-    const [recipients, deals, approvals, rulesRow, optOutRows] = await Promise.all([
+    const [recipients, deals, approvals, rulesRow, optOutRows, views] = await Promise.all([
       ids.length
         ? db.bookingCampaignRecipient.findMany({
             where: { campaign: { artistId }, prospect: { artistId }, opportunityId: { in: ids } },
@@ -95,8 +122,10 @@ export class BookingNextActionsService {
           })
         : Promise.resolve([]),
       db.bandBookingRules.findUnique({ where: { artistId } }),
-      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true, source: true } })
+      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true, source: true } }),
+      offerViews ?? (ids.length ? this.offers.list(artistId, now) : Promise.resolve([]))
     ]);
+    const moves = movesByOpportunity(views);
     // Hard bounces keep their own drop copy. Reply/manual/domain blocks use optedOut.
     const bouncedEmails = new Set(
       optOutRows.filter((row) => row.kind === "email" && row.source === "bounce").map((row) => row.value.trim().toLowerCase())
@@ -118,7 +147,7 @@ export class BookingNextActionsService {
       status: deal.status,
       feeMinor: deal.offerAmountMinor,
       currency: deal.currency,
-      date: deal.performanceDate ? utcDay(deal.performanceDate) : null
+      date: localDay(deal.performanceDate)
     }));
     const checks = offerChecks(offerInputs, rules, Boolean(rulesRow?.approvedAt), Boolean(rulesRow));
     const dealByOpportunity = new Map<string, (typeof deals)[number]>();
@@ -139,19 +168,21 @@ export class BookingNextActionsService {
       }, null);
       const deal = dealByOpportunity.get(booking.id);
       const check = deal ? checks[deal.id] : undefined;
+      const move = moves.get(booking.id);
       const fact: BookingNextActionFact = {
         id: booking.id,
         title: booking.title,
         stage: booking.stage as BookingNextActionStage,
-        targetDate: booking.targetDate ? utcDay(booking.targetDate) : null,
-        holdExpiresOn: booking.holdExpiresOn ? utcDay(booking.holdExpiresOn) : null,
+        targetDate: localDay(booking.targetDate),
+        holdExpiresOn: localDay(booking.holdExpiresOn),
         daysSinceLastTouch: lastTouch ? daysSince(lastTouch, now) : null,
         followUpDue: rows.some((row) => row.followUpDueAt != null && row.followUpDueAt.getTime() <= now.getTime()),
         followUpCount: rows.reduce((max, row) => Math.max(max, row.followUpCount), 0),
         latestReply: campaignIntentToReply((latestReply?.intent ?? null) as CampaignReplyIntent),
         replyConfidence: latestReply?.confidence ?? null,
         declined: rows.some((row) => row.status === BookingCampaignRecipientStatus.declined),
-        optedOut: Boolean(booking.venue?.doNotContact) || rows.some((row) => {
+        doNotContact: Boolean(booking.venue?.doNotContact),
+        optedOut: rows.some((row) => {
           const email = row.contact?.email;
           return Boolean(email && isBookingOptedOut(email, optOuts));
         }),
@@ -161,9 +192,13 @@ export class BookingNextActionsService {
               feeMinor: deal.offerAmountMinor,
               currency: deal.currency,
               belowFloor: check?.checks.some((item) => item.rule === "fee_floor" && item.status === "warn") ?? false,
-              sameNightHigher: check?.highestForNight === false
+              sameNightHigher: check?.highestForNight === false,
+              move: move ?? null
             }
-          : null,
+          : move
+            ? { feeMinor: null, currency: move.counter?.currency ?? "USD", belowFloor: false, sameNightHigher: false, move }
+            : null,
+        repitchOn: booking.stage === "nurture" ? localDay(booking.venue?.nextContactAt ?? null) : null,
         pendingApproval: pending.has(booking.id),
         callPreferred: CALL_TIERS.has(booking.venue?.relationshipTier ?? ""),
         today
@@ -182,7 +217,9 @@ export class BookingNextActionsService {
     return {
       items,
       needsPerson: items.filter((item) => bookingNextActionNeedsPerson(item.action)),
-      generatedAt: now.toISOString()
+      generatedAt: now.toISOString(),
+      today,
+      timeZone
     };
   }
 }

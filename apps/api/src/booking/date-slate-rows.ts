@@ -1,6 +1,8 @@
-import { WEEKEND_BOARD_MAX_WEEKS, WEEKEND_NIGHTS, dateSlateNights, dateSlatePair, isValidIanaTimeZone } from "@storyboard/shared";
+import {
+  OPEN_DEAL_STATUSES, WEEKEND_BOARD_MAX_WEEKS, WEEKEND_NIGHTS, bandCalendarDay, bandDay, bandTimeZone, dateSlateNights, dateSlatePair
+} from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
-import { dateOnly, eventLocalDate, timeOffInclude } from "../operations/member-unavailability";
+import { dateOnly, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
 import { scoreRecordedVenueFit, venueFitFields, venueFitProfileSelect } from "../venues/venue-fit-data";
 import { dateSlateHoldTarget, dateSlateInputFromRows, type DateSlateRows } from "./date-slate-hold";
@@ -26,24 +28,24 @@ export async function loadDateSlateRows(db: Db, artistId: string, weeks: number,
     db.artistBookingProfile.findUnique({ where: { artistId }, select: venueFitProfileSelect }),
     optedOutVenueIds(db, artistId)
   ]);
-  const zone = settings?.timezone && isValidIanaTimeZone(settings.timezone) ? settings.timezone : "UTC";
-  const today = eventLocalDate({ startsAt: now, timezone: zone })!;
+  const zone = bandTimeZone(settings?.timezone);
+  const today = bandDay(now, zone);
   const weekdays = rules?.preferredNights.length ? [...rules.preferredNights].sort((a, b) => a - b) : [...WEEKEND_NIGHTS];
   const dates = dateSlateNights(today, weeks, weekdays);
   // Today is read too, so the first night can route from tonight's show.
   const first = new Date(`${today}T00:00:00Z`);
   const lastDay = new Date(`${dates.at(-1) ?? today}T00:00:00Z`);
   const activeMember = { artistId, active: true };
-  const [gigs, bookings, venues, blocks, timeOffRules] = await Promise.all([
+  const [gigs, bookings, venues, blocks, timeOffRules, deals] = await Promise.all([
     // UTC padding covers local dates on either side of the window, including a show that ran past midnight.
     db.bandEvent.findMany({
       where: { artistId, type: "gig", status: { not: "cancelled" }, startsAt: { gte: new Date(first.getTime() - DAY_MS), lt: new Date(lastDay.getTime() + 2 * DAY_MS) } },
       select: { artistId: true, title: true, startsAt: true, endsAt: true, timezone: true, venue: place },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }]
     }),
-    // Booking targets are stored as UTC calendar dates.
+    // Booking targets and deal dates are calendar dates; a day of padding covers ones saved with a clock time.
     db.bookingOpportunity.findMany({
-      where: { artistId, stage: { in: [...HELD_STAGES] }, targetDate: { gte: first, lt: new Date(lastDay.getTime() + DAY_MS) } },
+      where: { artistId, stage: { in: [...HELD_STAGES] }, targetDate: { gte: new Date(first.getTime() - DAY_MS), lt: new Date(lastDay.getTime() + 2 * DAY_MS) } },
       select: { artistId: true, title: true, stage: true, targetDate: true, venue: place },
       orderBy: { id: "asc" }
     }),
@@ -64,6 +66,12 @@ export async function loadDateSlateRows(db: Db, artistId: string, weeks: number,
     db.memberUnavailabilityRule.findMany({
       where: { artistId, bandMember: activeMember, startsOn: { lte: lastDay }, OR: [{ untilOn: null }, { untilOn: { gte: first } }] },
       include: timeOffInclude
+    }),
+    // A live offer for a night means the night is not open to pitch.
+    db.dealOffer.findMany({
+      where: { artistId, status: { in: [...OPEN_DEAL_STATUSES] }, performanceDate: { gte: new Date(first.getTime() - DAY_MS), lt: new Date(lastDay.getTime() + 2 * DAY_MS) } },
+      select: { artistId: true, title: true, performanceDate: true },
+      orderBy: [{ performanceDate: "asc" }, { id: "asc" }]
     })
   ]);
 
@@ -99,9 +107,16 @@ export async function loadDateSlateRows(db: Db, artistId: string, weeks: number,
         const covered = gigNights(gig, zone);
         return covered.length ? [{ artistId: gig.artistId, date: covered[0]!, nights: covered, state: "booked" as const, title: gig.title, venue: gig.venue }] : [];
       }),
-      ...bookings.flatMap((row) => row.targetDate
-        ? [{ artistId: row.artistId, date: dateOnly(row.targetDate), state: row.stage === "confirmed" ? "booked" as const : "held" as const, title: row.title, venue: row.venue }]
-        : [])
+      ...bookings.flatMap((row) => {
+        const date = bandCalendarDay(row.targetDate, zone);
+        const state = row.stage === "confirmed" ? "booked" as const : row.stage === "offer" ? "offer" as const : "held" as const;
+        return date ? [{ artistId: row.artistId, date, state, title: row.title, venue: row.venue }] : [];
+      }),
+      // No venue, so an offer never anchors trip routing; it only takes the night.
+      ...deals.flatMap((deal) => {
+        const date = bandCalendarDay(deal.performanceDate, zone);
+        return date ? [{ artistId: deal.artistId, date, state: "offer" as const, title: deal.title, venue: null }] : [];
+      })
     ],
     away,
     otherBandDates

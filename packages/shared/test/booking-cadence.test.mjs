@@ -108,7 +108,17 @@ test("automatic stage moves only go forward and stop at offer", () => {
       assert.equal(move(stage, signal), null, `${stage} + ${signal}`);
     }
   }
-  assert.deepEqual(shared.automaticStageSources("offer_received"), ["target", "outreach", "conversation"]);
+  assert.deepEqual(shared.automaticStageSources("offer_received"), ["target", "outreach", "conversation", "nurture"]);
+});
+
+test("a later reply parks an early booking in nurture; any later signal moves it on", () => {
+  const move = shared.automaticStageFor;
+  for (const stage of ["target", "outreach", "conversation"]) assert.equal(move(stage, "later_received"), "nurture", stage);
+  for (const stage of ["nurture", "offer", "hold", "confirmed", "closed"]) assert.equal(move(stage, "later_received"), null, stage);
+  assert.equal(move("nurture", "pitch_sent"), "outreach");
+  assert.equal(move("nurture", "reply_received"), "conversation");
+  assert.equal(move("nurture", "offer_received"), "offer");
+  assert.equal(move("nurture", "decline_received"), "closed");
 });
 
 test("follow-up approval payloads are a pitch or a follow-up, never both", () => {

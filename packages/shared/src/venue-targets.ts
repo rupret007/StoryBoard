@@ -1,3 +1,4 @@
+import { regionMatch } from "./region-match";
 import type { VenueFitScore } from "./venue-fit-score";
 import type { VenueRelationshipTier } from "./venue-relationship";
 
@@ -64,7 +65,7 @@ const TIER_TEXT: Record<VenueRelationshipTier, string> = {
   regular: "A regular room for you", warm: "Warm relationship", new: "New to you", cold: "Gone cold"
 };
 const SEASON_POINTS: Record<VenueTargetSeason, number> = { open_now: 10, opens_soon: 6, unknown: 0, closed: -10 };
-const IN_PROGRESS = new Set(["outreach", "conversation", "offer", "hold", "confirmed"]);
+const IN_PROGRESS = new Set(["outreach", "conversation", "nurture", "offer", "hold", "confirmed"]);
 const DAY_MS = 86_400_000;
 
 function daysBetween(from: string, to: string) {
@@ -80,7 +81,6 @@ function daysBetween(from: string, to: string) {
 export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: VenueTargetRules, today: string): VenueTargetList {
   const excluded: VenueTargetExclusion[] = [];
   const ranked: VenueTarget[] = [];
-  const regions = rules.regions.map((region) => region.trim().toLowerCase()).filter(Boolean);
 
   for (const venue of inputs) {
     if (venue.doNotContact) { excluded.push({ venueId: venue.venueId, name: venue.name, reason: "Marked do not contact" }); continue; }
@@ -127,9 +127,11 @@ export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: Ven
         score -= 25;
       }
     }
-    if (regions.length && (!venue.region || !regions.includes(venue.region.trim().toLowerCase()))) {
-      ruleWarnings.push(venue.region ? `${venue.region} is outside your regions.` : "Region not recorded; check it against your regions.");
-      if (venue.region) score -= 15;
+    const region = regionMatch(rules.regions, venue);
+    if (region.status === "unknown") ruleWarnings.push("Region not recorded; check it against your regions.");
+    else if (region.status === "no_match") {
+      ruleWarnings.push(`${venue.region!.trim()} is outside your regions.`);
+      score -= 15;
     }
 
     ranked.push({

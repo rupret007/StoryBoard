@@ -107,10 +107,16 @@ test("not booking, try later, opt out and wrong contact", () => {
   assert.match(pass.recommendedNextAction, /no follow-up/);
   const later = read("We're fully booked through January, try us again in the spring.");
   assert.equal(later.kind, "not_booking");
-  assert.match(later.recommendedNextAction, /try later/);
+  assert.match(later.recommendedNextAction, /hear from you later/);
+  assert.match(later.recommendedNextAction, /moves to nurture, not drop/);
+  assert.equal(later.repitch?.phrase, "in the spring");
+  assert.equal(pass.repitch, null, "a plain pass has no re-pitch date");
   const optOut = read("Please remove us from your list.");
   assert.equal(optOut.kind, "opt_out");
   assert.equal(optOut.intent, "decline");
+  const both = read("Please remove me from your list. Try again in spring.");
+  assert.equal(both.kind, "unclear");
+  assert.equal(both.repitch, null, "a removal plus spring stays with a person");
   const wrong = read(`I don't handle booking anymore, please reach out to talent@example-hall.test.${PITCH}`);
   assert.equal(wrong.kind, "wrong_contact");
   assert.equal(wrong.redirectEmail, "talent@example-hall.test");
@@ -164,8 +170,8 @@ test("a clear yes plus a follow-up question is still a yes", () => {
   // New wording: a booking yes is not demoted by a later draw or bill question.
   assert.equal(read("Yes, we'd love to have you. What's the typical draw on a weeknight?").kind, "said_yes");
   assert.equal(read("We're in. Who else is on the bill that night?").kind, "said_yes");
-  // Opt-out still wins over a yes-shaped line. A draw question with no yes stays a terms ask.
-  assert.equal(read("Yes, we'd love to have you. Please take us off the list.").kind, "opt_out");
+  // A yes in the same note is a positive signal, so the removal stays with a person.
+  assert.equal(read("Yes, we'd love to have you. Please take us off the list.").kind, "unclear");
   assert.equal(read("What's the typical draw on a weeknight?").kind, "asks_terms");
 });
 test("we or I do not book reads as a pass", () => {
@@ -317,10 +323,10 @@ test("just kidding or psych takes back the previous claim, and a later named nig
   assert.equal(jokeBooked.kind, "offered_date");
   assert.deepEqual(jokeBooked.dates, ["2027-08-21"]);
   const jokeThenYes = read("Please stop emailing us. Just kidding. We'd love to have you!");
-  assert.equal(jokeThenYes.kind, "said_yes");
-  // Real opt-out and real fully-booked without a take-back still win.
+  assert.equal(jokeThenYes.kind, "unclear");
+  // A bare list removal is an opt-out. A later date is a scope, so a person reads it.
   assert.equal(read("Please take me off your list.").kind, "opt_out");
-  assert.equal(read("Please take me off your list. How about June 8? We have that night open.").kind, "opt_out");
+  assert.equal(read("Please take me off your list. How about June 8? We have that night open.").kind, "unclear");
   assert.equal(read("We're fully booked.").kind, "not_booking");
   // A take-back with no later booking sentence is not a decision. "not kidding" is serious.
   assert.equal(read("Please take me off your list. Just kidding.").kind, "unclear");
@@ -3734,5 +3740,55 @@ test("a named night that is a fundraiser is not an offered date", () => {
     receivedAt: DEC
   });
   assert.equal(bounce.kind, "bounce");
+});
+
+test("take us off, with no word list, is an opt-out and does not nurture", () => {
+  const taken = read("Take us off. Try again later");
+  assert.equal(taken.kind, "opt_out");
+  assert.equal(taken.repitch, null);
+  assert.equal(read("Please take us off the list.").kind, "opt_out");
+});
+
+test("love to hear from you in the spring is nurture, not a pitch to send now", () => {
+  const later = read("love to hear from you in the spring!", {
+    facts: { signerName: "Sam", openDates: ["2026-12-18", "2026-12-19"], pressKitUrl: "https://example.test/epk" }
+  });
+  assert.equal(later.kind, "not_booking");
+  assert.equal(later.suggestedReply, null);
+  assert.deepEqual(later.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
+  assert.match(later.recommendedNextAction, /nurture/);
+  assert.equal(read("I'd really love to hear your demo before we go further.").kind, "asks_links");
+});
+
+test("a reschedule that says take us off is not an opt-out, and an unclear one goes to a person", () => {
+  const schedules = [
+    "can you take us off the 12th and move us to the 19th?",
+    "Please take us off Friday, we double booked", "TAKE US OFF THE 12TH", "take us off Monday",
+    "take us off the 18th", "please take me off Dec 12", "take us off the calendar for Saturday",
+    "take us off the show on the 19th", "take us off the booking", "Take us off hold",
+    "take me off the 3rd and add the 10th", "can you take us off 12/19?", "take us off next Friday",
+    "Take us off the bill", "please take me off June 8", "take us off our hold for Friday the 18th",
+    "take us off the 12th. Try again later", "take us off the gig", "TAKE US OFF SATURDAY",
+    "take us off the list for the 18th", "Take us off the list for the 18th.",
+    "Please take us off the list for the 18th"
+  ];
+  for (const text of schedules) {
+    const reply = read(text);
+    assert.notEqual(reply.kind, "opt_out", text);
+    assert.equal(reply.repitch === null || reply.kind !== "opt_out", true, text);
+  }
+  const ambiguous = [
+    "take us off the hold list for the 18th", "Take us off your hold list.",
+    "take us off the roster", "take me off now", "please take us off something", "Take me off the guest list",
+    "take us off for a while", "take us off the rotation", "take us off the list and take us off Friday",
+    "TAKE ME OFF THE GUEST LIST", "take us off their roster."
+  ];
+  for (const text of ambiguous) {
+    const reply = read(text);
+    assert.equal(reply.kind, "unclear", text);
+    assert.match(reply.recommendedNextAction, /Read it yourself/, text);
+    assert.equal(reply.repitch, null, text);
+    assert.equal(reply.suggestedReply, null, text);
+  }
 });
 

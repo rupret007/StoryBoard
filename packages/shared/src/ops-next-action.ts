@@ -179,6 +179,13 @@ export function bookingStageNextAction(stage: string): OpsNextAction {
         nextAction: "Check Booking inbox for a tracked campaign reply.",
         href: "/booking-inbox"
       };
+    case "nurture":
+      return {
+        policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
+        code: "nurture",
+        nextAction: `They asked to hear from you later. Re-pitch on the venue's next-contact date. ${NO_AUTO_PITCH_COPY}.`,
+        href: "/venues"
+      };
     case "offer":
       return {
         policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,

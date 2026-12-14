@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { bookingHealthLabel, type BookingHealthLabel } from "@storyboard/shared";
 import {
   APPROVAL_EXECUTABLE_ACTION_TYPES,
   APPROVAL_EXECUTION_LEASE_MS
@@ -24,7 +25,9 @@ export type BookingHealthFactorCode =
 export type DashboardInsights = {
   bookingHealth: {
     score: number;
-    label: string;
+    label: BookingHealthLabel;
+    /** High-severity priority actions (shown as Urgent). Any of these keeps the label below Healthy. */
+    urgentCount: number;
     factors: {
       code: BookingHealthFactorCode;
       impact: number;
@@ -461,8 +464,6 @@ export class OperationalIntelligenceService {
     }
 
     score = Math.max(0, Math.min(100, Math.round(score)));
-    const label =
-      score >= 80 ? "Healthy" : score >= 55 ? "Attention" : "At risk";
 
     const opportunityRisks = this.computeOpportunityRisks(
       opportunities.filter((o) => o.stage !== BookingStage.closed)
@@ -486,8 +487,12 @@ export class OperationalIntelligenceService {
       overdueProjectCount: overdueProjects
     });
 
+    // The dashboard shows high-severity actions as Urgent; health cannot read Healthy beside them.
+    const urgentCount = priorityActions.filter((action) => action.severity === "high").length;
+    const label = bookingHealthLabel(score, urgentCount);
+
     return {
-      bookingHealth: { score, label, factors },
+      bookingHealth: { score, label, factors, urgentCount },
       opportunityRisks,
       signals: {
         overdueTaskCount: overdue.length,

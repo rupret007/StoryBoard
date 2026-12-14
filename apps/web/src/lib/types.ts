@@ -45,6 +45,8 @@ export type DashboardInsights = {
   bookingHealth: {
     score: number;
     label: string;
+    /** High-severity priority actions; any of these keeps the label below Healthy. */
+    urgentCount?: number;
     factors: { code: string; impact: number; detail: string }[];
   };
   opportunityRisks: {

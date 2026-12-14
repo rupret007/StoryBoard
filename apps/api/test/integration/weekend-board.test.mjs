@@ -19,7 +19,8 @@ const [prismaMod, boardMod, controllerMod, membershipMod] = await Promise.all([
 
 const client = prismaMod.createPrismaClient();
 const prisma = { client };
-const service = new boardMod.WeekendBoardService(prisma);
+const { OfferCoachService } = await load("booking/offer-coach.service.js");
+const service = new boardMod.WeekendBoardService(prisma, new OfferCoachService(prisma, {}));
 const controller = new controllerMod.WeekendBoardController(service, new membershipMod.MembershipService(prisma));
 const created = { artists: [], operators: [] };
 after(async () => {
@@ -82,7 +83,7 @@ test("nights show this band's gigs, held dates and members away, in the band's t
   assert.deepEqual(nights[0].gigs.map((row) => [row.eventId, row.venueName]), [[gig.id, "Example Hall"]]);
   assert.equal(nights[0].holds.length, 0, "the booking behind the gig is not listed twice");
   assert.deepEqual(nights[2].talks.map((row) => row.title), ["Example Bar show"]);
-  assert.deepEqual(board.counts, { open: 2, booked: 1, held: 1, away: 2, conflicts: 1 });
+  assert.deepEqual(board.counts, { open: 2, booked: 1, held: 1, offer_pending: 0, away: 2, conflicts: 1 });
   const json = JSON.stringify(board);
   assert.doesNotMatch(json, /@|private reason|Other band|Pat|Cancelled|Practice|Lost show/, "no contacts, notes, other bands, inactive members or dead rows");
 });
