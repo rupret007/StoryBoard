@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateSlate, dateSlatePair, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes, unconstrainedRegionCities } from "../dist/index.js";
+import { dateSlate, dateSlatePair, failingRegionFixtures, normalizeUsState, rankVenueTargets, regionMatch, sameRegion, tripRoutes, unconstrainedRegionCities } from "../dist/index.js";
 
 const METRO = ["Oklahoma City metro (OKC, Norman, Edmond)"];
 
@@ -187,6 +187,20 @@ test("a state written with a country, a ZIP, or odd punctuation still limits the
   assert.deepEqual(unconstrainedRegionCities(["TX", "Denton"]), []);
   assert.deepEqual(unconstrainedRegionCities(["DFW", "Oklahoma City", "Austin", "Kansas City"]), []);
   assert.deepEqual(unconstrainedRegionCities(["Denton", "Paris"]), ["Denton", "Paris"]);
+});
+
+test("region fixtures from every round fail closed", () => {
+  assert.deepEqual(failingRegionFixtures(), []);
+  const slate = dateSlate({
+    today: "2026-12-13", dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null,
+    regions: ["LA"],
+    venues: [
+      slateVenue("greater", "Los Angeles", "Greater LA"),
+      slateVenue("east", "Los Angeles", "East LA"),
+      slateVenue("real", "Shreveport", "LA")
+    ]
+  });
+  assert.deepEqual(slate.entries.map((row) => row.venueId), ["real"]);
 });
 
 test("trip routing counts OK and Oklahoma in the same city as the same place", () => {

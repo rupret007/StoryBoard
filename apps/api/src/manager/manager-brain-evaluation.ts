@@ -1,6 +1,8 @@
 import {
-  bandDay, bandInstantDay, bookingHealthLabel, bookingNextAction, counterOffers, dateSlate, dateSlatePair, evaluateOffer, offerMove, offerMoves,
-  readCampaignReply, readLoggedReply, readRepitchLater, recommendedCounter, regionMatch, unsettledShowsHint, weekendBoard,
+  bandDay, bandInstantDay, bookingHealthLabel, bookingNextAction, counterOffers, dateSlate, dateSlatePair, evaluateOffer, failingOptOutFixtures,
+  failingRegionFixtures, failingReplyIntentFixtures, offerMove, offerMoves, readCampaignReply, readLoggedReply, readRepitchLater, recommendedCounter,
+  regionMatch,
+  unsettledShowsHint, weekendBoard,
   type BookingNextActionFact, type OfferEvaluationInput
 } from "@storyboard/shared";
 import { managerQuestionAsksAboutShowPay, nextShowPayAnswer, type ManagerFacts } from "./manager-intelligence";
@@ -120,6 +122,16 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
   const holdList = reschedule("take us off the hold list for the 18th");
   const doubleBooked = reschedule("Please take us off Friday, we double booked");
   const guestList = reschedule("Take me off the guest list");
+  const regionFixtureFailures = failingRegionFixtures();
+  const optOutFixtureFailures = failingOptOutFixtures(TODAY);
+  const louisianaSlate = dateSlate({
+    today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["LA"],
+    venues: [
+      slateVenue("greater", "Los Angeles", "Greater LA"),
+      slateVenue("east", "Los Angeles", "East LA"),
+      slateVenue("real", "Shreveport", "LA")
+    ]
+  });
 
   return [
     {
@@ -247,8 +259,11 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
       passed: hearLaterLogged.intent === "decline" && hearLaterLogged.optOut === false && hearLaterLogged.repitch?.repitchOn === "2027-03-01"
         && hearLaterGmail.kind === "not_booking" && hearLaterGmail.suggestedReply === null
         && hearLaterGmail.repitch?.repitchOn === "2027-03-01" && /nurture/.test(hearLaterGmail.recommendedNextAction)
-        && demoAsk.kind === "asks_links",
-      detail: "love to hear from you in the spring is a nurture date, not a Gmail pitch to send now. A demo ask stays a links request."
+        && demoAsk.kind === "asks_links"
+        && failingReplyIntentFixtures(TODAY).length === 0,
+      detail: failingReplyIntentFixtures(TODAY).length
+        ? `Reply intent fixtures failed: ${failingReplyIntentFixtures(TODAY).join(", ")}`
+        : "love to hear from you in the spring is a nurture date, not a Gmail pitch to send now. A demo, samples, or recordings ask stays a links request."
     },
     {
       name: "brain-unrecognized-venue-state-is-no-match",
@@ -282,6 +297,22 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
         && /Read it yourself/.test(guestList.gmail.recommendedNextAction)
         && guestList.gmail.repitch === null,
       detail: "Take me off the guest list is not an opt-out. Gmail leaves it for a person and does not block the sender."
+    },
+    {
+      name: "brain-region-match-fixtures",
+      passed: regionFixtureFailures.length === 0
+        && louisianaSlate.entries.every((row) => row.venueId === "real")
+        && louisianaSlate.entries.length === 1,
+      detail: regionFixtureFailures.length
+        ? `Region fixtures failed: ${regionFixtureFailures.join(", ")}`
+        : "Every region fixture matches, and Greater LA is not ranked under a Louisiana entry."
+    },
+    {
+      name: "brain-opt-out-fixtures",
+      passed: optOutFixtureFailures.length === 0,
+      detail: optOutFixtureFailures.length
+        ? `Opt-out fixtures failed: ${optOutFixtureFailures.join(", ")}`
+        : "Every take-off fixture matches on the shared reader, a logged reply, and Gmail."
     }
   ].map((result) => ({ ...result, source: "golden" as const }));
 }

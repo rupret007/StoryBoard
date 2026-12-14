@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automatedReplyText, classifyBookingAgentReply as classify, readTakeOff } from "../dist/index.js";
+import { automatedReplyText, CLASSIFIER_TEXT_LIMIT, classifyBookingAgentReply as classify, failingOptOutFixtures, failingReplyIntentFixtures, readTakeOff } from "../dist/index.js";
 
 const cases = [
   ["opt-out wins over yes", "Re: Test Band", "Yes, let's book it. Also please unsubscribe me.", "opt_out"],
@@ -179,6 +179,8 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     "Please take me off your list.", "take us off your mailing list", "TAKE US OFF THE LIST",
     "take me off your email list", "Please take us off!", "take us off the mailing list",
     "take us off our newsletter list", "take us off, thanks", "Take us off. Try again later",
+    "Please take us off the list for all future shows", "Please take us off your list for future bookings",
+    "Take us off your mailing list, we no longer host shows", "Please take us off the list on Friday",
     "Please unsubscribe.", "remove us from your list"
   ];
   for (const text of optOuts) assert.equal(classify("", text, "2026-12-13").kind, "opt_out", text);
@@ -205,4 +207,19 @@ test("take-us-off is an opt-out only for a list or the end of a clause", () => {
     assert.notEqual(classify("", text, "2026-12-13").kind, "opt_out", text);
   }
   assert.equal(readTakeOff("We can do June 8."), "none");
+});
+
+test("opt-out fixtures from every round, and the reader stops after 4,000 characters", () => {
+  assert.deepEqual(failingOptOutFixtures("2026-12-13"), []);
+  assert.deepEqual(failingReplyIntentFixtures("2026-12-13"), []);
+  const late = `${"thanks ".repeat(800)}Please take us off the list for all future shows`;
+  assert.ok(late.length > CLASSIFIER_TEXT_LIMIT);
+  assert.equal(readTakeOff(late), "none");
+  assert.notEqual(classify("", late, "2026-12-13").kind, "opt_out");
+  const early = `Please take us off the list for all future shows ${"the venue ".repeat(4_000)}`;
+  assert.ok(early.length > 24_000);
+  const started = Date.now();
+  assert.equal(readTakeOff(early), "opt_out");
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 100, `a long reply took ${elapsed}ms`);
 });

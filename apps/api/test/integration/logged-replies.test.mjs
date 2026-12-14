@@ -187,6 +187,26 @@ test("a logged opt-out blocks the pitched address and does not schedule a re-pit
   assert.equal(await client.bookingOptOut.count({ where: { artistId, value: "example-dotted@example.com." } }), 0);
 });
 
+test("a logged mailing-list opt-out still blocks when future shows follow", async () => {
+  const ctx = await band("list-future");
+  const { artistId } = ctx;
+  const phrases = [
+    ["Example Future Shows", "Please take us off the list for all future shows"],
+    ["Example Future Books", "Please take us off your list for future bookings"],
+    ["Example No Longer", "Take us off your mailing list, we no longer host shows"]
+  ];
+  for (const [name, text] of phrases) {
+    const recipient = await pitched(ctx, name);
+    const logged = await controller.log({ recipientId: recipient.id, channel: "phone", text }, ctx.member, req, artistId);
+    assert.equal(logged.reading.optOut, true, text);
+    assert.equal(logged.reading.intent, "decline", text);
+    assert.equal(logged.reading.repitch, null, text);
+    const email = `${name.toLowerCase().replace(/\W+/g, "-")}@example.com`;
+    assert.equal(await client.bookingOptOut.count({ where: { artistId, kind: "email", value: email } }), 1, text);
+  }
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging an opt-out sends nothing");
+});
+
 test("a logged reschedule that says take us off does not write an opt-out", async () => {
   const ctx = await band("reschedule");
   const { artistId } = ctx;

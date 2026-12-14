@@ -1,0 +1,133 @@
+/**
+ * Every take-off repro from rounds 1–4, plus hostile list and schedule variants.
+ * Unit tests and manager evals both call failingOptOutFixtures().
+ */
+import { classifyBookingAgentReply, readTakeOff, type TakeOffRead } from "./booking-agent-replies";
+import { readCampaignReply } from "./campaign-reply-read";
+import { readLoggedReply } from "./logged-reply";
+
+export type OptOutFixture = {
+  id: string;
+  text: string;
+  takeOff: Exclude<TakeOffRead, "none"> | "none";
+};
+
+const row = (id: string, text: string, takeOff: OptOutFixture["takeOff"]): OptOutFixture => ({ id, text, takeOff });
+
+export const optOutFixtures: readonly OptOutFixture[] = [
+  // Round 3. A list or the end of a clause opts out. A date, hold or guest list does not.
+  row("bare-off", "Take us off.", "opt_out"),
+  row("bare-off-bang", "Take us off!", "opt_out"),
+  row("bare-question", "can you take us off?", "opt_out"),
+  row("please-the-list", "Please take us off the list.", "opt_out"),
+  row("please-your-list", "Please take me off your list.", "opt_out"),
+  row("mailing-list", "take us off your mailing list", "opt_out"),
+  row("the-list-upper", "TAKE US OFF THE LIST", "opt_out"),
+  row("email-list", "take me off your email list", "opt_out"),
+  row("our-newsletter", "take us off our newsletter list", "opt_out"),
+  row("thanks", "take us off, thanks", "opt_out"),
+  row("try-again-later", "Take us off. Try again later", "opt_out"),
+  row("list-then-june", "Please take me off your list. How about June 8?", "opt_out"),
+  row("move-the-date", "can you take us off the 12th and move us to the 19th?", "schedule"),
+  row("hold-list", "take us off the hold list for the 18th", "schedule"),
+  row("friday-double", "Please take us off Friday, we double booked", "schedule"),
+  row("the-12th", "TAKE US OFF THE 12TH", "schedule"),
+  row("monday", "take us off Monday", "schedule"),
+  row("the-18th", "take us off the 18th", "schedule"),
+  row("dec-12", "please take me off Dec 12", "schedule"),
+  row("calendar-saturday", "take us off the calendar for Saturday", "schedule"),
+  row("the-show", "take us off the show on the 19th", "schedule"),
+  row("the-booking", "take us off the booking", "schedule"),
+  row("off-hold", "Take us off hold", "schedule"),
+  row("third-and-tenth", "take me off the 3rd and add the 10th", "schedule"),
+  row("slash-date", "can you take us off 12/19?", "schedule"),
+  row("next-friday", "take us off next Friday", "schedule"),
+  row("the-bill", "Take us off the bill", "schedule"),
+  row("june-8", "please take me off June 8", "schedule"),
+  row("our-hold-friday", "take us off our hold for Friday the 18th", "schedule"),
+  row("twelfth-then-later", "take us off the 12th. Try again later", "schedule"),
+  row("the-gig", "take us off the gig", "schedule"),
+  row("saturday", "TAKE US OFF SATURDAY", "schedule"),
+  row("roster", "take us off the roster", "ambiguous"),
+  row("off-now", "take me off now", "ambiguous"),
+  row("something", "please take us off something", "ambiguous"),
+  row("guest-list", "Take me off the guest list", "ambiguous"),
+  row("for-a-while", "take us off for a while", "ambiguous"),
+  row("rotation", "take us off the rotation", "ambiguous"),
+  row("list-and-friday", "take us off the list and take us off Friday", "ambiguous"),
+  row("guest-list-upper", "TAKE ME OFF THE GUEST LIST", "ambiguous"),
+  row("wait-guest-list", "take us off?? wait, the guest list", "ambiguous"),
+  row("their-roster", "take us off their roster.", "ambiguous"),
+  row("friday-next-sentence", "Take us off. Can you do Friday?", "ambiguous"),
+  row("not-a-take-off", "We can do June 8.", "none"),
+
+  // Round 4. A mailing list stays an opt-out when future or schedule words follow.
+  // The word immediately before "list" can still block it.
+  row("list-all-future-shows", "Please take us off the list for all future shows", "opt_out"),
+  row("list-future-bookings", "Please take us off your list for future bookings", "opt_out"),
+  row("mailing-no-longer-shows", "Take us off your mailing list, we no longer host shows", "opt_out"),
+  row("list-future-gigs", "take us off the list for future gigs", "opt_out"),
+  row("this-list-future-dates", "TAKE US OFF THIS LIST FOR ALL FUTURE DATES", "opt_out"),
+  row("email-list-future-shows", "please take me off the email list for all future shows", "opt_out"),
+  row("newsletter-no-longer", "take us off the newsletter list, we no longer do live music", "opt_out"),
+  row("contact-list-forward", "take us off your contact list going forward", "opt_out"),
+  row("our-list-future-shows", "take us off our list — all future shows", "opt_out"),
+  row("list-on-friday", "Please take us off the list on Friday", "opt_out"),
+  row("list-no-longer-bookings", "take us off your list, no longer interested in bookings", "opt_out"),
+  row("mailing-18th-and-future", "take us off the mailing list for the 18th and all future", "opt_out"),
+  row("this-email-list-no-longer", "Please take us off this email list. We no longer book bands.", "opt_out"),
+  row("newsletter-next-friday", "take us off our newsletter list for next Friday", "opt_out"),
+  row("list-all-future-no-longer", "TAKE US OFF THE LIST, all future, no longer", "opt_out"),
+  row("e-mail-list", "please take me off your e-mail list for all future shows", "opt_out"),
+  row("hold-list-future", "take us off the hold list for all future shows", "schedule"),
+  row("friday-no-longer", "take us off Friday, we no longer need the 18th", "schedule"),
+  row("future-shows-without-list", "take us off all future shows", "schedule"),
+  row("guest-list-future", "take us off the guest list for future shows", "ambiguous"),
+  row("waiting-list", "take us off the waiting list", "ambiguous"),
+  row("wait-list", "take us off the wait list", "ambiguous"),
+  row("roster-future", "take us off the roster for future shows", "ambiguous"),
+
+  // Red team. List removal that does not say "take us off", on every reader.
+  row("this-list", "Take us off this list.", "opt_out"),
+  row("your-contact-list", "Take us off your contact list.", "opt_out"),
+  row("this-mailing-list", "Please take me off this mailing list.", "opt_out"),
+  row("get-us-off", "Please get us off your list", "opt_out"),
+  row("get-off-mailing", "Can we get off your mailing list?", "opt_out"),
+  row("drop-us-off", "Please drop us off the mailing list", "opt_out"),
+  row("want-off", "We want off your list", "opt_out"),
+  row("this-address", "Take this address off your list", "opt_out"),
+  row("drop-off-friday", "Please drop us off Friday", "schedule"),
+  row("get-off-hold-list", "Please get us off the hold list", "schedule")
+];
+
+/**
+ * Ids that disagree with the locked take-off, or that opt out (or fail to)
+ * on the logged and Gmail readers. Empty means the table passed.
+ */
+export function failingOptOutFixtures(today: string): string[] {
+  const failures: string[] = [];
+  for (const fixture of optOutFixtures) {
+    const takeOff = readTakeOff(fixture.text);
+    if (takeOff !== fixture.takeOff) failures.push(`${fixture.id}:take:${takeOff}`);
+    const classified = classifyBookingAgentReply("", fixture.text, today, { checkAutomated: false });
+    if (fixture.takeOff === "opt_out" && classified.kind !== "opt_out") failures.push(`${fixture.id}:classify:${classified.kind}`);
+    if (fixture.takeOff !== "opt_out" && classified.kind === "opt_out") failures.push(`${fixture.id}:classify-blocked`);
+    const logged = readLoggedReply(fixture.text, today);
+    const gmail = readCampaignReply({
+      fromEmail: "booker@example-hall.test",
+      subject: "Re: Booking",
+      body: fixture.text,
+      receivedAt: `${today}T18:00:00.000Z`
+    });
+    if (fixture.takeOff === "opt_out") {
+      if (!logged.optOut || logged.intent !== "decline" || logged.repitch !== null) failures.push(`${fixture.id}:logged`);
+      if (gmail.kind !== "opt_out" || gmail.repitch !== null) failures.push(`${fixture.id}:gmail`);
+    } else if (logged.optOut || gmail.kind === "opt_out") {
+      failures.push(`${fixture.id}:blocked`);
+    }
+    if (fixture.takeOff === "ambiguous" && (gmail.kind !== "unclear" || !/Read it yourself/.test(gmail.recommendedNextAction))) {
+      failures.push(`${fixture.id}:person`);
+    }
+  }
+  return failures;
+}

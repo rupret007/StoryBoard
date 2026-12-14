@@ -230,6 +230,19 @@ test("staging a same-named city in another state refuses the hold and writes not
     error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
   assert.equal(usaCreated.length, 0, "Dallas with region GA, USA is not staged from Dallas, TX");
   assert.deepEqual((await service(georgiaUsa).slate(BAND, 2, now)).entries, []);
+  const louisiana = { maxDriveMinutes: null, preferredNights: [], regions: ["LA"] };
+  for (const region of ["Greater LA", "East LA"]) {
+    const createdLa = [];
+    const losAngeles = database({ rules: louisiana, venues: [venueRow("hall", { city: "Los Angeles", region })] });
+    await assert.rejects(service(losAngeles, createdLa).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+      error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+    assert.equal(createdLa.length, 0, region);
+    assert.deepEqual((await service(losAngeles).slate(BAND, 2, now)).entries, [], region);
+  }
+  const shreveportCreated = [];
+  const shreveport = database({ rules: louisiana, venues: [venueRow("hall", { city: "Shreveport", region: "LA" })] });
+  await service(shreveport, shreveportCreated).stage(BAND, "hall", "2026-12-05", actor, now);
+  assert.equal(shreveportCreated.length, 1, "a venue whose region is LA still stages");
 });
 
 test("with a drive limit and regions set, staging refuses a venue with no drive time or no region", async () => {

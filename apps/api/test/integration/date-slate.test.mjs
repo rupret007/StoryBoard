@@ -273,3 +273,24 @@ test("Dallas with a region of GA, USA is not ranked and stage writes no hold", a
     status(error) === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "GA, USA stages nothing");
 });
+
+test("Los Angeles with region Greater LA or East LA is not ranked and stage writes no hold", async () => {
+  const { artistId, actor } = await band("louisiana");
+  await client.bandBookingRules.create({ data: { artistId, regions: ["LA"] } });
+  const greater = await client.venue.create({ data: { artistId, name: "Example Greater", city: "Los Angeles", region: "Greater LA", fitScore: 90 } });
+  const east = await client.venue.create({ data: { artistId, name: "Example East", city: "Los Angeles", region: "East LA", fitScore: 85 } });
+  const real = await client.venue.create({ data: { artistId, name: "Example Shreveport", city: "Shreveport", region: "LA", fitScore: 70 } });
+  const slate = await slates.slate(artistId, 2, now);
+  assert.equal(slate.entries.some((row) => row.venueId === greater.id), false, "Greater LA is not Louisiana");
+  assert.equal(slate.entries.some((row) => row.venueId === east.id), false, "East LA is not Louisiana");
+  assert.equal(slate.entries.some((row) => row.venueId === real.id), true, "a region of LA is Louisiana");
+  const before = await client.approvalRequest.count({ where: { artistId } });
+  await assert.rejects(slates.stage(artistId, greater.id, first, actor, now), (error) =>
+    status(error) === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  await assert.rejects(slates.stage(artistId, east.id, first, actor, now), (error) =>
+    status(error) === 409 && /Nothing was staged/.test(error.message));
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before, "Los Angeles stages nothing");
+  const staged = await slates.stage(artistId, real.id, first, actor, now);
+  assert.equal(staged.reused, false);
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), before + 1, "Shreveport stages a hold");
+});

@@ -9,11 +9,15 @@
  * ("Denton") is limited to states named anywhere else in the list; with no
  * state named at all it still matches that city in any state. A venue state
  * written as "GA, USA", "Georgia, USA", "Dallas, GA 30132" or "Georgia (US)"
- * is still that state. When an entry limits a city to a state and the venue's
- * state still can't be recognized, that city does not match. Kansas City
- * covers both KS and MO. Fail-closed: a venue with no region is unknown
- * (callers keep it out), and anything not clearly inside a band region is
- * no_match. Pure and deterministic.
+ * is still that state. A state counts only as the whole region, a full state
+ * name, or a token after a comma or slash, before a ZIP, or before a US
+ * country suffix. "Greater LA", "Seems ok" and "Republic of Georgia" are not
+ * states. A ZIP that belongs to a different state makes the state unknown.
+ * When an entry limits a city to a state and the venue's state still can't
+ * be recognized, that city does not match. Kansas City covers both KS and
+ * MO. Fail-closed: a venue with no region is unknown (callers keep it out),
+ * and anything not clearly inside a band region is no_match. Pure and
+ * deterministic.
  */
 export const US_STATES: Readonly<Record<string, string>> = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
@@ -64,6 +68,12 @@ const METRO_STATES: Readonly<Record<string, readonly string[]>> = {
 };
 
 const FILLER = /\b(?:metro(?:plex)?|area|greater|region|the)\b/g;
+
+/** Cities this file already treats as metros. "Dallas TX" can name Texas. "Seems ok" cannot. */
+const KNOWN_CITIES = new Set([
+  "dallas", "fort worth", "austin", "norman", "edmond", "oklahoma city",
+  "kansas city", "new york", "st louis", "salt lake city", "philadelphia"
+]);
 
 function clean(text: string | null | undefined) {
   return (text ?? "").normalize("NFKC").toLowerCase().replace(/[.'’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -158,14 +168,43 @@ export function parseBandRegions(entries: readonly string[]): BandRegion {
 
 /** US country words only. "Georgia, Canada" is not Georgia. */
 const US_COUNTRY = /^(?:us|usa|u s|u s a|united states|united states of america)$/;
-const TRAILING_COUNTRY_OR_ZIP = /(?:[,/|]|\s+[–—-]\s+|\s)\s*(?:u\.?\s*s\.?(?:\s*a\.?)?|usa|united states(?:\s+of\s+america)?|\d{5}(?:-\d{4})?)\s*$/i;
+const OTHER_COUNTRY = /^(?:canada|mexico|uk|u k|united kingdom|england|britain|great britain|australia|europe|eu|germany|france)$/;
+
+/**
+ * First three ZIP digits to a state. A prefix that is missing, or that
+ * belongs to a different state than the one written beside it, makes the
+ * venue state unknown. 752 is Texas. 301 and 303 are Georgia.
+ */
+const ZIP3: ReadonlyArray<readonly [number, number, string]> = [
+  [5, 5, "NY"], [10, 27, "MA"], [28, 29, "RI"], [30, 38, "NH"], [39, 49, "ME"], [50, 59, "VT"],
+  [60, 69, "CT"], [70, 89, "NJ"], [100, 149, "NY"], [150, 196, "PA"], [197, 199, "DE"],
+  [200, 200, "DC"], [201, 201, "VA"], [202, 205, "DC"], [206, 219, "MD"], [220, 246, "VA"],
+  [247, 268, "WV"], [270, 289, "NC"], [290, 299, "SC"], [300, 319, "GA"], [320, 339, "FL"],
+  [341, 349, "FL"], [350, 369, "AL"], [370, 385, "TN"], [386, 397, "MS"], [398, 399, "GA"],
+  [400, 427, "KY"], [430, 459, "OH"], [460, 479, "IN"], [480, 499, "MI"], [500, 528, "IA"],
+  [530, 549, "WI"], [550, 567, "MN"], [570, 577, "SD"], [580, 588, "ND"], [590, 599, "MT"],
+  [600, 629, "IL"], [630, 658, "MO"], [660, 679, "KS"], [680, 693, "NE"], [700, 714, "LA"],
+  [716, 729, "AR"], [730, 749, "OK"], [750, 799, "TX"], [800, 816, "CO"], [820, 831, "WY"],
+  [832, 838, "ID"], [840, 847, "UT"], [850, 865, "AZ"], [870, 884, "NM"], [885, 885, "TX"],
+  [889, 898, "NV"], [900, 961, "CA"], [967, 968, "HI"], [970, 979, "OR"], [980, 994, "WA"],
+  [995, 999, "AK"]
+];
 
 function isUsCountry(text: string) {
   return US_COUNTRY.test(clean(text));
 }
 
-function isZip(key: string) {
-  return /^\d{5}(?: \d{4})?$/.test(key);
+function isOtherCountry(text: string) {
+  return OTHER_COUNTRY.test(clean(text));
+}
+
+function zipState(zip: string): string | null {
+  const prefix = Number(zip.slice(0, 3));
+  if (!Number.isInteger(prefix)) return null;
+  for (const [start, end, state] of ZIP3) {
+    if (prefix >= start && prefix <= end) return state;
+  }
+  return null;
 }
 
 /** "(US)" and "(U.S.A.)" are country tags. "(TX)" stays, because that is a state. */
@@ -178,49 +217,110 @@ function unglueStateZip(value: string) {
   return value.replace(/\b([A-Za-z]{2})(?=\d{5}(?:-\d{4})?\b)/g, (code) => (normalizeUsState(code) ? `${code} ` : code));
 }
 
-/**
- * The state at the end of a piece. "North Carolina" and "New York" win.
- * "Oklahoma City" does not become Oklahoma, and a trailing non-state
- * ("Canada") does not reveal a state written earlier in the piece.
- */
-function stateFromTail(piece: string): string | null {
-  const words = clean(piece).split(/\s+/).filter(Boolean);
-  for (let size = Math.min(3, words.length); size >= 1; size -= 1) {
-    const state = STATE_BY_NAME.get(words.slice(-size).join(" "));
-    if (state) return state;
+function peelTrailingZip(segment: string): { rest: string; zip: string | null } {
+  const only = segment.match(/^(\d{5})(?:\+\d{4})?$/);
+  if (only) return { rest: "", zip: only[1]! };
+  const match = segment.match(/^(.*\S)\s+(\d{5})(?:\+\d{4})?$/);
+  if (!match) return { rest: segment, zip: null };
+  return { rest: match[1]!.trim(), zip: match[2]! };
+}
+
+type Segment =
+  | { kind: "us" }
+  | { kind: "other" }
+  | { kind: "zip"; zip: string }
+  | { kind: "state"; state: string; zip?: string }
+  | { kind: "junk" };
+
+function classifySegment(segment: string): Segment {
+  if (isUsCountry(segment)) return { kind: "us" };
+  if (isOtherCountry(segment)) return { kind: "other" };
+  const whole = normalizeUsState(segment);
+  if (whole) return { kind: "state", state: whole };
+  const peeled = peelTrailingZip(segment);
+  if (peeled.zip) {
+    const state = peeled.rest ? normalizeUsState(peeled.rest) : null;
+    if (state) return { kind: "state", state, zip: peeled.zip };
+    if (!peeled.rest) return { kind: "zip", zip: peeled.zip };
+    return { kind: "junk" };
   }
-  return null;
+  const words = segment.split(/\s+/).filter(Boolean);
+  for (let size = Math.min(4, words.length - 1); size >= 1; size -= 1) {
+    const tail = words.slice(-size).join(" ");
+    const rest = words.slice(0, -size).join(" ");
+    if (!rest) continue;
+    if (isUsCountry(tail)) {
+      const state = normalizeUsState(rest);
+      return state ? { kind: "state", state } : { kind: "junk" };
+    }
+    if (isOtherCountry(tail)) return { kind: "other" };
+  }
+  return { kind: "junk" };
 }
 
 /**
- * A US state from "TX", "Dallas, GA", "GA, USA", "Georgia, USA", "GA 30303",
- * "Dallas, GA 30132", "Georgia (US)" and the same shapes with mixed case,
- * a ZIP+4, or "United States". A country that is not the US hides the state.
- * Anything still unrecognized is null, and a state-limited entry then misses.
+ * A US state from the whole region ("TX", "Texas", "Tx."), a full state name,
+ * or a token after a comma or slash ("Dallas, TX", "GA / USA"), before a ZIP
+ * ("TX 75201"), or before a US country suffix ("TX, USA", "US-TX",
+ * "Georgia (US)"). A trailing English word ("Greater LA", "Seems ok",
+ * "Near me", "Republic of Georgia") is not a state. A ZIP from another state
+ * ("TX 30132") drops the state. Anything else is null, and a state-limited
+ * entry then misses.
  */
 function recognizedVenueState(region: string | null | undefined): string | null {
-  const raw = (region ?? "").normalize("NFKC").trim();
+  const raw = (region ?? "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   if (!raw) return null;
-  const direct = normalizeUsState(raw);
+  const text = stripCountryParens(unglueStateZip(raw)).replace(/(\d{5})-(\d{4})\b/g, "$1+$2");
+  const direct = normalizeUsState(text);
   if (direct) return direct;
-  let text = stripCountryParens(unglueStateZip(raw));
-  for (let i = 0; i < 6; i += 1) {
-    const next = text.replace(TRAILING_COUNTRY_OR_ZIP, "").replace(/[\s,;:|/–—.-]+$/g, "").trim();
-    if (next === text) break;
-    text = next;
+  // Comma, slash, parentheses and dash are separators. A ZIP+4 hyphen was
+  // already turned into a plus so it does not split.
+  const pieces = text.split(/[,/()–—-]/).map((piece) => piece.trim()).filter(Boolean);
+  let state: string | null = null;
+  const zips: string[] = [];
+  let otherCountry = false;
+  for (const piece of pieces) {
+    const segment = classifySegment(piece);
+    if (segment.kind === "other") otherCountry = true;
+    if (segment.kind === "zip") zips.push(segment.zip);
+    if (segment.kind === "state") {
+      if (state && state !== segment.state) {
+        const left = state;
+        const right = segment.state;
+        const capital = (left === "WA" && right === "DC") || (left === "DC" && right === "WA");
+        if (!capital) return null;
+        state = "DC";
+      } else {
+        state = segment.state;
+      }
+      if (segment.zip) zips.push(segment.zip);
+    }
   }
-  const whole = normalizeUsState(text);
-  if (whole) return whole;
-  const pieces = text.split(/[,/]|[\s]*[–—-][\s]*/).map((piece) => piece.trim()).filter(Boolean);
-  while (pieces.length) {
-    const last = pieces[pieces.length - 1]!;
-    if (isUsCountry(last) || isZip(clean(last))) { pieces.pop(); continue; }
-    break;
+  if (otherCountry) return null;
+  // "Dallas TX" is Texas. "Seems ok" and "Near me" are not, because the
+  // word before the code is not a city this file already knows.
+  if (!state && zips.length === 0 && pieces.length === 1) state = stateFromKnownCity(pieces[0]!);
+  if (!state) return null;
+  for (const zip of zips) {
+    if (zipState(zip) !== state) return null;
   }
-  const last = pieces[pieces.length - 1];
-  if (!last) return null;
-  const trimmed = last.replace(/\s+(?:u\.?\s*s\.?(?:\s*a\.?)?|usa|united states(?:\s+of\s+america)?|\d{5}(?:-\d{4})?)\s*$/i, "").trim();
-  return stateFromTail(trimmed || last);
+  return state;
+}
+
+/** The whole segment is a known city plus a state code or name, and nothing else. */
+function stateFromKnownCity(segment: string): string | null {
+  const words = clean(segment).split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+  const state = STATE_BY_NAME.get(words[words.length - 1]!) ?? null;
+  if (!state) return null;
+  const city = words.slice(0, -1).join(" ");
+  return KNOWN_CITIES.has(city) ? state : null;
+}
+
+function placesFor(text: string | null | undefined): string[] {
+  const place = normalizePlace(text);
+  if (!place) return [];
+  return [place, ...(PLACE_ALIASES[place] ?? [])];
 }
 
 /**
@@ -269,10 +369,14 @@ export function regionMatch(bandRegions: readonly string[], venue: { city: strin
   if (!venue.region?.trim()) return { status: "unknown" };
   const state = recognizedVenueState(venue.region);
   if (state && band.states.has(state)) return { status: "match", via: "state" };
-  const city = normalizePlace(venue.city);
-  if (city && placeFits(band, city, state)) return { status: "match", via: "city" };
-  const region = normalizePlace(venue.region);
-  if (placeFits(band, region, state) || band.entries.has(region)) return { status: "match", via: "region" };
+  if (placesFor(venue.city).some((place) => placeFits(band, place, state))) return { status: "match", via: "city" };
+  const regionPlaces = placesFor(venue.region);
+  if (regionPlaces.some((place) => placeFits(band, place, state))) return { status: "match", via: "region" };
+  const region = regionPlaces[0] ?? "";
+  // "Greater LA" and "LA area" collapse to "la" after filler words drop.
+  // That leftover state code is not an entry match. A real "LA" already
+  // matched above, because its state was recognized.
+  if (band.entries.has(region) && !normalizeUsState(region)) return { status: "match", via: "region" };
   return { status: "no_match" };
 }
 

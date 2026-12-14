@@ -107,3 +107,7 @@ export * from "./band-time";
 export * from "./next-move";
 export * from "./repitch-later";
 export * from "./region-match";
+export * from "./region-match-fixtures";
+export * from "./opt-out-fixtures";
+export * from "./reply-read-core";
+export * from "./reply-intent-fixtures";

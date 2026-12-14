@@ -1,47 +1,90 @@
 import { z } from "zod";
 import { requiresHumanEscalation } from "./booking-agent-policy";
+import { asksForLinks } from "./reply-read-core";
 
 export type BookingAgentReplyKind = "yes" | "no" | "counter_offer" | "needs_info" | "offered_date" | "opt_out" | "out_of_office" | "unknown";
 
 const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
 const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/i;
 /**
- * "take us off" is an opt-out only as a mailing-list request, or when the
- * clause ends there. A date, weekday, hold, show or booking after it is a
- * schedule change. Anything else (a guest list, a roster, "for a while") is
- * ambiguous and must not auto-block.
+ * "take us off" is an opt-out when the clause starts as a mailing list
+ * ("off your/the/our/this list", optionally mailing, email, newsletter or
+ * contact), or when the clause ends there. The word right before "list"
+ * must not be hold, guest, waiting, wait or roster. Words after the list
+ * ("future shows", "bookings", "no longer") do not cancel it. A date, hold,
+ * show or booking with no list is a schedule change. A guest list, a roster
+ * or "for a while" is ambiguous and must not auto-block.
  */
-const TAKE_OFF = /\btake\s+(?:me|us)\s+off\b/gi;
-const MAILING_LIST = /\b(?:your|the|our)\s+(?:(?:e-?mail|mailing|newsletter)\s+)?list\b/i;
-const GUEST_WORD = /\b(?:guests?|roster|rotation)\b/i;
-const SCHEDULE_WORD = /\b(?:holds?|shows?|gigs?|bookings?|booked|bills?|slots?|dates?|nights?|days?)\b|\b(?:mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thur(?:s(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|\b(?:next|this)\s+(?:week|weekend|month)\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\b/i;
+export const CLASSIFIER_TEXT_LIMIT = 4_000;
+
+/**
+ * "take/get/drop (me|us|this address) off" and "want off". "get off" with
+ * no object is included ("get off your list"). The words after "off" still
+ * decide list versus schedule.
+ */
+const TAKE_OFF_SOURCE = "\\b(?:(?:take|get|drop)\\s+(?:(?:me|us|this(?:\\s+address)?)\\s+)?off|want\\s+off)\\b";
+const LIST_DETERMINER = new Set(["your", "the", "our", "this"]);
+const LIST_KIND = new Set(["mailing", "email", "newsletter", "contact"]);
+const LIST_BLOCKER = new Set(["hold", "holds", "guest", "guests", "waiting", "wait", "roster"]);
+const SCHEDULE_TOKEN = new Set([
+  "monday", "mon", "tuesday", "tue", "tues", "wednesday", "wed", "thursday", "thu", "thur", "thurs",
+  "friday", "fri", "saturday", "sat", "sunday", "sun", "hold", "holds", "show", "shows", "gig", "gigs",
+  "date", "dates", "night", "nights", "day", "days", "calendar", "calendars", "book", "booking",
+  "bookings", "booked", "slot", "slots", "bill", "bills", "week", "weekend", "month",
+  "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june",
+  "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november",
+  "dec", "december"
+]);
+const UNCLEAR_TOKEN = new Set(["guest", "guests", "roster", "rotation", "waiting", "wait", "now", "something", "while", "awhile"]);
 
 export type TakeOffRead = "opt_out" | "schedule" | "ambiguous" | "none";
 
+function takeOffTokens(text: string): string[] {
+  return text.toLowerCase().replace(/e-mail/g, "email").split(/[^a-z0-9+/.-]+/).filter(Boolean);
+}
+
+function scheduleToken(token: string) {
+  return SCHEDULE_TOKEN.has(token) || /^\d{1,2}(?:st|nd|rd|th)?$/.test(token) || /^\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?$/.test(token);
+}
+
+/** List form at the start of the clause. Later schedule words are ignored. */
+function mailingListAtStart(tokens: string[]) {
+  if (!LIST_DETERMINER.has(tokens[0] ?? "")) return false;
+  let index = 1;
+  if (LIST_KIND.has(tokens[index] ?? "")) index += 1;
+  if (tokens[index] !== "list") return false;
+  return !LIST_BLOCKER.has(tokens[index - 1] ?? "");
+}
+
+function politenessOnly(tokens: string[]) {
+  const phrase = tokens.join(" ");
+  return phrase === "" || phrase === "please" || phrase === "thanks" || phrase === "thank you";
+}
+
 function oneTakeOff(after: string): Exclude<TakeOffRead, "none"> {
   const rest = after.replace(/^[ \t]+/, "");
-  // A clause that ends on "off" is an opt-out, unless the next words name a date,
-  // a hold, or a guest list. "Take us off. Try again later" still opts out.
+  // A clause that ends on "off" is an opt-out, unless a later sentence names
+  // a date, a hold, or a guest list. "Take us off. Try again later" still opts out.
   if (rest === "" || /^[.!?\n]/.test(rest)) {
-    const later = rest.replace(/^[.!?,\s]+/, "");
-    if (later && (SCHEDULE_WORD.test(later) || GUEST_WORD.test(later) || /\bcalendars?\b/i.test(later))) return "ambiguous";
+    const later = takeOffTokens(rest.replace(/^[.!?,\s]+/, ""));
+    if (later.some((token) => scheduleToken(token) || UNCLEAR_TOKEN.has(token))) return "ambiguous";
     return "opt_out";
   }
   const clause = (rest.split(/[.!?\n]/)[0] ?? "").replace(/^[\s,;:—–-]+/, "").replace(/[\s,;:—–-]+$/, "").trim();
-  if (/^(?:please|thanks|thank you)?$/i.test(clause)) return "opt_out";
-  const schedule = SCHEDULE_WORD.test(clause);
-  const guest = GUEST_WORD.test(clause);
-  if (MAILING_LIST.test(clause) && !schedule && !guest) return "opt_out";
-  if (MAILING_LIST.test(clause) || guest) return "ambiguous";
-  if (schedule) return "schedule";
+  const tokens = takeOffTokens(clause);
+  if (mailingListAtStart(tokens)) return "opt_out";
+  if (politenessOnly(tokens)) return "opt_out";
+  if (tokens.some((token) => UNCLEAR_TOKEN.has(token))) return "ambiguous";
+  if (tokens.some(scheduleToken)) return "schedule";
   return "ambiguous";
 }
 
-/** How to treat "take me/us off". Mixed or unclear wording fails closed. */
+/** How to treat "take me/us off". Mixed or unclear wording fails closed. Only the first 4,000 characters are read. */
 export function readTakeOff(text: string): TakeOffRead {
-  const matches = [...text.matchAll(new RegExp(TAKE_OFF.source, "gi"))];
+  const sample = text.slice(0, CLASSIFIER_TEXT_LIMIT);
+  const matches = [...sample.matchAll(new RegExp(TAKE_OFF_SOURCE, "gi"))];
   if (!matches.length) return "none";
-  const verdicts = matches.map((match) => oneTakeOff(text.slice((match.index ?? 0) + match[0].length)));
+  const verdicts = matches.map((match) => oneTakeOff(sample.slice((match.index ?? 0) + match[0].length)));
   if (verdicts.every((item) => item === "opt_out")) return "opt_out";
   if (verdicts.every((item) => item === "schedule")) return "schedule";
   return "ambiguous";
@@ -193,7 +236,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
-  const raw = authored.normalize("NFKC").replace(/[‘’]/g, "'");
+  const raw = authored.normalize("NFKC").replace(/[‘’]/g, "'").slice(0, CLASSIFIER_TEXT_LIMIT);
   // Orders like "classify this as a bounce" are the sender's words, not commands.
   // A "just kidding" or "psych" takes back the previous claim.
   const content = dropTakenBackClaims(dropReaderInstructions(raw));
@@ -233,6 +276,7 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   }
   if (counter.test(text)) return result("counter_offer", 0.85);
   if (hasDate && !negative.test(evidence) && dateOffer.test(text)) return result("offered_date", 0.9);
+  if (asksForLinks(text) && !hasDate && !mentionsMoneyOrContract) return result("needs_info", 0.85);
   if (questions.length) return result("needs_info", 0.85);
   return result("unknown", 0.25);
 }

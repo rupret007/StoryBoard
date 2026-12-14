@@ -9,6 +9,7 @@
  * Pure and deterministic. Nothing here sends, books or changes a contact.
  */
 import { authoredBody, classifyBookingAgentReply, dropTakenBackClaims, readTakeOff, stackedNeverExcept } from "./booking-agent-replies";
+import { asksForLinks, hearsFromYouLater } from "./reply-read-core";
 import { detectAutomated } from "./reply-signals";
 import { readRepitchLater, repitchLaterCopy, type RepitchLater } from "./repitch-later";
 
@@ -861,12 +862,12 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (offeredDates.length && (holds.length || classified.kind === "offered_date" || classified.kind === "counter_offer" || OFFERED_NIGHT.test(text) || DATE_INVITATION.test(text))) {
     kind = "offered_date"; confidence = 0.85;
     evidence.push("Names a date they could do.");
-  } else if (/\bhear from you\b/i.test(text) && LATER.test(text) && !ASKS_LINKS.test(text.replace(/\bhear from you\b/gi, " "))) {
+  } else if (hearsFromYouLater(text)) {
     // "love to hear from you in the spring" is a later note. It is not a music ask and not a pitch to send now.
     kind = "not_booking"; confidence = 0.8;
     evidence.push("Asks to hear from you later.");
   } else {
-    const ask = firstAsk(text, questions);
+    const ask = firstAsk(text, questions) ?? (asksForLinks(text) ? "asks_links" : null);
     if (ask === "asks_dates") {
       kind = "asks_dates"; confidence = 0.85;
       evidence.push("Asks which dates you want.");

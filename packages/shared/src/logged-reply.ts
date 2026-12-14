@@ -2,6 +2,7 @@ import { z } from "zod";
 import { classifyBookingAgentReply, readTakeOff } from "./booking-agent-replies";
 import { campaignReplyDates, readCampaignReply } from "./campaign-reply-read";
 import { readRepitchLater, type RepitchLater } from "./repitch-later";
+import { asksForLinks, hearsFromYouLater } from "./reply-read-core";
 
 /**
  * Replies that came outside Gmail (a call, a text, an Instagram message, a
@@ -141,6 +142,14 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   // Same opt-out classifier as a Gmail reply. It wins over "try again in the spring".
   if (classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
     return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
+  }
+  // Same later-note the Gmail reader uses. "We'd love to…" must not win.
+  if (hearsFromYouLater(text) && !proposedDate && proposedFeeMinor === null) {
+    const repitch = readRepitchLater(text, today);
+    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch, optOut: false };
+  }
+  if (asksForLinks(text) && proposedFeeMinor === null) {
+    return { intent: "needs_info", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: false };
   }
   let intent: LoggedReplyIntent = "unknown";
   if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";

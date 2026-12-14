@@ -1040,6 +1040,24 @@ test("a trailing dot on an opt-out address is stored without the dot", async () 
   assert.deepEqual(state.optOuts.map(({ value }) => value), ["booker@example.com"]);
 });
 
+test("a mailing-list opt-out still blocks when future shows follow", async () => {
+  const phrases = [
+    "Please take us off the list for all future shows",
+    "Please take us off your list for future bookings",
+    "Take us off your mailing list, we no longer host shows"
+  ];
+  for (const body of phrases) {
+    const { service, state } = serviceFixture({
+      existingOpportunity: { id: "opp-a", artistId: "artist-a", stage: "hold", holdExpiresOn: new Date("2027-01-09") },
+      threadMessages: venueReply(body, { fromEmail: "Booker@Example.test", messageId: `list-${body.length}` })
+    });
+    await service.sync("artist-a");
+    assert.equal(state.replies[0].intent, "decline", body);
+    assert.deepEqual(state.optOuts.map(({ value }) => value), ["booker@example.test"], body);
+    assert.equal(state.opportunities[0].stage, "closed", body);
+  }
+});
+
 test("a reschedule or an unclear take-off does not block the sender or close the hold", async () => {
   const phrases = [
     "can you take us off the 12th and move us to the 19th?",
