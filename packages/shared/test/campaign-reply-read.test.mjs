@@ -3742,3 +3742,21 @@ test("a named night that is a fundraiser is not an offered date", () => {
   assert.equal(bounce.kind, "bounce");
 });
 
+test("take us off, with no word list, is an opt-out and does not nurture", () => {
+  const taken = read("Take us off. Try again later");
+  assert.equal(taken.kind, "opt_out");
+  assert.equal(taken.repitch, null);
+  assert.equal(read("Please take us off the list.").kind, "opt_out");
+});
+
+test("love to hear from you in the spring is nurture, not a pitch to send now", () => {
+  const later = read("love to hear from you in the spring!", {
+    facts: { signerName: "Sam", openDates: ["2026-12-18", "2026-12-19"], pressKitUrl: "https://example.test/epk" }
+  });
+  assert.equal(later.kind, "not_booking");
+  assert.equal(later.suggestedReply, null);
+  assert.deepEqual(later.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
+  assert.match(later.recommendedNextAction, /nurture/);
+  assert.equal(read("I'd really love to hear your demo before we go further.").kind, "asks_links");
+});
+

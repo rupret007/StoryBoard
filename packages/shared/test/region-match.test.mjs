@@ -114,6 +114,27 @@ test("a known venue state must match the entry or the metro, so a same-named cit
   assert.equal(dateSlatePair(input(dallas, [slateVenue("ga", "Dallas", "GA")]), "ga", "2026-12-18").status, "excluded");
 });
 
+test("a city-and-state entry limits that city, and a bare city stays inside states named elsewhere", () => {
+  const input = (regions, venues) => ({
+    today: "2026-12-13", dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions, venues
+  });
+  assert.equal(regionMatch(["Dallas, TX"], { city: "El Paso", region: "TX" }).status, "no_match");
+  assert.equal(regionMatch(["Dallas, TX"], { city: "Dallas", region: "TX" }).status, "match");
+  assert.equal(regionMatch(["TX"], { city: "El Paso", region: "TX" }).status, "match", "a state-only entry still covers the state");
+  assert.equal(regionMatch(["Texas"], { city: "El Paso", region: "TX" }).status, "match");
+  assert.equal(regionMatch(["Oklahoma City, OK"], { city: "Guymon", region: "OK" }).status, "no_match");
+  assert.equal(regionMatch(["Oklahoma City, OK"], { city: "Oklahoma City", region: "OK" }).status, "match");
+  assert.equal(regionMatch(["TX", "Denton"], { city: "Denton", region: "MD" }).status, "no_match");
+  assert.equal(regionMatch(["TX", "Denton"], { city: "Denton", region: "TX" }).status, "match");
+  assert.equal(regionMatch(["Dallas, TX", "Denton"], { city: "Denton", region: "MD" }).status, "no_match");
+  assert.equal(regionMatch(["Denton"], { city: "Denton", region: "MD" }).status, "match", "a lone city still matches any state");
+  const slate = dateSlate(input(["Dallas, TX"], [slateVenue("elpaso", "El Paso", "TX"), slateVenue("dallas", "Dallas", "TX")]));
+  assert.deepEqual(slate.entries.map((row) => row.venueId), ["dallas"]);
+  assert.equal(dateSlatePair(input(["Dallas, TX"], [slateVenue("elpaso", "El Paso", "TX")]), "elpaso", "2026-12-18").status, "excluded");
+  const denton = dateSlate(input(["TX", "Denton"], [slateVenue("md", "Denton", "MD"), slateVenue("tx", "Denton", "TX")]));
+  assert.deepEqual(denton.entries.map((row) => row.venueId), ["tx"]);
+});
+
 test("trip routing counts OK and Oklahoma in the same city as the same place", () => {
   const plan = tripRoutes({
     today: "2026-12-01", busyDates: [], away: {},

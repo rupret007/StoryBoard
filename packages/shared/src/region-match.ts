@@ -3,9 +3,14 @@
  * are one state, and a metro entry such as "Oklahoma City metro (OKC, Norman,
  * Edmond)" matches venues in those cities. A recognized venue state must equal
  * the entry's state or that metro's state, so Dallas, GA is not inside
- * "Dallas, TX" or DFW. Kansas City covers both KS and MO. Fail-closed: a venue
- * with no region is unknown (callers keep it out), and anything not clearly
- * inside a band region is no_match. Pure and deterministic.
+ * "Dallas, TX" or DFW. The state on a "City, ST" entry only limits that city
+ * (and its metro alias). Only an entry that is just a state ("TX", "Texas")
+ * covers every venue in the state, so "Dallas, TX" is not El Paso. A bare city
+ * ("Denton") is limited to states named anywhere else in the list; with no
+ * state named at all it still matches that city in any state. Kansas City
+ * covers both KS and MO. Fail-closed: a venue with no region is unknown
+ * (callers keep it out), and anything not clearly inside a band region is
+ * no_match. Pure and deterministic.
  */
 export const US_STATES: Readonly<Record<string, string>> = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
@@ -74,7 +79,11 @@ export function normalizePlace(text: string | null | undefined): string {
   return stripped || key;
 }
 
-/** `null` means the entry named a city and no state, and the city is not a known metro. */
+/**
+ * `null` means the entry named a city and no state, and the city is not a known
+ * metro. After the list is parsed, a null rule is limited to states named
+ * elsewhere when the list names any.
+ */
 type PlaceRule = Set<string> | null;
 
 export type BandRegion = {
@@ -106,27 +115,39 @@ function addPlace(parsed: BandRegion, place: string, entryStates: ReadonlySet<st
   parsed.placeRules.set(place, rules);
 }
 
-/** Parse band region entries into states, place names (with metro aliases), and whole entries. */
+/**
+ * Parse band region entries into whole-state matches, place names (with metro
+ * aliases), and whole entries. A state token on a city entry limits that city.
+ * It is not a whole-state match.
+ */
 export function parseBandRegions(entries: readonly string[]): BandRegion {
   const parsed: BandRegion = { states: new Set(), places: new Set(), placeRules: new Map(), entries: new Set() };
+  const namedStates = new Set<string>();
   for (const entry of entries) {
     const whole = normalizePlace(entry);
     if (!whole) continue;
     parsed.entries.add(whole);
     const wholeState = normalizeUsState(entry);
-    if (wholeState) { parsed.states.add(wholeState); continue; }
+    if (wholeState) { parsed.states.add(wholeState); namedStates.add(wholeState); continue; }
     const pieces = entry.split(/[(),;/&|]|\band\b/i);
     const entryStates = new Set<string>();
     const names: string[] = [];
     for (const piece of pieces) {
       const state = normalizeUsState(piece);
-      if (state) { entryStates.add(state); parsed.states.add(state); continue; }
+      if (state) { entryStates.add(state); namedStates.add(state); continue; }
       const place = normalizePlace(piece);
       if (place) names.push(place);
     }
     for (const place of names) {
       addPlace(parsed, place, entryStates);
       for (const alias of PLACE_ALIASES[place] ?? []) addPlace(parsed, alias, entryStates);
+    }
+  }
+  // A bare city ("Denton" next to "TX") stays inside states the list already named.
+  // A list that names no state leaves the city unconstrained.
+  if (namedStates.size) {
+    for (const [place, rules] of parsed.placeRules) {
+      parsed.placeRules.set(place, rules.map((rule) => rule ?? new Set(namedStates)));
     }
   }
   return parsed;

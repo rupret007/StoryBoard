@@ -214,6 +214,16 @@ test("staging a same-named city in another state refuses the hold and writes not
   const staged = await service(texas, created).stage(BAND, "hall", "2026-12-05", actor, now);
   assert.equal(staged.reused, false);
   assert.equal(created.length, 1);
+  const elPaso = database({ rules, venues: [venueRow("hall", { city: "El Paso", region: "TX" })] });
+  const elPasoCreated = [];
+  await assert.rejects(service(elPaso, elPasoCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /outside your regions/.test(error.message) && /Nothing was staged/.test(error.message));
+  assert.equal(elPasoCreated.length, 0, "El Paso is not staged from a Dallas, TX region");
+  const dentonMd = database({ rules: { ...rules, regions: ["TX", "Denton"] }, venues: [venueRow("hall", { city: "Denton", region: "MD" })] });
+  const dentonCreated = [];
+  await assert.rejects(service(dentonMd, dentonCreated).stage(BAND, "hall", "2026-12-05", actor, now), (error) =>
+    error.getStatus() === 409 && /Nothing was staged/.test(error.message));
+  assert.equal(dentonCreated.length, 0, "Denton, MD is not staged from TX plus a bare Denton");
 });
 
 test("with a drive limit and regions set, staging refuses a venue with no drive time or no region", async () => {

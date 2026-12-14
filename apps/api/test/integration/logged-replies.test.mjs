@@ -91,7 +91,7 @@ test("a member logs a phone reply; it is read, lands in Needs you, and the pitch
 
   await assert.rejects(controller.preview({ text }, ctx.viewer, req, artistId), (error) => status(error) === 403);
   const reading = await controller.preview({ text }, ctx.member, req, artistId);
-  assert.deepEqual(reading, { intent: "offer", proposedDate: offered, proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null });
+  assert.deepEqual(reading, { intent: "offer", proposedDate: offered, proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null, optOut: false });
 
   await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text }, ctx.viewer, req, artistId), (error) => status(error) === 403);
   await assert.rejects(controller.log({ recipientId: hall.id, channel: "phone", text }, other.owner, req, other.artistId), (error) => status(error) === 404, "another band's pitch");
@@ -159,4 +159,24 @@ test("answering a logged reply drafts an email in the pitch's Gmail thread when 
   assert.equal(one.to, "example-phone-bar@example.com");
   assert.equal((await draftOf(second)).threadId, `example-thread-${threaded.id}`);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: first.approval.id } })).status, "pending", "approve-each");
+});
+
+test("a logged opt-out blocks the pitched address and does not schedule a re-pitch", async () => {
+  const ctx = await band("optout");
+  const { artistId } = ctx;
+  const quiet = await pitched(ctx, "Example Quiet");
+  const pass = await pitched(ctx, "Example Pass");
+  const taken = await controller.log({ recipientId: quiet.id, channel: "phone", text: "Take us off. Try again later" }, ctx.member, req, artistId);
+  assert.equal(taken.reading.optOut, true);
+  assert.equal(taken.reading.repitch, null);
+  const blocked = await client.bookingOptOut.findFirstOrThrow({ where: { artistId, kind: "email", value: "example-quiet@example.com" } });
+  assert.equal(blocked.source, "reply");
+  assert.equal(blocked.reason, "Asked not to be contacted in a reply");
+  const audit = await client.auditEvent.findFirstOrThrow({ where: { artistId, aggregateId: blocked.id, action: "booking_reply.address_blocked" } });
+  assert.equal(audit.metadata.bookingReplyId, taken.reply.id);
+  assert.equal(audit.metadata.source, "reply");
+  const declined = await controller.log({ recipientId: pass.id, channel: "phone", text: "Not a fit for us right now" }, ctx.member, req, artistId);
+  assert.equal(declined.reading.optOut, false);
+  assert.equal(await client.bookingOptOut.count({ where: { artistId, value: "example-pass@example.com" } }), 0, "a plain pass does not block the address");
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging an opt-out sends nothing");
 });

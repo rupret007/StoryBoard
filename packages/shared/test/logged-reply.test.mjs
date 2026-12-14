@@ -49,7 +49,7 @@ test("fees: dollars, thousands and words; splits are left to the person", () => 
 
 test("intent: offer, date, interest, question, decline and out of office", () => {
   const read = (text) => readLoggedReply(text, today);
-  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null });
+  assert.deepEqual(read("Can do Sat Dec 12, $300 guarantee. Load in at 7?"), { intent: "offer", proposedDate: "2026-12-12", proposedFeeMinor: 30000, questions: ["Load in at 7?"], repitch: null, optOut: false });
   assert.equal(read("We could use you next Friday").intent, "interested");
   assert.equal(read("Sounds good, let's do it").intent, "interested");
   assert.equal(read("Door deal, 70/30").intent, "offer");
@@ -80,6 +80,15 @@ test("an opt-out wins over try-again, the same sentence a Gmail reply calls opt-
   const read = readLoggedReply("Please remove me from your list. Try again in spring.", "2026-12-13");
   assert.equal(read.intent, "decline");
   assert.equal(read.repitch, null);
+  assert.equal(read.optOut, true);
+  const takenOff = readLoggedReply("Take us off. Try again later", "2026-12-13");
+  assert.equal(takenOff.intent, "decline");
+  assert.equal(takenOff.repitch, null);
+  assert.equal(takenOff.optOut, true);
+  const later = readLoggedReply("love to hear from you in the spring!", "2026-12-13");
+  assert.equal(later.intent, "decline");
+  assert.equal(later.optOut, false);
+  assert.deepEqual(later.repitch, { phrase: "in the spring", repitchOn: "2027-03-01" });
 });
 
 test("the input is strict, dates are real, and logged threads are marked", () => {

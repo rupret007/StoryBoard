@@ -8,7 +8,6 @@ import {
   ApprovalStatus,
   BookingCampaignDeliveryStatus,
   BookingCampaignRecipientStatus,
-  BookingOptOutKind,
   BookingOptOutSource,
   BookingReplyIntent,
   BookingReplyProcessingStatus,
@@ -30,6 +29,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { bandRulesFromRow } from "./band-rules.service";
 import { mergeAppliedBookingTerms } from "./booking-terms-apply";
 import { campaignOpenDates } from "./open-dates";
+import { blockReplyAddress } from "./reply-address-block";
 import { scheduleRepitch } from "./repitch";
 import { applyStageSignal } from "./stage-automation";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
@@ -331,16 +331,12 @@ export class BookingRepliesService {
             }
             // A dead address or a "stop emailing us" blocks that address for every later pitch and follow-up.
             const blocked = read.bounce === "hard" ? delivery.recipient.contact?.email : read.kind === "opt_out" ? message.fromEmail : null;
-            const value = blocked?.trim().toLowerCase();
-            if (value) {
-              const source = read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce;
-              const entry = { artistId, kind: BookingOptOutKind.email, value };
-              const row = await tx.bookingOptOut.upsert({
-                where: { artistId_kind_value: entry },
-                create: { ...entry, source, reason: source === BookingOptOutSource.bounce ? "Hard bounce on a campaign pitch" : "Asked not to be contacted in a reply" },
-                update: {}
+            if (blocked?.trim()) {
+              await blockReplyAddress(tx, artistId, {
+                email: blocked, bookingReplyId: reply.id,
+                source: read.kind === "opt_out" ? BookingOptOutSource.reply : BookingOptOutSource.bounce,
+                actorLabel, actorOperatorId
               });
-              await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingOptOut", aggregateId: row.id, action: "booking_reply.address_blocked", actorLabel, actorOperatorId, metadata: { bookingReplyId: reply.id, source } } });
             }
             if (read.kind === "offer" && resolvedOpportunityId) {
               await this.deals.captureTrackedOffer(tx, artistId, reply, read, { actorLabel, actorOperatorId });

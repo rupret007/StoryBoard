@@ -8,9 +8,10 @@ import {
 } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
-import { BookingCampaignRecipientStatus } from "../generated/prisma/enums";
+import { BookingCampaignRecipientStatus, BookingOptOutSource } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
+import { blockReplyAddress } from "./reply-address-block";
 import { scheduleRepitch } from "./repitch";
 import { applyStageSignal } from "./stage-automation";
 
@@ -57,7 +58,7 @@ export class LoggedRepliesService {
       where: { id: input.recipientId, campaign: { artistId }, status: { in: PITCHED } },
       select: {
         id: true, status: true, opportunityId: true,
-        contact: { select: { fullName: true } },
+        contact: { select: { fullName: true, email: true } },
         prospect: { select: { name: true, venueId: true } },
         deliveries: { where: { providerThreadId: { not: null } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, providerThreadId: true } }
       }
@@ -100,6 +101,13 @@ export class LoggedRepliesService {
       } else if (pitched && intent !== "out_of_office") {
         const signal = intent === "decline" ? "decline_received" : intent === "offer" ? "offer_received" : "reply_received";
         await applyStageSignal(tx, artistId, recipient.opportunityId, signal, actor, { bookingReplyId: row.id, replyKind: "logged" });
+      }
+      // Same opt-out write as a Gmail reply: the pitched contact's address is blocked. A corrected intent is not.
+      if (reading.optOut && intent === "decline" && recipient.contact?.email) {
+        await blockReplyAddress(tx, artistId, {
+          email: recipient.contact.email, bookingReplyId: row.id, source: BookingOptOutSource.reply,
+          actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId
+        });
       }
       await this.audit.log({
         artistId, aggregateType: "BookingReply", aggregateId: row.id, action: "booking_reply.logged", actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,

@@ -4,7 +4,7 @@ import { requiresHumanEscalation } from "./booking-agent-policy";
 export type BookingAgentReplyKind = "yes" | "no" | "counter_offer" | "needs_info" | "offered_date" | "opt_out" | "out_of_office" | "unknown";
 
 const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
-const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email)|take (?:me|us) off (?:your|the) list)\b/i;
+const optOut = /\b(?:unsubscribe|stop (?:emailing|contacting|sending|mailing)|opt[ -]out|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email)|take (?:me|us) off(?: (?:your|the) list)?)\b/i;
 const outOfOffice = /\b(?:out of (?:the )?office|auto(?:matic)?[- ]?(?:reply|response)|away from (?:the |my )?office)\b/i;
 const negative = /\b(?:not|no|nah|neither|never|without|unless|except|but|however|provided|pending|subject to|depending|only|tentative(?:ly)?|maybe|possibly|might|would have|as long as|so long as|contingent|once|if|assuming|provisional(?:ly)?|just kidding)\b|n['’]t\b/i;
 const decline = /\b(?:not interested|(?:we(?:'ll| will) |have to )pass\b|(?:(?:we )?(?:must|have to)|we) decline|(?:can(?:not|'t)|won't) (?:book|host|offer)|no,? thanks|no,? thank you)\b|^\s*no[.!]?\s*$/i;

@@ -93,6 +93,21 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
   const gmailOptOut = readCampaignReply({
     fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: "Please remove me from your list. Try again in spring.", receivedAt: `${TODAY}T18:00:00.000Z`
   });
+  const takeOffLogged = readLoggedReply("Take us off. Try again later", TODAY);
+  const takeOffGmail = readCampaignReply({
+    fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: "Take us off. Try again later", receivedAt: `${TODAY}T18:00:00.000Z`
+  });
+  const hearLaterLogged = readLoggedReply("love to hear from you in the spring!", TODAY);
+  const hearLaterGmail = readCampaignReply({
+    fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: "love to hear from you in the spring!", receivedAt: `${TODAY}T18:00:00.000Z`
+  }, { signerName: "Sam", openDates: ["2026-12-18", "2026-12-19"], pressKitUrl: "https://example.test/epk" });
+  const demoAsk = readCampaignReply({
+    fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: "I'd really love to hear your demo before we go further.", receivedAt: `${TODAY}T18:00:00.000Z`
+  });
+  const cityStateSlate = dateSlate({
+    today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["Dallas, TX"],
+    venues: [slateVenue("elpaso", "El Paso", "TX"), slateVenue("dallas", "Dallas", "TX")]
+  });
 
   return [
     {
@@ -191,6 +206,37 @@ export function evaluateManagerBrain(): BrainEvalResult[] {
       passed: managerQuestionAsksAboutShowPay("Who's paying the sound guy for the next show?") === false
         && managerQuestionAsksAboutShowPay("What do we make on the next show?") === true,
       detail: "Paying the sound guy is crew, not the band's take-home on the next show."
+    },
+    {
+      name: "brain-city-state-does-not-cover-the-state",
+      passed: regionMatch(["Dallas, TX"], { city: "El Paso", region: "TX" }).status === "no_match"
+        && regionMatch(["Oklahoma City, OK"], { city: "Guymon", region: "OK" }).status === "no_match"
+        && regionMatch(["TX"], { city: "El Paso", region: "TX" }).status === "match"
+        && regionMatch(["Texas"], { city: "El Paso", region: "TX" }).status === "match"
+        && regionMatch(["TX", "Denton"], { city: "Denton", region: "MD" }).status === "no_match"
+        && regionMatch(["TX", "Denton"], { city: "Denton", region: "TX" }).status === "match"
+        && regionMatch(["Denton"], { city: "Denton", region: "MD" }).status === "match"
+        && cityStateSlate.entries.every((row) => row.venueId !== "elpaso")
+        && cityStateSlate.entries.some((row) => row.venueId === "dallas")
+        && dateSlatePair({
+          today: TODAY, dates: ["2026-12-18"], memberBusy: [], taken: [], shows: [], maxDriveMinutes: null, regions: ["Dallas, TX"],
+          venues: [slateVenue("elpaso", "El Paso", "TX")]
+        }, "elpaso", "2026-12-18").status === "excluded",
+      detail: "Dallas, TX does not rank El Paso or stage it. A bare Denton next to TX does not rank Denton, MD. A lone TX or Texas still covers El Paso."
+    },
+    {
+      name: "brain-take-us-off-is-opt-out",
+      passed: takeOffLogged.intent === "decline" && takeOffLogged.optOut === true && takeOffLogged.repitch === null
+        && takeOffGmail.kind === "opt_out" && takeOffGmail.repitch === null,
+      detail: "Take us off, with no word list, is an opt-out on a logged reply and on Gmail. Try again later does not nurture."
+    },
+    {
+      name: "brain-hear-from-you-later-is-nurture",
+      passed: hearLaterLogged.intent === "decline" && hearLaterLogged.optOut === false && hearLaterLogged.repitch?.repitchOn === "2027-03-01"
+        && hearLaterGmail.kind === "not_booking" && hearLaterGmail.suggestedReply === null
+        && hearLaterGmail.repitch?.repitchOn === "2027-03-01" && /nurture/.test(hearLaterGmail.recommendedNextAction)
+        && demoAsk.kind === "asks_links",
+      detail: "love to hear from you in the spring is a nurture date, not a Gmail pitch to send now. A demo ask stays a links request."
     }
   ].map((result) => ({ ...result, source: "golden" as const }));
 }

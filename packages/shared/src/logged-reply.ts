@@ -43,6 +43,8 @@ export type LoggedReplyReading = {
   questions: string[];
   /** "Try us again in the spring": a pass for now with a re-pitch day. */
   repitch: RepitchLater | null;
+  /** True when the same opt-out classifier a Gmail reply uses matched. The address is blocked; try-again does not nurture. */
+  optOut: boolean;
 };
 
 function isRealDay(value: string) {
@@ -138,7 +140,7 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
   // Same opt-out classifier as a Gmail reply. It wins over "try again in the spring".
   if (classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
-    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null };
+    return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
   }
   let intent: LoggedReplyIntent = "unknown";
   if (OUT_OF_OFFICE.test(text)) intent = "out_of_office";
@@ -150,7 +152,7 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   const softPass = intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null);
   const repitch = softPass ? readRepitchLater(text, today) : null;
   if (repitch) intent = "decline";
-  return { intent, proposedDate, proposedFeeMinor, questions, repitch };
+  return { intent, proposedDate, proposedFeeMinor, questions, repitch, optOut: false };
 }
 
 /** Logged replies have no Gmail thread of their own unless the pitch went out by Gmail. */
