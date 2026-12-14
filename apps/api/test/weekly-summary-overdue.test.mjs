@@ -62,7 +62,7 @@ test("weekly briefing overdue list uses UTC calendar day, not the clock instant"
     result.overdueTasks.map((task) => task.id),
     ["due-yesterday"]
   );
-  assert.match(result.recommendations.join(" "), /1 task\(s\) are past due/);
+  assert.match(result.recommendations.join(" "), /1 task is past due/);
   assert.doesNotMatch(result.recommendations.join(" "), /Soundcheck later today/);
 });
 
