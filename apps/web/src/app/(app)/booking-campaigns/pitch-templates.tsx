@@ -91,7 +91,7 @@ function PitchTemplateVersions({ starter, versions, previewValues, isOwner, busy
 
   return (
     <details open={defaultOpen || undefined} className="rounded-xl border border-[var(--border)] p-3">
-      <summary className="cursor-pointer text-sm font-medium">{starter.name} · {current ? `v${current.version} current` : "No saved versions"}</summary>
+      <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{starter.name} · {current ? `v${current.version} current` : "No saved versions"}</summary>
       <div className="mt-3 space-y-3">
         {current ? <label className="block">
           <span className="sb-label">{starter.name} version</span>

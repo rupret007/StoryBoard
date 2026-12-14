@@ -85,7 +85,8 @@ try {
   }
   await poll(async () => { try { await sql("SELECT 1"); return true; } catch { return false; } }, "isolated PostgreSQL startup");
   console.log("Working: isolated PostgreSQL and Redis started; applying existing migrations.");
-  command("pnpm", ["exec", "prisma", "migrate", "deploy"], { env: { ...inherited, DATABASE_URL: dbUrl } });
+  // Force the direct URL too, so a DIRECT_DATABASE_URL in .env can never send migrations elsewhere.
+  command("pnpm", ["exec", "prisma", "migrate", "deploy"], { env: { ...inherited, DATABASE_URL: dbUrl, DIRECT_DATABASE_URL: dbUrl } });
   await sql('INSERT INTO "Artist" (id,name,slug,"updatedAt") VALUES ($1,$2,$3,NOW())', ["worker-test-band", "Synthetic worker test band", "synthetic-worker-test"]);
   await sql('INSERT INTO "Operator" (id,email,name,"workflowEmailEnabled","updatedAt") VALUES ($1,$2,$3,false,NOW())', ["worker-test-owner", "worker@example.test", "Synthetic owner"]);
   await sql('INSERT INTO "ArtistMembership" (id,"artistId","operatorId",role) VALUES ($1,$2,$3,$4)', ["worker-test-membership", "worker-test-band", "worker-test-owner", "owner"]);

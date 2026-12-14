@@ -16,7 +16,131 @@ permissions:
   actions: write
 
 jobs:
-  verify:
+  static:
+    name: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Enable Corepack and verify pnpm
+        run: |
+          corepack enable
+          pnpm --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+        run: pnpm db:generate
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+
+  unit:
+    name: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Enable Corepack and verify pnpm
+        run: |
+          corepack enable
+          pnpm --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+        run: pnpm db:generate
+      - name: Unit tests
+        run: pnpm test
+
+  evals:
+    name: evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Enable Corepack and verify pnpm
+        run: |
+          corepack enable
+          pnpm --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+        run: pnpm db:generate
+      - name: Manager safety and usefulness gate
+        run: pnpm manager:eval
+
+  integration:
+    name: integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: storyboard_test
+          POSTGRES_USER: storyboard
+          POSTGRES_PASSWORD: storyboard
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U storyboard -d storyboard_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+      - name: Enable Corepack and verify pnpm
+        run: |
+          corepack enable
+          pnpm --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+        run: pnpm db:generate
+      - name: Database integration tests
+        env:
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+        run: pnpm test:integration
+
+  e2e:
+    name: e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -62,27 +186,15 @@ jobs:
         env:
           DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
         run: pnpm db:generate
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Lint
-        run: pnpm lint
-      - name: Unit tests
-        run: pnpm test
-      - name: Manager safety and usefulness gate
-        run: pnpm manager:eval
-      - name: Database integration tests
-        env:
-          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
-        run: pnpm test:integration
-      - name: Production builds
-        run: pnpm build
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-ms-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-ms-playwright-1.57.0-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-ms-playwright-1.57.0-
       - name: Install Chromium for browser tests
         run: pnpm --filter @storyboard/web exec playwright install --with-deps chromium
+      # test:e2e makes the production build that the smoke step below reuses.
       - name: Browser booking workflow
         env:
           TZ: UTC
@@ -90,6 +202,39 @@ jobs:
           REDIS_URL: redis://localhost:6379
           SESSION_SECRET: browser-test-session-secret
         run: pnpm test:e2e
+      - name: Post-deploy smoke against the local stack
+        env:
+          TZ: UTC
+          STORYBOARD_TEST_DATABASE_URL: postgresql://storyboard:storyboard@localhost:5432/storyboard_test?schema=public
+          REDIS_URL: redis://localhost:6379
+          SESSION_SECRET: browser-test-session-secret
+          E2E_WEB_URL: http://127.0.0.1:3000
+          E2E_API_URL: http://127.0.0.1:4000
+          SMOKE_OUT_DIR: ${{ runner.temp }}/smoke
+        run: pnpm smoke:local
+
+  # The required check. It fails unless every job above succeeded.
+  verify:
+    name: verify
+    needs: [static, unit, evals, integration, e2e, container-smoke]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every Quality job
+        run: |
+          results=(
+            "${{ needs.static.result }}"
+            "${{ needs.unit.result }}"
+            "${{ needs.evals.result }}"
+            "${{ needs.integration.result }}"
+            "${{ needs.e2e.result }}"
+            "${{ needs.container-smoke.result }}"
+          )
+          printf 'needed job results: %s\n' "${results[*]}"
+          for result in "${results[@]}"; do
+            if [[ "$result" != "success" ]]; then exit 1; fi
+          done
 
   container-smoke:
     runs-on: ubuntu-24.04
