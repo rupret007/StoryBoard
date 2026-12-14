@@ -565,7 +565,8 @@ const replyCases = [
   ["", "Yes, we're confirmed. Please do not contact us.", "opt_out"],
   ["", "We'll pass, and please unsubscribe.", "opt_out"],
   ["Re: Don’t contact us", "", "opt_out"],
-  ["", "Thanks,\nPlease remove me.", "opt_out"],
+  // A removal under a sign-off stays with a person. It is not a do-not-contact row.
+  ["", "Thanks,\nPlease remove me.", "unknown"],
   ["", "Stop emailing me. We can offer June 14, 2031.", "opt_out", ["2031-06-14"]],
   ["", "Please remove me. Our rider is attached.", "opt_out", [], true],
   ["", "Not interested, but another venue might be.", "no"],
