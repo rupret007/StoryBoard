@@ -7,7 +7,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
 import { AdapterRegistryResolver } from "./adapter-registry.resolver";
-import { cred, providerModes } from "./build-registry";
+import { cred, integrationEnvSlice, providerModes } from "./build-registry";
 import { googleOauthConnectConfigured } from "./oauth-configured";
 import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS } from "./google-auth-health";
@@ -35,8 +35,9 @@ export class IntegrationsStatusController {
       artistId
     );
 
+    const devLogin = operator.devBypass === true;
     const [registry, conn] = await Promise.all([
-      this.resolver.resolveForArtist(id),
+      devLogin ? this.resolver.resolveForDisplay(id).then((display) => display.registry) : this.resolver.resolveForArtist(id),
       this.prisma.client.integrationConnection.findUnique({
         where: {
           artistId_provider: {
@@ -51,7 +52,10 @@ export class IntegrationsStatusController {
     const gmailEnvReady =
       cred(c.get<string>("GOOGLE_CLIENT_ID")) &&
       cred(c.get<string>("GOOGLE_CLIENT_SECRET")) &&
-      cred(c.get<string>("GOOGLE_OAUTH_REFRESH_TOKEN"));
+      cred(integrationEnvSlice(c).GOOGLE_OAUTH_REFRESH_TOKEN);
+    const scopes = conn?.scopes ?? [];
+    const readGranted = scopes.includes(GMAIL_READONLY_SCOPE);
+    const replySyncOn = Boolean(this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED"));
     const bitReady = cred(c.get<string>("BANDSINTOWN_APP_ID"));
     const tmReady = cred(c.get<string>("TICKETMASTER_API_KEY"));
 
@@ -68,8 +72,15 @@ export class IntegrationsStatusController {
           conn?.status === GOOGLE_RECONNECT_REQUIRED_STATUS ||
           (Boolean(this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) &&
             conn?.status === "active" &&
-            !(conn.scopes ?? []).includes(GMAIL_READONLY_SCOPE))
+            !(conn.scopes ?? []).includes(GMAIL_READONLY_SCOPE)),
+        readAccessGranted: conn?.status === "active" && readGranted,
+        /** Reconnecting should ask for Gmail read again (reply sync or inbox reading needs it). */
+        readAccessNeeded:
+          (replySyncOn && conn?.status === "active" && !readGranted) ||
+          (conn?.status === GOOGLE_RECONNECT_REQUIRED_STATUS && readGranted)
       },
+      /** Dev login is a shared preview session: Google connect is refused for it. */
+      googleConnectBlocked: devLogin ? ("dev_login" as const) : null,
       envHints: {
         gmail: gmailEnvReady,
         bandsintown: bitReady,

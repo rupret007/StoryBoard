@@ -23,6 +23,7 @@ import {
   operatorInviteToken,
   readOperatorOAuthContext
 } from "./operator-oauth-state";
+import { isDevBypassSession } from "./dev-login-guard";
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -170,25 +171,28 @@ export class AuthService {
   async setCurrentArtist(
     operatorId: string,
     artistId: string,
-    reply: FastifyReply
+    reply: FastifyReply,
+    options: { devBypass?: boolean } = {}
   ) {
     await this.prisma.client.artistMembership.findUniqueOrThrow({
       where: { operatorId_artistId: { operatorId, artistId } }
     });
-    const payload = this.newSessionPayload(operatorId, artistId);
+    const payload = this.newSessionPayload(operatorId, artistId, options);
     this.applySessionCookie(reply, payload);
     return { ok: true as const, currentArtistId: artistId };
   }
 
   newSessionPayload(
     operatorId: string,
-    currentArtistId: string | null
+    currentArtistId: string | null,
+    options: { devBypass?: boolean } = {}
   ): SessionPayloadV1 {
     const now = Date.now();
     return {
       v: 1,
       operatorId,
       currentArtistId,
+      ...(options.devBypass ? { devBypass: true as const } : {}),
       iat: now,
       exp: now + SESSION_MS
     };
@@ -287,6 +291,13 @@ export class AuthService {
   }
 
   /** Resolve operator from session cookie (for integration OAuth callback). */
+  isDevBypassSession(
+    operator: { email?: string | null } | null | undefined,
+    session: SessionPayloadV1 | null | undefined
+  ) {
+    return isDevBypassSession(this.config, operator, session);
+  }
+
   async operatorFromRequestCookies(
     req: FastifyRequest
   ): Promise<RequestOperator | null> {
@@ -295,7 +306,8 @@ export class AuthService {
       return null;
     }
     try {
-      return await this.loadOperatorOrThrow(session.operatorId);
+      const operator = await this.loadOperatorOrThrow(session.operatorId);
+      return this.isDevBypassSession(operator, session) ? { ...operator, devBypass: true } : operator;
     } catch {
       return null;
     }
@@ -323,7 +335,7 @@ export class AuthService {
       where: { operatorId: op.id }
     });
     const currentArtistId = membership?.artistId ?? null;
-    this.applySessionCookie(reply, this.newSessionPayload(op.id, currentArtistId));
-    return { id: op.id, email: op.email, name: op.name };
+    this.applySessionCookie(reply, this.newSessionPayload(op.id, currentArtistId, { devBypass: true }));
+    return { id: op.id, email: op.email, name: op.name, devBypass: true };
   }
 }

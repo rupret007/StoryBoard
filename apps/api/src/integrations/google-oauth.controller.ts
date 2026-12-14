@@ -15,6 +15,7 @@ import { ConfigService } from "@nestjs/config";
 import { BaseExceptionFilter, HttpAdapterHost } from "@nestjs/core";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
+import { assertNotDevLogin, DevLoginGoogleBlockedException } from "../auth/dev-login-guard";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -41,7 +42,7 @@ class GoogleAuthorizeBrowserFilter extends BaseExceptionFilter {
   override catch(error: HttpException, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const request = http.getRequest<FastifyRequest>();
-    const reason = browserConnectErrors[error.getStatus()];
+    const reason = error instanceof DevLoginGoogleBlockedException ? "dev_login_blocked" : browserConnectErrors[error.getStatus()];
     if (reason && request.headers.accept?.split(",").some((media) => media.split(";")[0]?.trim() === "text/html")) {
       const url = new URL("/", this.config.getOrThrow<string>("WEB_URL"));
       url.searchParams.set("googleError", reason);
@@ -68,14 +69,20 @@ export class IntegrationsGoogleLinkController {
   async authorize(
     @Query("artistId") artistId: string | undefined,
     @CurrentOperator() operator: RequestOperator,
-    @Res({ passthrough: false }) reply: FastifyReply
+    @Res({ passthrough: false }) reply: FastifyReply,
+    @Query("access") access?: string
   ) {
     if (!artistId?.trim()) {
       throw new BadRequestException("artistId is required");
     }
     const id = artistId.trim();
+    assertNotDevLogin(operator);
     await this.membership.assertMembership(operator.id, id);
     await this.roles.assertOwner(operator.id, id);
+    if (access !== undefined && access !== "inbox_read") {
+      throw new BadRequestException("access must be inbox_read when set");
+    }
+    const inboxRead = access === "inbox_read";
     const clientId = this.config.get<string | undefined>("GOOGLE_CLIENT_ID");
     const clientSecret = this.config.get<string | undefined>(
       "GOOGLE_CLIENT_SECRET"
@@ -101,14 +108,16 @@ export class IntegrationsGoogleLinkController {
     }
     const sessionSecret = this.config.getOrThrow<string>("SESSION_SECRET");
     const state = signOAuthState(
-      { artistId: id, issuedAt: Date.now(), operatorId: operator.id },
+      { artistId: id, issuedAt: Date.now(), operatorId: operator.id, ...(inboxRead ? { access: "inbox_read" as const } : {}) },
       sessionSecret
     );
+    // Incremental consent: Gmail read access is asked for only on the owner's
+    // separate "Connect inbox reading" action, never on the default connect.
     const params = new URLSearchParams({
       client_id: clientId.trim(),
       redirect_uri: redirectUri.trim(),
       response_type: "code",
-      scope: [GOOGLE_OAUTH_SCOPES, ...(this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED") ? [GMAIL_READONLY_SCOPE] : [])].join(" "),
+      scope: [GOOGLE_OAUTH_SCOPES, ...(inboxRead ? [GMAIL_READONLY_SCOPE] : [])].join(" "),
       access_type: "offline",
       prompt: "consent",
       state

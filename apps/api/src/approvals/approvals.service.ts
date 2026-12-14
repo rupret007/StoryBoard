@@ -1,4 +1,5 @@
 import { assertGmailProviderReady, classifyGmailSource, gmailRealRequired, isConfirmedGmailRejection } from "./gmail-provider-guard";
+import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
 import { applyVenueContactAdd, parseVenueContactAdd } from "./venue-contact-add";
@@ -2059,6 +2060,10 @@ export class ApprovalsService {
       throw new BadRequestException(
         `Execution not enabled for action type: ${approvalRow.actionType}`
       );
+    }
+    if (currentRequestIsDevBypass()) {
+      // Before the one-shot claim, so a refused Dev login execute leaves the approval executable.
+      await this.registryResolver.assertRealGoogleAllowed(artistId);
     }
     const dryRun = options?.dryRun === true;
     const actorOperatorId = options?.actorOperatorId ?? null;

@@ -8,7 +8,7 @@ import { RolePolicyService } from "../auth/role-policy.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { SecretBox } from "./crypto/secret-box";
-import { GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
 import { verifyOAuthState } from "./oauth-state";
 
@@ -57,6 +57,9 @@ export class GoogleOAuthCallbackController {
     const operator = await this.auth.operatorFromRequestCookies(req);
     if (!operator || operator.id !== st.operatorId) {
       return failRedirect("session_mismatch");
+    }
+    if (operator.devBypass === true) {
+      return failRedirect("dev_login_blocked");
     }
     try {
       await this.membership.assertMembership(operator.id, st.artistId);
@@ -147,6 +150,10 @@ export class GoogleOAuthCallbackController {
       });
     } catch {
       /* enqueue is best-effort */
+    }
+    if (st.access === "inbox_read") {
+      const reading = scopes.includes(GMAIL_READONLY_SCOPE) ? "on" : "not_granted";
+      return reply.code(302).redirect(`${webUrl}/booking-inbox?googleConnected=1&inboxReading=${reading}`);
     }
     return reply.code(302).redirect(`${webUrl}/?googleConnected=1`);
   }

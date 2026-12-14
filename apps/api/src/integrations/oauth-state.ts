@@ -4,6 +4,8 @@ export type OAuthStatePayload = {
   artistId: string;
   issuedAt: number;
   operatorId: string;
+  /** Set only by the owner's separate "Connect inbox reading" action. */
+  access?: "inbox_read";
 };
 
 export function signOAuthState(
@@ -53,6 +55,9 @@ export function verifyOAuthState(
     typeof parsed.issuedAt !== "number" ||
     Date.now() - parsed.issuedAt > maxAgeMs
   ) {
+    return null;
+  }
+  if (parsed.access !== undefined && parsed.access !== "inbox_read") {
     return null;
   }
   return parsed;
