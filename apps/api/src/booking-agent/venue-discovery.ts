@@ -94,7 +94,7 @@ export async function saveDiscovery(tx: Prisma.TransactionClient, artistId: stri
 
       const prior = matched[0];
       const metadata = metadataObject(prior?.row.sourceMetadata);
-      const evidence = { ...metadataObject(metadata.discoverySources), [source]: { mode, sourceUrl, recentShows: venue.recentShows } };
+      const evidence = { ...metadataObject(metadata.discoverySources), [source]: { mode, sourceUrl, recentShows: venue.recentShows, recentActs: venue.recentActs ?? [] } };
       const listed = Object.values(evidence).flatMap((item) => {
         const dates = metadataObject(item).recentShows;
         return Array.isArray(dates) ? dates.filter((date): date is string => typeof date === "string") : [];
