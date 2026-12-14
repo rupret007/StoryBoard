@@ -29,6 +29,7 @@ const showRow = (patch = {}) => ({
   settlement: null,
   deals: [{ id: "deal-1", currency: "USD", offerAmountMinor: 40000, depositMinor: 1000, depositDueAt: null, balanceDueAt: null, buyerName: "Deal Buyer", buyerEmail: "buyer@example.test" }],
   expenses: [{ id: "x1", category: "gas", description: "Fuel", amountMinor: 4000, currency: "USD" }],
+  tasks: [],
   merchSales: [],
   ...patch
 });
@@ -124,6 +125,12 @@ test("a part deposit leaves the task open", async () => {
   assert.equal(calls.filter((call) => call.model === "task").length, 0);
 });
 
+test("only the accepted deal's finished deposit task settles the deposit", async () => {
+  const status = async (sourceKey) => (await harness({ row: showRow({ tasks: [{ sourceKey }] }) }).service.summary("band-a", "event-1", NOW)).summary.deposit.status;
+  assert.equal(await status("deal-flow:deal-1:deposit"), "settled");
+  assert.equal(await status("deal-flow:deal-2:deposit"), "overdue");
+});
+
 test("the invoice draft bills the deal buyer and ignores another band's contact", async () => {
   const { service, calls } = harness();
   const draft = await service.invoiceDraft("band-a", "event-1", "invoice", NOW);
@@ -169,6 +176,9 @@ test("the controller validates input and enforces roles before the service runs"
   await assert.rejects(controller({ deny: "mutate" }).instance.patch("event-1", patchInput({ bonusMinor: 1 }), op, req), { status: 403 });
   await assert.rejects(controller({ deny: "owner" }).instance.memberShares({}, op, req), { status: 403 });
   await assert.rejects(controller({ deny: "member" }).instance.invoiceDraft("event-1", {}, op, req), { status: 403 });
+  const viewer = controller({ deny: "member" });
+  await assert.rejects(viewer.instance.summary("event-1", op, req), { status: 403 });
+  assert.deepEqual(viewer.seen, []);
   await open.instance.invoiceDraft("event-1", {}, op, req);
   assert.deepEqual(open.seen, [["invoiceDraft", "band-a", "event-1", "invoice"]]);
 });
