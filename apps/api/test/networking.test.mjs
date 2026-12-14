@@ -43,6 +43,15 @@ test("same-band migration installs before-write triggers and the send snapshot",
   assert.doesNotMatch(sql, /20261214180000/);
 });
 
+test("parent-side migration refuses a band change under linked networking rows", () => {
+  const sql = readFileSync(join(root, "prisma/migrations/20261214200000_networking_parent_same_band/migration.sql"), "utf8");
+  for (const name of ["network_connection_artist_immutable", "network_contact_artist_guard", "network_venue_artist_guard", "network_approval_artist_guard"]) {
+    assert.match(sql, new RegExp(`CREATE TRIGGER ${name}`));
+  }
+  assert.match(sql, /BEFORE UPDATE OF "artistId"/);
+  assert.match(sql, /RAISE EXCEPTION/);
+});
+
 const active = "band-a";
 const other = "band-b";
 const operatorId = "operator-1";
