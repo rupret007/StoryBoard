@@ -8,26 +8,17 @@ const replyPrefix = /^(?:(?:re|fw|fwd)\s*:\s*)+/i;
 /**
  * One removal decision for every reader. A span is take/remove/drop/get
  * us/me/our <thing> off a list, unsubscribe, stop emailing, or the same
- * family. A span is negated only when don't, do not, dont, never, won't,
- * wont, please don't, or no need to sits immediately on its verb (an
- * optional ever, really, actually, or please may come between), or when
- * "not" sits immediately before "take us off" or "take me off". "Don't
- * hesitate", "I don't care", "not sure", "not too much trouble", "never
- * mind", and "if not" do not negate. Permanence anywhere in the message,
- * with a live span on a mailing list, is an opt-out: permanently, for
- * good, forever, all future, any future, every, no longer, anymore, any
- * more, future, rest of the year, for life, never again, stop emailing,
- * and a shutdown (closed permanently, closing for good, closing down,
- * shut down, closing our doors, out of business, no longer open). A bare
- * "closed" or "closing" is not permanence. Otherwise the tail after "for"
- * is cut only at . ? ! or a newline. An occasion, including politeness
- * and one comma explanation, is a reschedule. An empty tail or the
- * allowlist (shows, gigs, booking(s), dates, emails, mailing, outreach)
- * is an opt-out when that sentence is not a question and the message has
- * no future-interest signal. For now, a while, the season, and the year
- * are unclear, and so is any other tail. A live removal is never ignored.
- * "drop" and "get" count only in front of a list. A hold list is not an
- * opt-out.
+ * family, read on the sender's own words. Quoted mail, a forwarded
+ * block, and a signature are not the sender. A span is negated only when
+ * a single negator sits on its verb. "Why not" and "don't not" are not
+ * refusals. A shutdown anywhere (closed permanently, closing for good,
+ * shutting down, out of business, no longer booking music, and the same
+ * family) makes a mailing-list removal an opt-out. "for good" counts only
+ * when it ends the clause. "every Monday", "closed Mondays", and "shut
+ * down early" do not. An occasion on the removal is a reschedule unless
+ * a shutdown is present. A later sentence that keeps them on, or takes it
+ * back, is for a person, unless that sentence escalates to "for good".
+ * "drop" and "get" count only in front of a list.
  */
 export const CLASSIFIER_TEXT_LIMIT = 4_000;
 
@@ -76,11 +67,23 @@ const LIST_DETERMINER_WORD = new Set(["the", "this", "that", "next", "our"]);
 const LIST_HEAD = new Set(["night", "show", "gig", "date", "set", "slot"]);
 /** Direct "stop emailing us" / "unsubscribe" / "do not contact", not a take-off. */
 const DIRECT_REMOVAL = /\b(?:unsubscribe|opt[ -]out|stop (?:emailing|contacting|sending|mailing)|remove (?:me|us|(?:my|our|this) (?:email|address))|do not (?:contact|email)|don't (?:contact|email))\b/gi;
+const WEEKDAY_WORD = "monday|mondays|tuesday|tuesdays|wednesday|wednesdays|thursday|thursdays|friday|fridays|saturday|saturdays|sunday|sundays|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun";
 /**
- * Venue-wide permanence. A weekday "closed" or a kitchen "closing" is not
- * one of these. "for good" counts in any sentence, and not before "night".
+ * Venue shutdown and list permanence. "every Monday", "closed Mondays",
+ * and "shut down early" are not in this set. "for good" is decided apart
+ * from this, and only when it ends the clause.
  */
-const PERMANENCE = /\b(?:permanently|forever|every|anymore|future)\b|\bfor good\b(?!\s+(?:night|show|gig|date|set|slot)\b)|\ball future\b|\bany future\b|\bno longer\b|\bany more\b|\brest of the year\b|\bfor life\b|\bnever again\b|\bstop emailing\b|\bclos(?:ed|ing) permanently\b|\bclos(?:ed|ing) for good\b(?!\s+(?:night|show|gig|date|set|slot)\b)|\bclos(?:ed|ing) down\b|\bshut(?:ting)? down\b|\bclos(?:ed|ing) our doors\b|\bgoing out of business\b|\bout of business\b|\bno longer open\b/i;
+const PERMANENCE = new RegExp([
+  "\\bpermanently\\b", "\\bforever\\b", "\\banymore\\b", "\\bfuture\\b",
+  "\\ball future\\b", "\\bany future\\b", "\\bno longer\\b", "\\bany more\\b",
+  "\\brest of the year\\b", "\\bfor life\\b", "\\bnever again\\b", "\\bstop emailing\\b",
+  "\\bclos(?:ed|ing) permanently\\b", "\\bclos(?:ed|ing) down\\b",
+  "\\bclos(?:ed|ing) our doors\\b", "\\bgoing out of business\\b", "\\bout of business\\b",
+  "\\bno longer open\\b", "\\bno longer booking music\\b",
+  `\\bevery\\b(?!\\s+(?:${WEEKDAY_WORD})\\b)`,
+  "\\bshut(?:ting)? down\\b(?!\\s+early\\b)"
+].join("|"), "i");
+const FOR_GOOD_POLITE = /^(?:now|thanks|thank you|please|thx|ty|cheers|sorry)\b/i;
 /** A later interest that keeps an allowlist tail from becoming a global opt-out. */
 const FUTURE_INTEREST = /\b(?:circle back|spring|later|next time|another time|keep us in mind|reach out again|down the road)\b/i;
 /** A negator that ends the clause, so it governs the removal verb that follows. */
@@ -173,19 +176,40 @@ function firstSentence(after: string): { text: string; question: boolean } {
   return { text: rest.slice(0, end.index), question: end[0] === "?" };
 }
 
+/** "for good" ends the clause. A noun or "measure" after it does not count. */
+function forGoodIsPermanent(text: string): boolean {
+  for (const match of text.matchAll(/\bfor good\b/gi)) {
+    let rest = text.slice((match.index ?? 0) + match[0].length);
+    rest = rest.replace(/^(?:\s|\p{Extended_Pictographic}|\uFE0F|\u200D)+/u, "");
+    if (rest === "" || /^[,.!?;:]/.test(rest) || FOR_GOOD_POLITE.test(rest)) return true;
+  }
+  return false;
+}
+
+/** A weekday, a date, or "that night" in the tail is one occasion, even with extra words. */
+function tailHasOccasionScope(tail: string): boolean {
+  if (isOccasionTail(tail)) return true;
+  if (/\bthat night\b/i.test(tail)) return true;
+  return takeOffTokens(tail).some((token) => LIST_WEEKDAY.has(token) || token === "tonight" || token === "tomorrow" || listDayNumber(token) || listNumericDate(token));
+}
+
 /**
- * Mailing-list removal. Permanence anywhere in the message wins. The tail
- * after "for" ends only at . ? ! or a newline. An unparsed tail is for a person.
+ * Mailing-list removal. A shutdown wins. An occasion on the removal is a
+ * reschedule. "Not booking" plus one night is for a person. The tail after
+ * "for" ends only at . ? ! or a newline.
  */
 function mailingListVerdict(after: string, full: string): Exclude<TakeOffRead, "none"> {
-  if (PERMANENCE.test(full)) return "opt_out";
+  if (PERMANENCE.test(full) || forGoodIsPermanent(full)) return "opt_out";
   const sentence = firstSentence(after);
   const tail = sentence.text.match(/\bfor\b([\s\S]*)$/i)?.[1];
   if (tail === undefined) return "opt_out";
   const cleaned = stripListWords(tail);
   if (!cleaned) return "opt_out";
   if (temporaryTail(cleaned)) return "ambiguous";
-  if (isOccasionTail(tail)) return "schedule";
+  if (tailHasOccasionScope(tail)) {
+    if (/\bnot\s+booking\b/i.test(full)) return "ambiguous";
+    return "schedule";
+  }
   if (allowlistTail(cleaned)) {
     if (sentence.question || FUTURE_INTEREST.test(full)) return "ambiguous";
     return "opt_out";
@@ -206,8 +230,34 @@ function clauseBefore(text: string, index: number): string {
  */
 function removalIsNegated(text: string, index: number): boolean {
   const clause = clauseBefore(text, index);
+  // "Why not take us off" and "Don't not take us off" are not refusals.
+  if (/\bwhy\s+not\s+$/i.test(clause)) return false;
+  if (/\b(?:don't|do not|dont)\s+not\s+$/i.test(clause)) return false;
   if (GOVERNING_NEGATION.test(clause)) return true;
   return /\bnot\s+$/i.test(clause) && /^take\s+(?:us|me)\s+off\b/i.test(text.slice(index));
+}
+
+/** A later sentence takes the removal back, or escalates it to "for good". */
+function removalReversal(text: string): "escalate" | "retract" | null {
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
+  let seenRemoval = false;
+  for (const sentence of sentences) {
+    const removes = /\b(?:take|get|drop)\b[\s\S]{0,48}\boff\b|\b(?:unsubscribe|opt[ -]out|stop (?:emailing|contacting|sending|mailing)|remove (?:me|us)|do not (?:contact|email)|don't (?:contact|email))\b/i.test(sentence);
+    const endsForGood = forGoodIsPermanent(sentence);
+    if (seenRemoval && removes && endsForGood) return "escalate";
+    if (seenRemoval && /\b(?:keep us on|just kidding|never mind|on second thought|we(?:'d| would) love to)\b/i.test(sentence)) return "retract";
+    if (seenRemoval && /\bactually\b/i.test(sentence) && /\b(?:just for|only for|keep us)\b/i.test(sentence)) return "retract";
+    if (removes) seenRemoval = true;
+  }
+  return null;
+}
+
+const HEDGED_REMOVAL = /\b(?:it'?s |it is )?not that\b[\s\S]{0,120}\b(?:don't|do not|dont)\b|\b(?:can't|cannot|can not) say\b[\s\S]{0,120}\b(?:don't|do not|dont)\b/i;
+
+/** Drop quoted replies, forwarded blocks, and signature lines. The sender's words only. */
+function ownWords(text: string): string {
+  const cut = text.split(/\s+(?:On\s+[\s\S]{0,300}?wrote:|(?:-{2,}\s*)?(?:Original Message|Begin forwarded message|Forwarded message))\s*/i)[0] ?? "";
+  return authoredBody(cut);
 }
 
 /** List form at the start of the clause. A specific date after "for" is a reschedule. */
@@ -266,6 +316,7 @@ function oneTakeOff(after: string, matched: string): Exclude<TakeOffRead, "none"
 
 function spanVerdict(after: string, matched: string, full: string): Exclude<TakeOffRead, "none"> {
   if (mailingListAtStart(clauseTokens(after))) return mailingListVerdict(after, full);
+  if (forGoodIsPermanent(firstSentence(after).text)) return "opt_out";
   return oneTakeOff(after, matched);
 }
 
@@ -274,7 +325,7 @@ function spanVerdict(after: string, matched: string, full: string): Exclude<Take
  * fails closed. Opt-out phrases are cheap, so the whole reply is scanned.
  */
 export function readTakeOff(text: string): TakeOffRead {
-  const sample = text.normalize("NFKC").replace(/[‘’]/g, "'");
+  const sample = ownWords(text).normalize("NFKC").replace(/[‘’]/g, "'");
   const seen = new Set<number>();
   const verdicts: Array<Exclude<TakeOffRead, "none">> = [];
   const consider = (index: number, verdict: Exclude<TakeOffRead, "none">) => {
@@ -298,6 +349,9 @@ export function readTakeOff(text: string): TakeOffRead {
   for (const match of sample.matchAll(DIRECT_REMOVAL)) {
     consider(match.index ?? 0, "opt_out");
   }
+  const reversal = removalReversal(sample);
+  if (reversal === "escalate") return "opt_out";
+  if (reversal === "retract" || HEDGED_REMOVAL.test(sample)) return "ambiguous";
   if (!verdicts.length) return "none";
   // One occasion, and nothing else, is a reschedule. A permanent removal
   // wins over an unclear second span. A mix of opt-out and reschedule stays

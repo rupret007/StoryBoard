@@ -158,9 +158,9 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   else if (proposedFeeMinor !== null || OFFER.test(text)) intent = "offer";
   else if (proposedDate || INTERESTED.test(text)) intent = "interested";
   else if (questions.length || NEEDS_INFO.test(text)) intent = "needs_info";
-  // A removal that is not one occasion stays with a person. A named night in
-  // the same note does not make it interest, and it is not a nurture.
-  if (takeOff === "ambiguous" && (intent === "interested" || intent === "offer")) intent = "unknown";
+  // A removal is not interest and not a close. One night is a schedule change.
+  // Anything else stays with a person. Neither is a nurture.
+  if ((takeOff === "schedule" || takeOff === "ambiguous") && (intent === "interested" || intent === "offer" || intent === "decline")) intent = "unknown";
   const softPass = takeOff !== "ambiguous" && (intent === "decline" || ((intent === "unknown" || intent === "needs_info") && !proposedDate && proposedFeeMinor === null));
   const repitch = softPass ? readRepitchLater(text, today) : null;
   if (repitch) intent = "decline";

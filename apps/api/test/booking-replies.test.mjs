@@ -1054,7 +1054,12 @@ test("a mailing-list opt-out still blocks when future shows follow", async () =>
     "don't hesitate to take us off the list",
     "I don't care, just take us off the list",
     "Not sure about the fee, but please take us off your list",
-    "If it's not too much trouble, take us off the list"
+    "If it's not too much trouble, take us off the list",
+    "take us off the list for good, thanks",
+    "we're closed, take us off the list",
+    "Keep us on the list. On second thought, take us off for good.",
+    "Don't not take us off the list",
+    "Why not take us off the list?"
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
@@ -1098,7 +1103,26 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "can you take us off 12/19?",
     "take us off next Friday",
     "Take us off the bill",
-    "please take me off June 8"
+    "please take me off June 8",
+    "take us off the list for Friday, and for good measure move us to the 19th",
+    "take us off the list for Friday for good measure",
+    "We're all for good vibes, take us off the list for the 18th",
+    "We're all for good music, take us off the list for Friday",
+    "Thanks for good communication, take us off the list for Friday",
+    "we're closed every Monday, take us off the list for Monday",
+    "take us off the list for Friday, we shut down early that night",
+    "take us off the list for good vibes night",
+    "Take us off the list. Actually, keep us on for Friday.",
+    "Please take us off your list. Just kidding, we'd love to play!",
+    "Take us off the list for good. Actually just for Friday.",
+    "Take us off the list for Friday. Never mind, keep us on.",
+    "It's not that we don't want off your list",
+    "We can't say we don't want to be removed from your list",
+    "We're closed Sundays, take us off the list for Sunday night",
+    "We are not booking right now, take us off the list for Friday",
+    "take us off the list for shows on Friday",
+    "take us off the list for Friday or Saturday",
+    "Sounds good.\n\nOn Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> Reply unsubscribe and we will take you off our list."
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({

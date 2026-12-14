@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { automatedReplyText, CLASSIFIER_TEXT_LIMIT, classifyBookingAgentReply as classify, failingOptOutFixtures, failingReplyIntentFixtures, readCampaignReply, readLoggedReply, readTakeOff } from "../dist/index.js";
+import { automatedReplyText, CLASSIFIER_TEXT_LIMIT, classifyBookingAgentReply as classify, failingOptOutFixtures, failingReplyIntentFixtures, optOutFixtures, readCampaignReply, readLoggedReply, readTakeOff } from "../dist/index.js";
 
 const cases = [
   ["opt-out wins over yes", "Re: Test Band", "Yes, let's book it. Also please unsubscribe me.", "opt_out"],
@@ -367,12 +367,39 @@ test("a live removal is never dropped and never read as interest", () => {
         const gmail = readCampaignReply({
           fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
         });
-        if (takeOff !== "schedule") {
-          assert.notEqual(logged.intent, "interested", text);
-          assert.notEqual(gmail.intent, "interested", text);
-        }
+        assert.notEqual(logged.intent, "interested", text);
+        assert.notEqual(gmail.intent, "interested", text);
       }
     }
+  }
+});
+
+test("every removal fixture agrees across all four readers", () => {
+  const today = "2026-12-13";
+  for (const fixture of optOutFixtures) {
+    const takeOff = readTakeOff(fixture.text);
+    assert.equal(takeOff, fixture.takeOff, fixture.id);
+    const classified = classify("", fixture.text, today, { checkAutomated: false });
+    const logged = readLoggedReply(fixture.text, today);
+    const gmail = readCampaignReply({
+      fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: fixture.text, receivedAt: `${today}T18:00:00.000Z`
+    });
+    if (fixture.takeOff === "opt_out") {
+      assert.equal(classified.kind, "opt_out", fixture.id);
+      assert.equal(logged.intent, "decline", fixture.id);
+      assert.equal(logged.optOut, true, fixture.id);
+      assert.equal(gmail.kind, "opt_out", fixture.id);
+      assert.equal(gmail.intent, "decline", fixture.id);
+    } else {
+      assert.notEqual(classified.kind, "opt_out", fixture.id);
+      assert.equal(logged.optOut, false, fixture.id);
+      assert.notEqual(gmail.kind, "opt_out", fixture.id);
+    }
+    if (fixture.takeOff === "schedule" || fixture.takeOff === "ambiguous") {
+      assert.notEqual(logged.intent, "interested", fixture.id);
+      assert.notEqual(gmail.intent, "interested", fixture.id);
+    }
+    if (fixture.takeOff === "ambiguous") assert.equal(gmail.kind, "unclear", fixture.id);
   }
 });
 

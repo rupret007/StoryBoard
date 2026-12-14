@@ -276,3 +276,24 @@ test("a negated removal writes no opt-out and leaves the hold open", async () =>
   assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: closing.opportunity.id } })).stage, "closed");
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging sends nothing");
 });
+
+test("a one-night removal does not read as interest and does not close the hold", async () => {
+  const ctx = await band("one-night");
+  const { artistId } = ctx;
+  const phrases = [
+    ["Example Closed Mondays", "we're closed Mondays, take us off the list for Monday"],
+    ["Example Kitchen Friday", "take us off the list for Friday, the kitchen is closed that night"],
+    ["Example Closed Sundays", "We're closed Sundays, take us off the list for Sunday night"],
+    ["Example Not Booking Friday", "We are not booking right now, take us off the list for Friday"]
+  ];
+  for (const [name, text] of phrases) {
+    const held = await heldPitch(ctx, name);
+    const logged = await controller.log({ recipientId: held.recipient.id, channel: "phone", text }, ctx.member, req, artistId);
+    assert.equal(logged.reading.optOut, false, text);
+    assert.notEqual(logged.reading.intent, "interested", text);
+    assert.notEqual(logged.reading.intent, "decline", text);
+    assert.equal(await client.bookingOptOut.count({ where: { artistId, kind: "email", value: held.email } }), 0, text);
+    assert.equal((await client.bookingOpportunity.findUniqueOrThrow({ where: { id: held.opportunity.id } })).stage, "hold", text);
+  }
+  assert.equal(await client.approvalRequest.count({ where: { artistId } }), 0, "logging sends nothing");
+});

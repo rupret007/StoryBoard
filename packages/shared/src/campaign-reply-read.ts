@@ -818,7 +818,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   const conditions = [feeForReview && `Confirm “${feeForReview}” with the venue.`, door].filter(Boolean).join("\n");
   const hasTerms = fee !== null || feeForReview !== null || door !== null;
   const classified = classifyBookingAgentReply(subject, message.body ?? "", undefined, { checkAutomated: false });
-  const takeOff = readTakeOff(text);
+  const takeOff = readTakeOff(message.body ?? "");
   const questions = classified.questions.slice(0, 10).map((question) => clip(question, 300));
   const contactName = campaignReplySigner(message.body ?? "", message.fromName);
 
@@ -837,10 +837,11 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (classified.kind === "opt_out") {
     kind = "opt_out"; confidence = 1;
     evidence.push("Asks not to be contacted.");
-  } else if (takeOff === "ambiguous") {
-    // "take us off the roster" is not a mailing-list opt-out and not a date move. A person reads it. Sync does not block the sender.
-    kind = "unclear"; confidence = 0.25;
-    evidence.push("Take-off wording is not a clear opt-out. A person should read it.");
+  } else if ((takeOff === "ambiguous" || takeOff === "schedule") && !(takeOff === "ambiguous" && /\b(?:just kidding|psych|jk)\b/i.test(message.body ?? "") && dates.length > 0)) {
+    // A one-night removal is not interest and not a global opt-out. An unclear
+    // removal is the same: a person reads it, and the sender is not blocked.
+    kind = "unclear"; confidence = 0.4;
+    evidence.push(takeOff === "schedule" ? "They want off one night. A person should move the date." : "Take-off wording is not a clear opt-out. A person should read it.");
   } else if (WRONG_CONTACT.test(text)) {
     kind = "wrong_contact"; confidence = otherEmail ? 0.9 : 0.75;
     evidence.push(otherEmail ? "Says someone else handles booking and gives another address." : "Says someone else handles booking.");

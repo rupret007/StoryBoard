@@ -67,6 +67,7 @@ test("escalation catches financial and contractual language", () => {
     assert.equal(requiresHumanEscalation(text), true, text);
   }
   assert.equal(requiresHumanEscalation("Would Test Band play Example Hall on Friday?"), false);
+  assert.equal(requiresHumanEscalation("We are not booking right now, take us off the list for Friday"), false);
   assert.equal(requiresHumanEscalation("Who is paying the sound guy tonight?"), false);
   assert.equal(requiresHumanEscalation("They are paying us $500."), true);
   const started = Date.now();

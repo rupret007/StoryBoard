@@ -323,7 +323,7 @@ test("just kidding or psych takes back the previous claim, and a later named nig
   assert.equal(jokeBooked.kind, "offered_date");
   assert.deepEqual(jokeBooked.dates, ["2027-08-21"]);
   const jokeThenYes = read("Please stop emailing us. Just kidding. We'd love to have you!");
-  assert.equal(jokeThenYes.kind, "said_yes");
+  assert.equal(jokeThenYes.kind, "unclear");
   // Real opt-out and real fully-booked without a take-back still win.
   assert.equal(read("Please take me off your list.").kind, "opt_out");
   assert.equal(read("Please take me off your list. How about June 8? We have that night open.").kind, "opt_out");

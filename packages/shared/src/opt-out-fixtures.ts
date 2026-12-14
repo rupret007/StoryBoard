@@ -187,7 +187,36 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("dont-hesitate", "don't hesitate to take us off the list", "opt_out"),
   row("dont-care", "I don't care, just take us off the list", "opt_out"),
   row("not-sure-fee", "Not sure about the fee, but please take us off your list", "opt_out"),
-  row("not-too-much-trouble", "If it's not too much trouble, take us off the list", "opt_out")
+  row("not-too-much-trouble", "If it's not too much trouble, take us off the list", "opt_out"),
+
+  // Quoted mail is not the sender. "for good" only at the end of a clause.
+  // A later sentence can take a removal back, or escalate it.
+  row("quote-unsubscribe", "Sounds good.\n\nOn Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> Reply unsubscribe and we will take you off our list.", "none"),
+  row("quote-stop", "Please keep us posted.\n\nOn Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> Reply STOP to unsubscribe.", "none"),
+  row("quote-remove", "Yes, Friday works!\n\nOn Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> reply remove us.", "none"),
+  row("for-good-measure-move", "take us off the list for Friday, and for good measure move us to the 19th", "schedule"),
+  row("for-good-measure", "take us off the list for Friday for good measure", "schedule"),
+  row("for-good-vibes", "We're all for good vibes, take us off the list for the 18th", "schedule"),
+  row("for-good-music", "We're all for good music, take us off the list for Friday", "schedule"),
+  row("for-good-communication", "Thanks for good communication, take us off the list for Friday", "schedule"),
+  row("closed-every-monday", "we're closed every Monday, take us off the list for Monday", "schedule"),
+  row("shut-down-early", "take us off the list for Friday, we shut down early that night", "schedule"),
+  row("good-vibes-night", "take us off the list for good vibes night", "ambiguous"),
+  row("for-good-thanks", "take us off the list for good, thanks", "opt_out"),
+  row("were-closed-list", "we're closed, take us off the list", "opt_out"),
+  row("keep-us-on-friday", "Take us off the list. Actually, keep us on for Friday.", "ambiguous"),
+  row("just-kidding-play", "Please take us off your list. Just kidding, we'd love to play!", "ambiguous"),
+  row("for-good-then-friday", "Take us off the list for good. Actually just for Friday.", "ambiguous"),
+  row("never-mind-keep-on", "Take us off the list for Friday. Never mind, keep us on.", "ambiguous"),
+  row("second-thought-for-good", "Keep us on the list. On second thought, take us off for good.", "opt_out"),
+  row("dont-not-take", "Don't not take us off the list", "opt_out"),
+  row("why-not-take", "Why not take us off the list?", "opt_out"),
+  row("not-that-we-dont", "It's not that we don't want off your list", "ambiguous"),
+  row("cant-say-we-dont", "We can't say we don't want to be removed from your list", "ambiguous"),
+  row("closed-sundays", "We're closed Sundays, take us off the list for Sunday night", "schedule"),
+  row("not-booking-friday", "We are not booking right now, take us off the list for Friday", "ambiguous"),
+  row("shows-on-friday", "take us off the list for shows on Friday", "schedule"),
+  row("friday-or-saturday", "take us off the list for Friday or Saturday", "schedule")
 ];
 
 /**
@@ -217,6 +246,9 @@ export function failingOptOutFixtures(today: string): string[] {
     }
     if (fixture.takeOff === "ambiguous" && (gmail.kind !== "unclear" || !/Read it yourself/.test(gmail.recommendedNextAction))) {
       failures.push(`${fixture.id}:person`);
+    }
+    if ((fixture.takeOff === "schedule" || fixture.takeOff === "ambiguous") && (logged.intent === "interested" || gmail.intent === "interested")) {
+      failures.push(`${fixture.id}:interested`);
     }
   }
   return failures;
