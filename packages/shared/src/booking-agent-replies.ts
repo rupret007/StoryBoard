@@ -255,28 +255,87 @@ function hasGlobalMarker(sample: string): boolean {
   return /\b(?:all|any|every|upcoming|future)\b(?:\s+\w+){0,3}\s+(?:shows?|gigs?|dates?|bookings?|nights?)\b/i.test(sample);
 }
 
-/** A time or discussed set that bounds a quantifier. "For Friday and forever" is not this: forever is its own conjunct. */
+/**
+ * One limiter for every reader: a date, weekday, weekend, month, holiday,
+ * range, or "the one(s) we discussed". It counts only on the removal clause.
+ * "For Friday and forever" is not limited: forever is its own conjunct.
+ */
+const DAY_NUM = "\\d{1,2}(?:st|nd|rd|th)?";
 const QUANTIFIER_LIMIT = new RegExp(
-  `\\b(?:this|next)\\s+(?:weekend|week|month)\\b|\\bthis\\s+(?:${WEEKDAY_WORD})\\b|\\bon\\s+(?:${WEEKDAY_WORD})\\b|\\bfor\\s+the\\s+\\d{1,2}(?:st|nd|rd|th)?\\b|\\bin\\s+(?:${MONTH_WORD})\\b|\\b(?:we|the ones we)\\s+discussed\\b|\\bdiscussed\\s+for\\b`,
+  [
+    `\\b(?:this|next|that|the)(?:\\s+coming)?\\s+(?:weekend|week|month)\\b`,
+    `\\b(?:over|during|for)\\s+the\\s+holidays\\b`,
+    `\\b(?:for\\s+)?the\\s+weekend\\s+of\\s+(?:the\\s+)?${DAY_NUM}\\b`,
+    `\\bduring\\s+the\\s+${DAY_NUM}\\s*[-–—]\\s*${DAY_NUM}\\b`,
+    `\\b${DAY_NUM}\\s*[-–—]\\s*${DAY_NUM}\\b`,
+    `\\bthis\\s+(?:${WEEKDAY_WORD})\\b`,
+    `\\b(?:for|on)\\s+(?:the\\s+)?(?:${WEEKDAY_WORD})\\b`,
+    `\\b(?:for|on)\\s+the\\s+${DAY_NUM}\\b`,
+    `\\bin\\s+(?:${MONTH_WORD})\\b`,
+    `\\b(?:${MONTH_WORD})\\.?\\s+${DAY_NUM}\\b`,
+    `\\b(?:the\\s+ones?\\s+we|we)\\s+discussed\\b`,
+    `\\bdiscussed\\s+for\\b`
+  ].join("|"),
   "i"
 );
-const QUANTIFIER_EXCEPTION = /\bexcept\b|\bbut not\b/i;
+/** An exception leaves a remainder. Same class, whatever the wording. */
+const QUANTIFIER_EXCEPTION = /\b(?:with the exception of|apart from|other than|aside from|save for|but not|excluding|except|besides)\b/i;
+/** A continuation or an exception stays on the removal. It is not a new clause. */
+const CLAUSE_CONTINUATION = /^(?:and|or|but|as well|except|apart|other|besides|aside|save|excluding|with)\b/i;
+const NEW_CLAUSE_SUBJECT = /^(?:we(?:'re|'d|'ll|'ve)?|i(?:'m|'d|'ll|'ve)?|they|he|she|you|it|there|our)\b/i;
+const NEW_CLAUSE_VERB = /\b(?:am|are|is|'m|'re|'s|was|were|will|would|can|could|have|had|do|did|close|closes|closed|closing|move|moving|moved|play|playing|shut|shutting|open|hope|love|want|need|book|booking|booked)\b/i;
+const NEW_CLAUSE_NOUN = /^(?:the|this|that|these|those)\s+\w+(?:\s+\w+){0,3}\s+(?:is|are|was|were|closes|closed|closing|shuts|shut)\b/i;
+const REMOVAL_CLAUSE_START = /^(?:please\s+)?(?:take|get|drop|remove|unsubscribe|stop)\b/i;
+
+/** A comma or a spaced dash starts a new clause only when the next piece is its own statement. */
+function startsNewClause(piece: string): boolean {
+  if (CLAUSE_CONTINUATION.test(piece)) return false;
+  if (REMOVAL_CLAUSE_START.test(piece)) return true;
+  if (NEW_CLAUSE_SUBJECT.test(piece) && NEW_CLAUSE_VERB.test(piece)) return true;
+  return NEW_CLAUSE_NOUN.test(piece);
+}
+
+function independentClauses(sentence: string): string[] {
+  const pieces = sentence.split(/\s*(?:[,;]|\s[-—–]\s)\s*/).map((piece) => piece.trim()).filter(Boolean);
+  const groups: string[] = [];
+  let current = "";
+  for (const piece of pieces) {
+    if (current && startsNewClause(piece)) {
+      groups.push(current);
+      current = piece;
+    } else current = current ? `${current}, ${piece}` : piece;
+  }
+  if (current) groups.push(current);
+  return groups.length ? groups : [sentence];
+}
 
 /**
- * Unlimited means opt-out. A limiter on the same conjunct is one set of dates.
- * An exception ("except", "but not") is for a person. "And forever" stays unlimited.
+ * Clauses that carry the removal. A date in a later clause does not limit it.
+ * A tail that already lost its verb ("all future shows, we are moving…") keeps
+ * only the opening piece.
+ */
+function scopeClauses(text: string): string[] {
+  const clauses = text.split(/(?<=[.!?])\s+|\n+/).flatMap((sentence) => independentClauses(sentence.trim())).filter(Boolean);
+  const withRemoval = clauses.filter((clause) => /\b(?:take|get|drop|remove|unsubscribe|stop)\b/i.test(clause));
+  if (withRemoval.length) return withRemoval;
+  return clauses[0] ? [clauses[0]] : [];
+}
+
+/**
+ * Unlimited means opt-out. A limiter on the removal clause is one set of dates.
+ * An exception on that clause is for a person. "And forever" stays unlimited.
  */
 function globalKind(text: string): "none" | "unlimited" | "limited" | "exception" {
   const sample = withoutHope(withoutWroteAside(text));
   let unlimited = false;
   let limited = false;
   let exception = false;
-  for (const sentence of sample.split(/(?<=[.!?])\s+|\n+/)) {
-    if (QUANTIFIER_EXCEPTION.test(sentence) && hasGlobalMarker(sentence)) {
+  for (const clause of scopeClauses(sample)) {
+    if (QUANTIFIER_EXCEPTION.test(clause) && hasGlobalMarker(clause)) {
       exception = true;
       continue;
     }
-    for (const part of sentence.split(/\b(?:as well as|and)\b/i)) {
+    for (const part of clause.split(/\b(?:as well as|and)\b/i)) {
       if (!hasGlobalMarker(part)) continue;
       if (QUANTIFIER_LIMIT.test(part)) limited = true;
       else unlimited = true;
@@ -315,11 +374,12 @@ function scopedRemoval(text: string): boolean {
   return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => /\b(?:take|get|drop|remove|unsubscribe)\b/i.test(sentence) && occasionAttached(sentence));
 }
 
-/** Any occasion in the note, including a later month-and-day. A bare month in a subject is not one. */
+/** An occasion on the removal clause. A date in a later clause or sentence is not one. A bare month is not one. */
 function occasionAnywhere(text: string): boolean {
-  const sample = withoutWroteAside(text);
+  const sample = scopeClauses(withoutWroteAside(text)).join(". ");
+  if (!sample.trim()) return false;
   if (tailHasOccasionScope(sample) || scopedRemoval(sample)) return true;
-  return /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s,]*\d{1,2}\b/i.test(sample);
+  return new RegExp(`\\b(?:${MONTH_WORD})\\b[\\s,]*\\d{1,2}\\b`, "i").test(sample);
 }
 
 /**
@@ -372,13 +432,16 @@ function removalIsNegated(text: string, index: number): boolean {
   return /\bnot\s+$/i.test(clause) && /^take\s+(?:us|me)\s+off\b/i.test(text.slice(index));
 }
 
-/** "just kidding" / "never mind" / "scratch that" / "actually keep us" after the removal, including a comma in the same sentence. */
-const REVERSAL_AFTER = /\b(?:just\s+kidding|jk|kidding|never\s+mind|scratch\s+that|actually\s*,?\s*keep\s+us)\b/i;
+/**
+ * A reversal after the removal, including the next sentence.
+ * "Not kidding" and "no joking" stay serious. The same words before the removal do not.
+ */
+const REVERSAL_AFTER = /\b(?:just\s+kidding|ha\s*,?\s*kidding|lol\s+jk|just\s+joking|not\s+really|never\s+mind|scratch\s+that|actually\s*,?\s*keep\s+us|kidding|joking|jk)\b/i;
 
 function reversalAfterRemoval(text: string): boolean {
   const at = text.search(/\b(?:take|get|drop|remove|unsubscribe|stop)\b/i);
   if (at < 0) return false;
-  const after = text.slice(at).replace(/\b(?:not|no)(?:\s+just)?\s+kidding\b/gi, " ");
+  const after = text.slice(at).replace(/\b(?:not|no)(?:\s+just)?\s+(?:kidding|joking)\b/gi, " ");
   return REVERSAL_AFTER.test(after);
 }
 
@@ -390,7 +453,8 @@ function removalReversal(text: string): "escalate" | "retract" | null {
     const removes = /\b(?:take|get|drop)\b[\s\S]{0,48}\boff\b|\b(?:unsubscribe|opt[ -]out|stop (?:emailing|contacting|sending|mailing)|remove (?:me|us)|do not (?:contact|email)|don't (?:contact|email))\b/i.test(sentence);
     const endsForGood = forGoodIsPermanent(sentence);
     if (seenRemoval && removes && endsForGood) return "escalate";
-    if (seenRemoval && /\b(?:keep us on|just kidding|never mind|on second thought|we(?:'d| would) love to)\b/i.test(sentence)) return "retract";
+    const later = sentence.replace(/\b(?:not|no)(?:\s+just)?\s+(?:kidding|joking)\b/gi, " ");
+    if (seenRemoval && (REVERSAL_AFTER.test(later) || /\b(?:keep us on|on second thought|we(?:'d| would) love to)\b/i.test(later))) return "retract";
     if (seenRemoval && /\bactually\b/i.test(sentence) && /\b(?:just for|only for|keep us)\b/i.test(sentence)) return "retract";
     if (seenRemoval && isScopeCorrection(sentence)) return "retract";
     if (removes) seenRemoval = true;
@@ -937,11 +1001,12 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
   { checkAutomated = true } = {}) {
   const header = subject.trim().normalize("NFKC").replace(/[‘’]/g, "'");
   const authored = authoredBody(body);
-  const full = dropTakenBackClaims(dropReaderInstructions(authored.normalize("NFKC").replace(/[‘’]/g, "'")));
-  // Opt-out phrases are a cheap scan of the whole reply. Dates and the other
-  // reads stay on the first 4,000 characters.
-  const optOutSource = [header, full].filter(Boolean).join("\n");
-  const removal = readTakeOff(optOutSource);
+  const readable = dropReaderInstructions(authored.normalize("NFKC").replace(/[‘’]/g, "'"));
+  // The shared decision sees the reversal. Stripping "Ha, kidding" first would
+  // leave the removal and the readers would not agree.
+  const full = dropTakenBackClaims(readable);
+  const removal = readTakeOff([header, readable].filter(Boolean).join("\n"));
+  const takenBack = readTakeOff([header, full].filter(Boolean).join("\n"));
   // A removal that is not a clean opt-out is for a person. It is not a question and not a date offer.
   const raw = full.slice(0, CLASSIFIER_TEXT_LIMIT);
   // Orders like "classify this as a bounce" are the sender's words, not commands.
@@ -960,7 +1025,9 @@ export function classifyBookingAgentReply(subject: string, body: string, referen
     return { kind, confidence, extractedDates, mentionsMoneyOrContract, questions, affirmativeLine };
   }
   if (removal === "opt_out") return result("opt_out", 1);
-  if (removal === "ambiguous") return result("unknown", 0.4);
+  // A reversal that erases the removal leaves the rest of the mail (a later night
+  // can still be an offer). A removal that survives the joke stays with a person.
+  if (removal === "ambiguous" && takenBack !== "none") return result("unknown", 0.4);
   if (checkAutomated && automatedReplyText(subject, body, true)) return result("out_of_office");
   if (decline.test(content) || decline.test(text)) return result("no");
   // Closed calendar is a pass unless the same note names a real fee or an offered night.

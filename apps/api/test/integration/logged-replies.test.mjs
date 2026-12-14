@@ -199,7 +199,10 @@ test("a logged mailing-list opt-out still blocks when future shows follow", asyn
     ["Example Any Future", "Please take us off any future shows"],
     ["Example Forever", "take us off the list for Friday and forever"],
     ["Example Quoted", "On Dec 1 we wrote:\n> please take us off your list"],
-    ["Example Venue", "the venue is closed permanently"]
+    ["Example Venue", "the venue is closed permanently"],
+    ["Example Friday Slot", "Never mind the Friday slot, take us off the list"],
+    ["Example Austin", "Take us off all future shows, we are moving to Austin next month."],
+    ["Example Season", "Remove us from your list. We close for the season on December 20."]
   ];
   const hopes = [
     ["Example Spring Remove", "Please remove me from your list. Try again in spring."],
@@ -208,7 +211,11 @@ test("a logged mailing-list opt-out still blocks when future shows follow", asyn
     ["Example Maybe", "Maybe take us off the list"],
     ["Example Weekend", "take us off all shows this weekend"],
     ["Example Kidding", "take us off your list, just kidding"],
-    ["Example Upstairs", "take us off the list for Friday, the upstairs bar is closed permanently"]
+    ["Example Upstairs", "take us off the list for Friday, the upstairs bar is closed permanently"],
+    ["Example Coming Weekend", "take us off all shows this coming weekend"],
+    ["Example Weekend Of", "take us off all shows for the weekend of the 18th"],
+    ["Example Apart", "remove us from all future bookings apart from the 18th"],
+    ["Example Ha", "take us off all future shows. Ha, kidding."]
   ];
   for (const [name, text] of phrases) {
     const recipient = await pitched(ctx, name);

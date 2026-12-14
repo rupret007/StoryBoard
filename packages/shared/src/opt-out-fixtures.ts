@@ -182,7 +182,7 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   // Only a negator sitting on the verb cancels a removal.
   row("closed-mondays", "we're closed Mondays, take us off the list for Monday", "schedule"),
   row("kitchen-closed", "take us off the list for Friday, the kitchen is closed that night", "schedule"),
-  row("never-mind-friday", "Never mind the Friday slot, take us off the list", "ambiguous"),
+  row("never-mind-friday", "Never mind the Friday slot, take us off the list", "opt_out"),
   row("friday-then-for-good", "Take us off the list for Friday. Actually take us off for good.", "opt_out"),
   row("dont-hesitate", "don't hesitate to take us off the list", "ambiguous"),
   row("dont-care", "I don't care, just take us off the list", "opt_out"),
@@ -303,7 +303,20 @@ export const optOutFixtures: readonly OptOutFixture[] = [
   row("thanks-please-take-off", "Thanks,\nPlease take us off your list", "opt_out"),
   row("on-dec-1-we-wrote-quote", "On Dec 1 we wrote:\n> please take us off your list", "opt_out"),
   row("on-dec-1-you-wrote-quote", "On Dec 1 you wrote:\n> please take us off your list", "none"),
-  row("name-wrote-quote", "On Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> please take us off your list", "none")
+  row("name-wrote-quote", "On Tue, Dec 1, 2026 The Band <band@example.com> wrote:\n> please take us off your list", "none"),
+
+  // A limiter counts only on the removal clause. A later clause does not scope it.
+  // An exception or a reversal, in any of these wordings, stays with a person.
+  row("austin-next-month", "Take us off all future shows, we are moving to Austin next month.", "opt_out"),
+  row("season-close-december-20", "Remove us from your list. We close for the season on December 20.", "opt_out"),
+  row("all-shows-coming-weekend", "take us off all shows this coming weekend", "schedule"),
+  row("all-shows-weekend-of-18th", "take us off all shows for the weekend of the 18th", "schedule"),
+  row("all-shows-next-weekend", "take us off all shows next weekend", "schedule"),
+  row("all-shows-that-weekend", "take us off all shows that weekend", "schedule"),
+  row("all-shows-over-holidays", "take us off all shows over the holidays", "schedule"),
+  row("all-shows-during-range", "take us off all shows during the 18th-20th", "schedule"),
+  row("apart-from-18th", "remove us from all future bookings apart from the 18th", "ambiguous"),
+  row("ha-kidding", "take us off all future shows. Ha, kidding.", "ambiguous")
 ];
 
 /**

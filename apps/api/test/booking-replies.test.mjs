@@ -1075,7 +1075,10 @@ test("a mailing-list opt-out still blocks when future shows follow", async () =>
     "the venue is closed permanently",
     "Thanks,\nPlease take us off your list",
     "On Dec 1 we wrote:\n> please take us off your list",
-    "take us off the list for Friday, the venue is closed permanently"
+    "take us off the list for Friday, the venue is closed permanently",
+    "Never mind the Friday slot, take us off the list",
+    "Take us off all future shows, we are moving to Austin next month.",
+    "Remove us from your list. We close for the season on December 20."
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({
@@ -1149,7 +1152,6 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "take us off for good. Actually only Friday, Saturday, and Sunday.",
     "Friday is fine.\n\nFrom: Dana <dana@venue.example>\nSent: Monday\nSubject: Re: Booking\n\nPlease take us off your list.",
     "Sounds good.\n\nFrom: The Band\nSent: Monday\n\nReply STOP to unsubscribe and we will take you off our list.",
-    "Never mind the Friday slot, take us off the list",
     "don't hesitate to take us off the list",
     "If it's not too much trouble, take us off the list",
     "Why not take us off the list?",
@@ -1187,7 +1189,15 @@ test("a reschedule or an unclear take-off does not block the sender or close the
     "take us off the list for Friday, the patio is closed for good",
     "take us off the list for Friday, we shut down the kitchen permanently",
     "take us off the list for Friday, we closed the upstairs bar permanently",
-    "On Dec 1 you wrote:\n> please take us off your list"
+    "On Dec 1 you wrote:\n> please take us off your list",
+    "take us off all shows this coming weekend",
+    "take us off all shows for the weekend of the 18th",
+    "take us off all shows next weekend",
+    "take us off all shows that weekend",
+    "take us off all shows over the holidays",
+    "take us off all shows during the 18th-20th",
+    "remove us from all future bookings apart from the 18th",
+    "take us off all future shows. Ha, kidding."
   ];
   for (const body of phrases) {
     const { service, state } = serviceFixture({

@@ -542,6 +542,52 @@ test("every removal fixture is never nothing or interest, and scope or hope is n
       }).kind, "opt_out", text);
     }
   }
+  const reply = (text) => readCampaignReply({
+    fromEmail: "booker@example-hall.test", subject: "Re: Booking", body: text, receivedAt: `${today}T18:00:00.000Z`
+  });
+  const detached = [
+    "We are moving to Austin next month.",
+    "See you this coming weekend.",
+    "That is the weekend of the 18th.",
+    "We leave next weekend.",
+    "We are free that weekend.",
+    "We are closed over the holidays.",
+    "We are dark during the 18th-20th.",
+    "We close for the season on December 20.",
+    "Hold the one we discussed."
+  ];
+  for (const sentence of detached) {
+    const text = `Take us off all future shows. ${sentence}`;
+    assert.equal(readTakeOff(text), "opt_out", text);
+    assert.equal(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+    assert.equal(readLoggedReply(text, today).optOut, true, text);
+    assert.equal(reply(text).kind, "opt_out", text);
+  }
+  const attached = [
+    "this coming weekend", "next weekend", "that weekend", "the weekend of the 18th",
+    "over the holidays", "during the 18th-20th", "this Friday", "in December", "the one we discussed"
+  ];
+  for (const limit of attached) {
+    const text = `take us off all shows ${limit}`;
+    assert.notEqual(readTakeOff(text), "opt_out", text);
+    assert.notEqual(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+    assert.equal(readLoggedReply(text, today).optOut, false, text);
+    assert.notEqual(reply(text).kind, "opt_out", text);
+  }
+  for (const exception of ["except", "apart from", "other than", "besides", "aside from", "save for", "excluding", "but not", "with the exception of"]) {
+    const text = `remove us from all future bookings ${exception} the 18th`;
+    assert.notEqual(readTakeOff(text), "opt_out", text);
+    assert.notEqual(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+    assert.equal(readLoggedReply(text, today).optOut, false, text);
+    assert.notEqual(reply(text).kind, "opt_out", text);
+  }
+  for (const reversal of ["kidding", "just kidding", "ha, kidding", "jk", "lol jk", "joking", "just joking", "not really", "never mind", "scratch that", "actually keep us"]) {
+    const text = `take us off all future shows. ${reversal.charAt(0).toUpperCase()}${reversal.slice(1)}.`;
+    assert.notEqual(readTakeOff(text), "opt_out", text);
+    assert.notEqual(classify("", text, today, { checkAutomated: false }).kind, "opt_out", text);
+    assert.equal(readLoggedReply(text, today).optOut, false, text);
+    assert.notEqual(reply(text).kind, "opt_out", text);
+  }
   for (const scope of scopes) {
     const text = `take us off the list for ${scope}`;
     assert.notEqual(readTakeOff(text), "opt_out", text);

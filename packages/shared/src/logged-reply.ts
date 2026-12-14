@@ -140,8 +140,11 @@ export function readLoggedReply(text: string, today: string): LoggedReplyReading
   const proposedFeeMinor = readLoggedReplyFee(text);
   const questions = (text.match(/[^.!?\n]*\?/g) ?? []).map((line) => line.trim()).filter(Boolean).slice(0, 5);
   const takeOff = readTakeOff(text);
-  // Same opt-out classifier as a Gmail reply. It wins over "try again in the spring".
-  if (takeOff === "opt_out" || classifyBookingAgentReply("", text, today, { checkAutomated: false }).kind === "opt_out") {
+  const classified = classifyBookingAgentReply("", text, today, { checkAutomated: false });
+  // The shared read is the decision. A classifier opt-out cannot override a
+  // reversal, a limiter, or an exception. It can still catch a note the reader
+  // did not treat as a removal at all.
+  if (takeOff === "opt_out" || (takeOff === "none" && classified.kind === "opt_out")) {
     return { intent: "decline", proposedDate, proposedFeeMinor, questions, repitch: null, optOut: true };
   }
   // A removal that is not a clean opt-out or a one-night move is for a person.

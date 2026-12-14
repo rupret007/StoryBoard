@@ -834,7 +834,7 @@ export function readCampaignReply(message: CampaignReplyMessage & { fromName?: s
   } else if (quoted.trim() && isForwardPointer(own)) {
     kind = "unclear"; confidence = 0.25;
     evidence.push("Only points at quoted mail; no own booking decision.");
-  } else if (classified.kind === "opt_out" || takeOff === "opt_out") {
+  } else if (takeOff === "opt_out" || (takeOff === "none" && classified.kind === "opt_out")) {
     kind = "opt_out"; confidence = 1;
     evidence.push("Asks not to be contacted.");
   } else if (classified.kind === "needs_info" && takeOff !== "none") {
