@@ -48,6 +48,7 @@ export function InvoiceView({ draft }: { draft: ShowInvoiceDraft }) {
             <h3 className="font-semibold">Bill to</h3>
             {[draft.billTo.name, draft.billTo.organization, draft.billTo.address, draft.billTo.email]
               .map((line, index) => line ? <p key={index} className="[overflow-wrap:anywhere]">{line}</p> : null)}
+            {draft.billTo.name || draft.billTo.organization || draft.billTo.email ? null : <p>Not recorded</p>}
           </div>
           <div className="min-w-0">
             <h3 className="font-semibold">Show</h3>
@@ -69,7 +70,7 @@ export function InvoiceView({ draft }: { draft: ShowInvoiceDraft }) {
             <dt>{draft.kind === "invoice" ? "Total" : "Deposit requested"}</dt>
             <dd className="font-semibold tabular-nums">{money(draft.totalMinor)}</dd>
           </div>
-          {draft.depositMinor != null && draft.kind === "invoice" ? (
+          {draft.depositMinor != null && draft.depositMinor > draft.depositReceivedMinor && draft.kind === "invoice" ? (
             <div className="flex justify-between gap-3">
               <dt>Deposit{draft.depositDueOn ? `, due ${draft.depositDueOn}` : ""}</dt>
               <dd className="tabular-nums">{money(draft.depositMinor)}</dd>
