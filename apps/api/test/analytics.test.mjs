@@ -264,7 +264,7 @@ test("holds, bookings, replies, settlements and invoice drafts are recorded with
     ["reply_classified", REAL, { category: "decline", source: "person" }],
     ["reply_classified", REAL, { category: "offer", source: "rules" }],
     ["show_settled", REAL, { status: "finalized", outcome: "net_negative" }],
-    ["invoice_draft_created", REAL, { show_id: ROW, kind: "invoice" }]
+    ["invoice_draft_viewed", REAL, { show_id: ROW, kind: "invoice" }]
   ]);
   const payload = JSON.stringify(events);
   for (const secret of ["venue.example", "40000", "$400", "-5"]) assert.equal(payload.includes(secret), false, secret);

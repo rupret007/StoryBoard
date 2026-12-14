@@ -89,7 +89,7 @@ const EVENT_SPECS = {
   hold_confirmed: { band_id: id, opportunity_id: id, source: oneOf("manual", "reply", "slate") },
   booking_confirmed: { band_id: id, opportunity_id: id, source: oneOf("deal", "booked", "stage") },
   money_page_viewed: { band_id: id },
-  invoice_draft_created: { band_id: id, show_id: id, kind: oneOf(...SHOW_INVOICE_KINDS) },
+  invoice_draft_viewed: { band_id: id, show_id: id, kind: oneOf(...SHOW_INVOICE_KINDS) },
   manager_suggestion_feedback: { band_id: id, helpful: bool }
 } as const;
 

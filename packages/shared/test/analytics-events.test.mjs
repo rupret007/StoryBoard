@@ -19,7 +19,7 @@ const OTHER = "0190f2a4-7c1e-7d2b-9a3f-abcdefabcdef";
 
 const FUNNEL = [
   "sign_in_succeeded", "band_created", "band_joined", "today_opened", "pitch_drafted", "pitch_approved", "reply_classified",
-  "hold_confirmed", "booking_confirmed", "show_settled", "money_page_viewed", "invoice_draft_created", "manager_suggestion_feedback"
+  "hold_confirmed", "booking_confirmed", "show_settled", "money_page_viewed", "invoice_draft_viewed", "manager_suggestion_feedback"
 ];
 
 /** One valid value for a spec, so every allow-list is exercised. */

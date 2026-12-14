@@ -71,7 +71,8 @@ export class ShowMoneyController {
     await this.roles.assertMinRole(op.id, artistId, "member");
     const { kind } = this.parse(invoiceQuery, query);
     const draft = await this.money.invoiceDraft(artistId, eventId, kind);
-    this.analytics?.captureFor(op, artistId, "invoice_draft_created", { show_id: eventId, kind });
+    // A read, not a creation. Viewers never get here: the role check above refuses them.
+    this.analytics?.captureFor(op, artistId, "invoice_draft_viewed", { show_id: eventId, kind });
     return draft;
   }
 }
