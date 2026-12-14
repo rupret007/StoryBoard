@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { approvalAge, approvalEmailPreviews, approvalOneStep, bookingCopyLintViolations, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const preview = loadWebModule("../src/app/(app)/approvals/approval-email-preview.tsx", {
@@ -22,7 +22,7 @@ function load({ respond = async (path) => path.endsWith("/execute") ? {
   const pitchSends = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react } });
   const { ApprovalsClient } = loadWebModule("../src/app/(app)/approvals/approvals-client.tsx", {
     imports: {
-      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION },
+      "@storyboard/shared": { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION },
       "@storyboard/ui": { Badge: "span", EmptyState: "div", SurfaceCard: "section" },
       "lucide-react": { CircleAlert: icon, CircleCheck: icon, Info: icon, Play: icon, Shield: icon, ShieldCheck: icon, TriangleAlert: icon },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
@@ -277,6 +277,66 @@ test("a campaign changed during approve and send tells the operator to review th
   assert.match(copy, /campaign or a recipient has changed.*Open the campaign/i);
   assert.doesNotMatch(copy, /Gmail|trying again|Retry approved send/);
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+});
+
+const INCOMPLETE_PITCH = "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing. Nothing was sent.";
+const incompletePitch = () => Object.assign(new Error(INCOMPLETE_PITCH), { status: 400 });
+
+test("a saved pitch refused at approve names the missing follow-up date instead of a generic refusal", async () => {
+  const { component, calls } = load({ respond: async () => { throw incompletePitch(); } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+
+  const copy = words(render(component, queue([approval()])));
+  assert.match(copy, /saved details are incomplete or invalid: the follow-up date for a recipient is missing\. Ask for the saved pitch to be repaired, then try again\./);
+  assert.doesNotMatch(copy, /StoryBoard refused this pitch|Could not confirm your approval|Retry approved send/);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
+});
+
+test("an approved pitch refused at execute shows the specific reason once, with a repair step", async () => {
+  const { component, calls } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw incompletePitch();
+    return { status: "approved", executionAttemptedAt: null };
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+
+  const after = render(component, queue([]));
+  const copy = words(after);
+  assert.match(copy, /booker@example\.test.*Not sent/);
+  assert.match(copy, /the follow-up date for a recipient is missing\. Nothing was sent\. Ask for the saved pitch to be repaired, then try again\./);
+  assert.equal(copy.match(/Nothing was sent/g).length, 1, "the server's trailing sentence is not repeated");
+  assert.doesNotMatch(copy, /StoryBoard refused this pitch|Check Gmail/);
+  assert.equal(button(after, "Retry approved send"), undefined);
+  assert.deepEqual(bookingCopyLintViolations(copy), []);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
+});
+
+test("Approve only shows the saved-pitch problem instead of an unconfirmed decision", async () => {
+  const { component } = load({ respond: async () => { throw incompletePitch(); } });
+  button(render(component, queue([approval()])), "Approve only").props.onClick();
+  await settle();
+  const copy = words(render(component, queue([approval()])));
+  assert.match(copy, /the follow-up date for a recipient is missing\. Nothing was sent\. Ask for the saved pitch to be repaired, then try again\./);
+  assert.doesNotMatch(copy, /couldn’t confirm your decision/);
+});
+
+test("sendRefusal and reviewResult map the saved-pitch prefix and leave other refusals as they were", () => {
+  const { sendRefusal, reviewResult } = loadWebModule("../src/app/(app)/approvals/pitch-sends.tsx", { imports: { react: { useState: () => [], useRef: () => ({}) } } });
+  assert.deepEqual({ ...sendRefusal(incompletePitch()) }, {
+    reason: "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing.",
+    nextStep: "Ask for the saved pitch to be repaired, then try again."
+  });
+  assert.equal(sendRefusal(Object.assign(new Error(INCOMPLETE_PITCH), { status: 409 })), null);
+  assert.equal(sendRefusal(Object.assign(new Error("Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."), { status: 400 })), null);
+  assert.equal(sendRefusal(Object.assign(new Error("BAD_REQUEST"), { status: 400 })).reason, "StoryBoard refused this pitch.");
+  assert.equal(sendRefusal(Object.assign(new Error("This booking is closed. Nothing was sent."), { status: 400 })).reason, "This booking is closed.");
+
+  const result = reviewResult(approval(), { status: "approved", executionAttemptedAt: null, payload: {} }, sendRefusal(incompletePitch()));
+  assert.equal(result.retry, false);
+  assert.deepEqual([...result.messages.map(({ text }) => text)], ["Not sent"]);
+  assert.equal(result.nextStep, "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing. Nothing was sent. Ask for the saved pitch to be repaired, then try again.");
 });
 
 test("the saved send outcome takes precedence over an execute refusal", async () => {

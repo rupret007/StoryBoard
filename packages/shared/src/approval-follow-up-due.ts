@@ -210,6 +210,26 @@ export function campaignFollowUpUnresolvedMessage(problems: readonly CampaignFol
   return `${OUTBOUND_PAYLOAD_INVALID_PREFIX}: the follow-up date for a recipient is missing, and ${detail}. Nothing was sent.`;
 }
 
+/** The next step shown beside a refused saved pitch. */
+export const SAVED_PITCH_REPAIR_STEP = "Ask for the saved pitch to be repaired, then try again.";
+
+/**
+ * The specific reason, without the trailing "Nothing was sent.", when an API
+ * error is a 400 refusing a saved pitch's details. Null for anything else.
+ */
+export function savedPitchRefusalReason(cause: unknown): string | null {
+  if (!isRecord(cause) && !(cause instanceof Error)) return null;
+  const { status, message } = cause as { status?: unknown; message?: unknown };
+  if (status !== 400 || typeof message !== "string" || !message.startsWith(OUTBOUND_PAYLOAD_INVALID_PREFIX)) return null;
+  return message.replace(/\s*Nothing was sent\.\s*$/, "").trim();
+}
+
+/** The full operator line for a refused saved pitch, or null. */
+export function savedPitchRefusalText(cause: unknown): string | null {
+  const reason = savedPitchRefusalReason(cause);
+  return reason ? `${reason} Nothing was sent. ${SAVED_PITCH_REPAIR_STEP}` : null;
+}
+
 /** Issue paths and codes only, safe to log: no addresses, bodies or messages. */
 export function outboundPayloadIssueSummary(issues: readonly IssueLike[]): { path: string; code: string }[] {
   return issues.slice(0, 10).map((issue) => ({

@@ -11,7 +11,10 @@ import {
   outboundEmailBatchPayloadSchema,
   outboundPayloadInvalidMessage,
   outboundPayloadIssueSummary,
-  repairCampaignFollowUpDueAt
+  repairCampaignFollowUpDueAt,
+  SAVED_PITCH_REPAIR_STEP,
+  savedPitchRefusalReason,
+  savedPitchRefusalText
 } from "../dist/index.js";
 
 const now = new Date("2026-12-14T15:00:00.000Z");
@@ -147,6 +150,19 @@ test("a readable 400 body survives operatorApiErrorMessage unchanged", () => {
   assert.equal(message, "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing, and StoryBoard could not find that recipient in its campaign to set one. Nothing was sent.");
   const body = JSON.stringify({ message, error: "Bad Request", statusCode: 400 });
   assert.equal(operatorApiErrorMessage(body, "fallback"), message);
+});
+
+test("web helpers recognize only a 400 refusing a saved pitch", () => {
+  const message = "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing. Nothing was sent.";
+  const apiError = Object.assign(new Error(message), { status: 400 });
+  assert.equal(savedPitchRefusalReason(apiError), "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing.");
+  assert.equal(savedPitchRefusalText({ status: 400, message }),
+    `This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing. Nothing was sent. ${SAVED_PITCH_REPAIR_STEP}`);
+  assert.equal(SAVED_PITCH_REPAIR_STEP, "Ask for the saved pitch to be repaired, then try again.");
+  assert.equal(savedPitchRefusalReason({ status: 409, message }), null);
+  assert.equal(savedPitchRefusalReason({ status: 400, message: "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent." }), null);
+  assert.equal(savedPitchRefusalText(null), null);
+  assert.equal(savedPitchRefusalText("text"), null);
 });
 
 test("the log summary carries issue paths and codes only", () => {

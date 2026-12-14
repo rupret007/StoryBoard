@@ -1,6 +1,6 @@
 "use client";
 
-import { operatorActionErrorMessage, quickApprovalView, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
+import { operatorActionErrorMessage, quickApprovalView, savedPitchRefusalText, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -60,7 +60,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {
-      setError(operatorActionErrorMessage(cause, UNCONFIRMED_APPROVAL_DECISION));
+      setError(savedPitchRefusalText(cause) ?? operatorActionErrorMessage(cause, UNCONFIRMED_APPROVAL_DECISION));
     } finally {
       setBusy(null);
     }

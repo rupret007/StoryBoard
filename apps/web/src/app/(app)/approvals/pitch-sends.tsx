@@ -1,6 +1,6 @@
 "use client";
 
-import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage } from "@storyboard/shared";
+import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, SAVED_PITCH_REPAIR_STEP, savedPitchRefusalReason } from "@storyboard/shared";
 import { useRef, useState, type ReactNode } from "react";
 import type { apiFetch } from "@/lib/api";
 import type { ApprovalLifecycleItem, ApprovalRequest } from "@/lib/types";
@@ -28,7 +28,7 @@ export function pitchSendChoice(approval: ApprovalLifecycleItem) {
   return approvalOneStep(SEND_EMAIL, emails);
 }
 
-type SendResult = {
+export type SendResult = {
   approval: ApprovalLifecycleItem;
   messages: { to: string | null; subject: string | null; text: string }[];
   retry: boolean;
@@ -36,11 +36,14 @@ type SendResult = {
   review?: "needs-reconciliation" | "execution-in-progress";
 };
 
-type SendRefusal = { reason: string; nextStep: string };
+export type SendRefusal = { reason: string; nextStep: string };
 
-function sendRefusal(cause: unknown): SendRefusal | null {
+export function sendRefusal(cause: unknown): SendRefusal | null {
   const { status, message } = record(cause);
   if (status !== 400) return null;
+  // A saved pitch with missing or unreadable details: show the specific problem.
+  const savedPitch = savedPitchRefusalReason(cause);
+  if (savedPitch) return { reason: savedPitch, nextStep: SAVED_PITCH_REPAIR_STEP };
   // The Gmail readiness guard refuses before the execution claim and can
   // clear after a band owner connects Gmail. Other 400s need review.
   if (message === "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.") {
@@ -69,7 +72,7 @@ function sendRefusal(cause: unknown): SendRefusal | null {
   return { reason: "StoryBoard refused this pitch.", nextStep: "Review the approval and booking details." };
 }
 
-function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, refusal: SendRefusal | null): SendResult {
+export function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, refusal: SendRefusal | null): SendResult {
   const execution = record(record(receipt?.payload).executionResult);
   const byRecipient = new Map((Array.isArray(execution.sent) ? execution.sent : []).map((entry) => {
     const result = record(entry);
