@@ -8,10 +8,17 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional
 } from "@nestjs/common";
 import {
+  campaignFollowUpRepairNeeded,
+  campaignFollowUpUnresolvedMessage,
+  isCampaignOutboundActionType,
+  repairCampaignFollowUpDueAt,
+  type CampaignFollowUpChange,
+  type CampaignFollowUpLookup,
   calendarHoldBatchPayloadSchema,
   bookingReplyConfirmPayloadSchema,
   driveEnsureFolderPayloadSchema,
@@ -115,10 +122,13 @@ type ApprovalTransactionClient = Pick<
   | "approvalReconciliation"
   | "auditEvent"
   | "bandEvent"
+  | "bookingCampaign"
   | "bookingReply"
   | "bookingOpportunity"
   | "managerRecommendation"
 >;
+
+const approvalLogger = new Logger("ApprovalsService");
 
 type EventLogisticsSource = NonNullable<
   ReturnType<typeof parseEventLogisticsApprovalSourceKey>
@@ -202,6 +212,21 @@ function approvalIntentMatches(
     stableJson(approvalIntentPayload(row.payload)) ===
       stableJson(approvalIntentPayload(spec.payload))
   );
+}
+
+/** The follow-up dates an existing approval already stores, so a repeat create with the same unfilled payload still matches. */
+function storedFollowUpLookup(payload: unknown): CampaignFollowUpLookup | null {
+  if (!isRecord(payload) || !isRecord(payload.campaign) || typeof payload.campaign.campaignId !== "string" ||
+      !Array.isArray(payload.campaign.recipients)) {
+    return null;
+  }
+  const recipients = new Map<string, string | null>();
+  for (const row of payload.campaign.recipients) {
+    if (isRecord(row) && typeof row.recipientId === "string") {
+      recipients.set(row.recipientId, typeof row.followUpDueAt === "string" ? row.followUpDueAt : null);
+    }
+  }
+  return { campaignId: payload.campaign.campaignId, defaultFollowUpDays: null, recipients };
 }
 
 export function parseOutboundPayload(payload: unknown) {
@@ -503,6 +528,59 @@ export class ApprovalsService {
     }
   }
 
+  /**
+   * Every campaign pitch approval is stored with a follow-up date for each
+   * campaign recipient. A missing date is filled in this transaction from the
+   * recipient's own date, else now + the campaign's default follow-up days.
+   * When the campaign or recipient cannot be found, the approval is refused
+   * with a readable 400 instead of being stored invalid. Follow-up approvals
+   * (a `followUp` block, recipientId only) are left alone.
+   */
+  private async normalizeCampaignFollowUps(
+    tx: ApprovalTransactionClient,
+    artistId: string,
+    spec: ApprovalCreateSpec,
+    now: Date
+  ): Promise<{ spec: ApprovalCreateSpec; changes: CampaignFollowUpChange[] }> {
+    if (!isCampaignOutboundActionType(spec.actionType)) return { spec, changes: [] };
+    const needed = campaignFollowUpRepairNeeded(spec.payload);
+    if (!needed) return { spec, changes: [] };
+    const campaign = needed.campaignId
+      ? await tx.bookingCampaign.findFirst({
+          where: { id: needed.campaignId, artistId },
+          select: {
+            id: true,
+            defaultFollowUpDays: true,
+            recipients: {
+              where: { id: { in: needed.recipientIds } },
+              select: { id: true, followUpDueAt: true }
+            }
+          }
+        })
+      : null;
+    const lookup: CampaignFollowUpLookup | null = campaign
+      ? {
+          campaignId: campaign.id,
+          defaultFollowUpDays: campaign.defaultFollowUpDays,
+          recipients: new Map(campaign.recipients.map((row) => [row.id, row.followUpDueAt]))
+        }
+      : null;
+    const repair = repairCampaignFollowUpDueAt(spec.payload, lookup, now);
+    if (repair.problems.length) {
+      approvalLogger.warn(`Refused a campaign pitch approval missing follow-up dates ${JSON.stringify({
+        actionType: spec.actionType,
+        campaignFound: Boolean(campaign),
+        problems: repair.problems.map((problem) => problem.code)
+      })}`);
+      throw new BadRequestException(campaignFollowUpUnresolvedMessage(repair.problems));
+    }
+    approvalLogger.warn(`Filled missing follow-up dates on a campaign pitch approval ${JSON.stringify({
+      actionType: spec.actionType,
+      filled: repair.changes.length
+    })}`);
+    return { spec: { ...spec, payload: repair.payload as Record<string, unknown> }, changes: repair.changes };
+  }
+
   private async createManyWithClient(
     tx: ApprovalTransactionClient,
     artistId: string,
@@ -512,8 +590,10 @@ export class ApprovalsService {
     const rows: ApprovalRequest[] = [];
     const createdIds: string[] = [];
     const recommendationIds = new Set<string>();
+    const now = new Date();
 
-    for (const spec of specs) {
+    for (const original of specs) {
+      const { spec, changes: followUpChanges } = await this.normalizeCampaignFollowUps(tx, artistId, original, now);
       const data = {
         artistId,
         title: spec.title,
@@ -538,7 +618,11 @@ export class ApprovalsService {
           update: {}
         });
         created = row.id === candidateId;
-        if (!approvalIntentMatches(row, spec)) {
+        const sameIntent = approvalIntentMatches(row, spec) || (followUpChanges.length > 0 && approvalIntentMatches(row, {
+          ...original,
+          payload: repairCampaignFollowUpDueAt(original.payload, storedFollowUpLookup(row.payload), now).payload as Record<string, unknown>
+        }));
+        if (!sameIntent) {
           throw new BadRequestException(
             "Approval source key is already used for different work"
           );
@@ -588,7 +672,13 @@ export class ApprovalsService {
             action: "approval.created",
             actorLabel: spec.proposedBy ?? "system",
             actorOperatorId: spec.actorOperatorId ?? null,
-            metadata: { title: row.title, actionType: row.actionType }
+            metadata: {
+              title: row.title,
+              actionType: row.actionType,
+              ...(followUpChanges.length
+                ? { followUpDueAtFilled: followUpChanges.map(({ recipientId, source }) => ({ recipientId, source })) }
+                : {})
+            }
           }
         });
       }

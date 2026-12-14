@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Logger } from "@nestjs/common";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const load = async (path) => {
+  const module = await import(pathToFileURL(join(dir, "..", "dist", path)).href);
+  return module.default ?? module;
+};
+const { ApprovalsService } = await load("approvals/approvals.service.js");
+
+const forbidden = (label) => async () => { throw new Error(`${label} must not run`); };
+const drafts = [{ message: { to: "booker@example.test", subject: "Private subject", body: "Private body" } }];
+const pitch = (recipients, extra = {}) => ({
+  drafts: drafts.map((draft) => ({ ...draft })),
+  campaign: { campaignId: "campaign-1", deliveryMode: "send_on_execution", recipients },
+  ...extra
+});
+
+function harness({ campaign = { id: "campaign-1", defaultFollowUpDays: 7, recipients: [{ id: "recipient-1", followUpDueAt: null }] }, existing = null } = {}) {
+  const lookups = [];
+  const created = [];
+  const audits = [];
+  const tx = {
+    bookingCampaign: {
+      findFirst: async (args) => {
+        lookups.push(args);
+        if (!campaign || args.where.id !== campaign.id || args.where.artistId !== "band-a") return null;
+        return { ...campaign, recipients: campaign.recipients.filter((row) => args.select.recipients.where.id.in.includes(row.id)) };
+      }
+    },
+    approvalRequest: {
+      create: async ({ data }) => {
+        const row = { id: `approval-${created.length + 1}`, ...data };
+        created.push(row);
+        return row;
+      },
+      upsert: async ({ create }) => {
+        if (existing) return existing;
+        const row = { ...create };
+        created.push(row);
+        return row;
+      }
+    },
+    auditEvent: { create: async ({ data }) => { audits.push(data); return data; } }
+  };
+  const service = new ApprovalsService({ client: {} }, { log: forbidden("audit") }, {}, { enqueueApprovalNotify: forbidden("notify") });
+  return { service, tx, lookups, created, audits };
+}
+
+test("createMany fills a missing campaign follow-up date from the campaign default inside the transaction", async (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  const { service, tx, lookups, created, audits } = harness();
+  const before = Date.now();
+  const [row] = await service.createMany("band-a", [{
+    title: "Send 1 pitch email(s)", actionType: "outbound_email_send_batch", status: "pending",
+    payload: pitch([{ recipientId: "recipient-1" }])
+  }], { tx });
+  const due = Date.parse(row.payload.campaign.recipients[0].followUpDueAt);
+  assert.ok(due >= before + 7 * 86_400_000 && due <= Date.now() + 7 * 86_400_000, "now + defaultFollowUpDays");
+  assert.deepEqual(row.payload.drafts, drafts, "drafts are stored exactly as given");
+  assert.equal(created.length, 1);
+  assert.deepEqual(lookups[0].where, { id: "campaign-1", artistId: "band-a" }, "the campaign lookup is scoped to the band");
+  assert.deepEqual(audits[0].metadata.followUpDueAtFilled, [{ recipientId: "recipient-1", source: "campaign_default" }]);
+  const logged = warn.mock.calls.map((call) => String(call.arguments[0])).join("\n");
+  assert.doesNotMatch(logged, /example\.test|Private/);
+});
+
+test("createMany prefers the recipient's own follow-up date", async (t) => {
+  t.mock.method(Logger.prototype, "warn", () => undefined);
+  const { service, tx } = harness({ campaign: { id: "campaign-1", defaultFollowUpDays: 7, recipients: [{ id: "recipient-1", followUpDueAt: new Date("2026-12-24T12:00:00.000Z") }] } });
+  const [row] = await service.createMany("band-a", [{
+    title: "Draft 1 pitch email(s)", actionType: "outbound_email_batch", payload: pitch([{ recipientId: "recipient-1", followUpDueAt: null }])
+  }], { tx });
+  assert.equal(row.payload.campaign.recipients[0].followUpDueAt, "2026-12-24T12:00:00.000Z");
+});
+
+test("createMany refuses a campaign pitch whose campaign cannot be found, with a readable 400 and nothing stored", async (t) => {
+  const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
+  for (const campaign of [null, { id: "campaign-1", defaultFollowUpDays: 7, recipients: [] }]) {
+    const { service, tx, created, audits } = harness({ campaign });
+    await assert.rejects(
+      service.createMany("band-a", [{ title: "Send", actionType: "outbound_email_send_batch", payload: pitch([{ recipientId: "recipient-1" }]) }], { tx }),
+      (error) => {
+        assert.equal(error.getStatus(), 400);
+        assert.equal(typeof error.getResponse().message, "string");
+        assert.match(error.message, /^This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing, and StoryBoard could not find .+\. Nothing was sent\.$/);
+        return true;
+      }
+    );
+    assert.deepEqual(created, []);
+    assert.deepEqual(audits, []);
+  }
+  assert.doesNotMatch(warn.mock.calls.map((call) => String(call.arguments[0])).join("\n"), /example\.test|Private/);
+});
+
+test("createMany leaves valid pitches, follow-ups and non-pitch approvals untouched without a campaign lookup", async () => {
+  const { service, tx, lookups, created, audits } = harness();
+  const valid = pitch([{ recipientId: "recipient-1", followUpDueAt: "2026-12-21T15:00:00.000Z" }]);
+  const followUp = {
+    drafts: drafts.map((draft) => ({ ...draft })),
+    followUp: { campaignId: "campaign-1", step: 1, deliveryMode: "draft_only", recipients: [{ recipientId: "recipient-1" }] }
+  };
+  const reply = { drafts: drafts.map((draft) => ({ ...draft })), bookingReplyId: "reply-1" };
+  const otherType = { campaign: { campaignId: "campaign-1", recipients: [{ recipientId: "recipient-1" }] } };
+  await service.createMany("band-a", [
+    { title: "Valid", actionType: "outbound_email_send_batch", payload: valid },
+    { title: "Follow-up", actionType: "outbound_email_send_batch", payload: followUp },
+    { title: "Reply", actionType: "outbound_email_batch", payload: reply },
+    { title: "Other", actionType: "booking_agent_reply_review", payload: otherType }
+  ], { tx });
+  assert.deepEqual(lookups, []);
+  assert.deepEqual(created.map((row) => row.payload), [valid, followUp, reply, otherType]);
+  assert.ok(audits.every((audit) => !("followUpDueAtFilled" in audit.metadata)));
+});
+
+test("a repeat create with the same unfilled payload still matches its stored, filled approval", async (t) => {
+  t.mock.method(Logger.prototype, "warn", () => undefined);
+  const existing = {
+    id: "approval-existing", artistId: "band-a", title: "Send", actionType: "outbound_email_send_batch", opportunityId: null, eventId: null,
+    managerRecommendationId: null, sourceKey: "campaign-key",
+    payload: pitch([{ recipientId: "recipient-1", followUpDueAt: "2026-12-01T00:00:00.000Z" }])
+  };
+  const { service, tx, audits } = harness({ existing });
+  const [row] = await service.createMany("band-a", [{
+    title: "Send", actionType: "outbound_email_send_batch", sourceKey: "campaign-key", payload: pitch([{ recipientId: "recipient-1" }])
+  }], { tx });
+  assert.equal(row.id, "approval-existing");
+  assert.deepEqual(audits, [], "no new approval was created");
+});
