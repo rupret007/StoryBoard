@@ -176,3 +176,57 @@ test("the band-signed starter stays until a member signs, and stops when the sig
   assert.equal(after.voice, "not_set");
   assert.doesNotMatch(after.preview.body, /Sam/);
 });
+
+test("networking isolates identical artist names and preserves pending copy after the signer leaves", async () => {
+  const { NetworkingService } = await load("networking/networking.service.js");
+  const left = await band("network-left");
+  const right = await band("network-right");
+  const fixture = async (ctx, person, signerName) => {
+    const id = ctx.artist.id;
+    await ctx.voice.save(id, { signerOperatorId: person.id, signerName, signOff: "vary", tone: "plain" }, actor(ctx));
+    const service = new NetworkingService(prisma, ctx.approvals, { get: () => undefined });
+    const row = await service.create(id, {
+      kind: "band", name: "Example Group", contact: { fullName: "Sam", email: "sam@example.test" }
+    }, actor(ctx));
+    assert.equal(row.draftFacts.signerName, signerName);
+    return { id, service, row, expectedIdentityKey: row.draftFacts.identityKey };
+  };
+  const a = await fixture(left, left.member, "Sam");
+  const b = await fixture(right, right.owner, "Jeff");
+  assert.notEqual(a.expectedIdentityKey, b.expectedIdentityKey);
+  const prepare = (item, key) => item.service.prepare(item.id, item.row.id, { expectedIdentityKey: key }, actor(item === a ? left : right));
+  await assert.rejects(prepare(a, b.expectedIdentityKey), /signer changed/);
+  assert.equal(await client.networkTouch.count({ where: { artistId: a.id } }), 0);
+  const pending = await prepare(a, a.expectedIdentityKey);
+  assert.match(pending.preview.body, /I'm Sam with Stalemate/);
+  assert.doesNotMatch(pending.preview.body, /Rad Dad|DFW|Jeff/);
+  await left.approvals.approve(a.id, pending.approval.id, "Owner", left.owner.id);
+  await client.artistMembership.deleteMany({ where: { artistId: a.id, operatorId: left.member.id } });
+  const current = await a.service.get(a.id, a.row.id);
+  assert.equal(current.draftFacts.signerName, null);
+  assert.notEqual(current.draftFacts.identityKey, a.expectedIdentityKey);
+  const saved = await client.approvalRequest.findUniqueOrThrow({ where: { id: pending.approval.id } });
+  assert.equal(saved.status, "approved");
+  assert.equal(saved.actionType, "outbound_email_batch");
+  assert.equal(saved.payload.drafts[0].message.body, pending.preview.body);
+  await assert.rejects(left.approvals.executeApproved(a.id, saved.id, "Owner", { actorOperatorId: left.owner.id }), /signer changed/i);
+  const refused = await client.approvalRequest.findUniqueOrThrow({ where: { id: saved.id } });
+  assert.equal(refused.executionAttemptedAt, null);
+  assert.deepEqual(refused.payload, saved.payload);
+  assert.equal(refused.status, "expired");
+  assert.equal((await a.service.get(a.id, a.row.id)).nextStep.state, "starter");
+  assert.equal(await client.auditEvent.count({ where: { artistId: a.id, aggregateId: saved.id, action: "approval.expired" } }), 1);
+  assert.equal(left.mailbox.messagesFor("sam@example.test").length, 0);
+  await client.operator.update({ where: { id: right.owner.id }, data: { name: "Renamed Owner" } });
+  await assert.rejects(prepare(b, b.expectedIdentityKey), /signer changed/);
+  const fallback = await b.service.get(b.id, b.row.id);
+  const fresh = await prepare(b, fallback.draftFacts.identityKey);
+  assert.match(fresh.preview.body, /\n\nStalemate$/);
+  assert.doesNotMatch(fresh.preview.body, /Rad Dad|DFW|Jeff|Renamed Owner/);
+  await client.operator.update({ where: { id: right.owner.id }, data: { name: "Jeff Example" } });
+  await assert.rejects(right.approvals.approve(b.id, fresh.approval.id, "Owner", right.owner.id), /signer changed/i);
+  const beforeApproval = await client.approvalRequest.findUniqueOrThrow({ where: { id: fresh.approval.id } });
+  assert.equal(beforeApproval.status, "expired");
+  assert.equal(beforeApproval.approvedAt, null);
+  assert.equal(right.mailbox.messagesFor("sam@example.test").length, 0);
+});

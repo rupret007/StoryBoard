@@ -47,6 +47,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { withComplianceHooks } from "../booking-agent/outbound-compliance";
 import { assertNotOptedOut, assertVenuesContactable } from "../booking/venue-do-not-contact";
 import { PrismaService } from "../prisma/prisma.service";
+import { loadNetworkIdentity } from "./network-identity";
 import { networkDraftEnvelope } from "./networking-execute-guard";
 
 const DAY_MS = 86_400_000;
@@ -289,7 +290,7 @@ export class NetworkingService {
       select: { venueId: true }
     });
     const optOuts = await db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } });
-    const artist = await db.artist.findFirst({ where: { id: artistId }, select: { name: true } });
+    const identity = await loadNetworkIdentity(db, artistId);
     const profile = await db.artistBookingProfile.findUnique({ where: { artistId }, select: { genres: true } });
     const shows = await db.bandEvent.findMany({
       where: { artistId, status: "confirmed", startsAt: { gte: now, lte: showEnd } },
@@ -312,11 +313,11 @@ export class NetworkingService {
       where: { artistId, kind: "first_pitch", status: { in: [...RECENT_PITCH] } },
       select: { targetEmail: true, updatedAt: true, status: true }
     });
-    return { connections, touches, ledger, sprints, opportunities, optOuts, artist, profile, shows, openApprovals, deliveries, pitches, since7, now, artistId };
+    return { connections, touches, ledger, sprints, opportunities, optOuts, identity, profile, shows, openApprovals, deliveries, pitches, since7, now, artistId };
   }
 
   private compose(loaded: Awaited<ReturnType<NetworkingService["load"]>>) {
-    const { connections, touches, ledger, sprints, opportunities, optOuts, artist, shows, openApprovals, deliveries, pitches, since7, now, artistId } = loaded;
+    const { connections, touches, ledger, sprints, opportunities, optOuts, identity, shows, openApprovals, deliveries, pitches, since7, now, artistId } = loaded;
     const byConnection = new Map<string, TouchRow[]>();
     for (const touch of touches) {
       const list = byConnection.get(touch.connectionId) ?? [];
@@ -365,7 +366,7 @@ export class NetworkingService {
       if (!(RECENT_PITCH as readonly string[]).includes(pitch.status)) continue;
       noteMailbox(pitch.targetEmail, null, pitch.updatedAt);
     }
-    const artistName = artist?.name?.trim() || "The band";
+    const { artistName, signerName, identityKey } = identity;
     const bandGenres = loaded.profile?.genres ?? [];
 
     const project = (connection: ConnectionRow) => {
@@ -427,8 +428,8 @@ export class NetworkingService {
         const at = touchEffectiveAt(touch);
         return at && (!latest || at > latest) ? at : latest;
       }, null);
-      const draftFacts: StarterContext & { starterSubject: string | null } = {
-        artistName,
+      const draftFacts: StarterContext & { identityKey: string; starterSubject: string | null } = {
+        artistName, signerName, identityKey,
         theirName: connection.name,
         firstName,
         kind: connection.kind,
@@ -772,6 +773,10 @@ export class NetworkingService {
       if (!connection) throw new NotFoundException("Connection not found.");
       await assertVenuesContactable(tx, artistId, staffedVenueIds(connection));
       await assertNotOptedOut(tx, artistId, [email], "Nothing was prepared.");
+      // Generated requests use the current voice. Edited copy must match its preview.
+      if ((input.body || input.expectedIdentityKey !== undefined) && input.expectedIdentityKey !== row.draftFacts.identityKey) {
+        throw new ConflictException("The band or signer changed. Review a fresh draft. Nothing was prepared.");
+      }
       if (Boolean(input.subject) !== Boolean(input.body)) {
         throw new BadRequestException("Edit the subject and the note together, or leave both blank. Nothing was prepared.");
       }
@@ -782,14 +787,16 @@ export class NetworkingService {
       const role = row.nextStep.state === "nudge" ? "nudge" : "starter";
       const template = role === "nudge"
         ? networkNudgeDraft({
-          artistName: row.draftFacts.artistName, theirName: row.name, firstName: row.draftFacts.firstName,
+          signerName: row.draftFacts.signerName, artistName: row.draftFacts.artistName, theirName: row.name, firstName: row.draftFacts.firstName,
           kind: row.kind, starterSubject: row.draftFacts.starterSubject ?? `Hello from ${row.draftFacts.artistName}`
         })
         : conversationStarterDraft({ ...row.draftFacts, ask });
       const written = input.subject && input.body
         ? { subject: input.subject, body: input.body, evidence: template.evidence }
         : template;
-      if (networkDraftProblems(written, role).length) throw new BadRequestException("Nothing was prepared.");
+      const problems = networkDraftProblems(written, role, row.draftFacts.signerName ?? row.draftFacts.artistName);
+      if (problems.includes("signature")) throw new BadRequestException("Use the signature shown for this band. Nothing was prepared.");
+      if (problems.length) throw new BadRequestException("Nothing was prepared.");
       if (input.subject && input.body) {
         // Template drafts only state claims they have evidence for. A person's
         // edit can add one, so check the words against the same record.
@@ -814,7 +821,10 @@ export class NetworkingService {
       const [approval] = await this.approvals.createMany(artistId, [{
         title: `${row.nextStep.state === "nudge" ? "Draft nudge" : "Draft hello"} - ${row.name} (${NETWORK_ASK_LABELS[ask]})`,
         actionType: "outbound_email_batch",
-        payload: { drafts: [{ message: { to: email, subject: hooked.subject, body: hooked.body, ...(headers ? { headers } : {}) } }] },
+        payload: {
+          networkIdentityKey: row.draftFacts.identityKey,
+          drafts: [{ message: { to: email, subject: hooked.subject, body: hooked.body, ...(headers ? { headers } : {}) } }]
+        },
         sourceKey: networkSourceKey(connectionId, touch.id),
         proposedBy: actor.actorLabel,
         actorOperatorId: actor.actorOperatorId

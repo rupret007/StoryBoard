@@ -26,7 +26,7 @@ const priorityInput = (over = {}) => ({
   bandGenres: [], theirGenres: [], touches: [], introducedById: null, ...over
 });
 const starter = (over = {}) => ({
-  artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", ask: "co_bill",
+  artistName: "Rad Dad", signerName: "Jeff", theirName: "Bad Genes", firstName: null, kind: "band", ask: "co_bill",
   city: null, playedVenue: null, introducerName: null, openWeOwe: null, linkedShow: null, ...over
 });
 
@@ -151,6 +151,25 @@ test("splitActNames keeps band-name punctuation and drops our own name", () => {
   assert.deepEqual(splitActNames("Open Mic with Rad Dad", "rad dad"), []);
 });
 
+test("network copy uses only the selected signer and current band, even for familiar names", () => {
+  for (const signerName of ["Mary-Ann O'Neil", "Ren\u00e9e", null]) {
+    for (const artistName of ["Rad Dad", "Stalemate", "Night Owls"]) {
+      const ctx = starter({ artistName, signerName, kind: "promoter", ask: "hello", city: "Austin" });
+      const signature = signerName ?? artistName;
+      for (const [role, draft] of [
+        ["starter", conversationStarterDraft(ctx)],
+        ["nudge", networkNudgeDraft({ ...ctx, starterSubject: "Hello" })]
+      ]) {
+        assert.equal(draft.body.split("\n").at(-1), signature);
+        assert.ok(draft.body.includes(artistName));
+        assert.doesNotMatch(draft.body, /Jeff|DFW|Austin/);
+        assert.deepEqual(networkDraftProblems(draft, role, signature), []);
+        assert.ok(networkDraftProblems({ ...draft, body: draft.body + "\nJeff" }, role, signature).includes("signature"));
+      }
+    }
+  }
+});
+
 test("conversation starters use only record evidence, sound like Jeff, and pass the copy lint", () => {
   const evidence = {
     playedVenue: { name: "Tower Theatre", lastSeenOn: "Jan 12" },
@@ -168,8 +187,8 @@ test("conversation starters use only record evidence, sound like Jeff, and pass 
         assert.ok(draft.body.trim());
         assert.doesNotMatch(`${draft.subject}\n${draft.body}`, /undefined|null|\$\{|—/);
         assert.equal(draft.body.trim().endsWith("Jeff"), true);
-        assert.deepEqual(networkDraftProblems(draft), [], `${kind} ${ask} ${facts.playedVenue ? "evidence" : "plain"}: ${networkDraftProblems(draft).join(",")}\n${draft.body}`);
-        assert.deepEqual(networkDraftVoiceProblems(draft), []);
+        assert.deepEqual(networkDraftProblems(draft, "starter", "Jeff"), [], `${kind} ${ask} ${facts.playedVenue ? "evidence" : "plain"}: ${networkDraftProblems(draft, "starter", "Jeff").join(",")}\n${draft.body}`);
+        assert.deepEqual(networkDraftVoiceProblems(draft, "starter", "Jeff"), []);
       }
     }
   }
@@ -201,18 +220,18 @@ test("conversation starters use only record evidence, sound like Jeff, and pass 
   }));
   assert.match(opener.body, /show at Tower Theatre on June 16, want to open it/);
   assert.match(conversationStarterDraft(starter({ ask: "opener" })).body, /into opening a show for us sometime/);
-  const nudge = networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Re: Bad Genes and Rad Dad" });
+  const nudge = networkNudgeDraft({ artistName: "Rad Dad", signerName: "Jeff", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Re: Bad Genes and Rad Dad" });
   assert.equal(nudge.subject, "Bad Genes and Rad Dad");
   assert.doesNotMatch(nudge.subject, /^re:/i);
   assert.match(nudge.body, /float my last message back up/);
-  assert.deepEqual(networkDraftProblems(nudge, "nudge"), []);
+  assert.deepEqual(networkDraftProblems(nudge, "nudge", "Jeff"), []);
   const shoot = conversationStarterDraft(starter({ kind: "scene", ask: "feature", sceneRole: "photographer" }));
   assert.match(shoot.body, /shoot shows/);
   const bad = {
     subject: "Quick synergy opportunity",
     body: "I hope this finds you well! I am reaching out to touch base about an exciting opportunity. Looking forward to it. Don't hesitate to circle back!\n\nBest regards,\nThe Team"
   };
-  const flagged = networkDraftVoiceProblems(bad);
+  const flagged = networkDraftVoiceProblems(bad, "starter", "Jeff");
   assert.ok(flagged.length >= 3, flagged.join(","));
   assert.ok(flagged.some((problem) => /hope|reaching out|opportunity|signature/i.test(problem)));
 });
@@ -227,30 +246,30 @@ test("drafts read like Jeff texting a peer: no meta talk, no duplicate band, one
         for (const facts of [{}, evidence, { linkedShow: show }, { openWeOwe: { what: "a slot" } }]) {
           const draft = conversationStarterDraft(starter({ kind, ask, firstName, sceneRole: kind === "scene" ? "blog" : null, ...facts }));
           const label = `${kind} ${ask}\n${draft.body}`;
-          assert.deepEqual(networkDraftProblems(draft), [], label);
+          assert.deepEqual(networkDraftProblems(draft, "starter", "Jeff"), [], label);
           assert.doesNotMatch(draft.body, metaOrStock, label);
           assert.match(draft.body, /\n\nJeff$/, label);
         }
       }
     }
     for (const firstName of [null, "Sam"]) {
-      const nudge = networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName, kind, starterSubject: "Re: Hello" });
-      assert.deepEqual(networkDraftProblems(nudge, "nudge"), [], `${kind} nudge\n${nudge.body}`);
+      const nudge = networkNudgeDraft({ artistName: "Rad Dad", signerName: "Jeff", theirName: "Bad Genes", firstName, kind, starterSubject: "Re: Hello" });
+      assert.deepEqual(networkDraftProblems(nudge, "nudge", "Jeff"), [], `${kind} nudge\n${nudge.body}`);
       assert.doesNotMatch(`${nudge.subject}\n${nudge.body}`, /\bre:|following up|sorry|still waiting|haven'?t heard/i);
       assert.equal(nudge.body.split("\n\n").length, 3);
     }
   }
 
   const quiet = conversationStarterDraft(starter({ ask: "hello" }));
-  assert.match(quiet.body, /^Hey,\n\nI'm Jeff, I play in Rad Dad and Stalemate around DFW\./);
+  assert.match(quiet.body, /^Hey,\n\nI'm Jeff with Rad Dad\./);
   assert.equal(quiet.evidence.length, 0);
   assert.doesNotMatch(quiet.body, /Tower|Sam|I saw you/);
 
   const stalemate = conversationStarterDraft(starter({ artistName: "Stalemate", ask: "hello" }));
-  assert.match(stalemate.body, /I play in Stalemate and Rad Dad around DFW/);
-  assert.doesNotMatch(stalemate.body, /Stalemate and Stalemate/);
+  assert.match(stalemate.body, /I'm Jeff with Stalemate/);
+  assert.doesNotMatch(stalemate.body, /Rad Dad|DFW/);
   const other = conversationStarterDraft(starter({ artistName: "Bad Genes", theirName: "Low Fi", ask: "hello" }));
-  assert.match(other.body, /I play in Bad Genes around DFW/);
+  assert.match(other.body, /I'm Jeff with Bad Genes/);
   assert.doesNotMatch(other.body, /Stalemate|Rad Dad/);
 
   assert.notEqual(
@@ -266,7 +285,7 @@ test("drafts read like Jeff texting a peer: no meta talk, no duplicate band, one
     "This note stays short.", "No favor here.", "I don't have a room to name.", "A short note, nothing big.",
     "I'm keeping this plain.", "I wanted to say hi.", "Feel free to write back.", "Let me know what you think.", "I'm writing to say hi."
   ]) {
-    const flagged = networkDraftVoiceProblems({ subject: "Hello from Rad Dad", body: `Hey,\n\nI'm Jeff and I play in Rad Dad around DFW. ${phrase} Would you be into swapping shows sometime, or sharing a bill?\n\nJeff` });
+    const flagged = networkDraftVoiceProblems({ subject: "Hello from Rad Dad", body: `Hey,\n\nI'm Jeff and I play in Rad Dad around DFW. ${phrase} Would you be into swapping shows sometime, or sharing a bill?\n\nJeff` }, "starter", "Jeff");
     assert.ok(flagged.length >= 1, phrase);
   }
 });
@@ -371,7 +390,7 @@ test("edited drafts must back introducer, slot, and venue claims with the record
     }
   }
   assert.deepEqual(networkDraftClaimProblems({ subject: "Bad Genes, a slot question", body: conversationStarterDraft(starter({ ask: "opener" })).body }, none), []);
-  assert.deepEqual(networkDraftClaimProblems(networkNudgeDraft({ artistName: "Rad Dad", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Hello" }), none), []);
+  assert.deepEqual(networkDraftClaimProblems(networkNudgeDraft({ artistName: "Rad Dad", signerName: "Jeff", theirName: "Bad Genes", firstName: null, kind: "band", starterSubject: "Hello" }), none), []);
 
   // Introducer
   assert.equal(networkDraftClaimProblems(edit("Sam said I should say hi."), none).length, 1);

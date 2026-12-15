@@ -33,7 +33,7 @@ test("an owner picks a named member, who signs with their own first name by defa
   const component = load(requests, refreshes);
   const props = { artistId: "test-band", canManage: true, isOwner: true, voice: view(), loadError: false };
   let tree = component.render(props);
-  assert.match(text(tree), /signed by the band until you pick a member/);
+  assert.match(text(tree), /Venue replies and networking notes use the band name until an owner picks a signer/);
   const [signer] = byType(tree, "select");
   assert.deepEqual(byType(signer, "option").map((option) => option.props.value), ["op-owner", "op-member"], "members without a name cannot sign");
   assert.equal(byType(tree, "input")[0].props.value, "Jeff");
@@ -55,7 +55,7 @@ test("members can check wording but only the owner changes who signs", async () 
   const component = load(requests, [], async () => ({ flags: [{ code: "dash", message: "Use a comma or period instead of a long dash.", excerpt: "Friday — sure" }] }));
   const props = { artistId: "test-band", canManage: true, isOwner: false, voice: view({ settings: { signerOperatorId: "op-member", signerName: "Sam", signOff: "Cheers", tone: "casual", updatedAt: "2026-12-04T00:00:00.000Z" }, active: true }), loadError: false };
   let tree = component.render(props);
-  assert.match(text(tree), /signed Sam\. First pitches keep their own template\./);
+  assert.match(text(tree), /Venue replies and networking notes are signed Sam\. First pitches keep their own template\./);
   assert.equal(byType(tree, "select").length, 0);
   assert.equal(buttonNamed(tree, "Save reply voice"), undefined);
   assert.equal(buttonNamed(tree, "Check the wording").props.disabled, true);
@@ -74,7 +74,7 @@ test("a signer who left, a load failure, and save errors are shown plainly", asy
   const component = load([], [], async () => { throw new Error("Pick a member of this band to sign replies."); });
   const left = { artistId: "test-band", canManage: true, isOwner: true, voice: view({ settings: { signerOperatorId: "gone", signerName: "Pat", signOff: "vary", tone: "casual", updatedAt: "2026-12-04T00:00:00.000Z" }, active: false }), loadError: false };
   const tree = component.render(left);
-  assert.match(text(tree), /no longer in the band, so answers are signed by the band/);
+  assert.match(text(tree), /no longer available\. Venue replies and networking notes use the band name/);
   buttonNamed(tree, "Save reply voice").props.onClick();
   await new Promise(setImmediate);
   assert.match(text(elements(component.render(left)).find(({ props: p }) => p?.role === "alert")), /Pick a member of this band/);

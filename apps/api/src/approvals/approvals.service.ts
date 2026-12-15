@@ -61,6 +61,7 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
+import { expireChangedNetworkIdentity, SIGNER_CHANGED } from "../networking/network-identity";
 import { assertNetworkDraftStillSendable } from "../networking/networking-execute-guard";
 import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { dateSlateHoldProblem } from "../booking/date-slate-rows";
@@ -1978,6 +1979,10 @@ export class ApprovalsService {
       if (approvalRow.actionType === "social_post_batch") {
         await assertSocialOwner(tx, artistId, actorOperatorId);
       }
+      if ((approvalRow.status === "pending" || approvalRow.status === "proposed") &&
+          await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId ?? null)) {
+        return "signer_changed" as const;
+      }
       const sendFields = options?.send
         ? await this.reviewedCampaignSend(tx, artistId, approvalRow)
         : {};
@@ -2028,6 +2033,7 @@ export class ApprovalsService {
       );
       return row;
     });
+    if (updated === "signer_changed") throw new ConflictException(SIGNER_CHANGED);
     if (!updated) {
       throw new ConflictException(
         `${stale.reason}${/[.!?]$/.test(stale.reason) ? "" : "."} This hold request is out of date, so it was closed and nothing was approved. Ask again from Best dates if the night opens up.`
@@ -2333,6 +2339,9 @@ export class ApprovalsService {
     }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
+      if (await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId)) {
+        return "signer_changed" as const;
+      }
       // Recheck the link at write time too. A read inside the transaction
       // alone cannot prevent a concurrent relink before the claim.
       const networkTouch = await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
@@ -2381,6 +2390,7 @@ export class ApprovalsService {
       }
       return changed.count === 1;
     });
+    if (claimed === "signer_changed") throw new ConflictException(SIGNER_CHANGED);
     if (!claimed) {
       const current = await this.get(artistId, id);
       if (current.status === ApprovalStatus.executed) {

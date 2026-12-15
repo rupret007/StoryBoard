@@ -74,10 +74,10 @@ export function ReplyVoiceCard({ artistId, canManage, isOwner, voice, loadError 
           <>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               {signerName
-                ? `Answers to venues are written short and plain and signed ${signerName}. First pitches keep their own template.`
+                ? `Venue replies and networking notes are signed ${signerName}. First pitches keep their own template.`
                 : voice.settings
-                  ? "The member picked to sign replies is no longer in the band, so answers are signed by the band. Pick someone new."
-                  : "Answers to venues are signed by the band until you pick a member to sign them."}
+                  ? "The saved signer is no longer available. Venue replies and networking notes use the band name."
+                  : "Venue replies and networking notes use the band name until an owner picks a signer."}
             </p>
             {isOwner ? (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">

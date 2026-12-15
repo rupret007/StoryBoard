@@ -28,6 +28,8 @@ type StepJson =
   | { state: "stop"; reason: NextStep extends { state: "stop" } ? NextStep["reason"] : never };
 
 type DraftFacts = {
+  identityKey: string;
+  signerName: string | null;
   artistName: string;
   theirName: string;
   firstName: string | null;
@@ -97,6 +99,7 @@ function stepWords(step: StepJson) {
 function renderDraft(row: NetworkRow, ask: NetworkAskValue) {
   if (row.nextStep.state === "nudge") {
     return networkNudgeDraft({
+      signerName: row.draftFacts.signerName,
       artistName: row.draftFacts.artistName,
       theirName: row.name,
       firstName: row.draftFacts.firstName,
@@ -122,7 +125,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
   const [accepting, setAccepting] = useState<NetworkRow | null>(null);
   const [asks, setAsks] = useState<Record<string, NetworkAskValue>>({});
   // Keep edits in memory only. NetworkPage keys this component by artist.
-  type Preview = ReturnType<typeof renderDraft> & { recipient: string | null };
+  type Preview = ReturnType<typeof renderDraft> & { identityKey: string; recipient: string | null };
   const [drafts, setDrafts] = useState<Record<string, Preview>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
@@ -353,8 +356,15 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
           const canDraft = canManage && row.status === "active" && (row.nextStep.state === "starter" || row.nextStep.state === "nudge");
           const preview = canDraft && editing === row.id ? saved : undefined;
           const template = saved ? renderDraft(row, ask) : undefined;
-          const edited = saved && template && (saved.subject !== template.subject || saved.body !== template.body || saved.recipient !== row.email);
+          const signature = row.draftFacts.signerName ?? row.draftFacts.artistName;
+          const identityChanged = saved && saved.identityKey !== row.draftFacts.identityKey;
+          const edited = saved && template && (identityChanged || saved.subject !== template.subject || saved.body !== template.body || saved.recipient !== row.email);
           const problems = preview ? networkDraftClaimProblems(preview, row.draftFacts) : [];
+          if (preview && identityChanged) {
+            problems.push("The band or signer changed. Copy any edits you want to keep, then reset the draft to review the new signature.");
+          } else if (preview && preview.body.trim().split("\n").at(-1)?.trim() !== signature) {
+            problems.push(`Sign the last line as ${signature}.`);
+          }
           const recipientChanged = preview && row.email !== preview.recipient;
           if (recipientChanged) {
             problems.push(`Recipient changed from ${preview.recipient} to ${row.email ?? "no address"}. Review the greeting and note before continuing.`);
@@ -404,13 +414,13 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                           onChange={(event) => {
                             const next = event.target.value as NetworkAskValue;
                             setAsks((current) => ({ ...current, [row.id]: next }));
-                            if (saved) updateDraft(row.id, { ...renderDraft(row, next), recipient: row.email });
+                            if (saved) updateDraft(row.id, { ...renderDraft(row, next), identityKey: row.draftFacts.identityKey, recipient: row.email });
                           }}
                         >
                           {NETWORK_ASKS_BY_KIND[row.kind].map((option) => <option key={option} value={option}>{NETWORK_ASK_LABELS[option]}</option>)}
                         </select>
                         <button type="button" className="sb-btn-secondary" disabled={busy} aria-expanded={!!preview} onClick={() => {
-                          if (!saved) updateDraft(row.id, { ...renderDraft(row, ask), recipient: row.email });
+                          if (!saved) updateDraft(row.id, { ...renderDraft(row, ask), identityKey: row.draftFacts.identityKey, recipient: row.email });
                           setResetting(false);
                           setEditing(preview ? null : row.id);
                         }}>
@@ -435,13 +445,13 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                       const path = `/networking/connections/${encodeURIComponent(row.id)}`;
                       try {
                         await fetchForBand(`${path}/prepare`, {
-                          method: "POST", json: { ask, subject: preview.subject, body: preview.body, expectedRecipient: preview.recipient }
+                          method: "POST", json: { ask, subject: preview.subject, body: preview.body, expectedRecipient: preview.recipient, expectedIdentityKey: preview.identityKey }
                         });
                       } catch (caught) {
                         if (caught instanceof ApiHttpError && caught.status === 409) {
                           // Read only. Never resubmit a note after a conflict.
                           const current = await fetchForBand<NetworkRow>(path, { cache: "no-store" }).catch(() => null);
-                          if (current && current.email !== preview.recipient && current.status === "active" &&
+                          if (current && (current.email !== preview.recipient || current.draftFacts.identityKey !== preview.identityKey) && current.status === "active" &&
                               (current.nextStep.state === "starter" || current.nextStep.state === "nudge")) {
                             setList((previous) => ({
                               ...previous, rows: previous.rows.map((item) => item.id === row.id ? current : item)
@@ -463,6 +473,11 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                   }}>
                     <div className="space-y-1 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-3 text-sm [overflow-wrap:anywhere]">
                       <p><span className="text-[var(--text-secondary)]">To </span><strong>{row.email}</strong></p>
+                      <p><span className="text-[var(--text-secondary)]">Signature </span><strong>{signature}</strong></p>
+                      <p className="text-[var(--text-secondary)]">
+                        {row.draftFacts.signerName ? "Uses the band's reply signer." : "Uses the band name until an owner chooses a reply signer."}
+                        {" "}Check the From address in Gmail before sending.
+                      </p>
                       {row.draftFacts.linkedShow ? (
                         <p>Linked show: {row.draftFacts.linkedShow.venueName} · {row.draftFacts.linkedShow.city} · {row.draftFacts.linkedShow.dayLabel}</p>
                       ) : <p className="text-[var(--text-secondary)]">No upcoming show linked.</p>}
@@ -477,23 +492,23 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                     <div role="status" className="break-words text-sm text-[var(--warning)]">
                       {Array.from(new Set(problems)).map((problem) => <p key={problem}>Check the draft: {problem}</p>)}
                     </div>
-                    {recipientChanged && row.email ? (
+                    {recipientChanged && !identityChanged && row.email ? (
                       <button type="button" disabled={busy} className="sb-btn-secondary max-w-full [overflow-wrap:anywhere]"
                         onClick={() => updateDraft(row.id, { ...preview, recipient: row.email })}>
                         Use {row.email}
                       </button>
                     ) : null}
-                    {edited && !recipientChanged ? <p className="text-sm text-[var(--text-secondary)]">Edits are kept only on this page. Reset to change the ask.</p> : null}
+                    {edited && (!recipientChanged || identityChanged) ? <p className="text-sm text-[var(--text-secondary)]">Edits are kept only on this page. Reset to change the ask.</p> : null}
                     <div className="flex flex-wrap gap-2">
                       {resetting ? (
                         <>
                           <button type="button" className="sb-btn-secondary" onClick={() => setResetting(false)}>Keep editing</button>
-                          <button type="button" className="sb-btn-ghost" onClick={() => updateDraft(row.id, { ...renderDraft(row, ask), recipient: row.email })}>Discard edits</button>
+                          <button type="button" className="sb-btn-ghost" onClick={() => updateDraft(row.id, { ...renderDraft(row, ask), identityKey: row.draftFacts.identityKey, recipient: row.email })}>Discard edits</button>
                         </>
                       ) : (
                         <>
                           <button type="submit" className="sb-btn-primary" disabled={busy || !!problems.length || !preview.subject.trim() || !preview.body.trim()}>Add to Approvals</button>
-                          {edited && !recipientChanged ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => setResetting(true)}>Reset draft</button> : null}
+                          {edited && (!recipientChanged || identityChanged) ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => setResetting(true)}>Reset draft</button> : null}
                         </>
                       )}
                     </div>

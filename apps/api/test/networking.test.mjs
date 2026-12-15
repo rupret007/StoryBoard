@@ -228,11 +228,14 @@ function memory() {
       findMany: async ({ where }) => prospects.filter((row) => match(row, where))
     },
     artist: { findFirst: async ({ where }) => where.id === artist.id ? artist : null },
+    bandReplyVoice: { findUnique: async () => ({ signerName: "Jeff", signerOperatorId: operatorId }) },
+    managerSettings: { findUnique: async () => null },
     artistBookingProfile: { findUnique: async () => profile },
     bandEvent: { findMany: async () => [] },
     auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
     operator: { findUnique: async () => ({ id: operatorId, email: "operator@example.com", name: "Operator" }) },
     artistMembership: {
+      findFirst: async ({ where }) => where.artistId === active && where.operatorId === operatorId ? { operator: { name: "Jeff Sample" } } : null,
       findUnique: async ({ where }) => where.operatorId_artistId.artistId === active ? { role } : null
     },
     $transaction: async (fn) => fn(client)
@@ -315,13 +318,31 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.doesNotMatch(stale.body, /@/);
   assert.deepEqual([db.touches.length, prepared.length, db.audits.length], before);
 
+  assert.equal(connection.draftFacts.signerName, "Jeff");
+  const expectedIdentityKey = connection.draftFacts.identityKey;
+  const previous = db.client.bandReplyVoice.findUnique;
+  db.client.bandReplyVoice.findUnique = async () => ({ signerName: "Other", signerOperatorId: "removed" });
+  const changedSigner = await call("POST", `/networking/connections/${connection.id}/prepare`, { expectedIdentityKey });
+  assert.equal(changedSigner.statusCode, 409);
+  db.client.bandReplyVoice.findUnique = previous;
+  const unreviewed = await call("POST", `/networking/connections/${connection.id}/prepare`, {
+    subject: "Hello", body: "I play in Rad Dad and would love to play a show with your band in the spring sometime.\n\nJeff"
+  });
+  assert.equal(unreviewed.statusCode, 409);
+  const invalidSignature = await call("POST", `/networking/connections/${connection.id}/prepare`, {
+    subject: "Hello", body: "I play in Rad Dad and would love to play a show with your band in the spring sometime.\n\nSam", expectedIdentityKey
+  });
+  assert.equal(invalidSignature.statusCode, 400);
+  assert.match(invalidSignature.body, /signature/i);
+  assert.deepEqual([db.touches.length, prepared.length, db.audits.length], before);
   const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, {
     ask: "co_bill", expectedRecipient: connection.email
   });
   assert.equal(draft.statusCode, 201);
   const body = draft.json();
   assert.equal(prepared.length, 1);
-  assert.deepEqual(Object.keys(prepared[0].payload), ["drafts"]);
+  assert.deepEqual(Object.keys(prepared[0].payload).sort(), ["drafts", "networkIdentityKey"]);
+  assert.equal(prepared[0].payload.networkIdentityKey, expectedIdentityKey);
   assert.equal(prepared[0].payload.campaign, undefined);
   assert.equal(prepared[0].payload.followUp, undefined);
   assert.equal(prepared[0].actionType, "outbound_email_batch");
@@ -422,7 +443,7 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   });
   assert.equal(noted.statusCode, 201);
   const claimBody = "Hey,\n\nI'm Jeff, I play in Rad Dad around DFW. Sam said I should say hi. We've got a show at Tower Theatre soon and I saw you at Tower Theatre a while back, so I figured I'd say hi and see if you want to play together.\n\nJeff";
-  const claimed = await call("POST", `/networking/connections/${noted.json().id}/prepare`, { ask: "hello", subject: "Note Only and Rad Dad", body: claimBody });
+  const claimed = await call("POST", `/networking/connections/${noted.json().id}/prepare`, { ask: "hello", expectedIdentityKey, subject: "Note Only and Rad Dad", body: claimBody });
   assert.equal(claimed.statusCode, 400);
   assert.match(claimed.body, /claim the record doesn't support/);
   assert.match(claimed.body, /introducer/);
@@ -430,7 +451,7 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.match(claimed.body, /played a room/);
   assert.match(claimed.body, /Nothing was prepared/);
   const notedDraft = await call("POST", `/networking/connections/${noted.json().id}/prepare`, {
-    ask: "hello", subject: "Note Only and Rad Dad",
+    ask: "hello", expectedIdentityKey, subject: "Note Only and Rad Dad",
     body: "Hey,\n\nI'm Jeff, I play in Rad Dad around DFW. Figured I'd say hi since we're both around the local scene and it would be cool to cross paths at a show.\n\nJeff"
   });
   assert.equal(notedDraft.statusCode, 201);

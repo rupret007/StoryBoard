@@ -366,6 +366,7 @@ export function splitActNames(eventName: string, ownArtistName: string): string[
 // ---------------------------------------------------------------------------
 
 export type StarterContext = {
+  signerName: string | null;
   artistName: string;
   theirName: string;
   firstName: string | null;
@@ -418,14 +419,6 @@ function subjectLine(ctx: StarterContext): string {
   if (kind === "scene" && ask === "feature") return `${them} and ${us}`;
   if (kind === "venue_staff") return `${us}, saying hi`;
   return `Hello from ${us}`;
-}
-
-const OTHER_BAND: Record<string, string> = { "rad dad": "Stalemate", stalemate: "Rad Dad" };
-
-/** Jeff's two bands name each other. Any other band is named alone. */
-function bandsLine(artistName: string): string {
-  const other = OTHER_BAND[networkNameKey(artistName)];
-  return other ? `${artistName} and ${other}` : artistName;
 }
 
 function askSentence(ctx: StarterContext, offerSlot: boolean): string {
@@ -483,21 +476,26 @@ export function conversationStarterDraft(input: StarterContext): NetworkDraft {
   const offerSlot = SLOT_ASKS.has(ctx.ask) && slotEvidence(ctx);
   if (offerSlot && ctx.linkedShow) evidence.push(`Upcoming show at ${ctx.linkedShow.venueName} on ${ctx.linkedShow.dayLabel}`);
   if (offerSlot && ctx.openWeOwe) evidence.push(`Open we owe: ${ctx.openWeOwe.what}`);
-  const self = `I'm Jeff, I play in ${bandsLine(ctx.artistName)} around DFW.`;
-  const body = [greetFor(ctx), [...facts, self, askSentence(ctx, offerSlot)].join(" "), "Jeff"].join("\n\n");
+  const self = ctx.signerName ? `I'm ${ctx.signerName} with ${ctx.artistName}.` : `I'm with ${ctx.artistName}.`;
+  const intro = [...facts, self, askSentence(ctx, offerSlot)].join(" ");
+  const signature = ctx.signerName ?? ctx.artistName;
+  const note = wordCount([greetFor(ctx), intro, signature].join(" ")) < 20
+    ? intro + " I'm curious what you've got coming up this year."
+    : intro;
+  const body = [greetFor(ctx), note, signature].join("\n\n");
   return { subject: subjectLine(ctx), body, evidence };
 }
 
-export type NudgeContext = Pick<StarterContext, "artistName" | "theirName" | "firstName" | "kind"> & { starterSubject: string };
+export type NudgeContext = Pick<StarterContext, "signerName" | "artistName" | "theirName" | "firstName" | "kind"> & { starterSubject: string };
 
 export function networkNudgeDraft(ctx: NudgeContext): NetworkDraft {
   const stripped = ctx.starterSubject.replace(/^re:\s*/i, "").trim();
   const line = ctx.kind === "band"
     ? "I figured I'd float my last message back up in case it got buried. No worries either way."
-    : `Jeff from ${ctx.artistName} again. I'm floating my last message back up in case it got buried. No worries if the timing's off.`;
+    : `${ctx.signerName ? ctx.signerName + " from " : ""}${ctx.artistName} again. I'm floating my last message back up in case it got buried. No worries if the timing's off.`;
   return {
     subject: stripped || `Note from ${ctx.artistName}`,
-    body: [greetFor(ctx), line, "Jeff"].join("\n\n"),
+    body: [greetFor(ctx), line, ctx.signerName ?? ctx.artistName].join("\n\n"),
     evidence: []
   };
 }
@@ -550,7 +548,7 @@ function wordCount(text: string) {
 }
 
 /** Flags generic or AI-sounding copy. Empty when the draft can be queued. */
-export function networkDraftVoiceProblems(draft: Pick<NetworkDraft, "subject" | "body">, role: "starter" | "nudge" = "starter"): string[] {
+export function networkDraftVoiceProblems(draft: Pick<NetworkDraft, "subject" | "body">, role: "starter" | "nudge", signature: string): string[] {
   const problems: string[] = [];
   const text = `${draft.subject}\n${voiceBody(draft.body)}`;
   for (const pattern of VOICE_BANS) {
@@ -565,7 +563,7 @@ export function networkDraftVoiceProblems(draft: Pick<NetworkDraft, "subject" | 
   if (!/\bI(?:'m|'d|'ll|'ve|’m|’d|’ll|’ve)?\b/.test(body)) problems.push("missing first person");
   const lines = body.split(/\n/).map((line) => line.trim()).filter(Boolean);
   const last = lines[lines.length - 1] ?? "";
-  if (!/^-?\s*jeff$/i.test(last)) problems.push("signature");
+  if (!signature || last !== signature || draft.body.trim().split("\n").at(-1)?.trim() !== signature) problems.push("signature");
   if (lines.some((line) => /^(thanks|thank you|best|cheers|sincerely|regards|warmly|yours truly)\b/i.test(line))) problems.push("signature block");
   const words = wordCount(body);
   if (role === "nudge") {
@@ -575,11 +573,11 @@ export function networkDraftVoiceProblems(draft: Pick<NetworkDraft, "subject" | 
 }
 
 /** Empty when the draft is clean enough to queue. */
-export function networkDraftProblems(draft: NetworkDraft, role: "starter" | "nudge" = "starter"): string[] {
+export function networkDraftProblems(draft: NetworkDraft, role: "starter" | "nudge", signature: string): string[] {
   return [
     ...bookingCopyLintViolations(draft.subject),
     ...bookingCopyLintViolations(draft.body),
-    ...networkDraftVoiceProblems(draft, role)
+    ...networkDraftVoiceProblems(draft, role, signature)
   ];
 }
 
@@ -831,6 +829,7 @@ export const networkLedgerSettleSchema = z.object({ settledOn: z.iso.date() }).s
 
 export const networkPrepareSchema = z.object({
   // A precondition only. Never use this value to address the draft.
+  expectedIdentityKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   expectedRecipient: z.email().max(254).optional(),
   ask: ask.optional(),
   subject: z.string().trim().min(1).max(200).optional(),

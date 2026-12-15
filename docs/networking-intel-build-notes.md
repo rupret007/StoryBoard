@@ -34,38 +34,38 @@ Overlap uses `normalizeMailbox` in `booking-agent-policy.ts` (lowercase, strip a
 
 Drafts name an introducer only when `introducedById` is a connection of the same band. `introducedByNote` is never rendered as an endorsement. A co-bill, opener, or show-trade slot is offered only for an open we-owe line or a confirmed upcoming show at a venue the connection is linked to. "I saw you at X" comes only from a `played` link with `lastSeenOn`. An ask that is not in `NETWORK_ASKS_BY_KIND` is 400. Prepare returns `evidence[]`, and the preview lists those lines.
 
-`networkDraftVoiceProblems` rejects banned phrasing (corporate cliches, talk about the message itself such as "this note", "no favor", "I don't have", "short note", "plain", and robotic stock phrases such as "feel free" or "let me know"), em dashes, emoji, more than one exclamation mark, a missing first person, a signature block, and the wrong length (starters 20–70 words, nudges 12–45). `networkDraftProblems` runs that check plus the booking copy lint, and prepare refuses a flagged draft. Personal notes end with `Jeff` and no signature block. Standalone nudges do not use a `Re:` subject.
+`networkDraftVoiceProblems` rejects banned phrasing (corporate cliches, talk about the message itself such as "this note", "no favor", "I don't have", "short note", "plain", and robotic stock phrases such as "feel free" or "let me know"), em dashes, emoji, more than one exclamation mark, a missing first person, a signature block, and the wrong length (starters 20–70 words, nudges 12–45). `networkDraftProblems` runs that check plus the booking copy lint, and prepare refuses a flagged draft. Notes end with the active reply signer's chosen name or the band name. Standalone nudges do not use a `Re:` subject.
 
 ### Sample hellos
 
-Printed from `conversationStarterDraft` with the shared test fixture (Rad Dad, no first name). Word counts are the body.
+These examples use Rad Dad with Jeff configured as reply signer and no recipient first name.
 
-Band co-bill with a played room and an upcoming show at that room (37 words). Evidence: `Played Tower Theatre on Jan 12 | Upcoming show at Tower Theatre on June 16`. Subject: `Bad Genes and Rad Dad`.
+Band co-bill with a played room and an upcoming show at that room. Evidence: `Played Tower Theatre on Jan 12 | Upcoming show at Tower Theatre on June 16`. Subject: `Bad Genes and Rad Dad`.
 
 ```
 Hey,
 
-I saw you at Tower Theatre on Jan 12. I'm Jeff, I play in Rad Dad and Stalemate around DFW. We've got a show at Tower Theatre on June 16, want to hop on it?
+I saw you at Tower Theatre on Jan 12. I'm Jeff with Rad Dad. We've got a show at Tower Theatre on June 16, want to hop on it?
 
 Jeff
 ```
 
-Band hello with mutual introducer Sam (37 words). Evidence: `Introducer Sam`. Subject: `Rad Dad here`.
+Band hello with mutual introducer Sam. Evidence: `Introducer Sam`. Subject: `Rad Dad here`.
 
 ```
 Hey,
 
-Sam said I should say hi. I'm Jeff, I play in Rad Dad and Stalemate around DFW. Always good to meet another band out here. Would be cool to cross paths at a show sometime.
+Sam said I should say hi. I'm Jeff with Rad Dad. Always good to meet another band out here. Would be cool to cross paths at a show sometime.
 
 Jeff
 ```
 
-Scene connector hello with no record evidence (24 words). Subject: `Hello from Rad Dad`.
+Scene connector hello with no record evidence. Subject: `Hello from Rad Dad`.
 
 ```
 Hey,
 
-I'm Jeff, I play in Rad Dad and Stalemate around DFW. Figured I'd say hi since we're both around the local scene.
+I'm Jeff with Rad Dad. Figured I'd say hi since we're both around the local scene. I'm curious what you've got coming up this year.
 
 Jeff
 ```

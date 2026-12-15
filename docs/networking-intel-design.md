@@ -413,3 +413,11 @@ The ranked leads and suggestions views keep their existing candidate limit. Deta
 ### Confirming a manual send
 
 Both Mark sent buttons open a review. The permission-checked, uncached `GET /networking/touches/:touchId/sent-review` reads the executed draft's subject and destination and the contact's current address. It returns only those fields and a review key. Cancel and Escape write nothing. The web client passes the key when confirming, so a changed address or approval requires fresh review. Every client must obtain the key before posting. Missing or malformed keys return 400. A stale review returns 409 and requires a fresh review before another confirmation. A retry with a valid key after a committed write returns the existing receipt. The normal band, permission, execution, timing and single-confirmation checks still apply. Confirmation records the approved destination and never contacts a mail provider.
+
+### Signing a networking note
+
+An owner chooses a signer in Booking Inbox under reply voice. New hellos and nudges use that member's chosen first or full name while it still matches a current member of this artist. Without a valid choice they use the band's name. Templates never infer a second band or home market from the artist's name. The signature is text in the note. Check the actual From mailbox in Gmail.
+
+The editor sends `draftFacts.identityKey` as `expectedIdentityKey` with edited copy. A missing or stale key returns 409 before creating a touch or approval. The operator can copy the text, then reset to review the new identity. For an unedited server-generated draft the API reads the current identity directly. The signature must match on the last line before the compliance footer is added.
+
+New networking approvals keep `networkIdentityKey` outside the Gmail message. A changed identity at approval or execution expires the unclaimed request, preserves its original text and records an audit event. The operator can then review a fresh note subject to the usual limits. Older approvals without a snapshot retain their original checks and need manual signature review. No existing approval is rewritten. Manual send history always refers to the original executed draft.

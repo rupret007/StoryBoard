@@ -65,7 +65,9 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   const note = card.getByLabel("Note");
   await expect(note).toBeVisible();
   const text = await note.inputValue();
-  expect(text).toMatch(/Jeff\s*$/);
+  expect(text).toMatch(/Networking QA Band\s*$/);
+  expect(text).not.toMatch(/Jeff|DFW|Rad Dad|Stalemate/);
+  await expect(card.getByText(/Check the From address/)).toBeVisible();
   expect(text).not.toMatch(/unsubscribe/i);
   expect(text).not.toMatch(/hope this finds you|reaching out|touch base/i);
   const subject = card.getByLabel("Subject", { exact: true });
@@ -83,7 +85,7 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   await expect(subject).toHaveValue(wrongRoom);
   await expect(card.getByLabel("Ask", { exact: true })).toBeDisabled();
   await subject.fill(originalSubject);
-  await note.fill(text.replace(/Jeff$/, "We've got a show at Club Dada.\n\nJeff"));
+  await note.fill(text.replace(/Networking QA Band$/, "We've got a show at Club Dada.\n\nNetworking QA Band"));
   await expect(submit).toBeDisabled();
   await card.getByRole("button", { name: "Reset draft" }).click();
   await card.getByRole("button", { name: "Keep editing" }).click();
@@ -185,6 +187,46 @@ test("a changed recipient requires review without losing edits or preparing twic
   expect(touches[0].sentAt).toBeFalsy();
 });
 
+test("a new reply signer requires a fresh preview and keeps the unsaved note until reset", async ({ page }) => {
+  const { headers, post } = await networkWorkspace(page, "Northside Trio");
+  const row = await post("/networking/connections", {
+    kind: "band", name: "Road Crew", contact: { fullName: "Sam", email: "sam@example.test" }
+  });
+  await page.goto("/network?view=all");
+  await page.getByRole("button", { name: "Draft hello" }).click();
+  const note = page.getByLabel("Note", { exact: true });
+  const edited = (await note.inputValue()).replace("Hey", "Hello");
+  await note.fill(edited);
+  const voice = await (await page.request.get(api + "/reply-voice", { headers })).json();
+  const member = voice.members.find((m: { name: string | null }) => m.name);
+  const signerName = member.name.split(" ")[0];
+  const changed = await page.request.put(api + "/reply-voice", {
+    headers, data: { signerOperatorId: member.operatorId, signerName }
+  });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  const submit = page.getByRole("button", { name: "Add to Approvals" });
+  await submit.click();
+  await expect(page.getByText(/The band or signer changed/)).toBeVisible();
+  await expect(note).toHaveValue(edited);
+  await expect(submit).toBeDisabled();
+  await mkdir(artifactDir, { recursive: true });
+  await note.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(artifactDir, "08-signer-changed.png"), animations: "disabled" });
+  const current = await (await page.request.get(api + "/networking/connections/" + row.id, { headers })).json();
+  expect(current.touches).toHaveLength(0);
+  await page.getByRole("button", { name: "Reset draft" }).click();
+  await page.getByRole("button", { name: "Discard edits" }).click();
+  const fresh = await note.inputValue();
+  expect(fresh).toContain("I'm " + signerName + " with Northside Trio.");
+  expect(fresh.split("\n").at(-1)).toBe(signerName);
+  await note.fill(fresh + "\nSomeone else");
+  await expect(submit).toBeDisabled();
+  await note.fill(fresh);
+  await page.screenshot({ path: path.join(artifactDir, "09-signer-reviewed.png"), animations: "disabled" });
+  await submit.click();
+  await expect(page.getByText(/Waiting in Approvals. Nothing is sent/)).toBeVisible();
+});
+
 for (const width of [390, 1280]) {
   test(`Mark sent at ${width}px reviews the approved mailbox, cancels and recovers from a stale review`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -195,8 +237,8 @@ for (const width of [390, 1280]) {
     const connectionPath = "/networking/connections/" + connection.id;
     const longSubject = "Could we share a bill this spring? " + "x".repeat(160);
     const { approval, preview } = await post(connectionPath + "/prepare", width === 390 ? {
-      subject: longSubject,
-      body: "Hey Sam, I'm Jeff from Manual QA Band. Would you be interested in playing a show together in town this spring?\n\nJeff"
+      subject: longSubject, expectedIdentityKey: connection.draftFacts.identityKey,
+      body: "Hey Sam, I'm with Manual QA Band 390. Would you be interested in playing a show together in town this spring?\n\nManual QA Band 390"
     } : {});
     await post("/approvals/" + approval.id + "/approve", {});
     await post("/approvals/" + approval.id + "/execute", {});
