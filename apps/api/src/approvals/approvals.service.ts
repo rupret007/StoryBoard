@@ -2314,15 +2314,17 @@ export class ApprovalsService {
       });
     }
 
+    let outboundAdapters: Awaited<ReturnType<AdapterRegistryResolver["resolveForOperator"]>> | undefined;
     if (approvalRow.actionType === "outbound_email_batch" || approvalRow.actionType === "outbound_email_send_batch") {
       // Checked before the one-shot claim so a refused execute leaves the approval executable after Gmail is connected.
       // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
-      const gmailAdapters = await this.registryResolver.resolveForArtist(artistId);
+      const gmailAdapters = await this.registryResolver.resolveForArtist(artistId, options?.actorOperatorId);
+      outboundAdapters = gmailAdapters;
       // Test doubles that only stub resolveForArtist are mock providers with no
       // stored grant. A missing lookup is not a read-only connection.
       const lookupConnection = this.registryResolver.artistHasGoogleConnection;
       const artistConnection = typeof lookupConnection === "function"
-        ? await lookupConnection.call(this.registryResolver, artistId)
+        ? await lookupConnection.call(this.registryResolver, artistId, options?.actorOperatorId)
         : false;
       const readiness = { mode: gmailAdapters.gmail.mode, source: classifyGmailSource(artistConnection, gmailAdapters.gmail.mode) };
       if (gmailRealRequired()) {
@@ -2419,7 +2421,7 @@ export class ApprovalsService {
     let providerExecutionResult: Record<string, unknown> | null = null;
     try {
       const logisticsSource = this.eventLogisticsSourceFor(approvalRow);
-      const adapters = await this.registryResolver.resolveForArtist(artistId);
+      const adapters = outboundAdapters ?? await this.registryResolver.resolveForArtist(artistId);
       if (approvalRow.actionType === "venue_contact_add") {
         const payload = parseVenueContactAdd(approvalRow.payload);
         const updated = await this.prisma.client.$transaction(async (tx) => {

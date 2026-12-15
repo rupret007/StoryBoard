@@ -48,6 +48,10 @@ export class IntegrationsStatusController {
       })
     ]);
 
+    const personal = devLogin ? null : await this.prisma.client.personalGoogleConnection.findUnique({
+      where: { artistId_operatorId: { artistId: id, operatorId: operator.id } },
+      select: { status: true, accountLabel: true, useForSending: true }
+    });
     const c = this.config;
     const gmailEnvReady =
       cred(c.get<string>("GOOGLE_CLIENT_ID")) &&
@@ -61,6 +65,9 @@ export class IntegrationsStatusController {
 
     return {
       artistId: id,
+      personalGoogleConnection: personal,
+      canMoveBandGoogleToPersonal: !personal && !devLogin && conn?.status === "active" && Boolean(conn.encryptedSecrets) &&
+        Boolean(conn.accountLabel && conn.accountLabel.trim().toLowerCase() === operator.email?.trim().toLowerCase()) && scopes.includes("https://www.googleapis.com/auth/gmail.compose"),
       providers: providerModes(registry),
       googleConnection: {
         status: conn?.status ?? "absent",

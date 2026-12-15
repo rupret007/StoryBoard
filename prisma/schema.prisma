@@ -508,6 +508,7 @@ model Operator {
   createdAt                         DateTime                     @default(now())
   updatedAt                         DateTime                     @updatedAt
   calendarFeedTokens                CalendarFeedToken[]
+  personalGoogleConnections         PersonalGoogleConnection[]
   memberships                       ArtistMembership[]
   auditEvents                       AuditEvent[]
   invitesCreated                    ArtistMembershipInvite[]     @relation("InviteCreator")
@@ -582,6 +583,7 @@ model Artist {
   approvals                   ApprovalRequest[]
   approvalReconciliations     ApprovalReconciliation[]
   commandRuns                 CommandRun[]
+  personalGoogleConnections   PersonalGoogleConnection[]
   integrations                IntegrationConnection[]
   calendarFeedTokens          CalendarFeedToken[]
   memberships                 ArtistMembership[]
@@ -2912,4 +2914,20 @@ model NetworkLedgerEntry {
   connection          NetworkConnection      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
   @@index([artistId, connectionId, settledOn])
+}
+
+// Personal Gmail grants are isolated by both workspace and operator.
+model PersonalGoogleConnection {
+  artistId         String
+  operatorId       String
+  accountLabel     String?
+  status           String
+  scopes           String[]
+  encryptedSecrets Json
+  useForSending    Boolean  @default(true)
+  updatedAt        DateTime @updatedAt
+  artist           Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  operator         Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+
+  @@id([artistId, operatorId])
 }
