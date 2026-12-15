@@ -180,7 +180,10 @@ function memory() {
         return row;
       },
       updateMany: async ({ where, data }) => {
-        const row = touches.find((item) => match(presentTouch(item), where));
+        const row = touches.find((item) => {
+          const connection = connections.find(c => c.id === item.connectionId);
+          return match({ ...presentTouch(item), connection: connection && presentConnection(connection) }, where);
+        });
         if (!row) return { count: 0 };
         Object.assign(row, data);
         return { count: 1 };
@@ -343,18 +346,26 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.match(overlapped.body, /network_booking_overlap/);
 
   const touchId = db.touches.find((touch) => touch.connectionId === connection.id).id;
-  const future = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() + 86_400_000).toISOString() });
+  const placeholder = "0".repeat(64);
+  const future = await call("POST", `/networking/touches/${touchId}/mark-sent`, { reviewKey: placeholder, sentAt: new Date(Date.now() + 86_400_000).toISOString() });
   assert.equal(future.statusCode, 400);
-  assert.equal((await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() + 3 * 60_000).toISOString() })).statusCode, 400);
+  assert.equal((await call("POST", `/networking/touches/${touchId}/mark-sent`, { reviewKey: placeholder, sentAt: new Date(Date.now() + 3 * 60_000).toISOString() })).statusCode, 400);
   // Not executed yet: nothing to mark.
-  assert.equal((await call("POST", `/networking/touches/${touchId}/mark-sent`, {})).statusCode, 409);
+  assert.equal((await call("POST", `/networking/touches/${touchId}/mark-sent`, { reviewKey: placeholder })).statusCode, 409);
   db.approvals[0].status = "executed";
   db.touches.find((touch) => touch.id === touchId).createdAt = new Date(Date.now() - 3_600_000);
   db.approvals[0].executionAttemptedAt = new Date(Date.now() - 60_000);
-  const early = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
+  const path = `/networking/touches/${touchId}/mark-sent`;
+  const { reviewKey } = (await call("GET", `/networking/touches/${touchId}/sent-review`)).json();
+  for (const invalid of [{}, { sentAt: new Date().toISOString() }, { reviewKey: "invalid" }]) {
+    assert.equal((await call("POST", path, invalid)).statusCode, 400);
+  }
+  assert.equal((await call("POST", path, { reviewKey: placeholder })).statusCode, 409);
+  assert.equal(db.audits.some(a => a.action === "network.touch_marked_sent"), false);
+  const early = await call("POST", path, { reviewKey, sentAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
   assert.equal(early.statusCode, 400);
   assert.match(early.body, /before the draft was prepared/);
-  const beforeExecute = await call("POST", `/networking/touches/${touchId}/mark-sent`, { sentAt: new Date(Date.now() - 30 * 60_000).toISOString() });
+  const beforeExecute = await call("POST", path, { reviewKey, sentAt: new Date(Date.now() - 30 * 60_000).toISOString() });
   assert.equal(beforeExecute.statusCode, 400);
   assert.match(beforeExecute.body, /before the draft was executed/);
   assert.equal(db.touches.find((touch) => touch.id === touchId).sentAt, null);
@@ -400,7 +411,7 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.ok(db.audits.some((audit) => audit.action === "network.touch_marked_sent" && audit.metadata.sentTo === "booker@example.com"));
   const sentAt = db.touches.find((touch) => touch.id === touchId).sentAt;
   assert.equal((await call("GET", reviewPath)).statusCode, 409);
-  const markedAgain = await call("POST", `/networking/touches/${touchId}/mark-sent`, {});
+  const markedAgain = await call("POST", path, { reviewKey: review.json().reviewKey });
   assert.equal(markedAgain.statusCode, 200);
   assert.equal(db.touches.find((touch) => touch.id === touchId).sentAt, sentAt);
   assert.equal(db.audits.filter((audit) => audit.action === "network.touch_marked_sent").length, 1);
@@ -514,7 +525,8 @@ async function manualConfirmationFixture() {
     payload: { drafts: [{ message: { to: "original@example.test", subject: "Hello", body: "Hello" } }] }
   };
   db.approvals.push(approval);
-  const mark = (at, actor = "first") => service.markSent(active, touch.id, { sentAt: at.toISOString() },
+  const { reviewKey } = await service.sentReview(active, touch.id);
+  const mark = (at, actor = "first") => service.markSent(active, touch.id, { reviewKey, sentAt: at.toISOString() },
     { actorLabel: actor, actorOperatorId: operatorId }, new Date("2026-12-14T19:00:00Z"));
   return { db, touch, approval, mark };
 }
@@ -531,6 +543,18 @@ test("simultaneous Mark sent requests preserve the first receipt and audit only 
   assert.equal(touch.sentTo, "original@example.test");
   assert.deepEqual(touch.sentAt, first);
   for (const result of results) assert.equal(result.touches[0].sentAt, first.toISOString());
+});
+
+test("Mark sent rejects a contact edit between the transaction read and write", async () => {
+  const { db, touch, mark } = await manualConfirmationFixture();
+  const write = db.client.networkTouch.updateMany;
+  db.client.networkTouch.updateMany = async (query) => {
+    db.contacts[0].email = "replacement@example.test";
+    return write(query);
+  };
+  await assert.rejects(mark(new Date("2026-12-14T18:00:00Z")), (error) => error.getStatus?.() === 409);
+  assert.equal(db.audits.length, 0);
+  assert.equal(touch.sentAt, null);
 });
 
 test("Mark sent refuses a changed link while the confirmation is pending", async () => {

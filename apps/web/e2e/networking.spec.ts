@@ -185,51 +185,98 @@ test("a changed recipient requires review without losing edits or preparing twic
   expect(touches[0].sentAt).toBeFalsy();
 });
 
-test("Mark sent reviews the approved mailbox and cancellation never records a send", async ({ page }) => {
-  const { headers, post } = await networkWorkspace(page, "Manual QA Band");
-  const connection = await post("/networking/connections", {
-    kind: "band", name: "Manual Band", contact: { fullName: "Sam Sample", email: "approved@example.test" }
+for (const width of [390, 1280]) {
+  test(`Mark sent at ${width}px reviews the approved mailbox, cancels and recovers from a stale review`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { headers, post } = await networkWorkspace(page, "Manual QA Band " + width);
+    const connection = await post("/networking/connections", {
+      kind: "band", name: "Manual Band", contact: { fullName: "Sam Sample", email: "approved@example.test" }
+    });
+    const connectionPath = "/networking/connections/" + connection.id;
+    const longSubject = "Could we share a bill this spring? " + "x".repeat(160);
+    const { approval, preview } = await post(connectionPath + "/prepare", width === 390 ? {
+      subject: longSubject,
+      body: "Hey Sam, I'm Jeff from Manual QA Band. Would you be interested in playing a show together in town this spring?\n\nJeff"
+    } : {});
+    await post("/approvals/" + approval.id + "/approve", {});
+    await post("/approvals/" + approval.id + "/execute", {});
+    await page.goto("/network?view=all");
+    const trigger = page.getByRole("button", { name: "Mark sent", exact: true });
+    await expect(trigger).toBeVisible();
+    const changed = await page.request.patch(api + connectionPath, {
+      headers, data: { contact: { fullName: "Sam Sample", email: "changed@example.test" } }
+    });
+    expect(changed.ok()).toBe(true);
+    const writes: string[] = [];
+    page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/mark-sent")) writes.push(r.url()); });
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "Confirm manual send" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("approved@example.test");
+    await expect(dialog).toContainText("changed@example.test");
+    await expect(dialog).toContainText(preview.subject);
+    await expect(dialog).toContainText("Manual QA Band");
+    if (width === 390) {
+      const subject = dialog.getByText(longSubject, { exact: true });
+      await expect(subject).toBeVisible();
+      expect(await subject.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await page.getByRole("button", { name: "Details", exact: true }).click();
+    const history = page.getByRole("listitem").filter({ hasText: preview.subject }).last();
+    await history.getByRole("button", { name: "Mark sent" }).click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(history.getByRole("button", { name: "Mark sent" })).toBeFocused();
+    expect(writes).toHaveLength(0);
+    const touch = async () => (await (await page.request.get(api + connectionPath, { headers })).json()).touches[0];
+    expect((await touch()).sentAt).toBeNull();
+    await history.getByRole("button", { name: "Mark sent" }).click();
+    const confirm = dialog.getByRole("button", { name: "I verified it was sent" });
+    await expect(confirm).toBeVisible();
+    expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await mkdir(artifactDir, { recursive: true });
+    await page.screenshot({ path: path.join(artifactDir, "07-confirm-manual-" + width + ".png"), animations: "disabled" });
+    const edit = await page.request.patch(api + connectionPath, {
+      headers, data: { contact: { fullName: "Sam Sample", email: "newer@example.test" } }
+    });
+    expect(edit.ok()).toBe(true);
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    expect((await touch()).sentAt).toBeNull();
+    await dialog.getByRole("button", { name: "Review again" }).click();
+    await expect(dialog).toContainText("newer@example.test");
+    await expect(dialog).toContainText("approved@example.test");
+    await expect(dialog).toContainText(preview.subject);
+    expect((await touch()).sentAt).toBeNull();
+    expect(writes).toHaveLength(1);
+    if (width === 1280) {
+      // A committed POST whose response never reached the operator.
+      await page.route("**/mark-sent", async (route) => {
+        const result = await route.fetch();
+        expect(result.ok()).toBe(true);
+        await route.abort("failed");
+      }, { times: 1 });
+    }
+    await confirm.click();
+    if (width === 1280) {
+      await expect(dialog.getByRole("alert")).toContainText("Could not verify");
+      await dialog.getByRole("button", { name: "Review again" }).click();
+      await expect(page.getByText(/original time is unchanged/)).toBeVisible();
+    }
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toHaveCount(0);
+    expect(writes).toHaveLength(2);
+    const sentAt = (await touch()).sentAt;
+    expect(sentAt).toBeTruthy();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Details", exact: true })).toBeVisible();
+    await expect(trigger).toHaveCount(0);
+    expect((await touch()).sentAt).toBe(sentAt);
   });
-  const connectionPath = "/networking/connections/" + connection.id;
-  const { approval, preview } = await post(connectionPath + "/prepare", {});
-  await post("/approvals/" + approval.id + "/approve", {});
-  await post("/approvals/" + approval.id + "/execute", {});
-  await page.goto("/network?view=all");
-  const trigger = page.getByRole("button", { name: "Mark sent", exact: true });
-  await expect(trigger).toBeVisible();
-  const changed = await page.request.patch(api + connectionPath, {
-    headers, data: { contact: { fullName: "Sam Sample", email: "changed@example.test" } }
-  });
-  expect(changed.ok()).toBe(true);
-  const writes: string[] = [];
-  page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/mark-sent")) writes.push(r.url()); });
-  await trigger.click();
-  const dialog = page.getByRole("dialog", { name: "Confirm manual send" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("approved@example.test");
-  await expect(dialog).toContainText("changed@example.test");
-  await expect(dialog).toContainText(preview.subject);
-  await expect(dialog).toContainText("Manual QA Band");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toBeHidden();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
-  const history = page.getByRole("listitem").filter({ hasText: preview.subject }).last();
-  await history.getByRole("button", { name: "Mark sent" }).click();
-  await expect(dialog).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  expect(writes).toHaveLength(0);
-  const touch = async () => (await (await page.request.get(api + connectionPath, { headers })).json()).touches[0];
-  expect((await touch()).sentAt).toBeNull();
-  await history.getByRole("button", { name: "Mark sent" }).click();
-  const confirm = dialog.getByRole("button", { name: "I verified it was sent" });
-  await expect(confirm).toBeVisible();
-  expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await mkdir(artifactDir, { recursive: true });
-  await page.screenshot({ path: path.join(artifactDir, "07-confirm-manual.png"), animations: "disabled" });
-  await confirm.click();
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toHaveCount(0);
-  expect(writes).toHaveLength(1);
-  expect((await touch()).sentAt).toBeTruthy();
-});
+}

@@ -17,7 +17,7 @@ import {
 } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BottomSheet } from "@/components/mobile/BottomSheet";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
@@ -135,6 +135,23 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
   const [openId, setOpenId] = useState<string | null>(null);
   const [review, setReview] = useState<(SendReview & { row: NetworkRow; touchId: string }) | null>(null);
   const [reviewError, setReviewError] = useState("");
+  const reviewTrigger = useRef<HTMLButtonElement | null>(null);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!review || busy) return;
+    const frame = requestAnimationFrame(() => cancelButton.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [review, busy]);
+
+  function cancelReview() {
+    if (busy) return;
+    setReview(null);
+    const trigger = reviewTrigger.current;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && !cancelButton.current) trigger.focus({ preventScroll: true });
+    });
+  }
   const [details, setDetails] = useState<Record<string, NetworkRow>>({});
 
   useEffect(() => {
@@ -169,30 +186,54 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
     }
   }
 
-  function reviewSend(row: NetworkRow, touchId: string) {
+  function reviewSend(row: NetworkRow, touchId: string, trigger?: HTMLButtonElement) {
+    if (trigger) reviewTrigger.current = trigger;
     return run(async () => {
-      const draft = await fetchForBand<SendReview>(`/networking/touches/${encodeURIComponent(touchId)}/sent-review`, { cache: "no-store" });
-      setReviewError("");
-      setReview({ ...draft, row, touchId });
+      try {
+        const draft = await fetchForBand<SendReview>(`/networking/touches/${encodeURIComponent(touchId)}/sent-review`, { cache: "no-store" });
+        setReviewError("");
+        setReview({ ...draft, row, touchId });
+      } catch (caught) {
+        if (caught instanceof ApiHttpError && caught.status === 409) {
+          // Another tab may already have recorded the send. Refresh only this
+          // connection so the current search, paging and open details survive.
+          setReview(null);
+          const current = await fetchForBand<NetworkRow>(`/networking/connections/${encodeURIComponent(row.id)}`, { cache: "no-store" });
+          updateConnection(current);
+          if (current.touches?.some((touch) => touch.id === touchId && touch.sentAt)) {
+            setNotice("This send was already recorded. The original time is unchanged.");
+            return;
+          }
+          throw caught;
+        }
+        if (!review) throw caught;
+        setReviewError(caught instanceof Error ? caught.message : "Could not refresh. Check the touch history.");
+      }
     });
   }
 
+  function updateConnection(updated: NetworkRow) {
+    setDetails((current) => ({ ...current, [updated.id]: updated }));
+    setList((current) => ({
+      ...current, rows: current.rows.map((row) => row.id === updated.id ? updated : row)
+    }));
+  }
+
   function confirmSend() {
-    if (!review || busy) return;
+    if (!review || reviewError || busy) return;
     void run(async () => {
       setReviewError("");
       try {
         const updated = await fetchForBand<NetworkRow>(`/networking/touches/${encodeURIComponent(review.touchId)}/mark-sent`, {
           method: "POST", json: { reviewKey: review.reviewKey }
         });
-        setDetails((current) => ({ ...current, [updated.id]: updated }));
-        setList((current) => ({
-          ...current, rows: current.rows.map((row) => row.id === updated.id ? updated : row)
-        }));
+        updateConnection(updated);
         setReview(null);
         setNotice("Marked sent. Nothing else was sent.");
       } catch (caught) {
-        setReviewError(caught instanceof Error ? caught.message : "Could not confirm. Check the touch history before trying again.");
+        setReviewError(caught instanceof ApiHttpError && caught.status === 409
+          ? "The draft or contact changed. Review the latest details before confirming."
+          : "Could not verify the result. Review again to check whether the send was recorded.");
       }
     });
   }
@@ -205,7 +246,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
 
   return (
     <div className="min-w-0 space-y-4">
-      <BottomSheet open={!!review} onOpenChange={(open) => { if (!open && !busy) setReview(null); }}
+      <BottomSheet open={!!review} onOpenChange={(open) => { if (!open) cancelReview(); }}
         title="Confirm manual send" description="Check your Sent folder before confirming. This records the send and starts the follow-up clock. Nothing will be sent now.">
         {review ? (
           <div className="space-y-4 text-sm [overflow-wrap:anywhere]">
@@ -219,8 +260,13 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
             ) : null}
             {reviewError ? <p role="alert" className="text-[var(--danger)]">{reviewError}</p> : null}
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setReview(null)}>Cancel</button>
-              <button type="button" className="sb-btn-primary" disabled={busy} onClick={confirmSend}>I verified it was sent</button>
+              <button type="button" ref={cancelButton} className="sb-btn-secondary" disabled={busy} onClick={cancelReview}>Cancel</button>
+              {reviewError ? (
+                <button type="button" key="refresh" className="sb-btn-secondary" disabled={busy}
+                  onClick={() => void reviewSend(review.row, review.touchId)}>Review again</button>
+              ) : (
+                <button type="button" key="confirm" className="sb-btn-primary" disabled={busy} onClick={confirmSend}>I verified it was sent</button>
+              )}
             </div>
           </div>
         ) : null}
@@ -374,7 +420,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                     ) : <p className="text-sm text-[var(--text-secondary)]">{words}</p>}
                     {row.markSentTouchId ? (
                       <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} aria-haspopup="dialog"
-                        onClick={() => reviewSend(row, row.markSentTouchId!)}>Mark sent</button>
+                        onClick={(event) => reviewSend(row, row.markSentTouchId!, event.currentTarget)}>Mark sent</button>
                     ) : null}
                     <button type="button" className="sb-btn-ghost" onClick={() => setOpenId(openId === `reply-${row.id}` ? null : `reply-${row.id}`)}>Log reply</button>
                     <button type="button" className="sb-btn-ghost" onClick={() => loadDetails(row.id).catch((caught) => setError(caught instanceof Error ? caught.message : "Details could not be opened."))}>Details</button>
@@ -555,7 +601,7 @@ function ReplyForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: { kind:
 }
 
 function ConnectionDetails({ row, canManage, busy, onChange, onRun, onReview, fetchForBand }: {
-  onReview: (row: NetworkRow, touchId: string) => Promise<void>;
+  onReview: (row: NetworkRow, touchId: string, trigger: HTMLButtonElement) => Promise<void>;
   row: NetworkRow;
   canManage: boolean;
   busy: boolean;
@@ -581,7 +627,7 @@ function ConnectionDetails({ row, canManage, busy, onChange, onRun, onReview, fe
             <span className="min-w-0 break-words">{touch.occurredAt.slice(0, 10)} · {touch.summary}{touch.approvalStatus ? ` · ${touch.approvalStatus}` : ""}{touch.sentAt ? " · sent" : ""}</span>
             {canManage && (touch.kind === "starter_drafted" || touch.kind === "nudge_drafted") && touch.approvalStatus === "executed" && !touch.sentAt ? (
               <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} aria-haspopup="dialog"
-                onClick={() => onReview(row, touch.id)}>Mark sent</button>
+                onClick={(event) => onReview(row, touch.id, event.currentTarget)}>Mark sent</button>
             ) : null}
           </li>
         ))}

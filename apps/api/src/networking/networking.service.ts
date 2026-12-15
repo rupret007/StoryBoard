@@ -877,7 +877,7 @@ export class NetworkingService {
       }
       const executedAt = touch.approvalRequest.executionAttemptedAt;
       const { recipient: sentTo, reviewKey } = confirmedEnvelope(artistId, touch);
-      if (input.reviewKey !== undefined && input.reviewKey !== reviewKey) {
+      if (input.reviewKey !== reviewKey) {
         throw new ConflictException("The draft changed. Close and review it again. Nothing was marked sent.");
       }
       if (!executedAt || sentAt.getTime() < executedAt.getTime()) {
@@ -892,6 +892,14 @@ export class NetworkingService {
       const written = await tx.networkTouch.updateMany({
         where: {
           ...identity, sentAt: null,
+          // Check the reviewed contact again in the write statement, including
+          // the case where a previously unlinked connection gained a contact.
+          connection: {
+            artistId,
+            contact: touch.connection.contact
+              ? { artistId, email: touch.connection.contact.email }
+              : null
+          },
           approvalRequest: { artistId, status: "executed", updatedAt: touch.approvalRequest.updatedAt }
         },
         data: { sentAt, sentTo }

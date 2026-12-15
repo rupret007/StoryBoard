@@ -452,9 +452,10 @@ test("network directory accepts bounded search and paging only in Everyone", () 
   }
 });
 
-test("manual confirmation accepts only well formed review keys when supplied", () => {
+test("manual confirmation requires a well formed review key", () => {
   const reviewKey = "ae".repeat(32);
   assert.deepEqual(networkMarkSentSchema.parse({ reviewKey }), { reviewKey });
+  assert.equal(networkMarkSentSchema.safeParse({}).success, false);
   for (const key of ["", "xyz", reviewKey + "1", null]) {
     assert.equal(networkMarkSentSchema.safeParse({ reviewKey: key }).success, false);
   }

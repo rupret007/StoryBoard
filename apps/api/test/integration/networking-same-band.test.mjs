@@ -144,6 +144,65 @@ test("database triggers refuse a parent that changes band under linked networkin
   assert.equal((await client.contact.findUniqueOrThrow({ where: { id: spare.id } })).artistId, right.id);
 });
 
+test("a committed mailbox edit during confirmation forces review, even across bands sharing an address", async () => {
+  const mod = await import(pathToFileURL(join(dir, "../../dist/networking/networking.service.js")).href);
+  const { NetworkingService } = mod.default ?? mod;
+  const service = new NetworkingService({ client }, {}, {});
+  const email = "shared@example.test";
+  async function fixture(label) {
+    const { id: artistId } = await band(label);
+    const contact = await client.contact.create({ data: { artistId, fullName: "Booker", email } });
+    const connection = await client.networkConnection.create({ data: {
+      artistId, kind: "band", name: "Example", nameKey: "example", contactId: contact.id
+    } });
+    const touch = await client.networkTouch.create({ data: {
+      artistId, connectionId: connection.id, kind: "starter_drafted", occurredAt: new Date(), summary: "Hello"
+    } });
+    const approval = await client.approvalRequest.create({ data: {
+      artistId, title: "Hello", actionType: "outbound_email_batch", status: "executed",
+      executionAttemptedAt: touch.createdAt, sourceKey: `network:${connection.id}:${touch.id}`,
+      payload: { drafts: [{ message: { to: email, subject: "Hello", body: "Hello" } }] }
+    } });
+    await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
+    const { reviewKey } = await service.sentReview(artistId, touch.id);
+    return { artistId, contact, touch, reviewKey };
+  }
+  const left = await fixture("left");
+  const right = await fixture("right");
+  const operator = await client.operator.create({ data: { email: `owner-${randomUUID()}@example.test` } });
+  const actor = { actorLabel: "Owner", actorOperatorId: operator.id };
+  const where = { artistId: { in: [left.artistId, right.artistId] }, action: "network.touch_marked_sent" };
+  const conflict = (error) => error.getStatus?.() === 409;
+  try {
+    await assert.rejects(service.markSent(left.artistId, left.touch.id, { reviewKey: right.reviewKey }, actor), conflict);
+    // Commit on a different connection after the service reads the original contact.
+    const racing = client.$extends({ query: { networkTouch: {
+      async updateMany({ args, query }) {
+        await client.contact.update({ where: { id: left.contact.id }, data: { email: "changed@example.test" } });
+        return query(args);
+      }
+    } } });
+    const concurrent = new NetworkingService({ client: racing }, {}, {});
+    await assert.rejects(concurrent.markSent(left.artistId, left.touch.id, { reviewKey: left.reviewKey }, actor), conflict);
+    assert.equal(await client.auditEvent.count({ where }), 0);
+    const fresh = await service.sentReview(left.artistId, left.touch.id);
+    assert.equal(fresh.currentEmail, "changed@example.test");
+    assert.equal(fresh.recipient, email);
+    await service.markSent(left.artistId, left.touch.id, { reviewKey: fresh.reviewKey }, actor);
+    const saved = await client.networkTouch.findUniqueOrThrow({ where: { id: left.touch.id } });
+    assert.equal(saved.sentTo, email);
+    assert.ok(saved.sentAt);
+    await client.contact.update({ where: { id: left.contact.id }, data: { email: "another@example.test" } });
+    const retry = await service.markSent(left.artistId, left.touch.id, { reviewKey: fresh.reviewKey }, actor);
+    assert.equal(retry.touches[0].sentAt, saved.sentAt.toISOString());
+    assert.equal(await client.auditEvent.count({ where }), 1);
+    assert.equal((await client.networkTouch.findUniqueOrThrow({ where: { id: right.touch.id } })).sentAt, null);
+  } finally {
+    await client.auditEvent.deleteMany({ where });
+    await client.operator.delete({ where: { id: operator.id } });
+  }
+});
+
 test("manual send confirmation rolls back with its audit and commits only one timestamp under contention", async () => {
   const mod = await import(pathToFileURL(join(dir, "../../dist/networking/networking.service.js")).href);
   const { NetworkingService } = mod.default ?? mod;
@@ -165,8 +224,9 @@ test("manual send confirmation rolls back with its audit and commits only one ti
   const operator = await client.operator.create({ data: { email: `owner-${randomUUID()}@example.test` } });
   const where = { artistId, aggregateId: connection.id, action: "network.touch_marked_sent" };
   const sentTimes = [1000, 2000].map((ms) => new Date(touch.createdAt.getTime() + ms));
+  const { reviewKey } = await service.sentReview(artistId, touch.id);
   const confirm = (index, id = artistId, actorOperatorId = operator.id) => service.markSent(
-    id, touch.id, { sentAt: sentTimes[index].toISOString() }, { actorLabel: "Owner", actorOperatorId }, sentTimes[1]
+    id, touch.id, { reviewKey, sentAt: sentTimes[index].toISOString() }, { actorLabel: "Owner", actorOperatorId }, sentTimes[1]
   );
   const saved = () => client.networkTouch.findUniqueOrThrow({ where: { id: touch.id } });
   try {

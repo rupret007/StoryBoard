@@ -815,7 +815,7 @@ export const networkTouchCreateSchema = z.object({
 export type NetworkTouchCreateInput = z.infer<typeof networkTouchCreateSchema>;
 
 export const networkMarkSentSchema = z.object({
-  reviewKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  reviewKey: z.string().regex(/^[a-f0-9]{64}$/),
   sentAt: z.iso.datetime({ offset: true }).optional()
 }).strict();
 export type NetworkMarkSentInput = z.infer<typeof networkMarkSentSchema>;
