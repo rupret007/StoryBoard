@@ -143,3 +143,45 @@ test("database triggers refuse a parent that changes band under linked networkin
   await client.contact.update({ where: { id: spare.id }, data: { artistId: right.id } });
   assert.equal((await client.contact.findUniqueOrThrow({ where: { id: spare.id } })).artistId, right.id);
 });
+
+test("two concurrent Gmail checks record only one sent touch and one audit, scoped to its band", async () => {
+  const mod = await import(pathToFileURL(join(dir, "../../dist/networking/networking.service.js")).href);
+  const { NetworkingService } = mod.default ?? mod;
+  const { id: artistId } = await band("receipt");
+  const other = await band("elsewhere");
+  const connection = await client.networkConnection.create({
+    data: { artistId, kind: "band", name: "Example", nameKey: "example" }
+  });
+  const touch = await client.networkTouch.create({
+    data: { artistId, connectionId: connection.id, kind: "starter_drafted", occurredAt: new Date(), summary: "Hello" }
+  });
+  const approval = await client.approvalRequest.create({ data: {
+    artistId, title: "Hello", sourceKey: `network:${connection.id}:${touch.id}`,
+    status: "executed", actionType: "outbound_email_batch", executionAttemptedAt: touch.createdAt,
+    payload: {
+      drafts: [{ message: { to: "band@example.test", subject: "Hello", body: "Hi" } }],
+      executionResult: { gmailMode: "real", drafts: [{ providerMode: "real", threadId: "thread1", draftId: "draft1" }] }
+    }
+  } });
+  await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
+  const at = new Date(touch.createdAt.getTime() + 1000);
+  let reads = 0;
+  const service = new NetworkingService({ client }, {}, { get: () => true }, {
+    sendReaderForArtist: async () => ({ findTrackedSend: async () => { reads++; return at; } })
+  });
+  const check = (id) => service.checkSent(id, touch.id, { actorLabel: "Test owner", actorOperatorId: null }, at);
+  const where = { artistId, aggregateId: connection.id, action: "network.gmail_send_confirmed" };
+  try {
+    await assert.rejects(check(other.id), /not found/i);
+    assert.equal(reads, 0);
+    const results = await Promise.all([check(artistId), check(artistId)]);
+    assert.equal(results.filter((r) => r.status === "confirmed").length, 1);
+    assert.equal((await check(artistId)).status, "already_recorded");
+    const saved = await client.networkTouch.findUniqueOrThrow({ where: { id: touch.id } });
+    assert.deepEqual(saved.sentAt, at);
+    assert.equal(saved.sentTo, "band@example.test");
+    assert.equal(await client.auditEvent.count({ where }), 1);
+  } finally {
+    await client.auditEvent.deleteMany({ where });
+  }
+});

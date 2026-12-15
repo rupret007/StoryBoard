@@ -8,6 +8,7 @@ import { SecretBox } from "./crypto/secret-box";
 import type { GoogleAuthForRegistry } from "./google-auth.types";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
 import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GmailSendReader } from "./adapters/gmail/gmail-send-reader";
 import { RealGmailInboxReader, revokeGoogleGrant, type GmailReadOnlyClientFactory, type InboxReaderAdapter } from "./adapters/gmail/gmail-inbox-reader.adapter";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS, withGoogleAuthHealth } from "./google-auth-health";
 
@@ -90,15 +91,26 @@ export class AdapterRegistryResolver {
     return override != null;
   }
 
+  private async readGrantForArtist(artistId: string) {
+    if (currentRequestIsDevBypass()) throw new DevLoginGoogleBlockedException();
+    const grant = await this.googleOverrideForArtist(artistId, this.envSlice());
+    return grant?.scopes?.includes(GMAIL_READONLY_SCOPE) ? grant : null;
+  }
+
+  async sendReaderForArtist(artistId: string): Promise<GmailSendReader | null> {
+    const grant = await this.readGrantForArtist(artistId);
+    if (!grant) return null;
+    return withGoogleAuthHealth(GmailSendReader.forGrant(grant), () => this.markReconnectRequired(artistId));
+  }
+
   /**
    * The inbox reader for this band's own Google connection, only when the
    * stored scopes include gmail.readonly. The deployment-wide refresh token is
    * never used to read an inbox, and a Dev login request never reads one.
    */
   async inboxReaderForArtist(artistId: string, clientFactory?: GmailReadOnlyClientFactory): Promise<InboxReaderAdapter | null> {
-    if (currentRequestIsDevBypass()) throw new DevLoginGoogleBlockedException();
-    const override = await this.googleOverrideForArtist(artistId, this.envSlice());
-    if (!override?.scopes || !override.scopes.includes(GMAIL_READONLY_SCOPE)) return null;
+    const override = await this.readGrantForArtist(artistId);
+    if (!override) return null;
     const reader = new RealGmailInboxReader(
       { clientId: override.clientId, clientSecret: override.clientSecret, refreshToken: override.refreshToken },
       clientFactory

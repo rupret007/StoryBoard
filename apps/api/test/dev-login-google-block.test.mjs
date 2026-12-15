@@ -304,6 +304,7 @@ test("a Dev login request never builds a real inbox reader, before touching stor
   const { resolver, lookups } = resolverFor({});
   await runWithRequestAuthContext(async () => {
     await assert.rejects(resolver.inboxReaderForArtist("real-band-id"), DevLoginGoogleBlockedException);
+    await assert.rejects(resolver.sendReaderForArtist("real-band-id"), DevLoginGoogleBlockedException);
   }, { devBypass: true });
   assert.equal(lookups(), 0);
   const reader = await resolver.inboxReaderForArtist("real-band-id", () => ({ users: { messages: { list: async () => ({ data: {} }), get: async () => ({ data: {} }) } } }));
@@ -313,8 +314,10 @@ test("a Dev login request never builds a real inbox reader, before touching stor
 test("the inbox reader needs gmail.readonly in the band's stored scopes and never uses the shared refresh token", async () => {
   const sendOnly = resolverFor({ connection: { status: "active", scopes: [GMAIL_SCOPE], encryptedSecrets: { blob: new SecretBox(encryptionKey).encryptJson({ v: 1, refreshToken: "band-refresh-token" }) } } });
   assert.equal(await sendOnly.resolver.inboxReaderForArtist("band-a"), null);
+  assert.equal(await sendOnly.resolver.sendReaderForArtist("band-a"), null);
   const envOnly = resolverFor({ values: { GOOGLE_OAUTH_REFRESH_TOKEN: "shared-token" }, connection: null });
   assert.equal(await envOnly.resolver.inboxReaderForArtist("band-a"), null);
+  assert.equal(await envOnly.resolver.sendReaderForArtist("band-a"), null);
 });
 
 test("the shared GOOGLE_OAUTH_REFRESH_TOKEN fallback is off while AUTH_DEV_BYPASS is on", async () => {

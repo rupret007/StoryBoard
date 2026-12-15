@@ -104,7 +104,7 @@ function renderDraft(row: NetworkRow, ask: NetworkAskValue) {
   return conversationStarterDraft({ ...row.draftFacts, kind: row.kind, ask });
 }
 
-export function NetworkClient({ artistId, canManage, initial }: { artistId: string; canManage: boolean; initial: NetworkList }) {
+export function NetworkClient({ artistId, canManage, isOwner, initial }: { artistId: string; canManage: boolean; isOwner: boolean; initial: NetworkList }) {
   const fetchForBand = useMemo(() => scopedApiFetch(artistId), [artistId]);
   const [list, setList] = useState(initial);
   const [view, setView] = useState(initial.view);
@@ -260,6 +260,23 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                         </button>
                       </>
                     ) : <p className="text-sm text-[var(--text-secondary)]">{words}</p>}
+                    {isOwner && row.markSentTouchId ? (
+                      <button type="button" className="sb-btn-ghost min-h-11" disabled={busy} onClick={() => run(async () => {
+                        const result = await fetchForBand<{ status: string }>(
+                          `/networking/touches/${encodeURIComponent(row.markSentTouchId!)}/check-sent`,
+                          { method: "POST", json: {} }
+                        );
+                        if (result.status === "confirmed" || result.status === "already_recorded") {
+                          setNotice(result.status === "confirmed" ? "Gmail confirmed the send." : "This send was already recorded.");
+                          if (openId === row.id) await loadDetails(row.id);
+                          await reload(view);
+                        } else {
+                          setNotice(result.status === "unavailable"
+                            ? "Gmail checking is unavailable. Use Mark sent only if you sent the draft."
+                            : "Gmail couldn't confirm this send. Check your Sent folder before using Mark sent.");
+                        }
+                      })}>Check Gmail</button>
+                    ) : null}
                     {row.markSentTouchId ? (
                       <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => run(async () => {
                         await fetchForBand(`/networking/touches/${encodeURIComponent(row.markSentTouchId!)}/mark-sent`, { method: "POST", json: {} });

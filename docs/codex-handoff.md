@@ -350,7 +350,7 @@ for manual repair; it is not a recovered provider success response.
 - Keep **mock fallbacks** when integrations are unset.
 - Keep **owner-only** rules for escalation, Telegram settings, and registration-token issuance.
 - Keep mutations **auditable** (`AuditService`).
-- Gmail reads are limited to StoryBoard-created campaign threads; do not expand this into general inbox access.
+- Keep campaign sync scoped to StoryBoard-created threads. Networking owners can check sent metadata for one executed draft via its saved thread. Never search the mailbox for a match.
 
 ## High-value entry points
 

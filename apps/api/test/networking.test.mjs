@@ -87,6 +87,7 @@ function memory() {
     if (where.NOT && match(row, where.NOT)) return false;
     for (const [key, expected] of Object.entries(where)) {
       if (key === "NOT") continue;
+      if (expected instanceof Date && row[key] instanceof Date && expected.getTime() === row[key].getTime()) continue;
       if (expected && typeof expected === "object" && !(expected instanceof Date)) {
         if ("in" in expected && !expected.in.includes(row[key])) return false;
         else if ("not" in expected && row[key] === expected.not) return false;
@@ -115,7 +116,7 @@ function memory() {
   });
   const presentTouch = (row) => ({
     ...row,
-    approvalRequest: approvals.find((approval) => approval.id === row.approvalRequestId) ?? null
+    approvalRequest: structuredClone(approvals.find((approval) => approval.id === row.approvalRequestId) ?? null)
   });
 
   const client = {
@@ -171,12 +172,18 @@ function memory() {
         if (!row) return null;
         const connection = connections.find((item) => item.id === row.connectionId);
         const contact = contacts.find((item) => item.id === connection?.contactId) ?? null;
-        return { ...presentTouch(row), connection: { contact } };
+        return { ...presentTouch(row), artist: { slug: "example-band" }, connection: { contact } };
       },
       create: async ({ data }) => {
         const row = { id: id(), createdAt: new Date(), ask: null, approvalRequestId: null, sentAt: null, sentTo: null, outcome: null, reopensSequence: false, ...data };
         touches.push(row);
         return row;
+      },
+      updateMany: async ({ where, data }) => {
+        const row = touches.find((item) => match(presentTouch(item), where));
+        if (!row) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
       },
       update: async ({ where, data }) => {
         const row = touches.find((item) => item.id === where.id);
@@ -251,6 +258,7 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
     controllers: [NetworkingController],
     providers: [
       AuthService, SignupPolicyService, MembershipService, RolePolicyService, SessionAuthGuard, NetworkingService,
+      { provide: require("../dist/integrations/adapter-registry.resolver.js").AdapterRegistryResolver, useValue: {} },
       { provide: PrismaService, useValue: { client: db.client } },
       { provide: ConfigService, useValue: new ConfigService({
         SESSION_SECRET: signingKey,
@@ -283,6 +291,13 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal((await call("POST", "/networking/connections/missing/prepare", {})).statusCode, 403);
   assert.equal((await call("POST", "/networking/touches/missing/mark-sent", {})).statusCode, 403);
 
+  const checkUrl = "/networking/touches/missing/check-sent";
+  assert.equal((await call("POST", checkUrl, {})).statusCode, 403);
+  db.setRole("member");
+  assert.equal((await call("POST", checkUrl, {})).statusCode, 403);
+  db.setRole("owner");
+  assert.equal((await call("POST", checkUrl, { threadId: "caller-input" })).statusCode, 400);
+  assert.equal((await call("POST", checkUrl, {})).statusCode, 404);
   db.setRole("member");
   const created = await call("POST", "/networking/connections", { kind: "band", name: "Bad Genes", contactId: "contact-a", homeCity: "Oklahoma City" });
   assert.equal(created.statusCode, 201);
@@ -453,4 +468,112 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(againRefresh.json().created, 0);
   assert.equal(db.connections.filter((row) => row.status === "suggested").length, 1);
   assert.ok(db.audits.some((audit) => audit.action === "network.suggestions_refreshed"));
+});
+
+test("Gmail checks one tracked thread using metadata only and refuses ambiguous send evidence", async () => {
+  const { GmailSendReader } = require("../dist/integrations/adapters/gmail/gmail-send-reader.js");
+  const at = new Date("2026-12-14T18:00:00Z");
+  const draft = { threadId: "thread1", to: "sam@example.test", subject: "A show", since: new Date(at.getTime() - 5000) };
+  const headers = [{ name: "To", value: "Sam <sam@example.test>" }, { name: "Subject", value: draft.subject }];
+  const sent = { id: "new-id", threadId: draft.threadId, labelIds: ["SENT"], internalDate: String(at.getTime()), payload: { headers } };
+  let messages = [sent];
+  const reader = new GmailSendReader({
+    get: async (params) => {
+      assert.equal(params.id, draft.threadId);
+      assert.equal(params.format, "metadata");
+      assert.deepEqual(params.metadataHeaders, ["To", "Subject", "Cc", "Bcc"]);
+      assert.doesNotMatch(params.fields, /body|snippet|parts/i);
+      return { data: { id: draft.threadId, messages } };
+    }
+  });
+  assert.deepEqual(await reader.findTrackedSend(draft), at);
+  for (const bad of [
+    [], [sent, sent], [sent, { ...sent, labelIds: ["DRAFT"] }],
+    ...[["DRAFT"], ["INBOX"], ["SENT", "DRAFT"], ["SENT", "TRASH"]].map((labelIds) => [{ ...sent, labelIds }]),
+    ...[{ threadId: "other" }, { id: "" }, { internalDate: "" }, { internalDate: "bad" },
+      { internalDate: String(draft.since.getTime() - 1) }].map((patch) => [{ ...sent, ...patch }]),
+    ...[[headers[0]], [headers[0], { name: "Subject", value: "Re: A show" }],
+      ...["other@example.test", "x@example.test, Sam <sam@example.test>", "sam+band@example.test"].map((value) =>
+        [{ name: "To", value }, headers[1]]),
+      ...["To", "Cc", "Bcc"].map((name) => [...headers, { name, value: "x@example.test" }])
+    ].map((badHeaders) => [{ ...sent, payload: { headers: badHeaders } }])
+  ]) {
+    messages = bad;
+    assert.equal(await reader.findTrackedSend(draft), null, JSON.stringify(bad));
+  }
+});
+
+test("Gmail confirmation binds the executed networking receipt, records once and preserves manual sends", async () => {
+  const db = memory();
+  const now = new Date("2026-12-14T18:00:00Z");
+  const since = new Date(now.getTime() - 60000);
+  const detected = new Date(now.getTime() - 30000);
+  const actor = { actorLabel: "Owner", actorOperatorId: operatorId };
+  const touch = { id: "t", artistId: active, connectionId: "c", kind: "nudge_drafted", sentAt: null, approvalRequestId: "a", createdAt: since };
+  const receipt = { draftId: "draft1", threadId: "thread1", providerMode: "real" };
+  const approval = { id: "a", artistId: active, status: "executed", sourceKey: "network:c:t", actionType: "outbound_email_batch",
+    executionAttemptedAt: since, updatedAt: since, payload: {
+      drafts: [{ message: { to: "sam@example.test", subject: "A show", body: "Hello" } }],
+      executionResult: { gmailMode: "real", drafts: [receipt] }
+    } };
+  db.touches.push(touch);
+  db.approvals.push(approval);
+  let reads = 0, enabled = true, available = true;
+  let find = async () => detected;
+  const service = new NetworkingService({ client: db.client }, {}, { get: () => enabled }, {
+    sendReaderForArtist: async (artistId) => {
+      assert.equal(artistId, active);
+      reads += 1;
+      return available ? { findTrackedSend: async (input) => {
+        assert.deepEqual(input, { threadId: "thread1", to: "sam@example.test", subject: "A show", since });
+        return find();
+      } } : null;
+    }
+  });
+  const check = () => service.checkSent(active, "t", actor, now);
+  await assert.rejects(service.checkSent(other, "t", actor, now), /not found/i);
+  for (const [row, key, value] of [
+    [approval, "artistId", other], [approval, "sourceKey", "network:c:other"], [approval, "status", "pending"],
+    [approval, "actionType", "outbound_email_send_batch"], [approval, "executionAttemptedAt", null],
+    [approval.payload.executionResult, "gmailMode", "mock"], [receipt, "providerMode", "mock"],
+    [receipt, "threadId", ""], [receipt, "draftId", "unknown"], [touch, "kind", "reply_logged"],
+    [approval.payload, "drafts", []], [approval.payload.executionResult, "drafts", [receipt, receipt]]
+  ]) {
+    const saved = row[key];
+    row[key] = value;
+    assert.equal((await check()).status, "unavailable", key);
+    row[key] = saved;
+  }
+  enabled = false;
+  assert.equal((await check()).status, "unavailable");
+  assert.equal(reads, 0);
+  enabled = true;
+  available = false;
+  assert.equal((await check()).status, "unavailable");
+  available = true;
+  for (const value of [null, new Date(now.getTime() + 1), new Date(since.getTime() - 1)]) {
+    find = async () => value;
+    assert.equal((await check()).status, "unconfirmed");
+  }
+  find = async () => { throw new Error("private provider detail"); };
+  assert.equal((await check()).status, "unavailable");
+  find = async () => { approval.updatedAt = now; return detected; };
+  assert.equal((await check()).status, "unconfirmed");
+  assert.equal(touch.sentAt, null);
+  assert.equal(db.audits.length, 0);
+  find = async () => detected;
+  assert.equal((await check()).status, "confirmed");
+  assert.equal(touch.sentTo, "sam@example.test");
+  assert.deepEqual(touch.sentAt, detected);
+  assert.equal(db.audits.length, 1);
+  assert.equal(db.audits[0].action, "network.gmail_send_confirmed");
+  assert.doesNotMatch(JSON.stringify(db.audits), /thread1|sam@|A show/);
+  const before = reads;
+  assert.equal((await check()).status, "already_recorded");
+  assert.equal(reads, before);
+  touch.sentAt = null;
+  find = async () => { touch.sentAt = now; return detected; };
+  assert.equal((await check()).status, "unconfirmed");
+  assert.equal(touch.sentAt, now);
+  assert.equal(db.audits.length, 1);
 });

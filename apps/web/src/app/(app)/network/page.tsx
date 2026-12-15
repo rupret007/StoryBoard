@@ -9,10 +9,12 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
   let list: NetworkList | null = null;
   let artistId: string | null = null;
   let canManage = false;
+  let isOwner = false;
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
     canManage = access.canManage;
+    isOwner = access.isOwner;
     list = await serverApiFetch<NetworkList>(`/networking/connections?view=${view}&limit=50`, {
       cache: "no-store",
       artistId: access.artistId
@@ -29,7 +31,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
         description="Bands, promoters, venue people, and scene folks worth knowing. This creates a draft. Nothing is sent."
       />
       {list && artistId ? (
-        <NetworkClient key={`${artistId}:${view}`} artistId={artistId} canManage={canManage} initial={list} />
+        <NetworkClient key={`${artistId}:${view}`} artistId={artistId} canManage={canManage} isOwner={isOwner} initial={list} />
       ) : (
         <p role="alert" className="text-sm text-rose-200">
           Network could not be loaded. A missing list is not an empty network.

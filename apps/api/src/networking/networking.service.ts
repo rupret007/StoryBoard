@@ -45,6 +45,7 @@ import { ApprovalStatus, BookingAgentActionStatus, BookingCampaignDeliveryStatus
 import { ApprovalsService } from "../approvals/approvals.service";
 import { withComplianceHooks } from "../booking-agent/outbound-compliance";
 import { assertNotOptedOut, assertVenuesContactable } from "../booking/venue-do-not-contact";
+import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
 import { PrismaService } from "../prisma/prisma.service";
 
 const DAY_MS = 86_400_000;
@@ -200,7 +201,8 @@ export class NetworkingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly approvals: ApprovalsService,
-    private readonly config: ConfigService
+    private readonly config: ConfigService,
+    private readonly registry: AdapterRegistryResolver
   ) {}
 
   private compliance() {
@@ -783,6 +785,71 @@ export class NetworkingService {
     return result;
   }
 
+  /** Owner-requested read of one approval receipt. No provider I/O inside the write transaction. */
+  async checkSent(artistId: string, touchId: string, actor: Actor, now = new Date()) {
+    const touch = await this.prisma.client.networkTouch.findFirst({
+      where: { id: touchId, artistId },
+      select: {
+        id: true, connectionId: true, kind: true, createdAt: true, sentAt: true,
+        artist: { select: { slug: true } },
+        approvalRequest: { select: {
+          id: true, artistId: true, sourceKey: true, actionType: true, status: true,
+          executionAttemptedAt: true, updatedAt: true, payload: true
+        } }
+      }
+    });
+    if (!touch) throw new NotFoundException("Touch not found.");
+    if (touch.sentAt) return { status: "already_recorded" };
+    const unavailable = { status: "unavailable" };
+    const unconfirmed = { status: "unconfirmed" };
+    const approval = touch.approvalRequest;
+    if (this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED") !== true || touch.artist.slug === "demo-band" ||
+        !isOutboundTouch(touch.kind) || !approval?.executionAttemptedAt || approval.artistId !== artistId ||
+        approval.status !== "executed" || approval.actionType !== "outbound_email_batch" ||
+        approval.sourceKey !== networkSourceKey(touch.connectionId, touch.id)) return unavailable;
+
+    const payload = asObject(approval.payload);
+    const result = asObject(payload.executionResult);
+    if (payload.campaign || payload.followUp || payload.bookingReplyId || !Array.isArray(payload.drafts) ||
+        payload.drafts.length !== 1 || result.gmailMode !== "real" ||
+        !Array.isArray(result.drafts) || result.drafts.length !== 1) return unavailable;
+    const receipt = asObject(result.drafts[0]);
+    const { threadId, draftId } = receipt;
+    const { to, subject, threadId: existingThread } = asObject(asObject(payload.drafts[0]).message);
+    if (receipt.providerMode !== "real" || typeof draftId !== "string" || !draftId.trim() || draftId === "unknown" ||
+        typeof threadId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(threadId) || threadId === "unknown" ||
+        existingThread || typeof to !== "string" || !/^[^\s@<>,;]+@[^\s@<>,;]+$/.test(to) || to.length > 254 ||
+        typeof subject !== "string" || !subject.trim()) return unavailable;
+
+    const since = new Date(Math.max(touch.createdAt.getTime(), approval.executionAttemptedAt.getTime()));
+    let sentAt: Date | null;
+    try {
+      const reader = await this.registry.sendReaderForArtist(artistId);
+      if (!reader) return unavailable;
+      sentAt = await reader.findTrackedSend({ threadId, to, subject, since });
+    } catch {
+      return unavailable;
+    }
+    if (!sentAt || !(sentAt >= since && sentAt <= now)) return unconfirmed;
+    const confirmedAt = sentAt;
+    return this.prisma.client.$transaction(async (tx) => {
+      const write = await tx.networkTouch.updateMany({
+        where: {
+          id: touch.id, artistId, connectionId: touch.connectionId, kind: touch.kind, sentAt: null,
+          approvalRequestId: approval.id,
+          approvalRequest: { artistId, status: "executed", sourceKey: approval.sourceKey, updatedAt: approval.updatedAt }
+        },
+        data: { sentAt: confirmedAt, sentTo: to }
+      });
+      if (write.count !== 1) return unconfirmed;
+      await tx.auditEvent.create({ data: {
+        artistId, aggregateType: "NetworkConnection", aggregateId: touch.connectionId, action: "network.gmail_send_confirmed",
+        ...actor, metadata: { touchId, approvalId: approval.id, sentAt: confirmedAt.toISOString() }
+      } });
+      return { status: "confirmed" };
+    });
+  }
+
   /**
    * Record that a person sent the Gmail draft. Idempotent. Nothing here sends mail.
    * The time must not be in the future (2 minutes of clock drift allowed) and
@@ -818,7 +885,10 @@ export class NetworkingService {
       }
       const sentTo = payloadEmails(touch.approvalRequest.payload)[0] ?? null;
       if (!sentTo) throw new BadRequestException("This draft has no recipient on record, so it can't be marked sent.");
-      await tx.networkTouch.update({ where: { id: touch.id }, data: { sentAt, sentTo: sentTo.slice(0, 254) } });
+      const write = await tx.networkTouch.updateMany({
+        where: { id: touch.id, artistId, sentAt: null }, data: { sentAt, sentTo: sentTo.slice(0, 254) }
+      });
+      if (!write.count) return touch.connectionId;
       await tx.auditEvent.create({
         data: {
           artistId, aggregateType: "NetworkConnection", aggregateId: touch.connectionId, action: "network.touch_marked_sent",
