@@ -46,6 +46,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { withComplianceHooks } from "../booking-agent/outbound-compliance";
 import { assertNotOptedOut, assertVenuesContactable } from "../booking/venue-do-not-contact";
 import { PrismaService } from "../prisma/prisma.service";
+import { networkDraftRecipient } from "./networking-execute-guard";
 
 const DAY_MS = 86_400_000;
 const LIST_CAP = 200;
@@ -800,7 +801,7 @@ export class NetworkingService {
         where: { id: touchId, artistId },
         select: {
           id: true, connectionId: true, kind: true, sentAt: true, createdAt: true,
-          approvalRequest: { select: { id: true, status: true, executionAttemptedAt: true, updatedAt: true, payload: true } }
+          approvalRequest: { select: { id: true, artistId: true, sourceKey: true, actionType: true, status: true, executionAttemptedAt: true, updatedAt: true, payload: true } }
         }
       });
       if (!touch) throw new NotFoundException("Touch not found.");
@@ -813,11 +814,13 @@ export class NetworkingService {
         throw new BadRequestException("Sent time can't be before the draft was prepared.");
       }
       const executedAt = touch.approvalRequest.executionAttemptedAt;
-      if (executedAt && sentAt.getTime() < executedAt.getTime()) {
+      const sentTo = networkDraftRecipient(touch.approvalRequest, touch.connectionId, touch.id);
+      if (!executedAt || touch.approvalRequest.artistId !== artistId || !sentTo) {
+        throw new ConflictException("The executed approval does not match this networking draft. Nothing was marked sent.");
+      }
+      if (sentAt.getTime() < executedAt.getTime()) {
         throw new BadRequestException("Sent time can't be before the draft was executed in Approvals.");
       }
-      const sentTo = payloadEmails(touch.approvalRequest.payload)[0] ?? null;
-      if (!sentTo) throw new BadRequestException("This draft has no recipient on record, so it can't be marked sent.");
       // Two operators may read the same pending touch. Only the first write
       // can start the follow-up clock and record the confirmation audit.
       const identity = {
@@ -829,7 +832,7 @@ export class NetworkingService {
           ...identity, sentAt: null,
           approvalRequest: { artistId, status: "executed", updatedAt: touch.approvalRequest.updatedAt }
         },
-        data: { sentAt, sentTo: sentTo.slice(0, 254) }
+        data: { sentAt, sentTo }
       });
       if (!written.count) {
         const current = await tx.networkTouch.findFirst({ where: identity, select: { sentAt: true } });

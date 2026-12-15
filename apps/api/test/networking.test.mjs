@@ -509,3 +509,124 @@ test("Mark sent refuses a changed link while the confirmation is pending", async
   assert.equal(db.audits.length, 0);
   assert.equal(touch.sentAt, null);
 });
+
+const guardNetworkDraft = require("../dist/networking/networking-execute-guard.js").assertNetworkDraftStillSendable;
+async function executionFixture() {
+  const { db, approval, touch } = await manualConfirmationFixture();
+  approval.status = "approved";
+  approval.executionAttemptedAt = null;
+  approval.payload.drafts[0].message.to = "booker@example.com";
+  const check = () => guardNetworkDraft(db.client, active, approval, "Owner", operatorId, new Date("2026-12-14T19:00:00Z"));
+  return { db, approval, touch, check };
+}
+
+test("network execution requires a well-formed key, an unsent outbound touch and the exact approval link", async () => {
+  for (const [label, patch] of [
+    ["malformed key", ({ approval }) => { approval.sourceKey = "network:missing"; }],
+    ["different approval", ({ touch }) => { touch.approvalRequestId = "different"; }],
+    ["detached approval", ({ touch }) => { touch.approvalRequestId = null; }],
+    ["wrong type", ({ touch }) => { touch.kind = "note"; }],
+    ["already sent", ({ touch }) => { touch.sentAt = touch.createdAt; }],
+    ["wrong connection", ({ touch }) => { touch.connectionId = "elsewhere"; }],
+    ["wrong band", ({ touch }) => { touch.artistId = other; }]
+  ]) {
+    const f = await executionFixture();
+    patch(f);
+    await assert.rejects(f.check(), (err) => err.getStatus?.() === 409, label);
+    assert.equal(f.db.audits.length, 1);
+    assert.equal(f.db.audits[0].action, "network.execution_refused");
+    assert.doesNotMatch(JSON.stringify(f.db.audits[0].metadata), /example.com|Hello/);
+  }
+});
+
+const invalidDrafts = [
+  ["send action", (a) => { a.actionType = "outbound_email_send_batch"; }],
+  ["second draft", (a) => { a.payload.drafts.push({ message: { to: "other@example.test", subject: "Hi", body: "Other" } }); }],
+  ["address list", (a) => { a.payload.drafts[0].message.to = "booker@example.com, other@example.test"; }],
+  ["campaign", (a) => { a.payload.campaign = { campaignId: "campaign", recipients: [{ recipientId: "r", followUpDueAt: "2026-12-20T12:00:00Z" }] }; }],
+  ["reply", (a) => { a.payload.bookingReplyId = "reply"; }],
+  ["thread", (a) => { a.payload.drafts[0].message.threadId = "other"; }]
+];
+
+test("a networking key cannot authorize a send, another recipient or a campaign", async () => {
+  for (const [label, change] of invalidDrafts) {
+    const f = await executionFixture();
+    change(f.approval);
+    await assert.rejects(f.check(), (err) => err.getStatus?.() === 409, label);
+    assert.equal(f.db.audits.length, 1);
+  }
+});
+
+test("manual confirmation rejects mismatched approvals even if they executed", async () => {
+  for (const [label, change] of [
+    ["wrong key", (a) => { a.sourceKey = "network:other:touch"; }],
+    ["no key", (a) => { a.sourceKey = null; }],
+    ["wrong band", (a) => { a.artistId = other; }],
+    ["no execution time", (a) => { a.executionAttemptedAt = null; }],
+    ...invalidDrafts
+  ]) {
+    const f = await manualConfirmationFixture();
+    change(f.approval);
+    await assert.rejects(f.mark(new Date("2026-12-14T18:00:00Z")), (err) => err.getStatus?.() === 409, label);
+    assert.equal(f.touch.sentAt, null);
+    assert.equal(f.touch.sentTo, null);
+    assert.equal(f.db.audits.length, 0);
+  }
+});
+
+test("a linked hello or nudge passes, an ordinary campaign bypasses networking, and opt-outs still stop execution", async () => {
+  const f = await executionFixture();
+  for (const kind of ["starter_drafted", "nudge_drafted"]) {
+    f.touch.kind = kind;
+    await f.check();
+  }
+  assert.equal(f.db.audits.length, 0);
+  f.db.optOuts.push({ artistId: active, kind: "email", value: "booker@example.com" });
+  await assert.rejects(f.check(), (err) => err.getStatus?.() === 409);
+  assert.equal(f.db.audits[0].metadata.code, "opt_out");
+  await guardNetworkDraft({}, active, { ...f.approval, sourceKey: "campaign:1", actionType: "outbound_email_send_batch" },
+    "Owner", operatorId, new Date());
+});
+
+test("the execution claim rechecks the link and approval version before the adapter can create a draft", async () => {
+  const { ApprovalsService } = require("../dist/approvals/approvals.service.js");
+  for (const scenario of ["missing key", "link moved", "approval changed", "valid"]) {
+    const { db, approval, touch } = await executionFixture();
+    if (scenario === "missing key") approval.sourceKey = null;
+    const drafts = [];
+    const client = db.client;
+    Object.assign(client.approvalRequest, {
+      findFirst: async () => structuredClone(approval),
+      updateMany: async ({ where, data }) => {
+        if (scenario === "link moved") touch.approvalRequestId = null;
+        if (scenario === "approval changed") approval.updatedAt = new Date(approval.updatedAt.getTime() + 1000);
+        const linked = touch.approvalRequestId === approval.id ? touch : null;
+        if (where.networkTouch === null && linked) return { count: 0 };
+        if (where.networkTouch && (!linked || where.networkTouch.id !== linked.id)) return { count: 0 };
+        if (where.updatedAt && where.updatedAt.getTime() !== approval.updatedAt.getTime()) return { count: 0 };
+        Object.assign(approval, data);
+        return { count: 1 };
+      },
+      update: async ({ data }) => Object.assign(approval, data)
+    });
+    const service = new ApprovalsService({ client }, { log: async () => {} }, {
+      resolveForArtist: async () => ({ gmail: {
+        mode: "mock", draftMessage: async (item) => { drafts.push(item.to); return { draftId: "draft", preview: "Hello" }; },
+        sendMessage: async () => assert.fail("networking cannot send")
+      } })
+    }, { enqueueApprovalNotify: async () => {} });
+    const execute = () => service.executeApproved(active, approval.id, "Owner");
+    if (scenario === "valid") {
+      assert.equal((await execute()).status, "executed");
+      assert.deepEqual(drafts, ["booker@example.com"]);
+      assert.equal(touch.sentAt, null);
+      await assert.rejects(execute(), /already executed/);
+      assert.equal(drafts.length, 1);
+    } else {
+      await assert.rejects(execute(), (err) => err.getStatus?.() === 409, scenario);
+      assert.equal(approval.executionAttemptedAt, null);
+      assert.equal(approval.status, "approved");
+      assert.deepEqual(drafts, []);
+    }
+  }
+});

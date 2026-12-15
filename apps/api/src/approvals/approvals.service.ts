@@ -2333,10 +2333,9 @@ export class ApprovalsService {
     }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
-      // Networking drafts are re-checked on the claim's own transaction, so the
-      // reads and the claim see one snapshot. The refusal audit goes through the
-      // base client: the throw below rolls the transaction back.
-      await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
+      // Recheck the link at write time too. A read inside the transaction
+      // alone cannot prevent a concurrent relink before the claim.
+      const networkTouch = await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
       // The whole follow-up stop list is rechecked here, in the claim's own
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.
@@ -2354,7 +2353,12 @@ export class ApprovalsService {
           id,
           artistId,
           status: ApprovalStatus.approved,
-          executionAttemptedAt: null
+          executionAttemptedAt: null,
+          // A missing network key must not turn a linked draft into ordinary mail.
+          ...(followUpContext && { networkTouch }),
+          ...(networkTouch && {
+            actionType: approvalRow.actionType, sourceKey: approvalRow.sourceKey, updatedAt: approvalRow.updatedAt
+          })
         },
         data: { executionAttemptedAt: now }
       });
@@ -2391,6 +2395,13 @@ export class ApprovalsService {
         throw new BadRequestException(
           "Approval execution has already been attempted"
         );
+      }
+      if (followUpContext && current.status === ApprovalStatus.approved) {
+        await this.audit.log({
+          artistId, aggregateType: "ApprovalRequest", aggregateId: id, actorLabel, actorOperatorId,
+          action: "network.execution_refused", metadata: { code: "claim_mismatch" }
+        });
+        throw new ConflictException("The approval or its networking link changed. Reload Approvals. Nothing was sent.");
       }
       throw new BadRequestException("Only approved requests can be executed");
     }

@@ -191,3 +191,62 @@ test("manual send confirmation rolls back with its audit and commits only one ti
     await client.operator.delete({ where: { id: operator.id } });
   }
 });
+
+test("approval execution refuses broken networking links before the claim and only drafts once after repair", async () => {
+  const load = async (file) => {
+    const mod = await import(pathToFileURL(join(dir, "../../dist", file)).href);
+    return mod.default ?? mod;
+  };
+  const { ApprovalsService } = await load("approvals/approvals.service.js");
+  const { AuditService } = await load("audit/audit.service.js");
+  const { id: artistId } = await band("claim");
+  const to = "contact@example.test";
+  const contact = await client.contact.create({ data: { artistId, fullName: "Example", email: to } });
+  const connection = await client.networkConnection.create({ data: {
+    artistId, kind: "band", name: "Example", nameKey: "example", contactId: contact.id
+  } });
+  const touch = await client.networkTouch.create({ data: {
+    artistId, connectionId: connection.id, kind: "starter_drafted", occurredAt: new Date(), summary: "Hello"
+  } });
+  const sourceKey = `network:${connection.id}:${touch.id}`;
+  const draft = { message: { to, subject: "Hello", body: "Hello" } };
+  const approval = await client.approvalRequest.create({ data: {
+    artistId, title: "Example", status: "approved", actionType: "outbound_email_batch", sourceKey,
+    payload: { drafts: [draft] }
+  } });
+  const drafts = [];
+  const service = new ApprovalsService({ client }, new AuditService({ client }), {
+    resolveForArtist: async () => ({ gmail: {
+      mode: "mock",
+      draftMessage: async (message) => { drafts.push(message.to); return { draftId: "example", preview: "Hello" }; },
+      sendMessage: async () => assert.fail("a networking approval must never send")
+    } })
+  }, { enqueueApprovalNotify: async () => {} });
+  const execute = () => service.executeApproved(artistId, approval.id, "Example owner");
+  const read = () => client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  const update = (data) => client.approvalRequest.update({ where: { id: approval.id }, data });
+  const refused = async () => {
+    await assert.rejects(execute(), (error) => error.getStatus?.() === 409);
+    const row = await read();
+    assert.equal(row.status, "approved");
+    assert.equal(row.executionAttemptedAt, null);
+    assert.deepEqual(drafts, []);
+  };
+  const where = { artistId, aggregateId: approval.id };
+  try {
+    await refused(); // missing reverse link
+    await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
+    await update({ sourceKey: null });
+    await refused(); // a missing key cannot bypass the guard as ordinary mail
+    await update({ sourceKey, payload: { drafts: [draft, draft] } });
+    await refused();
+    assert.equal(await client.auditEvent.count({ where: { ...where, action: "network.execution_refused" } }), 3);
+    await update({ payload: { drafts: [draft] } });
+    assert.equal((await execute()).status, "executed");
+    await assert.rejects(execute(), /already executed/);
+    assert.deepEqual(drafts, [to]);
+    assert.equal((await client.networkTouch.findUniqueOrThrow({ where: { id: touch.id } })).sentAt, null);
+  } finally {
+    await client.auditEvent.deleteMany({ where });
+  }
+});
