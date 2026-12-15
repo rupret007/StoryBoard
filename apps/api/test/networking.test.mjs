@@ -120,6 +120,7 @@ function memory() {
 
   const client = {
     networkConnection: {
+      count: async ({ where }) => connections.filter((row) => match(row, where)).length,
       findMany: async ({ where }) => connections.filter((row) => match(row, where)).map(presentConnection),
       findFirst: async ({ where }) => {
         const row = connections.find((item) => match(item, where));

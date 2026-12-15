@@ -125,6 +125,18 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   await page.getByRole("tab", { name: "Everyone" }).click();
   await expect(page.getByText("Sample Promoter").first()).toBeVisible();
   await page.screenshot({ path: path.join(artifactDir, "05-network-everyone.png"), fullPage: true, animations: "disabled" });
+  const search = page.getByRole("searchbox", { name: "Search connections" });
+  await search.fill("sample promoter");
+  await search.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sample Band One" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Sample Promoter" })).toBeVisible();
+  await search.fill("No matching group");
+  await search.press("Enter");
+  await expect(page.getByText("No matching connections.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByRole("heading", { name: "Sample Band One" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume draft" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/network");
   await expect(page.getByText("Sample Band One").first()).toBeVisible();

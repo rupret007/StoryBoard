@@ -839,6 +839,9 @@ export type NetworkPrepareInput = z.infer<typeof networkPrepareSchema>;
 
 export const networkListQuerySchema = z.object({
   view: z.enum(["leads", "all", "suggested"]).default("leads"),
-  limit: z.coerce.number().int().min(1).max(200).default(50)
-}).strict();
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  search: z.string().trim().max(120).optional(),
+  after: z.string().trim().min(1).max(128).optional()
+}).strict().refine((query) => query.view === "all" || (query.search === undefined && query.after === undefined),
+  "Search and paging require the Everyone view.");
 export type NetworkListQuery = z.infer<typeof networkListQuerySchema>;

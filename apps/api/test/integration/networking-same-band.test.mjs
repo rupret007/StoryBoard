@@ -250,3 +250,54 @@ test("approval execution refuses broken networking links before the claim and on
     await client.auditEvent.deleteMany({ where });
   }
 });
+
+test("directory reaches older connections across tied pages, respects scope and filters before paging", async () => {
+  const mod = await import(pathToFileURL(join(dir, "../../dist/networking/networking.service.js")).href);
+  const { NetworkingService } = mod.default ?? mod;
+  const service = new NetworkingService({ client }, {}, {});
+  const { id: artistId } = await band("directory");
+  const foreign = await band("outside");
+  const old = await client.networkConnection.create({ data: {
+    artistId, kind: "band", name: "100% Live", nameKey: "100% live", homeCity: "Austin",
+    createdAt: new Date("2020-01-01"), updatedAt: new Date("2020-01-01")
+  } });
+  const outside = await client.networkConnection.create({ data: {
+    artistId: foreign.id, kind: "band", name: "100% Live", nameKey: "100% live"
+  } });
+  await client.networkConnection.createMany({ data: Array.from({ length: 205 }, (_, i) => ({
+    artistId, kind: "band", name: "Group " + i, nameKey: "group " + i, createdAt: new Date("2025-01-01")
+  })) });
+  await client.networkConnection.create({ data: { artistId, kind: "band", name: "Suggested", nameKey: "suggested", status: "suggested" } });
+  const intro = await client.networkConnection.findFirstOrThrow({ where: { artistId, name: "Group 2" } });
+  const contact = await client.contact.create({ data: { artistId, fullName: "Local Booker", email: "live@example.test" } });
+  await client.networkConnection.update({
+    where: { id: old.id }, data: { introducedById: intro.id, contactId: contact.id, updatedAt: old.updatedAt }
+  });
+  const detail = await service.get(artistId, old.id);
+  assert.equal(detail.id, old.id);
+  assert.equal(detail.draftFacts.introducerName, intro.name);
+  await assert.rejects(service.prepare(artistId, old.id, { expectedRecipient: "stale@example.test" }, {}), /recipient changed/i);
+  await assert.rejects(service.get(artistId, outside.id), /not found/i);
+  const list = (extra = {}) => service.list(artistId, { view: "all", limit: 50, ...extra });
+  const seen = [];
+  let result = await list();
+  assert.equal(result.suggestedCount, 1);
+  assert.equal(result.rows.length, 50);
+  await client.networkConnection.create({ data: { artistId, kind: "band", name: "Just added", nameKey: "just added" } });
+  for (let page = 0; page < 6; page++) {
+    seen.push(...result.rows.map(row => row.id));
+    if (!result.nextCursor) break;
+    result = await list({ after: result.nextCursor });
+  }
+  assert.equal(seen.length, 206);
+  assert.equal(new Set(seen).size, seen.length);
+  assert.equal(seen.at(-1), old.id);
+  for (const search of ["LiVe", "austin", "%"]) {
+    const found = await list({ search });
+    assert.deepEqual(found.rows.map(row => row.id), [old.id]);
+    assert.equal(found.nextCursor, null);
+    assert.equal(found.rows[0].draftFacts.introducerName, intro.name);
+    assert.equal(found.rows[0].priority, detail.priority);
+  }
+  await assert.rejects(list({ after: outside.id }), /page/i);
+});
