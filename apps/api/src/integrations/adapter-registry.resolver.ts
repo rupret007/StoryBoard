@@ -32,7 +32,8 @@ export class AdapterRegistryResolver {
    * Adapters for this band. A Dev login request never gets a real Google
    * adapter: when the band has a real connection this throws the 403.
    */
-  async resolveForArtist(artistId: string): Promise<StoryboardAdapterRegistry> {
+  async resolveForArtist(artistId: string, operatorId?: string | null): Promise<StoryboardAdapterRegistry> {
+    if (operatorId) return this.resolveForOperator(artistId, operatorId);
     const env = this.envSlice();
     // A job queued by Dev login has no HTTP request left. It still must not
     // open the band's stored grant or the shared refresh token: mock adapters,
@@ -87,16 +88,6 @@ export class AdapterRegistryResolver {
     return { ...registry, gmail: withGoogleAuthHealth(new RealGmailAdapter(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, token.trim()), onRevoked) };
   }
 
-  async operatorHasGoogleConnection(artistId: string, operatorId?: string | null): Promise<boolean> {
-    if (operatorId) {
-      const row = await this.prisma.client.personalGoogleConnection.findUnique({
-        where: { artistId_operatorId: { artistId, operatorId } }, select: { useForSending: true }
-      });
-      if (row?.useForSending) return true; // resolveForOperator validates the selected grant first.
-    }
-    return this.artistHasGoogleConnection(artistId);
-  }
-
   /**
    * Same as resolveForArtist for showing provider modes. A Dev login request
    * sees the band's Google providers as mock instead of a 403, and
@@ -128,7 +119,13 @@ export class AdapterRegistryResolver {
    * can construct adapters. A deployment-wide GOOGLE_OAUTH_REFRESH_TOKEN is not
    * enough — that path is shared across every band.
    */
-  async artistHasGoogleConnection(artistId: string): Promise<boolean> {
+  async artistHasGoogleConnection(artistId: string, operatorId?: string | null): Promise<boolean> {
+    if (operatorId) {
+      const row = await this.prisma.client.personalGoogleConnection.findUnique({
+        where: { artistId_operatorId: { artistId, operatorId } }, select: { useForSending: true }
+      });
+      if (row?.useForSending) return true;
+    }
     const override = await this.googleOverrideForArtist(artistId, this.envSlice());
     return override != null;
   }

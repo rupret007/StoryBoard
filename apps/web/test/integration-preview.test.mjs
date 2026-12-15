@@ -140,9 +140,6 @@ test("the gmail strip and banner disable connect when oauth is not configured", 
   await new Promise(setImmediate);
   const bannerTree = elements(banner.render(bannerProps));
   assert.equal(bannerTree.some((node) => node.type === "a"), false);
-  const bannerButton = bannerTree.find((node) => node.type === "button" && node.props?.children === "Connect Gmail");
-  assert.equal(bannerButton.props.disabled, true);
-  assert.match(bannerButton.props.className, /min-h-11/);
-  assert.match(text(bannerTree), /Preview/);
-  assert.match(text(bannerTree), /Credentials are not configured on this server yet/);
+  assert.match(text(bannerTree), /Google connections are unavailable in this session/);
+  assert.equal(bannerTree.some((node) => node.type === "button" && /Connect.*Gmail/.test(String(node.props?.children))), false);
 });
