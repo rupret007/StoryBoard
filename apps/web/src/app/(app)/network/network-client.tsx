@@ -18,7 +18,7 @@ import {
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { scopedApiFetch } from "@/lib/api";
+import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
 type StepJson =
   | { state: "starter"; reason: "first" | "they_replied" | "reopened" }
@@ -225,8 +225,9 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
           const template = saved ? renderDraft(row, ask) : undefined;
           const edited = saved && template && (saved.subject !== template.subject || saved.body !== template.body || saved.recipient !== row.email);
           const problems = preview ? networkDraftClaimProblems(preview, row.draftFacts) : [];
-          if (preview && (!row.email || row.email !== preview.recipient)) {
-            problems.push("The recipient changed. Reset the draft and check the new address.");
+          const recipientChanged = preview && row.email !== preview.recipient;
+          if (recipientChanged) {
+            problems.push(`Recipient changed from ${preview.recipient} to ${row.email ?? "no address"}. Review the greeting and note before continuing.`);
           }
           const words = stepWords(row.nextStep);
           const detail = details[row.id];
@@ -304,9 +305,25 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                     event.preventDefault();
                     if (busy || problems.length || resetting || !preview.subject.trim() || !preview.body.trim()) return;
                     run(async () => {
-                      await fetchForBand(`/networking/connections/${encodeURIComponent(row.id)}/prepare`, {
-                        method: "POST", json: { ask, subject: preview.subject, body: preview.body }
-                      });
+                      const path = `/networking/connections/${encodeURIComponent(row.id)}`;
+                      try {
+                        await fetchForBand(`${path}/prepare`, {
+                          method: "POST", json: { ask, subject: preview.subject, body: preview.body, expectedRecipient: preview.recipient }
+                        });
+                      } catch (caught) {
+                        if (caught instanceof ApiHttpError && caught.status === 409) {
+                          // Read only. Never resubmit a note after a conflict.
+                          const current = await fetchForBand<NetworkRow>(path, { cache: "no-store" }).catch(() => null);
+                          if (current && current.email !== preview.recipient && current.status === "active" &&
+                              (current.nextStep.state === "starter" || current.nextStep.state === "nudge")) {
+                            setList((previous) => ({
+                              ...previous, rows: previous.rows.map((item) => item.id === row.id ? current : item)
+                            }));
+                            return;
+                          }
+                        }
+                        throw caught;
+                      }
                       setDrafts((current) => {
                         const remaining = { ...current };
                         delete remaining[row.id];
@@ -333,7 +350,13 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                     <div role="status" className="break-words text-sm text-[var(--warning)]">
                       {Array.from(new Set(problems)).map((problem) => <p key={problem}>Check the draft: {problem}</p>)}
                     </div>
-                    {edited ? <p className="text-sm text-[var(--text-secondary)]">Edits are kept only on this page. Reset to change the ask.</p> : null}
+                    {recipientChanged && row.email ? (
+                      <button type="button" disabled={busy} className="sb-btn-secondary max-w-full [overflow-wrap:anywhere]"
+                        onClick={() => updateDraft(row.id, { ...preview, recipient: row.email })}>
+                        Use {row.email}
+                      </button>
+                    ) : null}
+                    {edited && !recipientChanged ? <p className="text-sm text-[var(--text-secondary)]">Edits are kept only on this page. Reset to change the ask.</p> : null}
                     <div className="flex flex-wrap gap-2">
                       {resetting ? (
                         <>
@@ -343,7 +366,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                       ) : (
                         <>
                           <button type="submit" className="sb-btn-primary" disabled={busy || !!problems.length || !preview.subject.trim() || !preview.body.trim()}>Add to Approvals</button>
-                          {edited ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => setResetting(true)}>Reset draft</button> : null}
+                          {edited && !recipientChanged ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => setResetting(true)}>Reset draft</button> : null}
                         </>
                       )}
                     </div>

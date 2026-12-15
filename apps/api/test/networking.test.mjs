@@ -178,6 +178,12 @@ function memory() {
         touches.push(row);
         return row;
       },
+      updateMany: async ({ where, data }) => {
+        const row = touches.find((item) => match(presentTouch(item), where));
+        if (!row) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
       update: async ({ where, data }) => {
         const row = touches.find((item) => item.id === where.id);
         Object.assign(row, data);
@@ -296,7 +302,18 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(badAsk.statusCode, 400);
   assert.match(badAsk.body, /does not fit/);
 
-  const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, { ask: "co_bill" });
+  const before = [db.touches.length, prepared.length, db.audits.length];
+  const stale = await call("POST", `/networking/connections/${connection.id}/prepare`, {
+    ask: "co_bill", expectedRecipient: "booker+old@example.com"
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.match(stale.body, /recipient changed/i);
+  assert.doesNotMatch(stale.body, /@/);
+  assert.deepEqual([db.touches.length, prepared.length, db.audits.length], before);
+
+  const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, {
+    ask: "co_bill", expectedRecipient: connection.email
+  });
   assert.equal(draft.statusCode, 201);
   const body = draft.json();
   assert.equal(prepared.length, 1);
@@ -453,4 +470,174 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(againRefresh.json().created, 0);
   assert.equal(db.connections.filter((row) => row.status === "suggested").length, 1);
   assert.ok(db.audits.some((audit) => audit.action === "network.suggestions_refreshed"));
+});
+
+async function manualConfirmationFixture() {
+  const db = memory();
+  const service = new NetworkingService({ client: db.client }, {}, {});
+  const connection = await db.client.networkConnection.create({
+    data: { artistId: active, status: "active", kind: "band", name: "Example", contactId: "contact-a" }
+  });
+  const start = new Date("2026-12-14T17:00:00Z");
+  const touch = await db.client.networkTouch.create({
+    data: { artistId: active, connectionId: connection.id, kind: "starter_drafted", occurredAt: start,
+      createdAt: start, approvalRequestId: "approved", summary: "Hello" }
+  });
+  const approval = {
+    id: "approved", artistId: active, status: "executed", executionAttemptedAt: start, updatedAt: start,
+    actionType: "outbound_email_batch", sourceKey: `network:${connection.id}:${touch.id}`,
+    payload: { drafts: [{ message: { to: "original@example.test", subject: "Hello", body: "Hello" } }] }
+  };
+  db.approvals.push(approval);
+  const mark = (at, actor = "first") => service.markSent(active, touch.id, { sentAt: at.toISOString() },
+    { actorLabel: actor, actorOperatorId: operatorId }, new Date("2026-12-14T19:00:00Z"));
+  return { db, touch, approval, mark };
+}
+
+test("simultaneous Mark sent requests preserve the first receipt and audit only once", async () => {
+  const { db, touch, mark } = await manualConfirmationFixture();
+  const first = new Date("2026-12-14T17:30:00Z");
+  const second = new Date("2026-12-14T18:00:00Z");
+  // The memory client snapshots the row before yielding, so both reads see null.
+  const results = await Promise.all([mark(first), mark(second, "second")]);
+  assert.equal(db.audits.length, 1);
+  assert.equal(db.audits[0].actorLabel, "first");
+  assert.equal(db.audits[0].metadata.sentAt, first.toISOString());
+  assert.equal(touch.sentTo, "original@example.test");
+  assert.deepEqual(touch.sentAt, first);
+  for (const result of results) assert.equal(result.touches[0].sentAt, first.toISOString());
+});
+
+test("Mark sent refuses a changed link while the confirmation is pending", async () => {
+  const { db, touch, mark } = await manualConfirmationFixture();
+  const read = db.client.networkTouch.findFirst;
+  db.client.networkTouch.findFirst = async (query) => {
+    const snapshot = await read(query);
+    touch.approvalRequestId = null;
+    return snapshot;
+  };
+  await assert.rejects(mark(new Date("2026-12-14T18:00:00Z")), (error) => error.getStatus?.() === 409);
+  assert.equal(db.audits.length, 0);
+  assert.equal(touch.sentAt, null);
+});
+
+const guardNetworkDraft = require("../dist/networking/networking-execute-guard.js").assertNetworkDraftStillSendable;
+async function executionFixture() {
+  const { db, approval, touch } = await manualConfirmationFixture();
+  approval.status = "approved";
+  approval.executionAttemptedAt = null;
+  approval.payload.drafts[0].message.to = "booker@example.com";
+  const check = () => guardNetworkDraft(db.client, active, approval, "Owner", operatorId, new Date("2026-12-14T19:00:00Z"));
+  return { db, approval, touch, check };
+}
+
+test("network execution requires a well-formed key, an unsent outbound touch and the exact approval link", async () => {
+  for (const [label, patch] of [
+    ["malformed key", ({ approval }) => { approval.sourceKey = "network:missing"; }],
+    ["different approval", ({ touch }) => { touch.approvalRequestId = "different"; }],
+    ["detached approval", ({ touch }) => { touch.approvalRequestId = null; }],
+    ["wrong type", ({ touch }) => { touch.kind = "note"; }],
+    ["already sent", ({ touch }) => { touch.sentAt = touch.createdAt; }],
+    ["wrong connection", ({ touch }) => { touch.connectionId = "elsewhere"; }],
+    ["wrong band", ({ touch }) => { touch.artistId = other; }]
+  ]) {
+    const f = await executionFixture();
+    patch(f);
+    await assert.rejects(f.check(), (err) => err.getStatus?.() === 409, label);
+    assert.equal(f.db.audits.length, 1);
+    assert.equal(f.db.audits[0].action, "network.execution_refused");
+    assert.doesNotMatch(JSON.stringify(f.db.audits[0].metadata), /example.com|Hello/);
+  }
+});
+
+const invalidDrafts = [
+  ["send action", (a) => { a.actionType = "outbound_email_send_batch"; }],
+  ["second draft", (a) => { a.payload.drafts.push({ message: { to: "other@example.test", subject: "Hi", body: "Other" } }); }],
+  ["address list", (a) => { a.payload.drafts[0].message.to = "booker@example.com, other@example.test"; }],
+  ["campaign", (a) => { a.payload.campaign = { campaignId: "campaign", recipients: [{ recipientId: "r", followUpDueAt: "2026-12-20T12:00:00Z" }] }; }],
+  ["reply", (a) => { a.payload.bookingReplyId = "reply"; }],
+  ["thread", (a) => { a.payload.drafts[0].message.threadId = "other"; }]
+];
+
+test("a networking key cannot authorize a send, another recipient or a campaign", async () => {
+  for (const [label, change] of invalidDrafts) {
+    const f = await executionFixture();
+    change(f.approval);
+    await assert.rejects(f.check(), (err) => err.getStatus?.() === 409, label);
+    assert.equal(f.db.audits.length, 1);
+  }
+});
+
+test("manual confirmation rejects mismatched approvals even if they executed", async () => {
+  for (const [label, change] of [
+    ["wrong key", (a) => { a.sourceKey = "network:other:touch"; }],
+    ["no key", (a) => { a.sourceKey = null; }],
+    ["wrong band", (a) => { a.artistId = other; }],
+    ["no execution time", (a) => { a.executionAttemptedAt = null; }],
+    ...invalidDrafts
+  ]) {
+    const f = await manualConfirmationFixture();
+    change(f.approval);
+    await assert.rejects(f.mark(new Date("2026-12-14T18:00:00Z")), (err) => err.getStatus?.() === 409, label);
+    assert.equal(f.touch.sentAt, null);
+    assert.equal(f.touch.sentTo, null);
+    assert.equal(f.db.audits.length, 0);
+  }
+});
+
+test("a linked hello or nudge passes, an ordinary campaign bypasses networking, and opt-outs still stop execution", async () => {
+  const f = await executionFixture();
+  for (const kind of ["starter_drafted", "nudge_drafted"]) {
+    f.touch.kind = kind;
+    await f.check();
+  }
+  assert.equal(f.db.audits.length, 0);
+  f.db.optOuts.push({ artistId: active, kind: "email", value: "booker@example.com" });
+  await assert.rejects(f.check(), (err) => err.getStatus?.() === 409);
+  assert.equal(f.db.audits[0].metadata.code, "opt_out");
+  await guardNetworkDraft({}, active, { ...f.approval, sourceKey: "campaign:1", actionType: "outbound_email_send_batch" },
+    "Owner", operatorId, new Date());
+});
+
+test("the execution claim rechecks the link and approval version before the adapter can create a draft", async () => {
+  const { ApprovalsService } = require("../dist/approvals/approvals.service.js");
+  for (const scenario of ["missing key", "link moved", "approval changed", "valid"]) {
+    const { db, approval, touch } = await executionFixture();
+    if (scenario === "missing key") approval.sourceKey = null;
+    const drafts = [];
+    const client = db.client;
+    Object.assign(client.approvalRequest, {
+      findFirst: async () => structuredClone(approval),
+      updateMany: async ({ where, data }) => {
+        if (scenario === "link moved") touch.approvalRequestId = null;
+        if (scenario === "approval changed") approval.updatedAt = new Date(approval.updatedAt.getTime() + 1000);
+        const linked = touch.approvalRequestId === approval.id ? touch : null;
+        if (where.networkTouch === null && linked) return { count: 0 };
+        if (where.networkTouch && (!linked || where.networkTouch.id !== linked.id)) return { count: 0 };
+        if (where.updatedAt && where.updatedAt.getTime() !== approval.updatedAt.getTime()) return { count: 0 };
+        Object.assign(approval, data);
+        return { count: 1 };
+      },
+      update: async ({ data }) => Object.assign(approval, data)
+    });
+    const service = new ApprovalsService({ client }, { log: async () => {} }, {
+      resolveForArtist: async () => ({ gmail: {
+        mode: "mock", draftMessage: async (item) => { drafts.push(item.to); return { draftId: "draft", preview: "Hello" }; },
+        sendMessage: async () => assert.fail("networking cannot send")
+      } })
+    }, { enqueueApprovalNotify: async () => {} });
+    const execute = () => service.executeApproved(active, approval.id, "Owner");
+    if (scenario === "valid") {
+      assert.equal((await execute()).status, "executed");
+      assert.deepEqual(drafts, ["booker@example.com"]);
+      assert.equal(touch.sentAt, null);
+      await assert.rejects(execute(), /already executed/);
+      assert.equal(drafts.length, 1);
+    } else {
+      await assert.rejects(execute(), (err) => err.getStatus?.() === 409, scenario);
+      assert.equal(approval.executionAttemptedAt, null);
+      assert.equal(approval.status, "approved");
+      assert.deepEqual(drafts, []);
+    }
+  }
 });
