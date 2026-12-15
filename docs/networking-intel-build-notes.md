@@ -99,19 +99,7 @@ Combined: **3419 pass, 0 fail**.
 
 The same-band migration SQL is asserted in `apps/api/test/networking.test.mjs` (trigger names and the send snapshot columns). Service tests still expect a 404 when a contact, introducer, venue, or approval belongs to another band. `apps/api/test/integration/networking-same-band.test.mjs` would raise against Postgres, and it was not executed: no disposable test database was used, and `pnpm test` does not load `test/integration`.
 
-## Follow-up to PR #374
-
-Named offers now require the upcoming room at the point of each claim.
-Past appearances are checked separately. A generic debt cannot support a
-named room. The text checks cover recognized phrases, not every possible paraphrase.
-
-The owner can now use **Check Gmail** after sending. See the
-[networking runbook](developer-runbook.md#networking) for access, evidence
-and fallback rules. Provider tests use fixtures only. Before field validation,
-have the owner compare a known sent draft with its Gmail thread and verify
-that an unsent draft stays unconfirmed. Never send a message for this test.
-
-## Deferred at the original handoff
+## Deferred
 
 - Gmail send detection for non-campaign threads is not available. Clocks start when a person presses Mark sent. Nothing watches the mailbox.
 - The footer decision is settled for this feature: personal networking hellos and intros drop the unsubscribe footer and one-click headers; promoter, feature, and commercial or bulk notes keep them; booking pitches and campaigns are untouched.

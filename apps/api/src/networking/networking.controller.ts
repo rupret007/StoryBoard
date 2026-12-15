@@ -15,7 +15,6 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
-import { assertNotDevLogin } from "../auth/dev-login-guard";
 import { NetworkingService } from "./networking.service";
 
 /** Bands, promoters, venue people and scene connectors. Any role reads; members draft. Nothing sends. */
@@ -131,24 +130,6 @@ export class NetworkingController {
     const parsed = networkLedgerSettleSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     return this.networking.settleLedger(artistId, entryId, parsed.data.settledOn, this.actor(operator));
-  }
-
-  @Post("touches/:touchId/check-sent")
-  @HttpCode(200)
-  async checkSent(
-    @Param("touchId") touchId: string,
-    @Body() body: unknown,
-    @CurrentOperator() operator: RequestOperator,
-    @Req() req: FastifyRequest,
-    @Headers("x-artist-id") header?: string
-  ) {
-    const artistId = await this.artistId(operator.id, req, header);
-    await this.roles.assertOwner(operator.id, artistId);
-    assertNotDevLogin(operator);
-    if (body != null && (typeof body !== "object" || Array.isArray(body) || Object.keys(body).length)) {
-      throw new BadRequestException("The Gmail check only uses the saved draft.");
-    }
-    return this.networking.checkSent(artistId, touchId, this.actor(operator));
   }
 
   @Post("touches/:touchId/mark-sent")

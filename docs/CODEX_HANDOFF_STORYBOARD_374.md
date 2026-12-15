@@ -2,21 +2,6 @@
 
 Branch: `grok/networking-intel-1214`. PR: https://github.com/rupret007/StoryBoard/pull/374. Do not merge without Karen's re-review. Nothing here auto-sends; every message is a draft in Approvals.
 
-## Continuation after 9949f6ca
-
-Use the latest PR head and [Quality runs](https://github.com/rupret007/StoryBoard/pull/374/checks).
-The original checklist and counts below are historical. S3-4 now checks the
-specific linked room in each recognized offer and the dated room in played
-claims. For Gmail, an owner can check one executed networking touch in
-**Network → Everyone**. See the [runbook](developer-runbook.md#networking).
-No background sync, extra scopes or automatic mail. The provider tests use
-fixtures. A live Google acceptance check is still separate.
-
-Keep the Nuc integration log and disposable cluster status separate from
-hosted integration results. The Mini test cluster was stopped when checked.
-Keep the existing greetings and footer policy pending Jeff's decisions.
-Review requests and gate results belong on the PR with the exact commit.
-
 ## Karen's findings (FAILED at a50c3e0b)
 
 | ID | Finding | Status | Commit |

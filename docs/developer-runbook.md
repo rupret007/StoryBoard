@@ -1440,26 +1440,9 @@ People worth knowing who are not rooms. Reads are open to any role. Members and 
 | POST | `/networking/connections/:id/ledger` | member or owner |
 | PATCH | `/networking/ledger/:entryId` | member or owner; settles one open ledger row |
 | POST | `/networking/connections/:id/prepare` | member or owner; one pending Gmail-draft approval, or 409 |
-| POST | `/networking/touches/:touchId/check-sent` | owner only, empty body, read one saved Gmail thread |
-| POST | `/networking/touches/:touchId/mark-sent` | member or owner, manual confirmation |
 | POST | `/networking/suggestions/refresh` | member or owner; suggested bands from discovery, no contacts |
 
 `prepare` writes `outbound_email_batch` with only `drafts`. The link back is `ApprovalRequest.sourceKey` (`network:<connectionId>:<touchId>`) and `NetworkTouch.approvalRequestId`. A second prepare while a draft is open returns 409 and the words "Nothing was prepared."
-
-After a person sends the draft in Gmail, open **Network → Everyone → Check Gmail**.
-The check needs an owner session, the deployment Gmail read gate
-(`GMAIL_REPLY_SYNC_ENABLED`) and this band's active `gmail.readonly` grant.
-It neither starts background sync nor requests new permissions. Demo bands,
-Dev login and shared credentials cannot confirm a send.
-
-Only the executed approval supplies the thread ID. The reader requests labels,
-timestamps, IDs and To, Subject, Cc and Bcc headers. One unambiguous SENT
-message must match the approved recipient and subject, with no remaining draft
-or extra recipients. A positive match records the provider time, approved
-address and one audit event. Edited subjects, missing or changed threads,
-ambiguous results and unavailable access keep the follow-up clock stopped.
-Verify the message in Sent before using **Mark sent** as a fallback. Replies
-still use **Log reply**.
 
 ## Booking acquisition
 
