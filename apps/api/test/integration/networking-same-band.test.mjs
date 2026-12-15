@@ -143,3 +143,110 @@ test("database triggers refuse a parent that changes band under linked networkin
   await client.contact.update({ where: { id: spare.id }, data: { artistId: right.id } });
   assert.equal((await client.contact.findUniqueOrThrow({ where: { id: spare.id } })).artistId, right.id);
 });
+
+test("manual send confirmation rolls back with its audit and commits only one timestamp under contention", async () => {
+  const mod = await import(pathToFileURL(join(dir, "../../dist/networking/networking.service.js")).href);
+  const { NetworkingService } = mod.default ?? mod;
+  const service = new NetworkingService({ client }, {}, {});
+  const { id: artistId } = await band("manual");
+  const foreign = await band("foreign");
+  const connection = await client.networkConnection.create({
+    data: { artistId, kind: "band", name: "Example", nameKey: "example" }
+  });
+  const touch = await client.networkTouch.create({
+    data: { artistId, connectionId: connection.id, kind: "nudge_drafted", occurredAt: new Date(), summary: "Hello" }
+  });
+  const approval = await client.approvalRequest.create({ data: {
+    artistId, title: "Example", actionType: "outbound_email_batch", status: "executed",
+    executionAttemptedAt: touch.createdAt, sourceKey: `network:${connection.id}:${touch.id}`,
+    payload: { drafts: [{ message: { to: "approved@example.test", subject: "Hello", body: "Hello" } }] }
+  } });
+  await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
+  const operator = await client.operator.create({ data: { email: `owner-${randomUUID()}@example.test` } });
+  const where = { artistId, aggregateId: connection.id, action: "network.touch_marked_sent" };
+  const sentTimes = [1000, 2000].map((ms) => new Date(touch.createdAt.getTime() + ms));
+  const confirm = (index, id = artistId, actorOperatorId = operator.id) => service.markSent(
+    id, touch.id, { sentAt: sentTimes[index].toISOString() }, { actorLabel: "Owner", actorOperatorId }, sentTimes[1]
+  );
+  const saved = () => client.networkTouch.findUniqueOrThrow({ where: { id: touch.id } });
+  try {
+    await assert.rejects(confirm(0, foreign.id), (error) => error.getStatus?.() === 404);
+    // A missing operator violates the audit FK after the touch update.
+    await assert.rejects(confirm(0, artistId, randomUUID()), (error) => error.code === "P2003");
+    assert.equal((await saved()).sentAt, null);
+    assert.equal((await saved()).sentTo, null);
+    assert.equal(await client.auditEvent.count({ where }), 0);
+    const responses = await Promise.all([confirm(0), confirm(1)]);
+    const row = await saved();
+    assert.equal(row.sentTo, "approved@example.test");
+    assert.ok(sentTimes.some((time) => time.getTime() === row.sentAt?.getTime()));
+    for (const response of responses) assert.equal(response.touches[0].sentAt, row.sentAt.toISOString());
+    await confirm(0);
+    const audits = await client.auditEvent.findMany({ where });
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].metadata.sentAt, row.sentAt.toISOString());
+    assert.equal(audits[0].metadata.sentTo, row.sentTo);
+  } finally {
+    await client.auditEvent.deleteMany({ where });
+    await client.operator.delete({ where: { id: operator.id } });
+  }
+});
+
+test("approval execution refuses broken networking links before the claim and only drafts once after repair", async () => {
+  const load = async (file) => {
+    const mod = await import(pathToFileURL(join(dir, "../../dist", file)).href);
+    return mod.default ?? mod;
+  };
+  const { ApprovalsService } = await load("approvals/approvals.service.js");
+  const { AuditService } = await load("audit/audit.service.js");
+  const { id: artistId } = await band("claim");
+  const to = "contact@example.test";
+  const contact = await client.contact.create({ data: { artistId, fullName: "Example", email: to } });
+  const connection = await client.networkConnection.create({ data: {
+    artistId, kind: "band", name: "Example", nameKey: "example", contactId: contact.id
+  } });
+  const touch = await client.networkTouch.create({ data: {
+    artistId, connectionId: connection.id, kind: "starter_drafted", occurredAt: new Date(), summary: "Hello"
+  } });
+  const sourceKey = `network:${connection.id}:${touch.id}`;
+  const draft = { message: { to, subject: "Hello", body: "Hello" } };
+  const approval = await client.approvalRequest.create({ data: {
+    artistId, title: "Example", status: "approved", actionType: "outbound_email_batch", sourceKey,
+    payload: { drafts: [draft] }
+  } });
+  const drafts = [];
+  const service = new ApprovalsService({ client }, new AuditService({ client }), {
+    resolveForArtist: async () => ({ gmail: {
+      mode: "mock",
+      draftMessage: async (message) => { drafts.push(message.to); return { draftId: "example", preview: "Hello" }; },
+      sendMessage: async () => assert.fail("a networking approval must never send")
+    } })
+  }, { enqueueApprovalNotify: async () => {} });
+  const execute = () => service.executeApproved(artistId, approval.id, "Example owner");
+  const read = () => client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
+  const update = (data) => client.approvalRequest.update({ where: { id: approval.id }, data });
+  const refused = async () => {
+    await assert.rejects(execute(), (error) => error.getStatus?.() === 409);
+    const row = await read();
+    assert.equal(row.status, "approved");
+    assert.equal(row.executionAttemptedAt, null);
+    assert.deepEqual(drafts, []);
+  };
+  const where = { artistId, aggregateId: approval.id };
+  try {
+    await refused(); // missing reverse link
+    await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
+    await update({ sourceKey: null });
+    await refused(); // a missing key cannot bypass the guard as ordinary mail
+    await update({ sourceKey, payload: { drafts: [draft, draft] } });
+    await refused();
+    assert.equal(await client.auditEvent.count({ where: { ...where, action: "network.execution_refused" } }), 3);
+    await update({ payload: { drafts: [draft] } });
+    assert.equal((await execute()).status, "executed");
+    await assert.rejects(execute(), /already executed/);
+    assert.deepEqual(drafts, [to]);
+    assert.equal((await client.networkTouch.findUniqueOrThrow({ where: { id: touch.id } })).sentAt, null);
+  } finally {
+    await client.auditEvent.deleteMany({ where });
+  }
+});

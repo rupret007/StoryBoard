@@ -1,6 +1,11 @@
 import { ConflictException } from "@nestjs/common";
+import { z } from "zod";
 import {
+  NETWORK_SOURCE_KEY_PREFIX,
+  isOutboundTouch,
+  networkSourceKey,
   networkingExecuteGuard,
+  outboundEmailBatchPayloadSchema,
   networkDraftCapInstant,
   normalizeMailbox,
   parseNetworkSourceKey,
@@ -30,44 +35,65 @@ function payloadEmails(payload: unknown) {
   });
 }
 
-function recipientEmail(payload: unknown) {
-  return payloadEmails(payload)[0] ?? "";
+type NetworkApproval = { id: string; sourceKey: string | null; actionType: string; payload: unknown };
+const singleAddress = z.email().max(254);
+
+/** Shared by execution and manual confirmation. Execution metadata may be
+ * present on a saved approval, but its intent must still be one new draft. */
+export function networkDraftRecipient(approval: NetworkApproval, connectionId: string, touchId: string): string | null {
+  if (approval.sourceKey !== networkSourceKey(connectionId, touchId) || approval.actionType !== "outbound_email_batch") return null;
+  const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
+  if (!parsed.success) return null;
+  const { drafts, campaign, followUp, bookingReplyId } = parsed.data;
+  const draft = drafts[0];
+  if (campaign || followUp || bookingReplyId !== undefined || drafts.length !== 1 || !draft ||
+      draft.venueId !== undefined || draft.message.threadId !== undefined || draft.message.inReplyTo !== undefined) return null;
+  const email = draft.message.to.trim();
+  return singleAddress.safeParse(email).success ? email : null;
 }
 
 /**
  * Re-check a networking approval before it is claimed. A refusal writes an audit
  * row and throws, so the approval stays approved and unexecuted.
- * Other action types and source keys return without reading.
+ * Return the exact touch predicate for the atomic claim. Other source keys
+ * bypass these reads and may only claim mail approvals without a network touch.
  */
 export async function assertNetworkDraftStillSendable(
   db: Db,
   artistId: string,
-  approval: { id: string; sourceKey: string | null; actionType: string; payload: unknown },
+  approval: NetworkApproval,
   actorLabel: string,
   actorOperatorId: string | null,
   now: Date,
   /** Where the refusal audit row goes. Pass the base client when `db` is a transaction that the throw rolls back. */
   auditDb: Db = db
 ) {
+  if (!approval.sourceKey?.startsWith(NETWORK_SOURCE_KEY_PREFIX)) return null;
   const parsed = parseNetworkSourceKey(approval.sourceKey);
-  if (!parsed) return;
-  if (approval.actionType !== "outbound_email_batch" && approval.actionType !== "outbound_email_send_batch") return;
 
   const refuse = async (code: string, message: string): Promise<never> => {
     await auditDb.auditEvent.create({
       data: {
         artistId, aggregateType: "ApprovalRequest", aggregateId: approval.id, action: "network.execution_refused",
-        actorLabel, actorOperatorId, metadata: { code, connectionId: parsed.connectionId, touchId: parsed.touchId }
+        actorLabel, actorOperatorId, metadata: { code, ...(parsed && { connectionId: parsed.connectionId, touchId: parsed.touchId }) }
       }
     });
     throw new ConflictException(message);
   };
 
+  if (!parsed) return refuse("invalid_key", "The networking draft link is incomplete. Nothing was sent.");
+  const recipientEmail = networkDraftRecipient(approval, parsed.connectionId, parsed.touchId);
+  if (!recipientEmail) return refuse("invalid_draft", "Networking requires one draft for one recipient. Nothing was sent.");
+
   const touch = await db.networkTouch.findFirst({
     where: { id: parsed.touchId, artistId, connectionId: parsed.connectionId },
-    select: { id: true, occurredAt: true, createdAt: true, connectionId: true }
+    select: { id: true, createdAt: true, connectionId: true, kind: true, sentAt: true, approvalRequestId: true }
   });
   if (!touch) return refuse("missing", "This networking draft is no longer available. Nothing was sent.");
+
+  if (touch.approvalRequestId !== approval.id || !isOutboundTouch(touch.kind) || touch.sentAt) {
+    return refuse("invalid_link", "This approval no longer matches an unsent networking draft. Nothing was sent.");
+  }
 
   const connection = await db.networkConnection.findFirst({
     where: { id: touch.connectionId, artistId },
@@ -163,7 +189,7 @@ export async function assertNetworkDraftStillSendable(
     doNotContact: connection.doNotContact,
     linkedVenueDoNotContact,
     contactEmail,
-    recipientEmail: recipientEmail(approval.payload),
+    recipientEmail,
     optOuts,
     touches: own,
     approvalTouchId: touch.id,
@@ -174,4 +200,5 @@ export async function assertNetworkDraftStillSendable(
     now
   });
   if (!decision.ok) return refuse(decision.code, decision.message);
+  return { id: touch.id, artistId, connectionId: touch.connectionId, kind: touch.kind, sentAt: null };
 }
