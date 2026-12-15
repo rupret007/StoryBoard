@@ -178,6 +178,12 @@ function memory() {
         touches.push(row);
         return row;
       },
+      updateMany: async ({ where, data }) => {
+        const row = touches.find((item) => match(presentTouch(item), where));
+        if (!row) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      },
       update: async ({ where, data }) => {
         const row = touches.find((item) => item.id === where.id);
         Object.assign(row, data);
@@ -453,4 +459,53 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(againRefresh.json().created, 0);
   assert.equal(db.connections.filter((row) => row.status === "suggested").length, 1);
   assert.ok(db.audits.some((audit) => audit.action === "network.suggestions_refreshed"));
+});
+
+async function manualConfirmationFixture() {
+  const db = memory();
+  const service = new NetworkingService({ client: db.client }, {}, {});
+  const connection = await db.client.networkConnection.create({
+    data: { artistId: active, status: "active", kind: "band", name: "Example", contactId: "contact-a" }
+  });
+  const start = new Date("2026-12-14T17:00:00Z");
+  const touch = await db.client.networkTouch.create({
+    data: { artistId: active, connectionId: connection.id, kind: "starter_drafted", occurredAt: start,
+      createdAt: start, approvalRequestId: "approved", summary: "Hello" }
+  });
+  const approval = {
+    id: "approved", artistId: active, status: "executed", executionAttemptedAt: start, updatedAt: start,
+    actionType: "outbound_email_batch", sourceKey: `network:${connection.id}:${touch.id}`,
+    payload: { drafts: [{ message: { to: "original@example.test", subject: "Hello", body: "Hello" } }] }
+  };
+  db.approvals.push(approval);
+  const mark = (at, actor = "first") => service.markSent(active, touch.id, { sentAt: at.toISOString() },
+    { actorLabel: actor, actorOperatorId: operatorId }, new Date("2026-12-14T19:00:00Z"));
+  return { db, touch, approval, mark };
+}
+
+test("simultaneous Mark sent requests preserve the first receipt and audit only once", async () => {
+  const { db, touch, mark } = await manualConfirmationFixture();
+  const first = new Date("2026-12-14T17:30:00Z");
+  const second = new Date("2026-12-14T18:00:00Z");
+  // The memory client snapshots the row before yielding, so both reads see null.
+  const results = await Promise.all([mark(first), mark(second, "second")]);
+  assert.equal(db.audits.length, 1);
+  assert.equal(db.audits[0].actorLabel, "first");
+  assert.equal(db.audits[0].metadata.sentAt, first.toISOString());
+  assert.equal(touch.sentTo, "original@example.test");
+  assert.deepEqual(touch.sentAt, first);
+  for (const result of results) assert.equal(result.touches[0].sentAt, first.toISOString());
+});
+
+test("Mark sent refuses a changed link while the confirmation is pending", async () => {
+  const { db, touch, mark } = await manualConfirmationFixture();
+  const read = db.client.networkTouch.findFirst;
+  db.client.networkTouch.findFirst = async (query) => {
+    const snapshot = await read(query);
+    touch.approvalRequestId = null;
+    return snapshot;
+  };
+  await assert.rejects(mark(new Date("2026-12-14T18:00:00Z")), (error) => error.getStatus?.() === 409);
+  assert.equal(db.audits.length, 0);
+  assert.equal(touch.sentAt, null);
 });

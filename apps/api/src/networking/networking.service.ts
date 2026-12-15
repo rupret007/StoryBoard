@@ -800,7 +800,7 @@ export class NetworkingService {
         where: { id: touchId, artistId },
         select: {
           id: true, connectionId: true, kind: true, sentAt: true, createdAt: true,
-          approvalRequest: { select: { status: true, executionAttemptedAt: true, payload: true } }
+          approvalRequest: { select: { id: true, status: true, executionAttemptedAt: true, updatedAt: true, payload: true } }
         }
       });
       if (!touch) throw new NotFoundException("Touch not found.");
@@ -818,7 +818,24 @@ export class NetworkingService {
       }
       const sentTo = payloadEmails(touch.approvalRequest.payload)[0] ?? null;
       if (!sentTo) throw new BadRequestException("This draft has no recipient on record, so it can't be marked sent.");
-      await tx.networkTouch.update({ where: { id: touch.id }, data: { sentAt, sentTo: sentTo.slice(0, 254) } });
+      // Two operators may read the same pending touch. Only the first write
+      // can start the follow-up clock and record the confirmation audit.
+      const identity = {
+        id: touch.id, artistId, connectionId: touch.connectionId, kind: touch.kind,
+        approvalRequestId: touch.approvalRequest.id
+      };
+      const written = await tx.networkTouch.updateMany({
+        where: {
+          ...identity, sentAt: null,
+          approvalRequest: { artistId, status: "executed", updatedAt: touch.approvalRequest.updatedAt }
+        },
+        data: { sentAt, sentTo: sentTo.slice(0, 254) }
+      });
+      if (!written.count) {
+        const current = await tx.networkTouch.findFirst({ where: identity, select: { sentAt: true } });
+        if (current?.sentAt) return touch.connectionId;
+        throw new ConflictException("The draft changed. Reload before marking it sent.");
+      }
       await tx.auditEvent.create({
         data: {
           artistId, aggregateType: "NetworkConnection", aggregateId: touch.connectionId, action: "network.touch_marked_sent",
