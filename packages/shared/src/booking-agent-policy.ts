@@ -54,14 +54,26 @@ export function normalizeBookingAddress(value: string) {
 
 const normalize = normalizeBookingAddress;
 
-/** Local-part before + and host, so plus-aliases of the same mailbox match. */
-function mailboxIdentity(email: string) {
+/**
+ * One mailbox: lowercase, drop a +alias, and ignore dots on gmail.com / googlemail.com.
+ * Other hosts keep interior dots, so booker.name@example.com stays distinct.
+ */
+export function normalizeMailbox(email: string) {
   const address = normalize(email);
   const at = address.lastIndexOf("@");
   if (at < 1) return address;
-  const local = address.slice(0, at);
+  let local = address.slice(0, at);
   const plus = local.indexOf("+");
-  return `${plus === -1 ? local : local.slice(0, plus)}@${address.slice(at + 1)}`;
+  if (plus !== -1) local = local.slice(0, plus);
+  let host = address.slice(at + 1);
+  if (host === "googlemail.com") host = "gmail.com";
+  if (host === "gmail.com") local = local.replace(/\./g, "");
+  return `${local}@${host}`;
+}
+
+/** Local-part before + and host, so plus-aliases of the same mailbox match. */
+function mailboxIdentity(email: string) {
+  return normalizeMailbox(email);
 }
 
 export function isBookingOptedOut(email: string, entries: readonly BookingOptOut[]): boolean {

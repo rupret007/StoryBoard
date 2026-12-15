@@ -8,6 +8,7 @@ import type { FastifyReply } from "fastify";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
+import { isAbortedSerialization } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 
 function slugifyBase(name: string): string {
@@ -18,19 +19,6 @@ function slugifyBase(name: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
   return s.length > 0 ? s : "artist";
-}
-
-function isAbortedSerialization(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  if ("code" in error && error.code === "P2034") return true;
-  // Prisma's pg adapter can expose a COMMIT serialization failure directly,
-  // without a Prisma error code. SQLSTATE 40001 guarantees this transaction
-  // aborted; unknown COMMIT/connection failures must never be replayed.
-  if (!("name" in error) || error.name !== "DriverAdapterError" || !("cause" in error)) return false;
-  const cause = error.cause;
-  return Boolean(cause && typeof cause === "object" &&
-    "originalCode" in cause && cause.originalCode === "40001" &&
-    "kind" in cause && cause.kind === "TransactionWriteConflict");
 }
 
 async function createWithSerializationRetry<T>(transaction: () => Promise<T>): Promise<T> {

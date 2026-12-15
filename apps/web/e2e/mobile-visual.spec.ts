@@ -98,6 +98,11 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       slug: "07-campaigns",
       path: "/booking-campaigns",
       ready: page.locator("main summary").filter({ hasText: pitchVersionSummary }).first()
+    },
+    {
+      slug: "08-network",
+      path: "/network",
+      ready: page.getByRole("heading", { name: "Network", exact: true })
     }
   ];
 

@@ -89,6 +89,7 @@ test("plus-addressed aliases of an opted-out mailbox are suppressed", () => {
   assert.equal(isBookingOptedOut("booker.name@example.com", [{ kind: "email", value: "booker.name@example.com" }]), true);
   assert.equal(isBookingOptedOut("booker.name@example.com.", [{ kind: "email", value: "booker.name@example.com" }]), true);
   assert.equal(isBookingOptedOut("booker@example.com", [{ kind: "email", value: "booker.name@example.com." }]), false);
+  assert.equal(isBookingOptedOut("j.e.f.f+rad@googlemail.com", [{ kind: "email", value: "jeff@gmail.com" }]), true);
   assert.equal(evaluateOutboundDecision({
     target: { ...target, email: "booking+shows@example.com" }, now, text: "Test Band would love to play Example Hall.",
     sentToday: 0, optOuts: canonical, kind: "first_pitch", pitchHistory: [], settings
@@ -104,4 +105,8 @@ test("plus-addressed aliases of an already-pitched mailbox are duplicate first p
     { venueId: "example-theater", email: "bookings@example.com" },
     [{ venueId: "example-hall", email: "booking@example.com" }]
   ), false);
+  assert.equal(isDuplicateFirstPitch(
+    { venueId: "example-theater", email: "j.e.f.f+rad@googlemail.com" },
+    [{ venueId: "example-hall", email: "jeff@gmail.com" }]
+  ), true);
 });

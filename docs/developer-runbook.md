@@ -1426,6 +1426,24 @@ Records and calculates only. There is no send, charge or payment-link route.
   default), for 120 days. A finalized settlement counts as squared up. While
   Today is asking to settle a show, its balance item is held back.
 
+## Networking
+
+People worth knowing who are not rooms. Reads are open to any role. Members and owners create and draft. Nothing on these routes sends mail.
+
+| Method | Path | Who |
+| --- | --- | --- |
+| GET | `/networking/connections?view=leads\|all\|suggested&limit=` | any member of the band |
+| GET | `/networking/connections/:id` | any member of the band |
+| POST | `/networking/connections` | member or owner |
+| PATCH | `/networking/connections/:id` | member or owner |
+| POST | `/networking/connections/:id/touches` | member or owner; a logged reply can opt the address out |
+| POST | `/networking/connections/:id/ledger` | member or owner |
+| PATCH | `/networking/ledger/:entryId` | member or owner; settles one open ledger row |
+| POST | `/networking/connections/:id/prepare` | member or owner; one pending Gmail-draft approval, or 409 |
+| POST | `/networking/suggestions/refresh` | member or owner; suggested bands from discovery, no contacts |
+
+`prepare` writes `outbound_email_batch` with only `drafts`. The link back is `ApprovalRequest.sourceKey` (`network:<connectionId>:<touchId>`) and `NetworkTouch.approvalRequestId`. A second prepare while a draft is open returns 409 and the words "Nothing was prepared."
+
 ## Booking acquisition
 
 ### Reviewed pipeline stage changes

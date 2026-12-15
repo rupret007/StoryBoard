@@ -24,6 +24,8 @@ export type DiscoveryVenue = {
   sourceUrl?: string | null;
   crmVenueId?: string;
   recentShows: string[];
+  /** Event titles at this room. Act names are split later; empty when the source has none. */
+  recentActs?: string[];
 };
 export interface VenueDiscoverySource {
   readonly id: string;
@@ -44,16 +46,22 @@ export class TicketmasterVenueDiscoverySource implements VenueDiscoverySource {
       city: market.city, ...(market.region ? { region: market.region } : {}),
       ...(market.country ? { country: market.country } : {})
     });
-    return venues.map((venue): DiscoveryVenue => ({
-      ref: `venue:${venue.id}`, name: venue.name, city: venue.city || market.city,
-      region: venue.state ?? market.region, country: venue.country ?? market.country,
-      capacity: venue.capacity ?? null, sourceUrl: venue.url ?? null,
-      recentShows: events.filter((event) => event.city &&
+    return venues.map((venue): DiscoveryVenue => {
+      const matched = events.filter((event) => event.city &&
         venueNameKey(event.venueName, event.city) === venueNameKey(venue.name, venue.city || market.city) &&
-        (!event.state || !venue.state || normalize(event.state) === normalize(venue.state)))
-        .map((event) => new Date(event.startAt)).filter((date) => Number.isFinite(date.getTime()))
-        .map((date) => localDay(date, timeZone))
-    }));
+        (!event.state || !venue.state || normalize(event.state) === normalize(venue.state)));
+      return {
+        ref: `venue:${venue.id}`, name: venue.name, city: venue.city || market.city,
+        region: venue.state ?? market.region, country: venue.country ?? market.country,
+        capacity: venue.capacity ?? null, sourceUrl: venue.url ?? null,
+        recentShows: matched.map((event) => new Date(event.startAt)).filter((date) => Number.isFinite(date.getTime()))
+          .map((date) => localDay(date, timeZone)),
+        recentActs: matched.flatMap((event) => {
+          const name = event.name?.trim();
+          return name ? [name.slice(0, 200)] : [];
+        })
+      };
+    });
   }
 }
 
@@ -63,7 +71,8 @@ export class MockVenueDiscoverySource implements VenueDiscoverySource {
   async search({ market, today }: DiscoverySearch) {
     return [{ ref: venueNameKey("Example Hall", market.city), name: "Example Hall", ...market,
       website: "https://example.com", sourceUrl: "https://example.com/shows", publicBookingEmail: "booking@example.com",
-      recentShows: [7, 14].map((days) => new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10)) }];
+      recentShows: [7, 14].map((days) => new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10)),
+      recentActs: ["Bad Genes", "Low Fi"] }];
   }
 }
 

@@ -61,6 +61,7 @@ import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
+import { assertNetworkDraftStillSendable } from "../networking/networking-execute-guard";
 import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { dateSlateHoldProblem } from "../booking/date-slate-rows";
 import { applyStageSignal } from "../booking/stage-automation";
@@ -2332,6 +2333,10 @@ export class ApprovalsService {
     }
 
     const claimed = await this.prisma.client.$transaction(async (tx) => {
+      // Networking drafts are re-checked on the claim's own transaction, so the
+      // reads and the claim see one snapshot. The refusal audit goes through the
+      // base client: the throw below rolls the transaction back.
+      await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
       // The whole follow-up stop list is rechecked here, in the claim's own
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.

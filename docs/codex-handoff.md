@@ -23,6 +23,10 @@ field validation. Preserve that distinction when continuing.
 
 ## Delivery state (what already exists)
 
+### Networking intel v1
+
+Bands, promoters, venue people, and scene connectors live on `/network` (under More) and on a Command center card, **Start a conversation**. Warmth, priority, and the next step are computed on read: warmth decays with a 45-day half-life, and priority weighs reach, shared rooms, open reciprocity, genre overlap, and introducer warmth. A hello or a nudge is a Gmail draft approval (`outbound_email_batch` with only `drafts`). Nothing is scheduled and nothing sends. Replies are logged by hand. Discovery stores Ticketmaster event titles as `recentActs` and can turn them into suggested bands; manual add is the main path. Design: [`networking-intel-design.md`](networking-intel-design.md). Build notes: [`networking-intel-build-notes.md`](networking-intel-build-notes.md).
+
 Current [dependency security assessment](dependency-security-assessment-2026-09-08.md)
 records fresh advisory counts, actual runtime/build paths and feature/deployment
 reassessment gates. No dependency upgrade or blanket security clearance is implied.

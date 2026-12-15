@@ -649,6 +649,9 @@ model Artist {
   socialAnalyticsSnapshots    SocialAnalyticsSnapshot[]
   grokBotEscalations          GrokBotEscalation[]
   replyVoice                  BandReplyVoice?
+  networkConnections          NetworkConnection[]
+  networkTouches              NetworkTouch[]
+  networkLedgerEntries        NetworkLedgerEntry[]
 }
 
 model ArtistOperatingProfile {
@@ -1284,6 +1287,7 @@ model Venue {
   organizationId       String?
   organization         BookingOrganization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   touches              VenueTouch[]
+  networkLinks         NetworkConnectionVenue[]
   opportunities        BookingOpportunity[]
   bookingProspects     BookingProspect[]
   events               BandEvent[]
@@ -1334,6 +1338,7 @@ model Contact {
   events             BandEvent[]
   deals              DealOffer[]
   primaryForVenues   Venue[]                    @relation("VenuePrimaryContact")
+  networkConnections NetworkConnection[]
 }
 
 model BookingOpportunity {
@@ -1655,6 +1660,7 @@ model ApprovalRequest {
   campaignDeliveries      BookingCampaignDelivery[]
   reconciliations         ApprovalReconciliation[]
   socialPost              SocialPost?
+  networkTouch            NetworkTouch?
 
   @@unique([artistId, sourceKey])
   @@unique([id, artistId])
@@ -2765,4 +2771,145 @@ model BandReplyVoice {
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
   artist                 Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+}
+
+enum NetworkConnectionKind {
+  band
+  promoter
+  venue_staff
+  scene
+}
+
+enum NetworkConnectionStatus {
+  suggested
+  active
+  archived
+}
+
+enum NetworkAsk {
+  hello
+  co_bill
+  show_trade
+  opener
+  feature
+}
+
+enum NetworkTouchKind {
+  starter_drafted
+  nudge_drafted
+  reply_logged
+  met_in_person
+  played_together
+  note
+}
+
+enum NetworkLedgerDirection {
+  we_owe
+  they_owe
+}
+
+/// Someone worth knowing who is not a room: a band, promoter, venue staff, or scene connector. Per band.
+model NetworkConnection {
+  id                 String                   @id @default(cuid())
+  artistId           String
+  kind               NetworkConnectionKind
+  status             NetworkConnectionStatus  @default(active)
+  name               String                   @db.VarChar(120)
+  /// normalize(name) from venue-discovery-sources (NFKC, trim, lowercase, single spaces). Dedupe key.
+  nameKey            String                   @db.VarChar(120)
+  /// scene only: podcast | radio | photographer | fb_group | blog | other
+  sceneRole          String?                  @db.VarChar(40)
+  /// Email lives on Contact so opt-out and the Contacts page keep one source of truth.
+  /// Same-band integrity is a BEFORE INSERT/UPDATE trigger, not a composite FK.
+  /// Prisma SET NULL cannot list columns, so ON DELETE SET NULL on (contactId, artistId) would also null artistId.
+  contactId          String?
+  homeCity           String?                  @db.VarChar(120)
+  genres             String[]                 @default([])
+  /// Followers or monthly listeners as entered by a person. Null = unknown; never estimated.
+  reach              Int?
+  link               String?                  @db.VarChar(500)
+  /// Same-band integrity is the network_connection_same_band trigger.
+  introducedById     String?
+  introducedByNote   String?                  @db.VarChar(200)
+  notes              String?                  @db.VarChar(1000)
+  /// Discovery evidence for suggested rows: { source, venues: [{ prospectId, venueId?, name, dates[] }] }
+  sourceMetadata     Json?
+  doNotContact       Boolean                  @default(false)
+  doNotContactReason String?                  @db.VarChar(300)
+  doNotContactAt     DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  artist             Artist                   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  contact            Contact?                 @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  introducedBy       NetworkConnection?       @relation("NetworkIntroducedBy", fields: [introducedById], references: [id], onDelete: SetNull)
+  introduced         NetworkConnection[]      @relation("NetworkIntroducedBy")
+  venues             NetworkConnectionVenue[]
+  touches            NetworkTouch[]
+  ledger             NetworkLedgerEntry[]
+
+  @@unique([artistId, kind, nameKey])
+  @@index([artistId, status, updatedAt])
+}
+
+/// Where a connection overlaps with our rooms: played there, works there, or books there.
+/// No artistId column: network_connection_venue_same_band compares the connection's artistId to the venue's.
+model NetworkConnectionVenue {
+  connectionId String
+  venueId      String
+  /// played | works | books
+  relation     String            @db.VarChar(20)
+  lastSeenOn   DateTime?         @db.Date
+  createdAt    DateTime          @default(now())
+  connection   NetworkConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  venue        Venue             @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@id([connectionId, venueId])
+  @@index([venueId])
+}
+
+/// A logged conversation event. network_touch_same_band checks connectionId and approvalRequestId.
+model NetworkTouch {
+  id                  String            @id @default(cuid())
+  artistId            String
+  connectionId        String
+  kind                NetworkTouchKind
+  ask                 NetworkAsk?
+  occurredAt          DateTime
+  summary             String            @db.VarChar(500)
+  /// Set for starter_drafted / nudge_drafted. The approval creates a Gmail draft; clocks start at sentAt.
+  approvalRequestId   String?           @unique
+  /// Person confirmed the note was actually sent. Nudge, rest, warmth, and unanswered counts use this.
+  sentAt              DateTime?
+  /// Recipient mailbox snapshot at mark-sent.
+  sentTo              String?           @db.VarChar(254)
+  /// reply_logged only: interested | declined | asked_to_stop
+  outcome             String?           @db.VarChar(40)
+  /// A note whose summary is a new reason to start again after silence or a decline.
+  reopensSequence     Boolean           @default(false)
+  createdByOperatorId String?
+  createdAt           DateTime          @default(now())
+  artist              Artist            @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  connection          NetworkConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  approvalRequest     ApprovalRequest?  @relation(fields: [approvalRequestId], references: [id], onDelete: SetNull)
+
+  @@index([artistId, connectionId, occurredAt])
+}
+
+/// Reciprocity: "we owe them an opening slot", "they owe us a share". Open until settledOn is set.
+/// network_ledger_same_band rejects a connectionId from another band.
+model NetworkLedgerEntry {
+  id                  String                 @id @default(cuid())
+  artistId            String
+  connectionId        String
+  direction           NetworkLedgerDirection
+  what                String                 @db.VarChar(200)
+  openedOn            DateTime               @db.Date
+  settledOn           DateTime?              @db.Date
+  createdByOperatorId String?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  artist              Artist                 @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  connection          NetworkConnection      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, connectionId, settledOn])
 }

@@ -7,6 +7,7 @@ import { ApprovalStatus, InvoiceStatus, SettlementStatus, type BandEventStatus }
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
+import { isAbortedSerialization } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude, type EventConflictInput, type TimeOffCreate, type TimeOffQuery } from "./member-unavailability";
 import { expandRules, ruleDates, type TimeOffRuleCreate } from "./time-off-rules";
@@ -466,7 +467,16 @@ export class OperationsService {
       if (this.approvals) await queueShowCalendarApproval(tx, this.approvals, artistId, row, { actorLabel, actorOperatorId });
       return this.event(artistId, row.id, tx);
     };
-    return this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
+    // All writes, including the audit and pending Calendar approval, use tx.
+    // Repeat the date review on a fresh snapshot only after a proven abort.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.prisma.client.$transaction(create, { isolationLevel: "Serializable" });
+      } catch (error) {
+        if (!isAbortedSerialization(error)) throw error;
+        if (attempt >= 3) throw new ConflictException("The calendar changed while saving. Review the date and try again.");
+      }
+    }
   }
   async patchEvent(artistId: string, id: string, input: EventPatch, actorLabel: string, actorOperatorId: string) {
     if (["attendance", "grossRevenueMinor", "postShowNotes", "relationshipOutcome"].some((key) => Object.hasOwn(input, key))) {

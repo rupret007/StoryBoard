@@ -1060,7 +1060,7 @@ test("discovery merges website and booking email identities and infers only unli
   const [hall] = await mock.search({ market: { city: profile.homeCity }, today: "2031-06-02" });
   const tm = new TicketmasterVenueDiscoverySource({ mode: "mock", searchMarket: async () => ({
     venues: [{ id: "example-id", name: "example hall", city: profile.homeCity, url: "https://example.com/listing" }],
-    events: [{ venueName: "Example Hall", city: profile.homeCity, startAt: "2031-05-26T19:00:00Z" }]
+    events: [{ name: "Rad Dad w/ Bad Genes", venueName: "Example Hall", city: profile.homeCity, startAt: "2031-05-26T19:00:00Z" }]
   }) });
   const aliases = { id: "example_public_data", mode: "mock", search: async () => [
     { ...hall, ref: "domain", name: "Example Alias", website: "https://www.example.com/schedule", publicBookingEmail: null },
@@ -1070,6 +1070,9 @@ test("discovery merges website and booking email identities and infers only unli
   assert.equal((await f.agent.discover(artistId, { now })).created, 1);
   assert.equal(f.prospects.length, 1);
   assert.equal(f.prospects[0].sourceMetadata.discoverySources.ticketmaster.sourceUrl, "https://example.com/listing");
+  assert.deepEqual(f.prospects[0].sourceMetadata.discoverySources.ticketmaster.recentShows, ["2031-05-26"]);
+  assert.deepEqual(f.prospects[0].sourceMetadata.discoverySources.ticketmaster.recentActs, ["Rad Dad w/ Bad Genes"]);
+  assert.deepEqual(f.prospects[0].sourceMetadata.discoverySources.mock_venue_discovery.recentActs, ["Bad Genes", "Low Fi"]);
 });
 
 test("periodic jobs are opt-in, unique per band, removed on changes, and recheck settings at start", async () => {
