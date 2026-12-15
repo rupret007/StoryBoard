@@ -30,6 +30,10 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   };
 
   const venue = await post("/venues", { name: "Example QA Hall", city: "Example City" });
+  await post("/events", {
+    type: "gig", status: "confirmed", title: "Networking fixture", venueId: venue.id,
+    startsAt: new Date(Date.now() + 30 * 86400000).toISOString(), timezone: "UTC"
+  });
   const sam = await post("/networking/connections", { kind: "band", name: "Sample Band One", contact: { fullName: "Sam Sample", email: "sam@example.test" }, genres: ["pop punk"], homeCity: "Example City", venues: [{ venueId: venue.id, relation: "played" }] });
   await post("/networking/connections", { kind: "scene", sceneRole: "podcast", name: "Sample Scene Pod", contact: { fullName: "Pat Pod", email: "pat@example.test" }, introducedById: sam.id });
   await post("/networking/connections", { kind: "promoter", name: "Sample Promoter", contact: { fullName: "Pro Moter", email: "promo@example.test" } });
@@ -60,6 +64,33 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   expect(text).toMatch(/Jeff\s*$/);
   expect(text).not.toMatch(/unsubscribe/i);
   expect(text).not.toMatch(/hope this finds you|reaching out|touch base/i);
+  const subject = card.getByLabel("Subject", { exact: true });
+  const originalSubject = await subject.inputValue();
+  const submit = card.getByRole("button", { name: "Add to Approvals" });
+  const wrongRoom = "A show at Club Dada";
+  await subject.fill(wrongRoom);
+  await expect(submit).toBeDisabled();
+  await expect(card.getByRole("status")).toContainText("Example QA Hall");
+  await expect(card.getByText("sam@example.test", { exact: true })).toBeVisible();
+  const other = page.locator("li").filter({ has: page.getByRole("heading", { name: "Sample Scene Pod" }) }).first();
+  await other.getByRole("button", { name: "Draft hello" }).click();
+  await expect(other.getByLabel("Note")).not.toHaveValue(text);
+  await card.getByRole("button", { name: "Resume draft" }).click();
+  await expect(subject).toHaveValue(wrongRoom);
+  await expect(card.getByLabel("Ask", { exact: true })).toBeDisabled();
+  await subject.fill(originalSubject);
+  await note.fill(text.replace(/Jeff$/, "We've got a show at Club Dada.\n\nJeff"));
+  await expect(submit).toBeDisabled();
+  await card.getByRole("button", { name: "Reset draft" }).click();
+  await card.getByRole("button", { name: "Keep editing" }).click();
+  await expect(note).toHaveValue(/Club Dada/);
+  await card.getByRole("button", { name: "Reset draft" }).click();
+  await card.getByRole("button", { name: "Discard edits" }).click();
+  await expect(note).toHaveValue(text);
+  await expect(submit).toBeEnabled();
+  const tabs = page.getByRole("tablist", { name: "Network" });
+  expect(await tabs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await note.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(artifactDir, "03-network-draft-preview.png"), fullPage: true, animations: "disabled" });
   for (const b of await card.getByRole("button").all()) {
     if (!(await b.isVisible())) continue;

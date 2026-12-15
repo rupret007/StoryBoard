@@ -8,6 +8,7 @@ import {
   conversationStarterDraft,
   defaultNetworkAsk,
   describeTaskDueDate,
+  networkDraftClaimProblems,
   networkNextStepLabel,
   networkNudgeDraft,
   type NetworkAskValue,
@@ -114,7 +115,17 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
   const [adding, setAdding] = useState(false);
   const [accepting, setAccepting] = useState<NetworkRow | null>(null);
   const [asks, setAsks] = useState<Record<string, NetworkAskValue>>({});
-  const [preview, setPreview] = useState<{ id: string; subject: string; body: string; evidence: string[] } | null>(null);
+  // Keep edits in memory only. NetworkPage keys this component by artist.
+  type Preview = ReturnType<typeof renderDraft> & { recipient: string | null };
+  const [drafts, setDrafts] = useState<Record<string, Preview>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+
+  function updateDraft(id: string, draft: Preview) {
+    setResetting(false);
+    setDrafts((current) => ({ ...current, [id]: draft }));
+  }
+
   const [openId, setOpenId] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, NetworkRow>>({});
 
@@ -126,6 +137,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
 
   async function reload(next = view) {
     const data = await fetchForBand<NetworkList>(`/networking/connections?view=${next}&limit=50`, { cache: "no-store" });
+    setResetting(false);
     setList(data);
     setView(data.view);
   }
@@ -175,8 +187,8 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
           })}
         />
       ) : null}
-      <div className="max-w-full overflow-x-auto">
-        <div className="flex w-max gap-2" role="tablist" aria-label="Network">
+      <div>
+        <div className="grid grid-cols-3 gap-1 sm:flex sm:gap-2" role="tablist" aria-label="Network">
           {([
             ["leads", "Start conversations"],
             ["all", "Everyone"],
@@ -187,7 +199,8 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
               type="button"
               role="tab"
               aria-selected={view === id}
-              className={view === id ? "sb-btn-secondary" : "sb-btn-ghost"}
+              disabled={busy}
+              className={`${view === id ? "sb-btn-secondary" : "sb-btn-ghost"} min-w-0 min-h-11 whitespace-normal! px-1! text-xs! sm:px-4! sm:text-sm!`}
               onClick={() => run(() => reload(id))}
             >
               {label}
@@ -206,6 +219,15 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
       <ul className="space-y-3">
         {list.rows.map((row) => {
           const ask = asks[row.id] ?? defaultNetworkAsk(row.kind);
+          const saved = drafts[row.id];
+          const canDraft = canManage && row.status === "active" && (row.nextStep.state === "starter" || row.nextStep.state === "nudge");
+          const preview = canDraft && editing === row.id ? saved : undefined;
+          const template = saved ? renderDraft(row, ask) : undefined;
+          const edited = saved && template && (saved.subject !== template.subject || saved.body !== template.body || saved.recipient !== row.email);
+          const problems = preview ? networkDraftClaimProblems(preview, row.draftFacts) : [];
+          if (preview && (!row.email || row.email !== preview.recipient)) {
+            problems.push("The recipient changed. Reset the draft and check the new address.");
+          }
           const words = stepWords(row.nextStep);
           const detail = details[row.id];
           const warmth = warmthVariant[row.warmthBand] ?? "neutral";
@@ -247,16 +269,21 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                           id={`ask-${row.id}`}
                           className="sb-select sm:max-w-xs"
                           value={ask}
+                          disabled={busy || edited}
                           onChange={(event) => {
                             const next = event.target.value as NetworkAskValue;
                             setAsks((current) => ({ ...current, [row.id]: next }));
-                            setPreview((current) => current?.id === row.id ? { id: row.id, ...renderDraft(row, next) } : current);
+                            if (saved) updateDraft(row.id, { ...renderDraft(row, next), recipient: row.email });
                           }}
                         >
                           {NETWORK_ASKS_BY_KIND[row.kind].map((option) => <option key={option} value={option}>{NETWORK_ASK_LABELS[option]}</option>)}
                         </select>
-                        <button type="button" className="sb-btn-secondary" onClick={() => setPreview({ id: row.id, ...renderDraft(row, ask) })}>
-                          {row.nextStep.state === "nudge" ? "Draft nudge" : "Draft hello"}
+                        <button type="button" className="sb-btn-secondary" disabled={busy} aria-expanded={!!preview} onClick={() => {
+                          if (!saved) updateDraft(row.id, { ...renderDraft(row, ask), recipient: row.email });
+                          setResetting(false);
+                          setEditing(preview ? null : row.id);
+                        }}>
+                          {preview ? "Hide draft" : saved ? "Resume draft" : row.nextStep.state === "nudge" ? "Draft nudge" : "Draft hello"}
                         </button>
                       </>
                     ) : <p className="text-sm text-[var(--text-secondary)]">{words}</p>}
@@ -272,28 +299,54 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                   </div>
                 ) : null}
                 {!canManage && words ? <p className="mt-2 text-sm text-[var(--text-secondary)]">{words}</p> : null}
-                {preview?.id === row.id ? (
-                  <form className="mt-3 space-y-2" onSubmit={(event) => {
+                {preview ? (
+                  <form className="mt-3 space-y-3" onSubmit={(event) => {
                     event.preventDefault();
+                    if (busy || problems.length || resetting || !preview.subject.trim() || !preview.body.trim()) return;
                     run(async () => {
                       await fetchForBand(`/networking/connections/${encodeURIComponent(row.id)}/prepare`, {
                         method: "POST", json: { ask, subject: preview.subject, body: preview.body }
                       });
-                      setPreview(null);
+                      setDrafts((current) => {
+                        const remaining = { ...current };
+                        delete remaining[row.id];
+                        return remaining;
+                      });
+                      setEditing(null);
                       setNotice("Waiting in Approvals. Nothing is sent.");
                       await reload(view);
                     });
                   }}>
+                    <div className="space-y-1 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-3 text-sm [overflow-wrap:anywhere]">
+                      <p><span className="text-[var(--text-secondary)]">To </span><strong>{row.email}</strong></p>
+                      {row.draftFacts.linkedShow ? (
+                        <p>Linked show: {row.draftFacts.linkedShow.venueName} · {row.draftFacts.linkedShow.city} · {row.draftFacts.linkedShow.dayLabel}</p>
+                      ) : <p className="text-[var(--text-secondary)]">No upcoming show linked.</p>}
+                      {row.draftFacts.playedVenue ? <p>Played {row.draftFacts.playedVenue.name} on {row.draftFacts.playedVenue.lastSeenOn}</p> : null}
+                      {row.draftFacts.introducerName ? <p>Introduced by {row.draftFacts.introducerName}</p> : null}
+                      {row.draftFacts.openWeOwe ? <p>You owe them: {row.draftFacts.openWeOwe.what}</p> : null}
+                    </div>
                     <label className="sb-label" htmlFor={`subject-${row.id}`}>Subject</label>
-                    <input id={`subject-${row.id}`} className="sb-input" value={preview.subject} onChange={(event) => setPreview({ ...preview, subject: event.target.value })} />
-                    {preview.evidence.length ? (
-                      <ul className="space-y-1 text-sm text-[var(--text-secondary)]">
-                        {preview.evidence.map((line) => <li key={line}>Evidence: {line}</li>)}
-                      </ul>
-                    ) : <p className="text-sm text-[var(--text-muted)]">No record evidence in this draft. It does not name a room, a person, or a slot.</p>}
+                    <input id={`subject-${row.id}`} className="sb-input" required maxLength={200} disabled={busy} value={preview.subject} onChange={(event) => updateDraft(row.id, { ...preview, subject: event.target.value })} />
                     <label className="sb-label" htmlFor={`body-${row.id}`}>Note</label>
-                    <textarea id={`body-${row.id}`} className="sb-input" rows={8} value={preview.body} onChange={(event) => setPreview({ ...preview, body: event.target.value })} />
-                    <button type="submit" className="sb-btn-secondary" disabled={busy}>Add to Approvals</button>
+                    <textarea id={`body-${row.id}`} className="sb-input" required maxLength={20000} disabled={busy} rows={8} value={preview.body} onChange={(event) => updateDraft(row.id, { ...preview, body: event.target.value })} />
+                    <div role="status" className="break-words text-sm text-[var(--warning)]">
+                      {Array.from(new Set(problems)).map((problem) => <p key={problem}>Check the draft: {problem}</p>)}
+                    </div>
+                    {edited ? <p className="text-sm text-[var(--text-secondary)]">Edits are kept only on this page. Reset to change the ask.</p> : null}
+                    <div className="flex flex-wrap gap-2">
+                      {resetting ? (
+                        <>
+                          <button type="button" className="sb-btn-secondary" onClick={() => setResetting(false)}>Keep editing</button>
+                          <button type="button" className="sb-btn-ghost" onClick={() => updateDraft(row.id, { ...renderDraft(row, ask), recipient: row.email })}>Discard edits</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="submit" className="sb-btn-primary" disabled={busy || !!problems.length || !preview.subject.trim() || !preview.body.trim()}>Add to Approvals</button>
+                          {edited ? <button type="button" className="sb-btn-ghost" disabled={busy} onClick={() => setResetting(true)}>Reset draft</button> : null}
+                        </>
+                      )}
+                    </div>
                   </form>
                 ) : null}
                 {openId === `reply-${row.id}` ? (
