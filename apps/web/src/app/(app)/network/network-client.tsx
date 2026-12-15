@@ -45,6 +45,7 @@ export type NetworkList = {
   weeklyDraftsUsed: number;
   weeklyDraftCap: number;
   suggestedCount: number;
+  nextCursor: string | null;
   rows: NetworkRow[];
 };
 
@@ -109,6 +110,8 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
   const fetchForBand = useMemo(() => scopedApiFetch(artistId), [artistId]);
   const [list, setList] = useState(initial);
   const [view, setView] = useState(initial.view);
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -135,10 +138,16 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
     document.getElementById(id)?.scrollIntoView({ block: "start" });
   }, [list.view]);
 
-  async function reload(next = view) {
-    const data = await fetchForBand<NetworkList>(`/networking/connections?view=${next}&limit=50`, { cache: "no-store" });
+  async function reload(next = view, query = appliedSearch, after?: string) {
+    const params = new URLSearchParams({ view: next, limit: "50" });
+    const term = next === "all" ? query.trim() : "";
+    if (term) params.set("search", term);
+    if (after) params.set("after", after);
+    const data = await fetchForBand<NetworkList>(`/networking/connections?${params}`, { cache: "no-store" });
     setResetting(false);
-    setList(data);
+    setSearch(term);
+    setAppliedSearch(term);
+    setList(after ? { ...data, rows: [...list.rows, ...data.rows] } : data);
     setView(data.view);
   }
 
@@ -209,11 +218,33 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
         </div>
       </div>
       <p className="text-sm text-[var(--text-muted)]">{list.weeklyDraftsUsed} of {list.weeklyDraftCap} drafts this week</p>
+      {view === "all" ? (
+        <form role="search" className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy) run(() => reload("all", search));
+        }}>
+          <label htmlFor="network-search" className="sb-label">Search connections</label>
+          <div className="flex min-w-0 gap-2">
+            <input id="network-search" type="search" className="sb-input min-w-0 flex-1" maxLength={120}
+              placeholder="Name or city" value={search} disabled={busy} onChange={(event) => setSearch(event.target.value)} />
+            <button className="sb-btn-secondary" type="submit" disabled={busy}>Search</button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--text-secondary)]">
+            <p role="status" className="min-w-0 [overflow-wrap:anywhere]">
+              {list.rows.length} shown{appliedSearch ? ` for "${appliedSearch}"` : ""} · Newest added first
+            </p>
+            {appliedSearch || search ? (
+              <button className="sb-btn-ghost" type="button" disabled={busy} onClick={() => run(() => reload("all", ""))}>Clear search</button>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
       {error ? <p role="alert" className="text-sm text-rose-200">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-[var(--text-secondary)]">{notice} <Link href="/approvals" className="underline">Open Approvals</Link></p> : null}
       {list.rows.length === 0 ? (
         <p className="text-sm text-[var(--text-secondary)]">
-          {view === "suggested" ? "No suggestions yet." : "No one to start with yet."} This list is empty. Nothing was sent.
+          {appliedSearch ? "No matching connections." : view === "all" ? "No connections yet." :
+            view === "suggested" ? "No suggestions yet." : "No one to start with yet."}
         </p>
       ) : null}
       <ul className="space-y-3">
@@ -394,6 +425,12 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
           );
         })}
       </ul>
+      {view === "all" && list.nextCursor ? (
+        <button type="button" className="sb-btn-secondary w-full" disabled={busy || search.trim() !== appliedSearch}
+          onClick={() => run(() => reload("all", appliedSearch, list.nextCursor ?? undefined))}>
+          Load more connections
+        </button>
+      ) : null}
       {canManage && view === "suggested" ? (
         <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => run(async () => {
           await fetchForBand("/networking/suggestions/refresh", { method: "POST", json: {} });

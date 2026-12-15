@@ -403,3 +403,9 @@ Zero auto-send: the only outbound path is `ApprovalsService.createMany` → a pe
 The editor supplies the address shown in the preview as `expectedRecipient` on prepare. This is a precondition only. The server still reads the destination from the active band's contact in the transaction. A mismatch, including a changed plus tag, returns 409 before any touch or approval is created. Existing clients that omit the optional field retain the previous behavior.
 
 After a conflict, the editor reads the current connection without resubmitting the note. If the connection is still eligible, the writer can compare both addresses and keep the edited text. Accepting the address only updates the preview. Adding the draft to Approvals is a separate action. Execution rechecks the linked draft and touch. The first manual confirmation fixes the sent time and approved address, even when two people confirm concurrently.
+
+### Finding older connections
+
+Everyone searches the current band's active and archived connections by name or home city. Search is case insensitive and treats percent signs and underscores literally. The directory returns 50 rows by default, newest added first. Send the previous response's `nextCursor` as `after` with the same `search` and `view=all` to load another page. A null cursor means the end. Refresh the search if the anchor no longer matches.
+
+The ranked leads and suggestions views keep their existing candidate limit. Detail and prepare use a direct band-scoped ID lookup, independent of directory position. Follow-up policy, introduction history and weekly draft limits still use the band's full touch history.

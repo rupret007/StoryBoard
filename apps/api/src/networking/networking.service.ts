@@ -212,12 +212,34 @@ export class NetworkingService {
     };
   }
 
-  /** Fixed query set for one band. Safe inside a transaction: each read waits its turn. */
-  private async load(db: Tx, artistId: string, now: Date) {
+  private async load(db: Tx, artistId: string, now: Date, scope?: string | NetworkListQuery) {
     const since7 = new Date(now.getTime() - 7 * DAY_MS);
     const showEnd = new Date(now.getTime() + 120 * DAY_MS);
+    const directory = typeof scope === "object" && scope.view === "all" ? scope : undefined;
+    const where: Prisma.NetworkConnectionWhereInput = { artistId };
+    if (typeof scope === "string") where.id = scope;
+    if (directory) {
+      where.status = { not: "suggested" };
+      if (directory.search) {
+        // Treat SQL LIKE wildcards in band names as literal characters.
+        const match = { contains: directory.search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
+        where.OR = [{ name: match }, { homeCity: match }];
+      }
+      if (directory.after) {
+        const anchor = await db.networkConnection.findFirst({
+          where: { ...where, id: directory.after }, select: { createdAt: true, id: true }
+        });
+        if (!anchor) throw new BadRequestException("This page changed. Search again to refresh the list.");
+        where.AND = [{ OR: [
+          { createdAt: { lt: anchor.createdAt } },
+          { createdAt: anchor.createdAt, id: { gt: anchor.id } }
+        ] }];
+      }
+    }
     const connections = await db.networkConnection.findMany({
-      where: { artistId }, select: connectionSelect, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], take: LIST_CAP
+      where, select: connectionSelect,
+      orderBy: [directory ? { createdAt: "desc" } : { updatedAt: "desc" }, { id: "asc" }],
+      take: directory ? directory.limit + 1 : typeof scope === "string" ? 1 : LIST_CAP
     }) as ConnectionRow[];
     const touches = await db.networkTouch.findMany({
       where: { artistId },
@@ -273,10 +295,8 @@ export class NetworkingService {
       list.push(touch);
       byConnection.set(touch.connectionId, list);
     }
-    const warmthOf = new Map(connections.map((connection) => {
-      const rows = (byConnection.get(connection.id) ?? []).map(asTouch);
-      return [connection.id, networkWarmth(rows, now)] as const;
-    }));
+    // An introducer may be on a different page. All touches are band-scoped.
+    const warmthOf = new Map(Array.from(byConnection, ([id, rows]) => [id, networkWarmth(rows.map(asTouch), now)] as const));
     const openVenues = new Set(opportunities.flatMap((row) => row.venueId ? [row.venueId] : []));
     const sprintCities = new Set(sprints.map((sprint) => networkNameKey(sprint.city)));
     const isTarget = (link: VenueLink) => {
@@ -338,7 +358,7 @@ export class NetworkingService {
         openTheyOwe, openWeOwe, bandGenres, theirGenres: connection.genres, touches: ownTouches,
         introducedById: introducer?.id ?? null,
         introducedByName: introducer?.name ?? null,
-        introducerWarmth: introducer ? warmthOf.get(introducer.id) ?? null : null
+        introducerWarmth: introducer ? warmthOf.get(introducer.id) ?? networkWarmth([], now) : null
       }, now);
       const linkedVenueDoNotContact = connection.venues.some((link) => {
         if (!link.venue?.doNotContact || link.venue.artistId !== artistId) return false;
@@ -440,17 +460,21 @@ export class NetworkingService {
   }
 
   async list(artistId: string, query: NetworkListQuery, now = new Date()) {
-    const composed = this.compose(await this.load(this.prisma.client as Tx, artistId, now));
-    const suggestedCount = composed.rows.filter((row) => row.status === "suggested").length;
+    const db = this.prisma.client as Tx;
+    const composed = this.compose(await this.load(db, artistId, now, query));
+    const suggestedCount = query.view === "all"
+      ? await db.networkConnection.count({ where: { artistId, status: "suggested" } })
+      : composed.rows.filter((row) => row.status === "suggested").length;
     let rows = composed.rows;
-    if (query.view === "leads") rows = rows.filter((row) => row.status === "active" && (row.nextStep.state === "starter" || row.nextStep.state === "nudge"));
-    else if (query.view === "all") rows = rows.filter((row) => row.status !== "suggested");
-    else rows = rows.filter((row) => row.status === "suggested");
-    rows = [...rows].sort((a, b) => query.view === "all"
-      ? b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name)
-      : b.priority - a.priority || a.name.localeCompare(b.name));
+    if (query.view !== "all") {
+      rows = rows.filter((row) => query.view === "leads"
+        ? row.status === "active" && (row.nextStep.state === "starter" || row.nextStep.state === "nudge")
+        : row.status === "suggested");
+      rows.sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
+    }
     return {
       view: query.view,
+      nextCursor: query.view === "all" && rows.length > query.limit ? rows[query.limit - 1]!.id : null,
       weeklyDraftsUsed: composed.recentDraftTimes.length,
       weeklyDraftCap: NETWORK_WEEKLY_DRAFT_CAP,
       suggestedCount,
@@ -459,7 +483,7 @@ export class NetworkingService {
   }
 
   async get(artistId: string, id: string, now = new Date()) {
-    const loaded = await this.load(this.prisma.client as Tx, artistId, now);
+    const loaded = await this.load(this.prisma.client as Tx, artistId, now, id);
     const composed = this.compose(loaded);
     const row = composed.rows.find((item) => item.id === id);
     if (!row) throw new NotFoundException("Connection not found.");
@@ -702,7 +726,7 @@ export class NetworkingService {
   async prepare(artistId: string, connectionId: string, input: NetworkPrepareInput, actor: Actor, now = new Date()) {
     const createdIds: string[] = [];
     const result = await this.prisma.client.$transaction(async (tx) => {
-      const loaded = await this.load(tx, artistId, now);
+      const loaded = await this.load(tx, artistId, now, connectionId);
       const composed = this.compose(loaded);
       const row = composed.rows.find((item) => item.id === connectionId);
       if (!row) throw new NotFoundException("Connection not found.");

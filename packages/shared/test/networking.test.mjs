@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
 const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 const {
-  NETWORK_ASKS_BY_KIND, networkPrepareSchema, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
+  NETWORK_ASKS_BY_KIND, networkListQuerySchema, networkPrepareSchema, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
   networkDraftProblems, networkDraftVoiceProblems, networkNudgeDraft, networkTouchCreateSchema, networkWarmth,
   networkDraftClaimProblems, networkNextStepLabel, networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
 } = shared;
@@ -441,5 +441,13 @@ test("prepare validates the reviewed mailbox and still accepts template requests
   assert.deepEqual(networkPrepareSchema.parse({ expectedRecipient }), { expectedRecipient });
   for (const value of [null, "", "sam", "sam@example.test,pat@example.test", "a".repeat(260) + "@example.test"]) {
     assert.equal(networkPrepareSchema.safeParse({ expectedRecipient: value }).success, false);
+  }
+});
+
+test("network directory accepts bounded search and paging only in Everyone", () => {
+  assert.deepEqual(networkListQuerySchema.parse({ view: "all", search: "  Austin  ", after: "row" }),
+    { view: "all", search: "Austin", after: "row", limit: 50 });
+  for (const bad of [{ search: "a" }, { view: "suggested", after: "row" }, { view: "all", search: "a".repeat(121) }, { view: "all", after: "" }]) {
+    assert.equal(networkListQuerySchema.safeParse(bad).success, false);
   }
 });
