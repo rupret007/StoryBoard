@@ -77,20 +77,20 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
         <span className="text-[var(--text-secondary)]">· Sending as {sender}</span>
       </div>
       <details open={!personal && band !== "connected" ? true : undefined} className="mt-2">
-        <summary className="cursor-pointer text-[var(--text-secondary)]">Manage email accounts</summary>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-[var(--text-secondary)]">Manage email accounts</summary>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          {configured && <a className="sb-btn-secondary" href={`${base}&purpose=personal`}>{personal ? "Reconnect my Gmail" : "Connect my Gmail"}</a>}
-          {canConnectBand && data.canMoveBandGoogleToPersonal && <button disabled={busy} className="sb-btn-secondary" onClick={() => void moveBandConnection()}>Move matching band Gmail to my account</button>}
+          {configured && <a className="sb-btn-secondary min-h-11" href={`${base}&purpose=personal`}>{personal ? "Reconnect my Gmail" : "Connect my Gmail"}</a>}
+          {canConnectBand && data.canMoveBandGoogleToPersonal && <button disabled={busy} className="sb-btn-secondary min-h-11" onClick={() => void moveBandConnection()}>Move matching band Gmail to my account</button>}
           {personal && <>
             <span>Your Gmail · {personal.accountLabel ?? "Connected account"} · {personal.status}</span>
-            {!personalSelected && personal.status === "active" && <button disabled={busy} className="sb-btn-secondary" onClick={() => void change("PATCH", true)}>Use my Gmail</button>}
-            {personalSelected && <button disabled={busy || band !== "connected"} className="sb-btn-secondary" onClick={() => void change("PATCH", false)}>Use band Gmail</button>}
-            <button disabled={busy} className="sb-btn-secondary" onClick={() => {
+            {!personalSelected && personal.status === "active" && <button disabled={busy} className="sb-btn-secondary min-h-11" onClick={() => void change("PATCH", true)}>Use my Gmail</button>}
+            {personalSelected && <button disabled={busy || band !== "connected"} className="sb-btn-secondary min-h-11" onClick={() => void change("PATCH", false)}>Use band Gmail</button>}
+            <button disabled={busy} className="sb-btn-secondary min-h-11" onClick={() => {
               if (window.confirm("Remove your saved Gmail connection? Future sends will use the band Gmail if connected.")) void change("DELETE");
             }}>Disconnect my Gmail</button>
           </>}
           <span>Band Gmail · {band === "connected" ? (data.googleConnection.accountLabel ?? "Connected") : band}</span>
-          {canConnectBand && configured && <a className="sb-btn-secondary" href={`${base}${data.googleConnection.readAccessNeeded ? "&access=inbox_read" : ""}`}>{band === "connected" ? "Reconnect band Gmail" : "Connect band Gmail"}</a>}
+          {canConnectBand && configured && <a className="sb-btn-secondary min-h-11" href={`${base}${data.googleConnection.readAccessNeeded ? "&access=inbox_read" : ""}`}>{band === "connected" ? "Reconnect band Gmail" : "Connect band Gmail"}</a>}
         </div>
         {!configured && <p className="mt-2 text-[var(--text-secondary)]">Google connections are unavailable in this session.</p>}
         <p className="mt-2 text-[var(--text-secondary)]">Your Gmail is private to you. Band Gmail is managed by a band owner. Inbox reading, Calendar and Drive remain band connections.</p>
