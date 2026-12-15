@@ -184,3 +184,52 @@ test("a changed recipient requires review without losing edits or preparing twic
   expect(touches).toHaveLength(1);
   expect(touches[0].sentAt).toBeFalsy();
 });
+
+test("Mark sent reviews the approved mailbox and cancellation never records a send", async ({ page }) => {
+  const { headers, post } = await networkWorkspace(page, "Manual QA Band");
+  const connection = await post("/networking/connections", {
+    kind: "band", name: "Manual Band", contact: { fullName: "Sam Sample", email: "approved@example.test" }
+  });
+  const connectionPath = "/networking/connections/" + connection.id;
+  const { approval, preview } = await post(connectionPath + "/prepare", {});
+  await post("/approvals/" + approval.id + "/approve", {});
+  await post("/approvals/" + approval.id + "/execute", {});
+  await page.goto("/network?view=all");
+  const trigger = page.getByRole("button", { name: "Mark sent", exact: true });
+  await expect(trigger).toBeVisible();
+  const changed = await page.request.patch(api + connectionPath, {
+    headers, data: { contact: { fullName: "Sam Sample", email: "changed@example.test" } }
+  });
+  expect(changed.ok()).toBe(true);
+  const writes: string[] = [];
+  page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/mark-sent")) writes.push(r.url()); });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Confirm manual send" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("approved@example.test");
+  await expect(dialog).toContainText("changed@example.test");
+  await expect(dialog).toContainText(preview.subject);
+  await expect(dialog).toContainText("Manual QA Band");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  const history = page.getByRole("listitem").filter({ hasText: preview.subject }).last();
+  await history.getByRole("button", { name: "Mark sent" }).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(writes).toHaveLength(0);
+  const touch = async () => (await (await page.request.get(api + connectionPath, { headers })).json()).touches[0];
+  expect((await touch()).sentAt).toBeNull();
+  await history.getByRole("button", { name: "Mark sent" }).click();
+  const confirm = dialog.getByRole("button", { name: "I verified it was sent" });
+  await expect(confirm).toBeVisible();
+  expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await mkdir(artifactDir, { recursive: true });
+  await page.screenshot({ path: path.join(artifactDir, "07-confirm-manual.png"), animations: "disabled" });
+  await confirm.click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  expect((await touch()).sentAt).toBeTruthy();
+});

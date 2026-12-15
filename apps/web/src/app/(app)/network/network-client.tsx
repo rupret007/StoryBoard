@@ -18,6 +18,7 @@ import {
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { BottomSheet } from "@/components/mobile/BottomSheet";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 
 type StepJson =
@@ -106,6 +107,8 @@ function renderDraft(row: NetworkRow, ask: NetworkAskValue) {
   return conversationStarterDraft({ ...row.draftFacts, kind: row.kind, ask });
 }
 
+type SendReview = { currentEmail: string | null; recipient: string; subject: string; reviewKey: string };
+
 export function NetworkClient({ artistId, canManage, initial }: { artistId: string; canManage: boolean; initial: NetworkList }) {
   const fetchForBand = useMemo(() => scopedApiFetch(artistId), [artistId]);
   const [list, setList] = useState(initial);
@@ -130,6 +133,8 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
   }
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const [review, setReview] = useState<(SendReview & { row: NetworkRow; touchId: string }) | null>(null);
+  const [reviewError, setReviewError] = useState("");
   const [details, setDetails] = useState<Record<string, NetworkRow>>({});
 
   useEffect(() => {
@@ -164,6 +169,34 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
     }
   }
 
+  function reviewSend(row: NetworkRow, touchId: string) {
+    return run(async () => {
+      const draft = await fetchForBand<SendReview>(`/networking/touches/${encodeURIComponent(touchId)}/sent-review`, { cache: "no-store" });
+      setReviewError("");
+      setReview({ ...draft, row, touchId });
+    });
+  }
+
+  function confirmSend() {
+    if (!review || busy) return;
+    void run(async () => {
+      setReviewError("");
+      try {
+        const updated = await fetchForBand<NetworkRow>(`/networking/touches/${encodeURIComponent(review.touchId)}/mark-sent`, {
+          method: "POST", json: { reviewKey: review.reviewKey }
+        });
+        setDetails((current) => ({ ...current, [updated.id]: updated }));
+        setList((current) => ({
+          ...current, rows: current.rows.map((row) => row.id === updated.id ? updated : row)
+        }));
+        setReview(null);
+        setNotice("Marked sent. Nothing else was sent.");
+      } catch (caught) {
+        setReviewError(caught instanceof Error ? caught.message : "Could not confirm. Check the touch history before trying again.");
+      }
+    });
+  }
+
   async function loadDetails(id: string) {
     const row = await fetchForBand<NetworkRow>(`/networking/connections/${encodeURIComponent(id)}`, { cache: "no-store" });
     setDetails((current) => ({ ...current, [id]: row }));
@@ -172,6 +205,26 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
 
   return (
     <div className="min-w-0 space-y-4">
+      <BottomSheet open={!!review} onOpenChange={(open) => { if (!open && !busy) setReview(null); }}
+        title="Confirm manual send" description="Check your Sent folder before confirming. This records the send and starts the follow-up clock. Nothing will be sent now.">
+        {review ? (
+          <div className="space-y-4 text-sm [overflow-wrap:anywhere]">
+            <dl className="space-y-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-4">
+              <div><dt className="text-[var(--text-secondary)]">Band</dt><dd>{review.row.draftFacts.artistName}</dd></div>
+              <div><dt className="text-[var(--text-secondary)]">Approved recipient</dt><dd className="font-semibold">{review.recipient}</dd></div>
+              <div><dt className="text-[var(--text-secondary)]">Subject</dt><dd>{review.subject}</dd></div>
+            </dl>
+            {review.currentEmail !== review.recipient ? (
+              <p className="text-[var(--warning)]">The contact now lists {review.currentEmail ?? "no email address"}. Only confirm if you sent this note to the approved recipient above.</p>
+            ) : null}
+            {reviewError ? <p role="alert" className="text-[var(--danger)]">{reviewError}</p> : null}
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setReview(null)}>Cancel</button>
+              <button type="button" className="sb-btn-primary" disabled={busy} onClick={confirmSend}>I verified it was sent</button>
+            </div>
+          </div>
+        ) : null}
+      </BottomSheet>
       {canManage ? (
         <button type="button" className="sb-btn-primary" onClick={() => { setAdding((open) => !open); setAccepting(null); }}>
           {adding ? "Close" : "Add connection"}
@@ -320,11 +373,8 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                       </>
                     ) : <p className="text-sm text-[var(--text-secondary)]">{words}</p>}
                     {row.markSentTouchId ? (
-                      <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => run(async () => {
-                        await fetchForBand(`/networking/touches/${encodeURIComponent(row.markSentTouchId!)}/mark-sent`, { method: "POST", json: {} });
-                        setNotice("Marked sent. Nothing else was sent.");
-                        await reload(view);
-                      })}>Mark sent</button>
+                      <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} aria-haspopup="dialog"
+                        onClick={() => reviewSend(row, row.markSentTouchId!)}>Mark sent</button>
                     ) : null}
                     <button type="button" className="sb-btn-ghost" onClick={() => setOpenId(openId === `reply-${row.id}` ? null : `reply-${row.id}`)}>Log reply</button>
                     <button type="button" className="sb-btn-ghost" onClick={() => loadDetails(row.id).catch((caught) => setError(caught instanceof Error ? caught.message : "Details could not be opened."))}>Details</button>
@@ -416,6 +466,7 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                     canManage={canManage}
                     busy={busy}
                     onRun={run}
+                    onReview={reviewSend}
                     onChange={async () => { await loadDetails(row.id); await reload(view); }}
                     fetchForBand={fetchForBand}
                   />
@@ -503,7 +554,8 @@ function ReplyForm({ busy, onSubmit }: { busy: boolean; onSubmit: (body: { kind:
   );
 }
 
-function ConnectionDetails({ row, canManage, busy, onChange, onRun, fetchForBand }: {
+function ConnectionDetails({ row, canManage, busy, onChange, onRun, onReview, fetchForBand }: {
+  onReview: (row: NetworkRow, touchId: string) => Promise<void>;
   row: NetworkRow;
   canManage: boolean;
   busy: boolean;
@@ -528,10 +580,8 @@ function ConnectionDetails({ row, canManage, busy, onChange, onRun, fetchForBand
           <li key={touch.id} className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="min-w-0 break-words">{touch.occurredAt.slice(0, 10)} · {touch.summary}{touch.approvalStatus ? ` · ${touch.approvalStatus}` : ""}{touch.sentAt ? " · sent" : ""}</span>
             {canManage && (touch.kind === "starter_drafted" || touch.kind === "nudge_drafted") && touch.approvalStatus === "executed" && !touch.sentAt ? (
-              <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => onRun(async () => {
-                await fetchForBand(`/networking/touches/${encodeURIComponent(touch.id)}/mark-sent`, { method: "POST", json: {} });
-                await onChange();
-              })}>Mark sent</button>
+              <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} aria-haspopup="dialog"
+                onClick={() => onReview(row, touch.id)}>Mark sent</button>
             ) : null}
           </li>
         ))}

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
@@ -46,7 +47,7 @@ import { ApprovalsService } from "../approvals/approvals.service";
 import { withComplianceHooks } from "../booking-agent/outbound-compliance";
 import { assertNotOptedOut, assertVenuesContactable } from "../booking/venue-do-not-contact";
 import { PrismaService } from "../prisma/prisma.service";
-import { networkDraftRecipient } from "./networking-execute-guard";
+import { networkDraftEnvelope } from "./networking-execute-guard";
 
 const DAY_MS = 86_400_000;
 const LIST_CAP = 200;
@@ -110,6 +111,33 @@ type LedgerRow = {
   openedOn: Date;
   settledOn: Date | null;
 };
+
+const confirmationSelect = {
+  connection: { select: { contact: { select: { artistId: true, email: true } } } },
+  id: true, connectionId: true, kind: true, sentAt: true, createdAt: true,
+  approvalRequest: { select: {
+    id: true, artistId: true, sourceKey: true, actionType: true, status: true,
+    executionAttemptedAt: true, updatedAt: true, payload: true
+  } }
+} as const;
+
+function confirmedEnvelope(artistId: string, touch: Prisma.NetworkTouchGetPayload<{ select: typeof confirmationSelect }>) {
+  const approval = touch.approvalRequest;
+  if (!isOutboundTouch(touch.kind) || approval?.status !== "executed") {
+    throw new ConflictException("Execute the draft in Approvals before marking it sent.");
+  }
+  const envelope = networkDraftEnvelope(approval, touch.connectionId, touch.id);
+  if (!approval.executionAttemptedAt || approval.artistId !== artistId || !envelope) {
+    throw new ConflictException("The executed approval does not match this networking draft. Nothing was marked sent.");
+  }
+  const contact = touch.connection.contact;
+  const currentEmail = contact?.artistId === artistId ? contact.email?.trim() || null : null;
+  const reviewKey = createHash("sha256").update(JSON.stringify([
+    artistId, touch.id, touch.connectionId, approval.id, approval.updatedAt, approval.executionAttemptedAt,
+    envelope.recipient, envelope.subject, currentEmail
+  ])).digest("hex");
+  return { ...envelope, currentEmail, reviewKey };
+}
 
 const connectionSelect = {
   id: true, artistId: true, kind: true, status: true, name: true, nameKey: true, sceneRole: true,
@@ -812,6 +840,15 @@ export class NetworkingService {
     return result;
   }
 
+  async sentReview(artistId: string, touchId: string) {
+    const touch = await this.prisma.client.networkTouch.findFirst({
+      where: { id: touchId, artistId }, select: confirmationSelect
+    });
+    if (!touch) throw new NotFoundException("Touch not found.");
+    if (touch.sentAt) throw new ConflictException("Already marked sent. Refresh to see the recorded time.");
+    return confirmedEnvelope(artistId, touch);
+  }
+
   /**
    * Record that a person sent the Gmail draft. Idempotent. Nothing here sends mail.
    * The time must not be in the future (2 minutes of clock drift allowed) and
@@ -827,10 +864,7 @@ export class NetworkingService {
     const connectionId = await this.prisma.client.$transaction(async (tx) => {
       const touch = await tx.networkTouch.findFirst({
         where: { id: touchId, artistId },
-        select: {
-          id: true, connectionId: true, kind: true, sentAt: true, createdAt: true,
-          approvalRequest: { select: { id: true, artistId: true, sourceKey: true, actionType: true, status: true, executionAttemptedAt: true, updatedAt: true, payload: true } }
-        }
+        select: confirmationSelect
       });
       if (!touch) throw new NotFoundException("Touch not found.");
       if (!isOutboundTouch(touch.kind)) throw new BadRequestException("Only a drafted hello or nudge can be marked sent.");
@@ -842,11 +876,11 @@ export class NetworkingService {
         throw new BadRequestException("Sent time can't be before the draft was prepared.");
       }
       const executedAt = touch.approvalRequest.executionAttemptedAt;
-      const sentTo = networkDraftRecipient(touch.approvalRequest, touch.connectionId, touch.id);
-      if (!executedAt || touch.approvalRequest.artistId !== artistId || !sentTo) {
-        throw new ConflictException("The executed approval does not match this networking draft. Nothing was marked sent.");
+      const { recipient: sentTo, reviewKey } = confirmedEnvelope(artistId, touch);
+      if (input.reviewKey !== undefined && input.reviewKey !== reviewKey) {
+        throw new ConflictException("The draft changed. Close and review it again. Nothing was marked sent.");
       }
-      if (sentAt.getTime() < executedAt.getTime()) {
+      if (!executedAt || sentAt.getTime() < executedAt.getTime()) {
         throw new BadRequestException("Sent time can't be before the draft was executed in Approvals.");
       }
       // Two operators may read the same pending touch. Only the first write

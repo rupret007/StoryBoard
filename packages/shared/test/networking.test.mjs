@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const dir = dirname(fileURLToPath(import.meta.url));
 const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
 const {
-  NETWORK_ASKS_BY_KIND, networkListQuerySchema, networkPrepareSchema, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
+  NETWORK_ASKS_BY_KIND, networkMarkSentSchema, networkListQuerySchema, networkPrepareSchema, conversationStarterDraft, networkConnectionCreateSchema, networkDraftNeedsComplianceFooter,
   networkDraftProblems, networkDraftVoiceProblems, networkNudgeDraft, networkTouchCreateSchema, networkWarmth,
   networkDraftClaimProblems, networkNextStepLabel, networkingExecuteGuard, networkingNextStep, networkingPriority, normalizeMailbox, splitActNames
 } = shared;
@@ -449,5 +449,13 @@ test("network directory accepts bounded search and paging only in Everyone", () 
     { view: "all", search: "Austin", after: "row", limit: 50 });
   for (const bad of [{ search: "a" }, { view: "suggested", after: "row" }, { view: "all", search: "a".repeat(121) }, { view: "all", after: "" }]) {
     assert.equal(networkListQuerySchema.safeParse(bad).success, false);
+  }
+});
+
+test("manual confirmation accepts only well formed review keys when supplied", () => {
+  const reviewKey = "ae".repeat(32);
+  assert.deepEqual(networkMarkSentSchema.parse({ reviewKey }), { reviewKey });
+  for (const key of ["", "xyz", reviewKey + "1", null]) {
+    assert.equal(networkMarkSentSchema.safeParse({ reviewKey: key }).success, false);
   }
 });

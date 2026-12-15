@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import {
   networkConnectionCreateSchema,
   networkConnectionPatchSchema,
@@ -130,6 +130,19 @@ export class NetworkingController {
     const parsed = networkLedgerSettleSchema.safeParse(body ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     return this.networking.settleLedger(artistId, entryId, parsed.data.settledOn, this.actor(operator));
+  }
+
+  @Get("touches/:touchId/sent-review")
+  @Header("Cache-Control", "private, no-store")
+  async sentReview(
+    @Param("touchId") touchId: string,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, header);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    return this.networking.sentReview(artistId, touchId);
   }
 
   @Post("touches/:touchId/mark-sent")

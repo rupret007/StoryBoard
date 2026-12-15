@@ -40,7 +40,7 @@ const singleAddress = z.email().max(254);
 
 /** Shared by execution and manual confirmation. Execution metadata may be
  * present on a saved approval, but its intent must still be one new draft. */
-export function networkDraftRecipient(approval: NetworkApproval, connectionId: string, touchId: string): string | null {
+export function networkDraftEnvelope(approval: NetworkApproval, connectionId: string, touchId: string) {
   if (approval.sourceKey !== networkSourceKey(connectionId, touchId) || approval.actionType !== "outbound_email_batch") return null;
   const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
   if (!parsed.success) return null;
@@ -49,7 +49,7 @@ export function networkDraftRecipient(approval: NetworkApproval, connectionId: s
   if (campaign || followUp || bookingReplyId !== undefined || drafts.length !== 1 || !draft ||
       draft.venueId !== undefined || draft.message.threadId !== undefined || draft.message.inReplyTo !== undefined) return null;
   const email = draft.message.to.trim();
-  return singleAddress.safeParse(email).success ? email : null;
+  return singleAddress.safeParse(email).success ? { recipient: email, subject: draft.message.subject } : null;
 }
 
 /**
@@ -82,7 +82,7 @@ export async function assertNetworkDraftStillSendable(
   };
 
   if (!parsed) return refuse("invalid_key", "The networking draft link is incomplete. Nothing was sent.");
-  const recipientEmail = networkDraftRecipient(approval, parsed.connectionId, parsed.touchId);
+  const recipientEmail = networkDraftEnvelope(approval, parsed.connectionId, parsed.touchId)?.recipient;
   if (!recipientEmail) return refuse("invalid_draft", "Networking requires one draft for one recipient. Nothing was sent.");
 
   const touch = await db.networkTouch.findFirst({

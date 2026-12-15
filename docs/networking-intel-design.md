@@ -409,3 +409,7 @@ After a conflict, the editor reads the current connection without resubmitting t
 Everyone searches the current band's active and archived connections by name or home city. Search is case insensitive and treats percent signs and underscores literally. The directory returns 50 rows by default, newest added first. Send the previous response's `nextCursor` as `after` with the same `search` and `view=all` to load another page. A null cursor means the end. Refresh the search if the anchor no longer matches.
 
 The ranked leads and suggestions views keep their existing candidate limit. Detail and prepare use a direct band-scoped ID lookup, independent of directory position. Follow-up policy, introduction history and weekly draft limits still use the band's full touch history.
+
+### Confirming a manual send
+
+Both Mark sent buttons open a review. The permission-checked, uncached `GET /networking/touches/:touchId/sent-review` reads the executed draft's subject and destination and the contact's current address. It returns only those fields and a review key. Cancel and Escape write nothing. The web client passes the key when confirming, so a changed address or approval requires fresh review. Existing callers can omit the key. The normal band, permission, execution, timing and single-confirmation checks still apply. Confirmation records the approved destination and never contacts a mail provider.
