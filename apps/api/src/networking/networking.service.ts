@@ -712,6 +712,10 @@ export class NetworkingService {
       }
       const email = row.email;
       if (!email) throw new ConflictException("Add an email to start. Nothing was prepared.");
+      // Compare the actual address, not the dedupe key (which strips plus tags).
+      if (input.expectedRecipient !== undefined && input.expectedRecipient !== email) {
+        throw new ConflictException("The recipient changed. Review the current address. Nothing was prepared.");
+      }
       const connection = loaded.connections.find((item) => item.id === connectionId);
       if (!connection) throw new NotFoundException("Connection not found.");
       await assertVenuesContactable(tx, artistId, staffedVenueIds(connection));

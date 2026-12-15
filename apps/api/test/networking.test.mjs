@@ -302,7 +302,18 @@ test("networking stays a draft, refuses the wrong band, and refreshes suggestion
   assert.equal(badAsk.statusCode, 400);
   assert.match(badAsk.body, /does not fit/);
 
-  const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, { ask: "co_bill" });
+  const before = [db.touches.length, prepared.length, db.audits.length];
+  const stale = await call("POST", `/networking/connections/${connection.id}/prepare`, {
+    ask: "co_bill", expectedRecipient: "booker+old@example.com"
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.match(stale.body, /recipient changed/i);
+  assert.doesNotMatch(stale.body, /@/);
+  assert.deepEqual([db.touches.length, prepared.length, db.audits.length], before);
+
+  const draft = await call("POST", `/networking/connections/${connection.id}/prepare`, {
+    ask: "co_bill", expectedRecipient: connection.email
+  });
   assert.equal(draft.statusCode, 201);
   const body = draft.json();
   assert.equal(prepared.length, 1);

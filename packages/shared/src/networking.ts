@@ -829,6 +829,8 @@ export type NetworkLedgerCreateInput = z.infer<typeof networkLedgerCreateSchema>
 export const networkLedgerSettleSchema = z.object({ settledOn: z.iso.date() }).strict();
 
 export const networkPrepareSchema = z.object({
+  // A precondition only. Never use this value to address the draft.
+  expectedRecipient: z.email().max(254).optional(),
   ask: ask.optional(),
   subject: z.string().trim().min(1).max(200).optional(),
   body: z.string().trim().min(1).max(20000).optional()

@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
 const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -8,17 +8,11 @@ const artifactDir = path.resolve(process.cwd(), "e2e-artifacts/networking");
 
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, timezoneId: "UTC" });
 
-test("network page and Command center card: draft goes to Approvals, nothing sends", async ({ page }) => {
-  test.setTimeout(150_000);
-  const problems: string[] = [];
-  page.on("console", (m) => { if (m.type() === "error") problems.push("console: " + m.text() + " (" + m.location().url + ")"); });
-  page.on("pageerror", (e) => problems.push("pageerror: " + e.message));
-  await mkdir(artifactDir, { recursive: true });
-
+async function networkWorkspace(page: Page, name: string) {
   await page.goto(api + "/auth/dev/login");
   const me = await (await page.request.get(api + "/auth/me")).json();
   const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
-  const ws = await page.request.post(api + "/onboarding/additional-artist", { headers: { origin: web }, data: { sourceArtistId, name: "Networking QA Band" } });
+  const ws = await page.request.post(api + "/onboarding/additional-artist", { headers: { origin: web }, data: { sourceArtistId, name } });
   expect(ws.ok(), await ws.text()).toBe(true);
   const { artistId } = await ws.json();
   const headers = { origin: web, "x-artist-id": artistId };
@@ -28,7 +22,17 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
     expect(r.ok(), p + " " + await r.text()).toBe(true);
     return r.json();
   };
+  return { headers, post };
+}
 
+test("network page and Command center card: draft goes to Approvals, nothing sends", async ({ page }) => {
+  test.setTimeout(150_000);
+  const problems: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") problems.push("console: " + m.text() + " (" + m.location().url + ")"); });
+  page.on("pageerror", (e) => problems.push("pageerror: " + e.message));
+  await mkdir(artifactDir, { recursive: true });
+
+  const { headers, post } = await networkWorkspace(page, "Networking QA Band");
   const venue = await post("/venues", { name: "Example QA Hall", city: "Example City" });
   await post("/events", {
     type: "gig", status: "confirmed", title: "Networking fixture", venueId: venue.id,
@@ -128,4 +132,43 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   const wide = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   expect(wide.s).toBeLessThanOrEqual(wide.c);
   expect(problems).toEqual([]);
+});
+
+test("a changed recipient requires review without losing edits or preparing twice", async ({ page }) => {
+  const { headers, post } = await networkWorkspace(page, "Recipient QA Band");
+  const connection = await post("/networking/connections", {
+    kind: "band", name: "Recipient Band", contact: { fullName: "Terry Sample", email: "old@example.test" }
+  });
+  const path = api + "/networking/connections/" + connection.id;
+  await page.goto("/network");
+  const card = page.locator("li").filter({ has: page.getByRole("heading", { name: "Recipient Band", exact: true }) }).first();
+  await card.getByRole("button", { name: "Draft hello" }).click();
+  const subject = card.getByLabel("Subject", { exact: true });
+  const note = card.getByLabel("Note", { exact: true });
+  const copy = await note.inputValue();
+  await subject.fill("A local show together");
+  const changed = await page.request.patch(path, {
+    headers, data: { contact: { fullName: "Terry Sample", email: "new@example.test" } }
+  });
+  expect(changed.ok()).toBe(true);
+  const submit = card.getByRole("button", { name: "Add to Approvals" });
+  const refused = page.waitForResponse(r => r.url() === path + "/prepare" && r.request().method() === "POST");
+  await submit.click();
+  expect((await refused).status()).toBe(409);
+  await expect(submit).toBeDisabled();
+  await expect(card.getByRole("status")).toContainText("old@example.test");
+  await expect(card.getByRole("status")).toContainText("new@example.test");
+  await expect(subject).toHaveValue("A local show together");
+  await expect(note).toHaveValue(copy);
+  const detail = async () => (await page.request.get(path, { headers })).json();
+  expect((await detail()).touches).toHaveLength(0);
+  await card.getByRole("button", { name: "Use new@example.test" }).click();
+  await expect(submit).toBeEnabled();
+  await expect(subject).toHaveValue("A local show together");
+  expect((await detail()).touches).toHaveLength(0);
+  await submit.click();
+  await expect(page.getByText("Waiting in Approvals. Nothing is sent.")).toBeVisible();
+  const { touches } = await detail();
+  expect(touches).toHaveLength(1);
+  expect(touches[0].sentAt).toBeFalsy();
 });
