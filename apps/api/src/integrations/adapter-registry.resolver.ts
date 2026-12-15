@@ -61,7 +61,7 @@ export class AdapterRegistryResolver {
   /** Resolve only the outgoing Gmail adapter for the acting operator. Other integrations remain band-scoped. */
   async resolveForOperator(artistId: string, operatorId?: string | null): Promise<StoryboardAdapterRegistry> {
     const registry = await this.resolveForArtist(artistId);
-    if (!operatorId) return registry;
+    if (!operatorId || currentRequestIsDevBypass()) return registry;
     const row = await this.prisma.client.personalGoogleConnection.findUnique({
       where: { artistId_operatorId: { artistId, operatorId } }
     });

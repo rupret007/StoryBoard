@@ -67,7 +67,7 @@ export class IntegrationsStatusController {
       artistId: id,
       personalGoogleConnection: personal,
       canMoveBandGoogleToPersonal: !personal && !devLogin && conn?.status === "active" && Boolean(conn.encryptedSecrets) &&
-        Boolean(conn.accountLabel && conn.accountLabel.trim().toLowerCase() === operator.email.trim().toLowerCase()) && scopes.includes("https://www.googleapis.com/auth/gmail.compose"),
+        Boolean(conn.accountLabel && conn.accountLabel.trim().toLowerCase() === operator.email?.trim().toLowerCase()) && scopes.includes("https://www.googleapis.com/auth/gmail.compose"),
       providers: providerModes(registry),
       googleConnection: {
         status: conn?.status ?? "absent",

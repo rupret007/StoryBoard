@@ -29,6 +29,7 @@ function controller({ syncEnabled, status, scopes }) {
     { resolveArtistId: async () => "artist-a" },
     {
       client: {
+        personalGoogleConnection: { findUnique: async () => null },
         integrationConnection: {
           findUnique: async () => ({
             status,

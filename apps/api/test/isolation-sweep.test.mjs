@@ -51,6 +51,8 @@ const outsideArtistPolicy = new Map(Object.entries({
 }));
 
 const personalWrites = new Map(Object.entries({
+  "PATCH /integrations/google/personal": "Changes only the caller’s own sender preference",
+  "DELETE /integrations/google/personal": "Deletes only the caller’s own band-scoped Gmail grant",
   "POST /calendar-feed": "Rotates the caller’s own band-scoped read credential",
   "DELETE /calendar-feed": "Revokes the caller’s own band-scoped read credential",
   "POST /auth/session/artist": "Changes the operator's current band to one they belong to",
