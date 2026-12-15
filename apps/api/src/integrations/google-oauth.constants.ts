@@ -43,13 +43,14 @@ export function googleAuthorizeQuery(input: {
   redirectUri: string;
   state: string;
   inboxRead: boolean;
+  personal?: boolean;
   codeChallenge: string;
 }) {
   const params = new URLSearchParams({
     client_id: input.clientId,
     redirect_uri: input.redirectUri,
     response_type: "code",
-    scope: googleConnectScopes({ inboxRead: input.inboxRead }),
+    scope: input.personal ? ["openid", "email", GMAIL_SCOPE].join(" ") : googleConnectScopes({ inboxRead: input.inboxRead }),
     access_type: "offline",
     prompt: "consent",
     state: input.state,

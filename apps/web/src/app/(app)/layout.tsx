@@ -100,7 +100,7 @@ export default async function AppLayout({
         </aside>
       )}
       <GoogleConnectNoticeBanner />
-      {showTeamLink ? <ConnectGmailBanner artistId={activeArtistId} artistName={activeMembership.artistName} /> : null}
+      <ConnectGmailBanner artistId={activeArtistId} artistName={activeMembership.artistName} canConnectBand={showTeamLink} />
       {children}
     </AppShell>
   );

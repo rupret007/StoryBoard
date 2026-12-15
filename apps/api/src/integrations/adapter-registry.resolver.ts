@@ -9,6 +9,9 @@ import type { GoogleAuthForRegistry } from "./google-auth.types";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
 import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import { RealGmailInboxReader, revokeGoogleGrant, type GmailReadOnlyClientFactory, type InboxReaderAdapter } from "./adapters/gmail/gmail-inbox-reader.adapter";
+import { RealGmailAdapter } from "./adapters/gmail/real-gmail.adapter";
+import { GMAIL_SCOPE } from "./google-oauth.constants";
+import { ServiceUnavailableException } from "@nestjs/common";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS, withGoogleAuthHealth } from "./google-auth-health";
 
 @Injectable()
@@ -52,6 +55,46 @@ export class AdapterRegistryResolver {
       };
     }
     return buildAdapterRegistry(env);
+  }
+
+  /** Resolve only the outgoing Gmail adapter for the acting operator. Other integrations remain band-scoped. */
+  async resolveForOperator(artistId: string, operatorId?: string | null): Promise<StoryboardAdapterRegistry> {
+    const registry = await this.resolveForArtist(artistId);
+    if (!operatorId) return registry;
+    const row = await this.prisma.client.personalGoogleConnection.findUnique({
+      where: { artistId_operatorId: { artistId, operatorId } }
+    });
+    if (!row?.useForSending) return registry;
+    const env = this.envSlice();
+    const wrap = row.encryptedSecrets as { blob?: unknown };
+    if (row.status !== "active" || !row.scopes.includes(GMAIL_SCOPE) || typeof wrap?.blob !== "string" ||
+        !this.secretBox.configured() || !cred(env.GOOGLE_CLIENT_ID) || !cred(env.GOOGLE_CLIENT_SECRET)) {
+      throw new ServiceUnavailableException("Your selected Gmail needs reconnecting. No email was sent.");
+    }
+    let token: string;
+    try {
+      token = this.secretBox.decryptJson<GoogleStoredSecretsV1>(wrap.blob).refreshToken;
+    } catch {
+      throw new ServiceUnavailableException("Your selected Gmail needs reconnecting. No email was sent.");
+    }
+    if (!cred(token)) throw new ServiceUnavailableException("Your selected Gmail needs reconnecting. No email was sent.");
+    const onRevoked = async () => {
+      await this.prisma.client.personalGoogleConnection.updateMany({
+        where: { artistId, operatorId, updatedAt: row.updatedAt, status: "active" },
+        data: { status: GOOGLE_RECONNECT_REQUIRED_STATUS }
+      });
+    };
+    return { ...registry, gmail: withGoogleAuthHealth(new RealGmailAdapter(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, token.trim()), onRevoked) };
+  }
+
+  async operatorHasGoogleConnection(artistId: string, operatorId?: string | null): Promise<boolean> {
+    if (operatorId) {
+      const row = await this.prisma.client.personalGoogleConnection.findUnique({
+        where: { artistId_operatorId: { artistId, operatorId } }, select: { useForSending: true }
+      });
+      if (row?.useForSending) return true; // resolveForOperator validates the selected grant first.
+    }
+    return this.artistHasGoogleConnection(artistId);
   }
 
   /**

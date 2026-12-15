@@ -8,7 +8,7 @@ import { RolePolicyService } from "../auth/role-policy.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { SecretBox } from "./crypto/secret-box";
-import { GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
+import { GMAIL_SCOPE, GMAIL_READONLY_SCOPE, GOOGLE_CONNECTION_PROVIDER } from "./google-oauth.constants";
 import type { GoogleStoredSecretsV1 } from "./google-stored-secrets";
 import { OAuthPkceStore } from "./oauth-pkce-store";
 import { verifyOAuthState } from "./oauth-state";
@@ -65,7 +65,7 @@ export class GoogleOAuthCallbackController {
     }
     try {
       await this.membership.assertMembership(operator.id, st.artistId);
-      await this.roles.assertOwner(operator.id, st.artistId);
+      if (st.purpose !== "personal") await this.roles.assertOwner(operator.id, st.artistId);
     } catch {
       return failRedirect("not_authorized");
     }
@@ -129,6 +129,15 @@ export class GoogleOAuthCallbackController {
       payload.accessTokenExpiresAt = new Date(tokens.expiry_date).toISOString();
     }
     const blob = this.secretBox.encryptJson(payload);
+    if (st.purpose === "personal") {
+      if (!accountLabel || !scopes.includes(GMAIL_SCOPE)) return failRedirect("personal_gmail_permission_required");
+      await this.prisma.client.personalGoogleConnection.upsert({
+        where: { artistId_operatorId: { artistId: st.artistId, operatorId: operator.id } },
+        create: { artistId: st.artistId, operatorId: operator.id, accountLabel, status: "active", scopes, encryptedSecrets: { blob }, useForSending: true },
+        update: { accountLabel, status: "active", scopes, encryptedSecrets: { blob }, useForSending: true }
+      });
+      return reply.code(302).redirect(`${webUrl}/?googleConnected=1`);
+    }
     await this.prisma.client.integrationConnection.upsert({
       where: {
         artistId_provider: {

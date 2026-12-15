@@ -6,6 +6,7 @@ import { buildAdapterRegistry, integrationEnvSlice } from "./build-registry";
 import { SecretBox } from "./crypto/secret-box";
 import { IntegrationsGoogleLinkController } from "./google-oauth.controller";
 import { OAuthPkceStore } from "./oauth-pkce-store";
+import { PersonalGoogleController } from "./personal-google.controller";
 import { IntegrationsStatusController } from "./integrations-status.controller";
 import { StripeWebhookController } from "./stripe-webhook.controller";
 import { StripeWebhookIdempotencyService } from "./stripe-webhook-idempotency.service";
@@ -18,6 +19,7 @@ export const MOCK_ADAPTERS = "MOCK_ADAPTERS";
 @Module({
   imports: [ConfigModule, AuthModule],
   controllers: [
+    PersonalGoogleController,
     IntegrationsStatusController,
     IntegrationsGoogleLinkController,
     StripeWebhookController

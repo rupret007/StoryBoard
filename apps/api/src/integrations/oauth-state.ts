@@ -4,6 +4,7 @@ export type OAuthStatePayload = {
   artistId: string;
   issuedAt: number;
   operatorId: string;
+  purpose?: "personal";
   /** Set only by the owner's separate "Connect inbox reading" action. */
   access?: "inbox_read";
   /**
@@ -62,6 +63,8 @@ export function verifyOAuthState(
   ) {
     return null;
   }
+  if (parsed.purpose !== undefined && parsed.purpose !== "personal") return null;
+  if (parsed.purpose && parsed.access) return null;
   if (parsed.access !== undefined && parsed.access !== "inbox_read") {
     return null;
   }

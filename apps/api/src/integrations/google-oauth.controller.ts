@@ -73,7 +73,8 @@ export class IntegrationsGoogleLinkController {
     @Query("artistId") artistId: string | undefined,
     @CurrentOperator() operator: RequestOperator,
     @Res({ passthrough: false }) reply: FastifyReply,
-    @Query("access") access?: string
+    @Query("access") access?: string,
+    @Query("purpose") purpose?: string
   ) {
     if (!artistId?.trim()) {
       throw new BadRequestException("artistId is required");
@@ -81,7 +82,9 @@ export class IntegrationsGoogleLinkController {
     const id = artistId.trim();
     assertNotDevLogin(operator);
     await this.membership.assertMembership(operator.id, id);
-    await this.roles.assertOwner(operator.id, id);
+    if (purpose !== undefined && purpose !== "personal") throw new BadRequestException("Invalid connection purpose.");
+    if (purpose !== "personal") await this.roles.assertOwner(operator.id, id);
+    if (purpose === "personal" && access !== undefined) throw new BadRequestException("Personal connections support sending only.");
     if (access !== undefined && access !== "inbox_read") {
       throw new BadRequestException("access must be inbox_read when set");
     }
@@ -118,6 +121,7 @@ export class IntegrationsGoogleLinkController {
         artistId: id,
         issuedAt: Date.now(),
         operatorId: operator.id,
+        ...(purpose === "personal" ? { purpose: "personal" as const } : {}),
         nonce,
         ...(inboxRead ? { access: "inbox_read" as const } : {})
       },
@@ -128,6 +132,7 @@ export class IntegrationsGoogleLinkController {
       redirectUri: redirectUri.trim(),
       state,
       inboxRead,
+      personal: purpose === "personal",
       codeChallenge: pkce.challenge
     });
     const url = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
