@@ -20,7 +20,7 @@ export class ManagerTodayFeedbackService {
     if (input.action === "never" && !todayCanMute(kind)) {
       throw new BadRequestException("Failed sends and replies always show on Today. Snooze it instead.");
     }
-    const candidate = (await this.today.candidates(artistId, now)).find((item) => item.key === input.key);
+    const candidate = (await this.today.candidates(artistId, now, actor.actorOperatorId)).find((item) => item.key === input.key);
     if (!candidate) throw new ConflictException("That item is no longer on Today. Refresh Today.");
     const state = STATE[input.action];
     const hideUntil = input.action === "never" ? null
@@ -36,7 +36,7 @@ export class ManagerTodayFeedbackService {
       actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId,
       metadata: { key: input.key, state, hideUntil: hideUntil?.toISOString() ?? null }
     });
-    return this.today.today(artistId, now);
+    return this.today.today(artistId, now, actor.actorOperatorId);
   }
 
   async undo(artistId: string, key: string, actor: Actor, now = new Date()) {
@@ -47,6 +47,6 @@ export class ManagerTodayFeedbackService {
         actorLabel: actor.actorLabel, actorOperatorId: actor.actorOperatorId, metadata: { key }
       });
     }
-    return this.today.today(artistId, now);
+    return this.today.today(artistId, now, actor.actorOperatorId);
   }
 }

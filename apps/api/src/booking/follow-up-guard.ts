@@ -3,6 +3,8 @@ import { followUpDecision, isBookingOptedOut, outboundEmailBatchPayloadSchema, t
 import { z } from "zod";
 import { BookingCampaignDeliveryStatus } from "../generated/prisma/enums";
 import type { Prisma } from "../generated/prisma/client";
+import { canFollowUpWithGmail, savedGmailReplyTracking } from "./gmail-reply-tracking";
+import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 
 export function isFollowUpPayload(payload: unknown) {
@@ -20,6 +22,7 @@ type CampaignPitchDelivery = Prisma.BookingCampaignDeliveryGetPayload<{ select: 
 export function originalTrackedPitch(deliveries: CampaignPitchDelivery[], artistId: string, campaignId: string, recipientId: string) {
   const sent = deliveries.findLast((delivery) => delivery.artistId === artistId && delivery.recipientId === recipientId &&
     delivery.status === BookingCampaignDeliveryStatus.sent && delivery.sentAt && !isFollowUpPayload(delivery.approval.payload));
+  if (savedGmailReplyTracking(sent?.approval.payload)?.kind === "manual") return null;
   if (!sent?.sentAt || !sent.providerThreadId || sent.approval.artistId !== artistId ||
       sent.approval.actionType !== "outbound_email_send_batch") return null;
   const parsed = outboundEmailBatchPayloadSchema.safeParse(sent.approval.payload);
@@ -68,7 +71,7 @@ export async function currentStages(
   return new Map(rows.map((row) => [row.id, stages.get(row.opportunityId ?? row.prospect.opportunityId ?? "") ?? null]));
 }
 
-type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed";
+type ExecutionStopReason = FollowUpStopReason | "stale" | "missing" | "pitch_recipient_changed" | "reply_tracking_unavailable";
 
 const REASON_TEXT: Record<ExecutionStopReason, string> = {
   replied: "a venue replied",
@@ -84,6 +87,7 @@ const REASON_TEXT: Record<ExecutionStopReason, string> = {
   approval_pending: "another follow-up is pending",
   stale: "another follow-up came first",
   missing: "a venue is no longer in the campaign",
+  reply_tracking_unavailable: "the sender does not match the original mailbox or requires a manual reply check",
   pitch_recipient_changed: "the scheduled draft no longer matches the original pitch recipient"
 };
 
@@ -99,7 +103,9 @@ export async function assertFollowUpStillAllowed(
   approvalId: string,
   followUp: { campaignId: string; step: number; scheduledPitchSentAt?: string | undefined; recipients: { recipientId: string }[] },
   messages: { to: string; threadId?: string | undefined }[],
-  now: Date
+  now: Date,
+  tracking?: GmailReplyTracking,
+  checkedMailboxId?: string
 ) {
   const ids = followUp.recipients.map((row) => row.recipientId);
   if (new Set(ids).size !== ids.length) throw new BadRequestException("Follow-up approval contains duplicate recipients");
@@ -123,10 +129,10 @@ export async function assertFollowUpStillAllowed(
       },
       select: { recipientId: true, status: true, approval: { select: { payload: true, executionAttemptedAt: true, status: true } } }
     }),
-    followUp.scheduledPitchSentAt ? tx.bookingCampaignDelivery.findMany({
-      where: { artistId, recipientId: { in: ids }, status: BookingCampaignDeliveryStatus.sent },
+    tx.bookingCampaignDelivery.findMany({
+      where: { artistId, recipientId: { in: ids }, status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: campaignPitchDeliverySelect
-    }) : []
+    })
   ]);
   const stages = await currentStages(tx, artistId, rows);
   const doNotContact = await doNotContactRecipients(tx, artistId, ids);
@@ -141,7 +147,13 @@ export async function assertFollowUpStillAllowed(
     if (!row) reason = "missing";
     else if (row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
     else if (row.replies.length) reason = "replied";
-    else if (row.campaign.status === "closed") reason = "closed_out";
+    else {
+      const original = sentPitches.findLast((pitch) => pitch.recipientId === recipientId && !isFollowUpPayload(pitch.approval.payload));
+      if (original && !canFollowUpWithGmail(original.approval.payload, tracking, checkedMailboxId)) reason = "reply_tracking_unavailable";
+    }
+    if (reason) { blocked.push(REASON_TEXT[reason]); return; }
+    if (!row) return;
+    if (row.campaign.status === "closed") reason = "closed_out";
     else {
       // Both the address on file now and the address this approval would use.
       const decision = followUpDecision({

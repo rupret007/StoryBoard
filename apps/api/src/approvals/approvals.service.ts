@@ -58,6 +58,7 @@ import {
 import { assertAdvanceEmailCurrent } from "../operations/advance-email";
 import { PrismaService } from "../prisma/prisma.service";
 import { dateOnly, eventLocalDate } from "../operations/member-unavailability";
+import { assertQuietNudgeMailbox } from "../booking/gmail-reply-tracking";
 import { assertFollowUpStillAllowed } from "../booking/follow-up-guard";
 import { assertShowDateReviewed } from "../booking/opportunity-conflicts";
 import { assertOutboundStillContactable } from "../booking/venue-do-not-contact";
@@ -2320,6 +2321,10 @@ export class ApprovalsService {
       // mode === "real" is not enough: a shared GOOGLE_OAUTH_REFRESH_TOKEN also yields a real adapter.
       const gmailAdapters = await this.registryResolver.resolveForArtist(artistId, options?.actorOperatorId);
       outboundAdapters = gmailAdapters;
+      if (gmailAdapters.gmailReplyTracking?.kind === "unverified_band" && isRecord(approvalRow.payload) &&
+          ("campaign" in approvalRow.payload || "followUp" in approvalRow.payload)) {
+        throw new BadRequestException("Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent.");
+      }
       // Test doubles that only stub resolveForArtist are mock providers with no
       // stored grant. A missing lookup is not a read-only connection.
       const lookupConnection = this.registryResolver.artistHasGoogleConnection;
@@ -2347,11 +2352,21 @@ export class ApprovalsService {
       // Recheck the link at write time too. A read inside the transaction
       // alone cannot prevent a concurrent relink before the claim.
       const networkTouch = await assertNetworkDraftStillSendable(tx, artistId, approvalRow, actorLabel, actorOperatorId, now, this.prisma.client);
+      if (isRecord(approvalRow.payload) && typeof approvalRow.payload.quietNudgeFor === "string") {
+        if (approvalRow.payload.quietNudgeFor !== approvalRow.opportunityId) {
+          throw new BadRequestException("The quiet-venue approval no longer matches its booking. Nothing was sent.");
+        }
+        await assertQuietNudgeMailbox(tx, artistId, approvalRow.payload.quietNudgeFor, outboundAdapters?.gmailReplyTracking,
+          followUpContext?.drafts[0]?.message.threadId);
+      }
       // The whole follow-up stop list is rechecked here, in the claim's own
       // transaction and before any provider call. A refusal rolls the claim
       // back, so the approval stays unclaimed and nothing is sent or drafted.
       if (followUpContext?.followUp) {
-        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message), now);
+        await assertFollowUpStillAllowed(tx, artistId, id, followUpContext.followUp, followUpContext.drafts.map((draft) => draft.message), now, outboundAdapters?.gmailReplyTracking,
+          followUpContext.followUp.scheduledPitchSentAt &&
+            approvalRow.sourceKey?.startsWith("campaign_follow_up_schedule:") &&
+            approvalRow.proposedBy === "campaign follow-up scheduler" ? followUpContext.followUp.scheduledMailboxId : undefined);
       }
       // Every outbound booking email: a venue marked do not contact, or an
       // address that opted out, since this approval was prepared stops it here.
@@ -2492,7 +2507,8 @@ export class ApprovalsService {
               results.push({ recipientId, ...classifyGmailDeliveryFailure(error) });
             }
           }
-          const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
+          const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode,
+            ...(adapters.gmailReplyTracking ? { gmailReplyTracking: adapters.gmailReplyTracking } : {}) };
           providerExecutionResult = executionResult;
           const updated = await this.finalizeFollowUps(artistId, id, { ...basePayload, executionResult } as object, actorLabel, actorOperatorId, outbound.followUp, results);
           const failedCount = results.filter((result) => result.status !== "sent").length;
@@ -2521,7 +2537,8 @@ export class ApprovalsService {
             results.push({ recipientId, ...classifyGmailDeliveryFailure(error) });
           }
         }
-        const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
+        const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode,
+          ...(adapters.gmailReplyTracking ? { gmailReplyTracking: adapters.gmailReplyTracking } : {}) };
         providerExecutionResult = executionResult;
         const updated = await this.finalizeCampaignSends(artistId, id, { ...basePayload, executionResult } as object, actorLabel, actorOperatorId, outbound.campaign, results);
         await this.audit.log({ artistId, severity: results.some((result) => result.status !== "sent") ? AuditSeverity.warning : AuditSeverity.info, aggregateType: "ApprovalRequest", aggregateId: id, action: results.some((result) => result.status !== "sent") ? "approval.execution.failed" : "approval.execution.succeeded", actorLabel, actorOperatorId, metadata: { actionType: approvalRow.actionType, sentCount: results.filter((result) => result.status === "sent").length, failedCount: results.filter((result) => result.status !== "sent").length, gmailMode: adapters.gmail.mode } });
@@ -2567,7 +2584,8 @@ export class ApprovalsService {
         const executionResult = {
           at: now.toISOString(),
           drafts: created,
-          gmailMode: adapters.gmail.mode
+          gmailMode: adapters.gmail.mode,
+          ...(adapters.gmailReplyTracking ? { gmailReplyTracking: adapters.gmailReplyTracking } : {})
         };
         providerExecutionResult = executionResult;
         const nextPayload = {

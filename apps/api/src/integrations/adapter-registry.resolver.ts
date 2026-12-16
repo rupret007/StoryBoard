@@ -1,3 +1,4 @@
+import { googleMailboxId } from "./google-mailbox-identity";
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../prisma/prisma.service";
@@ -50,12 +51,15 @@ export class AdapterRegistryResolver {
       const onRevoked = () => this.markReconnectRequired(artistId, override.connectionUpdatedAt);
       return {
         ...registry,
+        ...(registry.gmail.mode === "real" ? { gmailReplyTracking: override.mailboxId
+          ? { kind: "band" as const, mailboxId: override.mailboxId } : { kind: "unverified_band" as const } } : {}),
         gmail: registry.gmail.mode === "real" ? withGoogleAuthHealth(registry.gmail, onRevoked) : registry.gmail,
         calendar: registry.calendar.mode === "real" ? withGoogleAuthHealth(registry.calendar, onRevoked) : registry.calendar,
         drive: registry.drive.mode === "real" ? withGoogleAuthHealth(registry.drive, onRevoked) : registry.drive
       };
     }
-    return buildAdapterRegistry(env);
+    const registry = buildAdapterRegistry(env);
+    return registry.gmail.mode === "real" ? { ...registry, gmailReplyTracking: { kind: "untracked" } } : registry;
   }
 
   /** Resolve only the outgoing Gmail adapter for the acting operator. Other integrations remain band-scoped. */
@@ -75,7 +79,7 @@ export class AdapterRegistryResolver {
         data: { status: GOOGLE_RECONNECT_REQUIRED_STATUS }
       });
     };
-    return { ...registry, gmail: withGoogleAuthHealth(new RealGmailAdapter(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, token.trim()), onRevoked) };
+    return { ...registry, gmailReplyTracking: { kind: "manual" }, gmail: withGoogleAuthHealth(new RealGmailAdapter(env.GOOGLE_CLIENT_ID!, env.GOOGLE_CLIENT_SECRET!, token.trim()), onRevoked) };
   }
 
   private personalRefreshToken(
@@ -195,7 +199,7 @@ export class AdapterRegistryResolver {
   private async googleOverrideForArtist(
     artistId: string,
     env: IntegrationEnvSlice
-  ): Promise<(GoogleAuthForRegistry & { connectionUpdatedAt: Date }) | null> {
+  ): Promise<(GoogleAuthForRegistry & { connectionUpdatedAt: Date; mailboxId: string | null }) | null> {
     const row = await this.prisma.client.integrationConnection.findUnique({
       where: {
         artistId_provider: {
@@ -235,6 +239,7 @@ export class AdapterRegistryResolver {
         refreshToken: secrets.refreshToken.trim(),
         scopes: row.scopes?.length ? [...row.scopes] : [],
         connectionUpdatedAt: row.updatedAt,
+        mailboxId: googleMailboxId(row.accountLabel),
         calendarId: cal,
         ...(cred(env.GOOGLE_DRIVE_ROOT_FOLDER_ID)
           ? { driveRootFolderId: env.GOOGLE_DRIVE_ROOT_FOLDER_ID!.trim() }

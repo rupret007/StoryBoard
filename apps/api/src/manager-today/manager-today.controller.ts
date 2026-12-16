@@ -36,7 +36,7 @@ export class ManagerTodayController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     const role = await this.roles.getRole(operator.id, artistId);
-    const result = await this.today.today(artistId);
+    const result = await this.today.today(artistId, new Date(), operator.id);
     return { ...result, artistId, canPrepare: role !== ArtistMembershipRole.viewer };
   }
 

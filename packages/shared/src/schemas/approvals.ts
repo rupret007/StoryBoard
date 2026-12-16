@@ -43,6 +43,7 @@ export const outboundEmailBatchPayloadSchema = z.object({
       step: z.number().int().min(1).max(2),
       deliveryMode: z.enum(["draft_only", "send_on_execution"]),
       scheduledPitchSentAt: z.iso.datetime({ offset: true }).optional(),
+      scheduledMailboxId: z.string().min(1).optional(),
       recipients: z
         .array(z.object({ recipientId: z.string().min(1) }).strict())
         .min(1)

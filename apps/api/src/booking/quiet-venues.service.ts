@@ -14,6 +14,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { ApprovalStatus, BookingStage } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertQuietNudgeMailbox, selectedGmailTracking } from "./gmail-reply-tracking";
 import { assertReplyVoice, loadReplyVoice } from "./reply-voice.service";
 import { assertNotOptedOut, assertRecipientsContactable, assertVenuesContactable, doNotContactVenues } from "./venue-do-not-contact";
 
@@ -170,6 +171,8 @@ export class QuietVenuesService {
         throw (decision.reason === "nudge_waiting" ? new ConflictException(why.nudge_waiting) : new BadRequestException(why[decision.reason]));
       }
       const reply = candidate.reply;
+      await assertQuietNudgeMailbox(tx, artistId, opportunityId, await selectedGmailTracking(tx, artistId, actor.actorOperatorId),
+        reply && !isLoggedReplyThread(reply.providerThreadId) ? reply.providerThreadId : undefined);
       if (!reply?.email) throw new BadRequestException("The venue has no contact email. Add one first.");
       await assertVenuesContactable(tx, artistId, [candidate.venueId]);
       await assertRecipientsContactable(tx, artistId, [reply.recipientId]);
