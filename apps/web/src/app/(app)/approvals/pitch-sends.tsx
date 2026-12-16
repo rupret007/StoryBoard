@@ -38,8 +38,27 @@ export type SendResult = {
 
 export type SendRefusal = { reason: string; nextStep: string };
 
+export function unverifiedBandMailbox(cause: unknown): boolean {
+  const { status, message } = record(cause);
+  return status === 400 && message ===
+    "Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent.";
+}
+
+export const BAND_MAILBOX_RECONNECT_STEP = "Reconnect band Gmail under Manage email accounts, then review this approval.";
+
+export const PERSONAL_MAILBOX_RECONNECT_STEP = "Reconnect your Gmail under Manage email accounts, then review this approval.";
+
+export function personalMailboxNeedsReconnect(cause: unknown): boolean {
+  const { status, message } = record(cause);
+  return status === 503 && message === "Your selected Gmail needs reconnecting. No email was sent.";
+}
+
+
 export function sendRefusal(cause: unknown): SendRefusal | null {
   const { status, message } = record(cause);
+  if (personalMailboxNeedsReconnect(cause)) {
+    return { reason: "Your selected Gmail needs reconnecting.", nextStep: PERSONAL_MAILBOX_RECONNECT_STEP };
+  }
   if (status !== 400) return null;
   // A saved pitch with missing or unreadable details: show the specific problem.
   const savedPitch = savedPitchRefusalReason(cause);
@@ -48,6 +67,9 @@ export function sendRefusal(cause: unknown): SendRefusal | null {
   // clear after a band owner connects Gmail. Other 400s need review.
   if (message === "Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent.") {
     return null;
+  }
+  if (unverifiedBandMailbox(cause)) {
+    return { reason: "Band Gmail’s mailbox could not be verified.", nextStep: BAND_MAILBOX_RECONNECT_STEP };
   }
   const text = typeof message === "string" ? message : "";
   const reviewRecipients = "Review the recipients before preparing a new pitch.";

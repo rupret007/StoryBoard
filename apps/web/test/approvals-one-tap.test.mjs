@@ -473,3 +473,56 @@ test("an expired session during Approve and send explains how to sign in without
   assert.deepEqual(bookingCopyLintViolations(copy), []);
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
 });
+
+const unverifiedMailbox = () => Object.assign(new Error(
+  "Reconnect the band Google account to verify its mailbox before drafting or sending. Nothing was sent."
+), { status: 400 });
+
+test("an unverified band mailbox explains reconnecting after an approved send", async () => {
+  const { component, calls } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw unverifiedMailbox();
+    return { status: "approved", executionAttemptedAt: null };
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+  const after = render(component, queue([]));
+  assert.match(words(after), /Not sent.*Band Gmail’s mailbox could not be verified.*Nothing was sent.*Reconnect band Gmail/i);
+  assert.equal(button(after, "Retry approved send"), undefined);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
+});
+
+test("an unverified band mailbox explains reconnecting after a draft refusal", async () => {
+  const draft = approval({ actionType: "outbound_email_batch" });
+  const { component } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw unverifiedMailbox();
+    return { status: "approved" };
+  } });
+  button(render(component, queue([draft])), "Approve and make drafts").props.onClick();
+  await settle();
+  const alert = all(render(component, queue([draft]))).find((node) => node.props.role === "alert");
+  assert.match(words(alert), /Approval saved. Nothing was sent. Reconnect band Gmail/i);
+});
+
+test("a selected personal mailbox needing reconnect gets personal recovery guidance", async () => {
+  const { component } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw Object.assign(new Error("Your selected Gmail needs reconnecting. No email was sent."), { status: 503 });
+    return { status: "approved", executionAttemptedAt: null };
+  } });
+  button(render(component, queue([approval()])), "Approve and send").props.onClick();
+  await settle();
+  const after = render(component, queue([]));
+  assert.match(words(after), /Not sent.*Your selected Gmail needs reconnecting.*Reconnect your Gmail/i);
+  assert.equal(button(after, "Retry approved send"), undefined);
+});
+
+test("a draft refusal identifies the selected personal mailbox", async () => {
+  const draft = approval({ actionType: "outbound_email_batch" });
+  const { component } = load({ respond: async (path) => {
+    if (path.endsWith("/execute")) throw Object.assign(new Error("Your selected Gmail needs reconnecting. No email was sent."), { status: 503 });
+    return { status: "approved" };
+  } });
+  button(render(component, queue([draft])), "Approve and make drafts").props.onClick();
+  await settle();
+  const alert = all(render(component, queue([draft]))).find((node) => node.props.role === "alert");
+  assert.match(words(alert), /Nothing was sent. Reconnect your Gmail/i);
+});
