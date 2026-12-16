@@ -2012,3 +2012,10 @@ Scheduled drafts retain the verified mailbox ID used for the thread check.
 Execution requires the same mailbox. Quiet-venue nudges also verify the
 original reply mailbox before preparation and execution. Sync reports skipped
 threads so a changed mailbox does not look fully checked.
+
+An active band Google grant without a verified mailbox label cannot draft or
+send campaign pitches. The Gmail banner asks a band owner to reconnect, and
+Approvals shows the same recovery step after a refused execution.
+A selected personal Gmail account that needs reconnecting receives its own
+recovery step in Approvals. Campaign verification warnings apply when the
+band mailbox lacks a verified label and no personal sender is selected.

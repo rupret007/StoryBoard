@@ -17,7 +17,7 @@ import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
-import { PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
+import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -70,7 +70,9 @@ export function ApprovalsClient({
       router.refresh();
       return true;
     } catch (error) {
-      setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
+      const reconnect = mailboxReconnectStep(error);
+      setActionError(reconnect ? `Nothing was sent. ${reconnect}`
+        : savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
       return false;
     } finally {
       setBusyId(null);
@@ -104,7 +106,11 @@ export function ApprovalsClient({
       const gmail = isRecord(payload?.executionResult) ? payload.executionResult.gmailMode : null;
       setNotice(gmail === "mock" ? "Test drafts recorded." : "Draft result saved. Check Gmail Drafts for the messages.");
     } catch (error) {
-      setActionError(`Approval saved. ${savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, "Refresh Approvals and check Gmail Drafts before trying again.")}`);
+      setActionError(unverifiedBandMailbox(error)
+        ? `Approval saved. Nothing was sent. ${BAND_MAILBOX_RECONNECT_STEP}`
+        : personalMailboxNeedsReconnect(error)
+          ? `Approval saved. Nothing was sent. ${PERSONAL_MAILBOX_RECONNECT_STEP}`
+          : `Approval saved. ${savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, "Refresh Approvals and check Gmail Drafts before trying again.")}`);
     } finally {
       setBusyId(null);
       router.refresh();

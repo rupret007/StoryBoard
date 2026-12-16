@@ -65,12 +65,18 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
   const configured = data.googleOauthConfigured !== false && !data.googleConnectBlocked;
   const base = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
   // A selected personal grant takes precedence even when it needs reconnecting.
+  const bandUnverified = band === "connected" && !data.googleConnection.accountLabel?.trim();
   const senderReady = personalSelected ? personal.status === "active" : band === "connected";
+  const campaignVerificationNeeded = !personalSelected && bandUnverified;
   const sender = personalSelected ? (personal.accountLabel ?? "Your Gmail") :
     band === "connected" ? (data.googleConnection.accountLabel ?? "Band Gmail") : null;
   const reconnectSender = personalSelected ? !senderReady : band === "reconnect";
-  const senderGuidance = personal?.status === "active" && !personalSelected
-    ? "Choose Use my Gmail under Manage email accounts before approving a send."
+  const senderGuidance = campaignVerificationNeeded && configured
+      ? canConnectBand
+        ? "Reconnect band Gmail to verify its mailbox before drafting or sending campaign pitches."
+        : "Ask a band owner to reconnect band Gmail to verify its mailbox before drafting or sending campaign pitches."
+    : personal?.status === "active" && !personalSelected
+      ? "Choose Use my Gmail under Manage email accounts before approving a send."
     : !configured
       ? "Gmail connection is unavailable in this session. Check Google sign-in or server configuration."
       : reconnectSender
@@ -84,11 +90,11 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
         <Mail className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
         <strong>Gmail for {artistName}</strong>
         <span className="text-[var(--text-secondary)]">
-          · {senderReady ? `Sending as ${sender}` : reconnectSender ? "Sender needs reconnecting" : "No sender selected"}
+          · {campaignVerificationNeeded ? "Band Gmail · campaign verification needed" : senderReady ? `Sending as ${sender}` : reconnectSender ? "Sender needs reconnecting" : "No sender selected"}
         </span>
       </div>
-      {!senderReady && <p className="mt-2">{senderGuidance}</p>}
-      <details open={!senderReady && configured ? true : undefined} className="mt-2">
+      {(!senderReady || campaignVerificationNeeded) && <p className="mt-2">{senderGuidance}</p>}
+      <details open={(!senderReady || campaignVerificationNeeded) && configured ? true : undefined} className="mt-2">
         <summary className="inline-flex min-h-11 cursor-pointer items-center text-[var(--text-secondary)]">Manage email accounts</summary>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           {configured && <a className="sb-btn-secondary min-h-11" href={`${base}&purpose=personal`}>{personal ? "Reconnect my Gmail" : "Connect my Gmail"}</a>}
@@ -101,7 +107,7 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
               if (window.confirm("Remove your saved Gmail connection? Future sends will use the band Gmail if connected.")) void change("DELETE");
             }}>Disconnect my Gmail</button>
           </>}
-          <span>Band Gmail · {band === "connected" ? (data.googleConnection.accountLabel ?? "Connected") : band}</span>
+          <span>Band Gmail · {bandUnverified ? "Mailbox unverified" : band === "connected" ? (data.googleConnection.accountLabel ?? "Connected") : band}</span>
           {canConnectBand && configured && <a className="sb-btn-secondary min-h-11" href={`${base}${!bandNeedsCompose && data.googleConnection.readAccessNeeded ? "&access=inbox_read" : ""}`}>{band === "connected" || band === "reconnect" ? "Reconnect band Gmail" : "Connect band Gmail"}</a>}
         </div>
         {!configured && <p className="mt-2 text-[var(--text-secondary)]">Google connections are unavailable in this session.</p>}

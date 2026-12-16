@@ -112,9 +112,9 @@ test("an active band grant without compose permission requests a send-capable re
 
 test("missing inbox read access does not mark a compose-capable sender unavailable", async () => {
   const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true,
-    scopes: ["https://www.googleapis.com/auth/gmail.compose"], reconnectRequired: true, readAccessNeeded: true } });
+    accountLabel: "band@example.test", scopes: ["https://www.googleapis.com/auth/gmail.compose"], reconnectRequired: true, readAccessNeeded: true } });
   f.render(props); f.effect(); await settle();
-  assert.match(JSON.stringify(elements(f.render(props))), /Sending as Band Gmail/);
+  assert.match(JSON.stringify(elements(f.render(props))), /Sending as band@example.test/);
   assert.ok(links(f.render(props)).includes("https://api.example.test/integrations/google/authorize?artistId=band-a&access=inbox_read"));
 });
 
@@ -123,4 +123,36 @@ test("a reconnect requirement without a read-only reason still blocks sender rea
     scopes: ["https://www.googleapis.com/auth/gmail.compose"], reconnectRequired: true } });
   f.render(props); f.effect(); await settle();
   assert.match(JSON.stringify(elements(f.render(props))), /Sender needs reconnecting/);
+});
+
+test("an active band connection without a verified address asks for reconnecting", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true,
+    scopes: ["https://www.googleapis.com/auth/gmail.compose"], accountLabel: null } });
+  f.render(props); f.effect(); await settle();
+  const tree = f.render(props);
+  assert.match(JSON.stringify(elements(tree)), /campaign verification needed/);
+  assert.match(JSON.stringify(elements(tree)), /before drafting or sending campaign pitches/);
+  assert.match(JSON.stringify(elements(tree)), /Mailbox unverified/);
+  assert.doesNotMatch(JSON.stringify(elements(tree)), /Sending as Band Gmail/);
+  assert.ok(links(tree).includes("https://api.example.test/integrations/google/authorize?artistId=band-a"));
+});
+
+
+test("members are directed to a band owner when campaign mailbox verification is missing", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true,
+    scopes: ["https://www.googleapis.com/auth/gmail.compose"], accountLabel: null } });
+  const member = { ...props, canConnectBand: false };
+  f.render(member); f.effect(); await settle();
+  const tree = f.render(member);
+  assert.match(JSON.stringify(elements(tree)), /Ask a band owner to reconnect band Gmail/);
+  assert.ok(!links(tree).some((href) => !href.includes("purpose=personal")));
+});
+
+test("an unused personal account does not hide the band campaign warning", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true, accountLabel: null },
+    personalGoogleConnection: { status: "active", accountLabel: "me@example.test", useForSending: false } });
+  f.render(props); f.effect(); await settle();
+  const tree = JSON.stringify(elements(f.render(props)));
+  assert.match(tree, /Reconnect band Gmail to verify its mailbox/);
+  assert.doesNotMatch(tree, /Choose Use my Gmail/);
 });
