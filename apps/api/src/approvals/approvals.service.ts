@@ -1,4 +1,4 @@
-import { assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, isConfirmedGmailRejection } from "./gmail-provider-guard";
+import { assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
 import { bookingFollowUpCadenceDays, nextFollowUpDueAt, parseBookingFollowUpCadence, scheduledCampaignFollowUpDueAt } from "@storyboard/shared";
@@ -2480,7 +2480,7 @@ export class ApprovalsService {
         const outbound = parseOutboundPayload(approvalRow.payload, approvalRow.id);
         if (outbound.drafts.length > 25) throw new BadRequestException("A send batch may contain at most 25 recipients");
         if (outbound.followUp) {
-          const results: { recipientId: string; status: "sent" | "unknown"; messageId?: string; threadId?: string; error?: string }[] = [];
+          const results: { recipientId: string; status: "sent" | "failed" | "unknown"; messageId?: string; threadId?: string; error?: string }[] = [];
           providerExecutionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
           for (let index = 0; index < outbound.drafts.length; index += 1) {
             const recipientId = outbound.followUp.recipients[index]!.recipientId;
@@ -2489,7 +2489,7 @@ export class ApprovalsService {
               const sent = await adapters.gmail.sendMessage(outbound.drafts[index]!.message);
               results.push({ recipientId, status: "sent", messageId: sent.messageId, ...(sent.threadId ? { threadId: sent.threadId } : {}) });
             } catch (error) {
-              results.push({ recipientId, status: "unknown", error: error instanceof Error ? error.message : String(error) });
+              results.push({ recipientId, ...classifyGmailDeliveryFailure(error) });
             }
           }
           const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
@@ -2518,12 +2518,7 @@ export class ApprovalsService {
             const sent = await adapters.gmail.sendMessage(outbound.drafts[index]!.message);
             results.push({ recipientId, status: "sent", messageId: sent.messageId, ...(sent.threadId ? { threadId: sent.threadId } : {}) });
           } catch (error) {
-            const rejected = isConfirmedGmailRejection(error);
-            results.push({
-              recipientId,
-              status: rejected ? "failed" : "unknown",
-              error: rejected ? "Gmail rejected this email." : "Gmail did not confirm this email was sent."
-            });
+            results.push({ recipientId, ...classifyGmailDeliveryFailure(error) });
           }
         }
         const executionResult = { at: now.toISOString(), sent: results, gmailMode: adapters.gmail.mode };
