@@ -82,9 +82,9 @@ export class ManagerTodayService {
    * what a person marked done, snoozed or never-suggest (listed back as
    * `hidden`), then ranks and caps the rest.
    */
-  async today(artistId: string, now = new Date()): Promise<ManagerTodayResponse> {
+  async today(artistId: string, now = new Date(), operatorId?: string): Promise<ManagerTodayResponse> {
     const [candidates, records] = await Promise.all([
-      this.candidates(artistId, now),
+      this.candidates(artistId, now, operatorId),
       this.prisma.client.managerTodayFeedback.findMany({
         where: { artistId },
         select: { itemKey: true, state: true, title: true, hideUntil: true }
@@ -109,7 +109,7 @@ export class ManagerTodayService {
   }
 
   /** Every candidate for Today before feedback and the cap. */
-  async candidates(artistId: string, now = new Date()): Promise<ManagerTodayCandidate[]> {
+  async candidates(artistId: string, now = new Date(), operatorId?: string): Promise<ManagerTodayCandidate[]> {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
     const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
@@ -185,7 +185,7 @@ export class ManagerTodayService {
         db.bookingOpportunity.count({
           where: { artistId, stage: { in: [BookingStage.outreach, BookingStage.conversation] }, updatedAt: { lt: stalledBefore } }
         }),
-        this.followUps.list(artistId, now),
+        this.followUps.list(artistId, now, operatorId),
         // Recent gigs that still need the night recorded, a settlement, or finalizing.
         db.bandEvent.findMany({
           where: {

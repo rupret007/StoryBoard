@@ -68,7 +68,7 @@ export class BookingCampaignsController {
     @Req() req: FastifyRequest,
     @Headers("x-artist-id") artistHeader?: string
   ) {
-    return this.followUps.list(await this.artistId(operator.id, req, artistHeader));
+    return this.followUps.list(await this.artistId(operator.id, req, artistHeader), new Date(), operator.id);
   }
 
   /** Band follow-up spacing. Defaults to 7 then 14 days. Read-only for every member. */

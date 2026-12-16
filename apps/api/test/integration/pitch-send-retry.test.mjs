@@ -27,7 +27,7 @@ after(async () => {
   }
 });
 
-async function fixture(sendMessage, emails) {
+async function fixture(sendMessage, emails, gmailReplyTracking) {
   const artist = await client.artist.create({ data: { slug: `pitch-retry-${randomUUID()}`, name: "Example Band" } });
   const artistId = artist.id;
   artists.push(artistId);
@@ -35,7 +35,7 @@ async function fixture(sendMessage, emails) {
   await profiles.put(artistId, {
     homeCity: "Oklahoma City", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 300, bookingPitch: "Is there an open January date?"
   });
-  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage } }) },
+  const approvals = new ApprovalsService(prisma, audit, { resolveForArtist: async () => ({ gmail: { mode: "mock", sendMessage }, ...(gmailReplyTracking ? { gmailReplyTracking } : {}) }) },
     { enqueueApprovalNotify: async () => {} });
   const campaigns = new BookingCampaignsService(prisma, audit, profiles, approvals);
   const contacts = new ContactsService(prisma, audit);
@@ -189,4 +189,16 @@ test("a rejected follow-up leaves the schedule unchanged while an uncertain one 
     assert.equal(saved.followUpDueAt.toISOString(), dueAt.toISOString());
   }
   assert.equal(await prisma.client.task.count({ where: { artistId, sourceKey: { startsWith: `follow_up_unconfirmed:${approval.id}:` } } }), 1);
+});
+
+test("campaign sends retain the actual Gmail tracking provenance", async () => {
+  for (const tracking of [{ kind: "manual" }, { kind: "band", mailboxId: "example-version" }]) {
+    const { prepare, approve, execute } = await fixture(async () => ({
+      messageId: "example-message", threadId: "example-thread", preview: ""
+    }), ["booker@example.test"], tracking);
+    const { approval } = await prepare();
+    await approve(approval.id);
+    const result = await execute(approval.id);
+    assert.deepEqual(result.payload.executionResult.gmailReplyTracking, tracking);
+  }
 });

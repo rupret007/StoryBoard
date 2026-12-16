@@ -236,7 +236,7 @@ export class AskStoryBoardService {
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
-      case "follow_up": read = await this.followUp(artistId, intent.search, now); break;
+      case "follow_up": read = await this.followUp(artistId, intent.search, now, operator.id); break;
       case "overview": read = await this.overview(artistId, question, now); break;
     }
     const facts = [...new Map(read.evidence.map((row) => [row.id, row])).values()].slice(0, ASK_EVIDENCE_LIMIT);
@@ -705,12 +705,12 @@ export class AskStoryBoardService {
     return result;
   }
 
-  private async followUp(artistId: string, search: string, now: Date): Promise<Answer> {
+  private async followUp(artistId: string, search: string, now: Date, operatorId: string): Promise<Answer> {
     if (!search) return { answer: "Enter the exact venue or booking name to prepare a follow-up.", evidence: [] };
     const same = (value: string) => value.trim().toLowerCase() === search.toLowerCase();
     const [quiet, campaign, include] = await Promise.all([
       this.quietVenues.list(artistId, now),
-      this.followUps.list(artistId, now),
+      this.followUps.list(artistId, now, operatorId),
       this.opportunities(artistId, search)
     ]);
     const own = new Map(include.filter((row) => same(row.title) || (row.venue?.artistId === artistId && same(row.venue.name))).map((row) => [row.id, row]));

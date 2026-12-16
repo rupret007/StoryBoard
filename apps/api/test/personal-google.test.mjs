@@ -31,6 +31,7 @@ test("personal Gmail is scoped to the acting operator and band", async () => {
   }]);
   const personal = await resolver.resolveForOperator("a", "one");
   assert.equal(personal.gmail.mode, "real");
+  assert.deepEqual(personal.gmailReplyTracking, { kind: "manual" });
   assert.equal(personal.calendar, band.calendar);
   assert.equal(await resolver.resolveForOperator("a", "two"), band);
   assert.equal(await resolver.resolveForOperator("b", "one"), band);

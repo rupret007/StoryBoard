@@ -166,7 +166,11 @@ export interface SpotifyAdapter {
 }
 
 /** Registry shape used by commands and approval execution */
+export type GmailReplyTracking = { kind: "band"; mailboxId: string } | { kind: "manual" } | { kind: "untracked" } | { kind: "unverified_band" };
+
 export interface StoryboardAdapterRegistry {
+  /** Provenance of the actual outgoing Gmail adapter. Personal inboxes are never read by band sync. */
+  gmailReplyTracking?: GmailReplyTracking;
   gmail: GmailAdapter;
   calendar: GoogleCalendarAdapter;
   drive: GoogleDriveAdapter;

@@ -52,7 +52,7 @@ async function band(label, { voice = true } = {}) {
   const campaign = await client.bookingCampaign.create({
     data: { artistId: artist.id, name: "Example run", status: "active", subjectTemplate: "Booking", bodyTemplate: "Hi" }
   });
-  return { artist, owner, mailbox, approvals, quiet, actor, campaign };
+  return { artist, owner, mailbox, registry, approvals, quiet, actor, campaign };
 }
 
 /** A venue that wrote `wroteDaysAgo` and got our executed answer `answeredDaysAgo` (null: not answered). */
@@ -194,4 +194,41 @@ test("a logged thread (phone or text) drafts a fresh email instead of replying i
   const prepared = await ctx.quiet.prepare(ctx.artist.id, opportunity.id, {}, ctx.actor, now);
   const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approval.id } });
   assert.equal("threadId" in approval.payload.drafts[0].message, false);
+});
+
+test("quiet nudges stop when the original reply mailbox changes", async () => {
+  const ctx = await band("sender");
+  const artistId = ctx.artist.id;
+  const { opportunity, reply } = await thread(ctx, "Example Sender Hall");
+  const { createHash } = await import("node:crypto");
+  const mailboxId = (email) => createHash("sha256").update(email).digest("hex");
+  const original = "original@example.test";
+  const other = "other@example.test";
+  const deliveryApproval = await client.approvalRequest.create({ data: {
+    artistId, title: "Original pitch", status: "executed", actionType: "outbound_email_send_batch",
+    payload: { executionResult: { gmailReplyTracking: { kind: "band", mailboxId: mailboxId(original) } } }
+  } });
+  const delivery = await client.bookingCampaignDelivery.create({ data: {
+    artistId, approvalId: deliveryApproval.id, recipientId: reply.recipientId, status: "sent",
+    providerThreadId: reply.providerThreadId, sentAt: daysAgo(15)
+  } });
+  await client.bookingReply.update({ where: { id: reply.id }, data: { deliveryId: delivery.id } });
+  const connection = await client.integrationConnection.create({ data: {
+    artistId, provider: "google", status: "active", accountLabel: other, scopes: []
+  } });
+  await assert.rejects(ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now), /original reply mailbox cannot be verified/);
+  await client.integrationConnection.update({ where: { id: connection.id }, data: { accountLabel: original } });
+  const prepared = await ctx.quiet.prepare(artistId, opportunity.id, {}, ctx.actor, now);
+  await ctx.approvals.approve(artistId, prepared.approval.id, ctx.owner.email, ctx.owner.id);
+  await client.bookingReply.create({ data: {
+    artistId, recipientId: reply.recipientId, opportunityId: opportunity.id,
+    providerMessageId: `logged-${randomUUID()}`, providerThreadId: `logged:${randomUUID()}`,
+    fromEmail: reply.fromEmail, receivedAt: new Date(), analysisMode: "logged"
+  } });
+  ctx.registry.resolveForArtist = async () => ({
+    ...mockMod.mockAdapters, gmail: ctx.mailbox, gmailReplyTracking: { kind: "band", mailboxId: mailboxId(other) }
+  });
+  await assert.rejects(ctx.approvals.executeApproved(artistId, prepared.approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
+    /original reply mailbox cannot be verified/);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approval.id } })).executionAttemptedAt, null);
 });

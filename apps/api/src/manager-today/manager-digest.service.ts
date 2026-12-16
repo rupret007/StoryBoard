@@ -86,7 +86,7 @@ export class ManagerDigestService {
   async digest(artistId: string, now = new Date(), viewer?: DigestViewer) {
     const db = this.prisma.client;
     const [list, settings, shows, tasks, doneItems, comingBack, weekly] = await Promise.all([
-      this.today.today(artistId, now),
+      this.today.today(artistId, now, viewer?.operatorId),
       db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true, aiEnabled: true } }),
       db.bandEvent.findMany({
         where: { artistId, status: { not: BandEventStatus.cancelled }, startsAt: { gte: now, lt: new Date(now.getTime() + 7 * DAY_MS) } },
@@ -539,7 +539,7 @@ export class ManagerDigestService {
     if (scope === "combined") {
       throw new BadRequestException("The combined report is available in Digest. Choose one band to prepare an email draft.");
     }
-    const list = await this.today.today(artistId, now);
+    const list = await this.today.today(artistId, now, actor.operatorId);
     const report = await this.weekly(artistId, now, { todayItems: pickWeeklyNeedsYou(list.items) });
     const { subject, body } = formatWeeklyReportEmail(report);
     const sourceKey = `${weeklyReportSourceKey(report.weekStart)}:${actor.operatorId}`;
@@ -590,7 +590,7 @@ export class ManagerDigestService {
     const otherIds = owned.map((row) => row.artistId).filter((id) => id !== artistId);
     if (!otherIds.length) return null;
     const others = await Promise.all(otherIds.map(async (id) => {
-      const [report, list] = await Promise.all([this.weekly(id, now, { canEmailDraft: false }), this.today.today(id, now)]);
+      const [report, list] = await Promise.all([this.weekly(id, now, { canEmailDraft: false }), this.today.today(id, now, operatorId)]);
       report.needsYou = pickWeeklyNeedsYou(list.items, report.artistName);
       report.summary = formatWeeklyReportParagraph({
         artistName: report.artistName,

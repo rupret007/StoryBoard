@@ -1987,3 +1987,28 @@ approvals, recently created Gmail drafts, recorded network sends, campaign deliv
 Recent activity uses a 14-day window. First-pitch actions use their last
 updated time because the action has no dedicated send timestamp. Unrecorded
 external mail cannot be detected. See [the goal and validation record](cross-band-outreach-goal.md).
+
+## Campaign Gmail sender and reply tracking
+
+Campaign approvals record whether the outgoing Gmail adapter used the band's
+verified mailbox, a personal mailbox, or an untracked provider. The band
+mailbox identity is derived from the Google-verified email label. Reconnecting
+the same account preserves tracking. Changing the account pauses follow-ups
+until the original band mailbox is restored.
+
+Personal and untracked sends require checking the original mailbox manually.
+Band reply sync does not read personal inboxes. Record any received reply in
+Booking Inbox so it stops future follow-ups. If a band connection has no
+verified email label, reconnect it before preparing or sending campaign mail.
+
+Older approvals may lack sender provenance. Their original mailbox cannot be
+established from the saved record. Manual preparation holds those pitches for
+a mailbox check. Scheduled drafts require a positively checked band thread.
+Sync can still check legacy threads against the band inbox. A changed or
+unverified email label can pause tracking until the original account is
+reconnected.
+
+Scheduled drafts retain the verified mailbox ID used for the thread check.
+Execution requires the same mailbox. Quiet-venue nudges also verify the
+original reply mailbox before preparation and execution. Sync reports skipped
+threads so a changed mailbox does not look fully checked.

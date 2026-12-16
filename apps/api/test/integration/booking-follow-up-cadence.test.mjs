@@ -69,7 +69,7 @@ async function setup(deliveryMode = "send_on_execution") {
   const campaign = await client.bookingCampaign.create({
     data: { artistId: artist.id, name: "Example spring run", subjectTemplate: "Booking — {{artistName}}", bodyTemplate: "Hi {{contactName}}", deliveryMode }
   });
-  return { artist, operator, gmail, approvals, campaigns, followUps, replies, campaign };
+  return { artist, operator, gmail, registry, approvals, campaigns, followUps, replies, campaign };
 }
 
 /** A venue that already got its first pitch `daysAgo` days ago. */
@@ -609,4 +609,78 @@ test("replacing the contact blocks a previously reviewed scheduled draft before 
   assert.equal(row.status, "approved");
   assert.equal(row.executionAttemptedAt, null);
   assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
+
+test("a personal-mailbox pitch is never checked in the band inbox or followed up", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Personal Room");
+  const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  const approvalId = prepared.approvals[0].approval.id;
+  await ctx.approvals.approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId: venue.recipient.id, status: "sent" } });
+  const pitch = await client.approvalRequest.findUniqueOrThrow({ where: { id: delivery.approvalId } });
+  await client.approvalRequest.update({ where: { id: pitch.id }, data: {
+    payload: { ...pitch.payload, executionResult: { gmailReplyTracking: { kind: "manual" } } }
+  } });
+  const row = (await ctx.followUps.list(artistId)).find((item) => item.recipientId === venue.recipient.id);
+  assert.deepEqual([row.due, row.reason], [false, "reply_tracking_unavailable"]);
+  await assert.rejects(ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    /sender does not match.*Nothing was sent/);
+  assert.equal(ctx.gmail.sent.length, 0);
+  assert.equal(ctx.gmail.drafted.length, 0);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } })).executionAttemptedAt, null);
+  await client.integrationConnection.create({ data: { artistId, provider: "google", status: "active",
+    accountLabel: "band@example.test", scopes: ["https://www.googleapis.com/auth/gmail.readonly"] } });
+  const gmail = { ...ctx.gmail.adapter, mode: "real", async getTrackedThread() { assert.fail("Personal thread must not be read in the band inbox"); } };
+  const replies = new repliesMod.BookingRepliesService(prisma, { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" },
+    { resolveForArtist: async () => ({ gmail, gmailReplyTracking: { kind: "band", mailboxId: "v1" } }),
+      artistHasGoogleConnection: async () => true }, audit, ctx.approvals);
+  assert.deepEqual(await replies.sync(artistId), { checkedThreads: 0, created: 0, failed: 0 });
+});
+
+test("changing the band Google connection blocks a previously prepared follow-up", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Reconnected Room");
+  const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  const approvalId = prepared.approvals[0].approval.id;
+  await ctx.approvals.approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId: venue.recipient.id, status: "sent" } });
+  const pitch = await client.approvalRequest.findUniqueOrThrow({ where: { id: delivery.approvalId } });
+  await client.approvalRequest.update({ where: { id: pitch.id }, data: {
+    payload: { ...pitch.payload, executionResult: { gmailReplyTracking: { kind: "band", mailboxId: "old" } } }
+  } });
+  ctx.registry.resolveForArtist = async () => ({
+    gmail: ctx.gmail.adapter, gmailReplyTracking: { kind: "band", mailboxId: "new" }
+  });
+  await assert.rejects(ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }),
+    /sender does not match.*Nothing was sent/);
+  assert.equal(ctx.gmail.sent.length, 0);
+  assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } })).executionAttemptedAt, null);
+});
+
+test("the selected personal sender is reflected in follow-up lists and preparation", async () => {
+  const ctx = await setup();
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Sender Room");
+  const bandEmail = "band@example.test";
+  const { createHash } = await import("node:crypto");
+  const mailboxId = createHash("sha256").update(bandEmail).digest("hex");
+  await client.integrationConnection.create({ data: {
+    artistId, provider: "google", status: "active", accountLabel: bandEmail, scopes: []
+  } });
+  const delivery = await client.bookingCampaignDelivery.findFirstOrThrow({ where: { recipientId: venue.recipient.id, status: "sent" } });
+  const pitch = await client.approvalRequest.findUniqueOrThrow({ where: { id: delivery.approvalId } });
+  await client.approvalRequest.update({ where: { id: pitch.id }, data: {
+    payload: { ...pitch.payload, executionResult: { gmailReplyTracking: { kind: "band", mailboxId } } }
+  } });
+  const find = async () => (await ctx.followUps.list(artistId, new Date(), ctx.operator.id)).find((row) => row.recipientId === venue.recipient.id);
+  assert.equal((await find()).due, true);
+  await client.personalGoogleConnection.create({ data: {
+    artistId, operatorId: ctx.operator.id, status: "active", scopes: [], encryptedSecrets: {}, useForSending: true
+  } });
+  assert.deepEqual([(await find()).due, (await find()).reason], [false, "sender_mismatch"]);
+  await assert.rejects(ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id),
+    /Choose recipients whose follow-up is due/);
 });

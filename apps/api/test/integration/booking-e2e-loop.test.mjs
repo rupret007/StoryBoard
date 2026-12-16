@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -97,6 +97,7 @@ async function loopApp(client, artistId, mailbox, sessionSecret, calendarInserts
       return {
         ...mockAdapters,
         calendar,
+        gmailReplyTracking: { kind: "band", mailboxId: createHash("sha256").update("band@example.test").digest("hex") },
         gmail: {
           id: "gmail",
           mode: "real",

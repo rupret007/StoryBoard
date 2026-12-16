@@ -1,3 +1,4 @@
+import { canTrackGmailReply } from "./gmail-reply-tracking";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
@@ -252,13 +253,39 @@ export class BookingRepliesService {
     if (!(await this.registry.artistHasGoogleConnection(artistId))) {
       throw new ServiceUnavailableException("Gmail reply synchronization is unavailable until Google is connected with read access");
     }
-    const deliveries = await this.prisma.client.bookingCampaignDelivery.findMany({ where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } }, include: { recipient: { include: { contact: true, opportunity: { select: { id: true, artistId: true } }, prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } } } } }, orderBy: { updatedAt: "desc" }, take: 50 });
+    const loadPage = (cursor?: string) => this.prisma.client.bookingCampaignDelivery.findMany({
+      where: { artistId, providerThreadId: { not: null }, createdAt: { gte: new Date(Date.now() - ACTIVE_SINCE_MS) } },
+      include: {
+        approval: { select: { payload: true } },
+        recipient: { include: {
+          contact: true, opportunity: { select: { id: true, artistId: true } },
+          prospect: { select: { opportunityId: true, opportunity: { select: { id: true, artistId: true } } } }
+        } }
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 50,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
+    });
+    const deliveries: Awaited<ReturnType<typeof loadPage>> = [];
+    let cursor: string | undefined;
+    let skippedThreads = 0;
+    // Personal and old-mailbox threads must not crowd out eligible band threads.
+    do {
+      const page = await loadPage(cursor);
+      for (const delivery of page) {
+        if (canTrackGmailReply(delivery.approval?.payload, adapters.gmailReplyTracking)) deliveries.push(delivery);
+        else skippedThreads += 1;
+        if (deliveries.length === 50) break;
+      }
+      cursor = page.length === 50 ? page[page.length - 1]?.id : undefined;
+    } while (cursor && deliveries.length < 50);
     let created = 0;
     let failed = 0;
+    let checkedThreads = 0;
     // With the model off, each reply is read by rules as it arrives, so it never lands unread as "unclear".
     const bandFacts = await this.replyFacts(artistId);
     const facts = this.modelReads(settings) ? null : bandFacts;
     for (const delivery of deliveries) {
+      checkedThreads += 1;
       // Legacy agent-campaign recipients were queued before opportunityId was wired in, so
       // delivery.recipient.opportunityId can be null even when the prospect is linked. Only
       // use a recipient or prospect opportunity when that booking belongs to this band: either
@@ -364,16 +391,23 @@ export class BookingRepliesService {
           }
           created += 1;
         }
-        if (checked && delivery.status === BookingCampaignDeliveryStatus.sent) {
+        if (checked && adapters.gmailReplyTracking?.kind !== "unverified_band" && delivery.status === BookingCampaignDeliveryStatus.sent) {
           const ownPitch = messages.find((message) => message.isFromUser && message.messageId === delivery.providerMessageId);
           if (ownPitch?.subject?.trim() && ownPitch.rfcMessageId && /^<[^<>\s]+>$/u.test(ownPitch.rfcMessageId)) {
-            checked({ deliveryId: delivery.id, subject: ownPitch.subject, inReplyTo: ownPitch.rfcMessageId });
+            checked({ deliveryId: delivery.id, subject: ownPitch.subject, inReplyTo: ownPitch.rfcMessageId,
+              ...(adapters.gmailReplyTracking?.kind === "band" ? { mailboxId: adapters.gmailReplyTracking.mailboxId } : {}) });
           }
         }
       } catch { failed += 1; }
     }
-    await this.prisma.client.artistBookingReplySettings.upsert({ where: { artistId }, create: { artistId, lastSyncedAt: new Date(), lastSyncError: failed ? `${failed} tracked thread(s) failed` : null }, update: { lastSyncedAt: new Date(), lastSyncError: failed ? `${failed} tracked thread(s) failed` : null } });
-    return { checkedThreads: deliveries.length, created, failed };
+    await this.prisma.client.artistBookingReplySettings.upsert({ where: { artistId }, create: { artistId, lastSyncedAt: new Date(), lastSyncError: adapters.gmailReplyTracking?.kind === "unverified_band"
+      ? "Reconnect the band Google account to verify its mailbox and resume tracking newer pitches."
+      : failed || skippedThreads ? [failed ? `${failed} tracked thread(s) failed` : null,
+          skippedThreads ? `${skippedThreads} thread(s) require checking in their original mailbox` : null].filter(Boolean).join(". ") : null }, update: { lastSyncedAt: new Date(), lastSyncError: adapters.gmailReplyTracking?.kind === "unverified_band"
+      ? "Reconnect the band Google account to verify its mailbox and resume tracking newer pitches."
+      : failed || skippedThreads ? [failed ? `${failed} tracked thread(s) failed` : null,
+          skippedThreads ? `${skippedThreads} thread(s) require checking in their original mailbox` : null].filter(Boolean).join(". ") : null } });
+    return { checkedThreads, created, failed };
   }
 
   async patch(artistId: string, id: string, input: { processingStatus?: BookingReplyProcessingStatus | undefined; intent?: BookingReplyIntent | undefined }, actorLabel: string, actorOperatorId: string) {

@@ -29,6 +29,8 @@ import { ApprovalsService, type ApprovalCreateSpec } from "../approvals/approval
 import { PrismaService } from "../prisma/prisma.service";
 import { profileOpenDates } from "./open-dates";
 import { campaignPitchDeliverySelect, currentStages, isFollowUpPayload, isUnconfirmedFollowUpDelivery, originalTrackedPitch, UNCONFIRMED_DELIVERY_STATUSES } from "./follow-up-guard";
+import { canFollowUpWithGmail, savedGmailReplyTracking, selectedGmailTracking } from "./gmail-reply-tracking";
+import type { GmailReplyTracking } from "../integrations/adapters/adapter.types";
 import { pitchFacts } from "./pitch-facts";
 import { doNotContactRecipients } from "./venue-do-not-contact";
 import type { CheckedCampaignPitch } from "./booking-replies.tokens";
@@ -62,7 +64,7 @@ export type FollowUpRow = {
   followUpDueAt: string | null;
   due: boolean;
   step: number | null;
-  reason: FollowUpStopReason | null;
+  reason: FollowUpStopReason | "reply_tracking_unavailable" | "sender_mismatch" | null;
 };
 
 @Injectable()
@@ -93,14 +95,14 @@ export class BookingFollowUpsService {
     });
   }
 
-  private decide(row: RecipientRow, optOuts: Parameters<typeof isBookingOptedOut>[1], doNotContact: ReadonlyMap<string, string>, now: Date) {
+  private decide(row: RecipientRow, optOuts: Parameters<typeof isBookingOptedOut>[1], doNotContact: ReadonlyMap<string, string>, now: Date, sender?: GmailReplyTracking) {
     const email = row.contact?.email ?? null;
     const pendingFollowUpApproval = row.deliveries.some((delivery) =>
       delivery.status === BookingCampaignDeliveryStatus.pending &&
       OPEN_APPROVAL_STATUSES.includes(delivery.approval.status as (typeof OPEN_APPROVAL_STATUSES)[number]) &&
       isFollowUpPayload(delivery.approval.payload));
     const unconfirmedFollowUp = row.deliveries.some(isUnconfirmedFollowUpDelivery);
-    return followUpDecision({
+    const decision = followUpDecision({
       status: row.status,
       followUpCount: row.followUpCount,
       followUpDueAt: row.followUpDueAt,
@@ -111,6 +113,22 @@ export class BookingFollowUpsService {
       unconfirmedFollowUp,
       opportunityStage: row.opportunity?.stage ?? null
     }, now);
+    const original = row.deliveries.findLast((delivery) =>
+      (delivery.status === BookingCampaignDeliveryStatus.sent || delivery.status === BookingCampaignDeliveryStatus.drafted) &&
+      !isFollowUpPayload(delivery.approval.payload));
+    if (decision.due || decision.reason === "approval_pending") {
+      const saved = savedGmailReplyTracking(original?.approval.payload);
+      if (saved?.kind === "manual" || saved?.kind === "untracked") {
+        return { due: false as const, reason: "reply_tracking_unavailable" as const };
+      }
+      if (sender && original && !saved) {
+        return { due: false as const, reason: "reply_tracking_unavailable" as const };
+      }
+      if (sender && original && !canFollowUpWithGmail(original.approval.payload, sender)) {
+        return { due: false as const, reason: "sender_mismatch" as const };
+      }
+    }
+    return decision;
   }
 
   async cadence(artistId: string): Promise<BookingFollowUpCadence> {
@@ -166,15 +184,16 @@ export class BookingFollowUpsService {
   }
 
   /** Every pitched recipient with its follow-up state; nothing is written. */
-  async list(artistId: string, now = new Date()): Promise<FollowUpRow[]> {
+  async list(artistId: string, now = new Date(), operatorId?: string | null): Promise<FollowUpRow[]> {
     const db = this.prisma.client as unknown as Prisma.TransactionClient;
-    const [rows, optOuts] = await Promise.all([
+    const [rows, optOuts, sender] = await Promise.all([
       this.rows(db, artistId),
-      this.prisma.client.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } })
+      this.prisma.client.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
+      selectedGmailTracking(this.prisma.client, artistId, operatorId)
     ]);
     const doNotContact = await doNotContactRecipients(db, artistId, rows.map((row) => row.id));
     return rows.map((row) => {
-      const decision = this.decide(row, optOuts, doNotContact, now);
+      const decision = this.decide(row, optOuts, doNotContact, now, sender);
       return {
         recipientId: row.id,
         campaignId: row.campaignId,
@@ -281,7 +300,8 @@ export class BookingFollowUpsService {
             drafts: [{ message: { to: address, subject, body: `${greeting}\n\n${copy}\n\nThanks,\n${artist.name}`, threadId, inReplyTo: pitch.inReplyTo } }],
             followUp: {
               campaignId: campaign.id, step, deliveryMode: BookingCampaignDeliveryMode.draft_only,
-              scheduledPitchSentAt: sentAt.toISOString(), recipients: [{ recipientId: row.id }]
+              scheduledPitchSentAt: sentAt.toISOString(), ...(pitch.mailboxId ? { scheduledMailboxId: pitch.mailboxId } : {}),
+              recipients: [{ recipientId: row.id }]
             }
           },
           sourceKey, proposedBy: SCHEDULED_ACTOR, status: ApprovalStatus.pending
@@ -311,18 +331,19 @@ export class BookingFollowUpsService {
         ...(input.recipientIds ? { id: { in: input.recipientIds } } : {}),
         ...(input.draftOnly ? { contact: { artistId }, replies: { none: { artistId } } } : {})
       };
-      const [rows, optOuts, artist, profile, savedTemplate] = await Promise.all([
+      const [rows, optOuts, artist, profile, savedTemplate, sender] = await Promise.all([
         this.rows(tx, artistId, where),
         tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
         tx.artist.findUnique({ where: { id: artistId }, select: { name: true } }),
         tx.artistBookingProfile.findUnique({ where: { artistId } }),
-        tx.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } })
+        tx.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } }),
+        actorOperatorId ? selectedGmailTracking(tx, artistId, actorOperatorId) : undefined
       ]);
       if (!artist) throw new BadRequestException("Band not found");
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
       const due = rows.flatMap((row) => {
         if (input.draftOnly && row.campaign.deliveryMode !== BookingCampaignDeliveryMode.draft_only) return [];
-        const decision = this.decide(row, optOuts, doNotContact, now);
+        const decision = this.decide(row, optOuts, doNotContact, now, sender);
         return decision.due ? [{ row, step: decision.step }] : [];
       });
       if (input.recipientIds && due.length !== new Set(input.recipientIds).size) {

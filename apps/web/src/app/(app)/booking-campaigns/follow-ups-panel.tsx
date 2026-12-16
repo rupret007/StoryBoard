@@ -46,6 +46,8 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
   const due = rows.filter((row) => row.due);
   const waiting = rows.filter((row) => row.reason === "approval_pending").length;
   const done = rows.filter((row) => row.reason === "sequence_complete").length;
+  const manual = rows.filter((row) => row.reason === "reply_tracking_unavailable");
+  const mismatch = rows.filter((row) => row.reason === "sender_mismatch");
 
   async function prepare() {
     setBusy(true);
@@ -144,6 +146,16 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
             {due.length > 10 ? <li>and {due.length - 10} more</li> : null}
           </ul>
         ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No follow-ups are due today.</p>}
+        {manual.length ? (
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">
+            {manual.length} pitch{manual.length === 1 ? " needs" : "es need"} manual follow-up in the original mailbox after checking for replies.
+          </p>
+        ) : null}
+        {mismatch.length ? (
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">
+            {mismatch.length} follow-up{mismatch.length === 1 ? " needs" : "s need"} the original band mailbox. Check or reconnect the band sender in Gmail settings.
+          </p>
+        ) : null}
         {message ? <p role="status" className="mt-3 text-sm font-semibold">{message}{showApprovalsLink ? <> <Link href="/approvals" className="underline">Open Approvals</Link></> : null}</p> : null}
         {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
       </section>
