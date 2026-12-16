@@ -1,0 +1,10 @@
+[Unit]
+Description=Check StoryBoard main for verified releases
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+Unit=storyboard-auto-release.service
+
+[Install]
+WantedBy=timers.target

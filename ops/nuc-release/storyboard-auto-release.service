@@ -1,0 +1,7 @@
+[Unit]
+Description=Deploy verified StoryBoard main to the Nuc
+
+[Service]
+Type=oneshot
+ExecStart=%h/storyboard-demo/auto-release.sh
+TimeoutStartSec=30min
