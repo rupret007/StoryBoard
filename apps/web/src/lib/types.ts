@@ -260,6 +260,8 @@ export type BookingReply = {
   recipient: BookingCampaignRecipient & { campaign: BookingCampaign };
 };
 
+export type BookingMarketSprintProgress = { qualified: number; contacted: number; booked: number };
+
 export type BookingMarketSprint = {
   id: string;
   name: string;

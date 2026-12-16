@@ -45,4 +45,13 @@ test("a band can save and edit a market sprint's dates and targets", async ({ pa
   expect(updated.request().postDataJSON()).toEqual({ targetOutreachCount: 6, targetBookedCount: null });
   expect(await updated.json()).toMatchObject({ targetOutreachCount: 6, targetBookedCount: null });
   await expect(page.getByText(/Targets: 8 qualified/)).toBeVisible();
+  await page.getByRole("button", { name: "View progress" }).click();
+  await expect(page.getByText("Qualified: 0 / 8")).toBeVisible();
+  await expect(page.getByText("Prospects contacted in StoryBoard: 0 / 6")).toBeVisible();
+  await expect(page.getByText("Confirmed bookings: 0 / no target")).toBeVisible();
+  await Promise.all([
+    page.waitForResponse((response) => response.url() === `${api}/market-sprints/${sprint.id}/progress` && response.ok()),
+    page.getByRole("button", { name: "Refresh progress" }).click()
+  ]);
+  await expect(page.getByText("Manually sent drafts are not counted.", { exact: false })).toBeVisible();
 });

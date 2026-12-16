@@ -45,6 +45,50 @@ export class BookingMarketSprintsService {
     return { sprint, funnel, campaigns, overdueFollowUps: followUps };
   }
 
+  async progress(artistId: string, id: string) {
+    const sprint = await this.prisma.client.bookingMarketSprint.findFirst({
+      where: { id, artistId }, select: { id: true }
+    });
+    if (!sprint) throw new NotFoundException("Booking market sprint not found");
+
+    const [qualified, contacted, booked] = await Promise.all([
+      this.prisma.client.bookingProspect.count({
+        where: { artistId, marketSprintId: id, status: { in: ["qualified", "converted"] } }
+      }),
+      // Count a prospect once across campaigns and follow-ups. Agent campaigns
+      // may be linked through the prospect rather than the campaign itself.
+      this.prisma.client.bookingProspect.count({
+        where: {
+          artistId,
+          OR: [
+            { marketSprintId: id, campaignRecipients: { some: {
+              campaign: { artistId }, deliveries: { some: { artistId, status: "sent", sentAt: { not: null } } }
+            } } },
+            { campaignRecipients: { some: {
+              campaign: { artistId, marketSprintId: id },
+              deliveries: { some: { artistId, status: "sent", sentAt: { not: null } } }
+            } } }
+          ]
+        }
+      }),
+      // A completed show remains a booking even after its opportunity closes.
+      this.prisma.client.bandEvent.count({
+        where: { artistId, type: "gig", status: { in: ["confirmed", "completed"] },
+          opportunity: { artistId, OR: [
+            { bookingProspects: { some: { artistId, OR: [
+              { marketSprintId: id },
+              { campaignRecipients: { some: { campaign: { artistId, marketSprintId: id } } } }
+            ] } } },
+            { campaignRecipients: { some: {
+              campaign: { artistId, marketSprintId: id }, prospect: { artistId }
+            } } }
+          ] }
+        }
+      })
+    ]);
+    return { qualified, contacted, booked };
+  }
+
   async create(artistId: string, input: BookingMarketSprintCreateInput, actorLabel?: string | null, actorOperatorId?: string | null) {
     const { start, end } = this.dates(input);
     const sprint = await this.prisma.client.bookingMarketSprint.create({
@@ -57,7 +101,9 @@ export class BookingMarketSprintsService {
   }
 
   async patch(artistId: string, id: string, input: BookingMarketSprintPatchInput, actorLabel?: string | null, actorOperatorId?: string | null) {
-    const current = await this.get(artistId, id);
+    const sprintRecord = await this.prisma.client.bookingMarketSprint.findFirst({ where: { id, artistId } });
+    if (!sprintRecord) throw new NotFoundException("Booking market sprint not found");
+    const current = { sprint: sprintRecord };
     const { start, end } = this.dates({ targetDateWindowStart: input.targetDateWindowStart === undefined ? current.sprint.targetDateWindowStart?.toISOString() ?? null : input.targetDateWindowStart, targetDateWindowEnd: input.targetDateWindowEnd === undefined ? current.sprint.targetDateWindowEnd?.toISOString() ?? null : input.targetDateWindowEnd });
     const data: Prisma.BookingMarketSprintUpdateInput = {};
     if (input.name !== undefined) data.name = input.name;
