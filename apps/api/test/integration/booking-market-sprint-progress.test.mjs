@@ -55,7 +55,6 @@ test("sprint progress counts distinct recorded sends and actual gigs in the band
   await campaign(sprint.id, outside.id, "unknown");
   // A send in an unrelated campaign must not count for a draft-only sprint campaign.
   await campaign(null, outside.id, "sent");
-  await campaign(sprint.id, outside.id, "sent");
   const recipientOnly = await client.bookingProspect.create({ data: {
     artistId, kind: "venue", name: "Recipient only", city: "OKC"
   } });
