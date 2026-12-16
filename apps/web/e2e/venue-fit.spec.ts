@@ -7,9 +7,11 @@ test("ranks venue fits with booking evidence on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const owner = me.memberships.find((membership: { role: string }) => membership.role === "owner");
+  expect(owner, "The seeded operator must own a workspace").toBeDefined();
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
     headers: { origin: web },
-    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Test Band Venue Fit ${Date.now()}` }
+    data: { sourceArtistId: owner.artistId, name: `Test Band Venue Fit ${Date.now()}` }
   });
   expect(workspace.ok(), await workspace.text()).toBe(true);
   const { artistId } = await workspace.json();
