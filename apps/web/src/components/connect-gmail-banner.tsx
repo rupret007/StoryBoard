@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Mail } from "lucide-react";
 import { apiBaseUrl, apiFetch } from "@/lib/api";
 
-type Connection = { status: string; hasEncryptedSecrets: boolean; reconnectRequired?: boolean; readAccessNeeded?: boolean; accountLabel?: string | null };
+const GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose";
+type Connection = { status: string; hasEncryptedSecrets: boolean; scopes?: string[]; reconnectRequired?: boolean; readAccessNeeded?: boolean; accountLabel?: string | null };
 type Personal = { status: string; accountLabel: string | null; useForSending: boolean };
 type StatusResponse = {
   googleConnection: Connection;
@@ -16,8 +17,11 @@ type StatusResponse = {
 
 type GmailState = "connected" | "absent" | "reconnect";
 export function gmailBannerState(conn: Connection): GmailState {
-  if (conn.reconnectRequired || conn.status === "reconnect_required") return "reconnect";
-  return conn.status === "active" && conn.hasEncryptedSecrets ? "connected" : "absent";
+  if (conn.status === "reconnect_required" || (conn.reconnectRequired && !conn.readAccessNeeded)) return "reconnect";
+  if (conn.status !== "active" || !conn.hasEncryptedSecrets) return "absent";
+  // Inbox-read permission can be missing while Gmail compose is still usable.
+  if (conn.scopes !== undefined) return conn.scopes.includes(GMAIL_COMPOSE_SCOPE) ? "connected" : "reconnect";
+  return conn.reconnectRequired ? "reconnect" : "connected";
 }
 
 /** Personal grants belong to the signed-in user. Band grants remain owner-managed. */
@@ -63,6 +67,8 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
   if (data === null) return <p role="alert" className="mb-4 text-sm">StoryBoard couldn’t check Gmail. Refresh to try again.</p>;
 
   const band = gmailBannerState(data.googleConnection);
+  const bandNeedsCompose = data.googleConnection.scopes !== undefined &&
+    !data.googleConnection.scopes.includes(GMAIL_COMPOSE_SCOPE);
   const personal = data.personalGoogleConnection;
   const personalSelected = personal?.useForSending === true;
   const configured = data.googleOauthConfigured !== false && !data.googleConnectBlocked;
@@ -105,7 +111,7 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
             }}>Disconnect my Gmail</button>
           </>}
           <span>Band Gmail · {band === "connected" ? (data.googleConnection.accountLabel ?? "Connected") : band}</span>
-          {canConnectBand && configured && <a className="sb-btn-secondary min-h-11" href={`${base}${data.googleConnection.readAccessNeeded ? "&access=inbox_read" : ""}`}>{band === "connected" ? "Reconnect band Gmail" : "Connect band Gmail"}</a>}
+          {canConnectBand && configured && <a className="sb-btn-secondary min-h-11" href={`${base}${!bandNeedsCompose && data.googleConnection.readAccessNeeded ? "&access=inbox_read" : ""}`}>{band === "connected" || band === "reconnect" ? "Reconnect band Gmail" : "Connect band Gmail"}</a>}
         </div>
         {!configured && <p className="mt-2 text-[var(--text-secondary)]">Google connections are unavailable in this session.</p>}
         <p className="mt-2 text-[var(--text-secondary)]">Your Gmail is private to you. Band Gmail is managed by a band owner. Inbox reading, Calendar and Drive remain band connections.</p>

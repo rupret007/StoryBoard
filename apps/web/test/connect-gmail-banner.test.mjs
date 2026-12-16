@@ -99,3 +99,28 @@ test("unavailable OAuth does not advise connecting", async () => {
   assert.match(JSON.stringify(tree), /Gmail connection is unavailable/);
   assert.ok(tree.some(({ type, props: p }) => type === "details" && !p.open));
 });
+
+test("an active band grant without compose permission requests a send-capable reconnect", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true,
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"], readAccessNeeded: true } });
+  f.render(props); f.effect(); await settle();
+  const tree = JSON.stringify(elements(f.render(props)));
+  assert.match(tree, /Sender needs reconnecting/);
+  assert.ok(links(f.render(props)).includes("https://api.example.test/integrations/google/authorize?artistId=band-a"));
+  assert.ok(!links(f.render(props)).some((href) => href.includes("access=inbox_read")));
+});
+
+test("missing inbox read access does not mark a compose-capable sender unavailable", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true,
+    scopes: ["https://www.googleapis.com/auth/gmail.compose"], reconnectRequired: true, readAccessNeeded: true } });
+  f.render(props); f.effect(); await settle();
+  assert.match(JSON.stringify(elements(f.render(props))), /Sending as Band Gmail/);
+  assert.ok(links(f.render(props)).includes("https://api.example.test/integrations/google/authorize?artistId=band-a&access=inbox_read"));
+});
+
+test("a reconnect requirement without a read-only reason still blocks sender readiness", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true,
+    scopes: ["https://www.googleapis.com/auth/gmail.compose"], reconnectRequired: true } });
+  f.render(props); f.effect(); await settle();
+  assert.match(JSON.stringify(elements(f.render(props))), /Sender needs reconnecting/);
+});
