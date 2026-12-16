@@ -5,7 +5,7 @@ import { MapPinned, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { scopedApiFetch } from "@/lib/api";
-import type { BookingMarketSprint } from "@/lib/types";
+import type { BookingMarketSprint, BookingMarketSprintProgress } from "@/lib/types";
 
 type SprintFields = {
   name: string;
@@ -126,6 +126,42 @@ function sprintPayload(fields: SprintFields, original?: SprintFields) {
   };
 }
 
+function SprintProgress({ sprint, artistId }: { sprint: BookingMarketSprint; artistId: string | null }) {
+  const apiFetch = scopedApiFetch(artistId);
+  const [progress, setProgress] = useState<BookingMarketSprintProgress | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setProgress(await apiFetch<BookingMarketSprintProgress>(`/market-sprints/${sprint.id}/progress`));
+    } catch (caught) {
+      setProgress(null);
+      setError(caught instanceof Error ? caught.message : "Could not load sprint progress");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="mt-3 space-y-2">
+    <button className="sb-btn-secondary" type="button" disabled={busy} onClick={() => void load()}>
+      {busy ? "Loading progress…" : progress ? "Refresh progress" : "View progress"}
+    </button>
+    {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+    <div aria-live="polite" className="text-sm text-[var(--text-muted)]">
+    {progress && <>
+      <p>Qualified: {progress.qualified} / {sprint.targetQualifiedCount ?? "no target"}</p>
+      <p>Prospects contacted in StoryBoard: {progress.contacted} / {sprint.targetOutreachCount ?? "no target"}</p>
+      <p>Confirmed bookings: {progress.booked} / {sprint.targetBookedCount ?? "no target"}</p>
+      <p className="mt-1 text-xs">Sends count distinct prospects with a recorded sent delivery. Manually sent drafts are not counted. Bookings count confirmed or completed gigs linked to this sprint.</p>
+    </>}
+    </div>
+  </div>;
+}
+
 export function MarketSprintsClient({ artistId, canManage, initialSprints }: {
   artistId: string | null;
   canManage: boolean;
@@ -205,6 +241,7 @@ export function MarketSprintsClient({ artistId, canManage, initialSprints }: {
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               Targets: {sprint.targetQualifiedCount ?? "—"} qualified · {sprint.targetOutreachCount ?? "—"} outreach · {sprint.targetBookedCount ?? "—"} bookings
             </p>
+            <SprintProgress sprint={sprint} artistId={artistId} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <a className="sb-btn-secondary" href={`/prospects?sprint=${sprint.id}`}>Open leads</a>
               {canManage && <button className="sb-btn-secondary" type="button" disabled={busy || editing !== null}
