@@ -56,7 +56,8 @@ is the [band-manager quickstart](docs/band-manager-quickstart.md).
   Drive, or social work. Adapters are mock until configured.
 - **Network.** Bands, promoters, venue people, and scene folks worth knowing.
   StoryBoard ranks who to talk to and drafts a hello or a nudge for Approvals. Owners of multiple bands see a generic overlap warning when a recipient matches open or recent outreach in another band they own.
-  Nothing is sent until a person sends it from Gmail.
+  Nothing is sent until a person approves and sends it. The Gmail banner shows
+  the selected sender or asks you to connect or reconnect before sending.
 
 Demo songs and the fictional demo workspace are opt-in
 ([`docs/demo-workspace.md`](docs/demo-workspace.md)). They are not a live
