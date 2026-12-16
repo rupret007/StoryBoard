@@ -2227,3 +2227,44 @@ for (const timezoneId of ["UTC", "Asia/Tokyo"]) {
     });
   });
 }
+
+test("a member can report and remove a manually sent campaign draft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInForBrowserTest(page);
+  const artistId = await activeArtistId(page);
+  const suffix = Date.now().toString(36);
+  await artistApi(page, artistId, "/booking-profile", "PUT", {
+    homeCity: "Chicago", homeRegion: "IL", homeCountry: "US", genres: ["rock"],
+    targetCapacityMin: 100, targetCapacityMax: 500, bookingPitch: "A live rock set."
+  });
+  const prospect = await artistApi<{ id: string }>(page, artistId, "/booking-prospects", "POST", {
+    kind: "venue", status: "qualified", name: `Manual Hall ${suffix}`, city: "Chicago"
+  });
+  await artistApi(page, artistId, `/booking-prospects/${prospect.id}/contact`, "PUT", {
+    contact: { fullName: "Example Buyer", email: `manual-${suffix}@example.test` }
+  });
+  const campaignName = `Manual campaign ${suffix}`;
+  const campaign = await artistApi<{ id: string }>(page, artistId, "/booking-campaigns", "POST", {
+    name: campaignName, subjectTemplate: "Booking inquiry", bodyTemplate: "Hi {{contactName}}",
+    defaultFollowUpDays: 7, deliveryMode: "draft_only"
+  });
+  await artistApi(page, artistId, `/booking-campaigns/${campaign.id}/recipients`, "POST", { prospectId: prospect.id });
+  const prepared = await artistApi<{ approval: { id: string } }>(page, artistId, `/booking-campaigns/${campaign.id}/prepare-approval`, "POST", {});
+  await artistApi(page, artistId, `/approvals/${prepared.approval.id}/approve`, "POST", {});
+  await artistApi(page, artistId, `/approvals/${prepared.approval.id}/execute`, "POST", {});
+  await page.goto("/booking-campaigns");
+  const card = page.getByRole("article", { name: campaignName });
+  await card.getByRole("button", { name: /Record manual send for/ }).click();
+  await expect(card.getByText(/Confirm only after you sent this draft/)).toBeVisible();
+  const recorded = page.waitForResponse((response) => response.url().endsWith("/manual-send") && response.request().method() === "POST");
+  await card.getByRole("button", { name: "I already sent it" }).click();
+  expect((await recorded).ok()).toBe(true);
+  await expect(card.getByText("Manually sent, reported by a member")).toBeVisible();
+  await page.reload();
+  await expect(card.getByText("Manually sent, reported by a member")).toBeVisible();
+  await card.getByRole("button", { name: /Remove manual send report for/ }).click();
+  const removed = page.waitForResponse((response) => response.url().endsWith("/manual-send") && response.request().method() === "DELETE");
+  await card.getByRole("button", { name: "Confirm removal" }).click();
+  expect((await removed).ok()).toBe(true);
+  await expect(card.getByRole("button", { name: /Record manual send for/ })).toBeVisible();
+});

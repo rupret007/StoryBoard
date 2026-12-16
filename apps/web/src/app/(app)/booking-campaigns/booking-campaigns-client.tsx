@@ -398,7 +398,54 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
   useEffect(() => {
     setDate(recipient.followUpDueAt?.slice(0, 10) ?? "");
   }, [recipient.followUpDueAt]);
+  const apiFetch = scopedApiFetch(artistId);
+  const router = useRouter();
+  const [manualAt, setManualAt] = useState(recipient.manualSendReportedAt ?? null);
+  const [confirmManual, setConfirmManual] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+  useEffect(() => { setManualAt(recipient.manualSendReportedAt ?? null); }, [recipient.manualSendReportedAt]);
+
+  async function recordManual(undo = false) {
+    if (manualBusy) return;
+    setManualBusy(true);
+    setManualError(null);
+    try {
+      const result = await apiFetch<{ manualSendReportedAt: string | null }>(
+        `/booking-campaigns/${campaign.id}/recipients/${recipient.id}/manual-send`,
+        undo ? { method: "DELETE" } : { method: "POST", json: { confirmed: true } }
+      );
+      setManualAt(result.manualSendReportedAt);
+      setConfirmManual(false);
+      setConfirmRemove(false);
+      router.refresh();
+    } catch (caught) {
+      setManualError(operatorActionErrorMessage(caught, "Could not save the manual send record. Refresh before trying again."));
+    } finally {
+      setManualBusy(false);
+    }
+  }
   const headingId = `campaign-recipient-${recipient.id}`;
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");
-  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{recipientStatusLabels[recipient.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">{canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 py-2 text-xs" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {due.label}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button><button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button></> : null}</div></article>;
+  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{manualAt && recipient.status === "drafted" ? "Manual send reported" : recipientStatusLabels[recipient.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">
+    {manualAt && <span className="text-xs text-[var(--text-muted)]">Manually sent, reported by a member</span>}
+    {canManage && manualAt && (confirmRemove
+      ? <div className="space-y-2">
+          <p className="text-sm">Removing this report may allow another pitch. Continue only if the report was incorrect.</p>
+          <button type="button" className="sb-btn-secondary" disabled={manualBusy} onClick={() => void recordManual(true)}>Confirm removal</button>
+          <button type="button" className="sb-btn-secondary" disabled={manualBusy} onClick={() => setConfirmRemove(false)}>Cancel</button>
+        </div>
+      : <button type="button" aria-label={`Remove manual send report for ${recipient.prospect.name}`} className="sb-btn-secondary" disabled={manualBusy} onClick={() => setConfirmRemove(true)}>Remove report</button>)}
+    {canManage && recipient.status === "drafted" && !manualAt && (confirmManual
+      ? <div className="space-y-2">
+          <p className="text-sm">Confirm only after you sent this draft from Gmail. This records your report and sends no email.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="sb-btn-primary" disabled={manualBusy} onClick={() => void recordManual()}>I already sent it</button>
+            <button type="button" className="sb-btn-secondary" disabled={manualBusy} onClick={() => setConfirmManual(false)}>Cancel</button>
+          </div>
+        </div>
+      : <button type="button" aria-label={`Record manual send for ${recipient.prospect.name}`} className="sb-btn-secondary" onClick={() => setConfirmManual(true)}>Record manual send</button>)}
+    {manualError && <p role="alert" className="text-sm text-[var(--danger)]">{manualError}</p>}
+    {canManage && recipient.status === "needs_contact" && campaign.status === "draft" ? <BuyerContactLinker artistId={artistId} prospectId={recipient.prospect.id} contacts={contacts} onLinked={(contact) => onUpdate(campaign.id, recipient.id, { contactId: contact.id })} /> : null}{canManage && (recipient.status === "drafted" || recipient.status === "sent") ? <><input aria-label={`Follow-up date for ${recipient.prospect.name}`} type="date" className="sb-input w-36 py-2 text-xs" value={date} onChange={(event) => setDate(event.target.value)} onBlur={() => { if (campaignFollowUpDueAtChanged(recipient.followUpDueAt, date)) void onUpdate(campaign.id, recipient.id, { followUpDueAt: campaignFollowUpDueAtWrite(date) }); }} />{recipient.followUpDueAt ? (() => { const due = describeTaskDueDate(recipient.followUpDueAt); return due ? <span className="text-xs text-[var(--text-muted)]" data-testid={`campaign-followup-${recipient.id}`}>Follow-up {due.label}{due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}</span> : null; })() : null}</> : null}{canSetOutcome ? <><button aria-label={`Mark ${recipient.prospect.name} as replied`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "replied" })}>Replied</button><button aria-label={`Mark ${recipient.prospect.name} as declined`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "declined" })}>Declined</button><button aria-label={`Mark ${recipient.prospect.name} as booked`} type="button" className="sb-btn-secondary py-2 text-xs" disabled={busy === `recipient-${recipient.id}`} onClick={() => void onUpdate(campaign.id, recipient.id, { status: "booked" })}>Booked</button></> : null}</div></article>;
 }

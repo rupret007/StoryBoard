@@ -145,7 +145,7 @@ export async function assertFollowUpStillAllowed(
     const to = messages[index]!.to;
     let reason: ExecutionStopReason | null = null;
     if (!row) reason = "missing";
-    else if (row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
+    else if (row.manualSendReportedAt || row.followUpCount !== followUp.step - 1 || !pending.has(recipientId)) reason = "stale";
     else if (row.replies.length) reason = "replied";
     else {
       const original = sentPitches.findLast((pitch) => pitch.recipientId === recipientId && !isFollowUpPayload(pitch.approval.payload));

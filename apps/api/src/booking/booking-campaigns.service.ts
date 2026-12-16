@@ -426,6 +426,42 @@ export class BookingCampaignsService {
     });
   }
 
+  async recordManualSend(
+    artistId: string, campaignId: string, recipientId: string,
+    actorLabel: string, actorOperatorId: string, undo = false
+  ) {
+    return this.prisma.client.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT r."id" FROM "BookingCampaignRecipient" r
+        JOIN "BookingCampaign" c ON c."id" = r."campaignId"
+        JOIN "BookingProspect" p ON p."id" = r."prospectId" AND p."artistId" = c."artistId"
+        WHERE r."id" = ${recipientId} AND r."campaignId" = ${campaignId} AND c."artistId" = ${artistId}
+        FOR UPDATE OF r
+      `;
+      if (!locked.length) throw new NotFoundException("Campaign recipient not found");
+      const current = await tx.bookingCampaignRecipient.findUniqueOrThrow({
+        where: { id: recipientId }, include: { deliveries: { select: { artistId: true, status: true } } }
+      });
+      if (undo && !current.manualSendReportedAt) return { id: current.id, manualSendReportedAt: null };
+      if (!undo && current.manualSendReportedAt) return { id: current.id, manualSendReportedAt: current.manualSendReportedAt };
+      if (!undo && (current.status !== "drafted" || !current.deliveries.length ||
+        current.deliveries.some((delivery) => delivery.artistId !== artistId || delivery.status !== "drafted"))) {
+        throw new BadRequestException("Only a completed draft without pending or sent deliveries can be recorded as manually sent");
+      }
+      const updated = await tx.bookingCampaignRecipient.update({
+        where: { id: recipientId }, data: { manualSendReportedAt: undo ? null : new Date() }, select: { id: true, manualSendReportedAt: true }
+      });
+      await this.audit.log({
+        artistId, aggregateType: "BookingCampaignRecipient", aggregateId: recipientId,
+        action: undo ? "booking_campaign.manual_send_removed" : "booking_campaign.manual_send_recorded",
+        actorLabel, actorOperatorId, metadata: {
+          campaignId, reportedAt: (undo ? current.manualSendReportedAt : updated.manualSendReportedAt)?.toISOString() ?? null
+        }
+      }, tx);
+      return updated;
+    });
+  }
+
   async patchRecipient(
     artistId: string,
     campaignId: string,
@@ -441,7 +477,7 @@ export class BookingCampaignsService {
     });
     if (!current) throw new NotFoundException("Campaign recipient not found");
     if (
-      campaign.approvalRequestId &&
+      (campaign.approvalRequestId || current.manualSendReportedAt) &&
       (input.contactId !== undefined || input.opportunityId !== undefined)
     ) {
       throw new BadRequestException(
@@ -556,6 +592,7 @@ export class BookingCampaignsService {
             const recipients = campaign.recipients.filter(
               (recipient) =>
                 recipient.status === expectedRecipientStatus &&
+                !recipient.manualSendReportedAt &&
                 (!retryingRejected || rejectedRecipients.has(recipient.id)) &&
                 (!wanted || wanted.has(recipient.id))
             );
@@ -709,7 +746,8 @@ export class BookingCampaignsService {
                 where: {
                   id: { in: recipientIds },
                   campaignId,
-                  status: expectedRecipientStatus
+                  status: expectedRecipientStatus,
+                  manualSendReportedAt: null
                 },
                 data: {
                   status: BookingCampaignRecipientStatus.approval_requested

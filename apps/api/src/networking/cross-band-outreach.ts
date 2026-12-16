@@ -22,7 +22,7 @@ export async function crossBandOutreach(
   const siblings = memberships.map((row) => row.artistId).filter((id) => id !== artistId);
   if (!siblings.length) return new Set();
   const since = new Date(now.getTime() - 14 * DAY_MS);
-  const [approvals, touches, pitches, sentPitches, deliveries] = await Promise.all([
+  const [approvals, touches, pitches, sentPitches, deliveries, manualReports] = await Promise.all([
     db.approvalRequest.findMany({
       where: {
         artistId: { in: siblings },
@@ -51,6 +51,13 @@ export async function crossBandOutreach(
         OR: [{ sentAt: { gte: since } }, { attemptedAt: { gte: since } }]
       },
       select: { recipient: { select: { contact: { select: { email: true, artistId: true } } } } }
+    }),
+    db.bookingCampaignRecipient.findMany({
+      where: {
+        manualSendReportedAt: { gte: since }, campaign: { artistId: { in: siblings } },
+        prospect: { artistId: { in: siblings } }
+      },
+      select: { campaign: { select: { artistId: true } }, contact: { select: { email: true, artistId: true } } }
     })
   ]);
   const matches = new Set<string>();
@@ -67,6 +74,9 @@ export async function crossBandOutreach(
   for (const delivery of deliveries) {
     const contact = delivery.recipient?.contact;
     if (contact && siblings.includes(contact.artistId)) note(contact.email);
+  }
+  for (const report of manualReports) {
+    if (report.contact?.artistId === report.campaign.artistId) note(report.contact.email);
   }
   for (const touch of touches) note(touch.sentTo);
   for (const pitch of [...pitches, ...sentPitches]) note(pitch.targetEmail);

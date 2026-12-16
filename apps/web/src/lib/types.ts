@@ -193,6 +193,7 @@ export type BookingCampaignRecipient = {
   outcomeNote?: string | null;
   outcomeKind?: string | null;
   followUpDueAt?: string | null;
+  manualSendReportedAt?: string | null;
   followUpTaskId?: string | null;
   prospect: BookingProspect;
   contact?: Contact | null;

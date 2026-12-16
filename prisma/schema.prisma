@@ -1538,6 +1538,7 @@ model BookingCampaignRecipient {
   outcomeNote    String?
   outcomeKind    String?
   followUpDueAt  DateTime?
+  manualSendReportedAt   DateTime?
   followUpTaskId String?                        @unique
   followUpCount  Int                            @default(0)
   lastFollowUpAt DateTime?

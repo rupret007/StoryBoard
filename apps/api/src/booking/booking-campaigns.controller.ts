@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -178,6 +179,31 @@ export class BookingCampaignsController {
       operator.email,
       operator.id
     );
+  }
+
+  @Post(":id/recipients/:recipientId/manual-send")
+  async recordManualSend(
+    @Param("id") id: string, @Param("recipientId") recipientId: string,
+    @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest, @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    if (!z.object({ confirmed: z.literal(true) }).strict().safeParse(body).success) {
+      throw new BadRequestException("Confirm that you already sent the draft");
+    }
+    return this.campaigns.recordManualSend(artistId, id, recipientId, operator.email, operator.id);
+  }
+
+  @Delete(":id/recipients/:recipientId/manual-send")
+  async removeManualSend(
+    @Param("id") id: string, @Param("recipientId") recipientId: string,
+    @CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    return this.campaigns.recordManualSend(artistId, id, recipientId, operator.email, operator.id, true);
   }
 
   @Patch(":id/recipients/:recipientId")
