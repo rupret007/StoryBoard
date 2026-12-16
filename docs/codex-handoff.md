@@ -23,6 +23,15 @@ field validation. Preserve that distinction when continuing.
 
 ## Delivery state (what already exists)
 
+### Cross-band outreach warnings
+
+Network displays a generic advisory when an exact normalized recipient
+matches open or recent outreach in another band owned by the signed-in
+operator. Sibling details stay private. The warning does not change approval
+or send behavior. See [the runbook](developer-runbook.md#cross-band-outreach-warnings)
+and [validation record](cross-band-outreach-goal.md).
+
+
 ### Networking intel v1
 
 Bands, promoters, venue people, and scene connectors live on `/network` (under More) and on a Command center card, **Start a conversation**. Warmth, priority, and the next step are computed on read: warmth decays with a 45-day half-life, and priority weighs reach, shared rooms, open reciprocity, genre overlap, and introducer warmth. A hello or a nudge is a Gmail draft approval (`outbound_email_batch` with only `drafts`). Nothing is scheduled and nothing sends. Replies are logged by hand. Discovery stores Ticketmaster event titles as `recentActs` and can turn them into suggested bands; manual add is the main path. Design: [`networking-intel-design.md`](networking-intel-design.md). Build notes: [`networking-intel-build-notes.md`](networking-intel-build-notes.md).

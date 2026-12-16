@@ -1877,3 +1877,18 @@ pnpm preflight
   `ApprovalReconciliation`, the composite Approval/artist ownership constraint,
   artist-scoped idempotency, and the one-terminal-result invariant; deploy it
   before recording provider checks.
+
+
+## Cross-band outreach warnings
+
+Network list and detail responses include `otherOwnedBandOverlap` for the
+signed-in operator. The signal is available only when that operator owns the
+current band and the other band. It contains no sibling band identifiers,
+messages or contact details. The warning is advisory and does not authorize
+or send email.
+
+The check compares normalized recipient addresses against open outbound
+approvals, recorded network sends, campaign deliveries and first-pitch actions.
+Recent activity uses a 14-day window. First-pitch actions use their last
+updated time because the action has no dedicated send timestamp. Unrecorded
+external mail cannot be detected. See [the goal and validation record](cross-band-outreach-goal.md).
