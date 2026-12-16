@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { FastifyAdapter } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
@@ -58,7 +58,7 @@ async function bookingDayApp(client, artistId, mailbox, sessionSecret, sendMessa
       assert.equal(id, artistId);
       // Sync requires the connected Gmail mode. All three mail operations
       // still run entirely inside the simulated mailbox.
-      return { ...mockAdapters, gmail: {
+      return { ...mockAdapters, gmailReplyTracking: { kind: "band", mailboxId: createHash("sha256").update("band@example.test").digest("hex") }, gmail: {
         id: "gmail", mode: "real",
         sendMessage,
         draftMessage: mailbox.draftMessage.bind(mailbox),
