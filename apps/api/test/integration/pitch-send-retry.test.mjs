@@ -56,7 +56,7 @@ async function fixture(sendMessage, emails) {
   const approve = (id) => approvals.approve(artistId, id, actor);
   const execute = (id) => approvals.executeApproved(artistId, id, actor);
   const updateContact = (id, email) => contacts.update(artistId, id, { email }, actor);
-  return { prepare, inspect, approve, execute, updateContact };
+  return { artistId, prisma, approvals, prepare, inspect, approve, execute, updateContact };
 }
 
 test("an approved pitch batch stops before sending when a CRM email changes", async () => {
@@ -152,4 +152,41 @@ test("a dropped connection leaves the original pitch unconfirmed and blocks an u
   assert.equal((await prepare()).approval.id, first.approval.id);
   await assert.rejects(() => execute(first.approval.id), /previously failed/);
   assert.equal(sends, 2);
+});
+
+test("a rejected follow-up leaves the schedule unchanged while an uncertain one requires reconciliation", async () => {
+  const { BookingFollowUpsService } = await load("booking/booking-follow-ups.service");
+  let phase = "initial";
+  const { artistId, prisma, approvals, prepare, inspect, approve, execute } = await fixture(async ({ to }) => {
+    if (phase === "follow-up") {
+      if (to === "rejected@example.test") throw Object.assign(new Error("private provider detail"), {
+        response: { status: 403, data: { error: { code: 403 } } }
+      });
+      throw new Error("private connection detail");
+    }
+    return { messageId: `message-${to}`, threadId: `thread-${to}`, preview: "" };
+  }, ["rejected@example.test", "uncertain@example.test"]);
+  const initial = await prepare();
+  await approve(initial.approval.id);
+  assert.equal((await execute(initial.approval.id)).status, "executed");
+  const recipients = (await inspect()).recipients;
+  const dueAt = new Date(Date.now() - 86400000);
+  await prisma.client.bookingCampaignRecipient.updateMany({
+    where: { id: { in: recipients.map(({ id }) => id) } },
+    data: { followUpDueAt: dueAt }
+  });
+  const followUps = new BookingFollowUpsService(prisma, approvals);
+  const prepared = await followUps.prepare(artistId, { recipientIds: recipients.map(({ id }) => id) }, actor);
+  const approval = prepared.approvals[0].approval;
+  await approve(approval.id);
+  phase = "follow-up";
+  const result = await execute(approval.id);
+  assert.deepEqual(result.payload.executionResult.sent.map(({ status }) => status).sort(), ["failed", "unknown"]);
+  assert.doesNotMatch(JSON.stringify(result.payload.executionResult), /private/);
+  for (const recipient of recipients) {
+    const saved = await prisma.client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: recipient.id } });
+    assert.equal(saved.followUpCount, 0);
+    assert.equal(saved.followUpDueAt.toISOString(), dueAt.toISOString());
+  }
+  assert.equal(await prisma.client.task.count({ where: { artistId, sourceKey: { startsWith: `follow_up_unconfirmed:${approval.id}:` } } }), 1);
 });

@@ -103,3 +103,11 @@ test("an approved draft reply fails closed when Gmail is read-only and real Gmai
   );
   assert.doesNotThrow(() => guard.assertReadonlyGrantDoesNotSimulate("outbound_email_batch", { mode: "mock", source: "mock" }, false));
 });
+
+test("delivery failures distinguish confirmed rejection from uncertainty without storing provider details", () => {
+  const rejected = { response: { status: 403, data: { error: { code: 403, message: "private detail" } } } };
+  assert.deepEqual(guard.classifyGmailDeliveryFailure(rejected), { status: "failed", error: "Gmail rejected this email." });
+  for (const error of [new Error("private detail"), { response: { status: 503 } }, { response: { status: 403 } }]) {
+    assert.deepEqual(guard.classifyGmailDeliveryFailure(error), { status: "unknown", error: "Gmail did not confirm this email was sent." });
+  }
+});

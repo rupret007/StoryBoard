@@ -14,6 +14,13 @@ export function isConfirmedGmailRejection(error: unknown): boolean {
     detail !== null && typeof detail === "object" && "code" in detail && detail.code === status;
 }
 
+/** Keep provider details out of persisted results and distinguish safe failures from uncertain sends. */
+export function classifyGmailDeliveryFailure(error: unknown): { status: "failed" | "unknown"; error: string } {
+  return isConfirmedGmailRejection(error)
+    ? { status: "failed", error: "Gmail rejected this email." }
+    : { status: "unknown", error: "Gmail did not confirm this email was sent." };
+}
+
 export type GmailCredentialSource = "artist" | "env" | "mock";
 
 export type GmailReadiness = {
