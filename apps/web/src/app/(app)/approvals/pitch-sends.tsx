@@ -54,6 +54,12 @@ export function personalMailboxNeedsReconnect(cause: unknown): boolean {
 }
 
 
+export function mailboxReconnectStep(cause: unknown): string | null {
+  if (unverifiedBandMailbox(cause)) return BAND_MAILBOX_RECONNECT_STEP;
+  if (personalMailboxNeedsReconnect(cause)) return PERSONAL_MAILBOX_RECONNECT_STEP;
+  return null;
+}
+
 export function sendRefusal(cause: unknown): SendRefusal | null {
   const { status, message } = record(cause);
   if (personalMailboxNeedsReconnect(cause)) {

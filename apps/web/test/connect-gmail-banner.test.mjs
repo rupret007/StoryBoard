@@ -147,3 +147,12 @@ test("members are directed to a band owner when campaign mailbox verification is
   assert.match(JSON.stringify(elements(tree)), /Ask a band owner to reconnect band Gmail/);
   assert.ok(!links(tree).some((href) => !href.includes("purpose=personal")));
 });
+
+test("an unused personal account does not hide the band campaign warning", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true, accountLabel: null },
+    personalGoogleConnection: { status: "active", accountLabel: "me@example.test", useForSending: false } });
+  f.render(props); f.effect(); await settle();
+  const tree = JSON.stringify(elements(f.render(props)));
+  assert.match(tree, /Reconnect band Gmail to verify its mailbox/);
+  assert.doesNotMatch(tree, /Choose Use my Gmail/);
+});

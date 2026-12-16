@@ -71,12 +71,12 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
   const sender = personalSelected ? (personal.accountLabel ?? "Your Gmail") :
     band === "connected" ? (data.googleConnection.accountLabel ?? "Band Gmail") : null;
   const reconnectSender = personalSelected ? !senderReady : band === "reconnect";
-  const senderGuidance = personal?.status === "active" && !personalSelected
-    ? "Choose Use my Gmail under Manage email accounts before approving a send."
-    : campaignVerificationNeeded && configured
+  const senderGuidance = campaignVerificationNeeded && configured
       ? canConnectBand
         ? "Reconnect band Gmail to verify its mailbox before drafting or sending campaign pitches."
         : "Ask a band owner to reconnect band Gmail to verify its mailbox before drafting or sending campaign pitches."
+    : personal?.status === "active" && !personalSelected
+      ? "Choose Use my Gmail under Manage email accounts before approving a send."
     : !configured
       ? "Gmail connection is unavailable in this session. Check Google sign-in or server configuration."
       : reconnectSender

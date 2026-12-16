@@ -17,7 +17,7 @@ import { GrokBotReviewDetails } from "@/components/grok-bot-review-details";
 import { scopedApiFetch } from "@/lib/api";
 import { approvalEmailPreviews, approvalOneStep, calendarHoldBatchPayloadSchema, formatRecordedShowTime, GROKBOT_RESULT_REVIEW_ACTION, grokBotReviewResultSchema, operatorActionErrorMessage, savedPitchRefusalText, SHOW_PROMOTION_APPROVAL, showPromotionHref, UNCONFIRMED_APPROVAL_DECISION } from "@storyboard/shared";
 import { ApprovalAgeNote, ApprovalEmailPreview, ApprovalPitchFit } from "./approval-email-preview";
-import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
+import { BAND_MAILBOX_RECONNECT_STEP, PERSONAL_MAILBOX_RECONNECT_STEP, mailboxReconnectStep, personalMailboxNeedsReconnect, unverifiedBandMailbox, PitchSendResults, SendCheckbox, SendSelection, pitchSendChoice, usePitchSends } from "./pitch-sends";
 import type {
   ApprovalLifecycleItem,
   ApprovalReconciliation,
@@ -70,7 +70,9 @@ export function ApprovalsClient({
       router.refresh();
       return true;
     } catch (error) {
-      setActionError(savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
+      const reconnect = mailboxReconnectStep(error);
+      setActionError(reconnect ? `Nothing was sent. ${reconnect}`
+        : savedPitchRefusalText(error) ?? operatorActionErrorMessage(error, failureMessage));
       return false;
     } finally {
       setBusyId(null);

@@ -526,3 +526,20 @@ test("a draft refusal identifies the selected personal mailbox", async () => {
   const alert = all(render(component, queue([draft]))).find((node) => node.props.role === "alert");
   assert.match(words(alert), /Nothing was sent. Reconnect your Gmail/i);
 });
+
+test("executing an approved draft shows mailbox recovery guidance", async () => {
+  for (const [error, expected] of [
+    [unverifiedMailbox(), /Nothing was sent. Reconnect band Gmail/i],
+    [Object.assign(new Error("Your selected Gmail needs reconnecting. No email was sent."), { status: 503 }),
+      /Nothing was sent. Reconnect your Gmail/i]
+  ]) {
+    const draft = approval({ actionType: "outbound_email_batch", status: "approved",
+      capabilities: { canApprove: false, canReject: false, canExecute: true, canReconcile: false, canRetry: false } });
+    const { component } = load({ respond: async () => { throw error; } });
+    const q = { ...queue([]), readyToExecute: [draft] };
+    button(render(component, q), "Execute").props.onClick();
+    await settle();
+    const alert = all(render(component, q)).find((node) => node.props.role === "alert");
+    assert.match(words(alert), expected);
+  }
+});
