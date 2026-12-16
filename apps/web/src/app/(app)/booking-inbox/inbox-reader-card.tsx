@@ -71,17 +71,32 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
   const [drafted, setDrafted] = useState<Record<string, Drafted>>({});
   const [error, setError] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
-  const [turnedOff, setTurnedOff] = useState(false);
+  const [turnedOff, setTurnedOff] = useState<"revoked" | "unconfirmed" | "already-off" | null>(null);
+
+  const offNotice = turnedOff ? (
+    <div role="status" className="space-y-2 text-sm">
+      <p>Inbox reading is off. {turnedOff === "unconfirmed"
+        ? "Google revocation could not be confirmed. Review StoryBoard access in your Google Account settings. "
+        : turnedOff === "already-off" ? "It was already off when checked. "
+          : "Google access was revoked. "}Reconnect Gmail to keep drafting pitches.</p>
+      {artistId && <a className="sb-btn-secondary min-h-11" href={`${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`}>Reconnect Gmail</a>}
+    </div>
+  ) : null;
+
+  if (turnedOff) {
+    return <SurfaceCard><h2 className="text-lg font-semibold">Inbox</h2>{offNotice}</SurfaceCard>;
+  }
 
   if (loadError) {
     return (
       <SurfaceCard>
         <h2 className="text-lg font-semibold">Inbox</h2>
+        {offNotice}
         <p role="alert" className="text-sm text-rose-200">The inbox could not be loaded. A missing list is not an empty inbox. Reload to try again.</p>
       </SurfaceCard>
     );
   }
-  if (!view) return null;
+  if (!view) return offNotice;
 
   const connectHref = artistId
     ? `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}&access=inbox_read`
@@ -107,10 +122,9 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
     setBusyId("turn-off");
     setError(null);
     try {
-      await api<{ ok: true }>("/inbox-reader/turn-off", { method: "POST", json: {} });
-      setTurnedOff(true);
+      const result = await api<{ ok: true; revoked: boolean; wasOn: boolean }>("/inbox-reader/turn-off", { method: "POST", json: {} });
+      setTurnedOff(!result.wasOn ? "already-off" : result.revoked ? "revoked" : "unconfirmed");
       setConfirmOff(false);
-      router.refresh();
     } catch (cause) {
       setError(reasonOf(cause, "Inbox reading could not be turned off. Reload to check, then try again."));
     } finally {
@@ -129,7 +143,7 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
           Booking mail from the last {view.windowDays} days, sorted by what it needs. Reading never sends, marks mail read or changes labels.
         </p>
         {view.previewReason ? <p className="text-sm text-amber-200">{PREVIEW_COPY[view.previewReason]}</p> : null}
-        {turnedOff ? <p role="status" className="text-sm">Inbox reading is off and StoryBoard was signed out of Gmail for this band. Reconnect Gmail to keep drafting pitches.</p> : null}
+        {offNotice}
         {error ? <p role="alert" className="text-sm text-rose-200">{error}</p> : null}
 
         {!turnedOff && (view.status === "not_connected" || view.status === "read_not_granted" || view.status === "reconnect_required") ? (
@@ -207,7 +221,7 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
         {view.canTurnOff && isOwner && !turnedOff ? (
           confirmOff ? (
             <div className="space-y-2 rounded-lg border border-amber-500/30 p-3">
-              <p className="text-sm">Turning this off signs StoryBoard out of Gmail for this band and deletes the saved access. Reconnect Gmail afterwards to keep drafting pitches.</p>
+              <p className="text-sm">Turning this off attempts to revoke StoryBoard’s Google access and deletes this band’s saved connection. Other personal or band connections using the same Google account may also need to reconnect. Reconnect Gmail to keep drafting pitches.</p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <button type="button" className="sb-btn-secondary min-h-11" disabled={busyId !== null} onClick={() => void turnOff()}>
                   {busyId === "turn-off" ? "Turning off…" : "Turn off inbox reading"}
