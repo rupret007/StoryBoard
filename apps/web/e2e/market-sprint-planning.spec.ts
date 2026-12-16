@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+
+const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+
+test("a band can save and edit a market sprint's dates and targets", async ({ page }) => {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web }, data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Sprint planning test" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const selected = await page.request.post(`${api}/auth/session/artist`, {
+    headers: { origin: web }, data: { artistId }
+  });
+  expect(selected.ok()).toBe(true);
+  await page.goto("/market-sprints");
+  await page.getByLabel("Sprint name", { exact: true }).fill("OKC spring");
+  await page.getByLabel("City", { exact: true }).fill("Oklahoma City");
+  await page.getByLabel("Region / state").fill("OK");
+  await page.getByLabel("Start date").fill("2027-01-01");
+  await page.getByLabel("End date").fill("2027-03-31");
+  await page.getByLabel("Qualified leads").fill("8");
+  await page.getByLabel("Outreach", { exact: true }).fill("5");
+  await page.getByLabel("Bookings", { exact: true }).fill("2");
+  const [created] = await Promise.all([
+    page.waitForResponse((response) => response.url() === `${api}/market-sprints` && response.request().method() === "POST"),
+    page.getByRole("button", { name: "Create sprint" }).click()
+  ]);
+  expect(created.ok(), await created.text()).toBe(true);
+  const sprint = await created.json();
+  expect(sprint).toMatchObject({ targetDateWindowStart: "2027-01-01T00:00:00.000Z",
+    targetDateWindowEnd: "2027-03-31T00:00:00.000Z", targetQualifiedCount: 8, targetOutreachCount: 5, targetBookedCount: 2 });
+  await page.getByRole("button", { name: "Edit plan" }).click();
+  const edit = page.locator("form").filter({ has: page.getByRole("button", { name: "Save plan" }) });
+  await expect(edit.getByLabel("Start date")).toHaveValue("2027-01-01");
+  await edit.getByLabel("Bookings", { exact: true }).fill("");
+  await edit.getByLabel("Outreach", { exact: true }).fill("6");
+  const [updated] = await Promise.all([
+    page.waitForResponse((response) => response.url() === `${api}/market-sprints/${sprint.id}` && response.request().method() === "PATCH"),
+    edit.getByRole("button", { name: "Save plan" }).click()
+  ]);
+  expect(updated.ok(), await updated.text()).toBe(true);
+  expect(updated.request().postDataJSON()).toEqual({ targetOutreachCount: 6, targetBookedCount: null });
+  expect(await updated.json()).toMatchObject({ targetOutreachCount: 6, targetBookedCount: null });
+  await expect(page.getByText(/Targets: 8 qualified/)).toBeVisible();
+});

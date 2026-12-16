@@ -267,6 +267,8 @@ export type BookingMarketSprint = {
   region?: string | null;
   country?: string | null;
   status: "draft" | "active" | "completed" | "abandoned";
+  targetDateWindowStart?: string | null;
+  targetDateWindowEnd?: string | null;
   targetQualifiedCount?: number | null;
   targetOutreachCount?: number | null;
   targetBookedCount?: number | null;
