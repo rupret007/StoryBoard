@@ -187,6 +187,95 @@ Stream logs:
 pnpm infra:logs
 ```
 
+### Guarded Nuc releases
+
+The self-hosted Nuc uses a user-level systemd timer to check the latest
+`quality.yml` run on `main` every five minutes. The release service requires
+that run to succeed and its SHA to match the current main head. It invokes the
+host's `~/storyboard-demo/release-verified.sh` for a different eligible SHA.
+The script builds in isolation, checks a backup and restore rehearsal, applies
+compatible migrations, switches the app, and verifies health. A failed cutover
+rolls the application back while preserving current writes.
+
+Inspect the timer, service journal and deployed SHA from the Nuc user session.
+
+```bash
+systemctl --user list-timers --all storyboard-auto-release.timer
+systemctl --user status storyboard-auto-release.service --no-pager
+journalctl --user -u storyboard-auto-release.service -n 50 --no-pager
+cat ~/storyboard-demo/run/built.sha
+bash ~/storyboard-demo/status.sh
+```
+
+The watcher and unit templates live in [`ops/nuc-release`](../ops/nuc-release).
+The private `release-verified.sh`, environment, data and toolchain are
+provisioned separately on the Nuc. The watcher expects the Nuc's GitHub CLI
+and Node paths. Review those paths before installing on another host.
+
+To install a reviewed watcher revision, disable the timer and wait for the
+service to become idle first. From the reviewed checkout on the Nuc, install
+the files and reload the user manager.
+
+```bash
+systemctl --user disable --now storyboard-auto-release.timer
+systemctl --user status storyboard-auto-release.service --no-pager
+# Continue only after the service is idle.
+install -m 700 ops/nuc-release/auto-release.sh ~/storyboard-demo/auto-release.sh
+install -m 644 ops/nuc-release/storyboard-auto-release.service ~/.config/systemd/user/
+install -m 644 ops/nuc-release/storyboard-auto-release.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+~/storyboard-demo/auto-release.sh --check
+systemctl --user enable --now storyboard-auto-release.timer
+```
+
+The timer skips an already-live SHA. A failed automatic release records `run/auto-failed-<sha>`
+and creates `run/auto-release-paused`, which blocks subsequent automatic
+releases until reviewed. The release script may also record `run/failed-<sha>`
+after a failed cutover. An interrupted release leaves `run/auto-release-in-progress`
+and blocks retries until reviewed. These files live under `~/storyboard-demo`.
+
+The release script verifies the current main SHA and successful Quality jobs
+even when invoked manually. It refuses migration changes by default. The
+`--compatible-migrations` flag is an operator attestation that the previous
+application can safely use the migrated schema and any new writes. Application
+rollback does not reverse database migrations. A failed rollback can require
+manual recovery.
+
+For an incident, disable the timer durably and inspect the service. If it is
+activating, let the release finish and inspect its journal. Avoid interrupting
+a migration or cutover.
+
+```bash
+systemctl --user disable --now storyboard-auto-release.timer
+systemctl --user status storyboard-auto-release.service --no-pager
+loginctl show-user "$USER" -p Linger
+```
+
+The user manager needs lingering for operation after logout. The host and WSL
+distribution must also be running. Check the private release directory under
+`~/storyboard-demo/archive` for logs, the backup and `SHA256SUMS`. A checksum
+checks integrity and cannot establish that restoring is safe. Preserve the
+current database and stop writes before any incident-approved restore, since
+an older backup omits later writes.
+
+The release script takes its own exclusive release lock. Keep the timer disabled
+and confirm the service is idle throughout manual recovery.
+
+An operator should verify the running SHA, API and web health, database
+migration state and protected records before retrying. After incident review,
+archive the applicable pause, in-progress and failure markers, select the current main SHA
+with successful Quality, and invoke the verified script if a retry is needed.
+
+```bash
+bash ~/storyboard-demo/status.sh
+# Set SHA to the reviewed full main SHA with successful Quality.
+bash ~/storyboard-demo/release-verified.sh "$SHA"
+```
+
+Add `--compatible-migrations` only after the compatibility review described
+above. After recovery and health verification, re-enable the timer with
+`systemctl --user enable --now storyboard-auto-release.timer`.
+
 ### Containerized local demo
 
 The existing `docker-compose.yml` starts infrastructure for host-based `pnpm`
