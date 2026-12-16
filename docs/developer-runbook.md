@@ -231,7 +231,8 @@ systemctl --user enable --now storyboard-auto-release.timer
 The timer skips an already-live SHA. A failed automatic release records `run/auto-failed-<sha>`
 and creates `run/auto-release-paused`, which blocks subsequent automatic
 releases until reviewed. The release script may also record `run/failed-<sha>`
-after a failed cutover. These files live under `~/storyboard-demo`.
+after a failed cutover. An interrupted release leaves `run/auto-release-in-progress`
+and blocks retries until reviewed. These files live under `~/storyboard-demo`.
 
 The release script verifies the current main SHA and successful Quality jobs
 even when invoked manually. It refuses migration changes by default. The
@@ -257,9 +258,12 @@ checks integrity and cannot establish that restoring is safe. Preserve the
 current database and stop writes before any incident-approved restore, since
 an older backup omits later writes.
 
+The release script takes its own exclusive release lock. Keep the timer disabled
+and confirm the service is idle throughout manual recovery.
+
 An operator should verify the running SHA, API and web health, database
 migration state and protected records before retrying. After incident review,
-archive the applicable pause and failure markers, select the current main SHA
+archive the applicable pause, in-progress and failure markers, select the current main SHA
 with successful Quality, and invoke the verified script if a retry is needed.
 
 ```bash
