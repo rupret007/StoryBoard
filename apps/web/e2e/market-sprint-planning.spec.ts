@@ -4,6 +4,7 @@ const api = (process.env.E2E_API_URL ?? "http://127.0.0.1:4000").replace(/\/$/, 
 const web = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
 test("a band can save and edit a market sprint's dates and targets", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${api}/auth/dev/login`);
   const me = await (await page.request.get(`${api}/auth/me`)).json();
   const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
@@ -49,6 +50,7 @@ test("a band can save and edit a market sprint's dates and targets", async ({ pa
   await expect(page.getByText("Qualified: 0 / 8")).toBeVisible();
   await expect(page.getByText("Prospects contacted in StoryBoard: 0 / 6")).toBeVisible();
   await expect(page.getByText("Confirmed bookings: 0 / no target")).toBeVisible();
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/10-sprint-progress.png", fullPage: true });
   await Promise.all([
     page.waitForResponse((response) => response.url() === `${api}/market-sprints/${sprint.id}/progress` && response.ok()),
     page.getByRole("button", { name: "Refresh progress" }).click()
