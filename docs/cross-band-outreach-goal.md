@@ -33,3 +33,5 @@ Claude identified a mixed-campaign false positive and an age limit on open pitch
 - The first visual run lacked local Chromium libraries and test service configuration. The successful rerun used locally extracted Ubuntu libraries and disposable PostgreSQL and Redis.
 - Node 22.23.3 was used. The repository specifies 22.22.x.
 - No live deployment, messages or production data changes were made.
+
+Final release review added a 14-day warning for executed draft-only approvals, which may still be sent manually. Executed send batches use per-recipient delivery records. Both outbound action types use the shared drafts[].message.to string schema.

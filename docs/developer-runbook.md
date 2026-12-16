@@ -1888,7 +1888,7 @@ messages or contact details. The warning is advisory and does not authorize
 or send email.
 
 The check compares normalized recipient addresses against open outbound
-approvals, recorded network sends, campaign deliveries and first-pitch actions.
+approvals, recently created Gmail drafts, recorded network sends, campaign deliveries and first-pitch actions.
 Recent activity uses a 14-day window. First-pitch actions use their last
 updated time because the action has no dedicated send timestamp. Unrecorded
 external mail cannot be detected. See [the goal and validation record](cross-band-outreach-goal.md).

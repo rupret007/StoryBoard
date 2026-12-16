@@ -53,3 +53,13 @@ test('campaign delivery never flags other recipients in a batch', async () => {
   const matches = await crossBandOutreach(db, 'a', 'operator', ['unrelated@example.com', 'd@example.com'], now);
   assert.deepEqual([...matches], ['d@example.com']);
 });
+
+test('recent executed draft approvals remain visible without counting whole sent batches', async () => {
+  const { db, calls } = fixture([{ artistId: 'a' }, { artistId: 'b' }]);
+  await crossBandOutreach(db, 'a', 'operator', ['a@example.com'], now);
+  const query = calls.find(([kind]) => kind === 'approvals')[1].where;
+  assert.deepEqual(query.OR[1], {
+    actionType: 'outbound_email_batch', status: 'executed',
+    updatedAt: { gte: new Date('2026-12-02T12:00:00Z') }
+  });
+});
