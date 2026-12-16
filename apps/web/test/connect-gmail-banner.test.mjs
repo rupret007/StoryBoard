@@ -64,3 +64,38 @@ test("status loading is isolated by artist and personal and band controls are se
   const f = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false } });
   assert.equal(f.render(props), null);
 });
+
+test("missing sender explains how to connect before sending", async () => {
+  const f = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false } });
+  f.render(props); f.effect(); await settle();
+  const tree = elements(f.render(props));
+  assert.match(JSON.stringify(tree), /No sender selected/);
+  assert.match(JSON.stringify(tree), /Connect your Gmail or band Gmail/);
+  assert.ok(tree.some(({ type, props: p }) => type === "details" && p.open === true));
+});
+
+test("a revoked selected personal account does not imply the band account will send", async () => {
+  const f = fixture({ googleConnection: { status: "active", hasEncryptedSecrets: true, accountLabel: "band@example.test" },
+    personalGoogleConnection: { status: "reconnect_required", accountLabel: "me@example.test", useForSending: true } });
+  f.render(props); f.effect(); await settle();
+  const tree = JSON.stringify(elements(f.render(props)));
+  assert.match(tree, /Sender needs reconnecting/);
+  assert.doesNotMatch(tree, /Sending as band@example.test|Sending as me@example.test/);
+});
+
+test("an unselected active personal account can be chosen", async () => {
+  const f = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false },
+    personalGoogleConnection: { status: "active", accountLabel: "me@example.test", useForSending: false } });
+  f.render(props); f.effect(); await settle();
+  const tree = JSON.stringify(elements(f.render(props)));
+  assert.match(tree, /Choose Use my Gmail/);
+  assert.doesNotMatch(tree, /Sending as me@example.test/);
+});
+
+test("unavailable OAuth does not advise connecting", async () => {
+  const f = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false }, googleOauthConfigured: false });
+  f.render(props); f.effect(); await settle();
+  const tree = elements(f.render(props));
+  assert.match(JSON.stringify(tree), /Gmail connection is unavailable/);
+  assert.ok(tree.some(({ type, props: p }) => type === "details" && !p.open));
+});

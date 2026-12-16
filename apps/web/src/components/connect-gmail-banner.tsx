@@ -67,16 +67,31 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
   const personalSelected = personal?.useForSending === true;
   const configured = data.googleOauthConfigured !== false && !data.googleConnectBlocked;
   const base = `${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`;
+  // A selected personal grant takes precedence even when it needs reconnecting.
+  const senderReady = personalSelected ? personal.status === "active" : band === "connected";
   const sender = personalSelected ? (personal.accountLabel ?? "Your Gmail") :
-    band === "connected" ? (data.googleConnection.accountLabel ?? "Band Gmail") : "No Gmail selected";
+    band === "connected" ? (data.googleConnection.accountLabel ?? "Band Gmail") : null;
+  const reconnectSender = personalSelected ? !senderReady : band === "reconnect";
+  const senderGuidance = personal?.status === "active" && !personalSelected
+    ? "Choose Use my Gmail under Manage email accounts before approving a send."
+    : !configured
+      ? "Gmail connection is unavailable in this session. Check Google sign-in or server configuration."
+      : reconnectSender
+        ? "Reconnect the selected Gmail account before approving a send."
+        : canConnectBand
+          ? "Connect your Gmail or band Gmail before approving a send."
+          : "Connect your Gmail or ask a band owner to connect band Gmail before approving a send.";
   return (
     <aside data-app-chrome data-testid="connect-gmail-banner" className="mb-4 rounded-lg border border-cyan-500/30 bg-[var(--surface-2)] px-4 py-3 text-sm">
       <div className="flex items-center gap-2">
         <Mail className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
         <strong>Gmail for {artistName}</strong>
-        <span className="text-[var(--text-secondary)]">· Sending as {sender}</span>
+        <span className="text-[var(--text-secondary)]">
+          · {senderReady ? `Sending as ${sender}` : reconnectSender ? "Sender needs reconnecting" : "No sender selected"}
+        </span>
       </div>
-      <details open={!personal && band !== "connected" ? true : undefined} className="mt-2">
+      {!senderReady && <p className="mt-2">{senderGuidance}</p>}
+      <details open={!senderReady && configured ? true : undefined} className="mt-2">
         <summary className="inline-flex min-h-11 cursor-pointer items-center text-[var(--text-secondary)]">Manage email accounts</summary>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           {configured && <a className="sb-btn-secondary min-h-11" href={`${base}&purpose=personal`}>{personal ? "Reconnect my Gmail" : "Connect my Gmail"}</a>}
