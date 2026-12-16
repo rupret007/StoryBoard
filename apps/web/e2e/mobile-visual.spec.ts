@@ -103,6 +103,11 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       slug: "08-network",
       path: "/network",
       ready: page.getByRole("heading", { name: "Network", exact: true })
+    },
+    {
+      slug: "09-market-sprint",
+      path: "/market-sprints",
+      ready: page.getByRole("heading", { name: "Start a market sprint", exact: true })
     }
   ];
 

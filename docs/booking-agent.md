@@ -59,6 +59,16 @@ Drafts and approval reviews leave the calendar free. A mock send reserves the
 date on the opportunity and its band event. A later explicit venue affirmation
 confirms the hold and records the reply evidence. A clear decline releases it.
 
+## Market sprint planning
+
+Open **Local booking pushes** to create a city sprint or edit its plan.
+The optional show window and qualified-lead, outreach and booking targets
+are saved on the sprint. Dates are calendar days stored at UTC midnight.
+An empty field leaves that limit or target unset. Link prospects and campaigns
+to the sprint to keep the market context together. Targets are planning goals
+and do not imply venue availability or audience draw. Saving a plan does not
+send pitches or approve drafts.
+
 ## Scheduled runs and discovery
 
 Set `BOOKING_AGENT_SCHEDULER_ENABLED=true` to register a BullMQ job every
