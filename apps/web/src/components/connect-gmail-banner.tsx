@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { Mail } from "lucide-react";
 import { apiBaseUrl, apiFetch } from "@/lib/api";
+import { GMAIL_COMPOSE_SCOPE, gmailBannerState } from "@/lib/google-gmail-state";
 
-const GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose";
 type Connection = { status: string; hasEncryptedSecrets: boolean; scopes?: string[]; reconnectRequired?: boolean; readAccessNeeded?: boolean; accountLabel?: string | null };
 type Personal = { status: string; accountLabel: string | null; useForSending: boolean };
 type StatusResponse = {
@@ -14,15 +14,6 @@ type StatusResponse = {
   googleOauthConfigured?: boolean;
   googleConnectBlocked?: "dev_login" | null;
 };
-
-type GmailState = "connected" | "absent" | "reconnect";
-export function gmailBannerState(conn: Connection): GmailState {
-  if (conn.status === "reconnect_required" || (conn.reconnectRequired && !conn.readAccessNeeded)) return "reconnect";
-  if (conn.status !== "active" || !conn.hasEncryptedSecrets) return "absent";
-  // Inbox-read permission can be missing while Gmail compose is still usable.
-  if (conn.scopes !== undefined) return conn.scopes.includes(GMAIL_COMPOSE_SCOPE) ? "connected" : "reconnect";
-  return conn.reconnectRequired ? "reconnect" : "connected";
-}
 
 /** Personal grants belong to the signed-in user. Band grants remain owner-managed. */
 export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true }: {

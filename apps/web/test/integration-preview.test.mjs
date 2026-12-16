@@ -143,3 +143,34 @@ test("the gmail strip and banner disable connect when oauth is not configured", 
   assert.match(text(bannerTree), /Google connections are unavailable in this session/);
   assert.equal(bannerTree.some((node) => node.type === "button" && /Connect.*Gmail/.test(String(node.props?.children))), false);
 });
+
+test("the integration strip distinguishes compose and inbox permissions", async () => {
+  const compose = "https://www.googleapis.com/auth/gmail.compose";
+  for (const [connection, expectedText, expectedSuffix] of [
+    [{ status: "active", hasEncryptedSecrets: true, scopes: [], reconnectRequired: true, readAccessNeeded: true }, "Band Gmail permission needed", ""],
+    [{ status: "active", hasEncryptedSecrets: true, scopes: [compose], reconnectRequired: true, readAccessNeeded: true }, "Gmail inbox permission needed", "&access=inbox_read"],
+    [{ status: "reconnect_required", hasEncryptedSecrets: true, scopes: [compose], readAccessNeeded: true }, "Google connection expired", "&access=inbox_read"],
+    [{ status: "active", hasEncryptedSecrets: true, scopes: [compose], reconnectRequired: true }, "Google connection expired", ""]
+  ]) {
+    let component, effect;
+    const { IntegrationStatusStrip } = loadWebModule("../src/components/integration-status-strip.tsx", {
+      imports: {
+        react: { useState: (initial) => component.useState(initial), useEffect: (fn) => { effect = fn; } },
+        "@/lib/api": { apiBaseUrl: () => "https://api.example.test", apiFetch: async () => ({
+          providers: {}, googleConnection: connection
+        }) },
+        "lucide-react": { Link2: () => null, Loader2: () => null }
+      }
+    });
+    component = mountComponent(IntegrationStatusStrip);
+    const props = { artistId: "band-a", canConnectGoogle: true };
+    component.render(props); effect(); await new Promise(setImmediate);
+    const tree = elements(component.render(props));
+    assert.match(text(tree), new RegExp(expectedText));
+    assert.equal(tree.find((node) => node.type === "a").props.href,
+      "https://api.example.test/integrations/google/authorize?artistId=band-a" + expectedSuffix);
+    const memberTree = elements(component.render({ ...props, canConnectGoogle: false }));
+    assert.equal(memberTree.some((node) => node.type === "a"), false);
+    assert.match(text(memberTree), /Ask a band owner/);
+  }
+});
