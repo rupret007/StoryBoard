@@ -25,8 +25,13 @@ export async function crossBandOutreach(
   const [approvals, touches, pitches, sentPitches, deliveries] = await Promise.all([
     db.approvalRequest.findMany({
       where: {
-        artistId: { in: siblings }, actionType: { in: ["outbound_email_batch", "outbound_email_send_batch"] },
-        status: { in: ["proposed", "pending", "approved"] }
+        artistId: { in: siblings },
+        OR: [
+          { actionType: { in: ["outbound_email_batch", "outbound_email_send_batch"] }, status: { in: ["proposed", "pending", "approved"] } },
+          // A created Gmail draft can still be sent manually. Keep a bounded
+          // warning until it ages out; executed send batches use delivery records.
+          { actionType: "outbound_email_batch", status: "executed", updatedAt: { gte: since } }
+        ]
       }, select: { payload: true }
     }),
     db.networkTouch.findMany({
