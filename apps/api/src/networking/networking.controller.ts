@@ -45,7 +45,7 @@ export class NetworkingController {
     const artistId = await this.artistId(operator.id, req, header);
     const parsed = networkListQuerySchema.safeParse(query ?? {});
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    return this.networking.list(artistId, parsed.data);
+    return this.networking.list(artistId, parsed.data, new Date(), operator.id);
   }
 
   @Get("connections/:id")
@@ -55,7 +55,7 @@ export class NetworkingController {
     @Req() req: FastifyRequest,
     @Headers("x-artist-id") header?: string
   ) {
-    return this.networking.get(await this.artistId(operator.id, req, header), id);
+    return this.networking.get(await this.artistId(operator.id, req, header), id, new Date(), operator.id);
   }
 
   @Post("connections")

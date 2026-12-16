@@ -67,6 +67,7 @@ type NetworkRow = {
   priority: number;
   reasons: string[];
   nextStep: StepJson;
+  otherOwnedBandOverlap?: boolean;
   openLedger: { weOwe: number; theyOwe: number };
   sharedVenues: { venueId: string; name: string; relation: string }[];
   evidence: string[];
@@ -382,6 +383,9 @@ export function NetworkClient({ artistId, canManage, initial }: { artistId: stri
                   {row.openLedger.theyOwe > 0 ? <Badge variant="violet">They owe you</Badge> : null}
                   {row.openLedger.weOwe > 0 ? <Badge variant="warning">You owe them</Badge> : null}
                 </div>
+                {row.otherOwnedBandOverlap ? (
+                  <p className="mt-2 text-sm text-[var(--warning)]" role="status">Another band you own has open or recent outreach to this address. Review before drafting.</p>
+                ) : null}
                 {row.reasons.length ? (
                   <ul className="mt-2 space-y-1 text-sm text-[var(--text-secondary)]">
                     {row.reasons.slice(0, 3).map((reason) => <li key={reason} className="break-words">{reason}</li>)}
