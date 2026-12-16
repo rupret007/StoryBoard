@@ -152,7 +152,8 @@ test("turning inbox reading off asks first, then posts once and explains the rec
   buttonNamed(component.render(props), "Turn off inbox reading").props.onClick();
   assert.equal(calls.length, 0);
   const confirm = component.render(props);
-  assert.match(text(confirm), /signs StoryBoard out of Gmail for this band/);
+  assert.match(text(confirm), /attempts to revoke StoryBoard’s Google access/);
+  assert.match(text(confirm), /Other personal or band connections using the same Google account may also need to reconnect/);
   assert.ok(buttonNamed(confirm, "Keep it on"));
   buttonNamed(confirm, "Turn off inbox reading").props.onClick();
   await new Promise(setImmediate);
@@ -175,4 +176,27 @@ test("the booking inbox page loads the Inbox card with its own load-error flag",
   assert.match(page, /serverApiFetch<InboxReaderView>\("\/inbox-reader"/);
   assert.match(page, /inboxLoadError = true/);
   assert.match(page, /<InboxReaderCard key=\{`inbox-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} isOwner=\{isOwner\} view=\{inbox\} loadError=\{inboxLoadError\} \/>/);
+});
+
+test("an unconfirmed Google revocation remains visible after turning reading off", async () => {
+  const component = load([], async () => ({ status: 200, body: { ok: true, revoked: false, wasOn: true } }));
+  const props = { artistId: "band-a", isOwner: true, view: view(), loadError: false };
+  buttonNamed(component.render(props), "Turn off inbox reading").props.onClick();
+  buttonNamed(component.render(props), "Turn off inbox reading").props.onClick();
+  await new Promise(setImmediate);
+  const tree = component.render(props);
+  assert.match(text(tree), /Google revocation could not be confirmed/);
+  assert.equal(component.refreshes.length, 0, "keep the revocation notice visible");
+  assert.ok(byType(tree, "a").some((link) => link.props.href.endsWith("/integrations/google/authorize?artistId=band-a")));
+  assert.match(text(component.render({ ...props, loadError: true })), /Google revocation could not be confirmed/);
+});
+
+test("an already-off response does not claim a failed Google revocation", async () => {
+  const component = load([], async () => ({ status: 200, body: { ok: true, revoked: false, wasOn: false } }));
+  const props = { artistId: "band-a", isOwner: true, view: view(), loadError: false };
+  buttonNamed(component.render(props), "Turn off inbox reading").props.onClick();
+  buttonNamed(component.render(props), "Turn off inbox reading").props.onClick();
+  await new Promise(setImmediate);
+  assert.match(text(component.render(props)), /already off/);
+  assert.doesNotMatch(text(component.render(props)), /revocation could not be confirmed/);
 });
