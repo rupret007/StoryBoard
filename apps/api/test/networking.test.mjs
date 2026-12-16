@@ -235,6 +235,7 @@ function memory() {
     auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
     operator: { findUnique: async () => ({ id: operatorId, email: "operator@example.com", name: "Operator" }) },
     artistMembership: {
+      findMany: async ({ where }) => where.operatorId === operatorId && where.role === "owner" && role === "owner" ? [{ artistId: active }] : [],
       findFirst: async ({ where }) => where.artistId === active && where.operatorId === operatorId ? { operator: { name: "Jeff Sample" } } : null,
       findUnique: async ({ where }) => where.operatorId_artistId.artistId === active ? { role } : null
     },

@@ -48,6 +48,7 @@ import { withComplianceHooks } from "../booking-agent/outbound-compliance";
 import { assertNotOptedOut, assertVenuesContactable } from "../booking/venue-do-not-contact";
 import { PrismaService } from "../prisma/prisma.service";
 import { loadNetworkIdentity } from "./network-identity";
+import { crossBandOutreach } from "./cross-band-outreach";
 import { networkDraftEnvelope } from "./networking-execute-guard";
 
 const DAY_MS = 86_400_000;
@@ -488,7 +489,7 @@ export class NetworkingService {
     return { ...rest, nextStep: serializeStep(nextStep) };
   }
 
-  async list(artistId: string, query: NetworkListQuery, now = new Date()) {
+  async list(artistId: string, query: NetworkListQuery, now = new Date(), operatorId?: string) {
     const db = this.prisma.client as Tx;
     const composed = this.compose(await this.load(db, artistId, now, query));
     const suggestedCount = query.view === "all"
@@ -501,17 +502,19 @@ export class NetworkingService {
         : row.status === "suggested");
       rows.sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
     }
+    const visible = rows.slice(0, query.limit);
+    const overlaps = await crossBandOutreach(db, artistId, operatorId, visible.flatMap((row) => row.email ? [row.email] : []), now);
     return {
       view: query.view,
       nextCursor: query.view === "all" && rows.length > query.limit ? rows[query.limit - 1]!.id : null,
       weeklyDraftsUsed: composed.recentDraftTimes.length,
       weeklyDraftCap: NETWORK_WEEKLY_DRAFT_CAP,
       suggestedCount,
-      rows: rows.slice(0, query.limit).map((row) => this.present(row))
+      rows: visible.map((row) => ({ ...this.present(row), otherOwnedBandOverlap: !!row.email && overlaps.has(normalizeMailbox(row.email)) }))
     };
   }
 
-  async get(artistId: string, id: string, now = new Date()) {
+  async get(artistId: string, id: string, now = new Date(), operatorId?: string) {
     const loaded = await this.load(this.prisma.client as Tx, artistId, now, id);
     const composed = this.compose(loaded);
     const row = composed.rows.find((item) => item.id === id);
@@ -526,7 +529,8 @@ export class NetworkingService {
       openedOn: entry.openedOn.toISOString().slice(0, 10),
       settledOn: entry.settledOn?.toISOString().slice(0, 10) ?? null
     }));
-    return { ...this.present(row), touches, ledger };
+    const overlaps = await crossBandOutreach(this.prisma.client as Tx, artistId, operatorId, row.email ? [row.email] : [], now);
+    return { ...this.present(row), otherOwnedBandOverlap: !!row.email && overlaps.has(normalizeMailbox(row.email)), touches, ledger };
   }
 
   private async ownedContact(tx: Tx, artistId: string, contactId: string) {
@@ -599,7 +603,7 @@ export class NetworkingService {
       });
       return row.id;
     });
-    return this.get(artistId, id);
+    return this.get(artistId, id, new Date(), actor.actorOperatorId);
   }
 
   async update(artistId: string, id: string, input: NetworkConnectionPatchInput, actor: Actor) {
@@ -658,7 +662,7 @@ export class NetworkingService {
         }
       });
     });
-    return this.get(artistId, id);
+    return this.get(artistId, id, new Date(), actor.actorOperatorId);
   }
 
   async logTouch(artistId: string, id: string, input: NetworkTouchCreateInput, actor: Actor, now = new Date()) {
@@ -705,7 +709,7 @@ export class NetworkingService {
         });
       }
     });
-    return this.get(artistId, id);
+    return this.get(artistId, id, new Date(), actor.actorOperatorId);
   }
 
   async openLedger(artistId: string, id: string, input: NetworkLedgerCreateInput, actor: Actor) {
@@ -726,7 +730,7 @@ export class NetworkingService {
         }
       });
     });
-    return this.get(artistId, id);
+    return this.get(artistId, id, new Date(), actor.actorOperatorId);
   }
 
   async settleLedger(artistId: string, entryId: string, settledOn: string, actor: Actor) {
@@ -744,7 +748,7 @@ export class NetworkingService {
       });
       return entry.connectionId;
     });
-    return this.get(artistId, connectionId);
+    return this.get(artistId, connectionId, new Date(), actor.actorOperatorId);
   }
 
   /**
@@ -928,7 +932,7 @@ export class NetworkingService {
       });
       return touch.connectionId;
     });
-    return this.get(artistId, connectionId);
+    return this.get(artistId, connectionId, new Date(), actor.actorOperatorId);
   }
 
   /** Turn discovery event titles into suggested bands. Never writes a contact or an active row. */
