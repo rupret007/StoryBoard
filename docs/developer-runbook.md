@@ -1602,6 +1602,12 @@ StoryBoard sends at most 25 ready recipients immediately and creates follow-up
 tasks only for confirmed successful sends. Existing and draft-only campaigns
 continue to create Gmail drafts. Unknown delivery is never retried automatically.
 
+Google grant failures mark only the connection version used by the failed
+request. A later reconnect remains active. A selected personal sender must
+have an active, decryptable grant with Gmail compose permission. An unusable
+selected sender requires reconnecting and never silently falls back to the
+band sender. Band inbox-only grants remain distinct from send-ready grants.
+
 When the deployment explicitly enables `GMAIL_REPLY_SYNC_ENABLED`, an owner can
 reconnect Google with `gmail.readonly` (**Connect inbox reading**,
 `access=inbox_read`, which asks only for Gmail read plus the account email and
