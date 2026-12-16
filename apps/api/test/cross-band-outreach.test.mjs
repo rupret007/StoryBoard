@@ -11,6 +11,7 @@ function fixture(memberships) {
     approvalRequest: { findMany: async (query) => { calls.push(['approvals', query]); return [{ payload: { drafts: [{ message: { to: ' A@Example.com ' } }] } }]; } },
     networkTouch: { findMany: async () => [{ sentTo: 'b@example.com' }] },
     bookingAgentAction: { findMany: async (query) => { calls.push(['pitches', query]); return [{ targetEmail: 'c@example.com' }]; } },
+    bookingCampaignRecipient: { findMany: async () => [{ campaign: { artistId: 'b' }, contact: { artistId: 'b', email: 'manual@example.com' } }, { campaign: { artistId: 'b' }, contact: { artistId: 'a', email: 'foreign@example.com' } }] },
     bookingCampaignDelivery: { findMany: async () => [{ recipient: { contact: { email: 'd@example.com', artistId: 'b' } } }] }
   };
   return { db, calls };
@@ -62,4 +63,10 @@ test('recent executed draft approvals remain visible without counting whole sent
     actionType: 'outbound_email_batch', status: 'executed',
     updatedAt: { gte: new Date('2026-12-02T12:00:00Z') }
   });
+});
+
+test('manual reports warn only for the matching sibling contact', async () => {
+  const { db } = fixture([{ artistId: 'a' }, { artistId: 'b' }]);
+  const matches = await crossBandOutreach(db, 'a', 'operator', ['manual@example.com', 'foreign@example.com'], now);
+  assert.deepEqual([...matches], ['manual@example.com']);
 });

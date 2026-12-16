@@ -70,11 +70,14 @@ and do not imply venue availability or audience draw. Saving a plan does not
 send pitches or approve drafts.
 
 Use **View progress** on a sprint to load its current counts. Qualified includes
-prospects currently marked qualified or converted in that sprint. StoryBoard-
-recorded sends count each distinct prospect once when a sent delivery has a
-timestamp and either the prospect or its campaign belongs to the sprint.
-Drafts, failed or unknown deliveries, and messages sent manually outside
-StoryBoard are excluded. Bookings count linked gig events currently confirmed
+prospects currently marked qualified or converted in that sprint. Recorded outreach counts each distinct prospect once when a sent delivery has a
+timestamp or a member explicitly reports sending a completed Gmail draft.
+The prospect or its campaign must belong to the sprint. Drafts alone, failed
+and unknown deliveries are excluded. A manual report is not provider verification.
+In Pitch campaigns, use **Record manual send** only after sending the draft in
+Gmail. The action sends nothing, preserves the provider delivery state and
+records an audit event. Remove an incorrect report from the same row. Manual
+reports do not enable automatic follow-ups. Bookings count linked gig events currently confirmed
 or completed, including gigs whose opportunity has closed. Cancelled events
 are excluded. These are current snapshots and can change when links or statuses
 change. The show window is a planning field, not a filter on these counts.

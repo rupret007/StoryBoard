@@ -51,22 +51,26 @@ export class BookingMarketSprintsService {
     });
     if (!sprint) throw new NotFoundException("Booking market sprint not found");
 
+    const recordedContact = { OR: [
+      { manualSendReportedAt: { not: null } },
+      { deliveries: { some: { artistId, status: "sent", sentAt: { not: null } } } }
+    ] } satisfies Prisma.BookingCampaignRecipientWhereInput;
     const [qualified, contacted, booked] = await Promise.all([
       this.prisma.client.bookingProspect.count({
         where: { artistId, marketSprintId: id, status: { in: ["qualified", "converted"] } }
       }),
       // Count a prospect once across campaigns and follow-ups. Agent campaigns
       // may be linked through the prospect rather than the campaign itself.
+      // A manual receipt is explicitly user-reported, not provider-confirmed.
       this.prisma.client.bookingProspect.count({
         where: {
           artistId,
           OR: [
             { marketSprintId: id, campaignRecipients: { some: {
-              campaign: { artistId }, deliveries: { some: { artistId, status: "sent", sentAt: { not: null } } }
+              campaign: { artistId }, ...recordedContact
             } } },
             { campaignRecipients: { some: {
-              campaign: { artistId, marketSprintId: id },
-              deliveries: { some: { artistId, status: "sent", sentAt: { not: null } } }
+              campaign: { artistId, marketSprintId: id }, ...recordedContact
             } } }
           ]
         }

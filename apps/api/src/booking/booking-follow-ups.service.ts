@@ -258,7 +258,7 @@ export class BookingFollowUpsService {
       const [artist, rows, optOuts] = await Promise.all([
         tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, followUpFirstDays: true, followUpSecondDays: true } }),
         this.rows(tx, artistId, {
-          status: BookingCampaignRecipientStatus.sent, followUpDueAt: { lte: now },
+          status: BookingCampaignRecipientStatus.sent, manualSendReportedAt: null, followUpDueAt: { lte: now },
           campaign: { status: { not: BookingCampaignStatus.closed } },
           contact: { artistId },
           deliveries: { some: { artistId, id: { in: [...checkedById.keys()] }, status: BookingCampaignDeliveryStatus.sent } }

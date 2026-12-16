@@ -2102,6 +2102,7 @@ export class ApprovalsService {
             ...(approval.actionType === "outbound_email_batch" ? { approvalRequestId: approval.id } : {})
           },
           prospect: { artistId },
+          manualSendReportedAt: null,
           status: "approval_requested"
         }
       },

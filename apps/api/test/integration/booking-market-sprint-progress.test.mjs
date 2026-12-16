@@ -9,14 +9,19 @@ process.env.DATABASE_URL = requireTestDatabaseUrl();
 const require = createRequire(import.meta.url);
 const { createPrismaClient } = require("../../dist/lib/prisma.js");
 const { BookingMarketSprintsService } = require("../../dist/booking/booking-market-sprints.service.js");
+const { BookingCampaignsService } = require("../../dist/booking/booking-campaigns.service.js");
+const { AuditService } = require("../../dist/audit/audit.service.js");
 const client = createPrismaClient();
 const service = new BookingMarketSprintsService({ client }, {});
 const artists = [];
+const operators = [];
 
 after(async () => {
   await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
   await client.bookingProspect.deleteMany({ where: { artistId: { in: artists } } });
+  await client.auditEvent.deleteMany({ where: { artistId: { in: artists } } });
   await client.artist.deleteMany({ where: { id: { in: artists } } });
+  await client.operator.deleteMany({ where: { id: { in: operators } } });
   await client.$disconnect();
 });
 
@@ -107,4 +112,34 @@ test("sprint progress counts distinct recorded sends and actual gigs in the band
   await client.bandEvent.create({ data: { artistId, opportunityId: cancelled.id, type: "gig", status: "cancelled", title: "Cancelled" } });
   assert.deepEqual(await service.progress(artistId, sprint.id), { qualified: 1, contacted: 2, booked: 2 });
   await assert.rejects(() => service.progress(other, sprint.id), (error) => error.getStatus() === 404);
+  const operator = await client.operator.create({ data: { email: `sprint-${randomUUID()}@example.com`, name: "Example" } });
+  operators.push(operator.id);
+  const manualProspect = await client.bookingProspect.create({ data: {
+    artistId, marketSprintId: sprint.id, kind: "venue", name: "Manual", city: "OKC"
+  } });
+  const draft = await campaign(sprint.id, manualProspect.id, "drafted");
+  await client.bookingCampaignRecipient.update({ where: { id: draft.id }, data: { status: "drafted" } });
+  const campaigns = new BookingCampaignsService({ client }, new AuditService({ client }), {}, {});
+  await assert.rejects(() => campaigns.recordManualSend(other, draft.campaignId, draft.id, operator.email, operator.id),
+    (error) => error.getStatus() === 404);
+  await assert.rejects(() => campaigns.recordManualSend(other, foreignCampaign.id, foreignRecipient.id, operator.email, operator.id),
+    (error) => error.getStatus() === 404);
+  const failingAudit = new BookingCampaignsService({ client }, { log: async () => { throw new Error("audit unavailable"); } }, {}, {});
+  await assert.rejects(() => failingAudit.recordManualSend(artistId, draft.campaignId, draft.id, operator.email, operator.id), /audit unavailable/);
+  assert.equal((await client.bookingCampaignRecipient.findUniqueOrThrow({ where: { id: draft.id } })).manualSendReportedAt, null);
+  const [receipt, repeated] = await Promise.all([
+    campaigns.recordManualSend(artistId, draft.campaignId, draft.id, operator.email, operator.id),
+    campaigns.recordManualSend(artistId, draft.campaignId, draft.id, operator.email, operator.id)
+  ]);
+  assert.ok(receipt.manualSendReportedAt);
+  assert.deepEqual(repeated, receipt);
+  assert.equal((await service.progress(artistId, sprint.id)).contacted, 3);
+  assert.equal(await client.bookingCampaignDelivery.count({ where: { recipientId: draft.id, status: "drafted" } }), 1);
+  assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: draft.id, action: "booking_campaign.manual_send_recorded" } }), 1);
+  await campaigns.recordManualSend(artistId, draft.campaignId, draft.id, operator.email, operator.id, true);
+  assert.equal((await service.progress(artistId, sprint.id)).contacted, 2);
+  await client.bookingCampaignDelivery.updateMany({ where: { recipientId: draft.id }, data: { status: "unknown" } });
+  await assert.rejects(() => campaigns.recordManualSend(artistId, draft.campaignId, draft.id, operator.email, operator.id),
+    (error) => error.getStatus() === 400);
+
 });

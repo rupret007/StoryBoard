@@ -154,9 +154,9 @@ function SprintProgress({ sprint, artistId }: { sprint: BookingMarketSprint; art
     <div aria-live="polite" className="text-sm text-[var(--text-muted)]">
     {progress && <>
       <p>Qualified: {progress.qualified} / {sprint.targetQualifiedCount ?? "no target"}</p>
-      <p>Prospects contacted in StoryBoard: {progress.contacted} / {sprint.targetOutreachCount ?? "no target"}</p>
+      <p>Prospects with recorded outreach: {progress.contacted} / {sprint.targetOutreachCount ?? "no target"}</p>
       <p>Confirmed bookings: {progress.booked} / {sprint.targetBookedCount ?? "no target"}</p>
-      <p className="mt-1 text-xs">Sends count distinct prospects with a recorded sent delivery. Manually sent drafts are not counted. Bookings count confirmed or completed gigs linked to this sprint.</p>
+      <p className="mt-1 text-xs">Counts distinct prospects with a sent delivery or a member-reported manual send. Drafts alone do not count. Bookings count confirmed or completed linked gigs.</p>
     </>}
     </div>
   </div>;
