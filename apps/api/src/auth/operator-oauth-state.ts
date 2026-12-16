@@ -2,6 +2,22 @@ import { randomBytes, timingSafeEqual } from "crypto";
 
 export const OPERATOR_OAUTH_STATE_COOKIE = "sb_operator_oauth_state";
 export const OPERATOR_OAUTH_STATE_TTL_SECONDS = 10 * 60;
+export const OPERATOR_OAUTH_CALLBACK_PATH = "/auth/operator/google/callback";
+
+/**
+ * The state cookie must be scoped to the callback path the browser actually requests.
+ * Behind a reverse proxy that serves the API under a prefix (for example /api), that path is
+ * the redirect URI's path, not the route path inside Nest, so derive it from the redirect URI.
+ */
+export function operatorOAuthStateCookiePath(redirectUri: string | undefined | null): string {
+  if (!redirectUri) return OPERATOR_OAUTH_CALLBACK_PATH;
+  try {
+    const { pathname } = new URL(redirectUri);
+    return pathname.startsWith("/") && pathname.length > 1 ? pathname : OPERATOR_OAUTH_CALLBACK_PATH;
+  } catch {
+    return OPERATOR_OAUTH_CALLBACK_PATH;
+  }
+}
 
 /** Create an opaque callback nonce; its value is only stored in an HttpOnly cookie. */
 export function createOperatorOAuthState(): string {

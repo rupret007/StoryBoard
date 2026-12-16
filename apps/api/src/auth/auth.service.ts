@@ -21,6 +21,7 @@ import {
   OPERATOR_OAUTH_STATE_COOKIE,
   OPERATOR_OAUTH_STATE_TTL_SECONDS,
   operatorInviteToken,
+  operatorOAuthStateCookiePath,
   readOperatorOAuthContext
 } from "./operator-oauth-state";
 import { isDevBypassSession } from "./dev-login-guard";
@@ -85,7 +86,7 @@ export class AuthService {
     const domain = this.config.get<string>("COOKIE_DOMAIN")?.trim();
     const invite = operatorInviteToken(inviteToken);
     reply.setCookie(OPERATOR_OAUTH_STATE_COOKIE, invite ? JSON.stringify({ state, invite }) : state, {
-      path: "/auth/operator/google/callback",
+      path: operatorOAuthStateCookiePath(this.config.get<string>("GOOGLE_OPERATOR_REDIRECT_URI")),
       httpOnly: true,
       sameSite: "lax",
       secure,
@@ -115,7 +116,7 @@ export class AuthService {
     const secure = this.config.get<string>("NODE_ENV") === "production";
     const domain = this.config.get<string>("COOKIE_DOMAIN")?.trim();
     reply.clearCookie(OPERATOR_OAUTH_STATE_COOKIE, {
-      path: "/auth/operator/google/callback",
+      path: operatorOAuthStateCookiePath(this.config.get<string>("GOOGLE_OPERATOR_REDIRECT_URI")),
       httpOnly: true,
       sameSite: "lax",
       secure,
