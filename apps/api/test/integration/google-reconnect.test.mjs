@@ -29,17 +29,20 @@ test("database integration: a revoked Google grant flips only this band to recon
   assert.equal(await resolver.artistHasGoogleConnection(mine), true);
   assert.equal((await resolver.resolveForArtist(mine)).gmail.mode, "real");
 
-  assert.equal(await resolver.markReconnectRequired(mine), true);
+  const observed = await client.integrationConnection.findUniqueOrThrow({ where: { artistId_provider: { artistId: mine, provider: "google" } } });
+  assert.equal(await resolver.markReconnectRequired(mine, observed.updatedAt), true);
   const row = await client.integrationConnection.findUniqueOrThrow({ where: { artistId_provider: { artistId: mine, provider: "google" } } });
   assert.equal(row.status, "reconnect_required");
   assert.deepEqual(row.encryptedSecrets, { blob: "synthetic-encrypted-fixture" }, "nothing is deleted; reconnect replaces it");
   assert.equal(await resolver.artistHasGoogleConnection(mine), false, "sends refuse until an owner reconnects");
-  assert.equal(await resolver.markReconnectRequired(mine), false, "already marked: no second change");
+  assert.equal(await resolver.markReconnectRequired(mine, observed.updatedAt), false, "already marked: no second change");
 
   const untouched = await client.integrationConnection.findUniqueOrThrow({ where: { artistId_provider: { artistId: other, provider: "google" } } });
   assert.equal(untouched.status, "active", "the other band is not affected");
 
   // Reconnect (the OAuth callback upserts status active) brings it straight back.
-  await client.integrationConnection.update({ where: { id: row.id }, data: { status: "active" } });
+  await client.integrationConnection.update({ where: { id: row.id }, data: { status: "active", updatedAt: new Date(observed.updatedAt.getTime() + 1000) } });
+  assert.equal(await resolver.artistHasGoogleConnection(mine), true);
+  assert.equal(await resolver.markReconnectRequired(mine, observed.updatedAt), false, "a stale failure cannot invalidate a reconnected grant");
   assert.equal(await resolver.artistHasGoogleConnection(mine), true);
 });
