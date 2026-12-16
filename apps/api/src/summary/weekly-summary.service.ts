@@ -1,3 +1,4 @@
+import { plural } from "../operational-intelligence/plural";
 import { isTaskOverdueByUtcDay } from "@storyboard/shared";
 import { Injectable } from "@nestjs/common";
 import {
@@ -97,7 +98,7 @@ export class WeeklySummaryService {
     }
     if (overdueTasks.length > 0) {
       recommendations.push(
-        `${overdueTasks.length} task(s) are past due — prioritize follow-ups.`
+        `${plural(overdueTasks.length, "task")} ${overdueTasks.length === 1 ? "is" : "are"} past due — prioritize follow-ups.`
       );
     }
     const activePipe = opportunities.filter(
