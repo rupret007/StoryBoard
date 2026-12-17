@@ -1,0 +1,649 @@
+/**
+ * Local social inbox triage and reply drafts.
+ * This module does not call a platform, schedule a reply, or send one.
+ * Standing auto-rules stay off.
+ */
+import { z } from "zod";
+import { SOCIAL_PLATFORMS, containsBannedPhrase, stripBannedPhrases, voiceProfileFor, type SocialPlatform, type SocialVoiceKey } from "./social";
+
+export const SOCIAL_INBOX_VERSION = "social_inbox_v1" as const;
+export const SOCIAL_INBOX_APPROVAL_VERSION = "social_inbox_approval_v1" as const;
+/** Local authorization for one reply draft. Not an executable send. */
+export const SOCIAL_INBOX_APPROVAL_ACTION = "social_reply_draft" as const;
+export const SOCIAL_INBOX_AUTO_RULES_ENABLED = false as const;
+export const SOCIAL_INBOX_LIST_CAP = 40;
+export const SOCIAL_INBOX_FETCH_CAP = 200;
+export const SOCIAL_INBOX_APPROVAL_CAP = 20;
+
+export const SOCIAL_INBOX_TRIAGE = ["thanks", "question", "booking", "troll", "spam", "unknown"] as const;
+export type SocialInboxTriage = (typeof SOCIAL_INBOX_TRIAGE)[number];
+export const SOCIAL_INBOX_CATEGORIES = ["thanks", "question", "booking", "troll", "spam"] as const;
+export type SocialInboxCategory = (typeof SOCIAL_INBOX_CATEGORIES)[number];
+export const SOCIAL_INBOX_KINDS = ["comment", "dm"] as const;
+export type SocialInboxKind = (typeof SOCIAL_INBOX_KINDS)[number];
+export const SOCIAL_INBOX_REPLY_STATUSES = ["drafted", "pending_approval", "approved", "sent", "failed", "skipped"] as const;
+export type SocialInboxReplyStatus = (typeof SOCIAL_INBOX_REPLY_STATUSES)[number];
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const SECRET_KEY = /token|secret|password|authorization|bearer|credential|cookie|storage|refresh|api[-_]?key|private|session/i;
+const MONTH = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const NAME_STOP = new Set([
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "jeff", "storyboard", "facebook", "instagram", "youtube", "tiktok", "tonight", "today", "tomorrow"
+]);
+
+const SPAM = /\b(followers|crypto|bitcoin|\bnft\b|onlyfans|forex|click here|act now|make money|check my bio|promo package|buy likes|free likes)\b/i;
+const TROLL = /\b(you suck|worst band|this is trash|garbage band|you're trash|you are trash|cringe|sellout|sell out|overrated|nobody cares|go away|shut up|so mid|that's mid)\b/i;
+const BOOKING = /\b(book(?:ing|ed)?|promoter|talent buyer|private event|weddings?|festivals?|guarantee|door deal|your fee|your rate|can you play|available to play|open to play|play our|our venue|want you to play|have you play|hold (?:a |the )?date|wants a hold)\b/i;
+const QUESTION = /\?|\b(what|when|where|who|how|which|do you|does the|could you|can i)\b/i;
+const THANKS = /\b(thank you|thanks|thank|loved|love this|great show|great set|amazing set|killed it)\b/i;
+
+type TopicRule = {
+  label: string;
+  ask: RegExp;
+  specific: "time" | "money" | "date" | "place" | "none";
+};
+
+const TOPICS: TopicRule[] = [
+  { label: "doors", ask: /\b(doors?|what time|start time|set time|showtime|downbeat)\b/i, specific: "time" },
+  { label: "price", ask: /\b(price|fee|cost|tickets?|how much|guarantee|cover charge)\b|\$\d/i, specific: "money" },
+  { label: "place", ask: /\b(where|address|location|what room|which room)\b/i, specific: "place" },
+  { label: "lineup", ask: /\b(line-?up|who else|opener|support act)\b/i, specific: "place" },
+  { label: "date", ask: /\b(what date|which date|when is|when are|availability|open dates?|what day|are you free|you free)\b/i, specific: "date" },
+  { label: "age", ask: /\b(all ages|21\+|age limit|how old)\b/i, specific: "none" }
+];
+
+export class SocialInboxInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SocialInboxInputError";
+  }
+}
+
+export type SocialInboxDraftText = {
+  body: string;
+  needsJeff: boolean;
+  unknownFacts: string[];
+  status: "drafted" | "skipped";
+  willReply: boolean;
+};
+
+export type SocialInboxDraftView = {
+  id: string;
+  body: string;
+  status: SocialInboxReplyStatus;
+  statusLabel: string;
+  needsJeff: boolean;
+  unknownFacts: string[];
+  willReply: boolean;
+  approvalRequestId: string | null;
+  publishes: false;
+  externalWrites: false;
+  sends: false;
+};
+
+export type SocialInboxItemView = {
+  id: string;
+  artistId: string;
+  platform: SocialPlatform;
+  platformLabel: string;
+  kind: SocialInboxKind;
+  kindLabel: string;
+  authorLabel: string;
+  body: string;
+  triage: SocialInboxTriage;
+  triageLabel: string;
+  priority: number;
+  needsReply: boolean;
+  manualReminder: boolean;
+  receivedAt: string;
+  redacted: boolean;
+  draft: SocialInboxDraftView | null;
+  publishes: false;
+  externalWrites: false;
+  sends: false;
+};
+
+export type SocialInboxList = {
+  version: typeof SOCIAL_INBOX_VERSION;
+  artistId: string;
+  voiceKey: SocialVoiceKey;
+  voiceLabel: string;
+  voiceNote: string;
+  category: SocialInboxCategory | null;
+  autoRulesEnabled: false;
+  publishes: false;
+  externalWrites: false;
+  sends: false;
+  truncated: boolean;
+  notice: string;
+  emptyDetail: string | null;
+  items: SocialInboxItemView[];
+};
+
+export type SocialInboxRecordResult = SocialInboxList & { recordedId: string };
+export type SocialInboxDraftResult = SocialInboxList & { itemId: string; draftId: string };
+
+export type SocialInboxApprovalResult = {
+  version: typeof SOCIAL_INBOX_VERSION;
+  artistId: string;
+  createdCount: number;
+  approvalCount: number;
+  approvals: { id: string; draftId: string }[];
+  autoRulesEnabled: false;
+  publishes: false;
+  externalWrites: false;
+  sends: false;
+  notice: string;
+  list: SocialInboxList;
+};
+
+export type ParsedSocialInboxIngest = {
+  platform: SocialPlatform;
+  kind: SocialInboxKind;
+  externalId?: string;
+  authorLabel: string;
+  body: string;
+  receivedAt: Date;
+};
+
+const NOTICE = "Comments and DMs recorded for this band. Booking and venue messages come first. Approving a reply stays in StoryBoard. Nothing is sent to Facebook, Instagram, YouTube, or TikTok. Standing auto-rules are off.";
+const APPROVAL_NOTICE = "Selected replies are approved in StoryBoard. Nothing was sent.";
+
+const PLATFORM_LABEL: Record<SocialPlatform, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  tiktok: "TikTok"
+};
+
+const TRIAGE_LABEL: Record<SocialInboxTriage, string> = {
+  thanks: "Thanks",
+  question: "Question",
+  booking: "Booking",
+  troll: "Troll",
+  spam: "Spam",
+  unknown: "Unclear"
+};
+
+const STATUS_LABEL: Record<SocialInboxReplyStatus, string> = {
+  drafted: "Draft",
+  pending_approval: "Waiting",
+  approved: "Approved",
+  sent: "Sent",
+  failed: "Failed",
+  skipped: "No reply"
+};
+
+export function socialInboxTriageLabel(triage: SocialInboxTriage): string {
+  return TRIAGE_LABEL[triage];
+}
+
+function socialVoiceLabel(voice: SocialVoiceKey): string {
+  if (voice === "stalemate") return "Stalemate";
+  if (voice === "rad_dad") return "Rad Dad";
+  return "Neutral";
+}
+
+export function socialInboxVoiceNote(voice: SocialVoiceKey): string {
+  if (voice === "stalemate") return "Dry and direct. No hype.";
+  if (voice === "rad_dad") return "Crowd-first and energetic.";
+  return "No saved voice. Replies stay plain.";
+}
+
+export function resolveSocialInboxVoice(profileVoice: string | null | undefined, bandName: string): SocialVoiceKey {
+  if (profileVoice === "stalemate" || profileVoice === "rad_dad" || profileVoice === "unknown") return profileVoice;
+  const name = (bandName ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (name.includes("rad dad")) return "rad_dad";
+  if (name.includes("stalemate")) return "stalemate";
+  return "unknown";
+}
+
+export function inboxTextRejected(value: string): boolean {
+  return /bearer\s|access_token|refresh_token|client_secret|private_key|api_key|data\/social-media|(?:^|[\s"'`(])\/(?:Users|home|var|tmp)\/|[A-Za-z]:\\|file:\/\/|[a-f0-9]{32,}/i.test(value)
+    || /https?:\/\/\S*(?:access_token|refresh_token|client_secret|api_key|token)=/i.test(value);
+}
+
+export function redactInboxText(value: string): { text: string; redacted: boolean } {
+  const pattern = /bearer\s+[a-z0-9._~+/-]+|access_token\s*[:=]\s*\S+|refresh_token\s*[:=]\s*\S+|client_secret\s*[:=]\s*\S+|private_key\s*[:=]\s*\S+|api_key\s*[:=]\s*\S+|https?:\/\/\S*(?:access_token|refresh_token|client_secret|api_key|token)=\S+|data\/social-media\/\S+|\/(?:Users|home|var|tmp)\/\S+|[A-Za-z]:\\[^\s]+|file:\/\/\S+|[a-f0-9]{32,}/gi;
+  let redacted = false;
+  const text = value.replace(pattern, () => {
+    redacted = true;
+    return "[hidden]";
+  }).replace(/[ \t]{2,}/g, " ").trim();
+  return { text, redacted };
+}
+
+export function cleanConfirmedFacts(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const facts: string[] = [];
+  for (const row of raw) {
+    if (typeof row !== "string") continue;
+    const text = row.trim().slice(0, 240);
+    if (!text || inboxTextRejected(text)) continue;
+    facts.push(text);
+    if (facts.length >= 40) break;
+  }
+  return facts;
+}
+
+export function classifySocialInbox(body: string): SocialInboxTriage {
+  const text = body ?? "";
+  if (SPAM.test(text)) return "spam";
+  if (TROLL.test(text)) return "troll";
+  if (BOOKING.test(text)) return "booking";
+  if (QUESTION.test(text)) return "question";
+  if (THANKS.test(text)) return "thanks";
+  return "unknown";
+}
+
+export function socialInboxPriority(triage: SocialInboxTriage, kind: SocialInboxKind, body: string): number {
+  const base = triage === "booking" ? 80
+    : triage === "question" ? 50
+      : triage === "thanks" ? 30
+        : triage === "unknown" ? 20
+          : triage === "troll" ? 5
+            : 0;
+  const direct = kind === "dm" ? 15 : 0;
+  const venue = triage === "booking" && (kind === "dm" || /\bvenue\b/i.test(body)) ? 10 : 0;
+  return base + direct + venue;
+}
+
+function fnv(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+export function socialInboxLocalExternalId(input: {
+  platform: string;
+  kind: string;
+  authorLabel: string;
+  body: string;
+}): string {
+  const text = [input.platform, input.kind, input.authorLabel.trim().toLowerCase(), input.body.trim().toLowerCase()].join("\n");
+  return `local-${fnv(text)}${fnv(`${text}\n${text.length}`)}`;
+}
+
+function collect(pattern: RegExp, text: string): string[] {
+  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
+  return [...text.matchAll(new RegExp(pattern.source, flags))].map((match) => (match[1] ?? match[0]).trim()).filter(Boolean);
+}
+
+function specificKind(value: string): "time" | "money" | "date" | "place" {
+  if (value.startsWith("$")) return "money";
+  if (/\b(?:am|pm)\b/i.test(value)) return "time";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value) || new RegExp(`^(?:${MONTH})\\b`, "i").test(value)) return "date";
+  return "place";
+}
+
+function extractSpecifics(message: string): string[] {
+  const found = [
+    ...collect(/\$\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\$\d+(?:\.\d{2})?/g, message),
+    ...collect(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, message),
+    ...collect(new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "gi"), message),
+    ...collect(/\b\d{4}-\d{2}-\d{2}\b/g, message),
+    ...collect(/\b(?:at|play)\s+(?:the\s+|our\s+)?([A-Z][a-zA-Z'&]+(?:\s+[A-Z][a-zA-Z'&]+)*)/g, message)
+      .map((name) => name.replace(/^The\s+/i, ""))
+  ];
+  const unique: string[] = [];
+  for (const value of found) {
+    const key = value.toLowerCase();
+    if (NAME_STOP.has(key)) continue;
+    if (unique.some((row) => row.toLowerCase() === key)) continue;
+    unique.push(value);
+  }
+  return unique;
+}
+
+function factCovers(topic: TopicRule, fact: string): boolean {
+  if (topic.ask.test(fact)) return true;
+  if (topic.specific === "time" && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(fact)) return true;
+  if (topic.specific === "money" && /\$\d/.test(fact)) return true;
+  if (topic.specific === "date" && (new RegExp(`\\b(?:${MONTH})\\s+\\d{1,2}\\b`, "i").test(fact) || /\b\d{4}-\d{2}-\d{2}\b/.test(fact))) return true;
+  return false;
+}
+
+function usableFacts(facts: readonly string[], voice: SocialVoiceKey): string[] {
+  const usable: string[] = [];
+  for (const fact of facts) {
+    const cleaned = stripBannedPhrases(fact, voice).replace(/\s{2,}/g, " ").trim().slice(0, 180);
+    if (!cleaned || containsBannedPhrase(cleaned, voice) || inboxTextRejected(cleaned)) continue;
+    usable.push(cleaned);
+  }
+  return usable;
+}
+
+export function unknownSocialInboxFacts(message: string, facts: readonly string[], excludeNames: readonly string[] = []): string[] {
+  const excluded = new Set(excludeNames.map((name) => name.trim().toLowerCase()).filter(Boolean));
+  const specifics = extractSpecifics(message).filter((value) => {
+    if (excluded.has(value.toLowerCase())) return false;
+    return !facts.some((fact) => fact.toLowerCase().includes(value.toLowerCase()));
+  });
+  const unknown: string[] = [];
+  for (const topic of TOPICS) {
+    if (!topic.ask.test(message)) continue;
+    if (facts.some((fact) => factCovers(topic, fact))) continue;
+    const related = topic.specific === "none" ? [] : specifics.filter((value) => specificKind(value) === topic.specific);
+    if (related.length > 0) continue;
+    unknown.push(topic.label);
+  }
+  for (const value of specifics) {
+    if (!unknown.some((item) => item.toLowerCase() === value.toLowerCase())) unknown.push(value);
+  }
+  return unknown.slice(0, 8);
+}
+
+function relevantFacts(message: string, facts: readonly string[]): string[] {
+  const specifics = extractSpecifics(message);
+  return facts.filter((fact) => {
+    if (specifics.some((value) => fact.toLowerCase().includes(value.toLowerCase()))) return true;
+    return TOPICS.some((topic) => topic.ask.test(message) && factCovers(topic, fact));
+  }).slice(0, 3);
+}
+
+function opener(voice: SocialVoiceKey, triage: SocialInboxTriage, hasFacts: boolean): string {
+  if (triage === "thanks") {
+    if (voice === "rad_dad") return "Glad you were in the room.";
+    if (voice === "stalemate") return "Glad you came.";
+    return "Thanks for the note.";
+  }
+  if (triage === "booking") {
+    if (voice === "rad_dad") return "Send the date and the room.";
+    if (voice === "stalemate") return "Date, room, and the offer. We'll look.";
+    return "Send the date, the room, and the offer.";
+  }
+  if (triage === "question") {
+    if (hasFacts) {
+      if (voice === "rad_dad") return "Here's what we've got.";
+      if (voice === "stalemate") return "Here's what is on file.";
+      return "Here is what is on file.";
+    }
+    if (voice === "rad_dad") return "We don't have that on file.";
+    return "That is not on file.";
+  }
+  if (voice === "rad_dad") return "Got it.";
+  return "Noted.";
+}
+
+export function draftSocialInboxReply(input: {
+  voice: SocialVoiceKey;
+  triage: SocialInboxTriage;
+  platform: SocialPlatform;
+  message: string;
+  confirmedFacts: readonly string[];
+  excludeNames?: readonly string[];
+}): SocialInboxDraftText {
+  const voice = input.voice === "stalemate" || input.voice === "rad_dad" || input.voice === "unknown" ? input.voice : "unknown";
+  const manual = input.platform === "tiktok";
+  const reminder = "Manual reminder. StoryBoard does not reply on TikTok.";
+  if (input.triage === "spam" || input.triage === "troll") {
+    return {
+      body: [input.triage === "spam" ? "No reply. Marked as spam." : "No reply. Marked as troll.", manual ? reminder : null].filter((line) => line != null).join("\n"),
+      needsJeff: false,
+      unknownFacts: [],
+      status: "skipped",
+      willReply: false
+    };
+  }
+  const facts = usableFacts(input.confirmedFacts, voice);
+  const asks = input.triage === "booking" || input.triage === "question" || input.triage === "unknown";
+  const unknown = asks ? unknownSocialInboxFacts(input.message, facts, input.excludeNames ?? []) : [];
+  const included = asks ? relevantFacts(input.message, facts) : [];
+  const lines = [opener(voice, input.triage, included.length > 0)];
+  if (included.length > 0) lines.push(`On file: ${included.join(" ")}`);
+  if (unknown.length > 0) {
+    lines.push(`Needs Jeff: ${unknown.join(" · ")}`);
+    lines.push("This reply does not name them.");
+  }
+  if (manual) lines.push(reminder);
+  const profile = voiceProfileFor(voice);
+  if (profile && lines.some((line) => containsBannedPhrase(line, voice))) {
+    return {
+      body: [voice === "unknown" ? "Noted." : "Noted.", unknown.length > 0 ? `Needs Jeff: ${unknown.join(" · ")}` : null, unknown.length > 0 ? "This reply does not name them." : null, manual ? reminder : null].filter((line) => line != null).join("\n"),
+      needsJeff: unknown.length > 0,
+      unknownFacts: unknown,
+      status: "drafted",
+      willReply: true
+    };
+  }
+  return {
+    body: lines.join("\n"),
+    needsJeff: unknown.length > 0,
+    unknownFacts: unknown,
+    status: "drafted",
+    willReply: true
+  };
+}
+
+export function socialInboxDraftFlags(body: string): { needsJeff: boolean; unknownFacts: string[] } {
+  const line = body.split("\n").map((row) => row.trim()).find((row) => row.startsWith("Needs Jeff: "));
+  if (!line) return { needsJeff: false, unknownFacts: [] };
+  const unknownFacts = line.slice("Needs Jeff: ".length).split(" · ").map((row) => row.trim()).filter(Boolean);
+  return { needsJeff: unknownFacts.length > 0, unknownFacts };
+}
+
+export function parseSocialInboxCategory(value: unknown): SocialInboxCategory | null {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !SOCIAL_INBOX_CATEGORIES.includes(value.trim() as SocialInboxCategory)) {
+    throw new SocialInboxInputError("That inbox filter is not valid. Nothing was sent.");
+  }
+  return value.trim() as SocialInboxCategory;
+}
+
+function rejectIngestSecrets(value: unknown, key = ""): void {
+  if (key && SECRET_KEY.test(key)) {
+    throw new SocialInboxInputError("That inbox item includes a field StoryBoard will not store. Nothing was saved.");
+  }
+  if (typeof value === "string" && inboxTextRejected(value)) {
+    throw new SocialInboxInputError("That inbox item includes a secret, a token link, or a local path. Nothing was saved.");
+  }
+  if (Array.isArray(value)) {
+    throw new SocialInboxInputError("That inbox item was not valid. Nothing was saved.");
+  }
+  if (value && typeof value === "object") {
+    for (const [child, inner] of Object.entries(value)) rejectIngestSecrets(inner, child);
+  }
+}
+
+const ingestSchema = z.object({
+  platform: z.enum(SOCIAL_PLATFORMS),
+  kind: z.enum(SOCIAL_INBOX_KINDS),
+  externalId: z.string().regex(SAFE_ID).optional(),
+  authorLabel: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(2000),
+  receivedAt: z.string().datetime({ offset: true }).optional()
+}).strict();
+
+export function parseSocialInboxIngest(raw: unknown, now = new Date()): ParsedSocialInboxIngest {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new SocialInboxInputError("That inbox item was not valid. Nothing was saved.");
+  }
+  rejectIngestSecrets(raw);
+  const parsed = ingestSchema.safeParse(raw);
+  if (!parsed.success) throw new SocialInboxInputError("That inbox item was not valid. Nothing was saved.");
+  let receivedAt = now;
+  if (parsed.data.receivedAt) {
+    receivedAt = new Date(parsed.data.receivedAt);
+    const earliest = new Date("2015-01-01T00:00:00.000Z").getTime();
+    if (Number.isNaN(receivedAt.getTime()) || receivedAt.getTime() < earliest || receivedAt.getTime() > now.getTime() + 24 * 60 * 60 * 1000) {
+      throw new SocialInboxInputError("That inbox time is not valid. Nothing was saved.");
+    }
+  }
+  return {
+    platform: parsed.data.platform,
+    kind: parsed.data.kind,
+    ...(parsed.data.externalId ? { externalId: parsed.data.externalId } : {}),
+    authorLabel: parsed.data.authorLabel,
+    body: parsed.data.body,
+    receivedAt
+  };
+}
+
+const approveSchema = z.object({
+  draftIds: z.array(z.string().regex(SAFE_ID)).min(1).max(SOCIAL_INBOX_APPROVAL_CAP)
+}).strict();
+
+export function parseSocialInboxApproval(raw: unknown): { draftIds: string[] } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new SocialInboxInputError("Select at least one reply. Nothing was sent.");
+  }
+  const parsed = approveSchema.safeParse(raw);
+  if (!parsed.success) throw new SocialInboxInputError("Select at least one reply. Nothing was sent.");
+  const draftIds: string[] = [];
+  for (const id of parsed.data.draftIds) {
+    if (!draftIds.includes(id)) draftIds.push(id);
+  }
+  if (draftIds.length === 0) throw new SocialInboxInputError("Select at least one reply. Nothing was sent.");
+  return { draftIds };
+}
+
+export function socialInboxReplySourceKey(draftId: string): string {
+  return `social_reply:${draftId}`;
+}
+
+export function socialInboxApprovalPayload(item: {
+  id: string;
+  platform: SocialPlatform;
+  kind: SocialInboxKind;
+  triage: SocialInboxTriage;
+}, draft: { id: string; willReply: boolean }) {
+  const platform = PLATFORM_LABEL[item.platform];
+  const kind = item.kind === "dm" ? "DM" : "comment";
+  const triage = TRIAGE_LABEL[item.triage];
+  return {
+    sourceKey: socialInboxReplySourceKey(draft.id),
+    title: draft.willReply ? `Social reply · ${triage} · ${platform} ${kind}` : `No social reply · ${triage} · ${platform} ${kind}`,
+    actionType: SOCIAL_INBOX_APPROVAL_ACTION,
+    payload: {
+      version: SOCIAL_INBOX_APPROVAL_VERSION,
+      inboxItemId: item.id,
+      draftId: draft.id,
+      platform: item.platform,
+      kind: item.kind,
+      triage: item.triage,
+      manualReminder: item.platform === "tiktok",
+      willReply: draft.willReply,
+      publishes: false as const,
+      externalWrites: false as const,
+      sends: false as const
+    }
+  };
+}
+
+function replyWillReply(body: string): boolean {
+  return !body.startsWith("No reply.");
+}
+
+export function presentSocialInboxItem(row: {
+  id: string;
+  artistId: string;
+  platform: string;
+  kind: string;
+  authorLabel: string;
+  body: string;
+  triage: string;
+  needsReply: boolean;
+  receivedAt: Date;
+  replies?: {
+    id: string;
+    body: string;
+    status: string;
+    approvalRequestId: string | null;
+    createdAt: Date;
+  }[];
+}): SocialInboxItemView | null {
+  if (!SOCIAL_PLATFORMS.includes(row.platform as SocialPlatform)) return null;
+  if (!SOCIAL_INBOX_KINDS.includes(row.kind as SocialInboxKind)) return null;
+  if (Number.isNaN(row.receivedAt?.getTime?.() ?? Number.NaN)) return null;
+  const platform = row.platform as SocialPlatform;
+  const kind = row.kind as SocialInboxKind;
+  const triage = SOCIAL_INBOX_TRIAGE.includes(row.triage as SocialInboxTriage) ? row.triage as SocialInboxTriage : "unknown";
+  const author = redactInboxText(row.authorLabel);
+  const body = redactInboxText(row.body);
+  const latest = [...(row.replies ?? [])].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id))[0] ?? null;
+  let draft: SocialInboxDraftView | null = null;
+  if (latest && SOCIAL_INBOX_REPLY_STATUSES.includes(latest.status as SocialInboxReplyStatus)) {
+    const status = latest.status as SocialInboxReplyStatus;
+    const shown = redactInboxText(latest.body);
+    const flags = socialInboxDraftFlags(shown.text);
+    draft = {
+      id: latest.id,
+      body: shown.text,
+      status,
+      statusLabel: STATUS_LABEL[status],
+      needsJeff: flags.needsJeff,
+      unknownFacts: flags.unknownFacts,
+      willReply: replyWillReply(shown.text),
+      approvalRequestId: latest.approvalRequestId,
+      publishes: false,
+      externalWrites: false,
+      sends: false
+    };
+  }
+  return {
+    id: row.id,
+    artistId: row.artistId,
+    platform,
+    platformLabel: PLATFORM_LABEL[platform],
+    kind,
+    kindLabel: kind === "dm" ? "DM" : "Comment",
+    authorLabel: author.text,
+    body: body.text,
+    triage,
+    triageLabel: TRIAGE_LABEL[triage],
+    priority: socialInboxPriority(triage, kind, row.body),
+    needsReply: row.needsReply,
+    manualReminder: platform === "tiktok",
+    receivedAt: row.receivedAt.toISOString(),
+    redacted: author.redacted || body.redacted,
+    draft,
+    publishes: false,
+    externalWrites: false,
+    sends: false
+  };
+}
+
+export function presentSocialInboxList(input: {
+  artistId: string;
+  voiceKey: SocialVoiceKey;
+  category: SocialInboxCategory | null;
+  items: SocialInboxItemView[];
+  truncated: boolean;
+}): SocialInboxList {
+  const voiceKey = input.voiceKey === "stalemate" || input.voiceKey === "rad_dad" || input.voiceKey === "unknown" ? input.voiceKey : "unknown";
+  const sorted = input.items
+    .filter((item) => item.artistId === input.artistId)
+    .filter((item) => input.category == null || item.triage === input.category)
+    .sort((a, b) => b.priority - a.priority || b.receivedAt.localeCompare(a.receivedAt) || a.id.localeCompare(b.id));
+  const items = sorted.slice(0, SOCIAL_INBOX_LIST_CAP);
+  const categoryLabel = input.category ? TRIAGE_LABEL[input.category].toLowerCase() : null;
+  return {
+    version: SOCIAL_INBOX_VERSION,
+    artistId: input.artistId,
+    voiceKey,
+    voiceLabel: socialVoiceLabel(voiceKey),
+    voiceNote: socialInboxVoiceNote(voiceKey),
+    category: input.category,
+    autoRulesEnabled: false,
+    publishes: false,
+    externalWrites: false,
+    sends: false,
+    truncated: input.truncated || sorted.length > SOCIAL_INBOX_LIST_CAP,
+    notice: NOTICE,
+    emptyDetail: items.length === 0
+      ? categoryLabel
+        ? `No ${categoryLabel} items are recorded for this band.`
+        : "No inbox items are recorded for this band."
+      : null,
+    items
+  };
+}
+
+export function socialInboxApprovalNotice(): string {
+  return APPROVAL_NOTICE;
+}
