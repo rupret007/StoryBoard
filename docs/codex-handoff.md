@@ -23,6 +23,15 @@ field validation. Preserve that distinction when continuing.
 
 ## Delivery state (what already exists)
 
+### Social status
+
+Ask StoryBoard answers a social status question from this band's existing
+posts, approvals, receipts, and promotion-kit tasks. The read is
+`social_status`, deterministic, and does not call a model or an external
+network. Simulated, private-upload, and processing receipts are not treated
+as posted. Metricool and native schedules are not visible in that answer.
+Nothing is posted from the question.
+
 ### Market pitch desk
 
 Manager answers “Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?” from recorded rooms, with no model call on that read. The card is on Manager. `GET /manager/market-pitch-desk` is the same read. Ask StoryBoard uses it for that question. See [`grok-development.md`](grok-development.md).

@@ -1,4 +1,4 @@
-import { asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
+import { asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
@@ -9,7 +9,7 @@ type AskIntent =
   | { kind: "silence"; days: number }
   | { kind: "follow_up"; search: string }
   | { kind: "market_pitch" }
-  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "overview" };
+  | { kind: "money" | "next_show_deal" | "next_show" | "missing_lyrics" | "next_rehearsal" | "open_tasks" | "booking_pipeline" | "holds" | "social_status" | "overview" };
 
 export const ASK_EVIDENCE_LIMIT = 12;
 
@@ -53,6 +53,7 @@ export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
   const followUp = /^(?:please )?(?:prepare|draft|propose) (?:an? |the )?follow[- ]?up (?:for|with|to) (.+)$/i.exec(value);
   if (followUp?.[1]) return { kind: "follow_up", search: unquote(followUp[1]) };
+  if (asksToPublishOrSchedule(value)) return { kind: "social_status" };
 
   const contact = /\bwho (?:books|handles booking|is the (?:booking )?contact)\b(.*?)\bat\s+(.+)$/i.exec(value);
   if (contact?.[2]) {
@@ -77,6 +78,7 @@ export function askIntent(question: string): AskIntent {
   if (asksAboutMarketPitch(value)) return { kind: "market_pitch" };
   if (asksAboutHolds(value)) return { kind: "holds" };
   if (asksAboutBookingPipeline(value)) return { kind: "booking_pipeline" };
+  if (asksAboutSocialStatus(value)) return { kind: "social_status" };
   const pending = /\bpending (?:for|in|with)\s+(.+)$/i.exec(value);
   if (pending?.[1]) {
     const search = unquote(pending[1]);

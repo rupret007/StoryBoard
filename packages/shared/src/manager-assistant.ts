@@ -119,6 +119,42 @@ export function asksAboutHolds(question: string): boolean {
   return holdsQuestion.test(value);
 }
 
+const publishLead = "^(?:(?:please|kindly)\\s+)?(?:(?:can|could|would)\\s+you\\s+(?:please\\s+)?)?(?:please\\s+)?";
+const directPublish = new RegExp(`${publishLead}(?:post|publish|upload)\\b`, "i");
+const scheduleOrShare = new RegExp(`${publishLead}(?:schedule|share)\\b`, "i");
+const createSocial = new RegExp(`${publishLead}(?:create|draft|make)\\b`, "i");
+const socialNoun = /\b(?:posts?|clips?|reels?|stories|story|social|tiktok|instagram|facebook|youtube|captions?|shorts?)\b/i;
+const socialStatusQuestion = /\b(?:social status|last (?:public )?post|last time we posted|when did we (?:last )?post|days? dark|been dark|promotion kits?|promo kits?|did it post|stuck receipts?|pending social|social approvals?|on social|our social)\b/i;
+const socialChannel = /\b(?:instagram|facebook|tiktok|youtube|reels?|stories)\b/i;
+const socialChannelAsk = /\b(?:posts?|posted|posting|status|dark|approvals?|stuck|schedule|scheduled|receipts?)\b/i;
+
+/**
+ * A request to publish, schedule, or upload a social post.
+ * Reads such as "when did we last post" stay false.
+ */
+export function asksToPublishOrSchedule(question: string): boolean {
+  const value = askText(question);
+  if (!value || infoQuestion.test(value)) return false;
+  if (/^(?:did|has|have|do|does)\b/i.test(value)) return false;
+  if (directPublish.test(value)) return true;
+  if (scheduleOrShare.test(value) && socialNoun.test(value)) return true;
+  return createSocial.test(value) && socialNoun.test(value);
+}
+
+/**
+ * A read of this band's social records: last public post, approvals, receipts, and promotion kit.
+ * Publishing or scheduling stays on {@link asksToPublishOrSchedule}. Next-show questions stay false.
+ */
+export function asksAboutSocialStatus(question: string): boolean {
+  const value = askText(question);
+  if (!value || asksToPublishOrSchedule(value) || asksToChangeRecords(value)) return false;
+  if (nextShowQuestion.test(value)) return false;
+  if (socialStatusQuestion.test(value)) return true;
+  if (/\bhow(?:'s| is) (?:our |the )?(?:social|instagram|facebook|tiktok|youtube)\b/i.test(value)) return true;
+  if (/\bsocial\b/i.test(value) && /\b(?:posts?|approvals?|receipts?|status|dark|stuck|schedule|scheduled|kits?)\b/i.test(value)) return true;
+  return socialChannel.test(value) && socialChannelAsk.test(value);
+}
+
 export const managerAssistantSchema = z.object({
   message: z.string().trim().min(1).max(4000),
   conversationId: z.string().trim().min(1).max(80).nullable().optional()

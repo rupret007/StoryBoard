@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
-  asksToChangeDealOrHold, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, scrubClipboardText, taskOverdueUtcCutoff,
+  SHOW_PROMOTION_TASK_PREFIX, asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -15,6 +15,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, songHasRecordedLyrics, type AskEvidence } from "./ask-storyboard-answer";
 import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read";
+import { presentSocialStatus } from "./ask-social-status";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
 import { MarketPitchDeskService } from "./market-pitch-desk.service";
 import { ManagerService } from "./manager.service";
@@ -236,6 +237,7 @@ export class AskStoryBoardService {
       case "booking_pipeline": read = await this.bookingPipeline(artistId, now); break;
       case "holds": read = await this.bandHolds(artistId, now); break;
       case "market_pitch": read = await this.marketPitchAnswer(artistId, operator, now); break;
+      case "social_status": read = await this.socialStatus(artistId, question, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
@@ -292,6 +294,76 @@ export class AskStoryBoardService {
         type: "booking", stage: row.stage, date, hold, holdExpiresOn: expiresOn, approvalWaiting: row.approvals.length > 0, hasReply: row.bookingReplies.length > 0
       });
     });
+  }
+
+  private async socialStatus(artistId: string, question: string, now: Date): Promise<Answer> {
+    const db = this.prisma.client;
+    const [posts, approvals, tasks, snapshots] = await Promise.all([
+      db.socialPost.findMany({
+        where: { artistId },
+        select: {
+          id: true, artistId: true, note: true,
+          targets: { select: { id: true, platform: true, status: true, externalPostId: true, enabled: true } },
+          sendLogs: {
+            where: { artistId },
+            orderBy: [{ attemptedAt: "desc" }, { id: "asc" }],
+            select: {
+              id: true, artistId: true, targetId: true, platform: true, outcome: true,
+              adapterMode: true, externalPostId: true, attemptedAt: true, requestSummary: true
+            }
+          }
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        take: 100
+      }),
+      db.approvalRequest.findMany({
+        where: {
+          artistId,
+          status: { in: ["proposed", "pending"] },
+          actionType: { in: ["social_post_batch", "show_promotion_review"] }
+        },
+        select: {
+          id: true, artistId: true, title: true, status: true, actionType: true,
+          event: { select: { artistId: true } }
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        take: 20
+      }),
+      db.task.findMany({
+        where: { artistId, status: { not: "done" }, sourceKey: { startsWith: SHOW_PROMOTION_TASK_PREFIX } },
+        select: {
+          id: true, artistId: true, title: true, status: true, dueAt: true, sourceKey: true, eventId: true,
+          event: { select: { artistId: true, title: true, timezone: true } }
+        },
+        orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+        take: 40
+      }),
+      db.socialAnalyticsSnapshot.findMany({
+        where: { artistId },
+        select: { id: true, artistId: true, platform: true, capturedAt: true },
+        orderBy: [{ capturedAt: "desc" }, { id: "asc" }],
+        take: 8
+      })
+    ]);
+    const read = presentSocialStatus({
+      artistId,
+      now,
+      publishRequest: asksToPublishOrSchedule(question),
+      posts,
+      approvals: approvals.map((row) => ({
+        id: row.id, artistId: row.artistId, title: row.title, status: row.status, actionType: row.actionType,
+        eventArtistId: row.event?.artistId ?? null
+      })),
+      tasks: tasks.map((row) => ({
+        id: row.id, artistId: row.artistId, title: row.title, status: row.status, dueAt: row.dueAt,
+        sourceKey: row.sourceKey, eventId: row.eventId,
+        eventArtistId: row.event?.artistId ?? null,
+        eventTitle: row.event?.title ?? null,
+        eventTimeZone: row.event?.timezone ?? null
+      })),
+      snapshots
+    });
+    return { answer: read.answer, evidence: read.evidence };
   }
 
   private async marketPitchAnswer(artistId: string, operator: RequestOperator, now: Date): Promise<Answer> {

@@ -142,6 +142,17 @@ test("booking questions pick the relevant records and the requested reply window
   assert.deepEqual(askIntent("outstanding band invites"), { kind: "pending_invites" });
   assert.deepEqual(askIntent("Who books Thursdays at Example Hall?"), { kind: "contact", search: "Example Hall", weekday: "Thursday" });
   assert.deepEqual(askIntent("Prepare a follow-up for Example Hall"), { kind: "follow_up", search: "Example Hall" });
+  assert.equal(askIntent("When did we last post?").kind, "social_status");
+  assert.equal(askIntent("social status").kind, "social_status");
+  assert.equal(askIntent("what social posts need approval").kind, "social_status");
+  assert.equal(askIntent("did it post").kind, "social_status");
+  assert.equal(askIntent("promotion kit").kind, "social_status");
+  assert.equal(askIntent("post the Manic clip").kind, "social_status");
+  assert.equal(askIntent("schedule the reel").kind, "social_status");
+  assert.equal(askIntent("what's on for the next show").kind, "next_show");
+  assert.equal(askIntent("What's our next show?").kind, "next_show");
+  assert.equal(askIntent("What's our next show and the rehearsal schedule?").kind, "next_show");
+  assert.equal(askIntent("Schedule a rehearsal Thursday").kind, "overview");
 });
 
 test("provider receives structured values and opaque references, never venue text or user-facing links", () => {

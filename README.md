@@ -57,7 +57,9 @@ is the [band-manager quickstart](docs/band-manager-quickstart.md).
   The **Market pitch** card on Manager answers who can be pitched in this
   market today, who needs a follow-up, and what is blocking the rest, from
   recorded rooms and with no model call. Ask StoryBoard answers the same
-  question the same way. It only reads; open the linked record to act.
+  question the same way. It also answers a social status question from this
+  band's posts, approvals, receipts, and promotion-kit tasks, with no model
+  call and no post. It only reads; open the linked record to act.
 - **Network.** Bands, promoters, venue people, and scene folks worth knowing.
   StoryBoard ranks who to talk to and drafts a hello or a nudge for Approvals. Owners of multiple bands see a generic overlap warning when a recipient matches open or recent outreach in another band they own.
   Nothing is sent until a person approves and sends it. The Gmail banner shows

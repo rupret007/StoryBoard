@@ -55,6 +55,14 @@ test("assistant routing keeps reads, drafts, chat, and outside research apart", 
   assert.equal(route.classifyManagerAssistant("What's overdue on invoices?").commandIntent, null);
   assert.equal(route.classifyManagerAssistant("Cancel the next rehearsal").route, "chat");
   assert.equal(route.classifyManagerAssistant("overdue").commandIntent, "list_overdue_tasks");
+  assert.equal(route.classifyManagerAssistant("what's on for the next show").route, "ask");
+  assert.equal(route.classifyManagerAssistant("social status").route, "ask");
+  assert.equal(route.classifyManagerAssistant("social status").commandIntent, null);
+  assert.equal(route.classifyManagerAssistant("what social posts need approval").route, "ask");
+  assert.equal(route.classifyManagerAssistant("what social posts need approval").commandIntent, null);
+  assert.equal(route.classifyManagerAssistant("post the Manic clip").route, "ask");
+  assert.equal(route.classifyManagerAssistant("post the Manic clip").commandIntent, null);
+  assert.equal(route.classifyManagerAssistant("show pending approvals").commandIntent, "list_pending_approvals");
 });
 
 test("assistant replies stay deterministic when the model is off and do not execute drafts", async () => {

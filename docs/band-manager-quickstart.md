@@ -83,7 +83,11 @@ approval to act.
 ## Questions
 
 **Ask StoryBoard** on **Manager** answers from this band's records. It will not
-send mail or change a deal for you.
+send mail, change a deal, or post for you. A social status question reads this
+band's last confirmed public post, pending social approvals, stuck receipts,
+and promotion-kit tasks due in the next 14 days. Simulated, private, and
+still-processing receipts are not treated as posted. Metricool and native
+platform schedules are not part of that read.
 
 ## When to hand off to Grok Bot
 

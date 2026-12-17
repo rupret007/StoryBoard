@@ -29,8 +29,12 @@ guides that day.
 - Caption drafts use a neutral voice by default. A saved, artist-scoped
   `SocialVoiceProfile` selects its built-in voice even after a workspace rename.
   An account-mismatch check runs before every send.
-- Manager chat still will not draft or publish. The Social page is the only
-  write path.
+- Manager chat and Ask StoryBoard still will not draft or publish. Ask
+  StoryBoard can answer `social_status` from records already stored for this
+  band: the last confirmed public post, pending social approvals, stuck
+  receipts, and promotion-kit tasks due in the next 14 days. That read does
+  not call a model, Metricool, or a native platform. The Social page is the
+  only write path.
 
 ## Official limits and permissions (verified 2026-10-15)
 
