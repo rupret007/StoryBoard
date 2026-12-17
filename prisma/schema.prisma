@@ -2440,7 +2440,7 @@ model SocialReplyDraft {
   @@index([inboxItemId, status])
 }
 
-// Phase 3: weekly plan + analytics snapshots. Unused in Phase 1 send path.
+// Phase 3: weekly plan drafts and recorded analytics snapshots. Reads and local drafts only.
 model SocialWeeklyPlan {
   id        String                 @id @default(cuid())
   artistId  String

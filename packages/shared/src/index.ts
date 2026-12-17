@@ -64,6 +64,7 @@ export * from "./booking-cadence";
 export * from "./manager-today";
 export * from "./market-pitch-desk";
 export * from "./social-status-panel";
+export * from "./social-weekly-plan";
 export * from "./today-feedback";
 export * from "./reply-triage";
 export * from "./reply-intent";

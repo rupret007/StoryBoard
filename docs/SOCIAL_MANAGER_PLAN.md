@@ -182,16 +182,29 @@ Permissions still needed (requested in Phase 1 Connect, unused now):
 
 Standing auto-rules from the research plan stay opt-in and off by default.
 
-## Phase 3 — weekly plan and analytics (not built)
+## Phase 3 — weekly plan and analytics (foundation)
 
 Monday plan from the show calendar: promo-arc items per confirmed gig plus
 filler ideas from `SocialMediaAsset`. Jeff approves the week in one pass
-(`SocialWeeklyPlan`).
+(`SocialWeeklyPlan`). That approval pass is not built.
 
-Analytics snapshots (`SocialAnalyticsSnapshot`) from Page Insights
-(`read_insights`), IG Insights (`instagram_manage_insights`), YouTube
-Analytics API, and TikTok Display basics or a manual paste. Venue/promoter
-"share their post" work stays a manual reminder.
+The foundation on Manager is read and draft only:
+
+- `GET /manager/social-weekly-plans` and `GET /manager/social-weekly-plans/:id`
+  list saved plans for the open band.
+- `POST /manager/social-weekly-plans/draft` writes a local `drafted` plan from
+  confirmed gigs and ready `SocialMediaAsset` rows. Members can save it.
+  Viewers can read it. A week already waiting or approved is left unchanged.
+- `GET /manager/social-analytics-snapshots` and
+  `GET /manager/social-analytics-snapshots/:id` return snapshots already
+  stored for the band. Page Insights, IG Insights, YouTube Analytics, and
+  TikTok are not called. A manual paste is not accepted on this path.
+
+Nothing in this foundation creates an approval, schedules a post, or calls a
+platform. Client DTOs omit storage paths, bearer URLs, and secret-like metric
+fields. Stalemate and Rad Dad drafts use the saved voice, or the band name
+when no voice is saved. An unknown band stays on the neutral voice.
+Venue/promoter "share their post" work stays a manual reminder.
 
 ## Data model (Phase 1 + later)
 
