@@ -1,15 +1,21 @@
 /**
- * Monday social plan and recorded analytics snapshots.
- * Draft text stays in StoryBoard. This module does not call a platform,
- * approve a send, or schedule a post.
+ * Monday social plan, local week approval, and pasted analytics snapshots.
+ * This module does not call a platform, schedule a post, or send one.
  */
 import { z } from "zod";
 import { bandAddDays, bandDay, bandDayLabel, bandInstantDay, bandShortDayLabel, bandShowTimeLabel, bandTimeZone } from "./band-time";
 import { showPromotionDeadline, showPromotionHref, type ShowPromotionStepKey } from "./show-promotion";
-import { containsBannedPhrase, resolveSocialVoice, SOCIAL_PLATFORMS, SOCIAL_VOICE_KEYS, stripBannedPhrases, type SocialPlatform, type SocialVoiceKey } from "./social";
+import { containsBannedPhrase, resolveSocialVoice, SOCIAL_VOICE_KEYS, stripBannedPhrases, type SocialVoiceKey } from "./social";
 
 export const SOCIAL_WEEKLY_PLAN_VERSION = "social_weekly_plan_v1" as const;
 export const SOCIAL_ANALYTICS_SNAPSHOT_VERSION = "social_analytics_snapshot_v1" as const;
+export const SOCIAL_WEEKLY_PLAN_APPROVAL_VERSION = "social_weekly_plan_approval_v1" as const;
+/** Local authorization for one weekly-plan item. Not an executable send. */
+export const SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION = "social_weekly_plan_item" as const;
+export const SOCIAL_ANALYTICS_SOURCES = ["goatcounter", "facebook", "instagram", "youtube", "tiktok"] as const;
+export type SocialAnalyticsSource = (typeof SOCIAL_ANALYTICS_SOURCES)[number];
+export const SOCIAL_ANALYTICS_CADENCES = ["baseline", "weekly"] as const;
+export type SocialAnalyticsCadence = (typeof SOCIAL_ANALYTICS_CADENCES)[number];
 export const SOCIAL_WEEKLY_PLAN_ITEM_CAP = 40;
 export const SOCIAL_WEEKLY_PLAN_LIST_CAP = 12;
 export const SOCIAL_ANALYTICS_SNAPSHOT_LIST_CAP = 24;
@@ -41,6 +47,11 @@ const METRIC_KEYS = [
   "clicks",
   "plays",
   "watchTimeSeconds",
+  "subscribers",
+  "landingArrivals",
+  "qualifyingPlays",
+  "spend",
+  "cadence",
   "periodStart",
   "periodEnd",
   "note"
@@ -140,13 +151,35 @@ export type SocialWeeklyPlanList = {
 export type SocialAnalyticsSnapshotView = {
   id: string;
   artistId: string;
-  platform: SocialPlatform;
+  platform: SocialAnalyticsSource;
   platformLabel: string;
+  cadence: SocialAnalyticsCadence | null;
+  cadenceLabel: string | null;
   capturedAt: string;
   capturedLabel: string;
   metrics: SocialAnalyticsMetrics;
   redacted: boolean;
   externalReads: false;
+};
+
+export type SocialWeeklyPlanApprovalResult = {
+  version: typeof SOCIAL_WEEKLY_PLAN_VERSION;
+  artistId: string;
+  planId: string;
+  status: "approved";
+  createdCount: number;
+  approvalCount: number;
+  approvals: { id: string; itemId: string }[];
+  publishes: false;
+  externalWrites: false;
+  notice: string;
+  list: SocialWeeklyPlanList;
+};
+
+export type ParsedSocialAnalyticsSnapshot = {
+  platform: SocialAnalyticsSource;
+  capturedAt: Date;
+  metrics: SocialAnalyticsMetrics;
 };
 
 export type SocialAnalyticsSnapshotList = {
@@ -169,8 +202,9 @@ export const socialWeeklyPlanDraftRequestSchema = z.object({
   weekStart: z.string().regex(DAY).optional()
 }).strict();
 
-const PLAN_NOTICE = "A draft stays in StoryBoard. Nothing is posted, scheduled, or sent to Facebook, Instagram, YouTube, TikTok, or Metricool.";
-const SNAPSHOT_NOTICE = "These counts were already stored for this band. StoryBoard did not call Facebook, Instagram, YouTube, TikTok, or Metricool.";
+const PLAN_NOTICE = "A draft stays in StoryBoard. Approving a week records that decision locally. Nothing is posted, scheduled, or sent.";
+const SNAPSHOT_NOTICE = "These counts were recorded for this band. StoryBoard did not call GoatCounter, Facebook, Instagram, YouTube, or TikTok.";
+const APPROVAL_NOTICE = "This week is approved in StoryBoard. Nothing was posted or sent.";
 
 export function socialVoiceLabel(voice: SocialVoiceKey): string {
   if (voice === "stalemate") return "Stalemate";
@@ -532,6 +566,11 @@ export function presentSocialAnalyticsMetrics(raw: unknown): { metrics: SocialAn
   for (const key of METRIC_KEYS) {
     if (!Object.hasOwn(record, key)) continue;
     const value = record[key];
+    if (key === "cadence") {
+      if (value === "baseline" || value === "weekly") metrics.cadence = value;
+      else redacted = true;
+      continue;
+    }
     if (key === "periodStart" || key === "periodEnd") {
       if (typeof value === "string" && DAY.test(value)) metrics[key] = value;
       else redacted = true;
@@ -550,12 +589,19 @@ export function presentSocialAnalyticsMetrics(raw: unknown): { metrics: SocialAn
   return { metrics, redacted };
 }
 
-const PLATFORM_LABEL: Record<SocialPlatform, string> = {
+const PLATFORM_LABEL: Record<SocialAnalyticsSource, string> = {
+  goatcounter: "GoatCounter",
   facebook: "Facebook",
   instagram: "Instagram",
   youtube: "YouTube",
   tiktok: "TikTok"
 };
+
+function cadenceLabel(cadence: SocialAnalyticsCadence | null): string | null {
+  if (cadence === "baseline") return "Baseline";
+  if (cadence === "weekly") return "Weekly";
+  return null;
+}
 
 export function presentStoredAnalyticsSnapshot(row: {
   id: string;
@@ -564,15 +610,18 @@ export function presentStoredAnalyticsSnapshot(row: {
   capturedAt: Date;
   metrics: unknown;
 }, timeZone: string): SocialAnalyticsSnapshotView | null {
-  if (!SOCIAL_PLATFORMS.includes(row.platform as SocialPlatform)) return null;
-  const platform = row.platform as SocialPlatform;
+  if (!SOCIAL_ANALYTICS_SOURCES.includes(row.platform as SocialAnalyticsSource)) return null;
+  const platform = row.platform as SocialAnalyticsSource;
   const presented = presentSocialAnalyticsMetrics(row.metrics);
+  const cadence = presented.metrics.cadence === "baseline" || presented.metrics.cadence === "weekly" ? presented.metrics.cadence : null;
   const capturedLabel = bandShowTimeLabel(row.capturedAt, timeZone, timeZone) ?? bandShortDayLabel(row.capturedAt.toISOString().slice(0, 10));
   return {
     id: row.id,
     artistId: row.artistId,
     platform,
     platformLabel: PLATFORM_LABEL[platform],
+    cadence,
+    cadenceLabel: cadenceLabel(cadence),
     capturedAt: row.capturedAt.toISOString(),
     capturedLabel,
     metrics: presented.metrics,
@@ -599,4 +648,116 @@ export function presentSocialAnalyticsSnapshotList(input: {
 export function resolveWeeklyPlanVoice(profileVoice: string | null | undefined, bandName: string): SocialVoiceKey {
   if (profileVoice === "stalemate" || profileVoice === "rad_dad" || profileVoice === "unknown") return profileVoice;
   return resolveSocialVoice(bandName);
+}
+
+export function socialWeeklyPlanItemSourceKey(planId: string, itemId: string): string {
+  return `social_weekly_plan:${planId}:${itemId}`;
+}
+
+export function socialWeeklyPlanApprovalPayload(plan: { id: string; weekStart: string }, item: SocialWeeklyPlanItem, eventOwned: boolean) {
+  const eventId = eventOwned && item.eventId ? item.eventId : null;
+  return {
+    sourceKey: socialWeeklyPlanItemSourceKey(plan.id, item.id),
+    title: item.title,
+    actionType: SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION,
+    eventId,
+    payload: {
+      version: SOCIAL_WEEKLY_PLAN_APPROVAL_VERSION,
+      planId: plan.id,
+      weekStart: plan.weekStart,
+      itemId: item.id,
+      kind: item.kind,
+      step: item.step,
+      dueOn: item.dueOn,
+      eventId,
+      assetId: item.assetId,
+      publishes: false as const,
+      externalWrites: false as const
+    }
+  };
+}
+
+const COUNT = z.number().int().nonnegative().max(1_000_000_000_000);
+
+export const socialAnalyticsSnapshotIngestSchema = z.object({
+  platform: z.enum(SOCIAL_ANALYTICS_SOURCES),
+  cadence: z.enum(SOCIAL_ANALYTICS_CADENCES),
+  capturedAt: z.string().datetime({ offset: true }).optional(),
+  periodStart: z.string().regex(DAY).optional(),
+  periodEnd: z.string().regex(DAY).optional(),
+  reach: COUNT.optional(),
+  views: COUNT.optional(),
+  followers: COUNT.optional(),
+  subscribers: COUNT.optional(),
+  landingArrivals: COUNT.optional(),
+  qualifyingPlays: COUNT.optional(),
+  spend: COUNT.optional(),
+  note: z.string().max(160).optional()
+}).strict();
+
+const ANALYTIC_COUNTS = ["reach", "views", "followers", "subscribers", "landingArrivals", "qualifyingPlays", "spend"] as const;
+
+function rejectSecretAnalyticsShape(value: unknown, key = ""): void {
+  if (key && SECRET_KEY.test(key)) {
+    throw new SocialWeeklyPlanInputError("That snapshot includes a field StoryBoard will not store. Nothing was saved.");
+  }
+  if (typeof value === "string" && (SECRET_TEXT.test(value) || /https?:\/\//i.test(value) || /(?:^|\/)data\/social-media\b|(?:^|[\\/])(?:Users|home|var|tmp)\b|^[A-Za-z]:\\|^file:/i.test(value))) {
+    throw new SocialWeeklyPlanInputError("That snapshot includes a secret, a link, or a local path. Nothing was saved.");
+  }
+  if (Array.isArray(value)) {
+    throw new SocialWeeklyPlanInputError("That snapshot was not valid. Nothing was saved.");
+  }
+  if (value && typeof value === "object") {
+    for (const [child, inner] of Object.entries(value)) rejectSecretAnalyticsShape(inner, child);
+  }
+}
+
+export function parseSocialAnalyticsSnapshot(raw: unknown, now = new Date()): ParsedSocialAnalyticsSnapshot {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new SocialWeeklyPlanInputError("That snapshot was not valid. Nothing was saved.");
+  }
+  rejectSecretAnalyticsShape(raw);
+  const parsed = socialAnalyticsSnapshotIngestSchema.safeParse(raw);
+  if (!parsed.success) throw new SocialWeeklyPlanInputError("That snapshot was not valid. Nothing was saved.");
+  const input = parsed.data;
+  let capturedAt = now;
+  if (input.capturedAt) {
+    capturedAt = new Date(input.capturedAt);
+    const earliest = new Date("2015-01-01T00:00:00.000Z").getTime();
+    if (Number.isNaN(capturedAt.getTime()) || capturedAt.getTime() < earliest || capturedAt.getTime() > now.getTime() + 24 * 60 * 60 * 1000) {
+      throw new SocialWeeklyPlanInputError("That snapshot time is not valid. Nothing was saved.");
+    }
+  }
+  const hasPeriod = Boolean(input.periodStart || input.periodEnd);
+  if (input.cadence === "weekly" && (!input.periodStart || !input.periodEnd)) {
+    throw new SocialWeeklyPlanInputError("A weekly snapshot needs a start and end date. Nothing was saved.");
+  }
+  if (hasPeriod && (!input.periodStart || !input.periodEnd || input.periodStart > input.periodEnd)) {
+    throw new SocialWeeklyPlanInputError(input.periodStart && input.periodEnd && input.periodStart > input.periodEnd
+      ? "The snapshot period ends before it starts. Nothing was saved."
+      : "A snapshot period needs both a start and an end date. Nothing was saved.");
+  }
+  const note = input.note === undefined ? undefined : cleanCopy(input.note, 160);
+  if (input.note !== undefined && !note) {
+    throw new SocialWeeklyPlanInputError("That note cannot be stored. Nothing was saved.");
+  }
+  const metrics: SocialAnalyticsMetrics = { cadence: input.cadence };
+  let counted = false;
+  for (const key of ANALYTIC_COUNTS) {
+    const value = input[key];
+    if (value === undefined) continue;
+    metrics[key] = value;
+    counted = true;
+  }
+  if (input.periodStart && input.periodEnd) {
+    metrics.periodStart = input.periodStart;
+    metrics.periodEnd = input.periodEnd;
+  }
+  if (note) metrics.note = note;
+  if (!counted && !note) throw new SocialWeeklyPlanInputError("Record at least one count or a note. Nothing was saved.");
+  return { platform: input.platform, capturedAt, metrics };
+}
+
+export function weeklyPlanApprovalNotice(): string {
+  return APPROVAL_NOTICE;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { socialVoiceBadgeVariant, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialWeeklyPlanList } from "@storyboard/shared";
+import { socialVoiceBadgeVariant, type SocialAnalyticsCadence, type SocialAnalyticsMetrics, type SocialAnalyticsSnapshotList, type SocialAnalyticsSource, type SocialWeeklyPlanApprovalResult, type SocialWeeklyPlanList } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -8,14 +8,18 @@ import { scopedApiFetch } from "@/lib/api";
 const ITEM_CAP = 6;
 
 const METRIC_LABELS: [keyof SocialAnalyticsMetrics, string][] = [
-  ["impressions", "Impressions"],
   ["reach", "Reach"],
   ["views", "Views"],
+  ["followers", "Followers"],
+  ["subscribers", "Subscribers"],
+  ["landingArrivals", "Landing-page arrivals"],
+  ["qualifyingPlays", "Qualifying plays"],
+  ["spend", "Spend"],
+  ["impressions", "Impressions"],
   ["likes", "Likes"],
   ["comments", "Comments"],
   ["shares", "Shares"],
   ["saves", "Saves"],
-  ["followers", "Followers"],
   ["followerChange", "Follower change"],
   ["engagements", "Engagements"],
   ["clicks", "Clicks"],
@@ -26,11 +30,68 @@ const METRIC_LABELS: [keyof SocialAnalyticsMetrics, string][] = [
   ["note", "Note"]
 ];
 
+const SOURCES: [SocialAnalyticsSource, string][] = [
+  ["goatcounter", "GoatCounter"],
+  ["facebook", "Facebook"],
+  ["instagram", "Instagram"],
+  ["youtube", "YouTube"],
+  ["tiktok", "TikTok"]
+];
+
+export type AnalyticsSnapshotDraft = {
+  platform: SocialAnalyticsSource;
+  cadence: SocialAnalyticsCadence;
+  periodStart: string;
+  periodEnd: string;
+  reach: string;
+  views: string;
+  followers: string;
+  subscribers: string;
+  landingArrivals: string;
+  qualifyingPlays: string;
+  spend: string;
+  note: string;
+};
+
+const EMPTY_SNAPSHOT: AnalyticsSnapshotDraft = {
+  platform: "facebook",
+  cadence: "weekly",
+  periodStart: "",
+  periodEnd: "",
+  reach: "",
+  views: "",
+  followers: "",
+  subscribers: "",
+  landingArrivals: "",
+  qualifyingPlays: "",
+  spend: "",
+  note: ""
+};
+
+const COUNT_FIELDS: [keyof AnalyticsSnapshotDraft, string][] = [
+  ["reach", "Reach"],
+  ["views", "Views"],
+  ["followers", "Followers"],
+  ["subscribers", "Subscribers"],
+  ["landingArrivals", "Landing-page arrivals"],
+  ["qualifyingPlays", "Qualifying plays"],
+  ["spend", "Spend"]
+];
+
 function metricLines(metrics: SocialAnalyticsMetrics): string[] {
   return METRIC_LABELS.flatMap(([key, label]) => {
     const value = metrics[key];
     return value === undefined ? [] : [`${label}: ${String(value)}`];
   });
+}
+
+function wholeCount(value: string, label: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (!/^\d{1,13}$/.test(trimmed)) throw new Error(`${label} must be a whole number. Nothing was saved.`);
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed > 1_000_000_000_000) throw new Error(`${label} is too large. Nothing was saved.`);
+  return parsed;
 }
 
 export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string; canManage: boolean }) {
@@ -40,6 +101,11 @@ export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string
   const [snapshotsError, setSnapshotsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const [snapshotDraft, setSnapshotDraft] = useState<AnalyticsSnapshotDraft>(EMPTY_SNAPSHOT);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,6 +115,9 @@ export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string
     setPlansError(null);
     setSnapshotsError(null);
     setSaveError(null);
+    setApproveError(null);
+    setRecordError(null);
+    setSnapshotDraft(EMPTY_SNAPSHOT);
     const fetchForBand = scopedApiFetch(artistId);
     fetchForBand<SocialWeeklyPlanList>("/manager/social-weekly-plans", { signal: controller.signal })
       .then((value) => { if (active) setPlans(value); })
@@ -81,6 +150,51 @@ export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string
     }
   }
 
+  async function approve() {
+    const current = plans?.plans.find((plan) => plan.weekStart === plans.currentWeekStart) ?? null;
+    if (!current) return;
+    setApproving(true);
+    setApproveError(null);
+    try {
+      const next = await scopedApiFetch(artistId)<SocialWeeklyPlanApprovalResult>(`/manager/social-weekly-plans/${encodeURIComponent(current.id)}/approve`, { method: "POST", json: {} });
+      setPlans(next.list);
+    } catch (failure: unknown) {
+      setApproveError(failure instanceof Error ? failure.message : "This week was not approved. Nothing was posted.");
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  async function recordSnapshot() {
+    setRecording(true);
+    setRecordError(null);
+    try {
+      const body: Record<string, string | number> = {
+        platform: snapshotDraft.platform,
+        cadence: snapshotDraft.cadence
+      };
+      if (snapshotDraft.periodStart) body.periodStart = snapshotDraft.periodStart;
+      if (snapshotDraft.periodEnd) body.periodEnd = snapshotDraft.periodEnd;
+      for (const [key, label] of COUNT_FIELDS) {
+        const count = wholeCount(snapshotDraft[key], label);
+        if (count !== undefined) body[key] = count;
+      }
+      const note = snapshotDraft.note.trim();
+      if (note) body.note = note;
+      const next = await scopedApiFetch(artistId)<SocialAnalyticsSnapshotList>("/manager/social-analytics-snapshots", { method: "POST", json: body });
+      setSnapshots(next);
+      setSnapshotDraft((current) => ({
+        ...EMPTY_SNAPSHOT,
+        platform: current.platform,
+        cadence: current.cadence
+      }));
+    } catch (failure: unknown) {
+      setRecordError(failure instanceof Error ? failure.message : "The snapshot was not saved. Nothing was sent.");
+    } finally {
+      setRecording(false);
+    }
+  }
+
   return (
     <SocialWeeklyPlanView
       plans={plans}
@@ -91,6 +205,14 @@ export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string
       saving={saving}
       saveError={saveError}
       onDraft={() => { void draft(); }}
+      approving={approving}
+      approveError={approveError}
+      onApprove={() => { void approve(); }}
+      recording={recording}
+      recordError={recordError}
+      snapshotDraft={snapshotDraft}
+      onSnapshotDraft={setSnapshotDraft}
+      onRecordSnapshot={() => { void recordSnapshot(); }}
     />
   );
 }
@@ -103,7 +225,15 @@ export function SocialWeeklyPlanView({
   canManage,
   saving,
   saveError,
-  onDraft
+  onDraft,
+  approving = false,
+  approveError = null,
+  onApprove,
+  recording = false,
+  recordError = null,
+  snapshotDraft = EMPTY_SNAPSHOT,
+  onSnapshotDraft,
+  onRecordSnapshot
 }: {
   plans: SocialWeeklyPlanList | null;
   snapshots: SocialAnalyticsSnapshotList | null;
@@ -113,10 +243,23 @@ export function SocialWeeklyPlanView({
   saving: boolean;
   saveError: string | null;
   onDraft: () => void;
+  approving?: boolean;
+  approveError?: string | null;
+  onApprove?: () => void;
+  recording?: boolean;
+  recordError?: string | null;
+  snapshotDraft?: AnalyticsSnapshotDraft;
+  onSnapshotDraft?: (next: AnalyticsSnapshotDraft) => void;
+  onRecordSnapshot?: () => void;
 }) {
   const current = plans?.plans.find((plan) => plan.weekStart === plans.currentWeekStart) ?? null;
   const voice = current?.voiceKey ?? plans?.voiceKey ?? "unknown";
   const locked = current?.status === "approved" || current?.status === "pending_approval";
+  const canApprove = Boolean(canManage && current && current.status === "drafted" && !current.unreadable && current.items.length > 0);
+
+  function setField<Key extends keyof AnalyticsSnapshotDraft>(key: Key, value: AnalyticsSnapshotDraft[Key]) {
+    onSnapshotDraft?.({ ...snapshotDraft, [key]: value });
+  }
 
   return (
     <section className="min-w-0" aria-labelledby="social-weekly-plan-heading" data-testid="social-weekly-plan" data-voice={voice}>
@@ -125,20 +268,28 @@ export function SocialWeeklyPlanView({
           <div className="min-w-0">
             <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Weekly plan</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-              Monday draft from confirmed shows and saved media. Recorded analytics sit underneath. Nothing is posted.
+              Monday draft from confirmed shows and saved media. Approving the week stays in StoryBoard. Nothing is posted.
             </p>
           </div>
           {canManage ? (
-            <button type="button" className="sb-btn-secondary min-h-11 shrink-0" disabled={saving || !plans || locked} onClick={onDraft}>
-              {saving ? "Saving draft" : "Draft this week"}
-            </button>
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <button type="button" className="sb-btn-secondary min-h-11 shrink-0" disabled={saving || approving || !plans || locked} onClick={onDraft}>
+                {saving ? "Saving draft" : "Draft this week"}
+              </button>
+              {canApprove ? (
+                <button type="button" className="sb-btn-primary min-h-11 shrink-0" data-testid="approve-social-week" disabled={approving || saving} onClick={onApprove}>
+                  {approving ? "Approving week" : "Approve week"}
+                </button>
+              ) : null}
+            </div>
           ) : (
-            <p className="text-sm text-[var(--text-secondary)]">You can read saved drafts. A member saves a new one.</p>
+            <p className="text-sm text-[var(--text-secondary)]">You can read this week. A member drafts, approves, and records counts.</p>
           )}
         </div>
         <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans?.notice ?? "A draft stays in StoryBoard. Nothing is posted, scheduled, or sent."}</p>
         {plansError ? <p className="text-sm text-[var(--danger)]" role="alert">{plansError}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
+        {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
         {!plans && !plansError ? <p className="text-sm text-[var(--text-secondary)]">Checking this week’s draft.</p> : null}
         {plans ? (
           <div className="space-y-4">
@@ -151,6 +302,7 @@ export function SocialWeeklyPlanView({
             {current ? (
               <div className="space-y-3" data-testid="social-weekly-items">
                 <p className="text-sm text-[var(--text-secondary)]">{`${current.statusLabel}. ${current.voiceLabel} voice.`}</p>
+                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in StoryBoard. Nothing was posted.</p> : null}
                 {current.unreadable ? <p className="text-sm text-[var(--text-primary)]">This saved plan could not be read.</p> : null}
                 {current.items.length === 0 && !current.unreadable ? <p className="text-sm text-[var(--text-primary)]">Nothing is due this week from confirmed shows, and no saved media is ready.</p> : null}
                 <ul className="space-y-3">
@@ -188,8 +340,52 @@ export function SocialWeeklyPlanView({
         ) : null}
         <div className="space-y-3 border-t border-[var(--border)] pt-4" data-testid="social-analytics-snapshots">
           <h3 className="text-base font-semibold">Analytics snapshots</h3>
-          <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{snapshots?.notice ?? "Counts already stored for this band. No platform is called."}</p>
+          <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{snapshots?.notice ?? "Counts recorded for this band. No platform is called."}</p>
+          {canManage ? (
+            <form className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="record-analytics-form" onSubmit={(event) => { event.preventDefault(); onRecordSnapshot?.(); }}>
+              <label className="block min-w-0">
+                <span className="sb-label">Source</span>
+                <select className="sb-select mt-1" value={snapshotDraft.platform} onChange={(event) => setField("platform", event.target.value as SocialAnalyticsSource)}>
+                  {SOURCES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className="sb-label">Kind</span>
+                <select className="sb-select mt-1" value={snapshotDraft.cadence} onChange={(event) => setField("cadence", event.target.value as SocialAnalyticsCadence)}>
+                  <option value="baseline">Baseline</option>
+                  <option value="weekly">Weekly</option>
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className="sb-label">Period start</span>
+                <input className="sb-input mt-1" type="date" value={snapshotDraft.periodStart} onChange={(event) => setField("periodStart", event.target.value)} />
+              </label>
+              <label className="block min-w-0">
+                <span className="sb-label">Period end</span>
+                <input className="sb-input mt-1" type="date" value={snapshotDraft.periodEnd} onChange={(event) => setField("periodEnd", event.target.value)} />
+              </label>
+              {COUNT_FIELDS.map(([key, label]) => (
+                <label key={key} className="block min-w-0">
+                  <span className="sb-label">{label}</span>
+                  <input className="sb-input mt-1" inputMode="numeric" value={snapshotDraft[key]} onChange={(event) => setField(key, event.target.value)} />
+                </label>
+              ))}
+              <label className="block min-w-0 sm:col-span-2">
+                <span className="sb-label">Note</span>
+                <input className="sb-input mt-1" maxLength={160} value={snapshotDraft.note} onChange={(event) => setField("note", event.target.value)} />
+              </label>
+              <div className="sm:col-span-2">
+                <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-analytics-snapshot" disabled={recording}>
+                  {recording ? "Recording snapshot" : "Record analytics snapshot"}
+                </button>
+                <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste counts you already have. Spend is a whole currency unit. This does not call GoatCounter, Facebook, Instagram, YouTube, or TikTok.</p>
+              </div>
+            </form>
+          ) : (
+            <p className="text-sm text-[var(--text-secondary)]">A member records a snapshot.</p>
+          )}
           {snapshotsError ? <p className="text-sm text-[var(--danger)]" role="alert">{snapshotsError}</p> : null}
+          {recordError ? <p className="text-sm text-[var(--danger)]" role="alert">{recordError}</p> : null}
           {!snapshots && !snapshotsError ? <p className="text-sm text-[var(--text-secondary)]">Checking recorded analytics.</p> : null}
           {snapshots?.emptyDetail ? <p className="text-sm text-[var(--text-primary)]">{snapshots.emptyDetail}</p> : null}
           {snapshots && snapshots.snapshots.length > 0 ? (
@@ -198,7 +394,7 @@ export function SocialWeeklyPlanView({
                 const lines = metricLines(snapshot.metrics);
                 return (
                   <li key={snapshot.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3">
-                    <p className="text-sm font-semibold text-[var(--text-primary)]">{snapshot.platformLabel}</p>
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">{snapshot.cadenceLabel ? `${snapshot.platformLabel} · ${snapshot.cadenceLabel}` : snapshot.platformLabel}</p>
                     <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{snapshot.capturedLabel}</p>
                     {snapshot.redacted ? <p className="mt-1 text-sm text-[var(--text-secondary)]">Some stored fields were hidden.</p> : null}
                     {lines.length > 0 ? (

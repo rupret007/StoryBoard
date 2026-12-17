@@ -9,9 +9,13 @@ const {
   bandAddDays,
   bandInstantDay,
   buildSocialWeeklyPlan,
+  parseSocialAnalyticsSnapshot,
   presentSocialAnalyticsMetrics,
   presentStoredAnalyticsSnapshot,
   presentStoredWeeklyPlan,
+  SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION,
+  socialWeeklyPlanApprovalPayload,
+  socialWeeklyPlanItemSourceKey,
   showPromotionDeadline,
   socialVoiceNote,
   socialWeekForInstant,
@@ -181,4 +185,85 @@ test("stored plans and snapshots drop secrets, paths, and bearer URLs", () => {
   assert.equal(snapshot.redacted, true);
   assert.doesNotMatch(snapshotBody, /access_token|refresh-secret|refresh_token/);
   assert.doesNotMatch(snapshotBody, new RegExp(token));
+  assert.equal(snapshot.cadence, null);
+});
+
+test("a pasted snapshot accepts the public counts and rejects secrets", () => {
+  const saved = parseSocialAnalyticsSnapshot({
+    platform: "goatcounter",
+    cadence: "weekly",
+    periodStart: "2026-12-14",
+    periodEnd: "2026-12-20",
+    landingArrivals: 40,
+    qualifyingPlays: 3,
+    spend: 0,
+    followers: 10,
+    subscribers: 11,
+    note: "Landing page arrivals for the week."
+  }, now);
+  assert.equal(saved.platform, "goatcounter");
+  assert.equal(saved.metrics.cadence, "weekly");
+  assert.equal(saved.metrics.landingArrivals, 40);
+  assert.equal(saved.metrics.spend, 0);
+  assert.throws(() => parseSocialAnalyticsSnapshot({
+    platform: "facebook", cadence: "baseline", reach: 1, access_token: token
+  }, now), /will not store/);
+  assert.throws(() => parseSocialAnalyticsSnapshot({
+    platform: "instagram", cadence: "baseline", views: 2, note: `Bearer ${token}`
+  }, now), /secret, a link, or a local path/);
+  assert.throws(() => parseSocialAnalyticsSnapshot({
+    platform: "tiktok", cadence: "baseline", views: 2, note: "data/social-media/secret-file"
+  }, now), /local path/);
+  assert.throws(() => parseSocialAnalyticsSnapshot({
+    platform: "youtube", cadence: "weekly", subscribers: 4
+  }, now), /start and end date/);
+  const shown = presentStoredAnalyticsSnapshot({
+    id: "snap-goat",
+    artistId: "band-a",
+    platform: "goatcounter",
+    capturedAt: now,
+    metrics: saved.metrics
+  }, zone);
+  assert.equal(shown.platformLabel, "GoatCounter");
+  assert.equal(shown.cadenceLabel, "Weekly");
+  assert.equal(shown.externalReads, false);
+  assert.equal(shown.redacted, false);
+});
+
+test("week approval points at each item and does not publish", () => {
+  const payload = socialWeeklyPlanApprovalPayload({ id: "plan-1", weekStart: "2026-12-14" }, {
+    id: "show-a:day-of",
+    kind: "promo_arc",
+    step: "day-of",
+    title: "Share a day-of reminder — Example Hall",
+    detail: "Draft only.",
+    idea: "Example Hall today.",
+    eventId: "show-a",
+    assetId: null,
+    dueOn: "2026-12-19",
+    href: "/operations/events/show-a/promotion?step=day-of#day-of",
+    publishes: false
+  }, true);
+  assert.equal(payload.actionType, SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION);
+  assert.equal(payload.actionType === "social_post_batch", false);
+  assert.equal(payload.sourceKey, socialWeeklyPlanItemSourceKey("plan-1", "show-a:day-of"));
+  assert.equal(payload.eventId, "show-a");
+  assert.equal(payload.payload.publishes, false);
+  assert.equal(payload.payload.externalWrites, false);
+  assert.equal(JSON.stringify(payload).includes("https://"), false);
+  const unlinked = socialWeeklyPlanApprovalPayload({ id: "plan-1", weekStart: "2026-12-14" }, {
+    id: "asset:asset-a",
+    kind: "filler",
+    step: null,
+    title: "Saved photo",
+    detail: "Draft only.",
+    idea: "An idea for later, not a post.",
+    eventId: null,
+    assetId: "asset-a",
+    dueOn: null,
+    href: "/social",
+    publishes: false
+  }, false);
+  assert.equal(unlinked.eventId, null);
+  assert.equal(unlinked.payload.assetId, "asset-a");
 });

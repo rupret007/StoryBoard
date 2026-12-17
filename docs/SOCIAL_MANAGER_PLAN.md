@@ -1,8 +1,10 @@
 # StoryBoard social manager
 
-Phase 1 (this PR) is approve-and-post. Phases 2 and 3 are designed in the data
-model now and left unimplemented. StoryLiner stays a separate repo; its posting
-adapters and Stalemate / Rad Dad voices were ported here. Do not archive it.
+Phase 1 is approve-and-post. Phase 2 is designed and not built. Phase 3a
+stores a Monday draft and reads recorded snapshots. Phase 3b approves that
+week locally and records a pasted analytics snapshot. Neither 3a nor 3b calls
+a platform. StoryLiner stays a separate repo; its posting adapters and
+Stalemate / Rad Dad voices were ported here. Do not archive it.
 
 Official API pages were checked on 2026-10-15 before this code was written.
 Meta developer HTML returned HTTP 403 from this environment; those citations
@@ -35,7 +37,9 @@ guides that day.
   receipts, and promotion-kit tasks due in the next 14 days. That read does
   not call a model, Metricool, or a native platform. Manager shows the same
   read on the Social status card (`GET /manager/social-status`). Viewers can
-  read it. The Social page is the only write path.
+  read it. Manager can save a weekly draft, approve that week locally, and
+  record a pasted analytics snapshot. Those writes do not publish. The Social
+  page is the only publish path.
 
 ## Official limits and permissions (verified 2026-10-15)
 
@@ -182,13 +186,13 @@ Permissions still needed (requested in Phase 1 Connect, unused now):
 
 Standing auto-rules from the research plan stay opt-in and off by default.
 
-## Phase 3 — weekly plan and analytics (foundation)
+## Phase 3 — weekly plan and analytics
 
 Monday plan from the show calendar: promo-arc items per confirmed gig plus
-filler ideas from `SocialMediaAsset`. Jeff approves the week in one pass
-(`SocialWeeklyPlan`). That approval pass is not built.
+filler ideas from `SocialMediaAsset`. A member approves the week in one pass
+(`SocialWeeklyPlan`).
 
-The foundation on Manager is read and draft only:
+### 3a — local draft and recorded reads (built)
 
 - `GET /manager/social-weekly-plans` and `GET /manager/social-weekly-plans/:id`
   list saved plans for the open band.
@@ -197,13 +201,27 @@ The foundation on Manager is read and draft only:
   Viewers can read it. A week already waiting or approved is left unchanged.
 - `GET /manager/social-analytics-snapshots` and
   `GET /manager/social-analytics-snapshots/:id` return snapshots already
-  stored for the band. Page Insights, IG Insights, YouTube Analytics, and
-  TikTok are not called. A manual paste is not accepted on this path.
+  stored for the band.
 
-Nothing in this foundation creates an approval, schedules a post, or calls a
-platform. Client DTOs omit storage paths, bearer URLs, and secret-like metric
-fields. Stalemate and Rad Dad drafts use the saved voice, or the band name
-when no voice is saved. An unknown band stays on the neutral voice.
+### 3b — one-pass approval and pasted snapshots (built)
+
+`POST /manager/social-weekly-plans/:id/approve` approves a drafted week.
+Each readable item gets one local `ApprovalRequest`
+(`actionType=social_weekly_plan_item`, `status=approved`, `approvedAt` set).
+That action is not executable, so approving it cannot post. Approving the
+same week again does not add a second row. Zero `SocialSendLog` rows are
+written. Meta, YouTube, TikTok, and GoatCounter are not called.
+
+`POST /manager/social-analytics-snapshots` stores a pasted baseline or weekly
+snapshot for GoatCounter, Facebook, Instagram, YouTube, or TikTok. Counts are
+reach, views, followers, subscribers, landing-page arrivals, qualifying plays,
+spend, and a note. Secret-like fields, bearer URLs, and local storage paths
+are rejected. The response is redacted.
+
+Page Insights, IG Insights, YouTube Analytics, and TikTok Display reads are
+still not called. Client DTOs omit storage paths, bearer URLs, and secret-like
+metric fields. Stalemate and Rad Dad drafts use the saved voice, or the band
+name when no voice is saved. An unknown band stays on the neutral voice.
 Venue/promoter "share their post" work stays a manual reminder.
 
 ## Data model (Phase 1 + later)

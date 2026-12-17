@@ -201,6 +201,15 @@ enum SocialPlatform {
   tiktok
 }
 
+/// Where a pasted analytics snapshot came from. GoatCounter is not a publish target.
+enum SocialAnalyticsSource {
+  goatcounter
+  facebook
+  instagram
+  youtube
+  tiktok
+}
+
 enum SocialVoiceKey {
   stalemate
   rad_dad
@@ -2440,7 +2449,7 @@ model SocialReplyDraft {
   @@index([inboxItemId, status])
 }
 
-// Phase 3: weekly plan drafts and recorded analytics snapshots. Reads and local drafts only.
+// Phase 3: weekly plan drafts, local one-pass approval, and pasted analytics snapshots.
 model SocialWeeklyPlan {
   id        String                 @id @default(cuid())
   artistId  String
@@ -2455,13 +2464,13 @@ model SocialWeeklyPlan {
 }
 
 model SocialAnalyticsSnapshot {
-  id         String         @id @default(cuid())
+  id         String                @id @default(cuid())
   artistId   String
-  platform   SocialPlatform
+  platform   SocialAnalyticsSource
   capturedAt DateTime
   metrics    Json
-  createdAt  DateTime       @default(now())
-  artist     Artist         @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  createdAt  DateTime              @default(now())
+  artist     Artist                @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@index([artistId, platform, capturedAt])
 }

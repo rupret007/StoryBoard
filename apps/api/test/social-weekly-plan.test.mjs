@@ -2,7 +2,8 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
-import { socialWeekForInstant, bandAddDays, bandInstantDay } from "@storyboard/shared";
+import { readFileSync } from "node:fs";
+import { socialWeekForInstant, bandAddDays, bandInstantDay, SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION } from "@storyboard/shared";
 
 const require = createRequire(import.meta.url);
 const { Test } = require("@nestjs/testing");
@@ -36,6 +37,7 @@ function matches(row, where = {}) {
     if (value === undefined) return true;
     if (value === null) return row[key] == null;
     if (value instanceof Date) return new Date(row[key]).getTime() === value.getTime();
+    if (Array.isArray(value?.in)) return value.in.includes(row[key]);
     if (value && typeof value === "object") {
       const time = row[key] == null ? null : new Date(row[key]).getTime();
       if ("not" in value) return value.not === null ? time != null : time !== new Date(value.not).getTime();
@@ -51,6 +53,7 @@ function matches(row, where = {}) {
 function memory(clock = now) {
   const plans = [];
   const snapshots = [];
+  const approvals = [];
   const audits = [];
   const forbidden = [];
   const week = socialWeekForInstant(clock, "America/Chicago");
@@ -135,17 +138,54 @@ function memory(clock = now) {
       }
     },
     socialAnalyticsSnapshot: {
-      findMany: async ({ where }) => snapshots.filter((row) => matches(row, where)),
-      findFirst: async ({ where }) => snapshots.find((row) => matches(row, where)) ?? null
+      findMany: async ({ where, orderBy }) => {
+        const rows = snapshots.filter((row) => matches(row, where));
+        if (Array.isArray(orderBy) && orderBy.some((rule) => rule.capturedAt === "desc")) {
+          rows.sort((a, b) => new Date(b.capturedAt) - new Date(a.capturedAt) || String(a.id).localeCompare(String(b.id)));
+        }
+        return rows;
+      },
+      findFirst: async ({ where }) => snapshots.find((row) => matches(row, where)) ?? null,
+      create: async ({ data }) => {
+        const row = { id: `snap-${snapshots.length + 1}`, createdAt: clock, ...data };
+        snapshots.push(row);
+        return row;
+      }
     },
     socialPost: { create: refuse("socialPost.create"), update: refuse("socialPost.update") },
-    approvalRequest: { create: refuse("approvalRequest.create") },
-    socialSendLog: { create: refuse("socialSendLog.create") },
+    approvalRequest: {
+      findUnique: async ({ where }) => {
+        const key = where.artistId_sourceKey;
+        if (key) return approvals.find((row) => row.artistId === key.artistId && row.sourceKey === key.sourceKey) ?? null;
+        return approvals.find((row) => row.id === where.id) ?? null;
+      },
+      findMany: async ({ where }) => approvals.filter((row) => matches(row, where ?? {})),
+      create: async ({ data }) => {
+        if (approvals.some((row) => row.artistId === data.artistId && data.sourceKey && row.sourceKey === data.sourceKey)) {
+          const error = new Error("unique");
+          error.code = "P2002";
+          throw error;
+        }
+        const row = {
+          id: `approval-${approvals.length + 1}`,
+          createdAt: clock,
+          updatedAt: clock,
+          executionAttemptedAt: null,
+          approvedAt: null,
+          status: "proposed",
+          payload: {},
+          ...data
+        };
+        approvals.push(row);
+        return row;
+      }
+    },
+    socialSendLog: { create: refuse("socialSendLog.create"), findMany: async () => [] },
     integrationConnection: { findMany: refuse("integrationConnection.findMany") },
     auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
     $transaction: async (fn) => fn(client)
   };
-  return { client, plans, snapshots, audits, forbidden, prisma: { client } };
+  return { client, plans, snapshots, approvals, audits, forbidden, prisma: { client } };
 }
 
 function serviceFor(db) {
@@ -198,6 +238,89 @@ test("a draft stays in one band, redacts secrets, and does not publish", async (
   assert.doesNotMatch(snapshotBody, /access_token|refresh-secret|Private count/);
   assert.doesNotMatch(snapshotBody, new RegExp(token));
   await assert.rejects(() => service.getSnapshot("band-a", "snap-b", now), (error) => error.getStatus() === 404);
+  assert.deepEqual(db.forbidden, []);
+});
+
+test("approving a week writes one local approval per item and a pasted snapshot stays secret-free", async () => {
+  const { approvalActionIsExecutable } = require("../dist/approvals/approval-lifecycle.js");
+  const source = readFileSync(new URL("../src/manager/social-weekly-plan.service.ts", import.meta.url), "utf8");
+  assert.equal(approvalActionIsExecutable(SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION), false);
+  assert.doesNotMatch(source, /https?:\/\/|\bfetch\s*\(|axios|googleapis|graph\.facebook|tiktok\.com/);
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const drafted = await service.draftPlan("band-a", {}, actor, now);
+  const plan = drafted.plans.find((row) => row.weekStart === drafted.currentWeekStart);
+  assert.ok(plan.items.length > 1);
+  const first = await service.approvePlan("band-a", plan.id, actor, now);
+  assert.equal(first.publishes, false);
+  assert.equal(first.externalWrites, false);
+  assert.equal(first.status, "approved");
+  assert.equal(first.createdCount, plan.items.length);
+  assert.equal(first.approvalCount, plan.items.length);
+  assert.equal(db.approvals.length, plan.items.length);
+  assert.equal(db.plans[0].status, "approved");
+  for (const approval of db.approvals) {
+    assert.equal(approval.artistId, "band-a");
+    assert.equal(approval.actionType, SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION);
+    assert.equal(approval.status, "approved");
+    assert.equal(approval.approvedAt.toISOString(), now.toISOString());
+    assert.equal(approval.approvedBy, actor.label);
+    assert.equal(approval.executionAttemptedAt, null);
+    assert.equal(approval.payload.publishes, false);
+    assert.equal(approval.payload.externalWrites, false);
+  }
+  const approvalBody = JSON.stringify(db.approvals);
+  assert.doesNotMatch(approvalBody, /storageKey|access_token|refresh-secret|https:\/\//);
+  assert.doesNotMatch(approvalBody, new RegExp(token));
+  assert.equal(db.audits.at(-1).action, "social_weekly_plan.approved");
+  assert.equal(db.audits.at(-1).metadata.publishes, false);
+
+  const again = await service.approvePlan("band-a", plan.id, actor, now);
+  assert.equal(again.createdCount, 0);
+  assert.equal(again.approvalCount, plan.items.length);
+  assert.equal(db.approvals.length, plan.items.length);
+  assert.deepEqual(again.approvals.map((row) => row.id), first.approvals.map((row) => row.id));
+  assert.equal(db.audits.at(-1).action, "social_weekly_plan.approve_replayed");
+  await assert.rejects(() => service.approvePlan("band-a", "missing", actor, now), (error) => error.getStatus() === 404);
+  await assert.rejects(() => service.approvePlan("band-b", plan.id, actor, now), (error) => error.getStatus() === 404);
+
+  const recorded = await service.recordSnapshot("band-a", {
+    platform: "goatcounter",
+    cadence: "weekly",
+    periodStart: drafted.currentWeekStart,
+    periodEnd: drafted.currentWeekEnd,
+    landingArrivals: 40,
+    qualifyingPlays: 3,
+    spend: 0,
+    note: "Baseline paste for the landing page."
+  }, actor, now);
+  assert.equal(recorded.externalReads, false);
+  const saved = recorded.snapshots.find((row) => row.platform === "goatcounter");
+  assert.equal(saved.cadence, "weekly");
+  assert.equal(saved.metrics.landingArrivals, 40);
+  assert.equal(saved.metrics.qualifyingPlays, 3);
+  assert.equal(saved.metrics.spend, 0);
+  assert.equal(saved.redacted, false);
+  assert.equal(db.snapshots.filter((row) => row.artistId === "band-a" && row.platform === "goatcounter").length, 1);
+  await assert.rejects(() => service.recordSnapshot("band-a", {
+    platform: "facebook", cadence: "baseline", reach: 1, access_token: token
+  }, actor, now), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.match(error.message, /Nothing was saved/);
+    return true;
+  });
+  await assert.rejects(() => service.recordSnapshot("band-a", {
+    platform: "youtube", cadence: "baseline", subscribers: 8, note: `Bearer ${token}`
+  }, actor, now), (error) => error.getStatus() === 400);
+  await assert.rejects(() => service.recordSnapshot("band-a", {
+    platform: "tiktok", cadence: "baseline", views: 2, note: "data/social-media/secret-file"
+  }, actor, now), (error) => error.getStatus() === 400);
+  await assert.rejects(() => service.recordSnapshot("band-a", {
+    platform: "instagram", cadence: "weekly", reach: 1
+  }, actor, now), (error) => error.getStatus() === 400);
+  assert.equal(db.snapshots.filter((row) => row.artistId === "band-a" && row.platform === "goatcounter").length, 1);
+  assert.equal(await service.listSnapshots("band-b", now).then((list) => list.snapshots.some((row) => row.platform === "goatcounter")), false);
   assert.deepEqual(db.forbidden, []);
 });
 
@@ -269,6 +392,77 @@ test("the session guard blocks anonymous, cross-band, and viewer drafts", async 
     assert.doesNotMatch(drafted.body, /Private Room|Private count|storageKey|access_token/);
     assert.doesNotMatch(drafted.body, new RegExp(token));
     assert.equal(db.plans.length, 1);
+    assert.equal(db.approvals.length, 0);
+
+    const planId = drafted.json().plans.find((row) => row.weekStart === drafted.json().currentWeekStart).id;
+    const anonymousApprove = await app.inject({ method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {} });
+    assert.equal(anonymousApprove.statusCode, 401);
+    const foreignApprove = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {},
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-b", "content-type": "application/json" }
+    });
+    assert.equal(foreignApprove.statusCode, 403);
+    const viewerApprove = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {},
+      headers: { cookie: cookie("viewer", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" }
+    });
+    assert.equal(viewerApprove.statusCode, 403);
+    assert.equal(db.approvals.length, 0);
+
+    const approved = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {},
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" }
+    });
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal(approved.json().publishes, false);
+    assert.equal(approved.json().externalWrites, false);
+    assert.equal(approved.json().createdCount, approved.json().approvalCount);
+    assert.ok(approved.json().approvalCount > 1);
+    assert.equal(db.approvals.length, approved.json().approvalCount);
+    assert.doesNotMatch(approved.body, /social_post_batch|storageKey|access_token|https:\/\//);
+    assert.doesNotMatch(approved.body, new RegExp(token));
+    const replay = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {},
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" }
+    });
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(replay.json().createdCount, 0);
+    assert.equal(db.approvals.length, approved.json().approvalCount);
+    const hiddenPlan = await app.inject({
+      method: "POST", url: "/manager/social-weekly-plans/plan-other/approve", payload: {},
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" }
+    });
+    assert.equal(hiddenPlan.statusCode, 404);
+
+    const viewerSnapshot = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots",
+      headers: { cookie: cookie("viewer", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" },
+      payload: { platform: "facebook", cadence: "baseline", reach: 4, note: "Owned count" }
+    });
+    assert.equal(viewerSnapshot.statusCode, 403);
+    const foreignSnapshot = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots",
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-b", "content-type": "application/json" },
+      payload: { platform: "facebook", cadence: "baseline", reach: 4, note: "Owned count" }
+    });
+    assert.equal(foreignSnapshot.statusCode, 403);
+    const secretSnapshot = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots",
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" },
+      payload: { platform: "instagram", cadence: "baseline", reach: 4, note: `https://cdn.example/${token}` }
+    });
+    assert.equal(secretSnapshot.statusCode, 400);
+    assert.match(secretSnapshot.body, /Nothing was saved/);
+    const recorded = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots",
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" },
+      payload: { platform: "youtube", cadence: "baseline", subscribers: 11, views: 5, note: "Channel baseline" }
+    });
+    assert.equal(recorded.statusCode, 200, recorded.body);
+    assert.equal(recorded.json().externalReads, false);
+    assert.equal(recorded.json().snapshots.some((row) => row.platform === "youtube" && row.metrics.subscribers === 11), true);
+    assert.doesNotMatch(recorded.body, new RegExp(token));
+    assert.doesNotMatch(recorded.body, /access_token|storageKey|Private count/);
     assert.deepEqual(db.forbidden, []);
   } finally {
     await app.close();
