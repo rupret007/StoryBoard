@@ -1,0 +1,735 @@
+{
+  "generatedOn": "2026-12-17",
+  "doNotSend": true,
+  "market": "Oklahoma City metro (Oklahoma City, Norman, Edmond)",
+  "window": "2027-01-01..2027-03-31 Friday and Saturday preferred",
+  "bands": {
+    "Rad Dad": {
+      "site": "https://raddadband.com/",
+      "kind": "DFW pop-punk and emo cover band"
+    },
+    "Stalemate": {
+      "site": "https://stalemate.band/",
+      "kind": "DFW original punk. Jeff guitar, Che' drums, Sean bass."
+    }
+  },
+  "alreadySentRadDadOn2026-12-14": [
+    {
+      "name": "Resonant Head",
+      "email": "patrick@resonanthead.com"
+    },
+    {
+      "name": "Bar OKC",
+      "email": "barokcentertainment@gmail.com"
+    },
+    {
+      "name": "89th Street",
+      "email": "info@dcfconcerts.com"
+    },
+    {
+      "name": "Bad Genes",
+      "email": "BandsAlive2020@gmail.com"
+    },
+    {
+      "name": "Beer City Music Hall",
+      "email": "info@beercitymusichall.com"
+    }
+  ],
+  "radDadVenues": [
+    {
+      "band": "Rad Dad",
+      "heading": "1. Blue Note Lounge (upgrade)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at Blue Note",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more, high-energy and built for singing along.\n\nBlue Note already lives on live music, and a Friday or Saturday between January and March 2027 would be a good first Oklahoma City date for us.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee, whatever you usually do for a band.\n\nWould a date in that window work? Reply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "blue-note",
+      "name": "Blue Note Lounge",
+      "city": "Oklahoma City",
+      "neighborhood": "N Robinson / Route 66",
+      "capacity": null,
+      "capacityNote": "Not printed on the venue site. A third-party listing says about 100 seated and 200 standing.",
+      "website": "https://okcbluenote.com/",
+      "email": "contact@okcbluenote.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "send",
+      "alsoListed": [
+        "booking@okcbluenote.com on a KGOU event page",
+        "bluenoteokc.booking@gmail.com on TravelOK"
+      ],
+      "sourceUrls": [
+        "https://okcbluenote.com/",
+        "https://www.kgou.org/community-calendar/event/lord-buffalo-performs-at-blue-note-31-01-2025-14-25-48",
+        "https://www.travelok.com/listings/view.profile/id.12718"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "2. Grand Royale via Diatribe (Plaza District)",
+      "subject": "FEBRUARY 2027 - RAD DAD (DFW POP-PUNK COVERS)",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more, high-energy and built for singing along.\n\nGrand Royale looks like the right size for a first Oklahoma City date. I would love a Friday or Saturday in February or March 2027. Happy to bring an OKC band if you want one on the bill.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nWould one of those weekends work? Reply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "grand-royale",
+      "name": "Grand Royale",
+      "city": "Oklahoma City",
+      "neighborhood": "Plaza District",
+      "capacity": 99,
+      "capacityNote": "Stated on the venue page.",
+      "website": "https://grandroyaleokc.com/contact",
+      "email": "destiny@diatribeproductions.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": "https://diatribeproductions.com/contact",
+      "fit": "both",
+      "priority": "send",
+      "subjectRule": "DATE - BAND (CITY + GENRE)",
+      "sourceUrls": [
+        "https://grandroyaleokc.com/venue",
+        "https://grandroyaleokc.com/contact",
+        "https://diatribeproductions.com/contact"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "3. The Pet Shop (Linwood)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at The Pet Shop",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more. Loud, short, and built for singing along.\n\nI saw Diet Riot and Vandalia on your pages, so I know the room is a punk room. Our set is covers, not originals. If that still fits a Friday or Saturday between January and March 2027, we would love it. If you only book original bands, no worries.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nReply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "pet-shop",
+      "name": "The Pet Shop",
+      "city": "Oklahoma City",
+      "neighborhood": "Linwood",
+      "capacity": null,
+      "capacityNote": "Not printed.",
+      "website": "https://www.thepetshopokc.com/",
+      "email": "thepetshopok@gmail.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "send-if-covers-ok",
+      "sourceUrls": [
+        "https://www.thepetshopokc.com/",
+        "https://www.thepetshopokc.com/event-details/diet-riot-live-at-the-pet-shop-okc"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "4. Red Brick Bar (Norman) (upgrade, email not on a site I could load)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at Red Brick",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more, high-energy and built for singing along.\n\nRed Brick looks like a good Friday or Saturday bar gig. Any date from January through March 2027 works on our end.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nWould a weekend in that window work? Reply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "red-brick",
+      "name": "Red Brick Bar",
+      "city": "Norman",
+      "neighborhood": "Main Street",
+      "capacity": null,
+      "capacityNote": "Not published by the bar.",
+      "website": null,
+      "email": "redbrickbarbooking@gmail.com",
+      "emailStatus": "unverified_directory_mirror",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "hold-until-confirmed",
+      "sourceUrls": [
+        "https://www.bars10.com/US/Norman/416655671758921/Red-Brick-Bar"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "5. The Deli (Norman) (upgrade)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at The Deli",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more, high-energy and built for singing along.\n\nThe Deli's seven-night live music schedule is why I'm writing. A Friday or Saturday between January and March 2027 would be our first Norman date.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nWould a date in that window work? Reply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "the-deli",
+      "name": "The Deli",
+      "city": "Norman",
+      "neighborhood": "Campus Corner",
+      "capacity": null,
+      "capacityNote": "Listings say about 150. Venue site is a placeholder, so the number is not from the room.",
+      "website": "https://thedeli.us/",
+      "email": "thedeli@cox.net",
+      "emailStatus": "verified_on_travelok_site_down",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "send-travelok-address-only",
+      "doNotEmail": [
+        "bookthedeli@gmail.com"
+      ],
+      "sourceUrls": [
+        "https://www.travelok.com/listings/view.profile/id.7804",
+        "https://thedeli.us/"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "6. O'Connell's Irish Pub (Campus Corner)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at O'Connell's",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more, high-energy and built for singing along.\n\nO'Connell's already mixes live music with a Campus Corner crowd, and that is the set we play. A Friday or Saturday between January and March 2027 would be a good first Norman date.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nWould a date in that window work? Reply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "oconnells",
+      "name": "O'Connell's Irish Pub & Grille",
+      "city": "Norman",
+      "neighborhood": "Campus Corner",
+      "capacity": null,
+      "capacityNote": "Not printed.",
+      "website": "https://www.oconnellsnorman.com/",
+      "email": "thepub@sbcglobal.net",
+      "emailStatus": "verified_on_travelok_not_a_named_booker",
+      "bookingUrl": null,
+      "fit": "rad-dad",
+      "priority": "send",
+      "sourceUrls": [
+        "https://www.oconnellsnorman.com/",
+        "https://www.travelok.com/listings/view.profile/id.5396"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "7. Frenzy Brewing (Edmond)",
+      "subject": "Rad Dad (DFW pop-punk covers) - weekend dates Jan-Mar at Frenzy",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more, built for singing along.\n\nYour events page says you are open to local talent on weekends. We are a full band, louder than a solo set. If that still fits the taproom, we would love a Friday or Saturday between January and March 2027.\n\nSetlist: https://raddadband.com/#covers\nLive video from Wildflower: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nReply here, or call or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "frenzy",
+      "name": "Frenzy Brewing Company",
+      "city": "Edmond",
+      "neighborhood": "Broadway",
+      "capacity": null,
+      "capacityNote": "Taproom. Recent calendar is smaller acts.",
+      "website": "https://www.frenzybrewing.com/events",
+      "email": "info@frenzybrewing.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "ask-if-full-band-fits",
+      "sourceUrls": [
+        "https://www.frenzybrewing.com/events"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "8. The Wagon (Norman) (Thursday only, form)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Thursday nights Jan-Mar at The Wagon",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more. Full band, own set, covers, built for singing along.\n\nI saw you book Thursday nights and that a full band is welcome. Any Thursday from January through March 2027 works. We are flexible on terms, a door deal or a small guarantee.\n\nSetlist: https://raddadband.com/#covers\nLive video: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "the-wagon",
+      "name": "The Wagon",
+      "city": "Norman",
+      "neighborhood": "University Boulevard",
+      "capacity": null,
+      "capacityNote": "Thursday nights only.",
+      "website": "https://thewagonnorman.com/live-music-booking",
+      "email": null,
+      "emailStatus": "form_only",
+      "bookingUrl": "https://thewagonnorman.com/live-music-booking",
+      "fit": "both",
+      "priority": "thursday-only",
+      "doNotEmail": [
+        "micah@micahrich.com"
+      ],
+      "sourceUrls": [
+        "https://thewagonnorman.com/live-music-booking",
+        "https://thewagonnorman.com/"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "9. Hollywood Corners (north Norman) (form, weaker genre fit)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at Hollywood Corners",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more. High-energy, singalong, full band.\n\nIf you have a Friday or Saturday between January and March 2027 that needs that kind of set, we would like to be considered. We are flexible on terms, a door deal or a small guarantee.\n\nSetlist: https://raddadband.com/#covers\nLive video: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "hollywood-corners",
+      "name": "Hollywood Corners",
+      "city": "Norman",
+      "neighborhood": "North Porter",
+      "capacity": null,
+      "capacityNote": "Not printed. Genre lean is away from pop-punk.",
+      "website": "https://www.hollywoodcorners.com/band-submissions",
+      "email": null,
+      "emailStatus": "form_only",
+      "bookingUrl": "https://www.hollywoodcorners.com/band-submissions",
+      "fit": "rad-dad",
+      "priority": "stretch",
+      "sourceUrls": [
+        "https://www.hollywoodcorners.com/band-submissions"
+      ]
+    },
+    {
+      "band": "Rad Dad",
+      "heading": "10. Opolis (Norman) (form, covers not proven)",
+      "subject": "Rad Dad (DFW pop-punk covers) - Fri/Sat dates Jan-Mar at Opolis",
+      "body": "Hi,\n\nI'm Jeff Story, booking for Rad Dad, a Dallas-Fort Worth pop-punk cover band. We play Green Day, blink-182, Jimmy Eat World, MxPx and more. The set is covers, loud and singalong, not originals.\n\nIf Opolis ever books that on a Friday or Saturday between January and March 2027, we would like to be considered. We can bring an OKC band. We are flexible on terms, a door deal or a small guarantee.\n\nSetlist: https://raddadband.com/#covers\nLive video: https://www.youtube.com/watch?v=iMrxzCQ7lVs\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nRad Dad\nhttps://raddadband.com/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "opolis",
+      "name": "Opolis",
+      "city": "Norman",
+      "neighborhood": "Downtown",
+      "capacity": null,
+      "capacityNote": "Not printed on the current co-op site.",
+      "website": "https://www.opolis.org/bookinghub",
+      "email": null,
+      "emailStatus": "form_only",
+      "bookingUrl": "https://docs.google.com/forms/d/e/1FAIpQLSdgjgKOSE-15uYDFFBUVysUVW3tWcS_cej0PE1xYZkw6oQcxg/viewform",
+      "fit": "stalemate-primary",
+      "priority": "stalemate-first",
+      "doNotEmail": [
+        "opolisbooking@gmail.com"
+      ],
+      "officeEmail": "opoliscooperative@gmail.com",
+      "sourceUrls": [
+        "https://www.opolis.org/bookinghub",
+        "https://www.opolis.org/about"
+      ]
+    }
+  ],
+  "stalemateVenues": [
+    {
+      "band": "Stalemate",
+      "heading": "1. Opolis (Norman) (form)",
+      "subject": "Stalemate (DFW original punk) - Fri/Sat dates Jan-Mar at Opolis",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. We only play our own songs. Short, loud punk. https://stalemate.band/\n\nOpolis is the Norman room I want for a first date up there. A Friday or Saturday between January and March 2027, ideally with an OKC or Norman band on the bill.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nAlbum: My Mom Says We're Cool. A good first listen is Manic, then Andrea.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "opolis",
+      "name": "Opolis",
+      "city": "Norman",
+      "neighborhood": "Downtown",
+      "capacity": null,
+      "capacityNote": "Not printed on the current co-op site.",
+      "website": "https://www.opolis.org/bookinghub",
+      "email": null,
+      "emailStatus": "form_only",
+      "bookingUrl": "https://docs.google.com/forms/d/e/1FAIpQLSdgjgKOSE-15uYDFFBUVysUVW3tWcS_cej0PE1xYZkw6oQcxg/viewform",
+      "fit": "stalemate-primary",
+      "priority": "stalemate-first",
+      "doNotEmail": [
+        "opolisbooking@gmail.com"
+      ],
+      "officeEmail": "opoliscooperative@gmail.com",
+      "sourceUrls": [
+        "https://www.opolis.org/bookinghub",
+        "https://www.opolis.org/about"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "2. Grand Royale via Diatribe",
+      "subject": "FEBRUARY 2027 - STALEMATE (DFW PUNK)",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate, with Che' on drums and Sean on bass. Original punk only. Short songs, loud choruses. https://stalemate.band/\n\nGrand Royale is the Plaza room I want. A Friday or Saturday in February or March 2027, and we are happy to play with an OKC band. Your note said weekends fill up a couple of months out, so I am asking now.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "grand-royale",
+      "name": "Grand Royale",
+      "city": "Oklahoma City",
+      "neighborhood": "Plaza District",
+      "capacity": 99,
+      "capacityNote": "Stated on the venue page.",
+      "website": "https://grandroyaleokc.com/contact",
+      "email": "destiny@diatribeproductions.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": "https://diatribeproductions.com/contact",
+      "fit": "both",
+      "priority": "send",
+      "subjectRule": "DATE - BAND (CITY + GENRE)",
+      "sourceUrls": [
+        "https://grandroyaleokc.com/venue",
+        "https://grandroyaleokc.com/contact",
+        "https://diatribeproductions.com/contact"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "3. The Pet Shop",
+      "subject": "Stalemate (DFW original punk) - Fri/Sat dates Jan-Mar at The Pet Shop",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. Original punk, nothing covered. https://stalemate.band/\n\nDiet Riot and Vandalia on your site are why I'm writing. We would love a Friday or Saturday between January and March 2027, with an OKC band if you want one.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "pet-shop",
+      "name": "The Pet Shop",
+      "city": "Oklahoma City",
+      "neighborhood": "Linwood",
+      "capacity": null,
+      "capacityNote": "Not printed.",
+      "website": "https://www.thepetshopokc.com/",
+      "email": "thepetshopok@gmail.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "send-if-covers-ok",
+      "sourceUrls": [
+        "https://www.thepetshopokc.com/",
+        "https://www.thepetshopokc.com/event-details/diet-riot-live-at-the-pet-shop-okc"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "4. 51st Street Speakeasy (originals only)",
+      "subject": "Stalemate (DFW original punk) - Fri/Sat dates Jan-Mar at 51st Street",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. We only play our own songs. https://stalemate.band/\n\nYour booking page says no cover bands, and your Fridays and Saturdays are bands downstairs. That is the set we play. A Friday or Saturday between January and March 2027 would be great, with an OKC band if you want one.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "51st-street",
+      "name": "51st Street Speakeasy",
+      "city": "Oklahoma City",
+      "neighborhood": "NW 51st",
+      "capacity": null,
+      "capacityNote": "Bands downstairs Friday and Saturday. Page says no cover bands.",
+      "website": "https://www.51stspeakeasy.com/contactbooking",
+      "email": "Speakeasy51st@yahoo.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": "https://www.51stspeakeasy.com/live-music",
+      "fit": "stalemate-only",
+      "priority": "send",
+      "sourceUrls": [
+        "https://www.51stspeakeasy.com/contactbooking",
+        "https://www.51stspeakeasy.com/live-music"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "5. Blue Note Lounge (upgrade)",
+      "subject": "Stalemate (DFW original punk) - Fri/Sat dates Jan-Mar at Blue Note",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. Original songs only, loud and short. https://stalemate.band/\n\nBlue Note is the kind of live-music bar we want for a first Oklahoma City date. A Friday or Saturday between January and March 2027.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "blue-note",
+      "name": "Blue Note Lounge",
+      "city": "Oklahoma City",
+      "neighborhood": "N Robinson / Route 66",
+      "capacity": null,
+      "capacityNote": "Not printed on the venue site. A third-party listing says about 100 seated and 200 standing.",
+      "website": "https://okcbluenote.com/",
+      "email": "contact@okcbluenote.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "send",
+      "alsoListed": [
+        "booking@okcbluenote.com on a KGOU event page",
+        "bluenoteokc.booking@gmail.com on TravelOK"
+      ],
+      "sourceUrls": [
+        "https://okcbluenote.com/",
+        "https://www.kgou.org/community-calendar/event/lord-buffalo-performs-at-blue-note-31-01-2025-14-25-48",
+        "https://www.travelok.com/listings/view.profile/id.12718"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "6. Red Brick Bar (email not re-confirmed)",
+      "subject": "Stalemate (DFW original punk) - Fri/Sat dates Jan-Mar at Red Brick",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. Original punk, no covers. https://stalemate.band/\n\nRed Brick looks like a good Friday or Saturday rock bar. Any date from January through March 2027 works on our end. Happy to play with a Norman band.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "red-brick",
+      "name": "Red Brick Bar",
+      "city": "Norman",
+      "neighborhood": "Main Street",
+      "capacity": null,
+      "capacityNote": "Not published by the bar.",
+      "website": null,
+      "email": "redbrickbarbooking@gmail.com",
+      "emailStatus": "unverified_directory_mirror",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "hold-until-confirmed",
+      "sourceUrls": [
+        "https://www.bars10.com/US/Norman/416655671758921/Red-Brick-Bar"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "7. The Deli (TravelOK email, site down)",
+      "subject": "Stalemate (DFW original punk) - Fri/Sat dates Jan-Mar at The Deli",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. We only play our own songs. https://stalemate.band/\n\nThe Deli is the Campus Corner room I want for originals. A Friday or Saturday between January and March 2027, with a Norman band if that helps the bill.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "the-deli",
+      "name": "The Deli",
+      "city": "Norman",
+      "neighborhood": "Campus Corner",
+      "capacity": null,
+      "capacityNote": "Listings say about 150. Venue site is a placeholder, so the number is not from the room.",
+      "website": "https://thedeli.us/",
+      "email": "thedeli@cox.net",
+      "emailStatus": "verified_on_travelok_site_down",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "send-travelok-address-only",
+      "doNotEmail": [
+        "bookthedeli@gmail.com"
+      ],
+      "sourceUrls": [
+        "https://www.travelok.com/listings/view.profile/id.7804",
+        "https://thedeli.us/"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "8. The Wagon (Thursday, form)",
+      "subject": "Stalemate (DFW original punk) - Thursday nights Jan-Mar at The Wagon",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. Original punk, full band. https://stalemate.band/\n\nI saw Thursday nights are open to a full band playing originals. Any Thursday from January through March 2027 works. We are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "the-wagon",
+      "name": "The Wagon",
+      "city": "Norman",
+      "neighborhood": "University Boulevard",
+      "capacity": null,
+      "capacityNote": "Thursday nights only.",
+      "website": "https://thewagonnorman.com/live-music-booking",
+      "email": null,
+      "emailStatus": "form_only",
+      "bookingUrl": "https://thewagonnorman.com/live-music-booking",
+      "fit": "both",
+      "priority": "thursday-only",
+      "doNotEmail": [
+        "micah@micahrich.com"
+      ],
+      "sourceUrls": [
+        "https://thewagonnorman.com/live-music-booking",
+        "https://thewagonnorman.com/"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "9. Frenzy Brewing (ask if a full band fits)",
+      "subject": "Stalemate (DFW original punk) - weekend dates Jan-Mar at Frenzy",
+      "body": "Hi,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. Original punk, full band, louder than a solo set. https://stalemate.band/\n\nYour events page says to write if we want a weekend. If a full band fits the taproom, we would love a Friday or Saturday between January and March 2027.\n\nWe are flexible on terms, a door deal or a small guarantee.\n\nManic is a good first listen.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "frenzy",
+      "name": "Frenzy Brewing Company",
+      "city": "Edmond",
+      "neighborhood": "Broadway",
+      "capacity": null,
+      "capacityNote": "Taproom. Recent calendar is smaller acts.",
+      "website": "https://www.frenzybrewing.com/events",
+      "email": "info@frenzybrewing.com",
+      "emailStatus": "verified_on_venue_site",
+      "bookingUrl": null,
+      "fit": "both",
+      "priority": "ask-if-full-band-fits",
+      "sourceUrls": [
+        "https://www.frenzybrewing.com/events"
+      ]
+    },
+    {
+      "band": "Stalemate",
+      "heading": "10. The Jones Assembly (long shot, support only)",
+      "subject": "Stalemate (DFW original punk) - support slot Jan-Mar at Jones Assembly",
+      "body": "Hi Hannah,\n\nI'm Jeff Story. I play guitar in Stalemate with Che' on drums and Sean on bass. Original punk, short and loud. https://stalemate.band/\n\nI am not asking to headline. If you put a regional band in a support slot on a Friday or Saturday between January and March 2027, we would like to be considered. We are flexible on whatever support terms you already use.\n\nManic is a good first listen. The album is My Mom Says We're Cool.\n\nCall or text me at (469) 540-5551.\n\nThanks,\nJeff Story\nStalemate\nhttps://stalemate.band/\n\nReply 'unsubscribe' and we won't contact you again.",
+      "id": "jones-assembly",
+      "name": "The Jones Assembly",
+      "city": "Oklahoma City",
+      "neighborhood": "Film Row",
+      "capacity": null,
+      "capacityNote": "Indoor and outdoor concert room. Support slot only.",
+      "website": "https://www.thejonesassembly.com/",
+      "email": "hannah@thejonesassembly.com",
+      "emailStatus": "verified_concerts_inbox",
+      "bookingUrl": null,
+      "fit": "stalemate-only",
+      "priority": "long-shot-support",
+      "sourceUrls": [
+        "https://www.thejonesassembly.com/"
+      ]
+    }
+  ],
+  "networking": [
+    {
+      "heading": "1. That 90s Band (Rad Dad co-bill)",
+      "subject": "Rad Dad and That 90s Band",
+      "body": "Hey,\n\nI'm Jeff with Rad Dad, a Dallas-Fort Worth pop-punk cover band. You all do the 90s party set in OKC, and a shared Friday could be a fun one if you ever want another band that gets people singing. January through March works on our end.\n\nJeff",
+      "channel": "email",
+      "id": "that-90s-band",
+      "name": "That 90s Band",
+      "kind": "band",
+      "bandFit": "Rad Dad",
+      "city": "Oklahoma City",
+      "email": "booking@that90sbandokc.com",
+      "emailStatus": "verified_on_band_site",
+      "social": null,
+      "sourceUrls": [
+        "https://www.that90sbandokc.com/"
+      ]
+    },
+    {
+      "heading": "2. Channel 3 OKC (Rad Dad, looser fit)",
+      "subject": "Hello from Rad Dad",
+      "body": "Hey,\n\nI'm Jeff with Rad Dad. We play pop-punk covers out of Dallas-Fort Worth, and I saw you book a lot of OKC bars with the classic-rock set. Different songs, same kind of room. If a Friday or Saturday in January, February, or March ever needs a second band, I would like to be in the mix.\n\nJeff",
+      "channel": "email",
+      "id": "channel-3",
+      "name": "Channel 3 OKC",
+      "kind": "band",
+      "bandFit": "Rad Dad",
+      "city": "Oklahoma City",
+      "email": "ch3bandokc@gmail.com",
+      "emailStatus": "verified_on_band_site",
+      "social": null,
+      "sourceUrls": [
+        "https://www.ch3bandokc.com/"
+      ]
+    },
+    {
+      "heading": "3. Cowherd Agency (Rad Dad, promoter)",
+      "subject": "Rad Dad, OKC Fridays",
+      "body": "Hey Lauren,\n\nI'm Jeff with Rad Dad, a Dallas-Fort Worth pop-punk cover band. I saw you place bands in Oklahoma City rooms. We are looking at Fridays and Saturdays from January through March, and we are flexible on a door deal or a small guarantee. Setlist is at https://raddadband.com/#covers if you want it.\n\nJeff",
+      "channel": "email",
+      "id": "cowherd",
+      "name": "Cowherd Agency",
+      "kind": "promoter",
+      "bandFit": "Rad Dad",
+      "city": "Oklahoma City",
+      "email": "lauren@cowherdagency.com",
+      "emailStatus": "verified_on_agency_site",
+      "social": null,
+      "feeNote": "Site says they ask each musician or band for a small fee. Draft does not name an amount.",
+      "sourceUrls": [
+        "https://www.cowherdagency.com/contact",
+        "https://www.cowherdagency.com/"
+      ]
+    },
+    {
+      "heading": "4. Belle Riots (Stalemate co-bill)",
+      "subject": "Stalemate and Belle Riots",
+      "body": "Hey,\n\nI'm Jeff with Stalemate. We play original punk out of Dallas-Fort Worth, Jeff on guitar, Che' on drums, Sean on bass. Diatribe's example bill is you all, so I figured you know the OKC punk rooms. Would be cool to share a Friday or Saturday in January, February, or March.\n\nJeff",
+      "channel": "email",
+      "id": "belle-riots",
+      "name": "Belle Riots",
+      "kind": "band",
+      "bandFit": "Stalemate",
+      "city": "Oklahoma City",
+      "email": "belleriotsband@gmail.com",
+      "emailStatus": "verified_on_band_site",
+      "social": null,
+      "sourceUrls": [
+        "https://belleriots.net/"
+      ]
+    },
+    {
+      "heading": "5. stepmom (Stalemate, Instagram only)",
+      "subject": null,
+      "body": "Hey, I'm Jeff with Stalemate. We play original punk out of Dallas-Fort Worth. Your art-punk stuff from OKC is the kind of bill we want to be on. If you ever want another band on a Friday or Saturday this winter, I would like to say hi.\n\nJeff",
+      "channel": "instagram_dm",
+      "id": "stepmom",
+      "name": "stepmom",
+      "kind": "band",
+      "bandFit": "Stalemate",
+      "city": "Oklahoma City",
+      "email": null,
+      "emailStatus": "instagram_only",
+      "social": "https://www.instagram.com/stepmomband/",
+      "sourceUrls": [
+        "https://stepmomband.com/"
+      ]
+    },
+    {
+      "heading": "6. Heartbreak Rodeo (Norman scene)",
+      "subject": "Hello from Stalemate",
+      "body": "Hey,\n\nI'm Jeff with Stalemate, original punk from Dallas-Fort Worth. You play Norman a lot, originals and covers. We are trying to get a Friday or Saturday up there between January and March. If you know a room that books original bands, I would like to hear about it.\n\nJeff",
+      "channel": "email",
+      "id": "heartbreak-rodeo",
+      "name": "Heartbreak Rodeo",
+      "kind": "band",
+      "bandFit": "Stalemate",
+      "city": "Norman",
+      "email": "heartbreakrodeo@gmail.com",
+      "emailStatus": "verified_on_band_site",
+      "social": null,
+      "sourceUrls": [
+        "https://michaelbendure.wixsite.com/heartbreakrodeo"
+      ]
+    }
+  ],
+  "venueImportRows": [
+    {
+      "name": "Blue Note Lounge",
+      "city": "Oklahoma City",
+      "state": "OK",
+      "website": "https://okcbluenote.com/",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_venue_site. priority=send. fit=both.",
+      "bookingEmail": "contact@okcbluenote.com",
+      "contactKind": "venue_staff",
+      "contactName": "Blue Note Lounge booking"
+    },
+    {
+      "name": "Grand Royale",
+      "city": "Oklahoma City",
+      "state": "OK",
+      "website": "https://grandroyaleokc.com/contact",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_venue_site. priority=send. fit=both.",
+      "capacity": 99,
+      "bookingEmail": "destiny@diatribeproductions.com",
+      "contactKind": "promoter",
+      "contactName": "Diatribe Productions",
+      "bookingUrl": "https://diatribeproductions.com/contact"
+    },
+    {
+      "name": "The Pet Shop",
+      "city": "Oklahoma City",
+      "state": "OK",
+      "website": "https://www.thepetshopokc.com/",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_venue_site. priority=send-if-covers-ok. fit=both.",
+      "bookingEmail": "thepetshopok@gmail.com",
+      "contactKind": "venue_staff",
+      "contactName": "The Pet Shop booking"
+    },
+    {
+      "name": "Red Brick Bar",
+      "city": "Norman",
+      "state": "OK",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=unverified_directory_mirror. priority=hold-until-confirmed. fit=both.",
+      "bookingEmail": "redbrickbarbooking@gmail.com",
+      "contactKind": "venue_staff",
+      "contactName": "Red Brick Bar booking"
+    },
+    {
+      "name": "The Deli",
+      "city": "Norman",
+      "state": "OK",
+      "website": "https://thedeli.us/",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_travelok_site_down. priority=send-travelok-address-only. fit=both.",
+      "bookingEmail": "thedeli@cox.net",
+      "contactKind": "venue_staff",
+      "contactName": "The Deli booking"
+    },
+    {
+      "name": "O'Connell's Irish Pub & Grille",
+      "city": "Norman",
+      "state": "OK",
+      "website": "https://www.oconnellsnorman.com/",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_travelok_not_a_named_booker. priority=send. fit=rad-dad.",
+      "bookingEmail": "thepub@sbcglobal.net",
+      "contactKind": "venue_staff",
+      "contactName": "O'Connell's Irish Pub & Grille booking"
+    },
+    {
+      "name": "Frenzy Brewing Company",
+      "city": "Edmond",
+      "state": "OK",
+      "website": "https://www.frenzybrewing.com/events",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_venue_site. priority=ask-if-full-band-fits. fit=both.",
+      "bookingEmail": "info@frenzybrewing.com",
+      "contactKind": "venue_staff",
+      "contactName": "Frenzy Brewing Company booking"
+    },
+    {
+      "name": "The Wagon",
+      "city": "Norman",
+      "state": "OK",
+      "website": "https://thewagonnorman.com/live-music-booking",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=form_only. priority=thursday-only. fit=both.",
+      "bookingUrl": "https://thewagonnorman.com/live-music-booking"
+    },
+    {
+      "name": "Hollywood Corners",
+      "city": "Norman",
+      "state": "OK",
+      "website": "https://www.hollywoodcorners.com/band-submissions",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=form_only. priority=stretch. fit=rad-dad.",
+      "bookingUrl": "https://www.hollywoodcorners.com/band-submissions"
+    },
+    {
+      "name": "Opolis",
+      "city": "Norman",
+      "state": "OK",
+      "website": "https://www.opolis.org/bookinghub",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=form_only. priority=stalemate-first. fit=stalemate-primary.",
+      "bookingUrl": "https://docs.google.com/forms/d/e/1FAIpQLSdgjgKOSE-15uYDFFBUVysUVW3tWcS_cej0PE1xYZkw6oQcxg/viewform"
+    },
+    {
+      "name": "51st Street Speakeasy",
+      "city": "Oklahoma City",
+      "state": "OK",
+      "website": "https://www.51stspeakeasy.com/contactbooking",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_on_venue_site. priority=send. fit=stalemate-only.",
+      "bookingEmail": "Speakeasy51st@yahoo.com",
+      "contactKind": "venue_staff",
+      "contactName": "51st Street Speakeasy booking",
+      "bookingUrl": "https://www.51stspeakeasy.com/live-music"
+    },
+    {
+      "name": "The Jones Assembly",
+      "city": "Oklahoma City",
+      "state": "OK",
+      "website": "https://www.thejonesassembly.com/",
+      "notes": "OKC lead pack 2026-12-17. emailStatus=verified_concerts_inbox. priority=long-shot-support. fit=stalemate-only.",
+      "bookingEmail": "hannah@thejonesassembly.com",
+      "contactKind": "venue_staff",
+      "contactName": "The Jones Assembly booking"
+    }
+  ],
+  "importNote": "venueImportRows match the StoryBoard venue CSV fields for a dry-run import. Drafts are not sent by import. Do not import networking rows as venues."
+}
