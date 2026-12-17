@@ -195,3 +195,13 @@ link to the booking agent page, which keeps its own approval flow.
 
 Because the queue reads stored replies, nothing changes when Gmail reply checks
 are turned on: replies from the real inbox land in the same queue.
+
+
+### Manual-send follow-up review
+
+A member-reported send remains separate from provider delivery evidence. When
+its follow-up date is due, the campaign page lists the venue and links to its
+recipient row for a manual mailbox check. StoryBoard will not prepare a
+follow-up approval for that report. Closed campaigns, recorded replies,
+opt-outs and other stop conditions remain excluded. The original mailbox
+must be checked for replies before any further outreach.

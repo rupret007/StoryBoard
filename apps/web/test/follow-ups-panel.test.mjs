@@ -64,7 +64,7 @@ test("read-only members see the list but cannot prepare", () => {
   assert.equal(elements(tree).find(({ type }) => type === "button"), undefined);
   const empty = component.render({ artistId: "test-band", canManage: true, rows: [row({ due: false, step: null, reason: "not_due" })] });
   assert.equal(elements(empty).find(({ type }) => type === "button"), undefined);
-  assert.match(text(empty), /No follow-ups are due today\./);
+  assert.match(text(empty), /No follow-ups are ready to prepare\./);
 });
 
 test("due rows and copy use the band cadence instead of hardcoded 7 and 14", () => {
@@ -121,4 +121,18 @@ test("invalid cadence is refused without a request", () => {
   elements(component.render(props)).find(({ type }) => type === "form").props.onSubmit({ preventDefault() {} });
   assert.equal(requests.length, 0);
   assert.match(text(elements(component.render(props)).find(({ props: p }) => p?.role === "alert")), /1 to 90/);
+});
+
+
+test("manual follow-up reviews link to their recipient without offering preparation", () => {
+  const component = load([], []);
+  const tree = component.render({
+    artistId: "test-band", canManage: true,
+    rows: [row({ due: false, step: null, reason: "manual_send_reported" })]
+  });
+  const link = elements(tree).find(({ type, props }) => type === "a" && props.href === "#campaign-recipient-r1");
+  assert.ok(link);
+  assert.match(text(link), /Example Hall/);
+  assert.match(text(tree), /Check the original mailbox/);
+  assert.equal(button(tree, "Prepare"), undefined);
 });
