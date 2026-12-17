@@ -34,6 +34,11 @@ Nothing is posted from the question. Manager shows the same read on the
 Social status card. `GET /manager/social-status` is that read. Viewers can
 open the card. Ask StoryBoard stays member-only. The card does not post.
 
+The Weekly plan card on Manager drafts a Monday plan from confirmed shows
+and saved media, and lists analytics snapshots already stored for the band.
+`POST /manager/social-weekly-plans/draft` writes only a local `SocialWeeklyPlan`.
+Snapshot reads do not call a platform. Nothing is posted or scheduled.
+
 ### Market pitch desk
 
 Manager answers “Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?” from recorded rooms, with no model call on that read. The card is on Manager. `GET /manager/market-pitch-desk` is the same read. Ask StoryBoard uses it for that question. See [`grok-development.md`](grok-development.md).

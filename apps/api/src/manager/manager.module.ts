@@ -9,6 +9,8 @@ import { MarketPitchDeskController } from "./market-pitch-desk.controller";
 import { MarketPitchDeskService } from "./market-pitch-desk.service";
 import { SocialStatusController } from "./social-status.controller";
 import { SocialStatusService } from "./social-status.service";
+import { SocialAnalyticsSnapshotController, SocialWeeklyPlanController } from "./social-weekly-plan.controller";
+import { SocialWeeklyPlanService } from "./social-weekly-plan.service";
 import { ManagerAssistantController } from "./manager-assistant.controller";
 import { ManagerAssistantRateLimiter } from "./manager-assistant-rate-limit";
 import { ManagerAssistantService } from "./manager-assistant.service";
@@ -17,8 +19,8 @@ import { ManagerService } from "./manager.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule, BookingModule, CommandsModule],
-  controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController, MarketPitchDeskController, SocialStatusController],
-  providers: [ManagerService, AskStoryBoardService, MarketPitchDeskService, SocialStatusService, ManagerAssistantService, ManagerAssistantRateLimiter],
+  controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController, MarketPitchDeskController, SocialStatusController, SocialWeeklyPlanController, SocialAnalyticsSnapshotController],
+  providers: [ManagerService, AskStoryBoardService, MarketPitchDeskService, SocialStatusService, SocialWeeklyPlanService, ManagerAssistantService, ManagerAssistantRateLimiter],
   exports: [ManagerService]
 })
 export class ManagerModule {}
