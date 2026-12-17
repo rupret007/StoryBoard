@@ -50,6 +50,15 @@ Pitches and follow-ups always land in **Approvals** first. The weekly loop
 stops. Digest will suggest parking venues that never answered until next
 season, with a re-pitch date.
 
+**Market pitch** on **Manager** lists the recorded rooms in your active
+market sprint, or your home city when no sprint is active. Rooms with the
+same venue or mailbox are grouped, and each group gets one next action: a
+follow-up due, ready for your review, waiting on a reply, needs research,
+or blocked, with the reason and a link to the record. Ask StoryBoard
+answers "Who can we pitch in this market today?" the same way. The list
+only reads. Nothing is sent; open the linked prospect, campaign, or
+approval to act.
+
 ## A show is confirmed
 
 1. **Booked it** on the hold or offer. That creates the gig in **Band admin**.
