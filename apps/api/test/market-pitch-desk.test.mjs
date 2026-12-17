@@ -1,0 +1,175 @@
+import "reflect-metadata";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { MarketPitchDeskService } = require("../dist/manager/market-pitch-desk.service.js");
+const { AskStoryBoardService } = require("../dist/manager/ask-storyboard.service.js");
+
+const WRITES = /create|update|delete|upsert|executeRaw|queryRaw/;
+
+function client(fixtures) {
+  const writes = [];
+  const reads = [];
+  const proxy = new Proxy({}, {
+    get(_target, model) {
+      if (model === "$transaction") return async (fn) => fn(proxy);
+      return new Proxy({}, {
+        get(_model, method) {
+          return async (args) => {
+            const name = `${String(model)}.${String(method)}`;
+            if (WRITES.test(String(method))) {
+              writes.push(name);
+              throw new Error(`read path wrote ${name}`);
+            }
+            reads.push({ name, args });
+            return fixtures(String(model), String(method), args);
+          };
+        }
+      });
+    }
+  });
+  return { client: proxy, writes, reads };
+}
+
+function prospect(patch = {}) {
+  return {
+    id: "room-1",
+    artistId: "band-a",
+    name: "Example Room",
+    city: "Example City",
+    region: "EX",
+    status: "qualified",
+    venueId: "venue-1",
+    marketSprintId: "sprint-1",
+    updatedAt: new Date("2026-06-01T12:00:00.000Z"),
+    venue: { artistId: "band-a", doNotContact: false },
+    contact: { artistId: "band-a", email: "booker@example.test" },
+    opportunity: null,
+    campaignRecipients: [],
+    ...patch
+  };
+}
+
+function sprint() {
+  return {
+    id: "sprint-1",
+    name: "Example City push",
+    city: "Example City",
+    region: "EX",
+    targetDateWindowStart: new Date("2026-06-01T00:00:00.000Z"),
+    targetDateWindowEnd: new Date("2026-08-31T00:00:00.000Z")
+  };
+}
+
+function fixturesFor(rows, { role = "member", memberId = "member-a", zone = "America/Chicago", gmail = null } = {}) {
+  return (model, method) => {
+    if (model === "artistMembership" && method === "findUnique") return { role };
+    if (model === "bandMember" && method === "findFirst") return memberId ? { id: memberId } : null;
+    if (model === "bookingAgentSettings" && method === "findUnique") return { timeZone: zone };
+    if (model === "bookingMarketSprint" && method === "findFirst") return sprint();
+    if (model === "artistBookingProfile" && method === "findUnique") return null;
+    if (model === "integrationConnection" && method === "findUnique") return gmail;
+    if (model === "personalGoogleConnection" && method === "findUnique") return null;
+    if (model === "bookingProspect" && method === "findMany") return rows;
+    if (method === "findMany") return [];
+    return null;
+  };
+}
+
+test("the read path does not write and drops another workspace", async () => {
+  const { client: db, writes, reads } = client(fixturesFor([
+    prospect(),
+    prospect({ id: "secret-1", artistId: "band-b", name: "Secret Other Band Hall", contact: { artistId: "band-b", email: "secret@other.test" }, venueId: "venue-secret", marketSprintId: null })
+  ], { gmail: { status: "active", accountLabel: "band@example.test" } }));
+  const service = new MarketPitchDeskService({ client: db });
+  const desk = await service.read("band-a", "operator-a", new Date("2026-06-15T16:00:00.000Z"));
+  assert.deepEqual(writes, []);
+  assert.equal(desk.externalWrites, false);
+  assert.equal(desk.venues.length, 1);
+  assert.equal(desk.venues[0].recordId, "room-1");
+  assert.equal(desk.venues[0].bucket, "ready_for_review");
+  assert.equal(desk.venues[0].href, "/prospects#prospect-room-1");
+  assert.doesNotMatch(desk.brief, /Secret Other Band Hall|band-b|secret@other/);
+  const prospectRead = reads.find((row) => row.name === "bookingProspect.findMany");
+  assert.equal(prospectRead.args.where.artistId, "band-a");
+  assert.equal(reads.some((row) => row.name === "artistMembership.findMany"), false);
+});
+
+test("a band-local day before the follow-up calendar day is not due", async () => {
+  const sent = prospect({
+    campaignRecipients: [{
+      id: "recipient-1",
+      status: "sent",
+      followUpDueAt: new Date("2026-06-15T12:00:00.000Z"),
+      followUpCount: 0,
+      manualSendReportedAt: null,
+      updatedAt: new Date("2026-06-01T18:00:00.000Z"),
+      contact: { artistId: "band-a", email: "booker@example.test" },
+      opportunity: null,
+      campaign: { artistId: "band-a", status: "active", marketSprintId: "sprint-1" },
+      replies: [],
+      deliveries: [{
+        status: "sent",
+        sentAt: new Date("2026-06-01T18:00:00.000Z"),
+        createdAt: new Date("2026-06-01T18:00:00.000Z"),
+        approval: { id: "approval-1", artistId: "band-a", status: "executed", payload: {}, executionAttemptedAt: new Date("2026-06-01T18:00:00.000Z") }
+      }]
+    }]
+  });
+  const { client: db, writes } = client(fixturesFor([sent], { gmail: { status: "active", accountLabel: "band@example.test" } }));
+  const desk = await new MarketPitchDeskService({ client: db }).read("band-a", "operator-a", new Date("2026-06-15T02:30:00.000Z"));
+  assert.deepEqual(writes, []);
+  assert.equal(desk.scope.bandLocalDay, "2026-06-14");
+  assert.equal(desk.venues[0].bucket, "awaiting_reply");
+  assert.notEqual(desk.venues[0].bucket, "follow_up_due");
+});
+
+test("a disconnected sender is not a green light, and an unlinked account lists no rooms", async () => {
+  const { client: connectedDb, writes } = client(fixturesFor([prospect()], { gmail: null }));
+  const blocked = await new MarketPitchDeskService({ client: connectedDb }).read("band-a", "operator-a", new Date("2026-06-15T16:00:00.000Z"));
+  assert.equal(blocked.venues[0].bucket, "blocked");
+  assert.match(blocked.venues[0].reason, /disconnected/i);
+  assert.deepEqual(writes, []);
+
+  const { client: unlinkedDb, reads } = client(fixturesFor([prospect()], { memberId: null }));
+  const empty = await new MarketPitchDeskService({ client: unlinkedDb }).read("band-a", "operator-a", new Date("2026-06-15T16:00:00.000Z"));
+  assert.equal(empty.state, "unlinked_member");
+  assert.equal(empty.venues.length, 0);
+  assert.equal(reads.some((row) => row.name === "bookingProspect.findMany"), false);
+});
+
+test("asking the market question does not call a model", async () => {
+  let models = 0;
+  const desk = {
+    read: async () => ({
+      version: "market_pitch_desk_v1",
+      externalWrites: false,
+      brief: "Example Room is qualified. This read did not call a model, send mail, or write a calendar event.",
+      venues: [{
+        recordId: "room-1", venueName: "Example Room", href: "/prospects#prospect-room-1",
+        action: "Prepare a pitch for human review.", bucket: "ready_for_review", evidenceKind: "qualified_prospect"
+      }],
+      state: "ready", stateDetail: "Example City", counts: {}, scope: {}, incomplete: false
+    })
+  };
+  const service = new AskStoryBoardService(
+    { client: { artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) } } },
+    { log: async () => undefined },
+    { answerRecordedQuestion: async () => { models += 1; throw new Error("model"); } },
+    {},
+    {},
+    desk
+  );
+  const result = await service.ask(
+    "band-a",
+    { id: "operator-a", email: "owner@example.test" },
+    "Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?"
+  );
+  assert.equal(models, 0);
+  assert.equal(result.mode, "deterministic");
+  assert.equal(result.proposal, null);
+  assert.equal(result.citations[0].href, "/prospects#prospect-room-1");
+  assert.match(result.answer, /did not call a model/);
+});

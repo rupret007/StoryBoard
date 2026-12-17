@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
   asksToChangeDealOrHold, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
@@ -16,6 +16,7 @@ import { venueTimeZone } from "../venues/venue-contact-history";
 import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, songHasRecordedLyrics, type AskEvidence } from "./ask-storyboard-answer";
 import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
+import { MarketPitchDeskService } from "./market-pitch-desk.service";
 import { ManagerService } from "./manager.service";
 
 const DAY_MS = 86_400_000;
@@ -213,7 +214,8 @@ export class AskStoryBoardService {
     private readonly audit: AuditService,
     private readonly manager: ManagerService,
     private readonly followUps: BookingFollowUpsService,
-    private readonly quietVenues: QuietVenuesService
+    private readonly quietVenues: QuietVenuesService,
+    @Optional() private readonly marketPitchDesk?: MarketPitchDeskService
   ) {}
 
   async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
@@ -233,6 +235,7 @@ export class AskStoryBoardService {
       case "open_tasks": read = await this.openTasks(artistId, now); break;
       case "booking_pipeline": read = await this.bookingPipeline(artistId, now); break;
       case "holds": read = await this.bandHolds(artistId, now); break;
+      case "market_pitch": read = await this.marketPitchAnswer(artistId, operator, now); break;
       case "missing_lyrics": read = await this.missingLyrics(artistId, now); break;
       case "pending_invites": read = await this.pendingInvites(artistId, operator.id, now); break;
       case "contact": read = await this.contact(artistId, intent.search, intent.weekday); break;
@@ -289,6 +292,18 @@ export class AskStoryBoardService {
         type: "booking", stage: row.stage, date, hold, holdExpiresOn: expiresOn, approvalWaiting: row.approvals.length > 0, hasReply: row.bookingReplies.length > 0
       });
     });
+  }
+
+  private async marketPitchAnswer(artistId: string, operator: RequestOperator, now: Date): Promise<Answer> {
+    if (!this.marketPitchDesk) throw new BadRequestException("The market pitch list is unavailable.");
+    const desk = await this.marketPitchDesk.read(artistId, operator.id, now);
+    return {
+      answer: desk.brief,
+      evidence: desk.venues.slice(0, ASK_EVIDENCE_LIMIT).map((row) => evidence(
+        row.recordId, row.venueName, row.href, `${row.venueName} — ${row.action}`,
+        { type: "market_pitch", bucket: row.bucket, evidence: row.evidenceKind }
+      ))
+    };
   }
 
   private async pending(artistId: string, search: string, alias: string | undefined, now: Date): Promise<Answer> {
