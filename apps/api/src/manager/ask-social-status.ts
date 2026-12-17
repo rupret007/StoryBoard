@@ -1,5 +1,6 @@
 import {
   SHOW_PROMOTION_TASK_PREFIX,
+  SOCIAL_STATUS_PANEL_VERSION,
   bandAddDays,
   bandDay,
   bandDayLabel,
@@ -11,7 +12,8 @@ import {
   socialReceiptLabel,
   socialTargetReceiptStatus,
   projectSocialReceiptOutcome,
-  utcCalendarDateInputValue
+  utcCalendarDateInputValue,
+  type SocialStatusPanel
 } from "@storyboard/shared";
 
 const DAY_MS = 86_400_000;
@@ -97,6 +99,7 @@ export type SocialStatusSnapshot = {
 export type SocialStatusRead = {
   answer: string;
   evidence: SocialStatusEvidence[];
+  panel: SocialStatusPanel;
 };
 
 type ConfirmedPost = {
@@ -183,6 +186,7 @@ export function presentSocialStatus(input: {
   const evidenceRows: SocialStatusEvidence[] = [];
   let confirmed: ConfirmedPost | null = null;
   const stuck: string[] = [];
+  const stuckItems: SocialStatusPanel["stuckReceipts"]["items"] = [];
   const notPublic: string[] = [];
   const seenReceipt = new Set<string>();
 
@@ -224,6 +228,7 @@ export function presentSocialStatus(input: {
         }));
       } else if (STUCK.has(status)) {
         stuck.push(line);
+        stuckItems.push({ id: key, summary: line, outcome: status, href: SOCIAL_HREF });
         evidenceRows.push(evidence(key, platformLabel(target.platform), SOCIAL_HREF, line, {
           type: "social_receipt", outcome: status, countedAsPosted: false
         }));
@@ -232,6 +237,7 @@ export function presentSocialStatus(input: {
   }
 
   const approvals: string[] = [];
+  const approvalItems: SocialStatusPanel["pendingApprovals"]["items"] = [];
   for (const approval of rowsOf(input.approvals)) {
     if (!sameBand(artistId, approval.artistId)) continue;
     if (approval.eventArtistId && approval.eventArtistId !== artistId) continue;
@@ -240,6 +246,13 @@ export function presentSocialStatus(input: {
     const title = shortText(approval.title, "Social approval");
     const line = `${title} — ${approval.status === "proposed" ? "proposed" : "pending"}`;
     approvals.push(line);
+    approvalItems.push({
+      id: approval.id,
+      title,
+      status: approval.status === "proposed" ? "proposed" : "pending",
+      actionType: approval.actionType === "show_promotion_review" ? "show_promotion_review" : "social_post_batch",
+      href: `/approvals#approval-${encodeURIComponent(approval.id)}`
+    });
     evidenceRows.push(evidence(approval.id, title, `/approvals#approval-${encodeURIComponent(approval.id)}`, line, {
       type: "social_approval", actionType: approval.actionType, status: approval.status ?? null
     }));
@@ -262,11 +275,32 @@ export function presentSocialStatus(input: {
       const show = task.eventTitle ? shortText(task.eventTitle, "") : "";
       const when = due === today ? `${bandDayLabel(due)} (today)` : bandDayLabel(due);
       const line = [title, when, show].filter(Boolean).join(" — ");
-      return [{ id: task.id, eventId: task.eventId, due, line }];
+      return [{
+        id: task.id,
+        eventId: task.eventId,
+        due,
+        line,
+        title,
+        dateLabel: when,
+        eventTitle: show || null,
+        timeZone: zone,
+        timing: due === today ? "today" as const : "upcoming" as const
+      }];
     })
     .sort((left, right) => left.due.localeCompare(right.due) || left.id.localeCompare(right.id));
+  const kitItems: SocialStatusPanel["promotionKit"]["items"] = [];
   for (const task of kitRows) {
     kit.push(task.line);
+    kitItems.push({
+      id: task.id,
+      title: task.title,
+      dueOn: task.due,
+      dateLabel: task.dateLabel,
+      eventTitle: task.eventTitle,
+      timeZone: task.timeZone,
+      href: showPromotionHref(task.eventId),
+      timing: task.timing
+    });
     evidenceRows.push(evidence(task.id, "Promotion kit", showPromotionHref(task.eventId), task.line, {
       type: "promotion_task", dueOn: task.due, timing: task.line.includes("(today)") ? "today" : "upcoming"
     }));
@@ -282,8 +316,11 @@ export function presentSocialStatus(input: {
     })
     .sort((left, right) => right.at.getTime() - left.at.getTime())[0]?.line;
 
+  const confirmedDate = confirmed
+    ? bandDayLabel(bandInstantDay(confirmed.at, "America/Chicago") ?? confirmed.at.toISOString().slice(0, 10))
+    : "";
   const confirmedLine = confirmed
-    ? `Last confirmed public post: ${confirmed.label} · ${confirmed.platform} · ${bandDayLabel(bandInstantDay(confirmed.at, "America/Chicago") ?? confirmed.at.toISOString().slice(0, 10))} · ${agePhrase(confirmed.daysAgo)}`
+    ? `Last confirmed public post: ${confirmed.label} · ${confirmed.platform} · ${confirmedDate} · ${agePhrase(confirmed.daysAgo)}`
     : "";
   if (confirmed) {
     evidenceRows.unshift(evidence(confirmed.postId, confirmed.label, SOCIAL_HREF, confirmedLine, {
@@ -292,6 +329,28 @@ export function presentSocialStatus(input: {
   }
 
   const hasDetail = Boolean(confirmedLine || approvals.length || stuck.length || notPublic.length || kit.length);
+  const panel: SocialStatusPanel = {
+    version: SOCIAL_STATUS_PANEL_VERSION,
+    artistId,
+    externalWrites: false,
+    readOnly: true,
+    lastConfirmedPost: confirmed ? {
+      postId: confirmed.postId,
+      label: confirmed.label,
+      platform: confirmed.platform,
+      postedAt: confirmed.at.toISOString(),
+      dateLabel: confirmedDate,
+      daysAgo: confirmed.daysAgo,
+      href: SOCIAL_HREF
+    } : null,
+    daysDark: confirmed ? confirmed.daysAgo : null,
+    pendingApprovals: { count: approvalItems.length, href: "/approvals", items: approvalItems },
+    stuckReceipts: { count: stuckItems.length, href: SOCIAL_HREF, items: stuckItems },
+    promotionKit: { count: kitItems.length, items: kitItems },
+    empty: !hasDetail,
+    emptyDetail: EMPTY_NOTE,
+    scheduleNote: SCHEDULE_NOTE
+  };
   const parts = [
     input.publishRequest ? "Nothing was posted." : "",
     hasDetail ? "" : EMPTY_NOTE,
@@ -311,5 +370,5 @@ export function presentSocialStatus(input: {
     }));
   }
 
-  return { answer: parts.join("\n\n"), evidence: evidenceRows.slice(0, 12) };
+  return { answer: parts.join("\n\n"), evidence: evidenceRows.slice(0, 12), panel };
 }

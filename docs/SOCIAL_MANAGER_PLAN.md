@@ -33,8 +33,9 @@ guides that day.
   StoryBoard can answer `social_status` from records already stored for this
   band: the last confirmed public post, pending social approvals, stuck
   receipts, and promotion-kit tasks due in the next 14 days. That read does
-  not call a model, Metricool, or a native platform. The Social page is the
-  only write path.
+  not call a model, Metricool, or a native platform. Manager shows the same
+  read on the Social status card (`GET /manager/social-status`). Viewers can
+  read it. The Social page is the only write path.
 
 ## Official limits and permissions (verified 2026-10-15)
 

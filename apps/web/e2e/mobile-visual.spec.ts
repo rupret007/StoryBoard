@@ -131,6 +131,10 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       if (view.slug === "06-venues") {
         await expect(page.getByText("Example Visual Hall", { exact: true }).first()).toBeVisible();
       }
+      if (view.slug === "10-manager-market") {
+        await expect(page.getByRole("heading", { name: "Social status", exact: true })).toBeVisible();
+        await expect(page.getByText("Metricool and native platform schedules aren't visible yet.")).toBeVisible();
+      }
       await expect(page.getByText(/could not be loaded|could not be verified|could not be checked/i)).toHaveCount(0);
       await page.evaluate(async () => {
         await document.fonts.ready;

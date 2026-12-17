@@ -12,6 +12,8 @@ import followUpsModule from "../../dist/booking/booking-follow-ups.service.js";
 import quietVenuesModule from "../../dist/booking/quiet-venues.service.js";
 import controllerModule from "../../dist/manager/ask-storyboard.controller.js";
 import askModule from "../../dist/manager/ask-storyboard.service.js";
+import socialControllerModule from "../../dist/manager/social-status.controller.js";
+import socialModule from "../../dist/manager/social-status.service.js";
 import { showPromotionDeadline, showPromotionTaskKey } from "@storyboard/shared";
 
 const { createPrismaClient } = prismaModule;
@@ -23,6 +25,8 @@ const { BookingFollowUpsService } = followUpsModule;
 const { QuietVenuesService } = quietVenuesModule;
 const { AskStoryBoardController } = controllerModule;
 const { AskStoryBoardService } = askModule;
+const { SocialStatusController } = socialControllerModule;
+const { SocialStatusService } = socialModule;
 
 process.env.DATABASE_URL = requireTestDatabaseUrl();
 
@@ -309,6 +313,31 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   assert.match(nextShow.answer, /Next confirmed show: Late show/);
   assert.doesNotMatch(nextShow.answer, /Last confirmed public post/);
 
+  const social = new SocialStatusService(prisma);
+  const panel = await social.read(stalemate, at);
+  assert.equal(panel.externalWrites, false);
+  assert.equal(panel.readOnly, true);
+  assert.equal(panel.artistId, stalemate);
+  assert.equal(panel.daysDark, 52);
+  assert.equal(panel.lastConfirmedPost.postId, manic);
+  assert.equal(panel.lastConfirmedPost.platform, "Instagram");
+  assert.equal(panel.pendingApprovals.count, 1);
+  assert.equal(panel.pendingApprovals.items[0].title, "Review the Manic clip");
+  assert.equal(panel.stuckReceipts.count, 1);
+  assert.match(panel.stuckReceipts.items[0].summary, /Lost response/);
+  assert.doesNotMatch(JSON.stringify(panel.stuckReceipts), /Simulated|Private upload|Processing/);
+  assert.ok(panel.promotionKit.items.some((item) => item.dueOn === "2026-06-15" && item.timing === "today" && item.timeZone === "America/Chicago" && item.eventTitle === "Late show"));
+  assert.doesNotMatch(JSON.stringify(panel), /Rad Dad|RAD_DAD_METRICS_SECRET|STALEMATE_METRICS_SECRET/);
+  const otherPanel = await social.read(radDad, at);
+  assert.match(otherPanel.lastConfirmedPost?.label ?? "", /Rad Dad only reel/);
+  assert.equal(otherPanel.daysDark, 0);
+  assert.equal(otherPanel.pendingApprovals.items.some((item) => /Manic/.test(item.title)), false);
+  assert.doesNotMatch(JSON.stringify(otherPanel), /Late show|Review the Manic clip/);
+  const emptyPanel = await social.read(emptyId, at);
+  assert.equal(emptyPanel.empty, true);
+  assert.equal(emptyPanel.daysDark, null);
+  assert.equal(emptyPanel.lastConfirmedPost, null);
+
   const radBefore = await counts(radDad);
   assert.deepEqual(await counts(stalemate), before);
   const refused = await ask(member, stalemate, "post the Manic clip");
@@ -320,6 +349,19 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   const request = { storyboardSession: { currentArtistId: stalemate } };
   await assert.rejects(
     controller.ask({ question: "social status" }, viewer, request, stalemate),
+    (error) => error.status === 403
+  );
+  const statusController = new SocialStatusController(new MembershipService(prisma), new RolePolicyService(prisma), social);
+  const viewed = await statusController.read(viewer, request, stalemate);
+  assert.equal(viewed.artistId, stalemate);
+  assert.equal(viewed.lastConfirmedPost.postId, manic);
+  assert.equal(viewed.readOnly, true);
+  assert.equal(viewed.externalWrites, false);
+  assert.ok(viewed.daysDark >= 52);
+  assert.doesNotMatch(JSON.stringify(viewed), /Rad Dad/);
+  assert.deepEqual(await counts(stalemate), before);
+  await assert.rejects(
+    statusController.read(viewer, { storyboardSession: { currentArtistId: radDad } }, radDad),
     (error) => error.status === 403
   );
 

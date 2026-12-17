@@ -30,7 +30,9 @@ posts, approvals, receipts, and promotion-kit tasks. The read is
 `social_status`, deterministic, and does not call a model or an external
 network. Simulated, private-upload, and processing receipts are not treated
 as posted. Metricool and native schedules are not visible in that answer.
-Nothing is posted from the question.
+Nothing is posted from the question. Manager shows the same read on the
+Social status card. `GET /manager/social-status` is that read. Viewers can
+open the card. Ask StoryBoard stays member-only. The card does not post.
 
 ### Market pitch desk
 
