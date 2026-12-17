@@ -3,6 +3,47 @@ export type SocialReceiptTarget = {
   externalPostId: string | null;
 };
 
+const NON_PUBLIC_RECEIPTS = new Set(["simulated", "private_upload", "processing", "draft_only"]);
+
+export type SocialReceiptLog = {
+  outcome: string;
+  adapterMode?: string | null;
+  platform?: string | null;
+  externalPostId?: string | null;
+  requestSummary?: unknown;
+};
+
+/**
+ * Honest outcome for one send log.
+ * Matches the projection in SocialExecutionService: mock, YouTube, and TikTok
+ * receipts are not public posts, and `sent` counts only for a real published delivery.
+ */
+export function projectSocialReceiptOutcome(log: SocialReceiptLog): string {
+  if (log.adapterMode === "mock" && log.externalPostId) return "simulated";
+  if (log.externalPostId && log.platform === "youtube" && log.outcome === "sent") return "private_upload";
+  if (log.externalPostId && log.platform === "tiktok" && (log.outcome === "sent" || log.outcome === "draft_only")) return "processing";
+  const summary = log.requestSummary && typeof log.requestSummary === "object" && !Array.isArray(log.requestSummary)
+    ? log.requestSummary as Record<string, unknown>
+    : {};
+  if (log.outcome === "sent" && (log.adapterMode !== "real" || summary.deliveryState !== "published")) return "unknown";
+  return log.outcome;
+}
+
+/** Target status after the latest receipt. A stored `posted` without a confirming log stays unconfirmed. */
+export function socialTargetReceiptStatus(target: SocialReceiptTarget, outcome: string | null): string {
+  if (target.status === "posted" || target.status === "draft_only") {
+    if (outcome === "sent") return "posted";
+    if (outcome && NON_PUBLIC_RECEIPTS.has(outcome)) return outcome;
+    return "unknown";
+  }
+  return target.status;
+}
+
+/** True only for a public post: projected `posted` plus a platform id. */
+export function socialReceiptIsConfirmedPublic(target: SocialReceiptTarget, outcome: string | null): boolean {
+  return socialTargetReceiptStatus(target, outcome) === "posted" && Boolean(target.externalPostId?.trim());
+}
+
 /** An ID alone is never proof that a public post exists. */
 export function socialReceiptLabel(target: SocialReceiptTarget): string {
   switch (target.status) {

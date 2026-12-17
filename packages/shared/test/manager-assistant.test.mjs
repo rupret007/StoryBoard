@@ -46,6 +46,23 @@ test("draft commands stay confirmation cards until a person confirms", () => {
   assert.match(copy.label, /Prepare venue follow-up drafts/);
 });
 
+test("social status reads stay off next-show and rehearsal writes", () => {
+  assert.equal(shared.asksAboutSocialStatus("When did we last post?"), true);
+  assert.equal(shared.asksAboutSocialStatus("social status"), true);
+  assert.equal(shared.asksAboutSocialStatus("what social posts need approval"), true);
+  assert.equal(shared.asksAboutSocialStatus("promotion kit"), true);
+  assert.equal(shared.asksAboutSocialStatus("did it post"), true);
+  assert.equal(shared.asksAboutSocialStatus("what's on for the next show"), false);
+  assert.equal(shared.asksAboutSocialStatus("What's our next show?"), false);
+  assert.equal(shared.asksAboutSocialStatus("Schedule a rehearsal Thursday"), false);
+  assert.equal(shared.asksToPublishOrSchedule("post the Manic clip"), true);
+  assert.equal(shared.asksToPublishOrSchedule("please publish the reel"), true);
+  assert.equal(shared.asksToPublishOrSchedule("schedule the instagram post"), true);
+  assert.equal(shared.asksToPublishOrSchedule("when did we last post"), false);
+  assert.equal(shared.asksToPublishOrSchedule("what's on for the next show"), false);
+  assert.equal(shared.asksToPublishOrSchedule("Schedule a rehearsal Thursday"), false);
+});
+
 test("Grok handoff summaries carry the question and stay bounded", () => {
   const summary = shared.grokHandoffSummary("Who books Friday?", "x".repeat(3000));
   assert.match(summary, /^Question: Who books Friday\?/);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canApproveSocialPost, socialReceiptLabel, SOCIAL_APPROVAL_UNCERTAIN } from "../dist/index.js";
+import { canApproveSocialPost, projectSocialReceiptOutcome, socialReceiptIsConfirmedPublic, socialReceiptLabel, socialTargetReceiptStatus, SOCIAL_APPROVAL_UNCERTAIN } from "../dist/index.js";
 
 test("only a confirmed published receipt with an ID is called public", () => {
   assert.equal(socialReceiptLabel({ status: "posted", externalPostId: "real-id" }), "Public post confirmed");
@@ -11,6 +11,25 @@ test("only a confirmed published receipt with an ID is called public", () => {
   assert.match(socialReceiptLabel({ status: "simulated", externalPostId: "mock-id" }), /nothing sent/);
   assert.match(socialReceiptLabel({ status: "private_upload", externalPostId: "video-id" }), /not public/);
   assert.match(SOCIAL_APPROVAL_UNCERTAIN, /send may have started/);
+});
+
+test("simulated, private, and processing receipts are not a confirmed public post", () => {
+  const published = { outcome: "sent", adapterMode: "real", platform: "instagram", externalPostId: "ig-1", requestSummary: { deliveryState: "published" } };
+  assert.equal(projectSocialReceiptOutcome(published), "sent");
+  assert.equal(socialReceiptIsConfirmedPublic({ status: "posted", externalPostId: "ig-1" }, "sent"), true);
+  assert.equal(socialReceiptIsConfirmedPublic({ status: "posted", externalPostId: null }, "sent"), false);
+  for (const [log, expected] of [
+    [{ outcome: "simulated", adapterMode: "mock", platform: "facebook", externalPostId: "mock-1", requestSummary: {} }, "simulated"],
+    [{ outcome: "sent", adapterMode: "real", platform: "youtube", externalPostId: "yt-1", requestSummary: { deliveryState: "published" } }, "private_upload"],
+    [{ outcome: "sent", adapterMode: "real", platform: "tiktok", externalPostId: "tt-1", requestSummary: { deliveryState: "published" } }, "processing"],
+    [{ outcome: "sent", adapterMode: "real", platform: "instagram", externalPostId: "ig-2", requestSummary: {} }, "unknown"]
+  ]) {
+    const outcome = projectSocialReceiptOutcome(log);
+    assert.equal(outcome, expected);
+    const status = socialTargetReceiptStatus({ status: "posted", externalPostId: log.externalPostId }, outcome);
+    assert.notEqual(status, "posted");
+    assert.equal(socialReceiptIsConfirmedPublic({ status: "posted", externalPostId: log.externalPostId }, outcome), false);
+  }
 });
 
 test("only an owner reviewing an unsent pending approval can approve", () => {

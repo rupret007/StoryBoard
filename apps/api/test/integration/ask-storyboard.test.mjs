@@ -12,6 +12,7 @@ import followUpsModule from "../../dist/booking/booking-follow-ups.service.js";
 import quietVenuesModule from "../../dist/booking/quiet-venues.service.js";
 import controllerModule from "../../dist/manager/ask-storyboard.controller.js";
 import askModule from "../../dist/manager/ask-storyboard.service.js";
+import { showPromotionDeadline, showPromotionTaskKey } from "@storyboard/shared";
 
 const { createPrismaClient } = prismaModule;
 const { AuditService } = auditModule;
@@ -178,4 +179,158 @@ test("answers use finalized show pay, the next confirmed show, and sent pitches 
   assert.equal(saved.approvals[0].approval.status, "pending");
   assert.equal(saved.approvals[0].approval.actionType, "outbound_email_batch");
   assert.equal(await client.bookingCampaignDelivery.count({ where: { approvalId: saved.approvals[0].approval.id, status: "sent" } }), 0);
+});
+
+test("social status stays inside one band, ignores unconfirmed receipts, and does not post", async () => {
+  const stalemate = await band("Stalemate");
+  const radDad = await band("Rad Dad");
+  const member = await operator(stalemate, "member");
+  await client.artistMembership.create({ data: { artistId: radDad, operatorId: member.id, role: "member" } });
+  const viewer = await operator(stalemate, "viewer");
+  const provider = { answerRecordedQuestion: async () => { throw new Error("social status must not call a model"); } };
+  const questions = new AskStoryBoardService(prisma, audit, provider, followUps, quiet);
+  const controller = new AskStoryBoardController(new MembershipService(prisma), new RolePolicyService(prisma), questions);
+  const at = new Date("2026-06-16T03:30:00.000Z");
+  const ask = (person, artistId, question, when = at) => questions.ask(artistId, person, question, when);
+
+  const published = new Date(at.getTime() - 52 * 86_400_000);
+  const receipt = async (artistId, note, platform, status, outcome, adapterMode, when, summary) => {
+    const post = await client.socialPost.create({ data: { artistId, note, voiceKey: "unknown", status } });
+    const approval = await client.approvalRequest.create({
+      data: { artistId, title: note, actionType: "social_post_batch", payload: {}, status: "executed" }
+    });
+    const target = await client.socialPostTarget.create({
+      data: { postId: post.id, platform, caption: note, status, externalPostId: `${platform}-${post.id}` }
+    });
+    await client.socialSendLog.create({
+      data: {
+        artistId, postId: post.id, targetId: target.id, approvalRequestId: approval.id, platform,
+        voiceKey: "unknown", outcome, adapterMode, requestSummary: summary, durationMs: 1,
+        externalPostId: target.externalPostId, attemptedAt: when
+      }
+    });
+    return post.id;
+  };
+
+  const manic = await receipt(stalemate, "Manic", "instagram", "posted", "sent", "real", published, { deliveryState: "published" });
+  await receipt(stalemate, "Simulated clip", "facebook", "posted", "simulated", "mock", at, {});
+  await receipt(stalemate, "Private upload clip", "youtube", "posted", "sent", "real", at, { deliveryState: "published" });
+  await receipt(stalemate, "Processing clip", "tiktok", "posted", "sent", "real", at, { deliveryState: "published" });
+  await receipt(stalemate, "Lost response", "facebook", "unknown", "unknown", "real", at, {});
+  await receipt(radDad, "Rad Dad only reel", "instagram", "posted", "sent", "real", at, { deliveryState: "published" });
+  await client.socialSendLog.create({
+    data: {
+      artistId: stalemate,
+      postId: manic,
+      approvalRequestId: (await client.approvalRequest.findFirstOrThrow({ where: { artistId: stalemate, title: "Manic" } })).id,
+      platform: "instagram", voiceKey: "unknown", outcome: "unknown", adapterMode: "real",
+      requestSummary: {}, durationMs: 1, attemptedAt: new Date(published.getTime() - 86_400_000)
+    }
+  });
+  await client.approvalRequest.create({
+    data: { artistId: stalemate, title: "Review the Manic clip", actionType: "social_post_batch", payload: {}, status: "pending" }
+  });
+  await client.approvalRequest.create({
+    data: { artistId: stalemate, title: "Send the other band a pitch", actionType: "outbound_email_batch", payload: {}, status: "pending" }
+  });
+  await client.approvalRequest.create({
+    data: { artistId: radDad, title: "Rad Dad approval", actionType: "social_post_batch", payload: {}, status: "pending" }
+  });
+
+  const show = await client.bandEvent.create({
+    data: {
+      artistId: stalemate, type: "gig", status: "confirmed", title: "Late show",
+      timezone: "America/Chicago", startsAt: new Date("2026-06-16T04:30:00.000Z")
+    }
+  });
+  const dueOn = showPromotionDeadline("2026-06-15", "day-of");
+  assert.equal(dueOn, "2026-06-15");
+  await client.task.create({
+    data: {
+      artistId: stalemate, eventId: show.id, title: "Share a day-of reminder", status: "todo",
+      sourceKey: showPromotionTaskKey(show.id, "day-of"), dueAt: new Date(`${dueOn}T00:00:00.000Z`)
+    }
+  });
+  await client.task.create({
+    data: {
+      artistId: radDad, title: "Rad Dad kit task", status: "todo",
+      sourceKey: showPromotionTaskKey("other-show", "day-of"), dueAt: new Date("2026-06-15T00:00:00.000Z")
+    }
+  });
+  await client.socialAnalyticsSnapshot.create({
+    data: { artistId: stalemate, platform: "instagram", capturedAt: new Date("2026-06-01T18:00:00.000Z"), metrics: { secret: "STALEMATE_METRICS_SECRET" } }
+  });
+  await client.socialAnalyticsSnapshot.create({
+    data: { artistId: radDad, platform: "facebook", capturedAt: new Date("2020-01-01T18:00:00.000Z"), metrics: { secret: "RAD_DAD_METRICS_SECRET" } }
+  });
+
+  const counts = async (artistId) => ({
+    posts: await client.socialPost.count({ where: { artistId } }),
+    targets: await client.socialPostTarget.count({ where: { post: { artistId } } }),
+    logs: await client.socialSendLog.count({ where: { artistId } }),
+    approvals: await client.approvalRequest.count({ where: { artistId } }),
+    tasks: await client.task.count({ where: { artistId } }),
+    snapshots: await client.socialAnalyticsSnapshot.count({ where: { artistId } }),
+    events: await client.bandEvent.count({ where: { artistId } })
+  });
+  const before = await counts(stalemate);
+
+  const status = await ask(member, stalemate, "When did we last post?");
+  assert.equal(status.mode, "deterministic");
+  const confirmed = status.answer.split("\n").find((line) => line.startsWith("Last confirmed public post"));
+  assert.match(confirmed ?? "", /Manic/);
+  assert.match(confirmed ?? "", /52 days ago/);
+  assert.doesNotMatch(confirmed ?? "", /Simulated|Private|Processing|Rad Dad/);
+  assert.match(status.answer, /Review the Manic clip — pending/);
+  assert.doesNotMatch(status.answer, /Send the other band a pitch|Rad Dad|RAD_DAD_METRICS_SECRET|STALEMATE_METRICS_SECRET/);
+  assert.match(status.answer, /Stuck receipts/);
+  assert.match(status.answer, /Lost response · Facebook — Outcome unknown/);
+  assert.match(status.answer, /Not counted as posted/);
+  assert.match(status.answer, /Simulated — nothing sent/);
+  assert.match(status.answer, /Private upload — not public/);
+  assert.match(status.answer, /Processing — publication unconfirmed/);
+  assert.match(status.answer, /Share a day-of reminder — .+Jun 15, 2026 \(today\) — Late show/);
+  assert.doesNotMatch(status.answer, /Jun 14/);
+  assert.match(status.answer, /Metricool and native platform schedules aren't visible yet/);
+  assert.ok(status.citations.some((row) => row.href === "/social" && row.id === manic));
+
+  const opposite = await ask(member, radDad, "social status");
+  assert.match(opposite.answer, /Rad Dad only reel/);
+  assert.doesNotMatch(opposite.answer, /Manic|Late show|Review the Manic clip/);
+
+  const emptyId = await band("Example Empty");
+  const emptyMember = await operator(emptyId, "member");
+  const empty = await ask(emptyMember, emptyId, "How's our social?");
+  assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded/);
+  assert.match(empty.answer, /Metricool and native platform schedules aren't visible yet/);
+  assert.equal(empty.mode, "deterministic");
+
+  const nextShow = await ask(member, stalemate, "what's on for the next show");
+  assert.match(nextShow.answer, /Next confirmed show: Late show/);
+  assert.doesNotMatch(nextShow.answer, /Last confirmed public post/);
+
+  const radBefore = await counts(radDad);
+  assert.deepEqual(await counts(stalemate), before);
+  const refused = await ask(member, stalemate, "post the Manic clip");
+  assert.match(refused.answer, /Nothing was posted\./);
+  assert.equal(refused.mode, "deterministic");
+  assert.deepEqual(await counts(stalemate), before);
+  assert.deepEqual(await counts(radDad), radBefore);
+
+  const request = { storyboardSession: { currentArtistId: stalemate } };
+  await assert.rejects(
+    controller.ask({ question: "social status" }, viewer, request, stalemate),
+    (error) => error.status === 403
+  );
+
+  const audits = await client.auditEvent.findMany({
+    where: { artistId: stalemate, aggregateType: "StoryBoardQuestion", action: "manager.question_answered" }
+  });
+  const recorded = audits.find((row) => row.metadata.question === "When did we last post?");
+  assert.equal(recorded.metadata.intent, "social_status");
+  assert.equal(recorded.metadata.mode, "deterministic");
+  const writeAudit = audits.find((row) => row.metadata.question === "post the Manic clip");
+  assert.equal(writeAudit.metadata.intent, "social_status");
+  assert.equal(writeAudit.metadata.mode, "deterministic");
+  assert.match(writeAudit.metadata.answer, /Nothing was posted/);
 });

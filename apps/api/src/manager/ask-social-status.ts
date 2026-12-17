@@ -1,0 +1,315 @@
+import {
+  SHOW_PROMOTION_TASK_PREFIX,
+  bandAddDays,
+  bandDay,
+  bandDayLabel,
+  bandInstantDay,
+  bandTimeZone,
+  scrubCopiedField,
+  showPromotionHref,
+  socialReceiptIsConfirmedPublic,
+  socialReceiptLabel,
+  socialTargetReceiptStatus,
+  projectSocialReceiptOutcome,
+  utcCalendarDateInputValue
+} from "@storyboard/shared";
+
+const DAY_MS = 86_400_000;
+const SOCIAL_HREF = "/social";
+const SHOWN = 5;
+const WINDOW_DAYS = 14;
+const NOT_PUBLIC = new Set(["simulated", "private_upload", "processing", "draft_only"]);
+const STUCK = new Set(["unknown", "failed", "sending", "refused"]);
+const PLATFORM_LABEL: Record<string, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  tiktok: "TikTok"
+};
+const SCHEDULE_NOTE = "Metricool and native platform schedules aren't visible yet.";
+const EMPTY_NOTE = "No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded for this band.";
+
+export type SocialStatusEvidence = {
+  id: string;
+  label: string;
+  href: string;
+  summary: string;
+  facts: Record<string, string | number | boolean | null>;
+};
+
+export type SocialStatusPost = {
+  id: string;
+  artistId?: string | null;
+  note?: string | null;
+  targets?: SocialStatusTarget[] | null;
+  sendLogs?: SocialStatusLog[] | null;
+};
+
+export type SocialStatusTarget = {
+  id: string;
+  platform?: string | null;
+  status?: string | null;
+  externalPostId?: string | null;
+  enabled?: boolean | null;
+};
+
+export type SocialStatusLog = {
+  id: string;
+  artistId?: string | null;
+  targetId?: string | null;
+  platform?: string | null;
+  outcome?: string | null;
+  adapterMode?: string | null;
+  externalPostId?: string | null;
+  attemptedAt?: Date | string | null;
+  requestSummary?: unknown;
+};
+
+export type SocialStatusApproval = {
+  id: string;
+  artistId?: string | null;
+  title?: string | null;
+  status?: string | null;
+  actionType?: string | null;
+  eventArtistId?: string | null;
+};
+
+export type SocialStatusTask = {
+  id: string;
+  artistId?: string | null;
+  title?: string | null;
+  status?: string | null;
+  dueAt?: Date | string | null;
+  sourceKey?: string | null;
+  eventId?: string | null;
+  eventArtistId?: string | null;
+  eventTitle?: string | null;
+  eventTimeZone?: string | null;
+};
+
+export type SocialStatusSnapshot = {
+  id: string;
+  artistId?: string | null;
+  platform?: string | null;
+  capturedAt?: Date | string | null;
+};
+
+export type SocialStatusRead = {
+  answer: string;
+  evidence: SocialStatusEvidence[];
+};
+
+type ConfirmedPost = {
+  postId: string;
+  label: string;
+  platform: string;
+  at: Date;
+  daysAgo: number;
+};
+
+function rowsOf<T>(rows: readonly T[] | null | undefined): T[] {
+  return Array.isArray(rows) ? rows.filter((row): row is T => Boolean(row) && typeof row === "object") : [];
+}
+
+function sameBand(artistId: string, rowArtistId: string | null | undefined) {
+  return rowArtistId === artistId;
+}
+
+function instant(value: Date | string | null | undefined): Date | null {
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
+function platformLabel(platform: string | null | undefined) {
+  const key = platform?.trim().toLowerCase() ?? "";
+  return PLATFORM_LABEL[key] ?? "Social";
+}
+
+function shortText(value: string | null | undefined, fallback: string) {
+  const text = scrubCopiedField(value).slice(0, 80).trim();
+  return text || fallback;
+}
+
+function agePhrase(days: number) {
+  if (days <= 0) return "today";
+  if (days === 1) return "1 day ago";
+  return `${days} days ago`;
+}
+
+function daysSince(at: Date, now: Date) {
+  const elapsed = now.getTime() - at.getTime();
+  if (!Number.isFinite(elapsed) || elapsed < 0) return 0;
+  return Math.floor(elapsed / DAY_MS);
+}
+
+function evidence(id: string, label: string, href: string, summary: string, facts: SocialStatusEvidence["facts"]): SocialStatusEvidence {
+  return { id, label, href, summary, facts };
+}
+
+function logsForTarget(target: SocialStatusTarget, logs: readonly SocialStatusLog[], artistId: string) {
+  return logs
+    .filter((log) => sameBand(artistId, log.artistId) && (log.targetId === target.id || (!log.targetId && log.platform === target.platform)))
+    .sort((left, right) => {
+      const delta = (instant(right.attemptedAt)?.getTime() ?? 0) - (instant(left.attemptedAt)?.getTime() ?? 0);
+      return delta || left.id.localeCompare(right.id);
+    });
+}
+
+function section(title: string, lines: string[]) {
+  if (!lines.length) return "";
+  const shown = lines.slice(0, SHOWN);
+  const more = lines.length > SHOWN ? ["Open /social for the rest."] : [];
+  return [title, ...shown.map((line) => `• ${line}`), ...more].join("\n");
+}
+
+/**
+ * Read-only social status for one band.
+ * Promotion-kit due days are the UTC calendar day stored by the kit (the venue's local day),
+ * compared with today in that show's timezone.
+ */
+export function presentSocialStatus(input: {
+  artistId: string;
+  now: Date;
+  publishRequest?: boolean;
+  posts?: SocialStatusPost[] | null;
+  approvals?: SocialStatusApproval[] | null;
+  tasks?: SocialStatusTask[] | null;
+  snapshots?: SocialStatusSnapshot[] | null;
+}): SocialStatusRead {
+  const artistId = input.artistId;
+  const now = input.now;
+  const evidenceRows: SocialStatusEvidence[] = [];
+  let confirmed: ConfirmedPost | null = null;
+  const stuck: string[] = [];
+  const notPublic: string[] = [];
+  const seenReceipt = new Set<string>();
+
+  for (const post of rowsOf(input.posts)) {
+    if (!sameBand(artistId, post.artistId)) continue;
+    const note = shortText(post.note, "Public post");
+    const logs = rowsOf(post.sendLogs);
+    for (const target of rowsOf(post.targets)) {
+      const latest = logsForTarget(target, logs, artistId)[0];
+      const outcome = latest?.outcome ? projectSocialReceiptOutcome({
+        outcome: latest.outcome,
+        adapterMode: latest.adapterMode ?? null,
+        platform: latest.platform ?? target.platform ?? null,
+        externalPostId: latest.externalPostId ?? target.externalPostId ?? null,
+        requestSummary: latest.requestSummary
+      }) : null;
+      const status = socialTargetReceiptStatus({
+        status: target.status ?? "",
+        externalPostId: target.externalPostId ?? null
+      }, outcome);
+      const at = instant(latest?.attemptedAt);
+      if (socialReceiptIsConfirmedPublic({ status: target.status ?? "", externalPostId: target.externalPostId ?? null }, outcome) && at) {
+        const daysAgo = daysSince(at, now);
+        if (!confirmed || at.getTime() > confirmed.at.getTime() || (at.getTime() === confirmed.at.getTime() && post.id < confirmed.postId)) {
+          confirmed = { postId: post.id, label: note, platform: platformLabel(target.platform), at, daysAgo };
+        }
+        continue;
+      }
+      if (!latest && !target.status) continue;
+      const key = latest?.id ?? target.id;
+      if (seenReceipt.has(key)) continue;
+      seenReceipt.add(key);
+      const label = socialReceiptLabel({ status, externalPostId: target.externalPostId ?? null });
+      const line = `${shortText(post.note, platformLabel(target.platform))} · ${platformLabel(target.platform)} — ${label}`;
+      if (NOT_PUBLIC.has(status)) {
+        notPublic.push(line);
+        evidenceRows.push(evidence(key, platformLabel(target.platform), SOCIAL_HREF, line, {
+          type: "social_receipt", outcome: status, countedAsPosted: false
+        }));
+      } else if (STUCK.has(status)) {
+        stuck.push(line);
+        evidenceRows.push(evidence(key, platformLabel(target.platform), SOCIAL_HREF, line, {
+          type: "social_receipt", outcome: status, countedAsPosted: false
+        }));
+      }
+    }
+  }
+
+  const approvals: string[] = [];
+  for (const approval of rowsOf(input.approvals)) {
+    if (!sameBand(artistId, approval.artistId)) continue;
+    if (approval.eventArtistId && approval.eventArtistId !== artistId) continue;
+    if (approval.actionType !== "social_post_batch" && approval.actionType !== "show_promotion_review") continue;
+    if (approval.status !== "pending" && approval.status !== "proposed") continue;
+    const title = shortText(approval.title, "Social approval");
+    const line = `${title} — ${approval.status === "proposed" ? "proposed" : "pending"}`;
+    approvals.push(line);
+    evidenceRows.push(evidence(approval.id, title, `/approvals#approval-${encodeURIComponent(approval.id)}`, line, {
+      type: "social_approval", actionType: approval.actionType, status: approval.status ?? null
+    }));
+  }
+
+  const kit: string[] = [];
+  const kitRows = rowsOf(input.tasks)
+    .filter((task) => sameBand(artistId, task.artistId))
+    .filter((task) => !task.eventArtistId || task.eventArtistId === artistId)
+    .filter((task) => task.status !== "done")
+    .filter((task) => typeof task.sourceKey === "string" && task.sourceKey.startsWith(SHOW_PROMOTION_TASK_PREFIX))
+    .flatMap((task) => {
+      const due = utcCalendarDateInputValue(task.dueAt);
+      if (!due || !task.eventId) return [];
+      const zone = bandTimeZone(task.eventTimeZone);
+      const today = bandDay(now, zone);
+      const last = bandAddDays(today, WINDOW_DAYS);
+      if (due < today || due > last) return [];
+      const title = shortText(task.title, "Promotion task");
+      const show = task.eventTitle ? shortText(task.eventTitle, "") : "";
+      const when = due === today ? `${bandDayLabel(due)} (today)` : bandDayLabel(due);
+      const line = [title, when, show].filter(Boolean).join(" — ");
+      return [{ id: task.id, eventId: task.eventId, due, line }];
+    })
+    .sort((left, right) => left.due.localeCompare(right.due) || left.id.localeCompare(right.id));
+  for (const task of kitRows) {
+    kit.push(task.line);
+    evidenceRows.push(evidence(task.id, "Promotion kit", showPromotionHref(task.eventId), task.line, {
+      type: "promotion_task", dueOn: task.due, timing: task.line.includes("(today)") ? "today" : "upcoming"
+    }));
+  }
+
+  const importLine = rowsOf(input.snapshots)
+    .filter((row) => sameBand(artistId, row.artistId))
+    .flatMap((row) => {
+      const at = instant(row.capturedAt);
+      const day = at ? bandInstantDay(at, "America/Chicago") : null;
+      if (!at || !day) return [];
+      return [{ at, line: `Last analytics import: ${platformLabel(row.platform)} · ${bandDayLabel(day)}.` }];
+    })
+    .sort((left, right) => right.at.getTime() - left.at.getTime())[0]?.line;
+
+  const confirmedLine = confirmed
+    ? `Last confirmed public post: ${confirmed.label} · ${confirmed.platform} · ${bandDayLabel(bandInstantDay(confirmed.at, "America/Chicago") ?? confirmed.at.toISOString().slice(0, 10))} · ${agePhrase(confirmed.daysAgo)}`
+    : "";
+  if (confirmed) {
+    evidenceRows.unshift(evidence(confirmed.postId, confirmed.label, SOCIAL_HREF, confirmedLine, {
+      type: "social_post", platform: confirmed.platform, daysAgo: confirmed.daysAgo, confirmed: true
+    }));
+  }
+
+  const hasDetail = Boolean(confirmedLine || approvals.length || stuck.length || notPublic.length || kit.length);
+  const parts = [
+    input.publishRequest ? "Nothing was posted." : "",
+    hasDetail ? "" : EMPTY_NOTE,
+    confirmedLine || (hasDetail ? "No confirmed public post is recorded for this band." : ""),
+    section("Pending social approvals", approvals),
+    section("Stuck receipts", stuck),
+    section("Not counted as posted", notPublic),
+    section("Promotion kit due in the next 14 days", kit),
+    importLine ?? "",
+    SCHEDULE_NOTE,
+    "Open /social"
+  ].filter((part) => part !== "");
+
+  if (!evidenceRows.some((row) => row.href === SOCIAL_HREF)) {
+    evidenceRows.push(evidence("social", "Social", SOCIAL_HREF, "Social page", {
+      type: "social_status", confirmedPost: Boolean(confirmed)
+    }));
+  }
+
+  return { answer: parts.join("\n\n"), evidence: evidenceRows.slice(0, 12) };
+}

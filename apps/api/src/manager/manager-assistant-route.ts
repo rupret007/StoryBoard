@@ -44,6 +44,7 @@ export function classifyManagerAssistant(message: string): AssistantRoutePlan {
 }
 
 function matchCommand(text: string, original: string): { intent: StructuredCommandIntent; payload?: Record<string, number> } | null {
+  if (askIntent(original).kind === "social_status") return null;
   if (text.includes("draft") && (text.includes("email") || text.includes("outreach") || text.includes("venue"))) {
     return { intent: "draft_venue_outreach" };
   }

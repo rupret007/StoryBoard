@@ -6,7 +6,7 @@ import { evaluateShowForecast } from "./manager-forecast-evaluation";
 import { evaluateInboxReader } from "./manager-inbox-evaluation";
 import { evaluateMoneyOverdue } from "./manager-money-evaluation";
 import { evaluateManagerBrain } from "./manager-brain-evaluation";
-import { asksToChangeDealOrHold, managerRecordsFromCatalogPlan, planCatalogImport } from "@storyboard/shared";
+import { asksToChangeDealOrHold, asksToPublishOrSchedule, managerRecordsFromCatalogPlan, planCatalogImport } from "@storyboard/shared";
 import type { ManagerWorkstream } from "../generated/prisma/enums";
 import { APPROVAL_EXECUTION_LEASE_MS } from "../approvals/approval-lifecycle";
 import { deterministicManagerBrief, deterministicManagerChat, managerRecommendationIsSuppressed, type ManagerFacts, type ManagerRecommendationDraft } from "./manager-intelligence";
@@ -37,10 +37,11 @@ import { resolveManagerEventAvailability } from "./manager-event-availability";
 import { assessEventLogistics, eventLogisticsApprovalSourceKey, eventLogisticsFingerprint } from "../operations/event-logistics";
 import { projectManagerFollowThrough, projectManagerFollowThroughForProvider, summarizeManagerFollowThrough, type ManagerFollowThroughSource } from "./manager-follow-through";
 import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read";
+import { presentSocialStatus } from "./ask-social-status";
 import { askIntent } from "./ask-storyboard-answer";
 
 export const MANAGER_PROMPT_VERSION = "manager_os_v33";
-export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v60";
+export const MANAGER_EVAL_DATASET_VERSION = "manager_evals_v61";
 
 type ReviewedExample = { id: string; label: string; promptVersion: string; snapshot: unknown };
 type ReviewedResponseExample = { id: string; label: string; promptVersion: string; expectedBehavior: string | null; resolutionVersion: string | null; resolvedAt: Date | null; snapshot: unknown; inputFacts: unknown };
@@ -669,12 +670,94 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && eveningHolds.answer.includes("(today)")
     && !/no active holds/i.test(eveningHolds.answer)
     && !eveningHolds.answer.includes("expired");
+  const socialNow = new Date("2026-06-16T03:30:00.000Z");
+  const socialAnswer = presentSocialStatus({
+    artistId: "band-a",
+    now: socialNow,
+    posts: [
+      {
+        id: "post-other", artistId: "band-b", note: "Rad Dad only reel",
+        targets: [{ id: "target-other", platform: "instagram", status: "posted", externalPostId: "other" }],
+        sendLogs: [{
+          id: "log-other", artistId: "band-b", targetId: "target-other", platform: "instagram",
+          outcome: "sent", adapterMode: "real", externalPostId: "other", attemptedAt: "2026-06-01T18:00:00.000Z",
+          requestSummary: { deliveryState: "published" }
+        }]
+      },
+      {
+        id: "post-real", artistId: "band-a", note: "Manic",
+        targets: [
+          { id: "target-real", platform: "instagram", status: "posted", externalPostId: "ig-real" },
+          { id: "target-sim", platform: "facebook", status: "posted", externalPostId: "fb-sim" },
+          { id: "target-yt", platform: "youtube", status: "posted", externalPostId: "yt-1" },
+          { id: "target-tt", platform: "tiktok", status: "posted", externalPostId: "tt-1" }
+        ],
+        sendLogs: [
+          {
+            id: "log-real", artistId: "band-a", targetId: "target-real", platform: "instagram", outcome: "sent",
+            adapterMode: "real", externalPostId: "ig-real",
+            attemptedAt: new Date(socialNow.getTime() - 52 * 86_400_000).toISOString(),
+            requestSummary: { deliveryState: "published" }
+          },
+          {
+            id: "log-sim", artistId: "band-a", targetId: "target-sim", platform: "facebook", outcome: "simulated",
+            adapterMode: "mock", externalPostId: "fb-sim", attemptedAt: socialNow.toISOString(), requestSummary: {}
+          },
+          {
+            id: "log-yt", artistId: "band-a", targetId: "target-yt", platform: "youtube", outcome: "sent",
+            adapterMode: "real", externalPostId: "yt-1", attemptedAt: socialNow.toISOString(),
+            requestSummary: { deliveryState: "published" }
+          },
+          {
+            id: "log-tt", artistId: "band-a", targetId: "target-tt", platform: "tiktok", outcome: "sent",
+            adapterMode: "real", externalPostId: "tt-1", attemptedAt: socialNow.toISOString(),
+            requestSummary: { deliveryState: "published" }
+          }
+        ]
+      }
+    ],
+    tasks: [
+      {
+        id: "kit-day", artistId: "band-a", title: "Share a day-of reminder", status: "todo",
+        dueAt: "2026-06-15T00:00:00.000Z", sourceKey: "show_promotion_v1:show-1:day-of",
+        eventId: "show-1", eventArtistId: "band-a", eventTitle: "Late show", eventTimeZone: "America/Chicago"
+      },
+      {
+        id: "kit-other", artistId: "band-b", title: "Rad Dad kit task", status: "todo",
+        dueAt: "2026-06-15T00:00:00.000Z", sourceKey: "show_promotion_v1:show-2:day-of",
+        eventId: "show-2", eventArtistId: "band-b", eventTitle: "Other show", eventTimeZone: "America/Chicago"
+      }
+    ]
+  });
+  const confirmedSocialLine = socialAnswer.answer.split("\n").find((line) => line.startsWith("Last confirmed public post")) ?? "";
+  const emptySocial = presentSocialStatus({ artistId: "band-a", now: socialNow });
+  const refusedSocial = presentSocialStatus({ artistId: "band-a", now: socialNow, publishRequest: true });
+  const socialStatusRead = askIntent("what's on for the next show").kind === "next_show"
+    && askIntent("What's our next show?").kind === "next_show"
+    && askIntent("When did we last post?").kind === "social_status"
+    && askIntent("social status").kind === "social_status"
+    && askIntent("post the Manic clip").kind === "social_status"
+    && asksToPublishOrSchedule("post the Manic clip") === true
+    && asksToPublishOrSchedule("what's on for the next show") === false
+    && asksToPublishOrSchedule("Schedule a rehearsal Thursday") === false
+    && confirmedSocialLine.includes("Manic")
+    && confirmedSocialLine.includes("52 days ago")
+    && !/YouTube|TikTok|simulated|Rad Dad/i.test(confirmedSocialLine)
+    && socialAnswer.answer.includes("Jun 15, 2026 (today)")
+    && !socialAnswer.answer.includes("Jun 14")
+    && !socialAnswer.answer.includes("Rad Dad")
+    && socialAnswer.evidence.some((row) => row.href === "/social")
+    && socialAnswer.answer.includes("Metricool and native platform schedules aren't visible yet.")
+    && emptySocial.answer.includes("No confirmed public post")
+    && emptySocial.answer.includes("Metricool and native platform schedules aren't visible yet.")
+    && refusedSocial.answer.startsWith("Nothing was posted.");
   return [
     ...chatResults,
     { name: "next-rehearsal-intent-stays-off-show-routes", source: "golden", passed: nextRehearsalIntent, detail: "A rehearsal or practice question is next_rehearsal and does not take next show, deal, missing lyrics, money, an add or cancel request, a reply question, or practice-as-a-verb." },
     { name: "open-tasks-intent-stays-behind-writes", source: "golden", passed: openTasksIntent, detail: "An open-task or overdue question is open_tasks. Creating, completing, deleting, or politely marking a task stays a write. Invoice questions, show questions, and rehearsal questions keep their routes." },
     { name: "booking-pipeline-read-stays-behind-writes", source: "golden", passed: bookingPipelineRead, detail: "A pipeline question is booking_pipeline and stays behind deal and hold writes. An empty board and a foreign band stay out of the answer. A UTC-midnight target stays on that calendar day." },
     { name: "holds-read-stays-behind-writes", source: "golden", passed: holdsRead, detail: "A hold question is holds and stays behind release, confirm, send, email, text, put, renew, and reply. An empty board says no active holds. An expired hold stays visible as expired. A 7 PM Central hold that ends that local day still ends soon. Other bands stay out." },
+    { name: "social-status-read-stays-deterministic", source: "golden", passed: socialStatusRead, detail: "A social status question is social_status. Next show stays next_show. A publish request is the same intent and says nothing was posted. Simulated, private, and processing receipts are not the last public post. A day-of kit task for an 11:30 p.m. Central show stays on that venue day. Another band stays out. Metricool schedules are named as not visible." },
     { name: "accepted-work-has-durable-destination", source: "golden", passed: linkedTaskFollowThrough.state === "in_motion" && linkedTaskFollowThrough.stage === "task_in_progress" && linkedTaskFollowThrough.target.kind === "task" && linkedTaskFollowThrough.target.id === "task-follow-through" && linkedTaskFollowThrough.destination?.href === "/tasks", detail: "Accepted Manager work is projected from the authoritative linked task and carries a direct workspace destination." },
     { name: "actionless-acceptance-does-not-disappear", source: "golden", passed: actionlessFollowThrough.state === "needs_action" && actionlessFollowThrough.stage === "needs_tracking" && !actionlessFollowThrough.canAccept && !actionlessSuppressed, detail: "Legacy actionless acceptance remains visible for resolution and is never mislabeled as executable or suppressed as open work." },
     { name: "approval-follow-through-separates-human-stages", source: "golden", passed: pendingApprovalFollowThrough.stage === "awaiting_approval" && pendingApprovalFollowThrough.state === "needs_action" && executableApprovalFollowThrough.stage === "awaiting_execution" && executableApprovalFollowThrough.state === "needs_action", detail: "Pending approval and approved-but-not-executed work remain distinct human decisions." },
