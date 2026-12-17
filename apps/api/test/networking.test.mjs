@@ -77,6 +77,7 @@ function memory() {
   const audits = [];
   const approvals = [];
   const deliveries = [];
+  const manualReports = [];
   const pitches = [];
   const prospects = [];
   const artist = { id: active, name: "Rad Dad" };
@@ -211,7 +212,7 @@ function memory() {
     },
     bookingMarketSprint: { findMany: async () => [] },
     bookingOpportunity: { findMany: async () => [] },
-    bookingCampaignRecipient: { findMany: async () => [] },
+    bookingCampaignRecipient: { findMany: async () => manualReports },
     bookingCampaignDelivery: { findMany: async () => deliveries },
     bookingAgentAction: { findMany: async () => pitches },
     approvalRequest: { findMany: async ({ where }) => approvals.filter((row) => match(row, where)) },
@@ -243,7 +244,7 @@ function memory() {
   };
   const contactCreates = [];
   let role = "member";
-  return { client, connections, touches, links, contacts, optOuts, audits, approvals, deliveries, pitches, prospects, contactCreates, setRole: (next) => { role = next; } };
+  return { client, connections, touches, links, contacts, optOuts, audits, approvals, deliveries, manualReports, pitches, prospects, contactCreates, setRole: (next) => { role = next; } };
 }
 
 test("networking stays a draft, refuses the wrong band, and refreshes suggestions without creating contacts", async (t) => {
@@ -711,4 +712,58 @@ test("the execution claim rechecks the link and approval version before the adap
       assert.deepEqual(drafts, []);
     }
   }
+});
+
+
+test("a recent manual send of an old campaign draft blocks networking preparation and execution", async () => {
+  const now = new Date();
+  const old = new Date(now.getTime() - 30 * 86_400_000);
+  const recent = new Date(now.getTime() - 86_400_000);
+  const delivery = {
+    status: "drafted", sentAt: null, attemptedAt: old,
+    approval: { status: "executed", payload: { drafts: [{ message: { to: "booker@example.com" } }] } },
+    recipient: { id: "recipient-a", campaignId: "campaign-a", manualSendReportedAt: recent, contact: { artistId: active, email: "booker@example.com" } }
+  };
+  const db = memory();
+  const connection = await db.client.networkConnection.create({
+    data: { artistId: active, status: "active", kind: "band", name: "Example", contactId: "contact-a" }
+  });
+  const service = new NetworkingService({ client: db.client }, {}, {});
+  const report = { ...delivery.recipient, deliveries: [{ approval: delivery.approval }] };
+  db.manualReports.push(report);
+  const row = await service.get(active, connection.id, now);
+  assert.equal(row.nextStep.reason, "booking_overlap");
+
+  const f = await executionFixture();
+  f.db.manualReports.push(report);
+  await assert.rejects(f.check(), (error) => error.getStatus?.() === 409 && /network_booking_overlap/.test(error.message));
+  assert.equal(f.db.audits.at(-1).action, "network.execution_refused");
+
+  report.manualSendReportedAt = old;
+  const aged = await service.get(active, connection.id, now);
+  assert.equal(aged.nextStep.state, "starter");
+});
+
+
+test("manual overlap uses only the reviewed recipient in a batch and a scoped fallback", () => {
+  const { manualCampaignOverlap } = require("../dist/networking/manual-campaign-overlap.js");
+  const at = new Date("2026-12-15T12:00:00Z");
+  const recipient = {
+    id: "r2", campaignId: "c1", manualSendReportedAt: at,
+    contact: { artistId: active, email: "changed@example.com" }
+  };
+  const payload = {
+    drafts: ["first@example.com", "reviewed@example.com"].map((to) => ({ message: { to, subject: "Hi", body: "Hello" } })),
+    campaign: { campaignId: "c1", recipients: ["r1", "r2"].map((recipientId) => ({ recipientId, followUpDueAt: at.toISOString() })) }
+  };
+  assert.deepEqual(manualCampaignOverlap(active, recipient, [payload]), { emails: ["reviewed@example.com"], at });
+  const second = structuredClone(payload);
+  second.drafts[1].message.to = "second@example.com";
+  delete second.drafts[1].message.subject;
+  assert.deepEqual(manualCampaignOverlap(active, recipient, [payload, second]), {
+    emails: ["reviewed@example.com", "second@example.com"], at
+  });
+  assert.deepEqual(manualCampaignOverlap(active, recipient, [{}]), { emails: ["changed@example.com"], at });
+  assert.equal(manualCampaignOverlap(other, recipient, [{}]), null);
+  assert.equal(manualCampaignOverlap(active, { ...recipient, manualSendReportedAt: null }, [payload]), null);
 });

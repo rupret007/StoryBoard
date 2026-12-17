@@ -1,3 +1,4 @@
+import { manualCampaignOverlap } from "./manual-campaign-overlap";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -310,15 +311,26 @@ export class NetworkingService {
         recipient: { select: { contact: { select: { email: true, artistId: true } } } }
       }
     });
+    const manualReports = await db.bookingCampaignRecipient.findMany({
+      where: { manualSendReportedAt: { gte: new Date(now.getTime() - NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS) }, campaign: { artistId }, prospect: { artistId } },
+      select: {
+        id: true, campaignId: true, manualSendReportedAt: true,
+        contact: { select: { email: true, artistId: true } },
+        deliveries: {
+          where: { artistId, status: { in: ["drafted", "sent"] }, approval: { artistId, status: "executed", actionType: "outbound_email_batch" } }, orderBy: { createdAt: "asc" },
+          select: { approval: { select: { payload: true } } }
+        }
+      }
+    });
     const pitches = await db.bookingAgentAction.findMany({
       where: { artistId, kind: "first_pitch", status: { in: [...RECENT_PITCH] } },
       select: { targetEmail: true, updatedAt: true, status: true }
     });
-    return { connections, touches, ledger, sprints, opportunities, optOuts, identity, profile, shows, openApprovals, deliveries, pitches, since7, now, artistId };
+    return { connections, touches, ledger, sprints, opportunities, optOuts, identity, profile, shows, openApprovals, deliveries, manualReports, pitches, since7, now, artistId };
   }
 
   private compose(loaded: Awaited<ReturnType<NetworkingService["load"]>>) {
-    const { connections, touches, ledger, sprints, opportunities, optOuts, identity, shows, openApprovals, deliveries, pitches, since7, now, artistId } = loaded;
+    const { connections, touches, ledger, sprints, opportunities, optOuts, identity, shows, openApprovals, deliveries, manualReports, pitches, since7, now, artistId } = loaded;
     const byConnection = new Map<string, TouchRow[]>();
     for (const touch of touches) {
       const list = byConnection.get(touch.connectionId) ?? [];
@@ -352,6 +364,10 @@ export class NetworkingService {
     for (const approval of openApprovals) {
       if (!(OPEN_OUTREACH as readonly string[]).includes(approval.status)) continue;
       for (const email of payloadEmails(approval.payload)) noteMailbox(email, approval.id, null);
+    }
+    for (const report of manualReports) {
+      const manual = manualCampaignOverlap(artistId, report, report.deliveries.map((d) => d.approval.payload));
+      if (manual) for (const email of manual.emails) noteMailbox(email, null, manual.at);
     }
     for (const delivery of deliveries) {
       const at = delivery.sentAt ?? delivery.attemptedAt ?? null;
