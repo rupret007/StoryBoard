@@ -4,6 +4,7 @@ import {
   bandAddDays,
   bandTimeZone,
   buildSocialWeeklyPlan,
+  parseSocialAnalyticsSnapshot,
   presentSocialAnalyticsSnapshotList,
   presentSocialWeeklyPlanList,
   presentStoredAnalyticsSnapshot,
@@ -11,14 +12,18 @@ import {
   resolveWeeklyPlanVoice,
   socialWeekForInstant,
   socialWeekInstant,
+  socialWeeklyPlanApprovalPayload,
   socialWeeklyPlanDraftRequestSchema,
+  weeklyPlanApprovalNotice,
   SOCIAL_ANALYTICS_SNAPSHOT_LIST_CAP,
+  SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION,
   SOCIAL_WEEKLY_PLAN_LIST_CAP,
   SOCIAL_WEEKLY_PLAN_VERSION,
   SocialWeeklyPlanInputError,
   type SocialAnalyticsSnapshotList,
   type SocialAnalyticsSnapshotView,
   type SocialVoiceKey,
+  type SocialWeeklyPlanApprovalResult,
   type SocialWeeklyPlanList,
   type SocialWeeklyPlanView
 } from "@storyboard/shared";
@@ -40,8 +45,8 @@ const SHOW_SELECT = {
 } as const;
 
 /**
- * Local weekly drafts and recorded analytics snapshots for one band.
- * Nothing here calls a social network, creates an approval, or sends a post.
+ * Local weekly drafts, one-pass week approval, and pasted analytics snapshots.
+ * Approval writes local ApprovalRequest rows only. Nothing here calls a network or sends a post.
  */
 @Injectable()
 export class SocialWeeklyPlanService {
@@ -61,17 +66,7 @@ export class SocialWeeklyPlanService {
   }
 
   async listSnapshots(artistId: string, now = new Date()): Promise<SocialAnalyticsSnapshotList> {
-    const ctx = await this.context(this.prisma.client, artistId, now);
-    const rows = await this.prisma.client.socialAnalyticsSnapshot.findMany({
-      where: { artistId },
-      orderBy: [{ capturedAt: "desc" }, { id: "asc" }],
-      take: SOCIAL_ANALYTICS_SNAPSHOT_LIST_CAP
-    });
-    const snapshots = rows.flatMap((row) => {
-      const view = presentStoredAnalyticsSnapshot(row, ctx.timeZone);
-      return view && view.artistId === artistId ? [view] : [];
-    });
-    return presentSocialAnalyticsSnapshotList({ artistId, snapshots });
+    return this.listSnapshotsOn(this.prisma.client, artistId, now);
   }
 
   async getSnapshot(artistId: string, id: string, now = new Date()): Promise<SocialAnalyticsSnapshotView> {
@@ -108,6 +103,193 @@ export class SocialWeeklyPlanService {
         throw new ConflictException("This week's draft changed while saving. Reload and try again. Nothing was posted.");
       }
       throw error;
+    }
+  }
+
+  /**
+   * Approves one drafted week in a single pass.
+   * Each readable item gets one local ApprovalRequest. Re-approval does not add another.
+   * No send log is written and no platform is called.
+   */
+  async approvePlan(
+    artistId: string,
+    id: string,
+    actor: { label: string; operatorId: string },
+    now = new Date()
+  ): Promise<SocialWeeklyPlanApprovalResult> {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new NotFoundException("Weekly plan not found");
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const row = await tx.socialWeeklyPlan.findFirst({ where: { id, artistId } });
+        if (!row || row.artistId !== artistId) throw new NotFoundException("Weekly plan not found");
+        const view = presentStoredWeeklyPlan(row);
+        if (view.artistId !== artistId) throw new NotFoundException("Weekly plan not found");
+        if (view.unreadable) throw new BadRequestException("This weekly plan could not be read. Nothing was posted.");
+        if (view.items.length === 0) throw new BadRequestException("This week has no items to approve. Nothing was posted.");
+        if (view.status === "pending_approval") {
+          throw new ConflictException("This week is not a draft. Nothing was posted.");
+        }
+        if (view.status !== "drafted" && view.status !== "approved") {
+          throw new ConflictException("This week is not a draft. Nothing was posted.");
+        }
+        const eventIds = [...new Set(view.items.flatMap((item) => item.eventId ? [item.eventId] : []))];
+        const events = eventIds.length === 0 ? [] : await tx.bandEvent.findMany({
+          where: { artistId, id: { in: eventIds } },
+          select: { id: true, artistId: true }
+        });
+        const ownedEvents = new Set(events.filter((event) => event.artistId === artistId).map((event) => event.id));
+        const approvals: { id: string; itemId: string }[] = [];
+        let createdCount = 0;
+        for (const item of view.items) {
+          const spec = socialWeeklyPlanApprovalPayload(view, item, item.eventId ? ownedEvents.has(item.eventId) : false);
+          const existing = await tx.approvalRequest.findUnique({
+            where: { artistId_sourceKey: { artistId, sourceKey: spec.sourceKey } }
+          });
+          if (existing) {
+            this.assertLocalWeekApproval(existing, artistId, view.id, item.id);
+            approvals.push({ id: existing.id, itemId: item.id });
+            continue;
+          }
+          const created = await tx.approvalRequest.create({
+            data: {
+              artistId,
+              eventId: spec.eventId,
+              title: spec.title,
+              status: "approved",
+              actionType: spec.actionType,
+              payload: spec.payload,
+              sourceKey: spec.sourceKey,
+              proposedBy: actor.label,
+              approvedBy: actor.label,
+              approvedAt: now
+            }
+          });
+          createdCount += 1;
+          approvals.push({ id: created.id, itemId: item.id });
+        }
+        if (row.status !== "approved") {
+          await tx.socialWeeklyPlan.update({ where: { id: row.id }, data: { status: "approved" } });
+        }
+        await this.audit.log({
+          artistId,
+          aggregateType: "SocialWeeklyPlan",
+          aggregateId: row.id,
+          action: createdCount === 0 && row.status === "approved" ? "social_weekly_plan.approve_replayed" : "social_weekly_plan.approved",
+          actorLabel: actor.label,
+          actorOperatorId: actor.operatorId,
+          metadata: {
+            weekStart: view.weekStart,
+            itemCount: view.items.length,
+            createdCount,
+            approvalCount: approvals.length,
+            publishes: false,
+            externalWrites: false
+          }
+        }, tx);
+        const list = await this.listPlansOn(tx, artistId, now);
+        return {
+          version: SOCIAL_WEEKLY_PLAN_VERSION,
+          artistId,
+          planId: row.id,
+          status: "approved",
+          createdCount,
+          approvalCount: approvals.length,
+          approvals,
+          publishes: false,
+          externalWrites: false,
+          notice: weeklyPlanApprovalNotice(),
+          list
+        };
+      });
+    } catch (error) {
+      if (error instanceof ConflictException || error instanceof BadRequestException || error instanceof NotFoundException) throw error;
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("This week was just approved. Reload to see it. Nothing was posted.");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Stores one pasted analytics snapshot for this band.
+   * The body is validated and secret-like fields are rejected. No platform is called.
+   */
+  async recordSnapshot(
+    artistId: string,
+    raw: unknown,
+    actor: { label: string; operatorId: string },
+    now = new Date()
+  ): Promise<SocialAnalyticsSnapshotList> {
+    let parsed;
+    try {
+      parsed = parseSocialAnalyticsSnapshot(raw, now);
+    } catch (error) {
+      if (error instanceof SocialWeeklyPlanInputError) throw new BadRequestException(error.message);
+      throw error;
+    }
+    try {
+      return await this.prisma.client.$transaction(async (tx) => {
+        const artist = await tx.artist.findUnique({ where: { id: artistId }, select: { id: true } });
+        if (!artist || artist.id !== artistId) throw new NotFoundException("Band not found");
+        const row = await tx.socialAnalyticsSnapshot.create({
+          data: {
+            artistId,
+            platform: parsed.platform,
+            capturedAt: parsed.capturedAt,
+            metrics: parsed.metrics as Prisma.InputJsonObject
+          }
+        });
+        if (row.artistId !== artistId) throw new NotFoundException("Band not found");
+        await this.audit.log({
+          artistId,
+          aggregateType: "SocialAnalyticsSnapshot",
+          aggregateId: row.id,
+          action: "social_analytics_snapshot.recorded",
+          actorLabel: actor.label,
+          actorOperatorId: actor.operatorId,
+          metadata: {
+            platform: parsed.platform,
+            cadence: parsed.metrics.cadence ?? null,
+            metricKeys: Object.keys(parsed.metrics).filter((key) => key !== "cadence"),
+            externalReads: false,
+            publishes: false
+          }
+        }, tx);
+        return this.listSnapshotsOn(tx, artistId, now);
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException || error instanceof NotFoundException) throw error;
+      throw error;
+    }
+  }
+
+  private assertLocalWeekApproval(
+    existing: {
+      artistId: string;
+      actionType: string;
+      status: string;
+      sourceKey: string | null;
+      approvedAt: Date | null;
+      executionAttemptedAt: Date | null;
+      payload: unknown;
+    },
+    artistId: string,
+    planId: string,
+    itemId: string
+  ) {
+    const payload = existing.payload && typeof existing.payload === "object" && !Array.isArray(existing.payload)
+      ? existing.payload as Record<string, unknown>
+      : {};
+    const sameItem = payload.planId === planId && payload.itemId === itemId && payload.publishes === false && payload.externalWrites === false;
+    if (
+      existing.artistId !== artistId ||
+      existing.actionType !== SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION ||
+      existing.status !== "approved" ||
+      !existing.approvedAt ||
+      existing.executionAttemptedAt ||
+      !sameItem
+    ) {
+      throw new ConflictException("This week is already tied to different work. Nothing was posted.");
     }
   }
 
@@ -186,6 +368,20 @@ export class SocialWeeklyPlanService {
       }
     }, db);
     return { voiceKey: ctx.voiceKey, timeZone: ctx.timeZone };
+  }
+
+  private async listSnapshotsOn(db: PlanDb, artistId: string, now: Date): Promise<SocialAnalyticsSnapshotList> {
+    const ctx = await this.context(db, artistId, now);
+    const rows = await db.socialAnalyticsSnapshot.findMany({
+      where: { artistId },
+      orderBy: [{ capturedAt: "desc" }, { id: "asc" }],
+      take: SOCIAL_ANALYTICS_SNAPSHOT_LIST_CAP
+    });
+    const snapshots = rows.flatMap((row) => {
+      const view = presentStoredAnalyticsSnapshot(row, ctx.timeZone);
+      return view && view.artistId === artistId ? [view] : [];
+    });
+    return presentSocialAnalyticsSnapshotList({ artistId, snapshots });
   }
 
   private async listPlansOn(

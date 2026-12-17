@@ -133,12 +133,33 @@ test("Stalemate and Rad Dad drafts stay distinct and nothing offers to post", ()
   assert.doesNotMatch(text(stale), /Approve & post|Schedule post|access_token/);
   assert.match(text(stale), /Impressions: 12/);
   assert.match(text(stale), /Some stored fields were hidden/);
+  const approve = elements(stale).find((node) => node.props?.["data-testid"] === "approve-social-week");
+  const radApprove = elements(rad).find((node) => node.props?.["data-testid"] === "approve-social-week");
+  assert.match(text(approve), /Approve week/);
+  assert.match(text(radApprove), /Approve week/);
+  assert.doesNotMatch(text(approve), /post/);
+  let approved = 0;
+  let recorded = 0;
+  const interactive = view({ onApprove() { approved += 1; }, onRecordSnapshot() { recorded += 1; } });
+  elements(interactive).find((node) => node.props?.["data-testid"] === "approve-social-week").props.onClick();
+  const form = elements(interactive).find((node) => node.props?.["data-testid"] === "record-analytics-form");
+  form.props.onSubmit({ preventDefault() {} });
+  assert.equal(approved, 1);
+  assert.equal(recorded, 1);
+  assert.match(text(form), /GoatCounter/);
+  assert.match(text(form), /Landing-page arrivals/);
+  const locked = view({ plans: { ...plans, plans: [{ ...plans.plans[0], status: "approved", statusLabel: "Approved" }] } });
+  assert.equal(elements(locked).find((node) => node.props?.["data-testid"] === "approve-social-week"), undefined);
+  assert.match(text(locked), /approved in StoryBoard/);
 });
 
 test("a viewer can read and cannot save, and empty and error states stay explicit", () => {
   const reader = view({ canManage: false, plans: { ...plans, plans: [], emptyDetail: "No weekly plan is saved. A draft uses confirmed shows and saved media. Nothing is posted." }, snapshots: { ...snapshots, snapshots: [], emptyDetail: "No analytics snapshot is recorded for this band." } });
   assert.equal(elements(reader).find((node) => node.type === "button"), undefined);
-  assert.match(text(reader), /A member saves a new one/);
+  assert.match(text(reader), /A member drafts, approves, and records counts/);
+  assert.match(text(reader), /A member records a snapshot/);
+  assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "approve-social-week"), undefined);
+  assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "record-analytics-form"), undefined);
   assert.match(text(reader), /No weekly plan is saved/);
   assert.match(text(reader), /No analytics snapshot is recorded/);
   const loading = view({ plans: null, snapshots: null });

@@ -35,9 +35,12 @@ Social status card. `GET /manager/social-status` is that read. Viewers can
 open the card. Ask StoryBoard stays member-only. The card does not post.
 
 The Weekly plan card on Manager drafts a Monday plan from confirmed shows
-and saved media, and lists analytics snapshots already stored for the band.
-`POST /manager/social-weekly-plans/draft` writes only a local `SocialWeeklyPlan`.
-Snapshot reads do not call a platform. Nothing is posted or scheduled.
+and saved media, approves that week locally, and records a pasted analytics
+snapshot. `POST /manager/social-weekly-plans/:id/approve` writes one local
+`ApprovalRequest` per item (`social_weekly_plan_item`, already approved) and
+does not post. `POST /manager/social-analytics-snapshots` stores a GoatCounter,
+Facebook, Instagram, YouTube, or TikTok baseline or weekly paste. Neither call
+leaves StoryBoard. Nothing is posted or scheduled.
 
 ### Market pitch desk
 

@@ -42,6 +42,23 @@ export class SocialWeeklyPlanController {
     return this.plans.listPlans(artistId);
   }
 
+  /**
+   * Approves a drafted week in one pass.
+   * One local approval per item. Nothing is posted.
+   */
+  @Post(":id/approve")
+  @HttpCode(200)
+  async approve(
+    @Param("id") id: string,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    return this.plans.approvePlan(artistId, id, { label: operator.email, operatorId: operator.id });
+  }
+
   /** One saved draft. A plan from another band is not found. */
   @Get(":id")
   async get(
@@ -64,6 +81,20 @@ export class SocialAnalyticsSnapshotController {
     private readonly roles: RolePolicyService,
     private readonly plans: SocialWeeklyPlanService
   ) {}
+
+  /** Stores a pasted baseline or weekly snapshot. No platform is called. */
+  @Post()
+  @HttpCode(200)
+  async record(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    return this.plans.recordSnapshot(artistId, body, { label: operator.email, operatorId: operator.id });
+  }
 
   /** Recorded counts already stored for this band. No platform is called. */
   @Get()

@@ -154,6 +154,95 @@ test("drafting a weekly plan is local, band-scoped, and secret-free", async () =
     assert.doesNotMatch(read.body, /Private count|access_token|refresh-secret/);
     assert.doesNotMatch(read.body, new RegExp(token));
     assert.equal(await client.socialPost.count({ where: { artistId: { in: artists } } }), 0);
+
+    const planId = plan.plans.find((row) => row.weekStart === plan.currentWeekStart).id;
+    const itemCount = plan.plans.find((row) => row.id === planId).items.length;
+    assert.ok(itemCount > 1);
+    const viewerApprove = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {}, headers: headers(viewer.id)
+    });
+    assert.equal(viewerApprove.statusCode, 403);
+    const foreignApprove = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {},
+      headers: { ...headers(member.id), "x-artist-id": radDad.id }
+    });
+    assert.equal(foreignApprove.statusCode, 403);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: { in: artists } } }), 0);
+
+    const approved = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal(approved.json().publishes, false);
+    assert.equal(approved.json().externalWrites, false);
+    assert.equal(approved.json().createdCount, itemCount);
+    assert.equal(approved.json().approvalCount, itemCount);
+    assert.equal(await client.socialWeeklyPlan.findFirst({ where: { id: planId } }).then((row) => row.status), "approved");
+    const approvalRows = await client.approvalRequest.findMany({ where: { artistId: stalemate.id } });
+    assert.equal(approvalRows.length, itemCount);
+    assert.ok(approvalRows.every((row) => row.actionType === "social_weekly_plan_item" && row.status === "approved" && row.approvedAt && !row.executionAttemptedAt));
+    assert.ok(approvalRows.every((row) => row.payload.publishes === false && row.payload.externalWrites === false));
+    assert.doesNotMatch(JSON.stringify(approvalRows), new RegExp(token));
+    assert.doesNotMatch(approved.body, /social_post_batch|storageKey|access_token|https:\/\//);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+    assert.equal(await client.socialPost.count({ where: { artistId: { in: artists } } }), 0);
+
+    const replay = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${planId}/approve`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(replay.json().createdCount, 0);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: stalemate.id } }), itemCount);
+    assert.equal(await client.auditEvent.count({ where: { artistId: stalemate.id, action: "social_weekly_plan.approve_replayed" } }), 1);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+
+    const otherBand = await client.socialWeeklyPlan.create({
+      data: { artistId: radDad.id, weekStart: new Date(`${plan.currentWeekStart}T12:00:00.000Z`), status: "drafted", items: { version: "social_weekly_plan_v1", items: [] } }
+    });
+    const cross = await app.inject({
+      method: "POST", url: `/manager/social-weekly-plans/${otherBand.id}/approve`, payload: {}, headers: headers(member.id)
+    });
+    assert.equal(cross.statusCode, 404);
+    assert.equal(await client.approvalRequest.count({ where: { artistId: radDad.id } }), 0);
+
+    const viewerPaste = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots", headers: headers(viewer.id),
+      payload: { platform: "goatcounter", cadence: "baseline", landingArrivals: 2, note: "Viewer paste" }
+    });
+    assert.equal(viewerPaste.statusCode, 403);
+    const foreignPaste = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots",
+      headers: { ...headers(member.id), "x-artist-id": radDad.id },
+      payload: { platform: "goatcounter", cadence: "baseline", landingArrivals: 2, note: "Other band" }
+    });
+    assert.equal(foreignPaste.statusCode, 403);
+    const secretPaste = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots", headers: headers(member.id),
+      payload: { platform: "facebook", cadence: "baseline", reach: 1, access_token: token, note: "data/social-media/secret-file" }
+    });
+    assert.equal(secretPaste.statusCode, 400);
+    assert.match(secretPaste.body, /Nothing was saved/);
+    const before = await client.socialAnalyticsSnapshot.count({ where: { artistId: stalemate.id } });
+    const pasted = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots", headers: headers(member.id),
+      payload: {
+        platform: "goatcounter", cadence: "weekly",
+        periodStart: plan.currentWeekStart, periodEnd: plan.currentWeekEnd,
+        landingArrivals: 9, qualifyingPlays: 2, spend: 0, note: "Pasted landing arrivals"
+      }
+    });
+    assert.equal(pasted.statusCode, 200, pasted.body);
+    assert.equal(pasted.json().externalReads, false);
+    const goat = pasted.json().snapshots.find((row) => row.platform === "goatcounter");
+    assert.equal(goat.metrics.landingArrivals, 9);
+    assert.equal(goat.cadence, "weekly");
+    assert.equal(goat.redacted, false);
+    assert.doesNotMatch(pasted.body, new RegExp(token));
+    assert.doesNotMatch(pasted.body, /access_token|storageKey|Private count|secret-file/);
+    assert.equal(await client.socialAnalyticsSnapshot.count({ where: { artistId: stalemate.id } }), before + 1);
+    assert.equal(await client.socialAnalyticsSnapshot.count({ where: { artistId: radDad.id, platform: "goatcounter" } }), 0);
+    assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
+    assert.equal(await client.socialPost.count({ where: { artistId: { in: artists } } }), 0);
   } finally {
     await app.close();
   }
