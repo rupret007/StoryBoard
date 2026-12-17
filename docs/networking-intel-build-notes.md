@@ -133,3 +133,13 @@ The same-band migration SQL is asserted in `apps/api/test/networking.test.mjs` (
 **S3-4.** `networkDraftClaimProblems(draft, context)` in shared flags introducer naming ("<Name> said/suggested/..."), slot or show offers ("slot", "we've got a show at", "open a show", "hop on") and "saw you at" / "you played at" claims the record does not back. Prepare runs it on operator-edited subject and body and returns 400 naming each claim. The stock subject "a slot question" is not treated as an offer. Limits: the slot check is presence-only (it does not match the venue named in an edited offer to the linked show), and the name check looks for capitalised names before the verb.
 
 **Not changed, as instructed:** footer behaviour for edited venue-staff and band hellos (S3-5), Ticketmaster titles in greetings (S3-6), `first-pitch-approval.ts`, `outboundEmailBatchPayloadSchema`, and the `followUpDueAt` code merged from main.
+
+
+### Manual campaign sends and networking overlap
+
+Networking preparation and execution check recent member-reported campaign
+sends alongside existing delivery evidence. A report uses its recorded time
+and the matching recipient's executed draft addresses. Historical records without
+a usable draft mapping fall back to the current same-band contact. Reports do
+not establish provider delivery or trigger mail. The overlap window remains
+the existing 14 days.

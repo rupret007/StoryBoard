@@ -1,6 +1,8 @@
+import { manualCampaignOverlap } from "./manual-campaign-overlap";
 import { ConflictException } from "@nestjs/common";
 import { z } from "zod";
 import {
+  NETWORK_BOOKING_OVERLAP_DAYS,
   NETWORK_SOURCE_KEY_PREFIX,
   isOutboundTouch,
   networkSourceKey,
@@ -130,6 +132,17 @@ export async function assertNetworkDraftStillSendable(
       recipient: { select: { contact: { select: { email: true, artistId: true } } } }
     }
   });
+  const manualReports = await db.bookingCampaignRecipient.findMany({
+    where: { manualSendReportedAt: { gte: new Date(now.getTime() - NETWORK_BOOKING_OVERLAP_DAYS * DAY_MS) }, campaign: { artistId }, prospect: { artistId } },
+    select: {
+      id: true, campaignId: true, manualSendReportedAt: true,
+      contact: { select: { email: true, artistId: true } },
+      deliveries: {
+        where: { artistId, status: { in: ["drafted", "sent"] }, approval: { artistId, status: "executed", actionType: "outbound_email_batch" } }, orderBy: { createdAt: "asc" },
+        select: { approval: { select: { payload: true } } }
+      }
+    }
+  });
   const pitches = await db.bookingAgentAction.findMany({
     where: { artistId, kind: "first_pitch", status: { in: [...RECENT_PITCH] } },
     select: { targetEmail: true, updatedAt: true, status: true }
@@ -147,6 +160,10 @@ export async function assertNetworkDraftStillSendable(
   for (const row of openApprovals) {
     if (!(OPEN_OUTREACH as readonly string[]).includes(row.status)) continue;
     if (payloadEmails(row.payload).some((email) => mailbox && normalizeMailbox(email) === mailbox)) openOutreach = true;
+  }
+  for (const report of manualReports) {
+    const manual = manualCampaignOverlap(artistId, report, report.deliveries.map((d) => d.approval.payload));
+    if (manual) for (const email of manual.emails) consider(email, manual.at);
   }
   for (const delivery of deliveries) {
     if (!delivery.approval || !(PITCH_APPROVALS as readonly string[]).includes(delivery.approval.status)) continue;

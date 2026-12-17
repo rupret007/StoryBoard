@@ -361,3 +361,57 @@ test("directory reaches older connections across tied pages, respects scope and 
   }
   await assert.rejects(list({ after: outside.id }), /page/i);
 });
+
+
+test("manual campaign reports block only the matching band and reviewed mailbox", async (t) => {
+  const own = await band("overlap-own");
+  const other = await band("overlap-other");
+  const now = new Date();
+  const old = new Date(now.getTime() - 30 * 86_400_000);
+  const email = "reviewed@example.test";
+  const contact = await client.contact.create({ data: { artistId: own.id, fullName: "Example Booker", email } });
+  const connection = await client.networkConnection.create({
+    data: { artistId: own.id, kind: "band", status: "active", name: "Example Band", nameKey: "example-band", contactId: contact.id }
+  });
+  async function report(artistId) {
+    const changed = await client.contact.create({ data: { artistId, fullName: "Changed Booker", email: "changed@example.test" } });
+    const prospect = await client.bookingProspect.create({ data: { artistId, kind: "venue", name: "Example Room", city: "Dallas", contactId: changed.id } });
+    const campaign = await client.bookingCampaign.create({ data: { artistId, name: "Example run", subjectTemplate: "Hi", bodyTemplate: "Hello" } });
+    t.after(async () => { await client.bookingCampaign.deleteMany({ where: { id: campaign.id } }); });
+    const recipient = await client.bookingCampaignRecipient.create({
+      data: { campaignId: campaign.id, prospectId: prospect.id, contactId: changed.id, status: "drafted", manualSendReportedAt: now }
+    });
+    const approval = await client.approvalRequest.create({
+      data: { artistId, title: "Example campaign", actionType: "outbound_email_batch", status: "executed", payload: {
+        drafts: [{ message: { to: email, subject: "Hi", body: "Hello" } }],
+        campaign: { campaignId: campaign.id, recipients: [{ recipientId: recipient.id, followUpDueAt: now.toISOString() }] }
+      } }
+    });
+    await client.bookingCampaignDelivery.create({
+      data: { artistId, approvalId: approval.id, recipientId: recipient.id, status: "drafted", attemptedAt: old }
+    });
+    return recipient;
+  }
+  const { NetworkingService } = await import(pathToFileURL(join(dir, "../../dist/networking/networking.service.js")).href).then((m) => m.default ?? m);
+  const { assertNetworkDraftStillSendable } = await import(pathToFileURL(join(dir, "../../dist/networking/networking-execute-guard.js")).href).then((m) => m.default ?? m);
+  const service = new NetworkingService({ client }, {}, {});
+  await report(other.id);
+  assert.equal((await service.get(own.id, connection.id, now)).nextStep.state, "starter");
+  const ownReport = await report(own.id);
+  assert.equal((await service.get(own.id, connection.id, now)).nextStep.reason, "booking_overlap");
+  await client.bookingCampaignRecipient.update({ where: { id: ownReport.id }, data: { manualSendReportedAt: null } });
+  const touch = await client.networkTouch.create({ data: {
+    artistId: own.id, connectionId: connection.id, kind: "starter_drafted", occurredAt: now, summary: "Example hello"
+  } });
+  const approval = await client.approvalRequest.create({ data: {
+    artistId: own.id, title: "Network hello", actionType: "outbound_email_batch", status: "approved",
+    sourceKey: `network:${connection.id}:${touch.id}`,
+    payload: { drafts: [{ message: { to: email, subject: "Hi", body: "Hello" } }] }
+  } });
+  await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
+  const check = () => assertNetworkDraftStillSendable(client, own.id, approval, "Example", null, now);
+  await check();
+  await client.bookingCampaignRecipient.update({ where: { id: ownReport.id }, data: { manualSendReportedAt: now } });
+  await assert.rejects(check(), (error) => error.getStatus?.() === 409 && /network_booking_overlap/.test(error.message));
+  assert.ok(await client.auditEvent.findFirst({ where: { artistId: own.id, action: "network.execution_refused" } }));
+});
