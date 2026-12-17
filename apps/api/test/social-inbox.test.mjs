@@ -1,0 +1,375 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { SOCIAL_INBOX_APPROVAL_ACTION } from "@storyboard/shared";
+
+const require = createRequire(import.meta.url);
+const { Test } = require("@nestjs/testing");
+const { FastifyAdapter } = require("@nestjs/platform-fastify");
+const { ConfigService } = require("@nestjs/config");
+const { SocialInboxService } = require("../dist/manager/social-inbox.service.js");
+const { SocialInboxController } = require("../dist/manager/social-inbox.controller.js");
+const { AuditService } = require("../dist/audit/audit.service.js");
+const { AuthService } = require("../dist/auth/auth.service.js");
+const { SignupPolicyService } = require("../dist/auth/signup-policy.service.js");
+const { SessionAuthGuard } = require("../dist/auth/session-auth.guard.js");
+const { MembershipService } = require("../dist/auth/membership.service.js");
+const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
+const { PrismaService } = require("../dist/prisma/prisma.service.js");
+const { signSessionPayload } = require("../dist/auth/session-cookie.js");
+
+const secret = "social-inbox-test-secret";
+const token = "d".repeat(32);
+const now = new Date("2026-12-17T18:00:00.000Z");
+
+function matches(row, where = {}) {
+  return Object.entries(where).every(([key, value]) => {
+    if (value === undefined) return true;
+    if (value === null) return row[key] == null;
+    if (Array.isArray(value?.in)) return value.in.includes(row[key]);
+    return row[key] === value;
+  });
+}
+
+function memory() {
+  const items = [];
+  const replies = [];
+  const approvals = [];
+  const audits = [];
+  const forbidden = [];
+  const memberships = [
+    { operatorId: "member", artistId: "band-a", role: "member" },
+    { operatorId: "viewer", artistId: "band-a", role: "viewer" },
+    { operatorId: "outsider", artistId: "band-b", role: "owner" }
+  ];
+  const operators = {
+    member: { id: "member", email: "member@example.test", name: "Member" },
+    viewer: { id: "viewer", email: "viewer@example.test", name: "Viewer" },
+    outsider: { id: "outsider", email: "outsider@example.test", name: "Outsider" }
+  };
+  const artists = {
+    "band-a": { id: "band-a", name: "Stalemate" },
+    "band-b": { id: "band-b", name: "Rad Dad" }
+  };
+  const voices = {
+    "band-a": { voiceKey: "stalemate", confirmedFacts: ["Doors at seven.", `access_token=${token}`] },
+    "band-b": { voiceKey: "rad_dad", confirmedFacts: ["We play Mr. Brightside."] }
+  };
+  function refuse(name) {
+    return async () => {
+      forbidden.push(name);
+      throw new Error(name);
+    };
+  }
+  function withReplies(row) {
+    return { ...row, replies: replies.filter((reply) => reply.inboxItemId === row.id) };
+  }
+  const client = {
+    operator: { findUnique: async ({ where }) => operators[where.id] ?? null },
+    artistMembership: {
+      findUnique: async ({ where }) => memberships.find((row) => row.operatorId === where.operatorId_artistId.operatorId && row.artistId === where.operatorId_artistId.artistId) ?? null,
+      findFirst: async ({ where }) => memberships.find((row) => row.operatorId === where.operatorId) ?? null
+    },
+    artist: { findUnique: async ({ where }) => artists[where.id] ?? null },
+    socialVoiceProfile: { findUnique: async ({ where }) => voices[where.artistId] ?? null },
+    socialInboxItem: {
+      findMany: async ({ where, include, take }) => {
+        const rows = items.filter((row) => matches(row, where)).sort((a, b) => new Date(b.receivedAt) - new Date(a.receivedAt) || String(a.id).localeCompare(String(b.id)));
+        const page = take ? rows.slice(0, take) : rows;
+        return include?.replies ? page.map(withReplies) : page;
+      },
+      findFirst: async ({ where, include }) => {
+        const row = items.find((item) => matches(item, where));
+        if (!row) return null;
+        return include?.replies ? withReplies(row) : row;
+      },
+      findUnique: async ({ where, include }) => {
+        const key = where.artistId_platform_kind_externalId;
+        const row = key
+          ? items.find((item) => item.artistId === key.artistId && item.platform === key.platform && item.kind === key.kind && item.externalId === key.externalId)
+          : items.find((item) => item.id === where.id);
+        if (!row) return null;
+        return include?.replies ? withReplies(row) : row;
+      },
+      create: async ({ data }) => {
+        const row = { id: `inbox-${items.length + 1}`, createdAt: now, ...data };
+        items.push(row);
+        return row;
+      },
+      update: async ({ where, data }) => {
+        const row = items.find((item) => item.id === where.id);
+        Object.assign(row, data);
+        return row;
+      }
+    },
+    socialReplyDraft: {
+      findMany: async ({ where, include }) => replies.filter((row) => matches(row, where)).map((row) => include?.inboxItem ? { ...row, inboxItem: items.find((item) => item.id === row.inboxItemId) } : row),
+      create: async ({ data }) => {
+        const row = { id: `draft-${replies.length + 1}`, createdAt: now, updatedAt: now, approvalRequestId: null, approvedBy: null, approvedAt: null, sentExternalId: null, status: "drafted", ...data };
+        replies.push(row);
+        return row;
+      },
+      update: async ({ where, data }) => {
+        const row = replies.find((reply) => reply.id === where.id);
+        Object.assign(row, data, { updatedAt: now });
+        return row;
+      },
+      deleteMany: async ({ where }) => {
+        const before = replies.length;
+        for (let index = replies.length - 1; index >= 0; index -= 1) {
+          if (matches(replies[index], where)) replies.splice(index, 1);
+        }
+        return { count: before - replies.length };
+      }
+    },
+    approvalRequest: {
+      findUnique: async ({ where }) => {
+        const key = where.artistId_sourceKey;
+        if (key) return approvals.find((row) => row.artistId === key.artistId && row.sourceKey === key.sourceKey) ?? null;
+        return approvals.find((row) => row.id === where.id) ?? null;
+      },
+      create: async ({ data }) => {
+        if (approvals.some((row) => row.artistId === data.artistId && data.sourceKey && row.sourceKey === data.sourceKey)) {
+          const error = new Error("unique");
+          error.code = "P2002";
+          throw error;
+        }
+        const row = { id: `approval-${approvals.length + 1}`, createdAt: now, updatedAt: now, executionAttemptedAt: null, approvedAt: null, status: "proposed", payload: {}, ...data };
+        approvals.push(row);
+        return row;
+      }
+    },
+    socialSendLog: { create: refuse("socialSendLog.create"), findMany: async () => [] },
+    socialPost: { create: refuse("socialPost.create") },
+    integrationConnection: { findMany: refuse("integrationConnection.findMany") },
+    auditEvent: { create: async ({ data }) => { audits.push(data); return data; } },
+    $transaction: async (fn) => fn(client)
+  };
+  return { client, items, replies, approvals, audits, forbidden, prisma: { client } };
+}
+
+function serviceFor(db) {
+  return new SocialInboxService(db.prisma, new AuditService(db.prisma));
+}
+
+test("a recorded inbox stays in one band, drafts only confirmed facts, and does not send", async () => {
+  const { approvalActionIsExecutable } = require("../dist/approvals/approval-lifecycle.js");
+  const source = readFileSync(new URL("../src/manager/social-inbox.service.ts", import.meta.url), "utf8");
+  const controller = readFileSync(new URL("../src/manager/social-inbox.controller.ts", import.meta.url), "utf8");
+  assert.equal(approvalActionIsExecutable(SOCIAL_INBOX_APPROVAL_ACTION), false);
+  assert.doesNotMatch(source, /https?:\/\/|\bfetch\s*\(|axios|googleapis|graph\.facebook|tiktok\.com|openai|socialSendLog/i);
+  assert.doesNotMatch(controller, /\bfetch\s*\(|axios|googleapis/);
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const booking = await service.recordItem("band-a", {
+    platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue on June 12?"
+  }, actor, now);
+  assert.equal(booking.artistId, "band-a");
+  assert.equal(booking.voiceKey, "stalemate");
+  assert.equal(booking.autoRulesEnabled, false);
+  assert.equal(booking.sends, false);
+  assert.equal(booking.publishes, false);
+  assert.equal(booking.items[0].triage, "booking");
+  assert.equal(booking.items[0].manualReminder, false);
+  const thanks = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set"
+  }, actor, now);
+  assert.deepEqual(thanks.items.map((item) => item.triage), ["booking", "thanks"]);
+  const again = await service.recordItem("band-a", {
+    platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue on June 12?"
+  }, actor, now);
+  assert.equal(again.recordedId, booking.recordedId);
+  assert.equal(db.items.length, 2);
+  const drafted = await service.draftReply("band-a", booking.recordedId, actor, now);
+  const reply = drafted.items.find((item) => item.id === booking.recordedId).draft;
+  assert.match(reply.body, /We'll look/);
+  assert.match(reply.body, /Needs Jeff:/);
+  assert.match(reply.body, /June 12/);
+  assert.doesNotMatch(reply.body, /Brightside|access_token|Glad you were in the room/);
+  assert.equal(reply.body.includes(token), false);
+  assert.equal(JSON.stringify(db.replies).includes(token), false);
+  const question = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "What time are doors?"
+  }, actor, now);
+  const doors = await service.draftReply("band-a", question.recordedId, actor, now);
+  assert.match(doors.items.find((item) => item.id === question.recordedId).draft.body, /Doors at seven/);
+  assert.equal(doors.items.find((item) => item.id === question.recordedId).draft.needsJeff, false);
+  const tiktok = await service.recordItem("band-a", {
+    platform: "tiktok", kind: "comment", authorLabel: "Fan", body: "Loved the clip"
+  }, actor, now);
+  const reminder = await service.draftReply("band-a", tiktok.recordedId, actor, now);
+  const tiktokItem = reminder.items.find((item) => item.id === tiktok.recordedId);
+  assert.equal(tiktokItem.manualReminder, true);
+  assert.match(tiktokItem.draft.body, /does not reply on TikTok/);
+  await assert.rejects(() => service.recordItem("band-a", {
+    platform: "instagram", kind: "dm", authorLabel: "Fan", body: `Bearer ${token}`
+  }, actor, now), (error) => error.getStatus() === 400);
+  assert.equal(db.items.some((item) => String(item.body).includes(token)), false);
+  const other = await service.recordItem("band-b", {
+    platform: "instagram", kind: "dm", authorLabel: "Private Room", body: "Can you play our venue?"
+  }, actor, now);
+  assert.equal(other.voiceKey, "rad_dad");
+  const otherDraft = await service.draftReply("band-b", other.recordedId, actor, now);
+  assert.match(otherDraft.items[0].draft.body, /Send the date and the room/);
+  assert.equal(otherDraft.items.some((item) => item.authorLabel === "Example Hall"), false);
+  assert.equal((await service.listInbox("band-a")).items.some((item) => item.authorLabel === "Private Room"), false);
+  await assert.rejects(() => service.draftReply("band-a", other.recordedId, actor, now), (error) => error.getStatus() === 404);
+  assert.equal((await service.listInbox("band-a", "booking")).items.every((item) => item.triage === "booking"), true);
+  await assert.rejects(() => service.listInbox("band-a", "posted"), (error) => error.getStatus() === 400);
+  db.items[0].body = `secret ${token}`;
+  const hidden = await service.listInbox("band-a");
+  assert.equal(JSON.stringify(hidden).includes(token), false);
+  assert.equal(hidden.items.find((item) => item.id === db.items[0].id).redacted, true);
+  assert.deepEqual(db.forbidden, []);
+  assert.equal(db.approvals.length, 0);
+});
+
+test("approving selected drafts writes one local approval each and a foreign id approves nothing", async () => {
+  const db = memory();
+  const service = serviceFor(db);
+  const actor = { label: "member@example.test", operatorId: "member" };
+  const first = await service.recordItem("band-a", {
+    platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue?"
+  }, actor, now);
+  const second = await service.recordItem("band-a", {
+    platform: "facebook", kind: "comment", authorLabel: "Fan", body: "Loved the set"
+  }, actor, now);
+  const other = await service.recordItem("band-b", {
+    platform: "instagram", kind: "dm", authorLabel: "Private Room", body: "Can you play our venue?"
+  }, actor, now);
+  const draftA = await service.draftReply("band-a", first.recordedId, actor, now);
+  const draftB = await service.draftReply("band-a", second.recordedId, actor, now);
+  const draftOther = await service.draftReply("band-b", other.recordedId, actor, now);
+  const ids = [draftA.draftId, draftOther.draftId];
+  await assert.rejects(() => service.approveSelected("band-a", { draftIds: ids }, actor, now), (error) => error.getStatus() === 404);
+  assert.equal(db.approvals.length, 0);
+  assert.equal(db.replies.every((reply) => reply.status !== "approved"), true);
+  const approved = await service.approveSelected("band-a", { draftIds: [draftA.draftId, draftB.draftId] }, actor, now);
+  assert.equal(approved.sends, false);
+  assert.equal(approved.publishes, false);
+  assert.equal(approved.externalWrites, false);
+  assert.equal(approved.autoRulesEnabled, false);
+  assert.equal(approved.createdCount, 2);
+  assert.equal(approved.approvalCount, 2);
+  assert.equal(db.approvals.length, 2);
+  for (const approval of db.approvals) {
+    assert.equal(approval.artistId, "band-a");
+    assert.equal(approval.actionType, SOCIAL_INBOX_APPROVAL_ACTION);
+    assert.equal(approval.status, "approved");
+    assert.equal(approval.executionAttemptedAt, null);
+    assert.equal(approval.payload.sends, false);
+    assert.equal(approval.payload.publishes, false);
+    assert.equal(approval.payload.externalWrites, false);
+  }
+  assert.equal(JSON.stringify(db.approvals).includes(token), false);
+  assert.ok(db.replies.filter((reply) => reply.id === draftA.draftId || reply.id === draftB.draftId).every((reply) => reply.status === "approved" && reply.sentExternalId == null && reply.approvalRequestId));
+  assert.equal(db.replies.find((reply) => reply.id === draftOther.draftId).status !== "approved", true);
+  const replay = await service.approveSelected("band-a", { draftIds: [draftA.draftId, draftB.draftId] }, actor, now);
+  assert.equal(replay.createdCount, 0);
+  assert.equal(replay.approvalCount, 2);
+  assert.equal(db.approvals.length, 2);
+  await assert.rejects(() => service.draftReply("band-a", first.recordedId, actor, now), (error) => {
+    assert.equal(error.getStatus(), 409);
+    assert.match(error.message, /Nothing was sent/);
+    return true;
+  });
+  assert.deepEqual(db.forbidden, []);
+});
+
+test("the session guard blocks anonymous, cross-band, and viewer inbox writes", async () => {
+  const db = memory();
+  const module = await Test.createTestingModule({
+    controllers: [SocialInboxController],
+    providers: [
+      AuthService,
+      SignupPolicyService,
+      SessionAuthGuard,
+      MembershipService,
+      RolePolicyService,
+      AuditService,
+      SocialInboxService,
+      { provide: ConfigService, useValue: new ConfigService({ SESSION_SECRET: secret, SIGNUP_MODE: "invite" }) },
+      { provide: PrismaService, useValue: db.prisma }
+    ]
+  }).compile();
+  const app = module.createNestApplication(new FastifyAdapter(), { logger: false });
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+  const cookie = (operatorId, artistId) => `sb_session=${signSessionPayload({
+    v: 1, operatorId, currentArtistId: artistId, iat: Date.now(), exp: Date.now() + 60_000
+  }, secret)}`;
+  const headers = (operatorId, artistId = "band-a") => ({
+    cookie: cookie(operatorId, artistId),
+    "x-artist-id": artistId,
+    "content-type": "application/json"
+  });
+  try {
+    assert.equal((await app.inject({ method: "GET", url: "/manager/social-inbox" })).statusCode, 401);
+    assert.equal((await app.inject({
+      method: "POST", url: "/manager/social-inbox", payload: { platform: "instagram", kind: "dm", authorLabel: "Hall", body: "Can you play our venue?" },
+      headers: headers("member", "band-b")
+    })).statusCode, 403);
+    assert.equal((await app.inject({
+      method: "POST", url: "/manager/social-inbox", payload: { platform: "instagram", kind: "dm", authorLabel: "Hall", body: "Can you play our venue?" },
+      headers: headers("viewer")
+    })).statusCode, 403);
+    assert.equal(db.items.length, 0);
+    const recorded = await app.inject({
+      method: "POST", url: "/manager/social-inbox",
+      payload: { platform: "instagram", kind: "dm", authorLabel: "Example Hall", body: "Can you play our venue?" },
+      headers: headers("member")
+    });
+    assert.equal(recorded.statusCode, 200, recorded.body);
+    assert.equal(recorded.json().voiceKey, "stalemate");
+    assert.equal(recorded.json().sends, false);
+    assert.equal(recorded.json().autoRulesEnabled, false);
+    assert.doesNotMatch(recorded.body, new RegExp(token));
+    const itemId = recorded.json().recordedId;
+    const viewerRead = await app.inject({ method: "GET", url: "/manager/social-inbox?category=booking", headers: headers("viewer") });
+    assert.equal(viewerRead.statusCode, 200, viewerRead.body);
+    assert.equal(viewerRead.json().items.length, 1);
+    assert.equal(viewerRead.json().items[0].triage, "booking");
+    const badFilter = await app.inject({ method: "GET", url: "/manager/social-inbox?category=posted", headers: headers("viewer") });
+    assert.equal(badFilter.statusCode, 400);
+    const drafted = await app.inject({
+      method: "POST", url: `/manager/social-inbox/${itemId}/draft-reply`, payload: {}, headers: headers("member")
+    });
+    assert.equal(drafted.statusCode, 200, drafted.body);
+    assert.match(drafted.body, /We'll look/);
+    assert.doesNotMatch(drafted.body, /access_token|Brightside/);
+    const draftId = drafted.json().draftId;
+    assert.equal((await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected", payload: { draftIds: [draftId] }, headers: headers("viewer")
+    })).statusCode, 403);
+    assert.equal((await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected", payload: { draftIds: [draftId] }, headers: headers("member", "band-b")
+    })).statusCode, 403);
+    assert.equal(db.approvals.length, 0);
+    const approved = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected", payload: { draftIds: [draftId] }, headers: headers("member")
+    });
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal(approved.json().createdCount, 1);
+    assert.equal(approved.json().sends, false);
+    assert.equal(db.approvals.length, 1);
+    assert.equal(db.approvals[0].actionType, SOCIAL_INBOX_APPROVAL_ACTION);
+    assert.equal(db.replies[0].sentExternalId, null);
+    const replay = await app.inject({
+      method: "POST", url: "/manager/social-inbox/approve-selected", payload: { draftIds: [draftId] }, headers: headers("member")
+    });
+    assert.equal(replay.statusCode, 200, replay.body);
+    assert.equal(replay.json().createdCount, 0);
+    assert.equal(db.approvals.length, 1);
+    const hidden = await app.inject({
+      method: "POST", url: "/manager/social-inbox/draft-other/draft-reply", payload: {}, headers: headers("member")
+    });
+    assert.equal(hidden.statusCode, 404);
+    assert.doesNotMatch(approved.body, /social_post_batch|access_token|https:\/\//);
+    assert.deepEqual(db.forbidden, []);
+  } finally {
+    await app.close();
+  }
+});

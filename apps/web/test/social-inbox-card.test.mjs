@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { elements, loadWebModule } from "./component-harness.mjs";
+
+const list = {
+  version: "social_inbox_v1",
+  artistId: "band-a",
+  voiceKey: "stalemate",
+  voiceLabel: "Stalemate",
+  voiceNote: "Dry and direct. No hype.",
+  category: null,
+  autoRulesEnabled: false,
+  publishes: false,
+  externalWrites: false,
+  sends: false,
+  truncated: false,
+  notice: "Approving a reply stays in StoryBoard. Nothing is sent. Standing auto-rules are off.",
+  emptyDetail: null,
+  items: [
+    {
+      id: "item-booking",
+      artistId: "band-a",
+      platform: "instagram",
+      platformLabel: "Instagram",
+      kind: "dm",
+      kindLabel: "DM",
+      authorLabel: "Example Hall",
+      body: "Can you play our venue on June 12?",
+      triage: "booking",
+      triageLabel: "Booking",
+      priority: 105,
+      needsReply: true,
+      manualReminder: false,
+      receivedAt: "2026-12-17T18:00:00.000Z",
+      redacted: false,
+      publishes: false,
+      externalWrites: false,
+      sends: false,
+      draft: {
+        id: "draft-booking",
+        body: "Date, room, and the offer. We'll look.\nNeeds Jeff: June 12\nThis reply does not name them.",
+        status: "drafted",
+        statusLabel: "Draft",
+        needsJeff: true,
+        unknownFacts: ["June 12"],
+        willReply: true,
+        approvalRequestId: null,
+        publishes: false,
+        externalWrites: false,
+        sends: false
+      }
+    },
+    {
+      id: "item-thanks",
+      artistId: "band-a",
+      platform: "facebook",
+      platformLabel: "Facebook",
+      kind: "comment",
+      kindLabel: "Comment",
+      authorLabel: "Fan",
+      body: "Loved the set",
+      triage: "thanks",
+      triageLabel: "Thanks",
+      priority: 30,
+      needsReply: true,
+      manualReminder: false,
+      receivedAt: "2026-12-17T17:00:00.000Z",
+      redacted: false,
+      publishes: false,
+      externalWrites: false,
+      sends: false,
+      draft: {
+        id: "draft-thanks",
+        body: "Glad you came.",
+        status: "drafted",
+        statusLabel: "Draft",
+        needsJeff: false,
+        unknownFacts: [],
+        willReply: true,
+        approvalRequestId: null,
+        publishes: false,
+        externalWrites: false,
+        sends: false
+      }
+    }
+  ]
+};
+
+const radList = {
+  ...list,
+  artistId: "band-b",
+  voiceKey: "rad_dad",
+  voiceLabel: "Rad Dad",
+  voiceNote: "Crowd-first and energetic.",
+  items: [{
+    ...list.items[1],
+    id: "item-rad",
+    artistId: "band-b",
+    authorLabel: "Singalong fan",
+    draft: {
+      ...list.items[1].draft,
+      id: "draft-rad",
+      body: "Glad you were in the room."
+    }
+  }]
+};
+
+const paste = { platform: "tiktok", kind: "comment", authorLabel: "Fan", body: "Loved the clip" };
+
+function view(props) {
+  const { SocialInboxView } = loadWebModule("../src/app/(app)/manager/social-inbox-card.tsx", {
+    imports: {
+      "@/lib/api": { scopedApiFetch: () => { throw new Error("the view does not fetch"); } },
+      "@storyboard/ui": { SurfaceCard: "section", Badge: "span" }
+    }
+  });
+  return SocialInboxView({
+    list,
+    error: null,
+    canManage: true,
+    category: "",
+    onCategory() {},
+    selected: [],
+    onToggle() {},
+    paste,
+    onPaste() {},
+    saving: false,
+    saveError: null,
+    onRecord() {},
+    draftingId: null,
+    draftError: null,
+    onDraft() {},
+    approving: false,
+    approveError: null,
+    onApprove() {},
+    ...props
+  });
+}
+
+const text = (tree) => elements(tree).flatMap(({ props: nodeProps }) => [nodeProps?.children].flat().filter((child) => typeof child === "string")).join(" ");
+
+test("Stalemate and Rad Dad digests stay distinct and booking is first", () => {
+  const stale = view();
+  const rad = view({ list: radList });
+  assert.equal(elements(stale).find((node) => node.props?.["data-testid"] === "social-inbox").props["data-voice"], "stalemate");
+  assert.equal(elements(rad).find((node) => node.props?.["data-testid"] === "social-inbox").props["data-voice"], "rad_dad");
+  const items = elements(stale).filter((node) => node.props?.["data-testid"] === "social-inbox-item");
+  assert.deepEqual(items.map((node) => node.props["data-triage"]), ["booking", "thanks"]);
+  assert.match(text(stale), /Dry and direct/);
+  assert.match(text(stale), /We'll look/);
+  assert.match(text(stale), /Needs Jeff/);
+  assert.match(text(stale), /June 12/);
+  assert.match(text(rad), /Crowd-first and energetic/);
+  assert.match(text(rad), /Glad you were in the room/);
+  assert.doesNotMatch(text(stale), /singalong|Rad Dad|Glad you were in the room/);
+  assert.doesNotMatch(text(rad), /We'll look|Stalemate|Example Hall/);
+  assert.match(text(stale), /Nothing is sent/);
+  assert.match(text(stale), /Standing auto-rules are off/);
+  assert.doesNotMatch(text(stale), /Approve & post|Send reply|access_token/);
+  const approve = elements(stale).find((node) => node.props?.["data-testid"] === "approve-social-replies");
+  assert.equal(approve.props.disabled, true);
+  let toggled = null;
+  let approved = 0;
+  const armed = view({
+    selected: ["draft-booking"],
+    onToggle(id) { toggled = id; },
+    onApprove() { approved += 1; }
+  });
+  elements(armed).find((node) => node.props?.["data-testid"] === "select-social-reply-draft-thanks").props.onChange();
+  assert.equal(toggled, "draft-thanks");
+  const button = elements(armed).find((node) => node.props?.["data-testid"] === "approve-social-replies");
+  assert.equal(button.props.disabled, false);
+  button.props.onClick();
+  assert.equal(approved, 1);
+  assert.doesNotMatch(text(button), /post|send/i);
+});
+
+test("a viewer can read and cannot record, draft, or approve", () => {
+  const reader = view({
+    canManage: false,
+    list: { ...list, items: [], emptyDetail: "No inbox items are recorded for this band." }
+  });
+  assert.equal(elements(reader).find((node) => node.type === "button"), undefined);
+  assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "approve-social-replies"), undefined);
+  assert.equal(elements(reader).find((node) => node.props?.["data-testid"] === "record-social-inbox-form"), undefined);
+  assert.match(text(reader), /A member records items, drafts replies, and approves them/);
+  assert.match(text(reader), /No inbox items are recorded/);
+  const loading = view({ list: null });
+  assert.match(text(loading), /Checking the social inbox/);
+  const failed = view({ list: null, error: "The social inbox did not load. Reload to try again." });
+  assert.equal(text(elements(failed).find((node) => node.props?.role === "alert")), "The social inbox did not load. Reload to try again.");
+  let recorded = 0;
+  const form = view({ onRecord() { recorded += 1; } });
+  elements(form).find((node) => node.props?.["data-testid"] === "record-social-inbox-form").props.onSubmit({ preventDefault() {} });
+  assert.equal(recorded, 1);
+  assert.match(text(form), /TikTok/);
+  assert.match(text(form), /does not call Facebook/);
+});
+
+test("Manager renders the social inbox card for the open band", () => {
+  const page = readFileSync(new URL("../src/app/(app)/manager/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /SocialInboxCard key=\{`\$\{activeArtistId\}-inbox`\} artistId=\{activeArtistId\} canManage=\{canManage\}/);
+});

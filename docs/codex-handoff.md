@@ -42,6 +42,13 @@ does not post. `POST /manager/social-analytics-snapshots` stores a GoatCounter,
 Facebook, Instagram, YouTube, or TikTok baseline or weekly paste. Neither call
 leaves StoryBoard. Nothing is posted or scheduled.
 
+The Social inbox card records a pasted comment or DM, triages it, and drafts
+a reply from that band's confirmed facts. Unknown facts are flagged for Jeff.
+`POST /manager/social-inbox/approve-selected` writes one local
+`ApprovalRequest` per selected draft (`social_reply_draft`, already approved)
+and does not send. TikTok stays a manual reminder. Standing auto-rules stay
+off. Nothing is sent.
+
 ### Market pitch desk
 
 Manager answers “Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?” from recorded rooms, with no model call on that read. The card is on Manager. `GET /manager/market-pitch-desk` is the same read. Ask StoryBoard uses it for that question. See [`grok-development.md`](grok-development.md).

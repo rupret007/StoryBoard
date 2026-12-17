@@ -1,6 +1,6 @@
 # StoryBoard social manager
 
-Phase 1 is approve-and-post. Phase 2 is designed and not built. Phase 3a
+Phase 1 is approve-and-post. Phase 2 records a local inbox and drafts replies. Phase 3a
 stores a Monday draft and reads recorded snapshots. Phase 3b approves that
 week locally and records a pasted analytics snapshot. Neither 3a nor 3b calls
 a platform. StoryLiner stays a separate repo; its posting adapters and
@@ -164,27 +164,38 @@ env-var tokens cannot silently choose a destination for another workspace. `SOCI
 is the default; mock mode provisions workspace-bound accounts so local demo
 never talks to a live API.
 
-## Phase 2 — reply inbox (not built)
+## Phase 2 — reply inbox (local digest, built)
 
-Unified inbox for Facebook comments/DMs, Instagram comments/DMs, and YouTube
-comments via webhooks + polling. TikTok comments/DMs stay a manual reminder
-list (no ordinary-developer reply API).
+The digest is local. StoryBoard does not call Meta, YouTube, TikTok, or any
+comment or messaging API. Webhooks and polling are not implemented. TikTok
+stays a manual reminder (no ordinary-developer reply API). Standing auto-rules
+stay off.
 
-Each item is triaged (`thanks`, `question`, `booking`, `troll`, `spam`) and
-gets a drafted reply in that band's voice using `SocialVoiceProfile.confirmedFacts`
-only. Unknown facts go to Jeff.
+Each pasted item is triaged (`thanks`, `question`, `booking`, `troll`, `spam`)
+and can get a drafted reply in that band's voice using
+`SocialVoiceProfile.confirmedFacts` only. Unknown facts are flagged for Jeff
+instead of being invented.
 
-Daily digest: checkboxes + **Approve selected** (batch approval still creates
-one approval record per sent reply). Booking/venue DMs are priority.
+Daily digest: checkboxes + **Approve selected**. Each selected draft gets one
+local `ApprovalRequest` (`actionType=social_reply_draft`, `status=approved`,
+`approvedAt` set). That action is not executable. Approving the same draft
+again does not add a second row. Zero `SocialSendLog` rows are written.
 
-Tables already in the schema: `SocialInboxItem`, `SocialReplyDraft`.
+- `GET /manager/social-inbox` lists the open band. Booking and venue DMs come
+  first. `?category=` filters `thanks`, `question`, `booking`, `troll`, or
+  `spam`. Viewers can read.
+- `POST /manager/social-inbox` records a paste, including a TikTok reminder.
+- `POST /manager/social-inbox/:id/draft-reply` saves one local
+  `SocialReplyDraft`.
+- `POST /manager/social-inbox/approve-selected` approves the checked drafts.
 
-Permissions still needed (requested in Phase 1 Connect, unused now):
+Members can record, draft, and approve. Viewers cannot. Another band's item
+is not found. Client DTOs omit secrets, bearer URLs, and local storage paths.
+
+Permissions still unused until a later live-read phase:
 `pages_read_user_content`, `pages_manage_engagement`, `pages_messaging`,
 `instagram_manage_comments`, `instagram_manage_messages`,
 `youtube.force-ssl` for `comments.insert` (50 units).
-
-Standing auto-rules from the research plan stay opt-in and off by default.
 
 ## Phase 3 — weekly plan and analytics
 

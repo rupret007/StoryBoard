@@ -1,0 +1,361 @@
+"use client";
+
+import { socialVoiceBadgeVariant, type SocialInboxApprovalResult, type SocialInboxCategory, type SocialInboxDraftResult, type SocialInboxKind, type SocialInboxList, type SocialInboxRecordResult, type SocialPlatform } from "@storyboard/shared";
+import { Badge, SurfaceCard } from "@storyboard/ui";
+import { useEffect, useState } from "react";
+import { scopedApiFetch } from "@/lib/api";
+
+const CATEGORIES: [SocialInboxCategory, string][] = [
+  ["booking", "Booking"],
+  ["question", "Question"],
+  ["thanks", "Thanks"],
+  ["troll", "Troll"],
+  ["spam", "Spam"]
+];
+
+const PLATFORMS: [SocialPlatform, string][] = [
+  ["facebook", "Facebook"],
+  ["instagram", "Instagram"],
+  ["youtube", "YouTube"],
+  ["tiktok", "TikTok"]
+];
+
+export type SocialInboxPaste = {
+  platform: SocialPlatform;
+  kind: SocialInboxKind;
+  authorLabel: string;
+  body: string;
+};
+
+const EMPTY_PASTE: SocialInboxPaste = {
+  platform: "instagram",
+  kind: "dm",
+  authorLabel: "",
+  body: ""
+};
+
+function triageVariant(triage: string): "warning" | "neutral" | "success" | "danger" {
+  if (triage === "booking") return "warning";
+  if (triage === "thanks") return "success";
+  if (triage === "troll" || triage === "spam") return "danger";
+  return "neutral";
+}
+
+export function SocialInboxCard({ artistId, canManage }: { artistId: string; canManage: boolean }) {
+  const [list, setList] = useState<SocialInboxList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [category, setCategory] = useState<SocialInboxCategory | "">("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [paste, setPaste] = useState<SocialInboxPaste>(EMPTY_PASTE);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [draftingId, setDraftingId] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setList(null);
+    setError(null);
+    setCategory("");
+    setSelected([]);
+    setPaste(EMPTY_PASTE);
+    setSaveError(null);
+    setDraftError(null);
+    setApproveError(null);
+    scopedApiFetch(artistId)<SocialInboxList>("/manager/social-inbox", { signal: controller.signal })
+      .then((value) => { if (active) setList(value); })
+      .catch((failure: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setError(failure instanceof Error ? failure.message : "The social inbox did not load. Reload to try again.");
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [artistId]);
+
+  async function load(nextCategory: SocialInboxCategory | "") {
+    const path = nextCategory ? `/manager/social-inbox?category=${encodeURIComponent(nextCategory)}` : "/manager/social-inbox";
+    const value = await scopedApiFetch(artistId)<SocialInboxList>(path);
+    setList(value);
+    setCategory(nextCategory);
+    setSelected((current) => current.filter((id) => value.items.some((item) => item.draft?.id === id && item.draft.status !== "approved")));
+  }
+
+  async function changeCategory(next: SocialInboxCategory | "") {
+    setError(null);
+    try {
+      await load(next);
+    } catch (failure: unknown) {
+      setError(failure instanceof Error ? failure.message : "The social inbox did not load. Reload to try again.");
+    }
+  }
+
+  async function record() {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const authorLabel = paste.authorLabel.trim();
+      const body = paste.body.trim();
+      if (!authorLabel || !body) throw new Error("Add a name and the message. Nothing was saved.");
+      await scopedApiFetch(artistId)<SocialInboxRecordResult>("/manager/social-inbox", {
+        method: "POST",
+        json: { platform: paste.platform, kind: paste.kind, authorLabel, body }
+      });
+      setPaste((current) => ({ ...current, authorLabel: "", body: "" }));
+      await load(category);
+    } catch (failure: unknown) {
+      setSaveError(failure instanceof Error ? failure.message : "The inbox item was not saved. Nothing was sent.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function draft(itemId: string) {
+    setDraftingId(itemId);
+    setDraftError(null);
+    try {
+      await scopedApiFetch(artistId)<SocialInboxDraftResult>(`/manager/social-inbox/${encodeURIComponent(itemId)}/draft-reply`, { method: "POST", json: {} });
+      await load(category);
+    } catch (failure: unknown) {
+      setDraftError(failure instanceof Error ? failure.message : "The reply was not drafted. Nothing was sent.");
+    } finally {
+      setDraftingId(null);
+    }
+  }
+
+  async function approve() {
+    if (selected.length === 0) return;
+    setApproving(true);
+    setApproveError(null);
+    try {
+      await scopedApiFetch(artistId)<SocialInboxApprovalResult>("/manager/social-inbox/approve-selected", {
+        method: "POST",
+        json: { draftIds: selected }
+      });
+      setSelected([]);
+      await load(category);
+    } catch (failure: unknown) {
+      setApproveError(failure instanceof Error ? failure.message : "Those replies were not approved. Nothing was sent.");
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  return (
+    <SocialInboxView
+      list={list}
+      error={error}
+      canManage={canManage}
+      category={category}
+      onCategory={(next) => { void changeCategory(next); }}
+      selected={selected}
+      onToggle={(id) => setSelected((current) => current.includes(id) ? current.filter((row) => row !== id) : [...current, id])}
+      paste={paste}
+      onPaste={setPaste}
+      saving={saving}
+      saveError={saveError}
+      onRecord={() => { void record(); }}
+      draftingId={draftingId}
+      draftError={draftError}
+      onDraft={(id) => { void draft(id); }}
+      approving={approving}
+      approveError={approveError}
+      onApprove={() => { void approve(); }}
+    />
+  );
+}
+
+export function SocialInboxView({
+  list,
+  error,
+  canManage,
+  category,
+  onCategory,
+  selected,
+  onToggle,
+  paste,
+  onPaste,
+  saving,
+  saveError,
+  onRecord,
+  draftingId,
+  draftError,
+  onDraft,
+  approving,
+  approveError,
+  onApprove
+}: {
+  list: SocialInboxList | null;
+  error: string | null;
+  canManage: boolean;
+  category: SocialInboxCategory | "";
+  onCategory: (category: SocialInboxCategory | "") => void;
+  selected: string[];
+  onToggle: (draftId: string) => void;
+  paste: SocialInboxPaste;
+  onPaste: (next: SocialInboxPaste) => void;
+  saving: boolean;
+  saveError: string | null;
+  onRecord: () => void;
+  draftingId: string | null;
+  draftError: string | null;
+  onDraft: (itemId: string) => void;
+  approving: boolean;
+  approveError: string | null;
+  onApprove: () => void;
+}) {
+  const voice = list?.voiceKey ?? "unknown";
+  const selectable = selected.filter((id) => list?.items.some((item) => item.draft?.id === id && item.draft.status !== "approved"));
+
+  return (
+    <section className="min-w-0" aria-labelledby="social-inbox-heading" data-testid="social-inbox" data-voice={voice}>
+      <SurfaceCard className="space-y-4">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="social-inbox-heading" className="text-lg font-semibold">Social inbox</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+              Daily digest of comments and DMs recorded for this band. Booking and venue messages come first. Nothing is sent.
+            </p>
+          </div>
+          {canManage ? (
+            <button
+              type="button"
+              className="sb-btn-primary min-h-11 shrink-0"
+              data-testid="approve-social-replies"
+              disabled={approving || saving || selectable.length === 0}
+              onClick={onApprove}
+            >
+              {approving ? "Approving selected" : "Approve selected"}
+            </button>
+          ) : (
+            <p className="text-sm text-[var(--text-secondary)]">You can read this inbox. A member records items, drafts replies, and approves them.</p>
+          )}
+        </div>
+        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list?.notice ?? "Approving a reply stays in StoryBoard. Nothing is sent. Standing auto-rules are off."}</p>
+        {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
+        {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
+        {draftError ? <p className="text-sm text-[var(--danger)]" role="alert">{draftError}</p> : null}
+        {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
+        {!list && !error ? <p className="text-sm text-[var(--text-secondary)]">Checking the social inbox.</p> : null}
+        {list ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2" data-testid="social-inbox-voice">
+              <Badge variant={socialVoiceBadgeVariant(voice)}>{list.voiceLabel}</Badge>
+              <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list.voiceNote}</p>
+            </div>
+            <p className="text-sm text-[var(--text-secondary)]">Standing auto-rules are off.</p>
+            <label className="block max-w-xs min-w-0">
+              <span className="sb-label">Category</span>
+              <select
+                className="sb-select mt-1"
+                data-testid="social-inbox-category"
+                value={category}
+                onChange={(event) => onCategory(event.target.value as SocialInboxCategory | "")}
+              >
+                <option value="">All</option>
+                {CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {list.truncated ? <p className="text-sm text-[var(--text-secondary)]">Older items are not in this digest.</p> : null}
+            {list.emptyDetail ? <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{list.emptyDetail}</p> : null}
+            {list.items.length > 0 ? (
+              <ul className="space-y-3" data-testid="social-inbox-items">
+                {list.items.map((item) => {
+                  const draft = item.draft;
+                  const canCheck = Boolean(canManage && draft && draft.status !== "approved");
+                  return (
+                    <li key={item.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="social-inbox-item" data-triage={item.triage} data-platform={item.platform}>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        {canCheck && draft ? (
+                          <label className="inline-flex min-h-11 min-w-11 items-center gap-2 text-sm text-[var(--text-primary)]">
+                            <input
+                              type="checkbox"
+                              className="size-5"
+                              data-testid={`select-social-reply-${draft.id}`}
+                              checked={selected.includes(draft.id)}
+                              onChange={() => onToggle(draft.id)}
+                            />
+                            <span>Select</span>
+                          </label>
+                        ) : null}
+                        <Badge variant={triageVariant(item.triage)}>{item.triageLabel}</Badge>
+                        <p className="text-sm text-[var(--text-secondary)]">{`${item.platformLabel} ${item.kindLabel}`}</p>
+                        {item.manualReminder ? <Badge variant="neutral">Manual reminder</Badge> : null}
+                      </div>
+                      <p className="mt-2 text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.authorLabel}</p>
+                      <p className="mt-1 text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.body}</p>
+                      {item.redacted ? <p className="mt-1 text-sm text-[var(--text-secondary)]">Some stored text was hidden.</p> : null}
+                      {draft ? (
+                        <div className="mt-3 min-w-0 space-y-1">
+                          <p className="text-sm text-[var(--text-secondary)]">{`${draft.statusLabel}. ${list.voiceLabel} voice.`}</p>
+                          <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]" data-testid={`social-reply-${draft.id}`}>{draft.body}</p>
+                          {draft.needsJeff ? (
+                            <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]" data-testid="social-inbox-needs-jeff">
+                              <Badge variant="warning">Needs Jeff</Badge>
+                              {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
+                            </p>
+                          ) : null}
+                          {draft.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">Approved in StoryBoard. Nothing was sent.</p> : null}
+                        </div>
+                      ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
+                      {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. StoryBoard does not reply on TikTok.</p> : null}
+                      {canManage && draft?.status !== "approved" ? (
+                        <button
+                          type="button"
+                          className="sb-btn-secondary mt-3 min-h-11"
+                          data-testid={`draft-social-reply-${item.id}`}
+                          disabled={draftingId === item.id || saving || approving}
+                          onClick={() => onDraft(item.id)}
+                        >
+                          {draftingId === item.id ? "Drafting reply" : draft ? "Draft reply again" : "Draft reply"}
+                        </button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            {canManage && selectable.length > 0 ? (
+              <p className="text-sm text-[var(--text-secondary)]">{`${selectable.length} ${selectable.length === 1 ? "reply" : "replies"} selected. Approve stays in StoryBoard.`}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {canManage ? (
+          <form className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-2" data-testid="record-social-inbox-form" onSubmit={(event) => { event.preventDefault(); onRecord(); }}>
+            <label className="block min-w-0">
+              <span className="sb-label">Platform</span>
+              <select className="sb-select mt-1" value={paste.platform} onChange={(event) => onPaste({ ...paste, platform: event.target.value as SocialPlatform })}>
+                {PLATFORMS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block min-w-0">
+              <span className="sb-label">Kind</span>
+              <select className="sb-select mt-1" value={paste.kind} onChange={(event) => onPaste({ ...paste, kind: event.target.value as SocialInboxKind })}>
+                <option value="dm">DM</option>
+                <option value="comment">Comment</option>
+              </select>
+            </label>
+            <label className="block min-w-0 sm:col-span-2">
+              <span className="sb-label">From</span>
+              <input className="sb-input mt-1" maxLength={80} value={paste.authorLabel} onChange={(event) => onPaste({ ...paste, authorLabel: event.target.value })} />
+            </label>
+            <label className="block min-w-0 sm:col-span-2">
+              <span className="sb-label">Message</span>
+              <textarea className="sb-input mt-1 min-h-24" maxLength={2000} value={paste.body} onChange={(event) => onPaste({ ...paste, body: event.target.value })} />
+            </label>
+            <div className="sm:col-span-2">
+              <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-social-inbox" disabled={saving}>
+                {saving ? "Recording item" : "Record inbox item"}
+              </button>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM, including a TikTok reminder. This does not call Facebook, Instagram, YouTube, or TikTok.</p>
+            </div>
+          </form>
+        ) : null}
+      </SurfaceCard>
+    </section>
+  );
+}
