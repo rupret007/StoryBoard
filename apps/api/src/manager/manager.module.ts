@@ -11,7 +11,7 @@ import { SocialStatusController } from "./social-status.controller";
 import { SocialStatusService } from "./social-status.service";
 import { SocialInboxController } from "./social-inbox.controller";
 import { SocialInboxService } from "./social-inbox.service";
-import { SocialAnalyticsSnapshotController, SocialWeeklyPlanController } from "./social-weekly-plan.controller";
+import { PrelaunchAnalyticsController, SocialAnalyticsSnapshotController, SocialWeeklyPlanController } from "./social-weekly-plan.controller";
 import { SocialWeeklyPlanService } from "./social-weekly-plan.service";
 import { ManagerAssistantController } from "./manager-assistant.controller";
 import { ManagerAssistantRateLimiter } from "./manager-assistant-rate-limit";
@@ -21,7 +21,7 @@ import { ManagerService } from "./manager.service";
 
 @Module({
   imports: [AuthModule, ApprovalsModule, BookingModule, CommandsModule],
-  controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController, MarketPitchDeskController, SocialStatusController, SocialInboxController, SocialWeeklyPlanController, SocialAnalyticsSnapshotController],
+  controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController, MarketPitchDeskController, SocialStatusController, SocialInboxController, SocialWeeklyPlanController, SocialAnalyticsSnapshotController, PrelaunchAnalyticsController],
   providers: [ManagerService, AskStoryBoardService, MarketPitchDeskService, SocialStatusService, SocialInboxService, SocialWeeklyPlanService, ManagerAssistantService, ManagerAssistantRateLimiter],
   exports: [ManagerService]
 })

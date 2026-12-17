@@ -5,6 +5,14 @@
 import { z } from "zod";
 import { bandAddDays, bandDay, bandDayLabel, bandInstantDay, bandShortDayLabel, bandShowTimeLabel, bandTimeZone } from "./band-time";
 import { showPromotionDeadline, showPromotionHref, type ShowPromotionStepKey } from "./show-promotion";
+import {
+  GOATCOUNTER_SITE_CODES,
+  PRELAUNCH_BASELINE_KINDS,
+  PRELAUNCH_CHECK_STATES,
+  UTM_TOKEN,
+  type GoatCounterSiteCode,
+  type PrelaunchBaselineKind
+} from "./prelaunch-analytics";
 import { containsBannedPhrase, resolveSocialVoice, SOCIAL_VOICE_KEYS, stripBannedPhrases, type SocialVoiceKey } from "./social";
 
 export const SOCIAL_WEEKLY_PLAN_VERSION = "social_weekly_plan_v1" as const;
@@ -54,7 +62,16 @@ const METRIC_KEYS = [
   "cadence",
   "periodStart",
   "periodEnd",
-  "note"
+  "note",
+  "siteCode",
+  "baselineKind",
+  "utmSource",
+  "utmMedium",
+  "utmCampaign",
+  "utmContent",
+  "goatcounterHit",
+  "utmCapture",
+  "bioClickthrough"
 ] as const;
 
 type MetricKey = (typeof METRIC_KEYS)[number];
@@ -155,6 +172,9 @@ export type SocialAnalyticsSnapshotView = {
   platformLabel: string;
   cadence: SocialAnalyticsCadence | null;
   cadenceLabel: string | null;
+  siteCode: GoatCounterSiteCode | null;
+  baselineKind: PrelaunchBaselineKind | null;
+  baselineKindLabel: string | null;
   capturedAt: string;
   capturedLabel: string;
   metrics: SocialAnalyticsMetrics;
@@ -571,6 +591,26 @@ export function presentSocialAnalyticsMetrics(raw: unknown): { metrics: SocialAn
       else redacted = true;
       continue;
     }
+    if (key === "siteCode") {
+      if (value === "stalemate" || value === "raddad") metrics.siteCode = value;
+      else redacted = true;
+      continue;
+    }
+    if (key === "baselineKind") {
+      if (value === "historical_prelaunch" || value === "launch_refresh") metrics.baselineKind = value;
+      else redacted = true;
+      continue;
+    }
+    if (key === "utmSource" || key === "utmMedium" || key === "utmCampaign" || key === "utmContent") {
+      if (typeof value === "string" && UTM_TOKEN.test(value)) metrics[key] = value;
+      else redacted = true;
+      continue;
+    }
+    if (key === "goatcounterHit" || key === "utmCapture" || key === "bioClickthrough") {
+      if (value === "pass" || value === "fail" || value === "not_checked") metrics[key] = value;
+      else redacted = true;
+      continue;
+    }
     if (key === "periodStart" || key === "periodEnd") {
       if (typeof value === "string" && DAY.test(value)) metrics[key] = value;
       else redacted = true;
@@ -603,6 +643,12 @@ function cadenceLabel(cadence: SocialAnalyticsCadence | null): string | null {
   return null;
 }
 
+function baselineKindLabel(kind: PrelaunchBaselineKind | null): string | null {
+  if (kind === "historical_prelaunch") return "Historical pre-launch";
+  if (kind === "launch_refresh") return "Launch refresh";
+  return null;
+}
+
 export function presentStoredAnalyticsSnapshot(row: {
   id: string;
   artistId: string;
@@ -614,6 +660,10 @@ export function presentStoredAnalyticsSnapshot(row: {
   const platform = row.platform as SocialAnalyticsSource;
   const presented = presentSocialAnalyticsMetrics(row.metrics);
   const cadence = presented.metrics.cadence === "baseline" || presented.metrics.cadence === "weekly" ? presented.metrics.cadence : null;
+  const siteCode = presented.metrics.siteCode === "stalemate" || presented.metrics.siteCode === "raddad" ? presented.metrics.siteCode : null;
+  const baselineKind = presented.metrics.baselineKind === "historical_prelaunch" || presented.metrics.baselineKind === "launch_refresh"
+    ? presented.metrics.baselineKind
+    : null;
   const capturedLabel = bandShowTimeLabel(row.capturedAt, timeZone, timeZone) ?? bandShortDayLabel(row.capturedAt.toISOString().slice(0, 10));
   return {
     id: row.id,
@@ -622,6 +672,9 @@ export function presentStoredAnalyticsSnapshot(row: {
     platformLabel: PLATFORM_LABEL[platform],
     cadence,
     cadenceLabel: cadenceLabel(cadence),
+    siteCode,
+    baselineKind,
+    baselineKindLabel: baselineKindLabel(baselineKind),
     capturedAt: row.capturedAt.toISOString(),
     capturedLabel,
     metrics: presented.metrics,
@@ -679,6 +732,9 @@ export function socialWeeklyPlanApprovalPayload(plan: { id: string; weekStart: s
 
 const COUNT = z.number().int().nonnegative().max(1_000_000_000_000);
 
+const UTM_VALUE = z.string().regex(UTM_TOKEN);
+const CHECK_STATE = z.enum(PRELAUNCH_CHECK_STATES);
+
 export const socialAnalyticsSnapshotIngestSchema = z.object({
   platform: z.enum(SOCIAL_ANALYTICS_SOURCES),
   cadence: z.enum(SOCIAL_ANALYTICS_CADENCES),
@@ -692,7 +748,16 @@ export const socialAnalyticsSnapshotIngestSchema = z.object({
   landingArrivals: COUNT.optional(),
   qualifyingPlays: COUNT.optional(),
   spend: COUNT.optional(),
-  note: z.string().max(160).optional()
+  note: z.string().max(160).optional(),
+  siteCode: z.enum(GOATCOUNTER_SITE_CODES).optional(),
+  baselineKind: z.enum(PRELAUNCH_BASELINE_KINDS).optional(),
+  utmSource: UTM_VALUE.optional(),
+  utmMedium: UTM_VALUE.optional(),
+  utmCampaign: UTM_VALUE.optional(),
+  utmContent: UTM_VALUE.optional(),
+  goatcounterHit: CHECK_STATE.optional(),
+  utmCapture: CHECK_STATE.optional(),
+  bioClickthrough: CHECK_STATE.optional()
 }).strict();
 
 const ANALYTIC_COUNTS = ["reach", "views", "followers", "subscribers", "landingArrivals", "qualifyingPlays", "spend"] as const;
@@ -729,6 +794,16 @@ export function parseSocialAnalyticsSnapshot(raw: unknown, now = new Date()): Pa
     }
   }
   const hasPeriod = Boolean(input.periodStart || input.periodEnd);
+  if (input.baselineKind && input.cadence !== "baseline") {
+    throw new SocialWeeklyPlanInputError("A weekly snapshot cannot be a historical or launch baseline. Nothing was saved.");
+  }
+  if (input.siteCode && input.platform !== "goatcounter") {
+    throw new SocialWeeklyPlanInputError("A site code is only stored on a GoatCounter snapshot. Nothing was saved.");
+  }
+  const hasUtm = Boolean(input.utmSource || input.utmMedium || input.utmCampaign || input.utmContent);
+  if (hasUtm && (!input.utmSource || !input.utmMedium || !input.utmCampaign)) {
+    throw new SocialWeeklyPlanInputError("UTM attribution needs a source, medium, and campaign. Content is optional. Nothing was saved.");
+  }
   if (input.cadence === "weekly" && (!input.periodStart || !input.periodEnd)) {
     throw new SocialWeeklyPlanInputError("A weekly snapshot needs a start and end date. Nothing was saved.");
   }
@@ -754,7 +829,23 @@ export function parseSocialAnalyticsSnapshot(raw: unknown, now = new Date()): Pa
     metrics.periodEnd = input.periodEnd;
   }
   if (note) metrics.note = note;
-  if (!counted && !note) throw new SocialWeeklyPlanInputError("Record at least one count or a note. Nothing was saved.");
+  if (input.siteCode) metrics.siteCode = input.siteCode;
+  if (input.baselineKind) metrics.baselineKind = input.baselineKind;
+  if (input.utmSource && input.utmMedium && input.utmCampaign) {
+    metrics.utmSource = input.utmSource;
+    metrics.utmMedium = input.utmMedium;
+    metrics.utmCampaign = input.utmCampaign;
+    if (input.utmContent) metrics.utmContent = input.utmContent;
+  }
+  const checks = ["goatcounterHit", "utmCapture", "bioClickthrough"] as const;
+  let checked = false;
+  for (const key of checks) {
+    const value = input[key];
+    if (value === undefined) continue;
+    metrics[key] = value;
+    if (value === "pass" || value === "fail") checked = true;
+  }
+  if (!counted && !note && !checked) throw new SocialWeeklyPlanInputError("Record at least one count or a note. Nothing was saved.");
   return { platform: input.platform, capturedAt, metrics };
 }
 

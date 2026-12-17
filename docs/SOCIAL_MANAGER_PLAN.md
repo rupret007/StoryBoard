@@ -226,8 +226,19 @@ written. Meta, YouTube, TikTok, and GoatCounter are not called.
 `POST /manager/social-analytics-snapshots` stores a pasted baseline or weekly
 snapshot for GoatCounter, Facebook, Instagram, YouTube, or TikTok. Counts are
 reach, views, followers, subscribers, landing-page arrivals, qualifying plays,
-spend, and a note. Secret-like fields, bearer URLs, and local storage paths
-are rejected. The response is redacted.
+spend, and a note. A GoatCounter snapshot can also store site code `stalemate`
+or `raddad`, UTM attribution (`utm_source`, `utm_medium`, `utm_campaign`,
+optional `utm_content`), and a local pass or fail for the production checks.
+`baselineKind` is `historical_prelaunch` or `launch_refresh`. A launch refresh
+does not replace the Dec 17 historical counts. Secret-like fields, bearer URLs,
+and local storage paths are rejected. The response is redacted.
+
+`GET /manager/prelaunch-analytics` reads that handoff for the open band.
+Stalemate and Rad Dad have equal marketing priority. Readiness is `completed`,
+`pending_verification`, or `launch_blocking`. Rad Dad launch blockers are marked
+`AWAITING TRAVIS`. The production checklist is a GoatCounter hit check, a UTM
+capture check, a bio/Linktree click-through check, and the baseline refresh
+gate. The route does not call GoatCounter, Meta, YouTube, or Metricool.
 
 Page Insights, IG Insights, YouTube Analytics, and TikTok Display reads are
 still not called. Client DTOs omit storage paths, bearer URLs, and secret-like

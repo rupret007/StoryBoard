@@ -4,6 +4,8 @@ import {
   bandAddDays,
   bandTimeZone,
   buildSocialWeeklyPlan,
+  bindPrelaunchSnapshot,
+  buildPrelaunchAnalyticsReport,
   parseSocialAnalyticsSnapshot,
   presentSocialAnalyticsSnapshotList,
   presentSocialWeeklyPlanList,
@@ -15,11 +17,14 @@ import {
   socialWeeklyPlanApprovalPayload,
   socialWeeklyPlanDraftRequestSchema,
   weeklyPlanApprovalNotice,
+  PRELAUNCH_SNAPSHOT_READ_CAP,
+  PrelaunchAnalyticsInputError,
   SOCIAL_ANALYTICS_SNAPSHOT_LIST_CAP,
   SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION,
   SOCIAL_WEEKLY_PLAN_LIST_CAP,
   SOCIAL_WEEKLY_PLAN_VERSION,
   SocialWeeklyPlanInputError,
+  type PrelaunchAnalyticsReport,
   type SocialAnalyticsSnapshotList,
   type SocialAnalyticsSnapshotView,
   type SocialVoiceKey,
@@ -67,6 +72,11 @@ export class SocialWeeklyPlanService {
 
   async listSnapshots(artistId: string, now = new Date()): Promise<SocialAnalyticsSnapshotList> {
     return this.listSnapshotsOn(this.prisma.client, artistId, now);
+  }
+
+  /** Dec 17 pre-launch report for the open band. No platform is called. */
+  async prelaunchReport(artistId: string, now = new Date()): Promise<PrelaunchAnalyticsReport> {
+    return this.prelaunchReportOn(this.prisma.client, artistId, now);
   }
 
   async getSnapshot(artistId: string, id: string, now = new Date()): Promise<SocialAnalyticsSnapshotView> {
@@ -229,14 +239,20 @@ export class SocialWeeklyPlanService {
     }
     try {
       return await this.prisma.client.$transaction(async (tx) => {
-        const artist = await tx.artist.findUnique({ where: { id: artistId }, select: { id: true } });
-        if (!artist || artist.id !== artistId) throw new NotFoundException("Band not found");
+        const ctx = await this.context(tx, artistId, now);
+        let bound;
+        try {
+          bound = bindPrelaunchSnapshot(parsed, ctx.voiceKey);
+        } catch (error) {
+          if (error instanceof PrelaunchAnalyticsInputError) throw new BadRequestException(error.message);
+          throw error;
+        }
         const row = await tx.socialAnalyticsSnapshot.create({
           data: {
             artistId,
-            platform: parsed.platform,
-            capturedAt: parsed.capturedAt,
-            metrics: parsed.metrics as Prisma.InputJsonObject
+            platform: bound.platform,
+            capturedAt: bound.capturedAt,
+            metrics: bound.metrics as Prisma.InputJsonObject
           }
         });
         if (row.artistId !== artistId) throw new NotFoundException("Band not found");
@@ -248,9 +264,11 @@ export class SocialWeeklyPlanService {
           actorLabel: actor.label,
           actorOperatorId: actor.operatorId,
           metadata: {
-            platform: parsed.platform,
-            cadence: parsed.metrics.cadence ?? null,
-            metricKeys: Object.keys(parsed.metrics).filter((key) => key !== "cadence"),
+            platform: bound.platform,
+            cadence: bound.metrics.cadence ?? null,
+            baselineKind: bound.metrics.baselineKind ?? null,
+            siteCode: bound.metrics.siteCode ?? null,
+            metricKeys: Object.keys(bound.metrics).filter((key) => key !== "cadence"),
             externalReads: false,
             publishes: false
           }
@@ -368,6 +386,24 @@ export class SocialWeeklyPlanService {
       }
     }, db);
     return { voiceKey: ctx.voiceKey, timeZone: ctx.timeZone };
+  }
+
+  private async prelaunchReportOn(db: PlanDb, artistId: string, now: Date): Promise<PrelaunchAnalyticsReport> {
+    const ctx = await this.context(db, artistId, now);
+    const rows = await db.socialAnalyticsSnapshot.findMany({
+      where: { artistId },
+      orderBy: [{ capturedAt: "desc" }, { id: "asc" }],
+      take: PRELAUNCH_SNAPSHOT_READ_CAP
+    });
+    const snapshots = rows.flatMap((row) => {
+      const view = presentStoredAnalyticsSnapshot(row, ctx.timeZone);
+      return view && view.artistId === artistId ? [{
+        platform: view.platform,
+        capturedAt: view.capturedAt,
+        metrics: view.metrics
+      }] : [];
+    });
+    return buildPrelaunchAnalyticsReport({ voiceKey: ctx.voiceKey, snapshots });
   }
 
   private async listSnapshotsOn(db: PlanDb, artistId: string, now: Date): Promise<SocialAnalyticsSnapshotList> {
