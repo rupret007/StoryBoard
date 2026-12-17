@@ -91,11 +91,32 @@ test("an 11:30 p.m. Central kit task stays on the venue day and unconfirmed rece
   assert.match(read.answer, /Metricool and native platform schedules aren't visible yet/);
   assert.ok(read.evidence.some((row) => row.id === "post-real" && row.href === "/social" && row.facts.confirmed === true));
   assert.equal(read.evidence.some((row) => row.facts.countedAsPosted === true), false);
+  assert.equal(read.panel.externalWrites, false);
+  assert.equal(read.panel.readOnly, true);
+  assert.equal(read.panel.artistId, "stalemate");
+  assert.equal(read.panel.daysDark, 52);
+  assert.equal(read.panel.lastConfirmedPost.postId, "post-real");
+  assert.equal(read.panel.lastConfirmedPost.platform, "Instagram");
+  assert.equal(read.panel.lastConfirmedPost.href, "/social");
+  assert.equal(read.panel.stuckReceipts.count, 0);
+  assert.equal(read.panel.promotionKit.count, 1);
+  assert.equal(read.panel.promotionKit.items[0].dueOn, "2026-06-15");
+  assert.equal(read.panel.promotionKit.items[0].timing, "today");
+  assert.equal(read.panel.promotionKit.items[0].timeZone, "America/Chicago");
+  assert.equal(read.panel.promotionKit.items.some((item) => item.id === "kit-other" || item.id === "kit-late"), false);
+  assert.doesNotMatch(JSON.stringify(read.panel), /Rad Dad|YouTube|TikTok|Simulated/);
 
   const empty = presentSocialStatus({ artistId: "stalemate", now });
   assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded/);
   assert.match(empty.answer, /Metricool and native platform schedules aren't visible yet/);
   assert.equal(empty.evidence[0]?.href, "/social");
+  assert.equal(empty.panel.empty, true);
+  assert.equal(empty.panel.daysDark, null);
+  assert.equal(empty.panel.lastConfirmedPost, null);
+  assert.equal(empty.panel.pendingApprovals.count, 0);
+  assert.equal(empty.panel.stuckReceipts.count, 0);
+  assert.equal(empty.panel.promotionKit.count, 0);
+  assert.equal(empty.panel.externalWrites, false);
 
   const refused = presentSocialStatus({ artistId: "stalemate", now, publishRequest: true });
   assert.match(refused.answer, /^Nothing was posted\./);

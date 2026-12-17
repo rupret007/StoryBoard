@@ -750,7 +750,22 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && socialAnswer.answer.includes("Metricool and native platform schedules aren't visible yet.")
     && emptySocial.answer.includes("No confirmed public post")
     && emptySocial.answer.includes("Metricool and native platform schedules aren't visible yet.")
-    && refusedSocial.answer.startsWith("Nothing was posted.");
+    && refusedSocial.answer.startsWith("Nothing was posted.")
+    && socialAnswer.panel.externalWrites === false
+    && socialAnswer.panel.readOnly === true
+    && socialAnswer.panel.artistId === "band-a"
+    && socialAnswer.panel.daysDark === 52
+    && socialAnswer.panel.lastConfirmedPost?.postId === "post-real"
+    && socialAnswer.panel.lastConfirmedPost?.platform === "Instagram"
+    && socialAnswer.panel.promotionKit.items.some((item) => item.dueOn === "2026-06-15" && item.timing === "today" && item.timeZone === "America/Chicago")
+    && !JSON.stringify(socialAnswer.panel).includes("Rad Dad")
+    && !JSON.stringify(socialAnswer.panel).includes("band-b")
+    && emptySocial.panel.empty === true
+    && emptySocial.panel.daysDark === null
+    && emptySocial.panel.lastConfirmedPost === null
+    && emptySocial.panel.pendingApprovals.count === 0
+    && emptySocial.panel.stuckReceipts.count === 0
+    && refusedSocial.panel.externalWrites === false;
   return [
     ...chatResults,
     { name: "next-rehearsal-intent-stays-off-show-routes", source: "golden", passed: nextRehearsalIntent, detail: "A rehearsal or practice question is next_rehearsal and does not take next show, deal, missing lyrics, money, an add or cancel request, a reply question, or practice-as-a-verb." },
