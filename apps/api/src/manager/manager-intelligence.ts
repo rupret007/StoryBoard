@@ -1,5 +1,5 @@
 import {
-  bandInstantDay, bandShortDayLabel, describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime, SHOW_FORECAST_MIN_COMPARABLES,
+  asksAboutMarketPitch, bandInstantDay, bandShortDayLabel, describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime, SHOW_FORECAST_MIN_COMPARABLES,
   type UnsettledShowsHint
 } from "@storyboard/shared";
 import type { ManagerGoalTargetDirection, ManagerWorkstream } from "../generated/prisma/enums";
@@ -1229,7 +1229,7 @@ export function managerQuestionAsksAboutCatalog(question: string) {
 }
 
 export function managerQuestionNeedsRecordedDeskAnswer(question: string) {
-  return Boolean(managerPilotQuestion(question)) || managerQuestionAsksAboutBandWorkspace(question) || managerQuestionAsksAboutSchedule(question) || managerQuestionAsksForDeskSnapshot(question)
+  return Boolean(managerPilotQuestion(question)) || asksAboutMarketPitch(question) || managerQuestionAsksAboutBandWorkspace(question) || managerQuestionAsksAboutSchedule(question) || managerQuestionAsksForDeskSnapshot(question)
     || managerQuestionAsksAboutCatalog(question) || managerQuestionAsksAboutPipelineStages(question)
     || managerQuestionAsksForBookingPackage(question)
     || /\b(invoices?|unpaid|overdue|receivables?|next[- ]due|money|paid|payment|deposit|cash)\b/i.test(question);

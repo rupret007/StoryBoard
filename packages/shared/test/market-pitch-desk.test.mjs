@@ -1,0 +1,266 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const shared = await import(pathToFileURL(join(dir, "../dist/index.js")).href);
+
+const scope = {
+  artistId: "band-a",
+  memberId: "member-a",
+  role: "member",
+  market: { sprintId: "sprint-1", name: "Example City push", city: "Example City", region: "EX" },
+  dateWindow: { start: "2026-06-01", end: "2026-08-31" },
+  bandLocalDay: "2026-06-15",
+  sender: { state: "connected", label: "band@example.test" }
+};
+
+function room(patch) {
+  return {
+    artistId: "band-a",
+    recordId: "room-1",
+    href: "/prospects#prospect-room-1",
+    replyHref: null,
+    approvalHref: null,
+    recipientHref: null,
+    opportunityHref: null,
+    venueId: "venue-1",
+    name: "Example Room",
+    city: "Example City",
+    region: "EX",
+    mailbox: "booker@example.test",
+    prospectStatus: "qualified",
+    targetOn: null,
+    opportunityStage: null,
+    evidenceOn: null,
+    followUpDueOn: null,
+    manualReportOn: null,
+    providerSentOn: null,
+    gmailDraftOn: null,
+    preparedPitchOn: null,
+    pendingApprovalId: null,
+    pendingApprovalStatus: null,
+    replyOn: null,
+    holdExpiresOn: null,
+    onHold: false,
+    confirmedBooking: false,
+    optedOut: false,
+    doNotContact: false,
+    contactChanged: false,
+    crossBandOverlap: false,
+    deliveryUnconfirmed: false,
+    sendFailed: false,
+    campaignClosed: false,
+    followUpsComplete: false,
+    ...patch
+  };
+}
+
+function desk(records, next = scope) {
+  return shared.buildMarketPitchDesk({ scope: next, records });
+}
+
+function only(records, next = scope) {
+  const result = desk(records, next);
+  assert.equal(result.venues.length, 1);
+  return result.venues[0];
+}
+
+test("the product question is recognized without matching a prepare-follow-up command", () => {
+  assert.equal(shared.asksAboutMarketPitch("Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?"), true);
+  assert.equal(shared.asksAboutMarketPitch("Who should we pitch in Example City?"), true);
+  assert.equal(shared.asksAboutMarketPitch("Prepare a follow-up for Example Room"), false);
+});
+
+test("a qualified new room is ready for human review and links to that prospect", () => {
+  const action = only([room({})]);
+  assert.equal(action.bucket, "ready_for_review");
+  assert.equal(action.evidenceKind, "qualified_prospect");
+  assert.equal(action.href, "/prospects#prospect-room-1");
+  assert.equal(action.recordId, "room-1");
+  assert.match(action.reason, /Nothing has been sent/);
+  assert.equal(action.sender, "band@example.test");
+  assert.equal(desk([room({})]).externalWrites, false);
+  assert.match(desk([room({})]).brief, /did not call a model/);
+});
+
+test("duplicate venue names and mailbox aliases become one action", () => {
+  const result = desk([
+    room({ recordId: "alias-b", href: "/prospects#prospect-alias-b", name: "The Example Room", mailbox: "booker+night@gmail.com", venueId: null }),
+    room({ recordId: "alias-a", href: "/prospects#prospect-alias-a", name: "Example Room", mailbox: "booker@gmail.com", venueId: null })
+  ]);
+  assert.equal(result.venues.length, 1);
+  assert.equal(result.venues[0].href, "/prospects#prospect-alias-a");
+  assert.match(result.venues[0].reason, /same room or mailbox/i);
+  assert.doesNotMatch(result.brief, /booker\+night@gmail.com/);
+});
+
+test("an old Gmail draft plus a recent manual report is not provider delivery", () => {
+  const action = only([room({
+    recordId: "manual-1",
+    href: "/booking-campaigns#campaign-recipient-manual-1",
+    recipientHref: "/booking-campaigns#campaign-recipient-manual-1",
+    gmailDraftOn: "2026-05-01",
+    manualReportOn: "2026-06-10",
+    evidenceOn: "2026-06-10",
+    followUpDueOn: "2026-06-20",
+    providerSentOn: null
+  })]);
+  assert.equal(action.bucket, "awaiting_reply");
+  assert.equal(action.evidenceKind, "manual_report");
+  assert.equal(action.evidenceDate, "2026-06-10");
+  assert.ok(action.states.includes("gmail_draft"));
+  assert.ok(action.states.includes("manual_report"));
+  assert.equal(action.states.includes("provider_send"), false);
+  assert.match(action.reason, /not provider delivery/);
+  assert.match(action.reason, /draft did not send|not a send/i);
+  assert.equal(action.href, "/booking-campaigns#campaign-recipient-manual-1");
+});
+
+test("a reply that arrives before execution blocks the approved draft", () => {
+  const action = only([room({
+    recordId: "reply-1",
+    pendingApprovalId: "approval-1",
+    pendingApprovalStatus: "approved",
+    approvalHref: "/approvals#approval-approval-1",
+    replyOn: "2026-06-15",
+    replyHref: "/booking-inbox#reply-reply-1",
+    evidenceOn: "2026-06-15",
+    gmailDraftOn: "2026-06-01"
+  })]);
+  assert.equal(action.bucket, "blocked");
+  assert.equal(action.evidenceKind, "reply");
+  assert.equal(action.href, "/booking-inbox#reply-reply-1");
+  assert.match(action.reason, /Do not send/);
+  assert.doesNotMatch(action.action, /execute/i);
+});
+
+test("an opt-out is blocked and is not a room to pitch", () => {
+  const action = only([room({ optedOut: true, evidenceOn: "2026-06-01" })]);
+  assert.equal(action.bucket, "blocked");
+  assert.match(action.reason, /opt-out/i);
+  assert.notEqual(action.bucket, "ready_for_review");
+});
+
+test("a room with no contact needs research and is not cleared to pitch", () => {
+  const action = only([room({ mailbox: null, recordId: "unknown-1", href: "/prospects#prospect-unknown-1" })]);
+  assert.equal(action.bucket, "needs_research");
+  assert.match(action.reason, /No booking email/);
+  assert.match(action.reason, /not a green light/);
+  assert.equal(action.href, "/prospects#prospect-unknown-1");
+});
+
+test("a disconnected sender blocks a qualified room", () => {
+  const action = only([room({})], { ...scope, sender: { state: "disconnected", label: "band@example.test" } });
+  assert.equal(action.bucket, "blocked");
+  assert.equal(action.sender, "Disconnected");
+  assert.match(action.reason, /disconnected/i);
+  assert.match(action.reason, /not a green light/i);
+});
+
+test("another workspace's rows are omitted without its name or history", () => {
+  const result = desk([
+    room({}),
+    room({
+      artistId: "band-b",
+      recordId: "secret-1",
+      href: "/prospects#prospect-secret-1",
+      name: "Secret Other Band Hall",
+      mailbox: "secret@other.test",
+      venueId: "venue-secret"
+    })
+  ]);
+  assert.equal(result.venues.length, 1);
+  assert.equal(result.venues[0].recordId, "room-1");
+  assert.doesNotMatch(result.brief, /Secret Other Band Hall|band-b|secret@other/);
+});
+
+test("an unlinked account does not inherit rooms from a name or email", () => {
+  const result = desk([room({ name: "Alex", mailbox: "alex@example.test" })], { ...scope, memberId: "" });
+  assert.equal(result.state, "unlinked_member");
+  assert.equal(result.venues.length, 0);
+  assert.match(result.stateDetail, /not linked/);
+  assert.match(result.stateDetail, /email is not used/i);
+});
+
+test("follow-up due uses the band-local day, not the UTC date of the same instant", () => {
+  const sent = room({
+    recordId: "due-1",
+    recipientHref: "/booking-campaigns#campaign-recipient-due-1",
+    href: "/booking-campaigns#campaign-recipient-due-1",
+    providerSentOn: "2026-06-01",
+    evidenceOn: "2026-06-01",
+    followUpDueOn: "2026-06-15"
+  });
+  const before = only([sent], { ...scope, bandLocalDay: "2026-06-14" });
+  assert.equal(before.bucket, "awaiting_reply");
+  assert.notEqual(before.bucket, "follow_up_due");
+  const onDay = only([sent], { ...scope, bandLocalDay: "2026-06-15" });
+  assert.equal(onDay.bucket, "follow_up_due");
+  assert.equal(onDay.evidenceKind, "provider_send");
+  assert.equal(onDay.href, "/booking-campaigns#campaign-recipient-due-1");
+  assert.match(onDay.reason, /human review/);
+  assert.match(onDay.reason, /did not prepare or send/);
+});
+
+test("due work is first and pitch evidence kinds stay distinct", () => {
+  const result = desk([
+    room({ recordId: "hold", venueId: "v-hold", name: "Hold Room", mailbox: "hold@example.test", onHold: true, holdExpiresOn: "2026-06-20", opportunityHref: "/booking?opportunity=hold#opportunity-hold", opportunityStage: "hold" }),
+    room({ recordId: "booked", venueId: "v-booked", name: "Booked Room", mailbox: "booked@example.test", confirmedBooking: true, opportunityStage: "confirmed", opportunityHref: "/booking?opportunity=booked#opportunity-booked", evidenceOn: "2026-06-02" }),
+    room({ recordId: "draft", venueId: "v-draft", name: "Draft Room", mailbox: "draft@example.test", gmailDraftOn: "2026-06-02", evidenceOn: "2026-06-02", recipientHref: "/booking-campaigns#campaign-recipient-draft" }),
+    room({ recordId: "prepared", venueId: "v-prepared", name: "Prepared Room", mailbox: "prepared@example.test", preparedPitchOn: "2026-06-03", evidenceOn: "2026-06-03" }),
+    room({ recordId: "approval", venueId: "v-approval", name: "Approval Room", mailbox: "approval@example.test", pendingApprovalId: "ap-1", pendingApprovalStatus: "pending", approvalHref: "/approvals#approval-ap-1", evidenceOn: "2026-06-04" }),
+    room({ recordId: "waiting", venueId: "v-waiting", name: "Waiting Room", mailbox: "waiting@example.test", providerSentOn: "2026-06-10", evidenceOn: "2026-06-10", followUpDueOn: "2026-06-20", recipientHref: "/booking-campaigns#campaign-recipient-waiting" }),
+    room({ recordId: "due", venueId: "v-due", name: "Due Room", mailbox: "due@example.test", providerSentOn: "2026-06-01", evidenceOn: "2026-06-01", followUpDueOn: "2026-06-14", recipientHref: "/booking-campaigns#campaign-recipient-due" })
+  ]);
+  assert.equal(result.venues[0].recordId, "due");
+  assert.equal(result.venues[0].bucket, "follow_up_due");
+  const byId = Object.fromEntries(result.venues.map((row) => [row.recordId, row]));
+  assert.equal(byId.prepared.evidenceKind, "prepared_pitch");
+  assert.equal(byId.prepared.states.includes("gmail_draft"), false);
+  assert.equal(byId.approval.evidenceKind, "pending_approval");
+  assert.equal(byId.approval.bucket, "ready_for_review");
+  assert.match(byId.approval.reason, /not a send/);
+  assert.equal(byId.draft.evidenceKind, "gmail_draft");
+  assert.match(byId.draft.reason, /did not send/);
+  assert.equal(byId.waiting.evidenceKind, "provider_send");
+  assert.equal(byId.waiting.bucket, "awaiting_reply");
+  assert.match(byId.waiting.reason, /Silence is not a reply/);
+  assert.equal(byId.hold.evidenceKind, "hold");
+  assert.match(byId.hold.reason, /not a confirmed booking/);
+  assert.equal(byId.booked.evidenceKind, "confirmed_booking");
+  assert.match(byId.booked.reason, /confirmed booking/);
+  assert.doesNotMatch(byId.booked.reason, /hold is a confirmed/);
+  assert.deepEqual(result.venues.map((row) => row.bucket), [
+    "follow_up_due",
+    "ready_for_review",
+    "ready_for_review",
+    "ready_for_review",
+    "awaiting_reply",
+    "blocked",
+    "blocked"
+  ]);
+});
+
+test("an empty market is explained and is not a green light", () => {
+  const result = desk([]);
+  assert.equal(result.state, "empty");
+  assert.equal(result.venues.length, 0);
+  assert.match(result.stateDetail, /not a green light/);
+  assert.equal(result.externalWrites, false);
+});
+
+test("a viewer does not receive the sender address", () => {
+  const action = only([room({})], { ...scope, role: "viewer" });
+  assert.equal(action.sender, null);
+  assert.doesNotMatch(desk([room({})], { ...scope, role: "viewer" }).brief, /band@example\.test/);
+});
+
+test("cross-band overlap is a generic block with no other workspace identity", () => {
+  const action = only([room({ crossBandOverlap: true })], { ...scope, role: "owner" });
+  assert.equal(action.bucket, "blocked");
+  assert.match(action.reason, /another band you own/);
+  assert.doesNotMatch(action.reason, /band-b|Secret|history of/);
+});

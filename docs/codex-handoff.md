@@ -23,6 +23,10 @@ field validation. Preserve that distinction when continuing.
 
 ## Delivery state (what already exists)
 
+### Market pitch desk
+
+Manager answers “Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?” from recorded rooms, with no model call on that read. The card is on Manager. `GET /manager/market-pitch-desk` is the same read. Ask StoryBoard uses it for that question. See [`grok-development.md`](grok-development.md).
+
 ### Cross-band outreach warnings
 
 Network displays a generic advisory when an exact normalized recipient

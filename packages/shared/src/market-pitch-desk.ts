@@ -1,0 +1,489 @@
+/**
+ * Who can we pitch in this market today, who needs a follow-up, and what is
+ * blocking the rest? Pure and deterministic. The caller supplies the selected
+ * band, market, date window, band-local day, and the linked member. A name or
+ * email never grants access. This function does not call a model or write mail,
+ * a webhook, or a calendar.
+ */
+import { bandDaysBetween } from "./band-time";
+import { normalizeMailbox } from "./booking-agent-policy";
+
+export const MARKET_PITCH_DESK_VERSION = "market_pitch_desk_v1";
+export const MARKET_PITCH_LIST_LIMIT = 40;
+export const MARKET_PITCH_STALE_DAYS = 90;
+
+export const MARKET_PITCH_BUCKETS = [
+  "follow_up_due",
+  "ready_for_review",
+  "awaiting_reply",
+  "needs_research",
+  "blocked"
+] as const;
+
+export type MarketPitchBucket = (typeof MARKET_PITCH_BUCKETS)[number];
+
+export const MARKET_PITCH_EVIDENCE = [
+  "qualified_prospect",
+  "prepared_pitch",
+  "pending_approval",
+  "gmail_draft",
+  "manual_report",
+  "provider_send",
+  "reply",
+  "hold",
+  "confirmed_booking"
+] as const;
+
+export type MarketPitchEvidenceKind = (typeof MARKET_PITCH_EVIDENCE)[number];
+
+export type MarketPitchRole = "owner" | "member" | "viewer";
+
+export type MarketPitchSenderState = "connected" | "manual" | "disconnected";
+
+export type MarketPitchScope = {
+  artistId: string;
+  /** Linked performer id. Blank means the account is not linked. Never a name or email. */
+  memberId: string;
+  role: MarketPitchRole;
+  market: { sprintId: string | null; name: string; city: string; region: string | null };
+  dateWindow: { start: string | null; end: string | null };
+  /** YYYY-MM-DD in the band's zone. */
+  bandLocalDay: string;
+  sender: { state: MarketPitchSenderState; label: string | null };
+};
+
+export type MarketPitchRecord = {
+  artistId: string;
+  recordId: string;
+  href: string;
+  replyHref: string | null;
+  approvalHref: string | null;
+  recipientHref: string | null;
+  opportunityHref: string | null;
+  venueId: string | null;
+  name: string;
+  city: string;
+  region: string | null;
+  mailbox: string | null;
+  prospectStatus: "discovered" | "qualified" | "converted" | "disqualified" | null;
+  targetOn: string | null;
+  opportunityStage: string | null;
+  evidenceOn: string | null;
+  followUpDueOn: string | null;
+  manualReportOn: string | null;
+  providerSentOn: string | null;
+  gmailDraftOn: string | null;
+  preparedPitchOn: string | null;
+  pendingApprovalId: string | null;
+  pendingApprovalStatus: "proposed" | "pending" | "approved" | null;
+  replyOn: string | null;
+  holdExpiresOn: string | null;
+  onHold: boolean;
+  confirmedBooking: boolean;
+  optedOut: boolean;
+  doNotContact: boolean;
+  contactChanged: boolean;
+  /** True only when the caller owns both workspaces. Never carries the other workspace. */
+  crossBandOverlap: boolean;
+  deliveryUnconfirmed: boolean;
+  sendFailed: boolean;
+  campaignClosed: boolean;
+  followUpsComplete: boolean;
+};
+
+export type MarketPitchAction = {
+  bucket: MarketPitchBucket;
+  venueName: string;
+  action: string;
+  reason: string;
+  evidenceDate: string | null;
+  evidenceKind: MarketPitchEvidenceKind;
+  /** Every evidence kind present. A draft is never rewritten into a send. */
+  states: MarketPitchEvidenceKind[];
+  /** Sender label when this role may see it. Disconnected is always named. */
+  sender: string | null;
+  href: string;
+  recordId: string;
+  stale: boolean;
+};
+
+export type MarketPitchDeskState = "ready" | "empty" | "unlinked_member" | "no_market";
+
+export type MarketPitchDesk = {
+  version: typeof MARKET_PITCH_DESK_VERSION;
+  externalWrites: false;
+  scope: MarketPitchScope;
+  state: MarketPitchDeskState;
+  stateDetail: string;
+  incomplete: boolean;
+  counts: Record<MarketPitchBucket, number>;
+  venues: MarketPitchAction[];
+  brief: string;
+};
+
+export type MarketPitchDeskInput = {
+  scope: MarketPitchScope;
+  records: readonly MarketPitchRecord[];
+  notes?: { incomplete?: boolean; regionLeftOut?: number };
+};
+
+const BUCKET_ORDER: Record<MarketPitchBucket, number> = {
+  follow_up_due: 0,
+  ready_for_review: 1,
+  awaiting_reply: 2,
+  needs_research: 3,
+  blocked: 4
+};
+
+const BUCKET_LABEL: Record<MarketPitchBucket, string> = {
+  follow_up_due: "Follow-up due",
+  ready_for_review: "Ready for human review",
+  awaiting_reply: "Awaiting a reply",
+  needs_research: "Needs research",
+  blocked: "Blocked"
+};
+
+const READ_FENCE = "This read did not call a model, send mail, write a calendar event, or contact a venue.";
+
+export function asksAboutMarketPitch(question: string) {
+  const value = question.replaceAll("’", "'");
+  return /\bwho (?:can|should|do) we pitch\b/i.test(value) || /\bpitch in this market\b/i.test(value);
+}
+
+function normalizeVenueName(value: string) {
+  return value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/['’]/g, "")
+    .replace(/^(?:the|a|an)\s+/, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function senderText(scope: MarketPitchScope): string | null {
+  if (scope.sender.state === "disconnected") return "Disconnected";
+  if (scope.role === "viewer") return null;
+  if (scope.sender.state === "manual") return scope.sender.label?.trim() || "Personal mailbox";
+  return scope.sender.label?.trim() || "Connected sender";
+}
+
+function dayDistance(from: string | null, to: string) {
+  if (!from || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
+  return bandDaysBetween(from, to);
+}
+
+function stale(evidenceOn: string | null, today: string) {
+  const age = dayDistance(evidenceOn, today);
+  return age !== null && age > MARKET_PITCH_STALE_DAYS;
+}
+
+function outsideWindow(targetOn: string | null, window: MarketPitchScope["dateWindow"]) {
+  if (!targetOn) return false;
+  if (window.start && targetOn < window.start) return true;
+  if (window.end && targetOn > window.end) return true;
+  return false;
+}
+
+function evidenceStates(records: readonly MarketPitchRecord[]): MarketPitchEvidenceKind[] {
+  const states = new Set<MarketPitchEvidenceKind>();
+  for (const record of records) {
+    if (record.replyOn) states.add("reply");
+    if (record.confirmedBooking) states.add("confirmed_booking");
+    if (record.onHold || record.holdExpiresOn) states.add("hold");
+    if (record.manualReportOn) states.add("manual_report");
+    if (record.providerSentOn) states.add("provider_send");
+    if (record.gmailDraftOn) states.add("gmail_draft");
+    if (record.pendingApprovalId) states.add("pending_approval");
+    if (record.preparedPitchOn) states.add("prepared_pitch");
+    if (record.prospectStatus === "qualified" || record.prospectStatus === "converted") states.add("qualified_prospect");
+  }
+  return MARKET_PITCH_EVIDENCE.filter((kind) => states.has(kind));
+}
+
+function groupRecords(records: readonly MarketPitchRecord[]) {
+  const parent = records.map((_, index) => index);
+  const find = (index: number): number => {
+    let cursor = index;
+    while (parent[cursor] !== cursor) {
+      parent[cursor] = parent[parent[cursor]!]!;
+      cursor = parent[cursor]!;
+    }
+    return cursor;
+  };
+  const union = (left: number, right: number) => {
+    const a = find(left);
+    const b = find(right);
+    if (a !== b) parent[b] = a;
+  };
+  const byVenue = new Map<string, number>();
+  const byMail = new Map<string, number>();
+  const byName = new Map<string, number>();
+  records.forEach((record, index) => {
+    if (record.venueId) {
+      const previous = byVenue.get(record.venueId);
+      if (previous !== undefined) union(previous, index);
+      byVenue.set(record.venueId, index);
+    }
+    const mailbox = record.mailbox ? normalizeMailbox(record.mailbox) : "";
+    if (mailbox.includes("@")) {
+      const previous = byMail.get(mailbox);
+      if (previous !== undefined) union(previous, index);
+      byMail.set(mailbox, index);
+    }
+    const name = normalizeVenueName(record.name);
+    if (name) {
+      const key = `${name}|${normalizeVenueName(record.city)}`;
+      const previous = byName.get(key);
+      if (previous !== undefined) union(previous, index);
+      byName.set(key, index);
+    }
+  });
+  const groups = new Map<number, MarketPitchRecord[]>();
+  records.forEach((record, index) => {
+    const root = find(index);
+    const list = groups.get(root) ?? [];
+    list.push(record);
+    groups.set(root, list);
+  });
+  return [...groups.values()];
+}
+
+function primaryRecord(records: readonly MarketPitchRecord[]) {
+  return [...records].sort((left, right) => {
+    const leftQualified = left.prospectStatus === "qualified" || left.prospectStatus === "converted" ? 0 : 1;
+    const rightQualified = right.prospectStatus === "qualified" || right.prospectStatus === "converted" ? 0 : 1;
+    return leftQualified - rightQualified || left.name.localeCompare(right.name) || left.recordId.localeCompare(right.recordId);
+  })[0]!;
+}
+
+function hrefFor(records: readonly MarketPitchRecord[], kind: "reply" | "approval" | "recipient" | "opportunity" | "prospect") {
+  const ranked = [...records].sort((left, right) => left.recordId.localeCompare(right.recordId));
+  if (kind === "reply") return ranked.find((row) => row.replyHref)?.replyHref ?? ranked.find((row) => row.replyOn)?.href ?? primaryRecord(records).href;
+  if (kind === "approval") return ranked.find((row) => row.approvalHref)?.approvalHref ?? primaryRecord(records).href;
+  if (kind === "recipient") return ranked.find((row) => row.recipientHref)?.recipientHref ?? primaryRecord(records).href;
+  if (kind === "opportunity") return ranked.find((row) => row.opportunityHref)?.opportunityHref ?? primaryRecord(records).href;
+  return primaryRecord(records).href;
+}
+
+function latest(records: readonly MarketPitchRecord[], pick: (row: MarketPitchRecord) => string | null) {
+  return records.map(pick).filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+}
+
+function anyFlag(records: readonly MarketPitchRecord[], pick: (row: MarketPitchRecord) => boolean) {
+  return records.some(pick);
+}
+
+type Decision = {
+  bucket: MarketPitchBucket;
+  action: string;
+  reason: string;
+  evidenceKind: MarketPitchEvidenceKind;
+  evidenceDate: string | null;
+  href: string;
+  recordId: string;
+};
+
+function groupedNote(records: readonly MarketPitchRecord[]) {
+  return records.length > 1 ? " Saved names and mailboxes for the same room or mailbox are grouped, so this is the one next action." : "";
+}
+
+function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope): Decision {
+  const main = primaryRecord(records);
+  const states = evidenceStates(records);
+  const note = groupedNote(records);
+  const today = scope.bandLocalDay;
+  const base = (bucket: MarketPitchBucket, action: string, reason: string, evidenceKind: MarketPitchEvidenceKind, evidenceDate: string | null, href: string): Decision => ({
+    bucket, action, reason: `${reason}${note}`, evidenceKind, evidenceDate, href, recordId: main.recordId
+  });
+  const replyOn = latest(records, (row) => row.replyOn);
+  if (replyOn) {
+    return base("blocked", "Review the reply before any further pitch.", "A reply is recorded. Do not send an earlier draft. Silence is not how this reply was inferred.", "reply", replyOn, hrefFor(records, "reply"));
+  }
+  if (anyFlag(records, (row) => row.confirmedBooking)) {
+    return base("blocked", "Open the confirmed booking.", "A confirmed booking is recorded. A hold is not this state, and this room is not a new pitch.", "confirmed_booking", latest(records, (row) => row.evidenceOn), hrefFor(records, "opportunity"));
+  }
+  if (anyFlag(records, (row) => row.onHold || Boolean(row.holdExpiresOn))) {
+    const expires = latest(records, (row) => row.holdExpiresOn);
+    return base("blocked", "Open the hold and confirm or release it.", `A hold is recorded${expires ? ` through ${expires}` : ""}. A hold is not a confirmed booking and is not a reason to pitch again.`, "hold", expires ?? latest(records, (row) => row.evidenceOn), hrefFor(records, "opportunity"));
+  }
+  if (anyFlag(records, (row) => row.optedOut)) {
+    return base("blocked", "Do not pitch this room.", "This mailbox is on the opt-out list. An opt-out is not a green light.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  if (anyFlag(records, (row) => row.doNotContact)) {
+    return base("blocked", "Do not pitch this room.", "This venue is marked do not contact.", states.includes("qualified_prospect") ? "qualified_prospect" : "prepared_pitch", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  if (anyFlag(records, (row) => row.contactChanged)) {
+    return base("blocked", "Open the pitch and review the contact before any send.", "The contact on a prepared draft no longer matches the contact on file. Execution must recheck this even if the draft was already approved.", "pending_approval", latest(records, (row) => row.evidenceOn), hrefFor(records, "approval"));
+  }
+  if (anyFlag(records, (row) => row.deliveryUnconfirmed)) {
+    return base("blocked", "Check whether the last pitch went out before sending another.", "An earlier send may or may not have gone out. An unconfirmed result is not delivery.", "provider_send", latest(records, (row) => row.providerSentOn) ?? latest(records, (row) => row.evidenceOn), hrefFor(records, "recipient"));
+  }
+  if (anyFlag(records, (row) => row.sendFailed)) {
+    return base("blocked", "Open the pitch and review the failed attempt.", "The last provider attempt failed. Failure is not a send, and silence is not a reply.", "provider_send", latest(records, (row) => row.evidenceOn), hrefFor(records, "recipient"));
+  }
+  if (anyFlag(records, (row) => row.crossBandOverlap)) {
+    return base("blocked", "Resolve the overlap before pitching this mailbox.", "This mailbox matches open or recent outreach in another band you own. That workspace's name and history stay private.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  if (anyFlag(records, (row) => row.campaignClosed) && !anyFlag(records, (row) => Boolean(row.providerSentOn || row.manualReportOn || row.pendingApprovalId))) {
+    return base("blocked", "Open the closed campaign before starting again.", "The campaign is closed. A closed campaign is not an open pitch.", "prepared_pitch", latest(records, (row) => row.evidenceOn), hrefFor(records, "recipient"));
+  }
+  if (anyFlag(records, (row) => row.followUpsComplete) && !replyOn) {
+    return base("blocked", "Stop this sequence unless a person starts a new one.", "Both follow-ups are already recorded. Silence is not a new opening.", "provider_send", latest(records, (row) => row.providerSentOn) ?? latest(records, (row) => row.manualReportOn), hrefFor(records, "recipient"));
+  }
+
+  const mailbox = records.some((row) => row.mailbox?.includes("@"));
+  const providerSentOn = latest(records, (row) => row.providerSentOn);
+  const manualReportOn = latest(records, (row) => row.manualReportOn);
+  const draftOn = latest(records, (row) => row.gmailDraftOn);
+  const preparedOn = latest(records, (row) => row.preparedPitchOn);
+  const followUpDueOn = records.map((row) => row.followUpDueOn).filter((value): value is string => Boolean(value)).sort()[0] ?? null;
+  const pending = records.find((row) => row.pendingApprovalId);
+  const outreach = Boolean(providerSentOn || manualReportOn || draftOn || pending || preparedOn);
+  if (!mailbox && !outreach) {
+    return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  const targetOn = latest(records, (row) => row.targetOn);
+  if (!outreach && outsideWindow(targetOn, scope.dateWindow)) {
+    return base("blocked", "Leave this room out of today's pitches.", `The recorded target date ${targetOn} is outside this market's date window. A date outside the window is not cleared by silence.`, "qualified_prospect", targetOn, hrefFor(records, "prospect"));
+  }
+  if (pending) {
+    if (pending.pendingApprovalStatus === "approved" && scope.sender.state === "disconnected") {
+      return base("blocked", "Reconnect Gmail before anyone executes this draft.", "An approved draft is waiting, but the sender is disconnected. Approval is not a send, and a missing mailbox is not a green light.", "pending_approval", latest(records, (row) => row.evidenceOn), hrefFor(records, "approval"));
+    }
+    return base("ready_for_review", "Open the approval and decide it.", `A pitch is in Approvals (${pending.pendingApprovalStatus ?? "pending"}). Approval is not a send. Execution rechecks eligibility again, including a reply or opt-out that arrived after approval.`, "pending_approval", latest(records, (row) => row.evidenceOn), hrefFor(records, "approval"));
+  }
+  const due = Boolean(followUpDueOn && followUpDueOn <= today);
+  if ((providerSentOn || manualReportOn) && due) {
+    if (manualReportOn && (!providerSentOn || manualReportOn >= providerSentOn)) {
+      const olderDraft = draftOn && draftOn < manualReportOn ? " An older Gmail draft is not a send." : "";
+      return base("follow_up_due", "Check the original mailbox, then record what you find on the pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} The follow-up day has arrived on the band's calendar. This list did not prepare or send a follow-up.`, "manual_report", manualReportOn, hrefFor(records, "recipient"));
+    }
+    if (scope.sender.state === "disconnected") {
+      return base("blocked", "Reconnect Gmail before preparing a follow-up.", "A provider-confirmed send is due for follow-up, but the sender is disconnected. A missing mailbox is not a green light.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+    }
+    if (scope.sender.state === "manual") {
+      return base("follow_up_due", "Check the original mailbox by hand.", "A provider-confirmed send is due for follow-up. The selected sender is a personal mailbox, so StoryBoard will not prepare the follow-up. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+    }
+    return base("follow_up_due", "Prepare a follow-up for human review.", "A provider-confirmed send is recorded and the follow-up day has arrived on the band's calendar. The next step is human review. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+  }
+  if (draftOn && !providerSentOn && !manualReportOn) {
+    const dueNote = due ? " The follow-up date does not mean the draft was sent." : "";
+    return base("ready_for_review", "Open the Gmail draft and decide whether a person should send it.", `A Gmail draft exists from ${draftOn}. Creating the draft did not send it.${dueNote}`, "gmail_draft", draftOn, hrefFor(records, "recipient"));
+  }
+  if (providerSentOn && !due) {
+    const when = followUpDueOn ? ` Follow-up is not due until ${followUpDueOn} on the band's calendar.` : " No follow-up date is recorded, so this is not a due follow-up.";
+    const age = stale(providerSentOn, today) ? " The last provider send is stale and needs a mailbox check." : "";
+    return base("awaiting_reply", "Wait for a reply or the follow-up day.", `A provider-confirmed send is recorded on ${providerSentOn}. Silence is not a reply.${when}${age}`, "provider_send", providerSentOn, hrefFor(records, "recipient"));
+  }
+  if (manualReportOn && !due) {
+      const olderDraft = draftOn ? ` The older draft did not send (recorded ${draftOn}). It is not provider delivery.` : "";
+    const when = followUpDueOn ? ` Follow-up is not due until ${followUpDueOn} on the band's calendar.` : " No follow-up date is recorded, so this is not a due follow-up.";
+    return base("awaiting_reply", "Check the original mailbox before any further pitch.", `A person reported a send on ${manualReportOn}. That report is not provider delivery.${olderDraft} Silence is not a reply.${when}`, "manual_report", manualReportOn, hrefFor(records, "recipient"));
+  }
+  if (preparedOn) {
+    return base("ready_for_review", "Review the prepared pitch before it becomes an approval.", `A pitch was prepared on ${preparedOn}. A prepared pitch is not an approval, a Gmail draft, or a send.`, "prepared_pitch", preparedOn, hrefFor(records, "recipient"));
+  }
+  if (!mailbox) {
+    return base("needs_research", "Find a booking contact before any pitch.", "No booking email is recorded. Missing contact is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  const qualified = records.some((row) => row.prospectStatus === "qualified" || row.prospectStatus === "converted");
+  if (!qualified) {
+    return base("needs_research", "Qualify this room before a pitch.", "This room is only discovered. Discovery is not a green light to pitch.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  if (scope.sender.state === "disconnected") {
+    return base("blocked", "Connect Gmail before treating this room as ready to contact.", "This room is qualified and has a booking email, but the sender is disconnected. A missing mailbox is not a green light.", "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+  }
+  const senderNote = scope.sender.state === "manual" ? " Sending uses a personal mailbox, so a person sends from Gmail after approval." : "";
+  return base("ready_for_review", "Prepare a pitch for human review.", `This room is qualified and has a booking email. Nothing has been sent.${senderNote}`, "qualified_prospect", latest(records, (row) => row.evidenceOn), hrefFor(records, "prospect"));
+}
+
+function emptyCounts(): Record<MarketPitchBucket, number> {
+  return { follow_up_due: 0, ready_for_review: 0, awaiting_reply: 0, needs_research: 0, blocked: 0 };
+}
+
+function stateCopy(scope: MarketPitchScope, state: MarketPitchDeskState, notes?: MarketPitchDeskInput["notes"]) {
+  const market = scope.market.name || scope.market.city || "this market";
+  const window = scope.dateWindow.start || scope.dateWindow.end
+    ? ` Date window ${scope.dateWindow.start ?? "open"} to ${scope.dateWindow.end ?? "open"}.`
+    : " No date window is recorded.";
+  const extra = [
+    notes?.incomplete ? "The list stopped at its cap, so it is not the whole market." : "",
+    notes?.regionLeftOut ? `${notes.regionLeftOut} room${notes.regionLeftOut === 1 ? "" : "s"} in a different region ${notes.regionLeftOut === 1 ? "was" : "were"} left out.` : ""
+  ].filter(Boolean).join(" ");
+  if (state === "unlinked_member") {
+    return `Your signed-in account is not linked to an active performer in this band. Ask an owner to link it in Manager → Band context. A matching name or email is not used, and no rooms are listed until then. ${READ_FENCE}`;
+  }
+  if (state === "no_market") {
+    return `No active market sprint or home city is recorded. Open Local booking pushes and name the market. This is not a list of rooms to pitch. ${READ_FENCE}`;
+  }
+  if (state === "empty") {
+    const sender = scope.sender.state === "disconnected" ? " Gmail is disconnected, so nothing here is ready to send." : "";
+    return `No rooms are recorded in ${market} on ${scope.bandLocalDay}.${window}${sender} An empty list is not a green light to pitch, and it does not mean every room was checked. ${extra} ${READ_FENCE}`.replace(/\s+/g, " ").trim();
+  }
+  const sender = scope.sender.state === "disconnected" ? " Gmail is disconnected." : scope.sender.state === "manual" ? " The sender is a personal mailbox." : "";
+  return `${market} on ${scope.bandLocalDay} (band-local day).${window}${sender} ${extra} ${READ_FENCE}`.replace(/\s+/g, " ").trim();
+}
+
+function briefFor(scope: MarketPitchScope, detail: string, venues: readonly MarketPitchAction[]) {
+  const lines = [
+    detail,
+    ...venues.map((venue) => {
+      const sender = venue.sender ? ` Sender: ${venue.sender}.` : "";
+      return `• ${venue.venueName} — ${BUCKET_LABEL[venue.bucket]}. ${venue.action} ${venue.reason} Evidence: ${venue.evidenceKind}${venue.evidenceDate ? ` ${venue.evidenceDate}` : " with no evidence date"}.${sender} Record: ${venue.href}`;
+    })
+  ];
+  return lines.join("\n");
+}
+
+/** Classify recorded rooms. Missing evidence stays missing. Nothing is sent. */
+export function buildMarketPitchDesk(input: MarketPitchDeskInput): MarketPitchDesk {
+  const scope = input.scope.role === "viewer"
+    ? { ...input.scope, sender: { ...input.scope.sender, label: null } }
+    : input.scope;
+  const counts = emptyCounts();
+  const blank = (state: MarketPitchDeskState): MarketPitchDesk => {
+    const stateDetail = stateCopy(scope, state, input.notes);
+    return {
+      version: MARKET_PITCH_DESK_VERSION,
+      externalWrites: false,
+      scope,
+      state,
+      stateDetail,
+      incomplete: Boolean(input.notes?.incomplete),
+      counts,
+      venues: [],
+      brief: briefFor(scope, stateDetail, [])
+    };
+  };
+  if (!scope.memberId.trim() || !scope.artistId.trim()) return blank("unlinked_member");
+  if (!scope.market.city.trim() && !scope.market.sprintId) return blank("no_market");
+  const own = input.records.filter((record) => record.artistId === scope.artistId);
+  if (!own.length) return blank("empty");
+  const actions = groupRecords(own).map((records) => {
+    const decision = decide(records, scope);
+    const evidenceDate = decision.evidenceDate;
+    const action: MarketPitchAction = {
+      ...decision,
+      venueName: primaryRecord(records).name,
+      states: evidenceStates(records),
+      sender: senderText(scope),
+      stale: stale(evidenceDate, scope.bandLocalDay)
+    };
+    return action;
+  }).sort((left, right) => BUCKET_ORDER[left.bucket] - BUCKET_ORDER[right.bucket]
+    || left.venueName.localeCompare(right.venueName)
+    || left.recordId.localeCompare(right.recordId));
+  const hidden = Math.max(0, actions.length - MARKET_PITCH_LIST_LIMIT);
+  const venues = actions.slice(0, MARKET_PITCH_LIST_LIMIT);
+  for (const venue of venues) counts[venue.bucket] += 1;
+  const notes = { ...input.notes, incomplete: Boolean(input.notes?.incomplete) || hidden > 0 };
+  const stateDetail = `${stateCopy(scope, "ready", notes)}${hidden ? ` ${hidden} more grouped room${hidden === 1 ? "" : "s"} ${hidden === 1 ? "is" : "are"} not shown.` : ""}`.replace(/\s+/g, " ").trim();
+  return {
+    version: MARKET_PITCH_DESK_VERSION,
+    externalWrites: false,
+    scope,
+    state: "ready",
+    stateDetail,
+    incomplete: Boolean(notes.incomplete),
+    counts,
+    venues,
+    brief: briefFor(scope, stateDetail, venues)
+  };
+}

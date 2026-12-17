@@ -1,0 +1,301 @@
+import { Injectable } from "@nestjs/common";
+import {
+  BOOKING_MAX_FOLLOW_UPS,
+  bandCalendarDay,
+  bandDay,
+  bandInstantDay,
+  buildMarketPitchDesk,
+  isBookingOptedOut,
+  normalizeMailbox,
+  type MarketPitchDesk,
+  type MarketPitchRecord,
+  type MarketPitchRole,
+  type MarketPitchScope
+} from "@storyboard/shared";
+import { isUnconfirmedFollowUpDelivery } from "../booking/follow-up-guard";
+import { savedGmailReplyTracking, selectedGmailTracking } from "../booking/gmail-reply-tracking";
+import { GOOGLE_CONNECTION_PROVIDER } from "../integrations/google-oauth.constants";
+import type { Prisma } from "../generated/prisma/client";
+import { crossBandOutreach } from "../networking/cross-band-outreach";
+import { PrismaService } from "../prisma/prisma.service";
+
+const PROSPECT_CAP = 80;
+const OPEN_APPROVAL = new Set(["proposed", "pending", "approved"]);
+
+/**
+ * Read-only market pitch list. Prisma reads only: no model, webhook, mail, or calendar write.
+ * The member id is the linked performer for this band, never a name or email match.
+ */
+@Injectable()
+export class MarketPitchDeskService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async read(artistId: string, operatorId: string, now = new Date()): Promise<MarketPitchDesk> {
+    const db = this.prisma.client;
+    const [membership, member, settings] = await Promise.all([
+      db.artistMembership.findUnique({
+        where: { operatorId_artistId: { operatorId, artistId } },
+        select: { role: true }
+      }),
+      db.bandMember.findFirst({
+        where: { artistId, linkedOperatorId: operatorId, active: true },
+        select: { id: true }
+      }),
+      db.bookingAgentSettings.findUnique({ where: { artistId }, select: { timeZone: true } })
+    ]);
+    const role: MarketPitchRole = membership?.role === "owner" ? "owner" : membership?.role === "member" ? "member" : "viewer";
+    const zone = settings?.timeZone ?? null;
+    const bandLocalDay = bandDay(now, zone);
+    if (!membership || !member) {
+      return buildMarketPitchDesk({
+        scope: this.scope(artistId, "", role, bandLocalDay, null, { state: "disconnected", label: null }),
+        records: []
+      });
+    }
+    const [sprint, profile, tracking, connection] = await Promise.all([
+      db.bookingMarketSprint.findFirst({
+        where: { artistId, status: "active" },
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        select: { id: true, name: true, city: true, region: true, targetDateWindowStart: true, targetDateWindowEnd: true }
+      }),
+      db.artistBookingProfile.findUnique({ where: { artistId }, select: { homeCity: true, homeRegion: true } }),
+      selectedGmailTracking(db, artistId, operatorId),
+      db.integrationConnection.findUnique({
+        where: { artistId_provider: { artistId, provider: GOOGLE_CONNECTION_PROVIDER } },
+        select: { accountLabel: true }
+      })
+    ]);
+    const market = sprint
+      ? { sprintId: sprint.id, name: sprint.name, city: sprint.city, region: sprint.region }
+      : profile?.homeCity
+        ? { sprintId: null, name: profile.homeCity, city: profile.homeCity, region: profile.homeRegion }
+        : null;
+    const senderState = tracking?.kind === "band" ? "connected" as const : tracking?.kind === "manual" ? "manual" as const : "disconnected" as const;
+    const senderLabel = role === "viewer" || senderState === "disconnected"
+      ? null
+      : senderState === "manual"
+        ? "Personal mailbox"
+        : connection?.accountLabel ?? null;
+    const scope = this.scope(artistId, member.id, role, bandLocalDay, market, { state: senderState, label: senderLabel }, sprint);
+    if (!market?.city.trim()) return buildMarketPitchDesk({ scope, records: [] });
+
+    const prospects = await db.bookingProspect.findMany({
+      where: {
+        artistId,
+        status: { not: "disqualified" },
+        OR: [
+          ...(market.sprintId ? [
+            { marketSprintId: market.sprintId },
+            { campaignRecipients: { some: { campaign: { artistId, marketSprintId: market.sprintId } } } }
+          ] : []),
+          { city: { equals: market.city, mode: "insensitive" as const } }
+        ]
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: PROSPECT_CAP,
+      select: {
+        id: true, artistId: true, name: true, city: true, region: true, status: true, venueId: true, marketSprintId: true, updatedAt: true,
+        venue: { select: { artistId: true, doNotContact: true } },
+        contact: { select: { artistId: true, email: true } },
+        opportunity: { select: { id: true, artistId: true, stage: true, targetDate: true, holdExpiresOn: true, event: { select: { artistId: true, status: true } } } },
+        campaignRecipients: {
+          where: { campaign: { artistId } },
+          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+          select: {
+            id: true, status: true, followUpDueAt: true, followUpCount: true, manualSendReportedAt: true, updatedAt: true,
+            contact: { select: { artistId: true, email: true } },
+            opportunity: { select: { id: true, artistId: true, stage: true, targetDate: true, holdExpiresOn: true, event: { select: { artistId: true, status: true } } } },
+            campaign: { select: { artistId: true, status: true, marketSprintId: true } },
+            replies: { where: { artistId }, orderBy: [{ receivedAt: "desc" }, { id: "asc" }], take: 1, select: { id: true, receivedAt: true } },
+            deliveries: {
+              where: { artistId },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              take: 8,
+              select: {
+                status: true, sentAt: true, createdAt: true,
+                approval: { select: { id: true, artistId: true, status: true, payload: true, executionAttemptedAt: true } }
+              }
+            }
+          }
+        }
+      }
+    });
+    const emails = prospects.flatMap((prospect) => this.emails(artistId, prospect));
+    const [optOuts, overlaps] = await Promise.all([
+      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
+      role === "owner" ? crossBandOutreach(db as Prisma.TransactionClient, artistId, operatorId, emails, now) : Promise.resolve(new Set<string>())
+    ]);
+    let regionLeftOut = 0;
+    const records: MarketPitchRecord[] = [];
+    for (const prospect of prospects) {
+      if (prospect.artistId !== artistId) continue;
+      const onSprint = Boolean(market.sprintId && (prospect.marketSprintId === market.sprintId || prospect.campaignRecipients.some((row) => row.campaign.marketSprintId === market.sprintId && row.campaign.artistId === artistId)));
+      const cityMatch = prospect.city.trim().toLowerCase() === market.city.trim().toLowerCase();
+      const regionConflict = Boolean(market.region?.trim() && prospect.region?.trim() && market.region.trim().toLowerCase() !== prospect.region.trim().toLowerCase());
+      if (!onSprint && (!cityMatch || regionConflict)) {
+        if (regionConflict) regionLeftOut += 1;
+        continue;
+      }
+      records.push(this.toRecord(artistId, prospect, zone, optOuts, overlaps));
+    }
+    return buildMarketPitchDesk({
+      scope,
+      records,
+      notes: { incomplete: prospects.length >= PROSPECT_CAP, regionLeftOut }
+    });
+  }
+
+  private scope(
+    artistId: string,
+    memberId: string,
+    role: MarketPitchRole,
+    bandLocalDay: string,
+    market: { sprintId: string | null; name: string; city: string; region: string | null } | null,
+    sender: MarketPitchScope["sender"],
+    sprint?: { targetDateWindowStart: Date | null; targetDateWindowEnd: Date | null } | null
+  ): MarketPitchScope {
+    return {
+      artistId,
+      memberId,
+      role,
+      market: market ?? { sprintId: null, name: "", city: "", region: null },
+      dateWindow: {
+        start: sprint?.targetDateWindowStart ? bandCalendarDay(sprint.targetDateWindowStart, null) : null,
+        end: sprint?.targetDateWindowEnd ? bandCalendarDay(sprint.targetDateWindowEnd, null) : null
+      },
+      bandLocalDay,
+      sender
+    };
+  }
+
+  private emails(artistId: string, prospect: { contact: { artistId: string; email: string | null } | null; campaignRecipients: { contact: { artistId: string; email: string | null } | null }[] }) {
+    const values = [prospect.contact, ...prospect.campaignRecipients.map((row) => row.contact)]
+      .flatMap((contact) => contact?.artistId === artistId && contact.email ? [contact.email] : []);
+    return values;
+  }
+
+  private toRecord(
+    artistId: string,
+    prospect: ProspectRow,
+    zone: string | null,
+    optOuts: { kind: "email" | "domain"; value: string }[],
+    overlaps: Set<string>
+  ): MarketPitchRecord {
+    const mailbox = this.mailbox(artistId, prospect);
+    const opportunity = [prospect.opportunity, ...prospect.campaignRecipients.map((row) => row.opportunity)]
+      .find((row) => row && row.artistId === artistId) ?? null;
+    const stage = opportunity?.stage ?? null;
+    const eventConfirmed = opportunity?.event?.artistId === artistId && (opportunity.event.status === "confirmed" || opportunity.event.status === "completed");
+    const recipients = prospect.campaignRecipients.filter((row) => row.campaign.artistId === artistId);
+    const reply = recipients.flatMap((row) => row.replies).sort((left, right) => right.receivedAt.getTime() - left.receivedAt.getTime())[0] ?? null;
+    const deliveries = recipients.flatMap((row) => row.deliveries.map((delivery) => ({ ...delivery, recipientId: row.id })));
+    const providerSent = deliveries.filter((row) => row.status === "sent" && row.sentAt && savedGmailReplyTracking(row.approval.payload)?.kind !== "manual")
+      .sort((left, right) => left.sentAt!.getTime() - right.sentAt!.getTime()).at(-1) ?? null;
+    const draft = deliveries.filter((row) => row.status === "drafted").sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime()).at(-1) ?? null;
+    const pending = deliveries.find((row) => row.status === "pending" && row.approval.artistId === artistId && OPEN_APPROVAL.has(row.approval.status) && !row.approval.executionAttemptedAt) ?? null;
+    const manualOn = recipients.map((row) => row.manualSendReportedAt).filter((value): value is Date => Boolean(value)).sort((left, right) => left.getTime() - right.getTime()).at(-1) ?? null;
+    const followUpOn = recipients.map((row) => row.followUpDueAt).filter((value): value is Date => Boolean(value)).sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+    const ready = recipients.find((row) => row.status === "ready");
+    const currentMailbox = mailbox ? normalizeMailbox(mailbox) : "";
+    const draftedTo = deliveries.flatMap((row) => payloadAddresses(row.approval.payload));
+    const contactChanged = Boolean(currentMailbox && draftedTo.some((address) => normalizeMailbox(address) !== currentMailbox));
+    const unconfirmed = deliveries.some((row) => isUnconfirmedFollowUpDelivery(row) || (row.approval.executionAttemptedAt !== null && row.approval.status !== "executed" && row.status !== "sent" && row.status !== "drafted"));
+    const sendFailed = deliveries.some((row) => row.status === "failed");
+    const recipient = recipients.find((row) => row.manualSendReportedAt) ?? recipients.find((row) => row.id === providerSent?.recipientId) ?? recipients[0] ?? null;
+    return {
+      artistId,
+      recordId: prospect.id,
+      href: `/prospects#prospect-${encodeURIComponent(prospect.id)}`,
+      replyHref: reply ? `/booking-inbox#reply-${encodeURIComponent(reply.id)}` : null,
+      approvalHref: pending ? `/approvals#approval-${encodeURIComponent(pending.approval.id)}` : null,
+      recipientHref: recipient ? `/booking-campaigns#campaign-recipient-${encodeURIComponent(recipient.id)}` : null,
+      opportunityHref: opportunity ? `/booking?opportunity=${encodeURIComponent(opportunity.id)}#opportunity-${encodeURIComponent(opportunity.id)}` : null,
+      venueId: prospect.venueId,
+      name: prospect.name,
+      city: prospect.city,
+      region: prospect.region,
+      mailbox,
+      prospectStatus: prospect.status,
+      targetOn: bandCalendarDay(opportunity?.targetDate ?? null, zone),
+      opportunityStage: stage,
+      evidenceOn: bandInstantDay(manualOn ?? providerSent?.sentAt ?? reply?.receivedAt ?? draft?.createdAt ?? ready?.updatedAt ?? null, zone),
+      followUpDueOn: bandCalendarDay(followUpOn, zone),
+      manualReportOn: bandInstantDay(manualOn, zone),
+      providerSentOn: bandInstantDay(providerSent?.sentAt ?? null, zone),
+      gmailDraftOn: bandInstantDay(draft?.createdAt ?? null, zone),
+      preparedPitchOn: ready ? bandInstantDay(ready.updatedAt, zone) : null,
+      pendingApprovalId: pending?.approval.id ?? null,
+      pendingApprovalStatus: pending && OPEN_APPROVAL.has(pending.approval.status) ? pending.approval.status as "proposed" | "pending" | "approved" : null,
+      replyOn: bandInstantDay(reply?.receivedAt ?? null, zone),
+      holdExpiresOn: bandCalendarDay(opportunity?.holdExpiresOn ?? null, zone),
+      onHold: stage === "hold",
+      confirmedBooking: stage === "confirmed" || recipients.some((row) => row.status === "booked") || eventConfirmed,
+      optedOut: Boolean(mailbox && isBookingOptedOut(mailbox, optOuts)),
+      doNotContact: Boolean(prospect.venue?.artistId === artistId && prospect.venue.doNotContact),
+      contactChanged,
+      crossBandOverlap: Boolean(currentMailbox && overlaps.has(currentMailbox)),
+      deliveryUnconfirmed: unconfirmed,
+      sendFailed,
+      campaignClosed: recipients.length > 0 && recipients.every((row) => row.campaign.status === "closed"),
+      followUpsComplete: recipients.some((row) => row.followUpCount >= BOOKING_MAX_FOLLOW_UPS)
+    };
+  }
+
+  private mailbox(artistId: string, prospect: { contact: { artistId: string; email: string | null } | null; campaignRecipients: { contact: { artistId: string; email: string | null } | null }[] }) {
+    const contact = prospect.contact?.artistId === artistId ? prospect.contact : prospect.campaignRecipients.find((row) => row.contact?.artistId === artistId)?.contact;
+    const email = contact?.email?.trim() ?? "";
+    return email || null;
+  }
+}
+
+type ProspectRow = {
+  id: string;
+  artistId: string;
+  name: string;
+  city: string;
+  region: string | null;
+  status: "discovered" | "qualified" | "converted" | "disqualified";
+  venueId: string | null;
+  updatedAt: Date;
+  venue: { artistId: string; doNotContact: boolean } | null;
+  contact: { artistId: string; email: string | null } | null;
+  opportunity: OpportunityRow | null;
+  campaignRecipients: {
+    id: string;
+    status: string;
+    followUpDueAt: Date | null;
+    followUpCount: number;
+    manualSendReportedAt: Date | null;
+    updatedAt: Date;
+    contact: { artistId: string; email: string | null } | null;
+    opportunity: OpportunityRow | null;
+    campaign: { artistId: string; status: string; marketSprintId: string | null };
+    replies: { id: string; receivedAt: Date }[];
+    deliveries: {
+      status: string;
+      sentAt: Date | null;
+      createdAt: Date;
+      approval: { id: string; artistId: string; status: string; payload: unknown; executionAttemptedAt: Date | null };
+    }[];
+  }[];
+};
+
+type OpportunityRow = {
+  id: string;
+  artistId: string;
+  stage: string;
+  targetDate: Date | null;
+  holdExpiresOn: Date | null;
+  event: { artistId: string; status: string } | null;
+};
+
+function payloadAddresses(payload: unknown) {
+  if (!payload || typeof payload !== "object") return [];
+  const drafts = (payload as { drafts?: unknown }).drafts;
+  if (!Array.isArray(drafts)) return [];
+  return drafts.flatMap((draft) => {
+    if (!draft || typeof draft !== "object") return [];
+    const to = (draft as { message?: { to?: unknown } }).message?.to;
+    return typeof to === "string" ? [to] : [];
+  });
+}
