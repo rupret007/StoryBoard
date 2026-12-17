@@ -2,6 +2,7 @@
 
 import {
   bookingFollowUpCadencePatchSchema,
+  describeTaskDueDate,
   followUpCadenceStepLabel,
   followUpCadenceSummary,
   operatorActionErrorMessage,
@@ -46,7 +47,7 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
   const due = rows.filter((row) => row.due);
   const waiting = rows.filter((row) => row.reason === "approval_pending").length;
   const done = rows.filter((row) => row.reason === "sequence_complete").length;
-  const manual = rows.filter((row) => row.reason === "reply_tracking_unavailable");
+  const manual = rows.filter((row) => row.reason === "reply_tracking_unavailable" || row.reason === "manual_send_reported");
   const mismatch = rows.filter((row) => row.reason === "sender_mismatch");
 
   async function prepare() {
@@ -145,11 +146,24 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
             ))}
             {due.length > 10 ? <li>and {due.length - 10} more</li> : null}
           </ul>
-        ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No follow-ups are due today.</p>}
+        ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No follow-ups are ready to prepare.</p>}
         {manual.length ? (
-          <p className="mt-3 text-sm text-[var(--text-secondary)]">
-            {manual.length} pitch{manual.length === 1 ? " needs" : "es need"} manual follow-up in the original mailbox after checking for replies.
-          </p>
+          <div className="mt-3 text-sm text-[var(--text-secondary)]">
+            <p>{manual.length} pitch{manual.length === 1 ? " needs" : "es need"} manual follow-up. Check the original mailbox for replies before contacting anyone.</p>
+            <ul className="mt-2 space-y-1">
+              {manual.map((row) => {
+                const dueDate = describeTaskDueDate(row.followUpDueAt);
+                return (
+                  <li key={row.recipientId}>
+                    <a className="inline-flex min-h-11 items-center underline" href={`#campaign-recipient-${row.recipientId}`}>
+                      {row.prospectName} · {row.campaignName}
+                    </a>
+                    {dueDate ? <span className="ml-2">Due {dueDate.label}</span> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ) : null}
         {mismatch.length ? (
           <p className="mt-3 text-sm text-[var(--text-secondary)]">

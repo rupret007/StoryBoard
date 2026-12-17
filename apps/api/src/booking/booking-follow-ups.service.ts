@@ -41,7 +41,7 @@ const SCHEDULED_SOURCE_PREFIX = "campaign_follow_up_schedule:";
 const SCHEDULED_ACTOR = "campaign follow-up scheduler";
 
 const recipientInclude = {
-  campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true } },
+  campaign: { select: { id: true, name: true, artistId: true, deliveryMode: true, status: true } },
   prospect: { select: { id: true, name: true, city: true, region: true, country: true, opportunityId: true } },
   contact: { select: { id: true, fullName: true, email: true } },
   opportunity: { select: { id: true, stage: true, title: true } },
@@ -64,7 +64,7 @@ export type FollowUpRow = {
   followUpDueAt: string | null;
   due: boolean;
   step: number | null;
-  reason: FollowUpStopReason | "reply_tracking_unavailable" | "sender_mismatch" | null;
+  reason: FollowUpStopReason | "manual_send_reported" | "reply_tracking_unavailable" | "sender_mismatch" | null;
 };
 
 @Injectable()
@@ -96,6 +96,9 @@ export class BookingFollowUpsService {
   }
 
   private decide(row: RecipientRow, optOuts: Parameters<typeof isBookingOptedOut>[1], doNotContact: ReadonlyMap<string, string>, now: Date, sender?: GmailReplyTracking) {
+    if (row.campaign.status === BookingCampaignStatus.closed) {
+      return { due: false as const, reason: "closed_out" as const };
+    }
     const email = row.contact?.email ?? null;
     const pendingFollowUpApproval = row.deliveries.some((delivery) =>
       delivery.status === BookingCampaignDeliveryStatus.pending &&
@@ -116,6 +119,11 @@ export class BookingFollowUpsService {
     const original = row.deliveries.findLast((delivery) =>
       (delivery.status === BookingCampaignDeliveryStatus.sent || delivery.status === BookingCampaignDeliveryStatus.drafted) &&
       !isFollowUpPayload(delivery.approval.payload));
+    // A member's report is not provider evidence. Check the original mailbox
+    // manually before any further contact, even if a Gmail draft had a thread.
+    if ((decision.due || decision.reason === "approval_pending") && row.manualSendReportedAt) {
+      return { due: false as const, reason: "manual_send_reported" as const };
+    }
     if (decision.due || decision.reason === "approval_pending") {
       const saved = savedGmailReplyTracking(original?.approval.payload);
       if (saved?.kind === "manual" || saved?.kind === "untracked") {

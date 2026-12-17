@@ -684,3 +684,49 @@ test("the selected personal sender is reflected in follow-up lists and preparati
   await assert.rejects(ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id),
     /Choose recipients whose follow-up is due/);
 });
+
+
+test("member-reported sends require a manual mailbox check and never prepare follow-up approvals", async () => {
+  const ctx = await setup("draft_only");
+  const artistId = ctx.artist.id;
+  const manual = await pitchedVenue(ctx, "Example Manual Room", { status: "drafted" });
+  const clean = await pitchedVenue(ctx, "Example Tracked Room");
+  await client.bookingCampaignDelivery.updateMany({
+    where: { artistId, recipientId: manual.recipient.id },
+    data: { status: "drafted", sentAt: null }
+  });
+  await client.bookingCampaignRecipient.update({
+    where: { id: manual.recipient.id }, data: { manualSendReportedAt: new Date() }
+  });
+  const rows = new Map((await ctx.followUps.list(artistId)).map((row) => [row.recipientId, row]));
+  assert.deepEqual([rows.get(manual.recipient.id).due, rows.get(manual.recipient.id).reason], [false, "manual_send_reported"]);
+  assert.equal(rows.get(clean.recipient.id).due, true);
+  await assert.rejects(ctx.followUps.prepare(artistId, { recipientIds: [manual.recipient.id] }, ctx.operator.email, ctx.operator.id),
+    /Choose recipients whose follow-up is due/);
+  const prepared = await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id);
+  assert.equal(prepared.prepared, 1);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+  await client.bookingCampaign.update({ where: { id: ctx.campaign.id }, data: { status: "closed" } });
+  const closed = (await ctx.followUps.list(artistId)).find((row) => row.recipientId === manual.recipient.id);
+  assert.deepEqual([closed.due, closed.reason], [false, "closed_out"]);
+  assert.equal((await ctx.followUps.prepare(artistId, {}, ctx.operator.email, ctx.operator.id)).prepared, 0);
+});
+
+
+test("a reported send blocks an already prepared follow-up before execution", async () => {
+  const ctx = await setup("draft_only");
+  const artistId = ctx.artist.id;
+  const venue = await pitchedVenue(ctx, "Example Pending Room");
+  const prepared = await ctx.followUps.prepare(artistId, { recipientIds: [venue.recipient.id] }, ctx.operator.email, ctx.operator.id);
+  const approvalId = prepared.approvals[0].approval.id;
+  await ctx.approvals.approve(artistId, approvalId, ctx.operator.email, ctx.operator.id);
+  // Simulate an inconsistent historical row. The normal report endpoint
+  // refuses pending deliveries, but execution must still recheck the report.
+  await client.bookingCampaignRecipient.update({
+    where: { id: venue.recipient.id }, data: { manualSendReportedAt: new Date() }
+  });
+  const row = (await ctx.followUps.list(artistId)).find((item) => item.recipientId === venue.recipient.id);
+  assert.deepEqual([row.due, row.reason], [false, "manual_send_reported"]);
+  await assert.rejects(ctx.approvals.executeApproved(artistId, approvalId, ctx.operator.email, { actorOperatorId: ctx.operator.id }), /Nothing was sent/);
+  assert.deepEqual([ctx.gmail.sent.length, ctx.gmail.drafted.length], [0, 0]);
+});
