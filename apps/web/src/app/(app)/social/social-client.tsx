@@ -9,7 +9,8 @@ import {
   socialApproveAndPostBlockReason,
   socialApproveBlockReason,
   socialReceiptLabel,
-  SOCIAL_APPROVAL_UNCERTAIN
+  SOCIAL_APPROVAL_UNCERTAIN,
+  type SocialVoiceKey
 } from "@storyboard/shared";
 import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
 import { useRef, useState } from "react";
@@ -74,7 +75,20 @@ export type SocialPost = {
 export type SocialWorkspace = {
   artist: { id: string; name: string };
   voiceLabel: string;
+  voice?: {
+    voiceKey: SocialVoiceKey;
+    source: "saved" | "seed";
+    toneDescription: string;
+    toneRules: string[];
+    bannedPhrases: string[];
+    bannedTopics: string[];
+    emojiTolerance: number;
+    confirmedFacts: string[];
+  };
   adapterMode: "mock" | "real";
+  bandAdapterMode?: "mock" | "real";
+  demoLocked?: boolean;
+  metricool?: { blogId: string; verifiedAt: string; verifiedBy: string } | null;
   connect: { meta: boolean; youtube_publish: boolean; tiktok: boolean };
   accounts: Array<{
     platform: string;
@@ -101,12 +115,14 @@ export function SocialClient({
   artistId,
   canManage,
   isOwner,
-  initial
+  initial,
+  showAccounts = true
 }: {
   artistId: string | null;
   canManage: boolean;
   isOwner: boolean;
   initial: SocialWorkspace | null;
+  showAccounts?: boolean;
 }) {
   const apiFetch = scopedApiFetch(artistId);
   const [workspace, setWorkspace] = useState(initial);
@@ -118,6 +134,8 @@ export function SocialClient({
   const [localFileName, setLocalFileName] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [handoffText, setHandoffText] = useState("");
+  const [handoffError, setHandoffError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [eventId, setEventId] = useState("");
   const [busy, setBusy] = useState<"drop" | "post" | "upload" | null>(null);
@@ -641,6 +659,26 @@ export function SocialClient({
             ))}
           </div>
           <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
+            {isOwner && ["approved", "executed", "simulated", "scheduled_in_metricool", "private_upload", "draft_only"].includes(activePost.approval?.status ?? activePost.status) ? (
+              <button
+                type="button"
+                className="mb-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold sm:mb-0 sm:mr-2 sm:w-auto"
+                data-testid="social-metricool-handoff"
+                onClick={() => void (async () => {
+                  setHandoffError("");
+                  try {
+                    const result = await apiFetch<{ payload: unknown; bundles: Array<{ network: string; text: string }>; notice: string }>("/social/posts/" + activePost.id + "/metricool-handoff", { method: "POST", json: {} });
+                    const lines = [result.notice, "", JSON.stringify(result.payload, null, 2), "", ...result.bundles.map((row) => `${row.network}\n${row.text}`)];
+                    setHandoffText(lines.join("\n"));
+                  } catch (failure) {
+                    setHandoffText("");
+                    setHandoffError(failure instanceof Error ? failure.message : "The Metricool handoff was not created. Nothing was scheduled.");
+                  }
+                })()}
+              >
+                Copy Metricool handoff
+              </button>
+            ) : null}
             <button
               type="button"
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 sm:w-auto"
@@ -659,6 +697,8 @@ export function SocialClient({
               disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
             />
           </div>
+          {handoffError ? <p className="mt-3 text-sm text-[var(--danger)]" role="alert">{handoffError}</p> : null}
+          {handoffText ? <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap text-xs text-[var(--text-secondary)]" data-testid="social-metricool-handoff-text">{handoffText}</pre> : null}
         </SurfaceCard>
       ) : (
         <EmptyState
@@ -717,7 +757,7 @@ export function SocialClient({
         )}
       </SurfaceCard>
 
-      <SurfaceCard data-testid="social-connect-accounts">
+      {showAccounts ? <SurfaceCard data-testid="social-connect-accounts">
         <div className="flex items-center gap-2">
           <Link2 className="h-4 w-4 text-[var(--accent)]" />
           <h3 className="text-base font-semibold">Connect accounts</h3>
@@ -728,8 +768,7 @@ export function SocialClient({
         <dl className="mt-4 grid gap-3 sm:grid-cols-3">
           {[
             { provider: "meta" as const, label: "Facebook / Instagram", ready: workspace.connect.meta },
-            { provider: "youtube_publish" as const, label: "YouTube upload", ready: workspace.connect.youtube_publish },
-            { provider: "tiktok" as const, label: "TikTok inbox draft", ready: workspace.connect.tiktok }
+            { provider: "youtube_publish" as const, label: "YouTube upload", ready: workspace.connect.youtube_publish }
           ].map((row) => (
             <div key={row.provider} className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <dt className="text-sm font-medium">{row.label}</dt>
@@ -765,7 +804,7 @@ export function SocialClient({
             ))}
           </ul>
         ) : null}
-      </SurfaceCard>
+      </SurfaceCard> : null}
     </div>
   );
 }

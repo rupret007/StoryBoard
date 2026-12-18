@@ -123,15 +123,23 @@ test("Meta callback binds Page and Instagram credentials to the actual selected 
   assert.deepEqual(h.saved.accounts.map((account) => account.create.externalAccountId), ["page-stalemate", "ig-stalemate"]);
 });
 
-test("Meta callback refuses to silently select the first of several Pages", async () => {
+test("Meta callback stores a short-lived Page picker instead of binding the first of several Pages", async () => {
   const h = harness();
-  const redirect = await withFetch(async (url) => String(url).includes("/me/accounts")
-    ? response({ data: [{ id: "page-one", name: "Stalemate", access_token: "synthetic-one" }, { id: "page-two", name: "Rad Dad", access_token: "synthetic-two" }] })
-    : response({ access_token: "synthetic-user" }),
-  () => h.controller.metaCallback("code", h.state, undefined, {}, h.reply));
-  assert.match(redirect, /connect_failed$/);
+  h.controller.prisma = { client: { socialPageSelection: { create: async () => ({ id: "selection-stalemate" }) }, auditEvent: { create: async (input) => { h.saved.audits.push(input); } } } };
+  const redirect = await withFetch(async (url, init) => {
+    const path = String(url);
+    if (path.includes("/me/accounts")) {
+      assert.equal(init?.headers?.Authorization, "Bearer synthetic-user");
+      assert.equal(path.includes("access_token="), false);
+      return response({ data: [{ id: "page-stalemate", name: "Stalemate", access_token: "synthetic-one" }, { id: "page-raddad", name: "Rad Dad", access_token: "synthetic-two" }] });
+    }
+    return response({ access_token: "synthetic-user" });
+  }, () => h.controller.metaCallback("code", h.state, undefined, {}, h.reply));
+  assert.equal(redirect, "http://web.example/social?pagePicker=selection-stalemate");
   assert.equal(h.saved.connections.length, 0);
   assert.equal(h.saved.accounts.length, 0);
+  assert.equal(h.saved.audits[0].data.action, "social.connection.page_picker");
+  assert.equal(JSON.stringify(redirect).includes("synthetic"), false);
 });
 
 test("media upload responses expose only the authenticated file route", () => {

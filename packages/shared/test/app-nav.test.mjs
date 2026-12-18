@@ -98,6 +98,7 @@ test("desktop and phone navigation share Home, Shows, Booking, Approvals, and Mo
     const expected = shared.APP_NAV_LINKS.filter(({ href }) => showTeamLink || href !== "/team");
     assert.deepEqual(mobile.map(({ href }) => href).sort(), expected.map(({ href }) => href).sort());
     assert.ok(mobile.every(({ href, label }) => label === expected.find((item) => item.href === href)?.label));
+    assert.equal(more[0]?.href, "/social");
     assert.ok(more.some(({ href }) => href === "/help/glossary"));
     assert.ok(more.every(({ tier }) => tier === "advanced"));
   }

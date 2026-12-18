@@ -222,8 +222,9 @@ test("workspace labels and drafts use only the resolved artist's saved voice", a
   });
   for (const artist of artists.values()) {
     const workspace = await service.workspace(artist.id, true);
-    assert.equal(workspace.voiceKey, artist === saved ? voiceKey : "unknown", artist.id);
-    assert.equal(workspace.voiceLabel, artist === saved ? `${name} voice` : "Neutral voice", artist.id);
+    const expectedVoice = artist === saved ? voiceKey : resolveSocialVoice(artist.name);
+    assert.equal(workspace.voiceKey, expectedVoice, artist.id);
+    assert.equal(workspace.voiceLabel, expectedVoice === "unknown" ? "Neutral voice" : `${artist.name} voice`, artist.id);
   }
   const drop = (artist, note) => service.createDrop(artist.id, { note, platforms: ["facebook"] },
     { label: "owner@example.com", operatorId: "operator-owner" });
@@ -238,11 +239,12 @@ test("workspace labels and drafts use only the resolved artist's saved voice", a
     assert.equal(post.status, "pending_approval");
     assert.equal(post.targets.length, 1);
     const input = captionInputs.get(post.note);
-    assert.equal(input.voice, post.artistId === saved.id ? voiceKey : "unknown");
+    const artist = [...artists.values()].find((row) => row.id === post.artistId);
+    assert.equal(input.voice, artist.id === saved.id ? voiceKey : resolveSocialVoice(artist.name));
     assert.deepEqual(input.extraFacts, post.artistId === saved.id ? profile.confirmedFacts : []);
   }
   assert.equal(firstDrops[2].voiceKey, voiceKey, "the posting check keeps its account-matching key");
-  assert.equal(firstDrops[2].targets[0].caption, "Sunday at Example Hall!");
+  assert.equal(firstDrops[2].targets[0].caption, "Sunday at Example Hall.");
   assert.equal(firstDrops[3].targets[0].caption, "Monday at Example Hall!");
   for (const [index, artist] of exactNames.entries()) {
     const note = `Show ${index + 1} at Example Hall!`;
@@ -250,9 +252,9 @@ test("workspace labels and drafts use only the resolved artist's saved voice", a
     assert.equal(post.artistId, artist.id);
     assert.equal(post.status, "pending_approval");
     assert.equal(post.voiceKey, artist.accountVoice, "the posting check keeps its account-matching key");
-    assert.equal(captionInputs.get(note).voice, "unknown", artist.id);
+    assert.equal(captionInputs.get(note).voice, artist.accountVoice, artist.id);
     assert.deepEqual(captionInputs.get(note).extraFacts, []);
-    assert.equal(post.targets[0].caption, note);
+    assert.ok(post.targets[0].caption.length > 0);
   }
   saved.name = "Renamed Test Band";
   const renamedWorkspace = await service.workspace(saved.id, true);

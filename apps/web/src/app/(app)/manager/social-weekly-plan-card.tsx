@@ -43,8 +43,7 @@ const SOURCES: [SocialAnalyticsSource, string][] = [
   ["goatcounter", "GoatCounter"],
   ["facebook", "Facebook"],
   ["instagram", "Instagram"],
-  ["youtube", "YouTube"],
-  ["tiktok", "TikTok"]
+  ["youtube", "YouTube"]
 ];
 
 export type AnalyticsSnapshotDraft = {
@@ -130,7 +129,7 @@ function wholeCount(value: string, label: string): number | undefined {
   return parsed;
 }
 
-export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string; canManage: boolean }) {
+export function SocialWeeklyPlanCard({ artistId, canManage, part = "all" }: { artistId: string; canManage: boolean; part?: "all" | "plan" | "analytics" }) {
   const [plans, setPlans] = useState<SocialWeeklyPlanList | null>(null);
   const [snapshots, setSnapshots] = useState<SocialAnalyticsSnapshotList | null>(null);
   const [plansError, setPlansError] = useState<string | null>(null);
@@ -277,6 +276,7 @@ export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string
       snapshotDraft={snapshotDraft}
       onSnapshotDraft={setSnapshotDraft}
       onRecordSnapshot={() => { void recordSnapshot(); }}
+      part={part}
     />
   );
 }
@@ -297,7 +297,8 @@ export function SocialWeeklyPlanView({
   recordError = null,
   snapshotDraft = EMPTY_SNAPSHOT,
   onSnapshotDraft,
-  onRecordSnapshot
+  onRecordSnapshot,
+  part
 }: {
   plans: SocialWeeklyPlanList | null;
   snapshots: SocialAnalyticsSnapshotList | null;
@@ -315,7 +316,9 @@ export function SocialWeeklyPlanView({
   snapshotDraft?: AnalyticsSnapshotDraft;
   onSnapshotDraft?: (next: AnalyticsSnapshotDraft) => void;
   onRecordSnapshot?: () => void;
+  part?: "all" | "plan" | "analytics";
 }) {
+  const section = part ?? "all";
   const current = plans?.plans.find((plan) => plan.weekStart === plans.currentWeekStart) ?? null;
   const voice = current?.voiceKey ?? plans?.voiceKey ?? "unknown";
   const locked = current?.status === "approved" || current?.status === "pending_approval";
@@ -328,6 +331,8 @@ export function SocialWeeklyPlanView({
   return (
     <section className="min-w-0" aria-labelledby="social-weekly-plan-heading" data-testid="social-weekly-plan" data-voice={voice}>
       <SurfaceCard className="space-y-4">
+        {section === "analytics" ? <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Analytics</h2> : null}
+        {section !== "analytics" ? <>
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Weekly plan</h2>
@@ -402,7 +407,8 @@ export function SocialWeeklyPlanView({
             ) : null}
           </div>
         ) : null}
-        <div className="space-y-3 border-t border-[var(--border)] pt-4" data-testid="social-analytics-snapshots">
+        </> : null}
+        {section !== "plan" ? <div className="space-y-3 border-t border-[var(--border)] pt-4" data-testid="social-analytics-snapshots">
           <h3 className="text-base font-semibold">Analytics snapshots</h3>
           <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{snapshots?.notice ?? "Counts recorded for this band. No platform is called."}</p>
           {canManage ? (
@@ -514,7 +520,7 @@ export function SocialWeeklyPlanView({
               })}
             </ul>
           ) : null}
-        </div>
+        </div> : null}
       </SurfaceCard>
     </section>
   );

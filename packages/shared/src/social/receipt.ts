@@ -51,6 +51,7 @@ export function socialReceiptLabel(target: SocialReceiptTarget): string {
     case "private_upload": return "Private upload — not public";
     case "processing": return "Processing — publication unconfirmed";
     case "draft_only": return "Inbox draft — finish in TikTok";
+    case "scheduled_in_metricool": return "Scheduled in Metricool — not posted from StoryBoard";
     case "posted": return target.externalPostId ? "Public post confirmed" : "Publication unconfirmed";
     case "sending": return "Send started — outcome unconfirmed";
     case "unknown": return "Outcome unknown — check the platform before any new approval";

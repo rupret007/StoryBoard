@@ -7,6 +7,34 @@ import { scopedApiFetch } from "@/lib/api";
 
 const LIST_CAP = 5;
 
+export function SocialStatusLinkCard({ artistId }: { artistId: string }) {
+  const [panel, setPanel] = useState<SocialStatusPanel | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    scopedApiFetch(artistId)<SocialStatusPanel>("/manager/social-status", { signal: controller.signal })
+      .then((value) => { if (active) setPanel(value); })
+      .catch((failure: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setError(failure instanceof Error ? failure.message : "Social status could not be loaded.");
+      });
+    return () => { active = false; controller.abort(); };
+  }, [artistId]);
+
+  return (
+    <section className="min-w-0" aria-labelledby="social-status-heading" data-testid="social-status">
+      <SurfaceCard className="space-y-3">
+        <h2 id="social-status-heading" className="text-lg font-semibold">Social status</h2>
+        {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
+        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{panel?.scheduleNote ?? "Checking recorded posts for this band."}</p>
+        <a className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline" href="/social">Open Social</a>
+      </SurfaceCard>
+    </section>
+  );
+}
+
 export function SocialStatusCard({ artistId }: { artistId: string }) {
   const [panel, setPanel] = useState<SocialStatusPanel | null>(null);
   const [error, setError] = useState<string | null>(null);

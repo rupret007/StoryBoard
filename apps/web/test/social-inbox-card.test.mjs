@@ -194,11 +194,14 @@ test("a viewer can read and cannot record, draft, or approve", () => {
   const form = view({ onRecord() { recorded += 1; } });
   elements(form).find((node) => node.props?.["data-testid"] === "record-social-inbox-form").props.onSubmit({ preventDefault() {} });
   assert.equal(recorded, 1);
-  assert.match(text(form), /TikTok/);
+  assert.doesNotMatch(text(form), /TikTok/);
   assert.match(text(form), /does not call Facebook/);
 });
 
-test("Manager renders the social inbox card for the open band", () => {
-  const page = readFileSync(new URL("../src/app/(app)/manager/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /SocialInboxCard key=\{`\$\{activeArtistId\}-inbox`\} artistId=\{activeArtistId\} canManage=\{canManage\}/);
+test("Social hub renders the inbox and Manager keeps one status link", () => {
+  const manager = readFileSync(new URL("../src/app/(app)/manager/page.tsx", import.meta.url), "utf8");
+  const hub = readFileSync(new URL("../src/app/(app)/social/social-hub.tsx", import.meta.url), "utf8");
+  assert.match(manager, /SocialStatusLinkCard/);
+  assert.doesNotMatch(manager, /SocialInboxCard/);
+  assert.match(hub, /SocialInboxCard artistId=\{artistId\} canManage=\{canManage\}/);
 });

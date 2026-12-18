@@ -201,6 +201,12 @@ enum SocialPlatform {
   tiktok
 }
 
+/// Per-band and per-account publish mode. Real still requires the server flag.
+enum SocialAdapterMode {
+  mock
+  real
+}
+
 /// Where a pasted analytics snapshot came from. GoatCounter is not a publish target.
 enum SocialAnalyticsSource {
   goatcounter
@@ -208,6 +214,7 @@ enum SocialAnalyticsSource {
   instagram
   youtube
   tiktok
+  metricool
 }
 
 enum SocialVoiceKey {
@@ -247,6 +254,7 @@ enum SocialPostStatus {
   private_upload
   processing
   unknown
+  scheduled_in_metricool
 }
 
 enum SocialTargetStatus {
@@ -262,6 +270,7 @@ enum SocialTargetStatus {
   private_upload
   processing
   unknown
+  scheduled_in_metricool
 }
 
 enum SocialSendOutcome {
@@ -580,6 +589,10 @@ model Artist {
   telegramUrgentEnabled       Boolean                      @default(false)
   telegramChatId              String?
   telegramNotifyCategories    Json?
+  /// Band opt-in for live social publishing. Demo Band is forced back to mock in code.
+  socialAdapterMode           SocialAdapterMode            @default(mock)
+  /// Band social settings, including metricool { blogId, verifiedAt, verifiedBy }.
+  socialMetadata              Json?
   createdAt                   DateTime                     @default(now())
   updatedAt                   DateTime                     @updatedAt
   venues                      Venue[]
@@ -658,6 +671,7 @@ model Artist {
   socialInboxItems            SocialInboxItem[]
   socialWeeklyPlans           SocialWeeklyPlan[]
   socialAnalyticsSnapshots    SocialAnalyticsSnapshot[]
+  socialPageSelections        SocialPageSelection[]
   grokBotEscalations          GrokBotEscalation[]
   replyVoice                  BandReplyVoice?
   networkConnections          NetworkConnection[]
@@ -2277,6 +2291,20 @@ model SocialCaptionDailyUsage {
   calls Int
 }
 
+/// Short-lived Facebook Page choices. Tokens stay in the encrypted payload.
+model SocialPageSelection {
+  id               String    @id @default(cuid())
+  artistId         String
+  operatorId       String
+  encryptedPayload String
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  artist           Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, operatorId, expiresAt])
+}
+
 model SocialVoiceProfile {
   id               String         @id @default(cuid())
   artistId         String         @unique
@@ -2303,6 +2331,7 @@ model SocialAccount {
   scopes             String[]
   handle             String?
   metadata           Json?
+  adapterMode        SocialAdapterMode @default(mock)
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
   artist             Artist          @relation(fields: [artistId], references: [id], onDelete: Cascade)
@@ -2343,6 +2372,8 @@ model SocialPost {
   status              SocialPostStatus @default(draft)
   captionSource       SocialCaptionSource @default(template)
   captionNotice       String?
+  /// Set only after an owner records a Metricool post id. This is not a public post.
+  metricoolPostId     String?
   createdByOperatorId String?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt

@@ -11,6 +11,9 @@ export function socialApproveAndPostBlockReason(input: {
   if (status === "posted") {
     return "This drop already posted. Draft a new one instead of sending again.";
   }
+  if (status === "scheduled_in_metricool") {
+    return "This drop is already recorded in Metricool. It was not posted from StoryBoard.";
+  }
   if (status === "posting") {
     return "This drop is already posting. Refresh status and review its recorded outcome.";
   }

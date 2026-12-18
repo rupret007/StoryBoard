@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import {
+  resolveBandSocialVoice,
   SHOW_PROMOTION_APPROVAL,
   SHOW_PROMOTION_TASK_PREFIX,
   buildShowPromotion,
@@ -59,7 +60,10 @@ export class ShowPromotionService {
     const facts = {
       ...event,
       bandName: event.artist.name,
-      voice: event.artist.socialVoiceProfile?.voiceKey ?? "unknown" as const
+      voice: resolveBandSocialVoice({
+        bandName: event.artist.name,
+        saved: event.artist.socialVoiceProfile
+      }).voiceKey
     };
     const base = generate(facts);
     const factsRevision = fingerprint(base);

@@ -16,6 +16,10 @@ async function setup(page: Page) {
   const fresh = await (await page.request.get(`${api}/auth/me`)).json();
   const artistId = fresh.currentArtistId;
   expect(artistId).toBeTruthy();
+  const demo = await page.request.post(`${api}/social/demo-accounts`, {
+    headers: { origin: web, "x-artist-id": artistId }
+  });
+  expect(demo.ok(), await demo.text()).toBe(true);
   await page.goto("/social");
   return artistId as string;
 }
@@ -40,7 +44,7 @@ test("owner approval with a lost response remains a single simulated send after 
   await expect(page.locator("p[role='alert']")).toContainText("A send may have started");
   await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
   await page.getByRole("button", { name: "Refresh status", exact: true }).click();
-  for (const platform of ["facebook", "instagram", "youtube", "tiktok"]) {
+  for (const platform of ["facebook", "instagram", "youtube"]) {
     await expect(page.getByTestId(`social-receipt-${platform}`)).toContainText("Simulated — nothing sent");
   }
   await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
@@ -51,7 +55,7 @@ test("owner approval with a lost response remains a single simulated send after 
   expect(replay.ok(), await replay.text()).toBe(true);
   const posted = await replay.json();
   expect(posted.status).toBe("simulated");
-  expect(posted.sendLogs).toHaveLength(4);
+  expect(posted.sendLogs).toHaveLength(3);
   expect(posted.sendLogs.every((log: { outcome: string }) => log.outcome === "simulated")).toBe(true);
   await page.reload();
   await page.getByRole("button", { name: "Rehearsal clip", exact: true }).click();

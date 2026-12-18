@@ -1,10 +1,14 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
+  clampSocialMediaTokenTtl,
+  issueSocialMediaPublicToken,
+  requireSocialApiUrl,
   SOCIAL_MEDIA_CHUNK_SIZE,
+  SOCIAL_MEDIA_TOKEN_DEFAULT_SECONDS,
+  verifySocialMediaPublicToken,
   assertSocialMediaLimits,
   nextReceivedBytes,
   parseSocialContentRange,
@@ -180,21 +184,28 @@ export class SocialMediaService {
   }
 
   hostedUrl(assetId: string): string {
-    const apiUrl = (this.config.get<string>("API_URL") ?? "http://localhost:4000").replace(/\/$/, "");
+    const apiUrl = requireSocialApiUrl({
+      apiUrl: this.config.get<string>("API_URL"),
+      adapterMode: this.config.get<string>("SOCIAL_ADAPTER") === "real" ? "real" : "mock"
+    });
     return `${apiUrl}/social/media/${assetId}/public/${this.publicToken(assetId)}`;
   }
 
-  publicToken(assetId: string): string {
-    return createHmac("sha256", this.config.getOrThrow<string>("SESSION_SECRET"))
-      .update(`social-media:${assetId}`)
-      .digest("hex")
-      .slice(0, 32);
+  publicToken(assetId: string, nowMs = Date.now()): string {
+    return issueSocialMediaPublicToken(this.sessionSecret(), assetId, nowMs, this.tokenTtl());
   }
 
-  private verifyPublicToken(assetId: string, token: string): boolean {
-    const expected = Buffer.from(this.publicToken(assetId));
-    const actual = Buffer.from(token);
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  private verifyPublicToken(assetId: string, token: string, nowMs = Date.now()): boolean {
+    return verifySocialMediaPublicToken(this.sessionSecret(), assetId, token, nowMs);
+  }
+
+  private sessionSecret(): string {
+    return this.config.getOrThrow<string>("SESSION_SECRET");
+  }
+
+  private tokenTtl(): number {
+    const raw = Number(this.config.get?.<string>("SOCIAL_MEDIA_TOKEN_TTL_SECONDS"));
+    return clampSocialMediaTokenTtl(Number.isFinite(raw) && raw > 0 ? raw : SOCIAL_MEDIA_TOKEN_DEFAULT_SECONDS);
   }
 
   private assertSafeToServe(asset: { mimeType: string; filename: string; byteSize: number; receivedBytes: number; uploadStatus: string }) {

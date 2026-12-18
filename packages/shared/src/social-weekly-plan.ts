@@ -13,14 +13,16 @@ import {
   type GoatCounterSiteCode,
   type PrelaunchBaselineKind
 } from "./prelaunch-analytics";
-import { containsBannedPhrase, resolveSocialVoice, SOCIAL_VOICE_KEYS, stripBannedPhrases, type SocialVoiceKey } from "./social";
+import { containsBannedPhrase, resolveBandSocialVoice, SOCIAL_VOICE_KEYS, stripBannedPhrases, type SocialVoiceKey } from "./social";
 
 export const SOCIAL_WEEKLY_PLAN_VERSION = "social_weekly_plan_v1" as const;
 export const SOCIAL_ANALYTICS_SNAPSHOT_VERSION = "social_analytics_snapshot_v1" as const;
 export const SOCIAL_WEEKLY_PLAN_APPROVAL_VERSION = "social_weekly_plan_approval_v1" as const;
 /** Local authorization for one weekly-plan item. Not an executable send. */
 export const SOCIAL_WEEKLY_PLAN_APPROVAL_ACTION = "social_weekly_plan_item" as const;
-export const SOCIAL_ANALYTICS_SOURCES = ["goatcounter", "facebook", "instagram", "youtube", "tiktok"] as const;
+export const SOCIAL_ANALYTICS_SOURCES = ["goatcounter", "facebook", "instagram", "youtube", "tiktok", "metricool"] as const;
+/** Paste form and composer defaults. TikTok stays readable on old rows. Metricool arrives from the bridge. */
+export const SOCIAL_ANALYTICS_PASTE_SOURCES = ["goatcounter", "facebook", "instagram", "youtube"] as const;
 export type SocialAnalyticsSource = (typeof SOCIAL_ANALYTICS_SOURCES)[number];
 export const SOCIAL_ANALYTICS_CADENCES = ["baseline", "weekly"] as const;
 export type SocialAnalyticsCadence = (typeof SOCIAL_ANALYTICS_CADENCES)[number];
@@ -634,7 +636,8 @@ const PLATFORM_LABEL: Record<SocialAnalyticsSource, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
   youtube: "YouTube",
-  tiktok: "TikTok"
+  tiktok: "TikTok",
+  metricool: "Metricool"
 };
 
 function cadenceLabel(cadence: SocialAnalyticsCadence | null): string | null {
@@ -699,8 +702,10 @@ export function presentSocialAnalyticsSnapshotList(input: {
 }
 
 export function resolveWeeklyPlanVoice(profileVoice: string | null | undefined, bandName: string): SocialVoiceKey {
-  if (profileVoice === "stalemate" || profileVoice === "rad_dad" || profileVoice === "unknown") return profileVoice;
-  return resolveSocialVoice(bandName);
+  return resolveBandSocialVoice({
+    bandName,
+    saved: profileVoice ? { voiceKey: profileVoice } : null
+  }).voiceKey;
 }
 
 export function socialWeeklyPlanItemSourceKey(planId: string, itemId: string): string {

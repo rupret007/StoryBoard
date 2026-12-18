@@ -7,6 +7,7 @@ import {
   bandInstantDay,
   bandTimeZone,
   scrubCopiedField,
+  socialScheduleNote,
   showPromotionHref,
   socialReceiptIsConfirmedPublic,
   socialReceiptLabel,
@@ -20,7 +21,7 @@ const DAY_MS = 86_400_000;
 const SOCIAL_HREF = "/social";
 const SHOWN = 5;
 const WINDOW_DAYS = 14;
-const NOT_PUBLIC = new Set(["simulated", "private_upload", "processing", "draft_only"]);
+const NOT_PUBLIC = new Set(["simulated", "private_upload", "processing", "draft_only", "scheduled_in_metricool"]);
 const STUCK = new Set(["unknown", "failed", "sending", "refused"]);
 const PLATFORM_LABEL: Record<string, string> = {
   facebook: "Facebook",
@@ -28,7 +29,6 @@ const PLATFORM_LABEL: Record<string, string> = {
   youtube: "YouTube",
   tiktok: "TikTok"
 };
-const SCHEDULE_NOTE = "Metricool and native platform schedules aren't visible yet.";
 const EMPTY_NOTE = "No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded for this band.";
 
 export type SocialStatusEvidence = {
@@ -180,6 +180,7 @@ export function presentSocialStatus(input: {
   approvals?: SocialStatusApproval[] | null;
   tasks?: SocialStatusTask[] | null;
   snapshots?: SocialStatusSnapshot[] | null;
+  metricool?: { blogId: string } | null;
 }): SocialStatusRead {
   const artistId = input.artistId;
   const now = input.now;
@@ -189,6 +190,7 @@ export function presentSocialStatus(input: {
   const stuckItems: SocialStatusPanel["stuckReceipts"]["items"] = [];
   const notPublic: string[] = [];
   const seenReceipt = new Set<string>();
+  let scheduledInMetricool = 0;
 
   for (const post of rowsOf(input.posts)) {
     if (!sameBand(artistId, post.artistId)) continue;
@@ -203,6 +205,7 @@ export function presentSocialStatus(input: {
         externalPostId: latest.externalPostId ?? target.externalPostId ?? null,
         requestSummary: latest.requestSummary
       }) : null;
+      if ((target.status ?? "") === "scheduled_in_metricool") scheduledInMetricool += 1;
       const status = socialTargetReceiptStatus({
         status: target.status ?? "",
         externalPostId: target.externalPostId ?? null
@@ -349,7 +352,7 @@ export function presentSocialStatus(input: {
     promotionKit: { count: kitItems.length, items: kitItems },
     empty: !hasDetail,
     emptyDetail: EMPTY_NOTE,
-    scheduleNote: SCHEDULE_NOTE
+    scheduleNote: socialScheduleNote(input.metricool, scheduledInMetricool)
   };
   const parts = [
     input.publishRequest ? "Nothing was posted." : "",
@@ -360,7 +363,7 @@ export function presentSocialStatus(input: {
     section("Not counted as posted", notPublic),
     section("Promotion kit due in the next 14 days", kit),
     importLine ?? "",
-    SCHEDULE_NOTE,
+    socialScheduleNote(input.metricool, scheduledInMetricool),
     "Open /social"
   ].filter((part) => part !== "");
 

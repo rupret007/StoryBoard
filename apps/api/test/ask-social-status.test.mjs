@@ -88,7 +88,7 @@ test("an 11:30 p.m. Central kit task stays on the venue day and unconfirmed rece
   assert.match(read.answer, /Private upload — not public/);
   assert.match(read.answer, /Processing — publication unconfirmed/);
   assert.match(read.answer, /Last analytics import: Instagram · .+Jun 1, 2026/);
-  assert.match(read.answer, /Metricool and native platform schedules aren't visible yet/);
+  assert.match(read.answer, /No Metricool blog is saved for this band/);
   assert.ok(read.evidence.some((row) => row.id === "post-real" && row.href === "/social" && row.facts.confirmed === true));
   assert.equal(read.evidence.some((row) => row.facts.countedAsPosted === true), false);
   assert.equal(read.panel.externalWrites, false);
@@ -108,7 +108,7 @@ test("an 11:30 p.m. Central kit task stays on the venue day and unconfirmed rece
 
   const empty = presentSocialStatus({ artistId: "stalemate", now });
   assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded/);
-  assert.match(empty.answer, /Metricool and native platform schedules aren't visible yet/);
+  assert.match(empty.answer, /No Metricool blog is saved for this band/);
   assert.equal(empty.evidence[0]?.href, "/social");
   assert.equal(empty.panel.empty, true);
   assert.equal(empty.panel.daysDark, null);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
-  asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, scrubClipboardText, taskOverdueUtcCutoff,
+  asksToChangeDealOrHold, asksToPublishOrSchedule, bandToday, describeTaskDueDate, formatRecordedShowTime, holdState, readMetricoolBandRecord, scrubClipboardText, taskOverdueUtcCutoff,
   type AskStoryBoardAnswer, type AskStoryBoardProposal
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -299,11 +299,15 @@ export class AskStoryBoardService {
 
   private async socialStatus(artistId: string, question: string, now: Date): Promise<Answer> {
     const records = await loadSocialStatusRecords(this.prisma.client, artistId);
+    const artist = this.prisma.client.artist?.findUnique
+      ? await this.prisma.client.artist.findUnique({ where: { id: artistId }, select: { socialMetadata: true } })
+      : null;
     const read = presentSocialStatus({
       artistId,
       now,
       publishRequest: asksToPublishOrSchedule(question),
-      ...records
+      ...records,
+      metricool: readMetricoolBandRecord(artist?.socialMetadata)
     });
     return { answer: read.answer, evidence: read.evidence };
   }

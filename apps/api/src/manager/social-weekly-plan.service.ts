@@ -6,6 +6,7 @@ import {
   buildSocialWeeklyPlan,
   bindPrelaunchSnapshot,
   buildPrelaunchAnalyticsReport,
+  readMetricoolBandRecord,
   parseSocialAnalyticsSnapshot,
   presentSocialAnalyticsSnapshotList,
   presentSocialWeeklyPlanList,
@@ -403,7 +404,7 @@ export class SocialWeeklyPlanService {
         metrics: view.metrics
       }] : [];
     });
-    return buildPrelaunchAnalyticsReport({ voiceKey: ctx.voiceKey, snapshots });
+    return buildPrelaunchAnalyticsReport({ voiceKey: ctx.voiceKey, snapshots, metricool: ctx.metricool });
   }
 
   private async listSnapshotsOn(db: PlanDb, artistId: string, now: Date): Promise<SocialAnalyticsSnapshotList> {
@@ -445,7 +446,7 @@ export class SocialWeeklyPlanService {
   }
 
   private async context(db: PlanDb, artistId: string, now: Date) {
-    const artist = await db.artist.findUnique({ where: { id: artistId }, select: { id: true, name: true } });
+    const artist = await db.artist.findUnique({ where: { id: artistId }, select: { id: true, name: true, socialMetadata: true } });
     if (!artist || artist.id !== artistId) throw new NotFoundException("Band not found");
     const [voice, upcoming, undatedConfirmedShows] = await Promise.all([
       db.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } }),
@@ -461,7 +462,8 @@ export class SocialWeeklyPlanService {
       voiceKey: resolveWeeklyPlanVoice(voice?.voiceKey, artist.name),
       timeZone,
       week: socialWeekForInstant(now, timeZone),
-      undatedConfirmedShows
+      undatedConfirmedShows,
+      metricool: readMetricoolBandRecord(artist.socialMetadata)
     };
   }
 }

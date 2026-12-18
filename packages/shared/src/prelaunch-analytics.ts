@@ -244,13 +244,35 @@ function historicalBaselinesFor(band: BandProfile): PrelaunchHistoricalBaseline[
   ];
 }
 
-function readinessFor(band: BandProfile): PrelaunchReadinessItem[] {
+function metricoolReadiness(record: { blogId: string; verifiedAt: string; verifiedBy: string } | null): PrelaunchReadinessItem {
+  if (record?.blogId) {
+    return item(
+      "metricool",
+      "Metricool connection",
+      "completed",
+      `Metricool blog ${record.blogId} is saved. Verified ${record.verifiedAt} by ${record.verifiedBy}. StoryBoard did not call Metricool.`
+    );
+  }
+  return item(
+    "metricool",
+    "Metricool connection",
+    "launch_blocking",
+    "No Metricool blog is saved for this band.",
+    PRELAUNCH_BLOCKER_OWNER
+  );
+}
+
+function readinessFor(
+  band: BandProfile,
+  metricool: { blogId: string; verifiedAt: string; verifiedBy: string } | null
+): PrelaunchReadinessItem[] {
+  const metricoolItem = metricoolReadiness(metricool);
   if (band.voiceKey === "stalemate") {
     return [
       item("ig_to_linktree", "Instagram bio opens Linktree", "completed", "@stalemate.punk opens Linktree. Verified Dec 17, 2026."),
       item("manic_link", "Manic tracked link", "completed", "The top tracked Manic link is live. Verified Dec 17, 2026."),
       item("meta_business_suite", "Meta Business Suite access", "completed", "Facebook Full, Instagram Partial, Portfolio Full. Verified Dec 17, 2026."),
-      item("metricool", "Metricool connection", "completed", "Metricool is connected. Verified Dec 17, 2026."),
+      metricoolItem,
       item("goatcounter_site", "GoatCounter site code", "completed", "Site code stalemate for https://stalemate.band.")
     ];
   }
@@ -264,7 +286,7 @@ function readinessFor(band: BandProfile): PrelaunchReadinessItem[] {
     item("instagram_website", "Instagram website link", "launch_blocking", "The Instagram website link is not verified.", PRELAUNCH_BLOCKER_OWNER),
     item("facebook_instagram_admin", "Facebook and Instagram admin access", "launch_blocking", "Admin access is not verified.", PRELAUNCH_BLOCKER_OWNER),
     item("facebook_instagram_link", "Facebook to Instagram linkage", "launch_blocking", "The Facebook page is not linked to Instagram.", PRELAUNCH_BLOCKER_OWNER),
-    item("metricool", "Metricool connection", "launch_blocking", "Metricool is not connected.", PRELAUNCH_BLOCKER_OWNER)
+    metricoolItem
   ];
 }
 
@@ -386,12 +408,13 @@ function utmConventionFor(band: BandProfile | null): PrelaunchUtmConvention | nu
 export function buildPrelaunchAnalyticsReport(input: {
   voiceKey: SocialVoiceKey;
   snapshots?: PrelaunchSnapshotInput[];
+  metricool?: { blogId: string; verifiedAt: string; verifiedBy: string } | null;
 }): PrelaunchAnalyticsReport {
   const voiceKey = input.voiceKey === "stalemate" || input.voiceKey === "rad_dad" ? input.voiceKey : "unknown";
   const band = prelaunchBandForVoice(voiceKey);
   const snapshots = (input.snapshots ?? []).filter((row) => row && typeof row.platform === "string" && typeof row.capturedAt === "string");
   const readiness = band
-    ? readinessFor(band)
+    ? readinessFor(band, input.metricool ?? null)
     : [item("voice", "Band voice", "pending_verification", "This workspace has no Stalemate or Rad Dad voice, so pre-launch checks stay off this band.")];
   const checklist = checklistFor(band, snapshots);
   const launchBlocking = [...readiness, ...checklist].some((row) => row.status === "launch_blocking");
