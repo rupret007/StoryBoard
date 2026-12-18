@@ -2986,7 +2986,7 @@ test("database integration: social owner approval is atomic, concurrent posting 
     load("social/social-caption-budget.service.js")
   ]);
   const suffix = randomUUID();
-  const artist = await client.artist.create({ data: { name: "Stalemate", slug: `social-safety-${suffix}` } });
+  const artist = await client.artist.create({ data: { name: "Stalemate", slug: `social-safety-${suffix}`, socialAdapterMode: "real" } });
   const owner = await client.operator.create({ data: { email: `social-owner-${suffix}@test.invalid` } });
   const member = await client.operator.create({ data: { email: `social-member-${suffix}@test.invalid` } });
   const ownerActor = { label: owner.email, operatorId: owner.id };
@@ -2997,7 +2997,8 @@ test("database integration: social owner approval is atomic, concurrent posting 
   ] });
   await client.socialAccount.create({ data: {
     artistId: artist.id, platform: "facebook", accountLabel: "Stalemate Facebook",
-    externalAccountId: "synthetic-social-page", voiceKey: "stalemate", status: "active", scopes: []
+    externalAccountId: "synthetic-social-page", voiceKey: "stalemate", status: "active", scopes: [],
+    adapterMode: "real"
   } });
   await client.integrationConnection.create({ data: {
     artistId: artist.id, provider: "meta", status: "active", scopes: [],
