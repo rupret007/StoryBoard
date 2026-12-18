@@ -17,6 +17,7 @@ test("operations tracks whether projects loaded instead of treating a rejected l
 test("Events and Projects empty states require a successful load", () => {
   assert.match(client, /function Events\(\{ eventsAvailable,/);
   assert.match(client, /eventsAvailable \? <EmptyState title="No events yet"/);
+  assert.match(client, /href="#ops-add-event">Add an event/);
   assert.match(client, /Events could not be loaded/);
   assert.match(client, /function Projects\(\{ projectsAvailable,/);
   assert.match(client, /projectsAvailable \? <EmptyState title="No projects"/);

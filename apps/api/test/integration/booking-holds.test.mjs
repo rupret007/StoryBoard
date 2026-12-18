@@ -102,7 +102,7 @@ test("shows, other holds and time off stop a hold until a person says hold anywa
   assert.deepEqual(ok.conflicts.map((item) => item.kind), ["offer"], "another offer that day is shown, not blocking");
 
   const second = await booking(ctx, "Example Annex show");
-  await assert.rejects(holds.place(artistId, second.id, { date: day(40), expiresOn: day(10) }, ctx.actor), /Example Lounge show \(hold\)/, "two holds on one day need a person");
+  await assert.rejects(holds.place(artistId, second.id, { date: day(40), expiresOn: day(10) }, ctx.actor), /Example Lounge show \(On hold\)/, "two holds on one day need a person");
 });
 
 test("moving a hold replaces its task; bad last days, past dates and confirmed bookings are refused", async () => {

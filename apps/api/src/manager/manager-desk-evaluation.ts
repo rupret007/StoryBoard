@@ -78,17 +78,17 @@ const cases: { name: string; question: string; facts: ManagerFacts; check: (answ
       { id: "opp-3", title: "Example Theater target", stage: "target", targetDate: null, updatedAt: new Date("2026-09-23T00:00:00Z") },
       { id: "opp-4", title: "Example Stage offer", stage: "offer", targetDate: new Date("2026-10-20T00:00:00Z"), updatedAt: new Date("2026-09-21T00:00:00Z") }
     ] },
-    check: (a, c) => /Pipeline by stage:/.test(a) && /target: 1/.test(a) && /offer: 2/.test(a) && /hold: 1/.test(a) && c.includes("opp-1") && c.includes("opp-2") },
+    check: (a, c) => /Pipeline by stage:/.test(a) && /Want to play: 1/.test(a) && /Offer: 2/.test(a) && /On hold: 1/.test(a) && !/\btarget: 1\b/.test(a) && c.includes("opp-1") && c.includes("opp-2") },
   { name: "desk-pipeline-stale-opportunity-warning", question: "What is the pipeline status by stage?",
     facts: { ...empty, opportunities: [
       { id: "opp-stale", title: "Old hold", stage: "hold", targetDate: null, updatedAt: new Date("2026-08-01T00:00:00Z") }
     ] },
-    check: (a, c) => /Pipeline by stage:/.test(a) && /hold: 1/.test(a) && /very stale/.test(a) && /Old hold/.test(a) && /has not changed in/.test(a) && c.includes("opp-stale") },
+    check: (a, c) => /Pipeline by stage:/.test(a) && /On hold: 1/.test(a) && /very stale/.test(a) && /Old hold/.test(a) && /has not changed in/.test(a) && c.includes("opp-stale") },
   { name: "desk-pipeline-21-day-stale-check", question: "Pipeline stage breakdown",
     facts: { ...empty, opportunities: [
       { id: "opp-21", title: "Three week old", stage: "conversation", targetDate: null, updatedAt: new Date("2026-09-02T00:00:00Z") }
     ] },
-    check: (a) => /Pipeline by stage:/.test(a) && /conversation: 1/.test(a) && /may need a status check/.test(a) && /Three week old/.test(a) },
+    check: (a) => /Pipeline by stage:/.test(a) && /Talking: 1/.test(a) && /may need a status check/.test(a) && /Three week old/.test(a) },
 ];
 
 export function managerDeskTranscripts() {

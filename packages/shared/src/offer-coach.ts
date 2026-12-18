@@ -311,7 +311,7 @@ export function evaluateOffer(input: OfferEvaluationInput): OfferEvaluation {
     }
   }
 
-  const scheduleConflict = input.conflicts?.some(({ kind, label }) => kind !== "offer" || label.endsWith("(confirmed)"));
+  const scheduleConflict = input.conflicts?.some(({ kind, label }) => kind !== "offer" || label.endsWith("(Booked)") || label.endsWith("(confirmed)"));
   const question = estimate.missing ?? (!currency ? "currency" : null)
     ?? (terms?.secondHold ? "hold" : null) ?? (!day ? "date" : null)
     ?? (scheduleConflict || overDriveLimit || longWeeknightDrive || outsidePreferredNights ? "schedule" : null) ?? (merchNeedsReview ? "merch_split" : null);

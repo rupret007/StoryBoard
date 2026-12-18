@@ -392,7 +392,7 @@ test("passing on a held offer releases the night for another booking by the same
   const placeHold = (reply) => replies.placeHold(artistId, reply.id, { date, expiresOn }, ctx.actor.actorLabel, ctx.actor.actorOperatorId);
   await placeHold(first.reply);
   const { deal } = await ctx.deals.start(artistId, { replyId: first.reply.id }, ctx.actor);
-  await assert.rejects(placeHold(second.reply), /Example First Room show \(hold\)/);
+  await assert.rejects(placeHold(second.reply), /Example First Room show \(On hold\)/);
 
   const passed = await ctx.deals.pass(artistId, deal.id, ctx.actor);
   assert.equal(passed.deal.status, "declined");

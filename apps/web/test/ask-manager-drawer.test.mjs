@@ -50,6 +50,8 @@ test("Ask Manager starter chips stay 44px and wrap inside a phone width", () => 
     assert.match(source, /wrap-anywhere/);
     assert.match(source, /flex-wrap/);
   }
+  assert.match(drawer, /data-testid="ask-manager-starters"/);
+  assert.doesNotMatch(drawer, /turns\.length === 0 \? \(/);
 });
 
 test("Manager chat is available before intake, and setup stays visible under the chat", () => {

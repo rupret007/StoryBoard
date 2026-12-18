@@ -1,5 +1,5 @@
 import {
-  asksAboutMarketPitch, bandInstantDay, bandShortDayLabel, describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime, SHOW_FORECAST_MIN_COMPARABLES,
+  asksAboutMarketPitch, bandInstantDay, bandShortDayLabel, bookingStageLabel, describeWorkspaceCatalogStatus, describeTaskDueDate, formatRecordedShowTime, prospectStatusLabel, SHOW_FORECAST_MIN_COMPARABLES,
   type UnsettledShowsHint
 } from "@storyboard/shared";
 import type { ManagerGoalTargetDirection, ManagerWorkstream } from "../generated/prisma/enums";
@@ -1295,7 +1295,7 @@ function describePipelineStageBreakdown(opportunities: { id: string; title: stri
   for (const stage of PIPELINE_STAGE_ORDER) {
     const list = byStage.get(stage) ?? [];
     if (list.length) {
-      const label = stage.replace("_", " ");
+      const label = bookingStageLabel(stage);
       lines.push(`${label}: ${list.length}`);
     }
   }
@@ -1499,7 +1499,7 @@ function deterministicManagerChatBase(
     const links = [pack?.pressKitUrl ? `Press kit: ${pack.pressKitUrl}` : null, pack?.liveVideoUrl ? `Live video: ${pack.liveVideoUrl}` : null].filter(Boolean);
     return {
       answer: [
-        `Booking package for ${artist} · ${target.title} (${target.stage})`,
+        `Booking package for ${artist} · ${target.title} (${bookingStageLabel(target.stage)})`,
         ...(pack?.market ? [`Venue market: ${pack.market}.`] : []),
         market ? `Home market: ${market}.` : "Add your home market in Manager → Band context.",
         genres ? `Genres: ${genres}.` : "Add your genres in Manager → Band context.",
@@ -1908,11 +1908,11 @@ function deterministicManagerChatBase(
   if (bookingQuestion) {
     if (subject?.kind === "opportunity") {
       const opportunity = facts.opportunities.find((item) => item.id === subject.id);
-      if (opportunity) return { answer: `“${opportunity.title}” is in the ${opportunity.stage.replaceAll("_", " ")} stage${opportunity.targetDate ? ` for ${eventDate(opportunity.targetDate)}` : ", with no target date recorded"}. Open that opportunity to update the stage or next follow-up deliberately.`, citations: [opportunity.id], recommendation: null };
+      if (opportunity) return { answer: `“${opportunity.title}” is recorded as ${bookingStageLabel(opportunity.stage)}${opportunity.targetDate ? ` for ${eventDate(opportunity.targetDate)}` : ", with no target date recorded"}. Open that opportunity to update the stage or next follow-up deliberately.`, citations: [opportunity.id], recommendation: null };
     }
     if (subject?.kind === "prospect") {
       const prospect = facts.prospects.find((item) => item.id === subject.id);
-      if (prospect) return { answer: `“${prospect.name}” is a ${prospect.kind.replaceAll("_", " ")} prospect in ${prospect.city}, currently ${prospect.status.replaceAll("_", " ")}. Open that prospect to qualify, disqualify, attach a buyer, or convert it from the current record.`, citations: [prospect.id], recommendation: null };
+      if (prospect) return { answer: `“${prospect.name}” is a ${prospect.kind.replaceAll("_", " ")} prospect in ${prospect.city}, currently ${prospectStatusLabel(prospect.status)}. Open that prospect to qualify, disqualify, attach a buyer, or convert it from the current record.`, citations: [prospect.id], recommendation: null };
     }
     const unread = facts.bookingReplies.filter((reply) => reply.processingStatus === "unread");
     const qualified = facts.prospects.filter((prospect) => prospect.status === "qualified");

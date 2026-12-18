@@ -8,6 +8,7 @@
  * exception: an unknown never passes a limit. Do-not-contact venues never appear.
  * Ranking only: nothing here holds a date, drafts, sends or contacts anyone.
  */
+import { bookingStageLabel } from "./booking-stage-labels";
 import { regionMatch } from "./region-match";
 import { tripMiles, TRIP_ROUTING_MAX_MILES } from "./trip-routing";
 import { programmingWindow, type ProgrammingWindow } from "./venue-season";
@@ -225,7 +226,7 @@ function rank(input: DateSlateInput): Ranked {
     considered += 1;
     const venueBase = { date: null, label: null, venueId: venue.id, venueName: venue.name };
     if (venue.activeStage && DATE_SLATE_IN_PROGRESS_STAGES.includes(venue.activeStage)) {
-      excluded.push({ ...venueBase, kind: "in_progress", reason: `Already in progress (${venue.activeStage})` });
+      excluded.push({ ...venueBase, kind: "in_progress", reason: `Already in progress (${bookingStageLabel(venue.activeStage)})` });
       continue;
     }
     const driveKnown = venue.driveMinutes !== null && Number.isFinite(venue.driveMinutes) && venue.driveMinutes >= 0;

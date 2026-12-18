@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bookingStageLabel } from "./booking-stage-labels";
 import type { StructuredCommandIntent } from "./schemas/command-execute";
 
 /** Starter prompts for the global Ask Manager drawer. */
@@ -8,7 +9,8 @@ export const ASK_MANAGER_STARTERS = [
   "Which songs are missing lyrics?",
   "Who hasn't replied in 7 days?",
   "Add a rehearsal Thursday",
-  "Draft a venue follow-up"
+  "Draft a venue follow-up",
+  "What's in the booking pipeline?"
 ] as const;
 
 /**
@@ -252,7 +254,7 @@ export function presentCommandResult(payload: { intent?: unknown; result?: unkno
 
   if (intent === "booking_pipeline_health") {
     const counts = result["stageCounts"] && typeof result["stageCounts"] === "object" ? result["stageCounts"] as Record<string, unknown> : {};
-    const parts = Object.entries(counts).flatMap(([stage, value]) => typeof value === "number" ? [`${stage} ${value}`] : []);
+    const parts = Object.entries(counts).flatMap(([stage, value]) => typeof value === "number" ? [`${bookingStageLabel(stage)} ${value}`] : []);
     const total = finiteCount(result["total"]);
     return {
       answer: parts.length

@@ -994,8 +994,11 @@ test("booking pipeline and holds stay on this band, use the band's day, and refu
   assert.equal(queries[0].select.venue.select.artistId, true);
   const packed = JSON.stringify(pipeline);
   assert.match(pipeline.answer, /Booking pipeline: 2 deals\./);
-  assert.match(pipeline.answer, /offer 1/);
-  assert.match(pipeline.answer, /hold 1/);
+  assert.match(pipeline.answer, /Offer 1/);
+  assert.match(pipeline.answer, /On hold 1/);
+  assert.equal(pipeline.answer.includes("offer 1"), false);
+  assert.equal(pipeline.answer.includes("— hold —"), false);
+  assert.equal(pipeline.answer.includes("— offer —"), false);
   assert.match(pipeline.answer, /Dec 12/);
   assert.match(pipeline.answer, /Target date is today/);
   assert.match(pipeline.answer, /Example Hall/);

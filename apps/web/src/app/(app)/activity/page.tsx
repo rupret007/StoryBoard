@@ -23,7 +23,7 @@ export default async function ActivityPage() {
     <div className="space-y-8">
       <PageHeader
         title="Activity"
-        description="Immutable-style audit log — approvals, CRM edits, and commands land here."
+        description="A record of approvals, booking edits, and commands for this band."
       />
 
       {exportArtistId && <AuditExport key={exportArtistId} artistId={exportArtistId} />}
