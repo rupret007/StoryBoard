@@ -156,7 +156,7 @@ export default async function CalendarPage({ searchParams }: {
           {view === "month" ? <MonthGrid month={month} label={label} today={today} groups={groups} /> : <Agenda groups={groups} />}
           {!events.length ? <div className="space-y-2 rounded-xl border border-dashed border-[var(--border-strong)] p-6 text-center">
             <p className="font-medium">Nothing on the calendar for {label}</p>
-            <Link href="/operations?tab=events#ops-add-event" className="text-sm text-[var(--accent)] underline">Add a show in Band admin</Link>
+            <Link href="/operations?tab=events#ops-add-event" className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline">Add a show</Link>
           </div> : null}
         </>
       )}

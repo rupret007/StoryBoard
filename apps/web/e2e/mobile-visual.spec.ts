@@ -67,7 +67,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     {
       slug: "01-today",
       path: "/dashboard",
-      ready: page.getByRole("heading", { name: "Today", exact: true })
+      ready: page.getByRole("heading", { name: "Needs you", exact: true })
     },
     {
       slug: "02-deals-offers",
@@ -148,6 +148,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       await expectNoHorizontalOverflow(page, view.slug);
       await expectPrimaryTapTargets(page, view.slug);
       if (view.slug === "01-today") {
+        await page.getByRole("button", { name: "More numbers & tools" }).click();
         await expectMinTapTarget(page.getByRole("link", { name: "Open tasks", exact: true }), "01-today Open tasks");
       }
       if (view.slug === "07-campaigns") {

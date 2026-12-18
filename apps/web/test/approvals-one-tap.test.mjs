@@ -537,7 +537,7 @@ test("executing an approved draft shows mailbox recovery guidance", async () => 
       capabilities: { canApprove: false, canReject: false, canExecute: true, canReconcile: false, canRetry: false } });
     const { component } = load({ respond: async () => { throw error; } });
     const q = { ...queue([]), readyToExecute: [draft] };
-    button(render(component, q), "Execute").props.onClick();
+    button(render(component, q), "Carry out").props.onClick();
     await settle();
     const alert = all(render(component, q)).find((node) => node.props.role === "alert");
     assert.match(words(alert), expected);

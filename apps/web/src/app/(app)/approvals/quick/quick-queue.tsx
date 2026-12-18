@@ -70,11 +70,11 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
     <section aria-labelledby="quick-heading" data-testid="quick-queue" className="mx-auto max-w-xl space-y-3">
       <h2 id="quick-heading" className="text-lg font-semibold">{pending.length ? `${pending.length} waiting on you` : "Nothing waiting on you"}</h2>
       <p className="text-sm text-[var(--text-secondary)]">
-        {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open the full Approval center to run approved work."}
+        {sendChoices.length ? "Read each pitch. Send one at a time, or select the pitches you want to send together." : "Approve records your decision. Open Approvals to carry out approved work."}
       </p>
       {sendResults}
       <SendSelection sends={sends} approvals={sendChoices} disabled={disabled} />
-      {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">Your role can read the queue but not decide.</p> : null}
+      {!canDecide ? <p className="text-sm text-[var(--text-secondary)]">You can read this list. A member or owner can approve it.</p> : null}
       <ol className="space-y-3">
         {pending.map((approval) => {
           const item = quickApprovalView(approval);
@@ -129,7 +129,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
         })}
       </ol>
       {error ? <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
-      <p className="text-sm"><Link href="/approvals" className="underline">Open the full Approval center</Link></p>
+      <p className="text-sm"><Link href="/approvals" className="underline">Open Approvals</Link></p>
     </section>
   );
 }

@@ -143,7 +143,7 @@ export default async function ShowDayPage({ searchParams }: {
       <div className="space-y-4">
         <PageHeader title="Show day" description="Run of show and settlement for the next gig." />
         <p role="alert" className="text-sm text-amber-100">{loadError || empty}</p>
-        <Link className="sb-btn-secondary" href="/operations">Open band admin</Link>
+        <Link className="sb-btn-secondary" href="/operations">Open Shows</Link>
       </div>
     );
   }

@@ -1,8 +1,10 @@
 import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
+import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
 import { getSetupStatus } from "@/lib/setup-status";
 import type {
+  BookingCampaign,
   DashboardBandWeek,
   DashboardInsights,
   DashboardStats,
@@ -21,7 +23,7 @@ import Link from "next/link";
 import type { TodayNextShow } from "@/lib/band-manager-view";
 import { BandmateQuickStart } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
-import { NextShowReadiness } from "./next-show-readiness";
+import { NextShowEmpty, NextShowReadiness } from "./next-show-readiness";
 import {
   buildNextShowReadiness,
   inProgressReadinessShows,
@@ -33,6 +35,7 @@ import {
 import { TodayCard, type ManagerToday } from "./today-card";
 import { NetworkingLeadsCard, type NetworkingLeadList } from "./networking-leads-card";
 import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
+import { WhoWePitched } from "./who-we-pitched";
 
 type TodayMemberships = {
   currentArtistId: string | null;
@@ -54,6 +57,9 @@ export default async function DashboardPage() {
   let whatsWorkingLoadError = false;
   let networkLeads: NetworkingLeadList | null = null;
   let networkLoadError = false;
+  let pitches: BookingCampaign[] | null = null;
+  let pitchesLoadError = false;
+  let activeBandId: string | null = null;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -165,6 +171,7 @@ export default async function DashboardPage() {
     // What's working is read for the active band by id. The Today list above can
     // come from another band, so the answer must echo the band it was asked for.
     const whatsWorkingBand = today?.scope?.activeArtistId ?? today?.artistId ?? null;
+    activeBandId = whatsWorkingBand;
     const whatsWorkingRequest = whatsWorkingBand
       ? serverApiFetch<WhatsWorkingView>("/manager/today/whats-working", { cache: "no-store", artistId: whatsWorkingBand })
         .then((snapshot) => (snapshot?.artistId === whatsWorkingBand ? snapshot : null), () => null)
@@ -198,12 +205,20 @@ export default async function DashboardPage() {
       readiness = null;
     }
     if (whatsWorkingBand) {
-      whatsWorking = await whatsWorkingRequest;
+      const campaignRequest = serverApiFetch<BookingCampaign[]>("/booking-campaigns", {
+        cache: "no-store",
+        artistId: whatsWorkingBand
+      }).then((rows) => (Array.isArray(rows) ? rows : null), () => null);
+      const [working, campaignRows] = await Promise.all([whatsWorkingRequest, campaignRequest]);
+      whatsWorking = working;
       whatsWorkingLoadError = whatsWorking === null;
+      pitches = campaignRows;
+      pitchesLoadError = campaignRows === null;
     }
   } catch {
     dashboardLoadError = true;
     networkLoadError = true;
+    pitchesLoadError = true;
   }
 
   const commandCenterUnavailable =
@@ -224,14 +239,14 @@ export default async function DashboardPage() {
     return (
       <div className="space-y-6" data-testid="dashboard-api-unavailable">
         <PageHeader
-          title="Command center"
-          description="See your bookings, follow-ups, and work that needs your attention."
+          title="Home"
+          description="What needs you, the next show, and who you pitched."
         />
         {setupCard}
-        <ComingUpCard week={bandWeek} />
-        <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-        {readiness ? <NextShowReadiness model={readiness} /> : null}
+        {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
+        <ComingUpCard week={bandWeek} />
+        <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -264,34 +279,54 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-10" data-testid="dashboard-loaded">
       <PageHeader
-        title="Command center"
-        description="See your bookings, follow-ups, and work that needs your attention."
-        actions={
-          <Link
-            href="/summary"
-            className="sb-btn-secondary hidden items-center gap-2 sm:inline-flex"
-          >
-            <ClipboardList className="h-4 w-4" />
-            Weekly briefing
-          </Link>
-        }
+        title="Home"
+        description="What needs you, the next show, and who you pitched."
       />
 
+      {setupCard}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
-      {readiness ? <NextShowReadiness model={readiness} /> : null}
+      {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
       <ComingUpCard week={bandWeek} />
+      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
+
+      {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
+        <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex gap-3">
+              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
+              <div>
+                <h2 className="font-semibold text-red-100">Approval results to check</h2>
+                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
+                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. StoryBoard will not retry this work automatically.
+                </p>
+              </div>
+            </div>
+            <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary min-h-11 shrink-0 border-red-500/30">
+              Check in Approvals
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </div>
+        </SurfaceCard>
+      ) : null}
+
+      <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
       <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
       {whatsWorking || whatsWorkingLoadError ? <WhatsWorkingCard snapshot={whatsWorking} loadError={whatsWorkingLoadError} /> : null}
       <BandmateQuickStart bands={bandNames} />
-      {setupCard}
       <p className="text-sm text-[var(--text-secondary)]">
-        <Link href="/digest" className="underline">Open today&apos;s digest</Link> for the weekly report, shows this week, tasks due and what you hid. The digest stays in the app; nothing is emailed.
+        <Link href="/digest" className="inline-flex min-h-11 items-center underline">Open today&apos;s digest</Link> for the weekly report, shows this week, tasks due and what you hid. The digest stays in the app; nothing is emailed.
+      </p>
+      <p className="text-sm">
+        <Link href="/summary" className="inline-flex min-h-11 items-center gap-2 text-[var(--accent)]">
+          <ClipboardList className="h-4 w-4" />
+          Weekly summary
+        </Link>
       </p>
 
       {statsLoadError ? (
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <p role="alert" className="text-sm text-amber-100">
-            Command-center counts could not be loaded. Refresh to try again; missing counts are not a quiet band.
+            Home counts could not be loaded. Refresh to try again; missing counts are not a quiet band.
           </p>
         </SurfaceCard>
       ) : (
@@ -314,26 +349,6 @@ export default async function DashboardPage() {
           </div>
         </section>
       )}
-
-      {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
-        <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex gap-3">
-              <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-300" aria-hidden />
-              <div>
-                <h2 className="font-semibold text-red-100">Approval results to check</h2>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. StoryBoard will not retry this work automatically.
-                </p>
-              </div>
-            </div>
-            <Link href="/approvals#needs-reconciliation" className="sb-btn-secondary min-h-11 shrink-0 border-red-500/30">
-              Check in Approvals
-              <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
-        </SurfaceCard>
-      ) : null}
 
       {insightsLoadError ? (
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
@@ -510,7 +525,7 @@ export default async function DashboardPage() {
                 href="/booking"
                 className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
-                Booking pipeline
+                Booking
               </Link>
               <span className="text-[var(--text-muted)]">
                 {" "}
@@ -522,7 +537,7 @@ export default async function DashboardPage() {
                 href="/booking-loop"
                 className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
-                Weekly booking loop
+                Weekly loop
               </Link>
             </li>
             <li>
@@ -530,7 +545,7 @@ export default async function DashboardPage() {
                 href="/approvals"
                 className="inline-flex min-h-11 items-center text-[var(--accent)] hover:text-[var(--accent-hover)]"
               >
-                Approval center
+                Approvals
               </Link>
               <span className="text-[var(--text-muted)]">
                 {approvalAttention
@@ -602,6 +617,7 @@ export default async function DashboardPage() {
           </Link>
         </SurfaceCard>
       ) : null}
+      </ClosedDisclosure>
     </div>
   );
 }

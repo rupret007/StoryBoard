@@ -4,7 +4,7 @@ import { PageHeader } from "@storyboard/ui";
 const terms = [
   ["Pitch", "A message asking a venue or promoter to book your band. It usually introduces your band and explains why you’d be a good fit."],
   ["Campaign", "A group of pitches with a shared goal, like finding a few shows for a tour. It helps you keep track of who you plan to contact and when to follow up."],
-  ["Approvals", "A place to review requests such as creating email drafts or calendar holds. Approved actions still need a separate Execute step."],
+  ["Approvals", "A place to review requests such as creating email drafts or calendar holds. After you approve, a member or owner still chooses when StoryBoard carries the work out."],
   ["Draft-only delivery", "When an approved batch is executed in this mode, StoryBoard creates Gmail drafts. You decide whether and when to send them from Gmail."],
   ["Lead / prospect", "A venue, promoter, or event that might be a fit for your band. Save it while you decide whether to pitch it."],
   ["Market sprint", `A short stretch of booking work focused on one city or area. Use ${APP_NAV_LABELS["/market-sprints"]} to track research, pitches, and follow-ups for that area.`],

@@ -120,10 +120,12 @@ test("one band's error does not hide the other band or claim it has no work", ()
   assert.match(text(view), /Nothing is due in the bands that loaded/);
 });
 
-test("Today appears before Coming up on a loaded Command center", async () => {
+test("Needs you appears before Coming up and Who we pitched on Home", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*(?:\{readiness \? <NextShowReadiness model=\{readiness\} \/> : null\}\s*)?<ComingUpCard week=\{bandWeek\} \/>/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>\s*<WhoWePitched campaigns=\{pitches\} loadError=\{pitchesLoadError\} bandKnown=\{Boolean\(activeBandId\)\} \/>/);
+  assert.match(page, /title="More numbers & tools"/);
+  assert.ok(page.indexOf('title="More numbers & tools"') < page.indexOf('data-testid="dashboard-metrics"'));
 });
 
 test("the dashboard loads other lists with the artist header and keeps unavailable bands visible", async () => {
@@ -153,6 +155,8 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
       "./today-card": { TodayCard: "today-card" },
       "./networking-leads-card": { NetworkingLeadsCard: "networking-leads" },
       "./whats-working-card": { WhatsWorkingCard: "whats-working" },
+      "./who-we-pitched": { WhoWePitched: "div" },
+      "./next-show-readiness": { NextShowReadiness: "div", NextShowEmpty: "div" },
       "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
   });

@@ -42,7 +42,7 @@ test("a show appears in both calendar views and the month grid fits a phone", as
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole("link", { name: "Next month" }).click();
   await expect(page.getByText("Nothing on the calendar for July 2042", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add a show in Band admin" })).toHaveAttribute("href", "/operations?tab=events#ops-add-event");
+  await expect(page.getByRole("link", { name: "Add a show", exact: true })).toHaveAttribute("href", "/operations?tab=events#ops-add-event");
   await page.getByRole("link", { name: "Previous month" }).click();
   await expect(agendaShow).toBeVisible();
 });

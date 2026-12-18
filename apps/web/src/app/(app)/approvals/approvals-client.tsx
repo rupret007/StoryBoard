@@ -39,12 +39,14 @@ export function ApprovalsClient({
   artistId,
   initialQueue,
   loadError,
-  replyChecks
+  replyChecks,
+  viewer = false
 }: {
   artistId: string | null;
   initialQueue: ApprovalWorkQueue | null;
   loadError: string | null;
   replyChecks: ReactNode;
+  viewer?: boolean;
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
@@ -244,7 +246,7 @@ export function ApprovalsClient({
           <div>
             <h2 id="execution-in-progress-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-blue-200">
               <CircleAlert className="h-4 w-4" aria-hidden />
-              Execution in progress
+              Still working
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
               The first attempt may still be running. Refresh Approvals to check for a result before preparing a new request.
@@ -256,7 +258,7 @@ export function ApprovalsClient({
               approval={approval}
               icon={<CircleAlert className="h-4 w-4 shrink-0 text-blue-300" aria-hidden />}
               className="border-blue-500/20 bg-[var(--surface-2)]/90"
-              statusOverride="Execution in progress"
+              statusOverride="Still working"
             />
           ))}
         </section>
@@ -267,7 +269,7 @@ export function ApprovalsClient({
           <div>
             <h2 id="needs-reconciliation-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-red-200">
               <TriangleAlert className="h-4 w-4" aria-hidden />
-              Needs reconciliation
+              Results to check
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
               Check the saved result and the affected service before preparing a new request.
@@ -281,6 +283,7 @@ export function ApprovalsClient({
                 queue.capabilities.canReconcile &&
                 approval.capabilities.canReconcile
               }
+              viewer={viewer}
               busy={busyId === approval.id}
               onRecord={recordReconciliation}
             />
@@ -293,7 +296,7 @@ export function ApprovalsClient({
           <div>
             <h2 id="pending-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-200">
               <Shield className="h-4 w-4" aria-hidden />
-              Pending decisions
+              Needs a decision
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               Review each request. For pitches, send one at a time or select several to send together.
@@ -390,7 +393,7 @@ export function ApprovalsClient({
                     </>
                   )}
                 </div>
-              ) : (
+              ) : viewer ? null : (
                 <ReadOnlyNote />
               )}
             </ApprovalCard>
@@ -403,10 +406,10 @@ export function ApprovalsClient({
           <div>
             <h2 id="ready-to-execute-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <Play className="h-4 w-4" aria-hidden />
-              Approved — ready to execute
+              Approved — ready to carry out
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
-              Choose Dry run to preview the work. Choose Execute when you want StoryBoard to carry out the approved action.
+              Choose Preview only to see the work. Choose Carry out when you want StoryBoard to do the approved action.
             </p>
           </div>
           {queue.readyToExecute.map((approval) => (
@@ -427,7 +430,7 @@ export function ApprovalsClient({
                       : executeApproval(approval.id, false))}
                     className="min-h-11 rounded-lg bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 ring-1 ring-cyan-500/35 hover:bg-cyan-500/25 disabled:opacity-50"
                   >
-                    Execute
+                    Carry out
                   </button>
                   <button
                     type="button"
@@ -435,10 +438,10 @@ export function ApprovalsClient({
                     onClick={() => void executeApproval(approval.id, true)}
                     className="sb-btn-secondary min-h-11 text-xs"
                   >
-                    Dry run (preview)
+                    Preview only
                   </button>
                 </div>
-              ) : (
+              ) : viewer ? null : (
                 <ReadOnlyNote />
               )}
             </ApprovalCard>
@@ -451,7 +454,7 @@ export function ApprovalsClient({
           <div>
             <h2 id="approved-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <Info className="h-4 w-4" aria-hidden />
-              Approved decisions — no execution step
+              Approved — nothing left to do
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               These decisions are complete.
@@ -473,7 +476,7 @@ export function ApprovalsClient({
           <div>
             <h2 id="reconciled-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <CircleCheck className="h-4 w-4" aria-hidden />
-              Reconciled provider checks
+              Checked results
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
               These checks record what someone found in the affected service. The original approvals are kept for reference.
@@ -490,11 +493,11 @@ export function ApprovalsClient({
 
 function ApprovalQueueSummary({ queue }: { queue: ApprovalWorkQueue }) {
   const cards = [
-    { href: "#needs-reconciliation", label: "Needs reconciliation", value: queue.counts.needsReconciliation, tone: "text-red-200" },
-    { href: "#pending-decisions", label: "Decisions waiting", value: queue.counts.pendingDecision, tone: "text-amber-200" },
-    { href: "#ready-to-execute", label: "Ready to execute", value: queue.counts.readyToExecute, tone: "text-cyan-100" },
-    { href: "#execution-in-progress", label: "In progress", value: queue.counts.executionInProgress, tone: "text-blue-200" },
-    { href: "#reconciled", label: "Reconciled checks", value: queue.counts.reconciled, tone: "text-emerald-200" }
+    { href: "#needs-reconciliation", label: "Results to check", value: queue.counts.needsReconciliation, tone: "text-red-200" },
+    { href: "#pending-decisions", label: "Needs a decision", value: queue.counts.pendingDecision, tone: "text-amber-200" },
+    { href: "#ready-to-execute", label: "Ready to carry out", value: queue.counts.readyToExecute, tone: "text-cyan-100" },
+    { href: "#execution-in-progress", label: "Still working", value: queue.counts.executionInProgress, tone: "text-blue-200" },
+    { href: "#reconciled", label: "Checked results", value: queue.counts.reconciled, tone: "text-emerald-200" }
   ];
   return (
     <div>
@@ -524,11 +527,13 @@ export function campaignRetryHref(approval: ApprovalLifecycleItem): string | nul
 function ReconciliationCard({
   approval,
   canReconcile,
+  viewer = false,
   busy,
   onRecord
 }: {
   approval: ApprovalLifecycleItem;
   canReconcile: boolean;
+  viewer?: boolean;
   busy: boolean;
   onRecord: (
     id: string,
@@ -596,12 +601,12 @@ function ReconciliationCard({
       approval={approval}
       icon={<TriangleAlert className={`h-4 w-4 shrink-0 ${unknown ? "text-amber-300" : "text-red-300"}`} aria-hidden />}
       className={unknown ? "border-amber-500/30 bg-amber-500/5" : "border-red-500/30 bg-red-500/5"}
-      statusOverride={unknown ? "Outcome unknown" : "Execution failed"}
+      statusOverride={unknown ? "Outcome unknown" : "Did not finish"}
     >
       <div className="w-full max-w-md space-y-3 lg:w-[25rem]">
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-xs text-[var(--text-secondary)]">
           <p className="font-semibold text-[var(--text-primary)]">
-            {retryHref ? "Prepare a new approval for the rejected emails" : unknown ? "Do not execute this request again" : "This request cannot run again"}
+            {retryHref ? "Prepare a new approval for the rejected emails" : unknown ? "Do not run this request again" : "This request cannot run again"}
           </p>
           <p className="mt-1 leading-relaxed">
             {retryHref ? "Check Gmail and the failed addresses. Then open the campaign to prepare a new approval."
@@ -644,8 +649,8 @@ function ReconciliationCard({
                 }
               >
                 <option value="still_unknown">Still unsure what happened</option>
-                <option value="external_effect_observed">External effect observed</option>
-                <option value="no_external_effect_observed">No external effect found</option>
+                <option value="external_effect_observed">I found it</option>
+                <option value="no_external_effect_observed">Nothing was created</option>
               </select>
             </label>
             <label className="block">
@@ -704,13 +709,13 @@ function ReconciliationCard({
               className="sb-btn-primary min-h-11 w-full"
               disabled={busy || !formValid}
             >
-              {busy ? "Recording check…" : "Record provider check"}
+              {busy ? "Saving…" : "Save what you found"}
             </button>
             <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
               If your connection drops, keep this form open. Submitting it again with the same details reuses your first check.
             </p>
           </form>
-        ) : (
+        ) : viewer ? null : (
           <ReadOnlyNote />
         )}
       </div>
@@ -742,8 +747,8 @@ function ResolvedReconciliationCard({
       }
       statusOverride={
         externalEffect
-          ? "External effect observed"
-          : "No external effect found"
+          ? "Found it"
+          : "Nothing was created"
       }
     >
       <div className="max-w-sm rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-3 text-xs text-[var(--text-secondary)]">
@@ -937,7 +942,7 @@ function PayloadPreview({ payload, title }: { payload: unknown; title: string })
 }
 
 function ReadOnlyNote() {
-  return <p className="max-w-48 text-xs leading-relaxed text-[var(--text-muted)]">Ask a band owner or member to take this action.</p>;
+  return <p className="max-w-48 text-xs leading-relaxed text-[var(--text-muted)]">You have view-only access. A member or owner can approve this.</p>;
 }
 
 function reconciliationEvidence(value: unknown) {
@@ -955,9 +960,9 @@ function reconciliationEvidence(value: unknown) {
 }
 
 function reconciliationOutcomeLabel(outcome: ApprovalReconciliationOutcome) {
-  if (outcome === "still_unknown") return "Still unknown";
-  if (outcome === "external_effect_observed") return "External effect observed";
-  return "No external effect found";
+  if (outcome === "still_unknown") return "Still unsure what happened";
+  if (outcome === "external_effect_observed") return "Found it";
+  return "Nothing was created";
 }
 
 function reconciliationOutcomeVariant(

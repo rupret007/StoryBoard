@@ -17,7 +17,7 @@ export default async function BookingLoopPage() {
   return (
     <div className="max-w-3xl space-y-6">
       <PageHeader
-        title="Weekly booking loop"
+        title="Weekly loop"
         description="Work through replies, offers, holds, show logistics, and your next round of pitch drafts."
       />
       {!data ? (
@@ -76,7 +76,7 @@ export default async function BookingLoopPage() {
                           : step.id === "approvals" ? "Open Approvals"
                           : step.id === "offers" || step.id === "settle" ? "Open Deals"
                           : step.id === "advance" ? "Open show operations"
-                          : step.href === "/booking" ? "Open Booking pipeline"
+                          : step.href === "/booking" ? "Open Booking"
                           : step.id === "draft" && step.count > 0 && data.canManage ? "Start a draft campaign"
                           : "Open Pitch campaigns"}
                         <ArrowRight className="h-4 w-4" aria-hidden />

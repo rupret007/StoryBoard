@@ -51,52 +51,62 @@ test("S03 missing approval counts are a word or number, never a mystery mark", (
   }
 });
 
-test("navigation has one labeled, tiered entry per href and the expected core routes", () => {
+test("navigation has one labeled, tiered entry per href and five plain-English top-level destinations", () => {
   const { APP_NAV_LINKS, APP_NAV_LABELS, APP_NAV_POLICY_VERSION } = shared;
-  assert.equal(APP_NAV_POLICY_VERSION, "app_nav_v2");
+  assert.equal(APP_NAV_POLICY_VERSION, "app_nav_v3");
   assert.equal(new Set(APP_NAV_LINKS.map(({ href }) => href)).size, APP_NAV_LINKS.length);
   assert.deepEqual(
     APP_NAV_LINKS.filter(({ tier }) => tier === "core").map(({ href }) => href),
-    ["/dashboard", "/setup", "/band", "/manager", "/show-day", "/operations?tab=music", "/grok-bot", "/venues", "/contacts", "/fans", "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"]
+    ["/dashboard", "/operations", "/show-day", "/calendar", "/rehearsals", "/operations?tab=music", "/booking", "/booking-loop", "/booking-campaigns", "/approvals"]
   );
   for (const { href, label, tier } of APP_NAV_LINKS) {
     assert.ok(tier === "core" || tier === "advanced", href);
     assert.ok(label.trim(), href);
   }
-  for (const href of ["/operations", "/network", "/prospects", "/market-sprints", "/booking-inbox", "/booking-agent", "/tasks", "/social", "/notifications", "/activity", "/team", "/help/glossary"]) {
+  for (const href of ["/setup", "/band", "/manager", "/grok-bot", "/venues", "/contacts", "/network", "/fans", "/prospects", "/market-sprints", "/booking-inbox", "/booking-agent", "/tasks", "/social", "/summary", "/notifications", "/activity", "/team", "/help/glossary"]) {
     assert.ok(APP_NAV_LINKS.some((link) => link.href === href && link.tier === "advanced"), href);
   }
   const labels = Object.fromEntries(APP_NAV_LINKS.map(({ href, label }) => [href, label]));
   for (const [href, label] of Object.entries(APP_NAV_LABELS)) assert.equal(labels[href], label);
-  assert.equal(labels["/operations"], "Band admin");
+  assert.equal(labels["/dashboard"], "Home");
+  assert.equal(labels["/operations"], "Shows");
+  assert.equal(labels["/booking"], "Booking");
+  assert.equal(labels["/approvals"], "Approvals");
   assert.equal(labels["/prospects"], "Find venues & shows");
   assert.equal(labels["/market-sprints"], "Local booking pushes");
   assert.equal(labels["/booking-inbox"], "Booking replies");
   assert.equal(labels["/booking-campaigns"], "Pitch campaigns");
 });
 
-test("the phone drawer puts advanced routes in More and each available href appears once", () => {
+test("desktop and phone navigation share Home, Shows, Booking, Approvals, and More", () => {
   const root = shared.mobileNavRootRows();
+  assert.equal(root.length, 5);
   assert.ok(root.length <= shared.APP_NAV_MOBILE_ROOT_MAX_ROWS);
   assert.deepEqual(
     root.map((item) => item.label),
-    ["Dashboard", "Manager", "Venues", "Contacts", "Booking", "Approvals", "Weekly summary", "More"]
+    ["Home", "Shows", "Booking", "Approvals", "More"]
   );
   const primaryLinks = root.filter((item) => item.kind === "link");
+  const shows = shared.mobileNavClusterRows("shows");
   const booking = shared.mobileNavClusterRows("booking");
-  assert.deepEqual(booking.map((item) => item.label), ["Booking pipeline", "Weekly loop", "Pitch campaigns"]);
-  assert.ok([...primaryLinks, ...booking].every(({ tier }) => tier === "core"));
+  assert.deepEqual(shows.map((item) => item.label), ["Shows", "Show day", "Calendar", "Rehearsals", "Setlists"]);
+  assert.deepEqual(booking.map((item) => item.label), ["Booking", "Weekly loop", "Pitch campaigns"]);
+  assert.ok([...primaryLinks, ...shows, ...booking].every(({ tier }) => tier === "core"));
   for (const showTeamLink of [false, true]) {
     const more = shared.mobileNavClusterRows("more", showTeamLink);
-    const mobile = [...primaryLinks, ...booking, ...more];
+    const mobile = [...primaryLinks, ...shows, ...booking, ...more];
     const expected = shared.APP_NAV_LINKS.filter(({ href }) => showTeamLink || href !== "/team");
     assert.deepEqual(mobile.map(({ href }) => href).sort(), expected.map(({ href }) => href).sort());
     assert.ok(mobile.every(({ href, label }) => label === expected.find((item) => item.href === href)?.label));
     assert.ok(more.some(({ href }) => href === "/help/glossary"));
+    assert.ok(more.every(({ tier }) => tier === "advanced"));
   }
+  assert.equal(shared.mobileNavClusterActive("shows", "/calendar"), true);
+  assert.equal(shared.mobileNavClusterActive("shows", "/operations/events/example"), true);
   assert.equal(shared.mobileNavClusterActive("booking", "/booking-campaigns"), true);
   assert.equal(shared.mobileNavClusterActive("booking", "/booking-inbox"), false);
-  assert.equal(shared.mobileNavClusterActive("more", "/operations/events/example"), true);
+  assert.equal(shared.mobileNavClusterActive("more", "/operations/events/example"), false);
+  assert.equal(shared.mobileNavClusterActive("more", "/band"), true);
   assert.equal(shared.mobileNavClusterActive("more", "/team"), false);
   assert.equal(shared.mobileNavClusterActive("more", "/team", true), true);
   assert.equal(shared.navPathActive("/show-day", "/show-day"), true);
@@ -105,8 +115,8 @@ test("the phone drawer puts advanced routes in More and each available href appe
   assert.equal(shared.navPathActive("/operations", "/operations", "?tab=music"), false);
   assert.equal(shared.navPathActive("/operations", "/operations"), true);
   assert.equal(shared.navPathActive("/grok-bot", "/grok-bot"), true);
-  assert.ok(shared.mobileNavClusterRows("more").some((item) => item.href === "/show-day" && item.label === "Show Day"));
-  assert.ok(shared.mobileNavClusterRows("more").some((item) => item.href === "/operations?tab=music" && item.label === "Setlists"));
+  assert.ok(shared.mobileNavClusterRows("shows").some((item) => item.href === "/show-day" && item.label === "Show day"));
+  assert.ok(shared.mobileNavClusterRows("shows").some((item) => item.href === "/operations?tab=music" && item.label === "Setlists"));
   assert.ok(shared.mobileNavClusterRows("more").some((item) => item.href === "/grok-bot" && item.label === "Grok Bot"));
 });
 

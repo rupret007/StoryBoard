@@ -185,7 +185,7 @@ export default async function OperationsPage({
   return (
     <div className="space-y-8">
       <PageHeader
-        title={APP_NAV_LABELS["/operations"]}
+        title={tab === "music" ? APP_NAV_LABELS["/operations?tab=music"] : tab === "projects" ? "Projects" : tab === "deals" ? "Deals" : APP_NAV_LABELS["/operations"]}
         description={NO_AUTO_PITCH_COPY}
       />
       {artistId && tab === "events" ? (

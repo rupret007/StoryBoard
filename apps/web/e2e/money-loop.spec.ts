@@ -164,8 +164,8 @@ test("the Ask Manager button never covers controls or cards on a phone", async (
   await expect(page.getByTestId("show-money")).toBeVisible();
   await expectNoOverlapWhileScrolling(page, "show money");
 
-  // Phones reach Ask Manager from the Ask tab instead of the floating button.
-  await expect(page.getByTestId("band-tab-ask")).toBeVisible();
+  // Phones reach Ask Manager from More instead of the floating button.
+  await expect(page.getByTestId("band-tab-more")).toBeVisible();
   await expect(page.getByTestId("ask-manager-button")).toBeHidden();
 
   // The viewport opts into the device safe areas.
@@ -261,7 +261,7 @@ test("a phone tab bar keeps its tabs above the home indicator safe area", async 
   await page.goto("/manager");
   const bar = page.getByTestId("band-tab-bar");
   await expect(bar).toBeVisible();
-  await expect(page.getByTestId("band-tab-ask")).toBeVisible();
+  await expect(page.getByTestId("band-tab-more")).toBeVisible();
   await expect(bar).toHaveClass(/pb-\[env\(safe-area-inset-bottom\)\]/);
   // Emulate a home indicator and check the bar's computed padding follows it.
   const emulated = await setSafeAreaInsets(page, { top: 47, bottom: 34, left: 0, right: 0 });
@@ -313,9 +313,13 @@ for (const shape of [
     const emulated = await setSafeAreaInsets(page, shape.insets);
     test.skip(!emulated, "this Chromium cannot emulate safe-area insets");
 
-    const tabAsk = page.getByTestId("band-tab-ask");
-    if (await tabAsk.isVisible()) await tabAsk.click();
-    else await page.getByTestId("ask-manager-button").click();
+    const tabMore = page.getByTestId("band-tab-more");
+    if (await tabMore.isVisible()) {
+      await tabMore.click();
+      await page.getByTestId("nav-ask-manager").filter({ visible: true }).click();
+    } else {
+      await page.getByTestId("ask-manager-button").click();
+    }
     const dialog = page.getByRole("dialog", { name: "Ask Manager" });
     await expect(dialog).toBeVisible();
     // Confirm the override reached CSS before judging the geometry.

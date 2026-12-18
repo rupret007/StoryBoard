@@ -1,0 +1,120 @@
+import { SurfaceCard } from "@storyboard/ui";
+import Link from "next/link";
+import type { BookingCampaign, BookingCampaignRecipient } from "@/lib/types";
+
+const pitchedStatus = new Set([
+  "approval_requested",
+  "drafted",
+  "sent",
+  "replied",
+  "declined",
+  "booked"
+]);
+
+const statusLabel: Record<string, string> = {
+  approval_requested: "Waiting for approval",
+  drafted: "Draft saved",
+  sent: "Pitched",
+  replied: "They replied",
+  declined: "They passed",
+  booked: "Booked"
+};
+
+const rowLink = "flex min-h-11 min-w-0 flex-col justify-center py-2 wrap-anywhere hover:text-[var(--accent)]";
+
+type Stamped = { createdAt?: string | null; updatedAt?: string | null; manualSendReportedAt?: string | null };
+export type PitchedCampaign = Omit<BookingCampaign, "recipients"> & Stamped & {
+  recipients?: Array<BookingCampaignRecipient & Stamped>;
+};
+
+function recordedAt(row: object, key: "createdAt" | "updatedAt" | "manualSendReportedAt") {
+  const value = (row as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : null;
+}
+
+export type PitchedRow = {
+  id: string;
+  name: string;
+  place: string;
+  status: string;
+  campaign: string;
+  href: string;
+  recency: number;
+};
+
+function stamp(value: string | null | undefined) {
+  if (!value) return 0;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** Newest pitch first. A missing band is null, not an empty list. */
+export function whoWePitchedRows(campaigns: PitchedCampaign[] | null): PitchedRow[] {
+  const rows = (campaigns ?? []).flatMap((campaign) => {
+    const campaignRecency = Math.max(stamp(recordedAt(campaign, "updatedAt")), stamp(recordedAt(campaign, "createdAt")));
+    return (campaign.recipients ?? [])
+      .filter((recipient) => pitchedStatus.has(recipient.status))
+      .map((recipient) => ({
+        id: `${campaign.id}:${recipient.id}`,
+        name: recipient.prospect?.name?.trim() || recipient.contact?.fullName?.trim() || "Venue",
+        place: recipient.prospect?.city?.trim() || "",
+        status: statusLabel[recipient.status] ?? "Pitched",
+        campaign: campaign.name,
+        href: `/booking-campaigns#campaign-${encodeURIComponent(campaign.id)}`,
+        recency: Math.max(
+          stamp(recordedAt(recipient, "updatedAt")),
+          stamp(recordedAt(recipient, "createdAt")),
+          stamp(recordedAt(recipient, "manualSendReportedAt")),
+          campaignRecency
+        )
+      }));
+  });
+  rows.sort((left, right) => right.recency - left.recency || left.name.localeCompare(right.name));
+  return rows.slice(0, 5);
+}
+
+export function WhoWePitched({
+  campaigns,
+  loadError,
+  bandKnown = true
+}: {
+  campaigns: PitchedCampaign[] | null;
+  loadError: boolean;
+  bandKnown?: boolean;
+}) {
+  const rows = whoWePitchedRows(campaigns);
+  return (
+    <section aria-labelledby="who-we-pitched-heading">
+      <SurfaceCard>
+        <h2 id="who-we-pitched-heading" className="text-lg font-semibold">Who we pitched</h2>
+        {loadError ? (
+          <p role="alert" className="mt-2 text-sm text-amber-100">
+            Pitches could not be loaded. Refresh to try again; a missing list is not a quiet week.
+          </p>
+        ) : !bandKnown ? (
+          <p role="alert" className="mt-2 text-sm text-amber-100">
+            Which band is open could not be checked. Refresh to see who you pitched.
+          </p>
+        ) : rows.length === 0 ? (
+          <div className="mt-2">
+            <p className="text-sm text-[var(--text-secondary)]">No pitches yet.</p>
+            <Link href="/booking-campaigns" className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] hover:text-[var(--accent-hover)]">
+              Open pitch campaigns
+            </Link>
+          </div>
+        ) : (
+          <ul className="mt-2 divide-y divide-[var(--border)] text-sm">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <Link href={row.href} className={rowLink}>
+                  <span className="font-medium">{row.name}{row.place ? ` · ${row.place}` : ""}</span>
+                  <span className="text-[var(--text-secondary)]">{row.status} · {row.campaign}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SurfaceCard>
+    </section>
+  );
+}

@@ -31,10 +31,10 @@ async function signInForBrowserTest(page: Page) {
   await expect(devLogin).toBeVisible();
   await expect(devLogin).toHaveAttribute("href", `${browserTestApiUrl}/auth/dev/login`);
   await devLogin.click();
-  // The "Command center" heading also renders on the API-unavailable page, so prove the loaded dashboard itself rendered.
+  // The "Home" heading also renders on the API-unavailable page, so prove the loaded dashboard itself rendered.
   await expect(page.getByTestId("dashboard-loaded")).toBeVisible();
   await expect(page.getByTestId("dashboard-api-unavailable")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Command center" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect.poll(async () => (await page.context().cookies()).some((cookie) => cookie.name === "sb_session"), { message: "Dev login must establish the browser session cookie" }).toBe(true);
 }
 
@@ -228,20 +228,20 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   await expect(page.getByTestId("approval-count-badge").first()).toHaveText(/^(Approvals|\d+)$/);
   await expect(page.getByTestId("approval-count-badge").first()).not.toHaveText("?");
   const rootRows = drawer.getByTestId("mobile-nav-root-rows");
-  await expect(rootRows.locator(":scope > a, :scope > button")).toHaveCount(8);
-  await expect(rootRows.getByRole("link", { name: "Venues" })).toBeVisible();
+  await expect(rootRows.locator(":scope > a, :scope > button")).toHaveCount(5);
+  await expect(rootRows.getByRole("link", { name: "Home", exact: true })).toBeVisible();
   await expect(rootRows.getByRole("link", { name: "Find venues & shows" })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Shows", exact: true }).click();
+  await expect(drawer.getByRole("link", { name: "Show day", exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Back to main navigation" }).click();
   await drawer.getByRole("button", { name: "Booking", exact: true }).click();
-  await expect(drawer.getByRole("link", { name: "Booking pipeline" })).toBeVisible();
+  await expect(drawer.getByRole("link", { name: "Booking", exact: true })).toBeVisible();
   await expect(drawer.getByRole("link", { name: "Pitch campaigns" })).toBeVisible();
   await drawer.getByRole("button", { name: "Back to main navigation" }).click();
   await expect(drawer.getByTestId("mobile-nav-root-rows")).toBeVisible();
   await drawer.getByRole("button", { name: "More", exact: true }).click();
   const more = drawer.getByRole("navigation", { name: "More", exact: true });
-  const advanced = more.getByRole("button", { name: "Advanced", exact: true });
-  await expect(advanced).toHaveAttribute("aria-expanded", "false");
   await expect(more.getByRole("link", { name: "Glossary" })).toBeVisible();
-  await advanced.click();
   await expect(more.getByRole("link", { name: "Find venues & shows" })).toBeVisible();
   await expect(more.getByRole("link", { name: "Local booking pushes" })).toBeVisible();
   await expect(more.getByRole("link", { name: "Booking replies" })).toBeVisible();
@@ -257,7 +257,10 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   expect(dock, "desktop command dock renders").not.toBeNull();
   // The pinned dock is one compact command row; it must not cover a quarter of an 800px viewport.
   expect(dock!.height).toBeLessThan(200);
-  await expect(page.getByTestId("workspace-command-panel").getByRole("region", { name: "StoryBoard command" })).toBeVisible();
+  const command = page.getByTestId("workspace-command-panel");
+  await expect(command.getByRole("region", { name: "StoryBoard command" })).toBeHidden();
+  await command.getByRole("button", { name: "Command", exact: true }).click();
+  await expect(command.getByRole("region", { name: "StoryBoard command" })).toBeVisible();
   await expect(page.getByTestId("workspace-status-strips")).toHaveCSS("position", "static");
 });
 
@@ -1431,10 +1434,10 @@ test("confirmed event logistics move through approvals before provider execution
   expect(queue.pendingDecision.some(({ title }) => title === driveTitle)).toBe(false);
 
   const pendingCard = (title: string) => page
-    .getByRole("region", { name: "Pending decisions" })
+    .getByRole("region", { name: "Needs a decision" })
     .getByRole("article", { name: title });
   const readyCard = (title: string) => page
-    .getByRole("region", { name: "Approved — ready to execute" })
+    .getByRole("region", { name: "Approved — ready to carry out" })
     .getByRole("article", { name: title });
   async function approveAndExecuteLogistics(title: string) {
     const card = pendingCard(title);
@@ -1445,7 +1448,7 @@ test("confirmed event logistics move through approvals before provider execution
     await expect(pendingCard(title)).toHaveCount(0);
     await expect(readyCard(title)).toBeVisible();
     const executed = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/execute") && response.ok());
-    await readyCard(title).getByRole("button", { name: "Execute", exact: true }).click();
+    await readyCard(title).getByRole("button", { name: "Carry out", exact: true }).click();
     await executed;
     await expect(readyCard(title)).toHaveCount(0);
   }
@@ -1551,12 +1554,12 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toBeVisible();
 
   await page.goto("/approvals");
-  await expect(page.getByRole("heading", { name: "Needs reconciliation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Results to check" })).toBeVisible();
   const approvalCard = page.getByRole("article", { name: approvalTitle });
-  await expect(approvalCard).toContainText("Execution failed");
+  await expect(approvalCard).toContainText("Did not finish");
   await expect(approvalCard).toContainText("This request cannot run again");
-  await expect(approvalCard.getByRole("button", { name: /^Execute$/ })).toHaveCount(0);
-  await expect(approvalCard.getByRole("button", { name: /Dry run|Retry/i })).toHaveCount(0);
+  await expect(approvalCard.getByRole("button", { name: /^Carry out$/ })).toHaveCount(0);
+  await expect(approvalCard.getByRole("button", { name: /Preview only|Retry/i })).toHaveCount(0);
 
   const reconciliationNote =
     "Searched the provider calendar by title and date; no matching event exists.";
@@ -1569,26 +1572,26 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
       response.url().endsWith(`/approvals/${calendarApproval!.id}/reconciliations`) &&
       response.ok()
   );
-  await approvalCard.getByRole("button", { name: "Record provider check" }).click();
+  await approvalCard.getByRole("button", { name: "Save what you found" }).click();
   await reconciliationRecorded;
 
-  const needsReconciliation = page.getByRole("region", { name: "Needs reconciliation" });
+  const needsReconciliation = page.getByRole("region", { name: "Results to check" });
   await expect(needsReconciliation.getByRole("article", { name: approvalTitle })).toHaveCount(0);
-  const reconciledChecks = page.getByRole("region", { name: "Reconciled provider checks" });
+  const reconciledChecks = page.getByRole("region", { name: "Checked results" });
   await expect(reconciledChecks).toBeVisible();
   let reconciledCard = reconciledChecks.getByRole("article", { name: approvalTitle });
-  await expect(reconciledCard).toContainText("No external effect found");
+  await expect(reconciledCard).toContainText("Nothing was created");
   await expect(reconciledCard.getByRole("region", { name: "Append-only reconciliation history" })).toContainText("append-only · 1");
   await expect(reconciledCard).toContainText(reconciliationNote);
   await expect(reconciledCard).toContainText("Google Calendar event search");
-  await expect(reconciledCard.getByRole("button", { name: /^Execute$/ })).toHaveCount(0);
-  await expect(reconciledCard.getByRole("button", { name: /Dry run|Retry|Record provider check/i })).toHaveCount(0);
+  await expect(reconciledCard.getByRole("button", { name: /^Carry out$/ })).toHaveCount(0);
+  await expect(reconciledCard.getByRole("button", { name: /Preview only|Retry|Save what you found/i })).toHaveCount(0);
 
   await page.reload();
-  reconciledCard = page.getByRole("region", { name: "Reconciled provider checks" }).getByRole("article", { name: approvalTitle });
-  await expect(reconciledCard).toContainText("No external effect found");
+  reconciledCard = page.getByRole("region", { name: "Checked results" }).getByRole("article", { name: approvalTitle });
+  await expect(reconciledCard).toContainText("Nothing was created");
   await expect(reconciledCard).toContainText(reconciliationNote);
-  await expect(reconciledCard.getByRole("button", { name: /Execute|Dry run|Retry|Record provider check/i })).toHaveCount(0);
+  await expect(reconciledCard.getByRole("button", { name: /Carry out|Preview only|Retry|Save what you found/i })).toHaveCount(0);
 
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Approval results to check" })).toHaveCount(0);
@@ -1666,11 +1669,11 @@ async function immediateSendFlow(page: Page, oneTap: boolean) {
   await page.goto("/approvals");
   const approvalTitle = `Send 1 pitch email(s) — ${campaignName}`;
   const pendingCard = page
-    .getByRole("region", { name: "Pending decisions" })
+    .getByRole("region", { name: "Needs a decision" })
     .getByRole("article", { name: approvalTitle });
   await expect(pendingCard).toBeVisible();
   const readyCard = page
-    .getByRole("region", { name: "Approved — ready to execute" })
+    .getByRole("region", { name: "Approved — ready to carry out" })
     .getByRole("article", { name: approvalTitle });
   // The card reads as an email: who it goes to, the subject and the message.
   await expect(pendingCard.getByTestId("approval-email-preview")).toContainText(`immediate-${suffix}@example.test`);
@@ -1688,7 +1691,7 @@ async function immediateSendFlow(page: Page, oneTap: boolean) {
     await approved;
     await expect(readyCard).toBeVisible();
     await expect(readyCard.getByText("outbound email send batch", { exact: true })).toBeVisible();
-    await readyCard.getByRole("button", { name: "Execute", exact: true }).click();
+    await readyCard.getByRole("button", { name: "Carry out", exact: true }).click();
     await executed;
   }
   await expect(readyCard).toHaveCount(0);
@@ -2195,9 +2198,10 @@ test("Tasks and Contacts report a load failure instead of a fake-empty workspace
     expect(injected, `expected to inject a loadError fixture into ${path}`).toBe(true);
   }
 
-  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "Advanced", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "More", exact: true }).click();
   await expectLoadErrorRendersInstead("Tasks", "/tasks", '"initialTasks":', "No tasks");
   await page.goto("/"); // return to a neutral page so the next link click is a fresh transition
+  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "More", exact: true }).click();
   await expectLoadErrorRendersInstead("Contacts", "/contacts", '"initialContacts":', "No contacts");
 });
 

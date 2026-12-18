@@ -1,4 +1,4 @@
-export const APP_NAV_POLICY_VERSION = "app_nav_v2" as const;
+export const APP_NAV_POLICY_VERSION = "app_nav_v3" as const;
 
 export type ApprovalCountBadgeSource = {
   attentionTotal?: number;
@@ -15,44 +15,53 @@ export function approvalCountBadgeText(counts: ApprovalCountBadgeSource): string
   return String(total);
 }
 
+/** Plain-English labels shared by navigation, page titles, and headings. */
 export const APP_NAV_LABELS = {
-  "/operations": "Band admin",
-  "/booking": "Booking pipeline",
+  "/dashboard": "Home",
+  "/operations": "Shows",
+  "/show-day": "Show day",
+  "/calendar": "Calendar",
+  "/rehearsals": "Rehearsals",
+  "/operations?tab=music": "Setlists",
+  "/booking": "Booking",
   "/booking-loop": "Weekly loop",
+  "/booking-campaigns": "Pitch campaigns",
   "/prospects": "Find venues & shows",
   "/market-sprints": "Local booking pushes",
   "/booking-inbox": "Booking replies",
+  "/approvals": "Approvals",
+  "/summary": "Weekly summary",
   "/help/glossary": "Glossary"
 } as const;
 
 const navLinks = [
-  { href: "/dashboard", label: "Dashboard" },
+  { href: "/dashboard", label: APP_NAV_LABELS["/dashboard"] },
+  { href: "/operations", label: APP_NAV_LABELS["/operations"] },
+  { href: "/show-day", label: APP_NAV_LABELS["/show-day"] },
+  { href: "/calendar", label: APP_NAV_LABELS["/calendar"] },
+  { href: "/rehearsals", label: APP_NAV_LABELS["/rehearsals"] },
+  { href: "/operations?tab=music", label: APP_NAV_LABELS["/operations?tab=music"] },
+  { href: "/booking", label: APP_NAV_LABELS["/booking"] },
+  { href: "/booking-loop", label: APP_NAV_LABELS["/booking-loop"] },
+  { href: "/booking-campaigns", label: APP_NAV_LABELS["/booking-campaigns"] },
+  { href: "/approvals", label: APP_NAV_LABELS["/approvals"] },
   { href: "/setup", label: "Get started" },
   { href: "/band", label: "Band profile" },
   { href: "/manager", label: "Manager" },
-  { href: "/show-day", label: "Show Day" },
-  { href: "/operations?tab=music", label: "Setlists" },
   { href: "/grok-bot", label: "Grok Bot" },
-  { href: "/operations", label: APP_NAV_LABELS["/operations"] },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/rehearsals", label: "Rehearsals" },
   { href: "/venues", label: "Venues" },
   { href: "/contacts", label: "Contacts" },
   { href: "/network", label: "Network" },
   { href: "/fans", label: "Fans" },
   { href: "/assets", label: "Files" },
   { href: "/money", label: "Money" },
-  { href: "/booking", label: APP_NAV_LABELS["/booking"] },
-  { href: "/booking-loop", label: APP_NAV_LABELS["/booking-loop"] },
   { href: "/prospects", label: APP_NAV_LABELS["/prospects"] },
   { href: "/market-sprints", label: APP_NAV_LABELS["/market-sprints"] },
-  { href: "/booking-campaigns", label: "Pitch campaigns" },
   { href: "/booking-agent", label: "Booking agent" },
   { href: "/booking-inbox", label: APP_NAV_LABELS["/booking-inbox"] },
   { href: "/tasks", label: "Tasks" },
   { href: "/social", label: "Social" },
-  { href: "/approvals", label: "Approvals" },
-  { href: "/summary", label: "Weekly summary" },
+  { href: "/summary", label: APP_NAV_LABELS["/summary"] },
   { href: "/notifications", label: "Notifications" },
   { href: "/activity", label: "Activity" },
   { href: "/team", label: "Team" },
@@ -67,10 +76,18 @@ export type AppNavLink = {
   tier: "core" | "advanced";
 };
 
+/** Links that sit in Home, Shows, Booking, or Approvals. Everything else is under More. */
 const coreHrefs = new Set<AppNavHref>([
-  "/dashboard", "/setup", "/band", "/manager", "/show-day", "/operations?tab=music", "/grok-bot",
-  "/venues", "/contacts", "/fans",
-  "/booking", "/booking-loop", "/booking-campaigns", "/approvals", "/summary"
+  "/dashboard",
+  "/operations",
+  "/show-day",
+  "/calendar",
+  "/rehearsals",
+  "/operations?tab=music",
+  "/booking",
+  "/booking-loop",
+  "/booking-campaigns",
+  "/approvals"
 ]);
 
 export const APP_NAV_LINKS: readonly AppNavLink[] = navLinks.map((link) => ({
@@ -82,7 +99,7 @@ export function appNavRows(showTeamLink = false): AppNavLink[] {
   return APP_NAV_LINKS.filter(({ href }) => href !== "/team" || showTeamLink);
 }
 
-export type MobileNavScreen = "root" | "booking" | "more";
+export type MobileNavScreen = "root" | "shows" | "booking" | "more";
 
 export type MobileNavRootItem =
   | ({ kind: "link" } & AppNavLink)
@@ -90,12 +107,9 @@ export type MobileNavRootItem =
 
 const mobileRoot = [
   "/dashboard",
-  "/manager",
-  "/venues",
-  "/contacts",
+  { kind: "cluster", id: "shows", label: "Shows" },
   { kind: "cluster", id: "booking", label: "Booking" },
   "/approvals",
-  "/summary",
   { kind: "cluster", id: "more", label: "More" }
 ] as const satisfies readonly (AppNavHref | Extract<MobileNavRootItem, { kind: "cluster" }>)[];
 
@@ -105,8 +119,16 @@ export const APP_NAV_MOBILE_ROOT: readonly MobileNavRootItem[] = mobileRoot.map(
     : item
 );
 
-export const APP_NAV_MOBILE_ROOT_MAX_ROWS = 8;
+/** Home, Shows, Booking, Approvals, More. */
+export const APP_NAV_MOBILE_ROOT_MAX_ROWS = 5;
 
+const showsHrefs = new Set<AppNavHref>([
+  "/operations",
+  "/show-day",
+  "/calendar",
+  "/rehearsals",
+  "/operations?tab=music"
+]);
 const bookingHrefs = new Set<AppNavHref>(["/booking", "/booking-loop", "/booking-campaigns"]);
 const primaryMobileHrefs = new Set<AppNavHref>(mobileRoot.filter((item) => typeof item === "string"));
 
@@ -118,9 +140,11 @@ export function mobileNavClusterRows(
   screen: Exclude<MobileNavScreen, "root">,
   showTeamLink = false
 ): AppNavLink[] {
-  return appNavRows(showTeamLink).filter(({ href }) =>
-    screen === "booking" ? bookingHrefs.has(href) : !bookingHrefs.has(href) && !primaryMobileHrefs.has(href)
-  );
+  return appNavRows(showTeamLink).filter(({ href }) => {
+    if (screen === "shows") return showsHrefs.has(href);
+    if (screen === "booking") return bookingHrefs.has(href);
+    return !showsHrefs.has(href) && !bookingHrefs.has(href) && !primaryMobileHrefs.has(href);
+  });
 }
 
 export function mobileNavClusterActive(

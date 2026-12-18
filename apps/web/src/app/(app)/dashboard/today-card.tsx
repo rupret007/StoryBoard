@@ -92,7 +92,7 @@ const KIND_BADGE: Record<string, string> = {
   reconcile_approvals: "Check",
   venue_replies: "Reply",
   agent_replies: "Reply",
-  approval_decisions: "Decide",
+  approval_decisions: "Review",
   ready_to_execute: "Draft",
   offer_waiting: "Offer",
   booking_next_action: "Next",
@@ -261,7 +261,7 @@ export function TodayCard({ today: fromServer, loadError, nextShows = [] }: { to
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             <ListChecks className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <h2 id="today-heading" className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Today</h2>
+            <h2 id="today-heading" className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Needs you</h2>
           </div>
           <time dateTime={commandDateValue(now)} className="shrink-0 whitespace-nowrap pt-1 text-sm text-[var(--text-muted)]">{commandDate(now)}</time>
         </div>
