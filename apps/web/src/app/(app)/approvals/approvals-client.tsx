@@ -941,14 +941,6 @@ function PayloadPreview({ payload, title }: { payload: unknown; title: string })
   );
 }
 
-export function ViewerAccessNote() {
-  return (
-    <p data-testid="approvals-viewer-note" className="rounded-lg border border-[var(--border)] bg-[var(--surface-1)] px-4 py-3 text-sm leading-relaxed text-[var(--text-secondary)]">
-      You have view-only access. You can read what is waiting. A member or owner can approve it.
-    </p>
-  );
-}
-
 function ReadOnlyNote() {
   return <p className="max-w-48 text-xs leading-relaxed text-[var(--text-muted)]">You have view-only access. A member or owner can approve this.</p>;
 }

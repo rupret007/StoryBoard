@@ -1,7 +1,8 @@
 import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
 import { ApprovalReplyChecks } from "./approval-reply-checks";
-import { ApprovalsClient, ViewerAccessNote } from "./approvals-client";
+import { ApprovalsClient } from "./approvals-client";
+import { ViewerAccessNote } from "./viewer-access-note";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { ApprovalWorkQueue } from "@/lib/types";
 

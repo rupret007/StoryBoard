@@ -184,7 +184,7 @@ function AskNavButton({ onNavigate }: { onNavigate?: () => void }) {
       }}
     >
       <MessageSquare className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
-      <span className="flex-1 truncate text-left">Ask</span>
+      <span className="flex-1 truncate text-left">Ask Manager</span>
     </button>
   );
 }

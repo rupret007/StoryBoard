@@ -123,9 +123,9 @@ test("one band's error does not hide the other band or claim it has no work", ()
 test("Needs you appears before Coming up and Who we pitched on Home", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>\s*<WhoWePitched campaigns=\{pitches\} loadError=\{pitchesLoadError\} \/>/);
-  assert.match(page, /More numbers & tools/);
-  assert.doesNotMatch(page.split("<details")[0] ?? "", /data-testid="dashboard-metrics"/);
+  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>\s*<WhoWePitched campaigns=\{pitches\} loadError=\{pitchesLoadError\} bandKnown=\{Boolean\(activeBandId\)\} \/>/);
+  assert.match(page, /title="More numbers & tools"/);
+  assert.ok(page.indexOf('title="More numbers & tools"') < page.indexOf('data-testid="dashboard-metrics"'));
 });
 
 test("the dashboard loads other lists with the artist header and keeps unavailable bands visible", async () => {

@@ -1,5 +1,6 @@
 import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
+import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
 import { getSetupStatus } from "@/lib/setup-status";
 import type {
@@ -58,6 +59,7 @@ export default async function DashboardPage() {
   let networkLoadError = false;
   let pitches: BookingCampaign[] | null = null;
   let pitchesLoadError = false;
+  let activeBandId: string | null = null;
   let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
   let statsLoadError = false;
   let tasksLoadError = false;
@@ -169,6 +171,7 @@ export default async function DashboardPage() {
     // What's working is read for the active band by id. The Today list above can
     // come from another band, so the answer must echo the band it was asked for.
     const whatsWorkingBand = today?.scope?.activeArtistId ?? today?.artistId ?? null;
+    activeBandId = whatsWorkingBand;
     const whatsWorkingRequest = whatsWorkingBand
       ? serverApiFetch<WhatsWorkingView>("/manager/today/whats-working", { cache: "no-store", artistId: whatsWorkingBand })
         .then((snapshot) => (snapshot?.artistId === whatsWorkingBand ? snapshot : null), () => null)
@@ -243,7 +246,7 @@ export default async function DashboardPage() {
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
         {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
         <ComingUpCard week={bandWeek} />
-        <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} />
+        <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -284,7 +287,7 @@ export default async function DashboardPage() {
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
       <ComingUpCard week={bandWeek} />
-      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} />
+      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
 
       {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
         <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">
@@ -306,11 +309,7 @@ export default async function DashboardPage() {
         </SurfaceCard>
       ) : null}
 
-      <details data-testid="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1">
-        <summary className="block min-h-11 cursor-pointer list-none py-3 text-sm font-semibold leading-5 text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
-          {"More numbers & tools"}
-        </summary>
-        <div className="space-y-8 pb-4">
+      <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
       <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
       {whatsWorking || whatsWorkingLoadError ? <WhatsWorkingCard snapshot={whatsWorking} loadError={whatsWorkingLoadError} /> : null}
       <BandmateQuickStart bands={bandNames} />
@@ -618,8 +617,7 @@ export default async function DashboardPage() {
           </Link>
         </SurfaceCard>
       ) : null}
-        </div>
-      </details>
+      </ClosedDisclosure>
     </div>
   );
 }

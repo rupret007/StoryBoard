@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AskManagerDrawer } from "@/components/ask-manager-drawer";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
 import { BandTabBar } from "@/components/band-tab-bar";
-import { CommandBar } from "@/components/command-bar";
+import { CommandDock } from "@/components/command-dock";
 import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { ApprovalPreviewSheet } from "@/components/mobile/ApprovalPreviewSheet";
 import { CommandPalette } from "@/components/mobile/CommandPalette";
@@ -82,14 +82,7 @@ export function AppShell({
           </div>
         ) : null}
         <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-1 pb-[calc(5rem+env(safe-area-inset-bottom))] backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-1">
-          <details className="mx-auto max-w-6xl" data-testid="workspace-command-disclosure">
-            <summary className="block min-h-11 cursor-pointer list-none py-3 text-sm font-semibold leading-5 text-[var(--text-secondary)] [&::-webkit-details-marker]:hidden">
-              Command
-            </summary>
-            <div className="pb-2">
-              <CommandBar {...(artistId ? { artistId } : {})} />
-            </div>
-          </details>
+          <CommandDock {...(artistId ? { artistId } : {})} />
         </div>
         <BandTabBar />
       </div>

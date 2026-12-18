@@ -1,6 +1,6 @@
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
-import type { BookingCampaign } from "@/lib/types";
+import type { BookingCampaign, BookingCampaignRecipient } from "@/lib/types";
 
 const pitchedStatus = new Set([
   "approval_requested",
@@ -22,15 +22,37 @@ const statusLabel: Record<string, string> = {
 
 const rowLink = "flex min-h-11 min-w-0 flex-col justify-center py-2 wrap-anywhere hover:text-[var(--accent)]";
 
-export function WhoWePitched({
-  campaigns,
-  loadError
-}: {
-  campaigns: BookingCampaign[] | null;
-  loadError: boolean;
-}) {
-  const rows = (campaigns ?? []).flatMap((campaign) =>
-    (campaign.recipients ?? [])
+type Stamped = { createdAt?: string | null; updatedAt?: string | null; manualSendReportedAt?: string | null };
+export type PitchedCampaign = Omit<BookingCampaign, "recipients"> & Stamped & {
+  recipients?: Array<BookingCampaignRecipient & Stamped>;
+};
+
+function recordedAt(row: object, key: "createdAt" | "updatedAt" | "manualSendReportedAt") {
+  const value = (row as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : null;
+}
+
+export type PitchedRow = {
+  id: string;
+  name: string;
+  place: string;
+  status: string;
+  campaign: string;
+  href: string;
+  recency: number;
+};
+
+function stamp(value: string | null | undefined) {
+  if (!value) return 0;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** Newest pitch first. A missing band is null, not an empty list. */
+export function whoWePitchedRows(campaigns: PitchedCampaign[] | null): PitchedRow[] {
+  const rows = (campaigns ?? []).flatMap((campaign) => {
+    const campaignRecency = Math.max(stamp(recordedAt(campaign, "updatedAt")), stamp(recordedAt(campaign, "createdAt")));
+    return (campaign.recipients ?? [])
       .filter((recipient) => pitchedStatus.has(recipient.status))
       .map((recipient) => ({
         id: `${campaign.id}:${recipient.id}`,
@@ -38,10 +60,29 @@ export function WhoWePitched({
         place: recipient.prospect?.city?.trim() || "",
         status: statusLabel[recipient.status] ?? "Pitched",
         campaign: campaign.name,
-        href: `/booking-campaigns#campaign-${encodeURIComponent(campaign.id)}`
-      }))
-  ).slice(0, 5);
+        href: `/booking-campaigns#campaign-${encodeURIComponent(campaign.id)}`,
+        recency: Math.max(
+          stamp(recordedAt(recipient, "updatedAt")),
+          stamp(recordedAt(recipient, "createdAt")),
+          stamp(recordedAt(recipient, "manualSendReportedAt")),
+          campaignRecency
+        )
+      }));
+  });
+  rows.sort((left, right) => right.recency - left.recency || left.name.localeCompare(right.name));
+  return rows.slice(0, 5);
+}
 
+export function WhoWePitched({
+  campaigns,
+  loadError,
+  bandKnown = true
+}: {
+  campaigns: PitchedCampaign[] | null;
+  loadError: boolean;
+  bandKnown?: boolean;
+}) {
+  const rows = whoWePitchedRows(campaigns);
   return (
     <section aria-labelledby="who-we-pitched-heading">
       <SurfaceCard>
@@ -49,6 +90,10 @@ export function WhoWePitched({
         {loadError ? (
           <p role="alert" className="mt-2 text-sm text-amber-100">
             Pitches could not be loaded. Refresh to try again; a missing list is not a quiet week.
+          </p>
+        ) : !bandKnown ? (
+          <p role="alert" className="mt-2 text-sm text-amber-100">
+            Which band is open could not be checked. Refresh to see who you pitched.
           </p>
         ) : rows.length === 0 ? (
           <div className="mt-2">

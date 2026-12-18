@@ -24,8 +24,11 @@ function block(source, testId) {
 test("the pinned desktop dock holds only the command bar", () => {
   const dock = block(shell, "workspace-command-panel");
   assert.match(dock, /lg:sticky lg:bottom-0/);
-  assert.match(dock, /<CommandBar\b/);
+  assert.match(dock, /<CommandDock\b/);
   assert.doesNotMatch(dock, /WorkflowNotificationsStrip|IntegrationStatusStrip/);
+  const command = readFileSync(join(root, "src/components/command-dock.tsx"), "utf8");
+  assert.match(command, /<CommandBar\b/);
+  assert.match(command, /title="Command"/);
 });
 
 test("workflow and integration strips scroll with the page, before the dock", () => {
