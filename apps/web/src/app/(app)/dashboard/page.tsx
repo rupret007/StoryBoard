@@ -307,8 +307,8 @@ export default async function DashboardPage() {
       ) : null}
 
       <details data-testid="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
-          More numbers &amp; tools
+        <summary className="block min-h-11 cursor-pointer list-none py-3 text-sm font-semibold leading-5 text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+          {"More numbers & tools"}
         </summary>
         <div className="space-y-8 pb-4">
       <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />

@@ -28,6 +28,7 @@ import {
   MapPinned,
   Music,
   Menu,
+  MessageSquare,
   Search,
   ShieldCheck,
   Sparkles,
@@ -48,6 +49,7 @@ import {
   type AppNavLink,
   type MobileNavScreen
 } from "@storyboard/shared";
+import { OPEN_ASK_MANAGER_EVENT } from "@/components/mobile/command-palette-items";
 import { BandSwitcher, OperatorSession } from "@/components/operator-session";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
 
@@ -170,6 +172,23 @@ function NavLinkRow({
   );
 }
 
+function AskNavButton({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="nav-ask-manager"
+      className={`w-full ${navItemClass(false)}`}
+      onClick={() => {
+        onNavigate?.();
+        window.dispatchEvent(new Event(OPEN_ASK_MANAGER_EVENT));
+      }}
+    >
+      <MessageSquare className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
+      <span className="flex-1 truncate text-left">Ask</span>
+    </button>
+  );
+}
+
 function ClusterLinks({ label, defaultOpen, children }: { label: string; defaultOpen: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   const linksId = useId();
@@ -259,6 +278,7 @@ function NavigationLinks({
   if (variant === "mobile") {
     return (
       <nav className="space-y-0.5" aria-label="More" data-testid="mobile-nav-more-rows">
+        <AskNavButton {...(onNavigate ? { onNavigate } : {})} />
         {mobileNavClusterRows("more", showTeamLink).map(renderLink)}
       </nav>
     );
@@ -275,6 +295,7 @@ function NavigationLinks({
             label={item.label}
             defaultOpen={links.some((link) => navPathActive(link.href, pathname))}
           >
+            {item.id === "more" ? <AskNavButton {...(onNavigate ? { onNavigate } : {})} /> : null}
             {links.map(renderLink)}
           </ClusterLinks>
         );

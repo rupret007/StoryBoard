@@ -83,7 +83,7 @@ export function AppShell({
         ) : null}
         <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-1 pb-[calc(5rem+env(safe-area-inset-bottom))] backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-1">
           <details className="mx-auto max-w-6xl" data-testid="workspace-command-disclosure">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-[var(--text-secondary)] [&::-webkit-details-marker]:hidden">
+            <summary className="block min-h-11 cursor-pointer list-none py-3 text-sm font-semibold leading-5 text-[var(--text-secondary)] [&::-webkit-details-marker]:hidden">
               Command
             </summary>
             <div className="pb-2">

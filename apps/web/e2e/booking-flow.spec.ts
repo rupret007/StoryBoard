@@ -257,7 +257,10 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   expect(dock, "desktop command dock renders").not.toBeNull();
   // The pinned dock is one compact command row; it must not cover a quarter of an 800px viewport.
   expect(dock!.height).toBeLessThan(200);
-  await expect(page.getByTestId("workspace-command-panel").getByRole("region", { name: "StoryBoard command" })).toBeVisible();
+  const command = page.getByTestId("workspace-command-panel");
+  await expect(command.getByRole("region", { name: "StoryBoard command" })).toBeHidden();
+  await command.getByRole("button", { name: "Command", exact: true }).click();
+  await expect(command.getByRole("region", { name: "StoryBoard command" })).toBeVisible();
   await expect(page.getByTestId("workspace-status-strips")).toHaveCSS("position", "static");
 });
 
@@ -2198,6 +2201,7 @@ test("Tasks and Contacts report a load failure instead of a fake-empty workspace
   await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "More", exact: true }).click();
   await expectLoadErrorRendersInstead("Tasks", "/tasks", '"initialTasks":', "No tasks");
   await page.goto("/"); // return to a neutral page so the next link click is a fresh transition
+  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "More", exact: true }).click();
   await expectLoadErrorRendersInstead("Contacts", "/contacts", '"initialContacts":', "No contacts");
 });
 

@@ -124,7 +124,7 @@ test("Needs you appears before Coming up and Who we pitched on Home", async () =
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
   assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>\s*<WhoWePitched campaigns=\{pitches\} loadError=\{pitchesLoadError\} \/>/);
-  assert.match(page, /More numbers &amp; tools/);
+  assert.match(page, /More numbers & tools/);
   assert.doesNotMatch(page.split("<details")[0] ?? "", /data-testid="dashboard-metrics"/);
 });
 
