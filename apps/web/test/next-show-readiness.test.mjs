@@ -304,4 +304,9 @@ test("the dashboard reads the show, songs, and deals independently and keeps Sho
   assert.match(strip, /min-h-\[44px\]/);
   assert.match(showDay, /showDayEventQuery\(query\?\.eventId\)/);
   assert.match(showDay, /showDayEventQuery\(query\?\.event\)/);
+  assert.match(showDay, /data-testid="show-day-empty"/);
+  assert.match(showDay, /href="\/operations\?tab=events#ops-add-event">Add a show/);
+  assert.match(showDay, /href="\/booking">Open Booking/);
+  assert.match(strip, /href="\/operations\?tab=events#ops-add-event"/);
+  assert.match(strip, />Add a show</);
 });

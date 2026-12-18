@@ -26,7 +26,7 @@ test("do-not-contact, in-progress and recently contacted venues are left out wit
   ], NO_RULES, TODAY);
   assert.deepEqual(ids(list.pitch).sort(), ["a", "edge", "target-stage"]);
   assert.deepEqual(list.excluded.map((row) => [row.venueId, row.reason]), [
-    ["busy", "Already in progress (offer)"],
+    ["busy", "Already in progress (Offer)"],
     ["dnc", "Marked do not contact"],
     ["recent", "Contacted 13 days ago"]
   ]);

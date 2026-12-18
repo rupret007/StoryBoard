@@ -47,9 +47,9 @@ test("booking date conflicts include local gigs, holds, offers, confirmed dates 
   const expected = [
     { kind: "show", label: "Example Hall show", href: "/operations/events/show" },
     { kind: "show", label: "Example Room show", href: "/operations/events/fallback" },
-    { kind: "hold", label: "Example Hall (hold)", href: "/booking" },
-    { kind: "offer", label: "Example Club (offer)", href: "/booking" },
-    { kind: "offer", label: "Example Room (confirmed)", href: "/booking" },
+    { kind: "hold", label: "Example Hall (On hold)", href: "/booking" },
+    { kind: "offer", label: "Example Club (Offer)", href: "/booking" },
+    { kind: "offer", label: "Example Room (Booked)", href: "/booking" },
     { kind: "time_off", label: "Example Player away", href: "/calendar" },
     { kind: "time_off", label: "Example Drummer away", href: "/calendar" }
   ];

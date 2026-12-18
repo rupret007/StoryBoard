@@ -92,7 +92,7 @@ test("pitch list ranks this band's venues, leaves out DNC, in-progress and recen
   assert.equal(goodFit.score, null, "a tier plus a drive time with no limit is too few facts for a score");
   assert.deepEqual(list.callLane.map((row) => [row.venueId, row.contactPath]).sort(), [[form.id, "web_form"], [phone.id, "call"]].sort());
   assert.deepEqual(list.excluded.map((row) => [row.venueId, row.reason]), [
-    [busy.id, "Already in progress (conversation)"],
+    [busy.id, "Already in progress (Talking)"],
     [called.id, "Contacted 5 days ago"],
     [dnc.id, "Marked do not contact"]
   ]);

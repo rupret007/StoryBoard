@@ -1,3 +1,5 @@
+import { bookingStageLabel } from "./booking-stage-labels";
+
 type Market = { city: string; region?: string | null; country?: string | null };
 type HomeMarket = { homeCity: string | null; homeRegion: string | null; homeCountry: string | null };
 type CapacityTarget = { targetCapacityMin: number | null; targetCapacityMax: number | null };
@@ -75,7 +77,7 @@ export function venueFit(venue: FitVenue, profile: (HomeMarket & CapacityTarget)
       ? "No booking email yet — check the venue website" : "No way to reach the booker yet"
   });
   if (playedBefore) reasons.push({ kind: "history", ok: true, text: "You've played here" });
-  if (activeStage) reasons.push({ kind: "history", ok: null, text: `In progress: ${activeStage}` });
+  if (activeStage) reasons.push({ kind: "history", ok: null, text: `In progress: ${bookingStageLabel(activeStage)}` });
   if (lastPitchedAt) reasons.push({ kind: "history", ok: null, text: `Pitched ${pitchDate.format(lastPitchedAt)}` });
 
   // A strong fit needs capacity, a local market or short drive, and email.

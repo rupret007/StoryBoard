@@ -146,8 +146,22 @@ export default async function ShowDayPage({ searchParams }: {
     return (
       <div className="space-y-4">
         <PageHeader title="Show day" description="Run of show and settlement for the next gig." />
-        <p role="alert" className="text-sm text-amber-100">{loadError || empty}</p>
-        <Link className="sb-btn-secondary" href="/operations">Open Shows</Link>
+        {loadError ? (
+          <>
+            <p role="alert" className="text-sm text-amber-100">{loadError}</p>
+            <Link className="sb-btn-secondary min-h-11" href="/operations">Open Shows</Link>
+          </>
+        ) : (
+          <div className="space-y-3 rounded-xl border border-dashed border-[var(--border-strong)] p-6" data-testid="show-day-empty">
+            <p className="font-medium text-[var(--text-primary)]">{empty}</p>
+            <p className="text-sm text-[var(--text-secondary)]">Add a gig on Shows, or confirm a booking, then come back for the run of show.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link className="sb-btn-primary min-h-11" href="/operations?tab=events#ops-add-event">Add a show</Link>
+              <Link className="sb-btn-secondary min-h-11" href="/booking">Open Booking</Link>
+              <Link className="sb-btn-secondary min-h-11" href="/operations">Open Shows</Link>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

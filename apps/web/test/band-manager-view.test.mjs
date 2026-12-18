@@ -365,6 +365,7 @@ test("show day toggles settlement without a send or finalize control", () => {
   assert.match(timeline.props.className, /sm:grid-cols-5/);
   assert.match(textOf(first), /Who's coming/);
   assert.match(textOf(first), /No lineup is recorded/);
+  assert.equal(elements(first).find((node) => node.type === "a" && textOf(node) === "Add who's coming").props.href, model.fullRecordHref);
 });
 
 test("venue stage pills filter real rows and switching bands does not contact a venue", async () => {

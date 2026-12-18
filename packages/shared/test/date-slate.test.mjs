@@ -123,7 +123,7 @@ test("do-not-contact venues never appear, not even as an exclusion; in-progress 
   const text = JSON.stringify(slate);
   assert.equal(text.includes("closed"), false);
   assert.equal(slate.counts.hiddenDoNotContact, 1);
-  assert.deepEqual(slate.excluded.map((row) => [row.venueId, row.reason]), [["talking", "Already in progress (conversation)"]]);
+  assert.deepEqual(slate.excluded.map((row) => [row.venueId, row.reason]), [["talking", "Already in progress (Talking)"]]);
   assert.equal(dateSlatePair(input({ venues: [venue("closed", { doNotContact: true })] }), "closed", "2026-12-05").status, "excluded");
 });
 

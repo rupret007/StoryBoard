@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { bookingCopyLintViolations } from "./booking-cadence";
+import { bookingStageLabel } from "./booking-stage-labels";
 import { MONEY_MINOR_MAX } from "./money";
+import { VENUE_RELATIONSHIP_TIER_LABELS, type VenueRelationshipTier } from "./venue-relationship";
 
 /**
  * Grok Bot handoffs, in the app only: when to suggest asking Grok Bot, the
@@ -222,11 +224,17 @@ export function buildGrokBotBriefing(input: GrokBotBriefingInput): GrokBotBriefi
   const facts = [`Band: ${input.bandName}`];
   if (input.venue) {
     facts.push(`Venue: ${input.venue.name}${input.venue.city ? `, ${input.venue.city}` : ""}`);
-    if (input.venue.tier) facts.push(`Relationship: ${input.venue.tier}`);
+    if (input.venue.tier) {
+      const tier = input.venue.tier;
+      const relationship = Object.hasOwn(VENUE_RELATIONSHIP_TIER_LABELS, tier)
+        ? VENUE_RELATIONSHIP_TIER_LABELS[tier as VenueRelationshipTier]
+        : tier.replaceAll("_", " ");
+      facts.push(`Relationship: ${relationship}`);
+    }
     facts.push(input.venue.lastContactedOn ? `Last contacted: ${input.venue.lastContactedOn}` : "Not contacted before");
     facts.push(input.venue.showsPlayed ? `Shows played there: ${input.venue.showsPlayed}` : "Has not played there");
   }
-  if (input.booking) facts.push(`Booking: ${input.booking.title} (${input.booking.stage}${input.booking.targetDate ? `, ${input.booking.targetDate}` : ""})`);
+  if (input.booking) facts.push(`Booking: ${input.booking.title} (${bookingStageLabel(input.booking.stage)}${input.booking.targetDate ? `, ${input.booking.targetDate}` : ""})`);
   facts.push(...input.bandFacts);
   const goal = GOALS[input.kind];
   const questions = [...QUESTIONS[input.kind]];

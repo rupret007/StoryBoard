@@ -1,5 +1,6 @@
 import {
   bandToday,
+  bookingStageLabel,
   bookingStageNextAction,
   bookingStages,
   describeBookingTarget,
@@ -110,7 +111,7 @@ function dealLine(row: BookingPipelineDeal, now: Date): string {
   const target = describeBookingTarget({ targetDate: row.targetDate ?? null, stage, now });
   const when = `${target.label}${target.note ? ` — ${target.note}` : ""}`;
   const next = scrubCopiedField(bookingStageNextAction(stage).nextAction);
-  return `• ${title}${venuePlace(row)} — ${stage} — ${when} — ${next}`;
+  return `• ${title}${venuePlace(row)} — ${bookingStageLabel(stage)} — ${when} — ${next}`;
 }
 
 /** Stage counts and the three most urgent open deals. Other bands stay out. Nothing is sent. */
@@ -137,7 +138,7 @@ export function presentBookingPipelineRead(
     .sort((left, right) => compareDeals(left, right, now))
     .slice(0, 3);
   const totalLabel = capped ? `At least ${PIPELINE_CAP} deals` : `${counted.length} ${counted.length === 1 ? "deal" : "deals"}`;
-  const stages = bookingStages.map((stage) => `${stage} ${counts[stage]}`).join(", ");
+  const stages = bookingStages.map((stage) => `${bookingStageLabel(stage)} ${counts[stage]}`).join(", ");
   const answer = [
     `Booking pipeline: ${totalLabel}.`,
     `${stages}.`,

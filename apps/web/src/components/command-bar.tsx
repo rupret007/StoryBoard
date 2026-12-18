@@ -77,7 +77,7 @@ export function CommandBar({ artistId }: { artistId?: string }) {
           <input
             id="sb-command"
             className="sb-input h-11 rounded-[var(--radius-lg)] pl-10"
-            placeholder="Try: show pending approvals · pipeline health · draft outreach for venues…"
+            placeholder="Try: show pending approvals · booking pipeline · draft a venue follow-up…"
             value={text}
             onChange={(e) => setText(e.target.value)}
             autoComplete="off"

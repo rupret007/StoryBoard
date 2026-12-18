@@ -1489,7 +1489,7 @@ test("venue route inventory and research resolve the viewer's band before readin
     [strong.id, "strong"], ["example-z", "possible"]
   ]);
   assert.deepEqual(results[0].reasons.filter(({ kind }) => kind === "history").map(({ text }) => text),
-    ["You've played here", "In progress: conversation", "Pitched Nov 3"]);
+    ["You've played here", "In progress: Talking", "Pitched Nov 3"]);
   assert.equal(results[0].nextStep.label, "Open in pipeline");
   assert.ok(results[1].reasons.some(({ text }) => text.includes("check the venue website")));
   assert.equal(results[1].nextStep.label, "Add a booking contact");

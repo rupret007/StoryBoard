@@ -82,7 +82,12 @@ export function ShowDayClient({ model }: { model: ShowDayModel }) {
                   </li>
                 ))}
               </ul>
-            ) : <p className="mt-2 text-sm text-[var(--text-secondary)]">No lineup is recorded for this show.</p>}
+            ) : (
+              <div className="mt-2 space-y-2">
+                <p className="text-sm text-[var(--text-secondary)]">No lineup is recorded for this show.</p>
+                <a className="sb-btn-secondary inline-flex min-h-11 w-full items-center justify-center sm:w-auto" href={model.fullRecordHref}>Add who&apos;s coming</a>
+              </div>
+            )}
           </div>
           <div>
             <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Contacts and gear</h2>

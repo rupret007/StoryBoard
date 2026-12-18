@@ -14,12 +14,12 @@ const base = { kind: "call", summary: "Ask about spring dates", bandName: "Examp
 test("the briefing states the goal, the band's facts, questions and fixed guardrails", () => {
   const briefing = buildGrokBotBriefing(base);
   assert.equal(briefing.goal, "Call the venue and find out how they book shows and whether they have open dates.");
-  assert.deepEqual(briefing.facts, ["Band: Example Band", "Venue: Example Hall, Example City", "Relationship: warm", "Last contacted: 2026-10-01", "Shows played there: 2", "Fee floor: $300.00", "Set length: 90 minutes"]);
+  assert.deepEqual(briefing.facts, ["Band: Example Band", "Venue: Example Hall, Example City", "Relationship: Warm", "Last contacted: 2026-10-01", "Shows played there: 2", "Fee floor: $300.00", "Set length: 90 minutes"]);
   assert.equal(briefing.questions.length, 4);
   assert.deepEqual(briefing.guardrails, [...GROKBOT_GUARDRAILS]);
   assert.match(briefing.text, /^Goal: Call the venue[\s\S]*\nContext: Ask about spring dates\n\nFacts\n- Band: Example Band[\s\S]*\nRules\n- Do not agree to dates, fees or terms/);
   const research = buildGrokBotBriefing({ ...base, kind: "other", venue: null, booking: { title: "Example night", stage: "offer", targetDate: "2027-03-05" }, bandFacts: [] });
-  assert.deepEqual(research.facts, ["Band: Example Band", "Booking: Example night (offer, 2027-03-05)"]);
+  assert.deepEqual(research.facts, ["Band: Example Band", "Booking: Example night (Offer, 2027-03-05)"]);
   assert.equal(research.text.includes("Questions"), false);
   assert.deepEqual(bookingCopyLintViolations(briefing.text), []);
 });

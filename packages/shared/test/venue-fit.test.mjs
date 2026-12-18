@@ -52,7 +52,7 @@ test("contact and history show recorded evidence", () => {
   assert.deepEqual(reason("contact", fit({}, { hasBookingEmail: false })), [[false, "No way to reach the booker yet"]]);
   assert.deepEqual(reason("history", fit()), []);
   assert.deepEqual(reason("history", fit({}, { playedBefore: true, activeStage: "conversation", lastPitchedAt: pitched })),
-    [[true, "You've played here"], [null, "In progress: conversation"], [null, "Pitched Nov 3"]]);
+    [[true, "You've played here"], [null, "In progress: Talking"], [null, "Pitched Nov 3"]]);
 });
 
 test("levels use capacity, locality and contact evidence", () => {

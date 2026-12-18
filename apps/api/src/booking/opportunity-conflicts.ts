@@ -1,5 +1,5 @@
 import { ConflictException } from "@nestjs/common";
-import { HOLD_CONFLICT_PREFIX, blockingHoldConflicts, isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
+import { HOLD_CONFLICT_PREFIX, blockingHoldConflicts, bookingStageLabel, isValidIanaTimeZone, travelBufferProblems, type TravelBooking } from "@storyboard/shared";
 import type { PrismaClient } from "../generated/prisma/client";
 import { dateOnly, eventLocalDate, schedulingConflicts, timeOffInclude } from "../operations/member-unavailability";
 import { expandRules, ruleDates } from "../operations/time-off-rules";
@@ -115,7 +115,7 @@ export async function opportunityDatesConflicts(db: ConflictDB, artistId: string
         .map((show) => ({ kind: "show" as const, label: show.title, href: `/operations/events/${show.id}` })),
       ...matches.opportunities.filter(({ id }) => id !== excludeOpportunityId).map(({ stage, title }) => ({
         kind: stage === "hold" ? "hold" as const : "offer" as const,
-        label: `${title} (${stage})`, href: "/booking"
+        label: `${title} (${bookingStageLabel(stage)})`, href: "/booking"
       })),
       ...matches.away.map((name) => ({ kind: "time_off" as const, label: `${name} away`, href: "/calendar" })),
       ...travel.conflictsFor(date, excludeOpportunityId, excludeEventId)

@@ -19,7 +19,10 @@ export function NextShowEmpty() {
     >
       <h2 id="next-show-empty-heading" className="text-sm font-semibold text-[var(--text-primary)]">Next show</h2>
       <p className="mt-1 text-sm text-[var(--text-secondary)]">No upcoming show is ready to open.</p>
-      <Link href="/operations" className={`${ctaClass} mt-3`}>Open Shows</Link>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Link href="/operations?tab=events#ops-add-event" className={ctaClass}>Add a show</Link>
+        <Link href="/operations" className={ctaClass}>Open Shows</Link>
+      </div>
     </section>
   );
 }

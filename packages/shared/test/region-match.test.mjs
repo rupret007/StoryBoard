@@ -87,7 +87,7 @@ test("venue targets warn on outside or unknown regions, without penalizing a met
 test("a nurtured venue is in progress, so it is not re-suggested as a fresh target", () => {
   const base = { fitLevel: "strong", fitScore: null, tier: null, doNotContact: false, hasEmail: true, hasWebsite: false, lastContactedOn: null, season: "unknown", driveMinutes: null, city: "Norman", region: "OK" };
   const list = rankVenueTargets([{ ...base, venueId: "n", name: "Nurtured", activeStage: "nurture" }], { maxDriveMinutes: null, regions: [] }, "2026-12-13");
-  assert.deepEqual(list.excluded.map((row) => row.reason), ["Already in progress (nurture)"]);
+  assert.deepEqual(list.excluded.map((row) => row.reason), ["Already in progress (Maybe later)"]);
 });
 
 test("a known venue state must match the entry or the metro, so a same-named city in another state stays out", () => {

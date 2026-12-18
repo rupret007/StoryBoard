@@ -1,3 +1,4 @@
+import { bookingStageLabel } from "./booking-stage-labels";
 import { regionMatch } from "./region-match";
 import type { VenueFitScore } from "./venue-fit-score";
 import type { VenueRelationshipTier } from "./venue-relationship";
@@ -85,7 +86,7 @@ export function rankVenueTargets(inputs: readonly VenueTargetInput[], rules: Ven
   for (const venue of inputs) {
     if (venue.doNotContact) { excluded.push({ venueId: venue.venueId, name: venue.name, reason: "Marked do not contact" }); continue; }
     if (venue.activeStage && IN_PROGRESS.has(venue.activeStage)) {
-      excluded.push({ venueId: venue.venueId, name: venue.name, reason: `Already in progress (${venue.activeStage})` });
+      excluded.push({ venueId: venue.venueId, name: venue.name, reason: `Already in progress (${bookingStageLabel(venue.activeStage)})` });
       continue;
     }
     const since = venue.lastContactedOn ? daysBetween(venue.lastContactedOn, today) : null;

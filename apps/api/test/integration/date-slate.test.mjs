@@ -80,8 +80,8 @@ test("best dates rank this band's venues on its open nights, explain each one, a
   const sorted = (rows) => rows.map((row) => JSON.stringify(row)).sort();
   assert.deepEqual(sorted(slate.excluded.map((row) => [row.kind, row.date, row.venueName, row.reason])), sorted([
     ["over_drive", null, "Example Far Club", "200 min drive; your limit is 90"],
-    ["in_progress", null, "Example Room", "Already in progress (hold)"],
-    ["in_progress", null, "Example Talking Room", "Already in progress (conversation)"],
+    ["in_progress", null, "Example Room", "Already in progress (On hold)"],
+    ["in_progress", null, "Example Talking Room", "Already in progress (Talking)"],
     ["member_conflict", second, null, "Sam away"],
     ["taken", third, null, "Already held"]
   ]));

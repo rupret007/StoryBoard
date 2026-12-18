@@ -23,7 +23,9 @@ test("command results are sentences and links, never provider mode labels", () =
     intent: "booking_pipeline_health",
     result: { stageCounts: { offer: 2, hold: 1 }, total: 3, providerModes: { gmail: "mock" } }
   });
-  assert.match(pipeline.answer, /offer 2/);
+  assert.match(pipeline.answer, /Offer 2/);
+  assert.match(pipeline.answer, /On hold 1/);
+  assert.doesNotMatch(pipeline.answer, /(?:^|[,:] )offer 2\b|(?:^|[,:] )hold 1\b/);
   assert.equal(pipeline.records[0].href, "/booking");
 
   const ranked = shared.presentCommandResult({
@@ -186,8 +188,9 @@ test("booking pipeline and hold questions stay reads and writes stay out", () =>
 });
 
 test("Ask Manager starters stay short enough for a phone chip", () => {
-  assert.equal(shared.ASK_MANAGER_STARTERS.length, 6);
+  assert.equal(shared.ASK_MANAGER_STARTERS.length, 7);
   assert.equal(shared.ASK_MANAGER_STARTERS.includes("What do we make on the next show?"), true);
   assert.equal(shared.ASK_MANAGER_STARTERS.includes("Which songs are missing lyrics?"), true);
+  assert.equal(shared.ASK_MANAGER_STARTERS.includes("What's in the booking pipeline?"), true);
   for (const prompt of shared.ASK_MANAGER_STARTERS) assert.ok(prompt.length < 80, prompt);
 });
