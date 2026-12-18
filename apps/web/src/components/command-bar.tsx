@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,6 +16,18 @@ export function CommandBar({ artistId }: { artistId?: string }) {
   const [text, setText] = useState("");
   const [result, setResult] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const open = () => {
+      const input = document.getElementById("sb-command");
+      const details = input?.closest("details");
+      if (details instanceof HTMLDetailsElement) details.open = true;
+      input?.focus();
+      details?.scrollIntoView({ block: "nearest" });
+    };
+    window.addEventListener("storyboard:open-command", open);
+    return () => window.removeEventListener("storyboard:open-command", open);
+  }, []);
 
   async function run(e: React.FormEvent) {
     e.preventDefault();

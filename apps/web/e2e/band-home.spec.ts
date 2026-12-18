@@ -43,6 +43,7 @@ test("Command center shows the selected band's work and fits a phone", async ({ 
   await expect(comingUp.getByRole("link", { name: /Test Away Member/ })).toBeVisible();
   await expect(comingUp.getByRole("link", { name: /Example Low-stock Tee/ })).toBeVisible();
 
+  await page.getByRole("button", { name: "More numbers & tools" }).click();
   const tiles = page.getByTestId("dashboard-metrics").getByRole("link");
   await expect(tiles).toHaveCount(10);
   const [first, second, third] = await Promise.all([0, 1, 2].map((index) => tiles.nth(index).boundingBox()));

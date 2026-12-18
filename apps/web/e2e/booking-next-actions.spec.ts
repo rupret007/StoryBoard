@@ -35,7 +35,7 @@ test("opens next booking actions and follows the weekly loop on a phone", async 
   expect(await fitsPhone()).toBe(true);
   await card.getByRole("link", { name: "See all" }).click();
   await expect(page).toHaveURL(/\/booking-loop$/);
-  await expect(page.getByRole("heading", { name: "Weekly booking loop" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Weekly loop" })).toBeVisible();
   const hold = page.getByRole("link", { name: /Example Hall hold/ });
   await expect(hold).toBeVisible();
   expect((await hold.boundingBox())?.height).toBeGreaterThanOrEqual(44);

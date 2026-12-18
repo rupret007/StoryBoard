@@ -68,8 +68,8 @@ export function buildPaletteItems(input: {
   shows: readonly JumpShow[];
 }): PaletteItem[] {
   const pages: PaletteItem[] = [
-    page({ id: "page-today", label: "Today", href: "/dashboard", keywords: ["today", "dashboard", "home"] }),
-    page({ id: "page-inbox", label: "Inbox / Approvals", href: "/approvals", keywords: ["inbox", "approvals", "decisions"] }),
+    page({ id: "page-today", label: "Home", href: "/dashboard", keywords: ["today", "dashboard", "home"] }),
+    page({ id: "page-inbox", label: "Approvals", href: "/approvals", keywords: ["inbox", "approvals", "decisions"] }),
     page({ id: "page-shows", label: "Shows", href: "/operations", keywords: ["shows", "gigs", "events", "band admin"] }),
     page({ id: "page-show-day", label: "Show Day", href: "/show-day", keywords: ["show day", "day of", "advance"] }),
     page({ id: "page-setlists", label: "Setlists", href: "/operations?tab=music", keywords: ["setlists", "setlist", "music", "songs"] }),
@@ -86,7 +86,7 @@ export function buildPaletteItems(input: {
     }),
     page({ id: "page-calendar", label: "Calendar", href: "/calendar", keywords: ["calendar"] }),
     page({ id: "page-tasks", label: "Tasks", href: "/tasks", keywords: ["tasks"] }),
-    page({ id: "page-booking", label: "Booking pipeline", href: "/booking", keywords: ["booking", "pipeline"] }),
+    page({ id: "page-booking", label: "Booking", href: "/booking", keywords: ["booking", "pipeline"] }),
     page({ id: "page-replies", label: "Booking replies", href: "/booking-inbox", keywords: ["inbox", "replies"] }),
     page({
       id: "page-approval-preview",

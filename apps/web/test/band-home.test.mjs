@@ -8,7 +8,9 @@ const card = read("../src/app/(app)/dashboard/coming-up-card.tsx");
 
 test("dashboard loads and renders Coming up above the two-column mobile metrics", () => {
   assert.match(dashboard, /serverApiFetch<DashboardBandWeek>\("\/dashboard\/band-week", \{ cache: "no-store" \}\)/);
-  assert.match(dashboard, /\{setupCard\}\s*<ComingUpCard week=\{bandWeek\} \/>/);
+  const loaded = dashboard.split('data-testid="dashboard-loaded"')[1];
+  assert.match(loaded, /\{setupCard\}[\s\S]*<ComingUpCard week=\{bandWeek\} \/>[\s\S]*data-testid="dashboard-metrics"/);
+  assert.ok(loaded.indexOf("<ComingUpCard") < loaded.indexOf('data-testid="dashboard-metrics"'));
   assert.match(dashboard, /data-testid="dashboard-metrics" className="grid grid-cols-2 /);
   assert.match(card, /formatRecordedShowTime\(event.startsAt, event.timezone\)/);
   assert.ok(card.includes('/operations/events/${week.nextShow.id}'));

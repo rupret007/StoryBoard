@@ -67,7 +67,7 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     {
       slug: "01-today",
       path: "/dashboard",
-      ready: page.getByRole("heading", { name: "Today", exact: true })
+      ready: page.getByRole("heading", { name: "Needs you", exact: true })
     },
     {
       slug: "02-deals-offers",

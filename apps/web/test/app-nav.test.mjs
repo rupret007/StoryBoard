@@ -44,48 +44,53 @@ function renderNav(pathname, { screen, showTeamLink = false } = {}) {
   }));
 }
 
-test("desktop navigation and phone More reveal Advanced on an active nested route", () => {
-  for (const options of [{}, { screen: "more" }]) {
-    const defaultNav = renderNav("/band", options);
-    assert.match(defaultNav, /href="\/band" aria-current="page"/);
-    assert.match(defaultNav, /aria-expanded="false"[^>]*>[^]*?Advanced<\/button>/);
-    assert.doesNotMatch(defaultNav, /href="\/operations"(?!\?)/);
-    assert.doesNotMatch(defaultNav, /href="\/booking-agent"/);
-    assert.match(defaultNav, /href="\/show-day"/);
-    assert.match(defaultNav, /href="\/operations\?tab=music"/);
-    assert.match(defaultNav, /href="\/grok-bot"/);
-    assert.match(renderNav("/booking-agent", options), /href="\/booking-agent" aria-current="page"[^>]*>[^]*?Booking agent/);
-    assert.equal([...defaultNav.matchAll(/href="\/help\/glossary"/g)].length, 1);
+test("desktop and phone navigation use the same five plain-English items", () => {
+  const desktop = renderNav("/band");
+  assert.match(desktop, /href="\/dashboard"[^>]*>[^]*?Home/);
+  assert.match(desktop, /aria-expanded="true"[^>]*>[^]*?More/);
+  assert.match(desktop, /href="\/band" aria-current="page"/);
+  assert.match(desktop, /aria-expanded="false"[^>]*>[^]*?Shows/);
+  assert.match(desktop, /aria-expanded="false"[^>]*>[^]*?Booking/);
+  assert.doesNotMatch(desktop, /Advanced/);
+  assert.equal([...desktop.matchAll(/href="\/help\/glossary"/g)].length, 1);
 
-    const activeNav = renderNav("/operations/events/example", { ...options, showTeamLink: true });
-    assert.match(activeNav, /aria-expanded="true"[^>]*>[^]*?Advanced<\/button>/);
-    assert.match(activeNav, /href="\/operations" aria-current="page"[^>]*>[^]*?Band admin/);
-    assert.match(activeNav, /href="\/prospects"[^>]*>[^]*?Find venues &amp; shows/);
-    assert.match(activeNav, /href="\/team"/);
-    assert.doesNotMatch(renderNav("/operations", options), /href="\/team"/);
-  }
+  const shows = renderNav("/operations/events/example", { showTeamLink: true });
+  assert.match(shows, /aria-expanded="true"[^>]*>[^]*?Shows/);
+  assert.match(shows, /href="\/operations" aria-current="page"[^>]*>[^]*?Shows/);
+  assert.doesNotMatch(shows, /href="\/team"/);
+  assert.match(renderNav("/team", { showTeamLink: true }), /href="\/team" aria-current="page"/);
+  assert.doesNotMatch(renderNav("/operations"), /href="\/team"/);
+  assert.match(renderNav("/booking-agent"), /href="\/booking-agent" aria-current="page"[^>]*>[^]*?Booking agent/);
   assert.match(renderNav("/help/glossary"), /<footer[^>]*>[^]*?href="\/help\/glossary" aria-current="page"/);
+
+  const root = renderNav("/band", { screen: "root" });
+  const rootRows = root.match(/data-testid="mobile-nav-root-rows">(.*?)<\/nav>/)[1];
+  assert.equal([...rootRows.matchAll(/<(?:a|button)\b/g)].length, APP_NAV_MOBILE_ROOT_MAX_ROWS);
+  assert.match(rootRows, /Home/);
+  assert.match(rootRows, /Shows/);
+  assert.match(rootRows, /Booking/);
+  assert.match(rootRows, /Approvals/);
+  assert.match(rootRows, /More/);
 });
 
-test("Calendar and Rehearsals sit next to Band admin on desktop and in phone More", () => {
-  for (const options of [{}, { screen: "more" }]) {
-    assert.match(renderNav("/calendar", options), /href="\/operations"[^]*?Band admin[^]*?href="\/calendar" aria-current="page"[^]*?Calendar/);
+test("Shows keeps Calendar and Rehearsals together on desktop and on the phone", () => {
+  for (const options of [{}, { screen: "shows" }]) {
+    assert.match(renderNav("/calendar", options), /href="\/operations"[^]*?Shows[^]*?href="\/calendar" aria-current="page"[^]*?Calendar/);
     assert.match(renderNav("/rehearsals", options), /href="\/calendar"[^]*?Calendar[^]*?href="\/rehearsals" aria-current="page"[^]*?Rehearsals/);
   }
 });
 
-test("phone drawer keeps core Booking links together and Band profile under More", () => {
+test("phone drawer keeps Booking together and Band profile under More", () => {
   const root = renderNav("/band", { screen: "root" });
   const booking = renderNav("/band", { screen: "booking" });
   const more = renderNav("/band", { screen: "more" });
-  const rootRows = root.match(/data-testid="mobile-nav-root-rows">(.*?)<\/nav>/)[1];
-  assert.equal([...rootRows.matchAll(/<(?:a|button)\b/g)].length, APP_NAV_MOBILE_ROOT_MAX_ROWS);
-  assert.match(booking, /aria-label="Booking"[^]*?Booking pipeline[^]*?Weekly loop[^]*?Pitch campaigns/);
+  assert.match(booking, /aria-label="Booking"[^]*?href="\/booking"[^]*?Booking[^]*?Weekly loop[^]*?Pitch campaigns/);
   assert.doesNotMatch(booking, /href="\/(?:prospects|booking-inbox)"/);
   assert.match(booking, /Back to main navigation/);
   assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/band"/g)].length, 1);
   assert.equal([...`${root}${booking}${more}`.matchAll(/href="\/booking-loop"/g)].length, 1);
   assert.match(more, /<nav[^>]+aria-label="More"[^>]*>[^]*?<a href="\/band" aria-current="page"[^]*?Band profile[^]*?<\/nav>/);
+  assert.doesNotMatch(more, /Advanced/);
 });
 
 test("the phone header owns a named modal navigation drawer", () => {
@@ -100,7 +105,7 @@ test("the phone header owns a named modal navigation drawer", () => {
 
 test("Get started appears once in desktop navigation and once under More on mobile", () => {
   const isSetup = (item) => item.href === "/setup";
-  const setupLink = { href: "/setup", label: "Get started", tier: "core" };
+  const setupLink = { href: "/setup", label: "Get started", tier: "advanced" };
   assert.deepEqual(APP_NAV_LINKS.filter(isSetup), [setupLink]);
 
   const main = mobileNavRootRows();

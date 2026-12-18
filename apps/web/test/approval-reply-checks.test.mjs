@@ -56,7 +56,8 @@ async function renderPage(route, access, settings) {
       "@/lib/api-server": api,
       "@storyboard/ui": { PageHeader: "header" },
       "next/link": { default: "a" },
-      "./approvals-client": { ApprovalsClient: Queue },
+      "./approvals-client": { ApprovalsClient: Queue, ViewerAccessNote: () => null },
+      "../approvals-client": { ApprovalsClient: Queue, ViewerAccessNote: () => null },
       "./quick-queue": { QuickQueue: Queue },
       "./approval-reply-checks": replyChecks,
       "../approval-reply-checks": replyChecks

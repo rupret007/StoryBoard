@@ -81,10 +81,15 @@ export function AppShell({
             </div>
           </div>
         ) : null}
-        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-3 pb-[calc(5rem+env(safe-area-inset-bottom))] backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-3">
-          <div className="mx-auto max-w-6xl">
-            <CommandBar {...(artistId ? { artistId } : {})} />
-          </div>
+        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-1 pb-[calc(5rem+env(safe-area-inset-bottom))] backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-1">
+          <details className="mx-auto max-w-6xl" data-testid="workspace-command-disclosure">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-[var(--text-secondary)] [&::-webkit-details-marker]:hidden">
+              Command
+            </summary>
+            <div className="pb-2">
+              <CommandBar {...(artistId ? { artistId } : {})} />
+            </div>
+          </details>
         </div>
         <BandTabBar />
       </div>

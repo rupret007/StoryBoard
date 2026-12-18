@@ -95,7 +95,7 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
           <p className="text-sm text-[var(--text-secondary)]">Nothing waiting on you.</p>
         ) : null}
         {queue && !queue.capabilities.canDecide ? (
-          <p className="text-sm text-[var(--text-secondary)]">Your role can read these drafts. Hiding one here does not decide it.</p>
+          <p className="text-sm text-[var(--text-secondary)]">You can read these drafts. A member or owner can approve them. Hiding one here does not approve it.</p>
         ) : null}
         <ol className="space-y-3">
           {cards.map((item) => {
@@ -131,7 +131,7 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
           })}
         </ol>
         <Link href="/approvals" className="sb-btn-secondary min-h-11 w-full" onClick={() => setOpen(false)}>
-          Open the full Approval center
+          Open Approvals
         </Link>
       </div>
     </BottomSheet>

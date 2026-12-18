@@ -56,7 +56,7 @@ test("palette shortcuts, scoring, and live jump targets stay drafts-only navigat
       { id: "blank", title: " ", type: "gig" }
     ]
   });
-  for (const label of ["Today", "Inbox / Approvals", "Shows", "Venues", "Bands", "Settings", "Approval preview"]) {
+  for (const label of ["Home", "Approvals", "Shows", "Venues", "Bands", "Settings", "Approval preview"]) {
     assert.ok(built.some((item) => item.label === label), label);
   }
   assert.equal(built.some((item) => item.label === "Team"), false);
@@ -443,7 +443,7 @@ test("command palette opens from Ctrl+K and Meta+K and jumps without sending", a
 
   const rows = walk(tree).filter((node) => node.type === command.Item);
   const labels = rows.map(text);
-  for (const label of ["Today", "Inbox / Approvals", "Shows", "Venues", "Bands", "Settings", "Example Hall", "Saturday Set", "Stalemate"]) {
+  for (const label of ["Home", "Approvals", "Shows", "Venues", "Bands", "Settings", "Example Hall", "Saturday Set", "Stalemate"]) {
     assert.ok(labels.some((row) => row.includes(label)), label);
   }
   assert.equal(labels.some((row) => row.includes("Practice")), false);

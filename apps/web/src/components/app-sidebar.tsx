@@ -32,6 +32,7 @@ import {
   ShieldCheck,
   Sparkles,
   SquareKanban,
+  Terminal,
   UserCog,
   Users,
   X
@@ -39,7 +40,6 @@ import {
 import { useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   APP_NAV_LABELS,
-  appNavRows,
   approvalCountBadgeText,
   mobileNavClusterActive,
   mobileNavClusterRows,
@@ -53,7 +53,7 @@ import type { ApprovalLifecycleCounts } from "@/lib/types";
 
 const chromeIconButtonClass = "inline-flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--surface-2)] text-[var(--text-primary)]";
 
-function dispatchChrome(name: "storyboard:open-command-palette" | "storyboard:open-approval-preview") {
+function dispatchChrome(name: "storyboard:open-command-palette" | "storyboard:open-approval-preview" | "storyboard:open-command") {
   window.dispatchEvent(new Event(name));
 }
 
@@ -107,7 +107,7 @@ function attentionTone(counts: ApprovalLifecycleCounts | null) {
 function attentionLabel(counts: ApprovalLifecycleCounts | null) {
   if (!counts) return "Approval status unavailable";
   if (counts.attentionTotal === 0) return "No approval work needs attention";
-  return `${counts.attentionTotal} approval item${counts.attentionTotal === 1 ? "" : "s"} need attention: ${counts.needsReconciliation} reconciliation, ${counts.pendingDecision} decisions, ${counts.readyToExecute} ready to execute`;
+  return `${counts.attentionTotal} approval item${counts.attentionTotal === 1 ? "" : "s"} need attention: ${counts.needsReconciliation} to check, ${counts.pendingDecision} to review, ${counts.readyToExecute} ready to carry out`;
 }
 
 function navItemClass(active: boolean) {
@@ -170,21 +170,21 @@ function NavLinkRow({
   );
 }
 
-function AdvancedLinks({ defaultOpen, children }: { defaultOpen: boolean; children: ReactNode }) {
+function ClusterLinks({ label, defaultOpen, children }: { label: string; defaultOpen: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   const linksId = useId();
 
   return (
-    <div className="mt-2 border-t border-[var(--border)] pt-2">
+    <div>
       <button
         type="button"
         aria-expanded={open}
         aria-controls={linksId}
-        className={`w-full ${navItemClass(false)}`}
+        className={`w-full ${navItemClass(defaultOpen)}`}
         onClick={() => setOpen(!open)}
       >
         <ChevronDown className={`h-4 w-4 shrink-0 opacity-80 ${open ? "" : "-rotate-90"}`} aria-hidden />
-        Advanced
+        <span className="flex-1 truncate text-left">{label}</span>
       </button>
       <div id={linksId} hidden={!open} className="space-y-0.5 pl-2">
         {open ? children : null}
@@ -220,10 +220,11 @@ function NavigationLinks({
     />
   );
 
-  if (variant === "mobile" && screen === "booking") {
+  if (variant === "mobile" && (screen === "booking" || screen === "shows")) {
+    const label = screen === "booking" ? "Booking" : "Shows";
     return (
-      <nav className="space-y-0.5" aria-label="Booking" data-testid="mobile-nav-booking-rows">
-        {mobileNavClusterRows("booking").map(renderLink)}
+      <nav className="space-y-0.5" aria-label={label} data-testid={screen === "booking" ? "mobile-nav-booking-rows" : "mobile-nav-shows-rows"}>
+        {mobileNavClusterRows(screen).map(renderLink)}
       </nav>
     );
   }
@@ -234,7 +235,7 @@ function NavigationLinks({
         {mobileNavRootRows().map((item) => {
           if (item.kind === "cluster") {
             const active = mobileNavClusterActive(item.id, pathname, Boolean(showTeamLink));
-            const Icon = item.id === "booking" ? SquareKanban : Ellipsis;
+            const Icon = item.id === "booking" ? SquareKanban : item.id === "shows" ? Music : Ellipsis;
             return (
               <button
                 key={item.id}
@@ -255,18 +256,29 @@ function NavigationLinks({
     );
   }
 
-  const isMore = variant === "mobile";
-  const rows = isMore ? mobileNavClusterRows("more", showTeamLink) : appNavRows(showTeamLink);
-  const glossary = rows.find((item) => item.href === "/help/glossary");
-  const advanced = rows.filter((item) => item.tier === "advanced" && item !== glossary);
+  if (variant === "mobile") {
+    return (
+      <nav className="space-y-0.5" aria-label="More" data-testid="mobile-nav-more-rows">
+        {mobileNavClusterRows("more", showTeamLink).map(renderLink)}
+      </nav>
+    );
+  }
 
   return (
-    <nav className="space-y-0.5" aria-label={isMore ? "More" : "Main"} data-testid={isMore ? "mobile-nav-more-rows" : undefined}>
-      {rows.filter((item) => item.tier === "core").map(renderLink)}
-      <AdvancedLinks key={pathname} defaultOpen={advanced.some((item) => navPathActive(item.href, pathname))}>
-        {advanced.map(renderLink)}
-      </AdvancedLinks>
-      {isMore && glossary ? renderLink(glossary) : null}
+    <nav className="space-y-0.5" aria-label="Main" data-testid="desktop-nav">
+      {mobileNavRootRows().map((item) => {
+        if (item.kind === "link") return renderLink(item);
+        const links = mobileNavClusterRows(item.id, showTeamLink).filter((link) => link.href !== "/help/glossary");
+        return (
+          <ClusterLinks
+            key={`${item.id}:${pathname}`}
+            label={item.label}
+            defaultOpen={links.some((link) => navPathActive(link.href, pathname))}
+          >
+            {links.map(renderLink)}
+          </ClusterLinks>
+        );
+      })}
     </nav>
   );
 }
@@ -281,13 +293,13 @@ function ApprovalAttentionSummary({ approvalAttention, onNavigate }: { approvalA
         <p className="mt-1 text-sm text-[var(--text-secondary)]">No approval work needs attention.</p>
       ) : (
         <dl className="mt-2 grid grid-cols-3 gap-1 text-center">
-          <div className="rounded-md bg-red-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-red-200/75">Reconcile</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-red-200">{approvalAttention.needsReconciliation}</dd></div>
-          <div className="rounded-md bg-amber-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-amber-200/75">Decide</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-amber-200">{approvalAttention.pendingDecision}</dd></div>
-          <div className="rounded-md bg-cyan-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-cyan-100/75">Execute</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-cyan-100">{approvalAttention.readyToExecute}</dd></div>
+          <div className="rounded-md bg-red-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-red-200/75">Check</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-red-200">{approvalAttention.needsReconciliation}</dd></div>
+          <div className="rounded-md bg-amber-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-amber-200/75">Review</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-amber-200">{approvalAttention.pendingDecision}</dd></div>
+          <div className="rounded-md bg-cyan-500/10 px-1 py-1.5"><dt className="text-[11px] uppercase tracking-wide text-cyan-100/75">Ready</dt><dd className="mt-0.5 font-mono text-sm font-semibold text-cyan-100">{approvalAttention.readyToExecute}</dd></div>
         </dl>
       )}
       <Link href="/approvals" {...(onNavigate ? { onClick: onNavigate } : {})} className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]">
-        Open approval center
+        Open Approvals
       </Link>
     </div>
   );
@@ -301,6 +313,9 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
       <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-6">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]"><Sparkles className="h-5 w-5" aria-hidden /></div>
         <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
+        <button type="button" className={chromeIconButtonClass} aria-label="Open command" data-testid="command-box-trigger" onClick={() => dispatchChrome("storyboard:open-command")}>
+          <Terminal className="h-5 w-5" aria-hidden />
+        </button>
         <button type="button" className={chromeIconButtonClass} aria-label="Jump to a page" aria-keyshortcuts="Control+K Meta+K" data-testid="command-palette-trigger" onClick={() => dispatchChrome("storyboard:open-command-palette")}>
           <Search className="h-5 w-5" aria-hidden />
         </button>
@@ -327,6 +342,16 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
   const previousCluster = useRef<Exclude<MobileNavScreen, "root"> | null>(null);
   const mobileLabel = attentionLabel(approvalAttention);
   const headerBadge = approvalCountBadgeText(approvalAttention);
+
+  useEffect(() => {
+    const openMore = () => {
+      setNavScreen("more");
+      dialogRef.current?.showModal();
+      setOpen(true);
+    };
+    window.addEventListener("storyboard:open-more", openMore);
+    return () => window.removeEventListener("storyboard:open-more", openMore);
+  }, []);
 
   useEffect(() => {
     const desktopViewport = window.matchMedia("(min-width: 1024px)");

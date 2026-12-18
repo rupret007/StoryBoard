@@ -25,7 +25,7 @@ export default async function GrokBotPage() {
     : "Prepare call notes, research, and replies for band review. An owner approves each handoff before it leaves StoryBoard. Nothing is sent to venues without owner approval.";
   return (
     <div className="space-y-6">
-      <PageHeader title="Grok Bot handoffs" description={description} />
+      <PageHeader title="Grok Bot" description={description} />
       {!list || !artistId
         ? <p role="alert" className="text-sm text-amber-100">Handoffs could not be loaded. Refresh to try again.</p>
         : <GrokBotHandoffs key={artistId} artistId={artistId} initial={list} suggestions={suggestions} />}

@@ -33,7 +33,7 @@ function campaignClient(respond) {
 }
 
 for (const [actionType, modeCopy] of [
-  ["outbound_email_send_batch", /Choose Approve and send to send the batch now, or Approve only and choose Execute when ready/],
+  ["outbound_email_send_batch", /Choose Approve and send to send the batch now, or Approve only and choose Carry out when ready/],
   ["outbound_email_batch", /Execution creates Gmail drafts only\. If Approvals offers Approve and send, choosing it changes the batch to send email/]
 ]) {
   test(`campaign previews explain the approved delivery choices for ${actionType}`, async () => {
@@ -78,6 +78,8 @@ test("the dashboard directs the operator to review saved approval results", asyn
       "./today-card": { TodayCard: "div" },
       "./networking-leads-card": { NetworkingLeadsCard: "div" },
       "./whats-working-card": { WhatsWorkingCard: "div" },
+      "./who-we-pitched": { WhoWePitched: "div" },
+      "./next-show-readiness": { NextShowReadiness: "div", NextShowEmpty: "div" },
       "./bandmate-quick-start": { BandmateQuickStart: "div" }
     }
   });

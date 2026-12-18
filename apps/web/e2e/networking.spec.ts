@@ -42,8 +42,9 @@ test("network page and Command center card: draft goes to Approvals, nothing sen
   await post("/networking/connections", { kind: "scene", sceneRole: "podcast", name: "Sample Scene Pod", contact: { fullName: "Pat Pod", email: "pat@example.test" }, introducedById: sam.id });
   await post("/networking/connections", { kind: "promoter", name: "Sample Promoter", contact: { fullName: "Pro Moter", email: "promo@example.test" } });
 
-  // Command center card
+  // Home keeps start-a-conversation under More numbers & tools.
   await page.goto("/dashboard");
+  await page.getByRole("button", { name: "More numbers & tools" }).click();
   await expect(page.getByRole("heading", { name: "Start a conversation", exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(artifactDir, "01-command-center-card.png"), fullPage: true, animations: "disabled" });
   const cardLink = page.locator("#networking-leads-heading").locator("xpath=ancestor::section").getByRole("link", { name: /Draft (hello|nudge)/ }).first();

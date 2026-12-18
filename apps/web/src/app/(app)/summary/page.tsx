@@ -32,7 +32,7 @@ export default async function SummaryPage() {
   if (error || !summary) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Weekly briefing" description="Could not load data." />
+        <PageHeader title="Weekly summary" description="Could not load data." />
         <SurfaceCard className="border-red-500/25 bg-red-950/20">
           <p className="text-sm text-red-300">{error}</p>
         </SurfaceCard>
@@ -43,7 +43,7 @@ export default async function SummaryPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Weekly briefing"
+        title="Weekly summary"
         description={`Generated ${new Date(summary.generatedAt).toLocaleString()} from live Postgres — your manager snapshot.`}
       />
 
@@ -114,7 +114,7 @@ export default async function SummaryPage() {
 
       <SurfaceCard elevated>
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-          Booking pipeline
+          Booking
         </h2>
         <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {Object.entries(summary.bookingPipelineByStage).map(
@@ -189,16 +189,16 @@ export default async function SummaryPage() {
               Approval work
             </h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Decisions, explicit execution, and provider reconciliation are separate steps.
+              Reviewing, carrying the work out, and checking what happened are separate steps.
             </p>
           </div>
           <Link href="/approvals" className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--accent)] hover:text-[var(--accent-hover)]">
-            Open approval center
+            Open Approvals
           </Link>
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
           <ApprovalSummaryList
-            title="Needs reconciliation"
+            title="Results to check"
             count={summary.approvalWorkQueue.counts.needsReconciliation}
             items={summary.approvalWorkQueue.needsReconciliation}
             href="/approvals#needs-reconciliation"
@@ -206,7 +206,7 @@ export default async function SummaryPage() {
             empty="No failed or uncertain attempts."
           />
           <ApprovalSummaryList
-            title="Ready to execute"
+            title="Ready to carry out"
             count={summary.approvalWorkQueue.counts.readyToExecute}
             items={summary.approvalWorkQueue.readyToExecute}
             href="/approvals#ready-to-execute"
@@ -214,7 +214,7 @@ export default async function SummaryPage() {
             empty="No approved provider work waiting."
           />
           <ApprovalSummaryList
-            title="Decisions waiting"
+            title="Needs a decision"
             count={summary.approvalWorkQueue.counts.pendingDecision}
             items={summary.approvalWorkQueue.pendingDecision}
             href="/approvals#pending-decisions"
@@ -224,7 +224,7 @@ export default async function SummaryPage() {
         </div>
         {summary.approvalWorkQueue.counts.approvedNotExecutable > 0 ? (
           <p className="mt-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--text-muted)]">
-            {summary.approvalWorkQueue.counts.approvedNotExecutable} approved record{summary.approvalWorkQueue.counts.approvedNotExecutable === 1 ? " has" : "s have"} no provider execution step.
+            {summary.approvalWorkQueue.counts.approvedNotExecutable} approved record{summary.approvalWorkQueue.counts.approvedNotExecutable === 1 ? " has" : "s have"} nothing left to do.
           </p>
         ) : null}
       </SurfaceCard>
