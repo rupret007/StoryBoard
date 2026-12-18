@@ -117,6 +117,13 @@ test("explicit hold priority and calendar conflicts prevent an acceptance recomm
   assert.equal(result.nextStep.question, "hold");
 });
 
+test("a booked date on the same night is a schedule conflict", () => {
+  const booked = check("$600 guarantee.", { conflicts: [{ kind: "offer", label: "Example Room (Booked)" }] });
+  assert.equal(booked.nextStep.question, "schedule");
+  const otherOffer = check("$600 guarantee.", { conflicts: [{ kind: "offer", label: "Example Club (Offer)" }] });
+  assert.equal(otherOffer.nextStep.kind, "accept");
+});
+
 test("a long weeknight drive is flagged against the recorded limit", () => {
   const result = check("$750 guarantee", { date: "2027-03-11", driveMinutes: 100, maxDriveMinutes: 90 });
   assert.match(result.risks.join(" "), /100 minutes.*weeknight/);
