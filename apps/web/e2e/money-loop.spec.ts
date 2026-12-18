@@ -316,7 +316,7 @@ for (const shape of [
     const tabMore = page.getByTestId("band-tab-more");
     if (await tabMore.isVisible()) {
       await tabMore.click();
-      await page.getByTestId("nav-ask-manager").click();
+      await page.getByTestId("nav-ask-manager").filter({ visible: true }).click();
     } else {
       await page.getByTestId("ask-manager-button").click();
     }
