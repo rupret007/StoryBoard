@@ -1,4 +1,5 @@
 import { bookingStageNextAction, describeBookingTarget, scrubCopiedField } from "@storyboard/shared";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 
 /** Fields already on a booking card. Ids, emails, and phone numbers stay off the clipboard. */
 export type DealSummaryCopyInput = {
@@ -52,7 +53,7 @@ export function formatDealSummaryCopyText(
     `Title: ${title}`,
     `Venue: ${venue}`,
     when,
-    `Stage: ${stage}`,
+    `Stage: ${bookingStageLabel(stage)}`,
     ...(terms ? [`Terms: ${terms}`] : []),
     ...(conditions ? [`Conditions: ${conditions}`] : []),
     `Next: ${next}`

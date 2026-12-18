@@ -8,6 +8,7 @@ import type {
   WeeklySummary
 } from "@/lib/types";
 import { describeTaskDueDate } from "@storyboard/shared";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import Link from "next/link";
 
 export default async function SummaryPage() {
@@ -123,7 +124,7 @@ export default async function SummaryPage() {
                 key={stage}
                 className="flex items-center justify-between rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2.5 text-sm"
               >
-                <span className="text-[var(--text-secondary)]">{stage}</span>
+                <span className="text-[var(--text-secondary)]">{bookingStageLabel(stage)}</span>
                 <span className="font-mono font-semibold text-[var(--text-primary)]">
                   {String(Number(count))}
                 </span>

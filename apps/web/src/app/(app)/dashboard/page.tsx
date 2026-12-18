@@ -12,6 +12,7 @@ import type {
   WeeklySummary
 } from "@/lib/types";
 import { describeTaskDueDate } from "@storyboard/shared";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import {
   ArrowRight,
   CircleAlert,
@@ -505,7 +506,7 @@ export default async function DashboardPage() {
                     key={stage}
                     className="rounded-md bg-[var(--surface-2)] px-2 py-1 text-xs text-[var(--text-secondary)]"
                   >
-                    {stage}:{" "}
+                    {bookingStageLabel(stage)}:{" "}
                     <span className="font-mono text-[var(--text-primary)]">
                       {count}
                     </span>

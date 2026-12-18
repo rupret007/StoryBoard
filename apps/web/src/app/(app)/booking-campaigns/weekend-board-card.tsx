@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SurfaceCard } from "@storyboard/ui";
 import { formatDealFee, WEEKEND_NIGHT_STATE_LABELS, type WeekendBoard, type WeekendNight } from "@storyboard/shared";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 
 export type WeekendBoardView = WeekendBoard & { timezone: string; weeks: number };
 
@@ -30,7 +31,7 @@ function Night({ night }: { night: WeekendNight }) {
       {night.gigs.map((gig) => (
         <p key={gig.eventId}><Link href={`/operations/events/${encodeURIComponent(gig.eventId)}`} className="underline">{gig.title}</Link>{gig.venueName && gig.venueName !== gig.title ? ` at ${gig.venueName}` : ""}</p>
       ))}
-      {night.holds.map((hold) => <p key={hold.opportunityId}>{hold.title} ({hold.stage})</p>)}
+      {night.holds.map((hold) => <p key={hold.opportunityId}>{hold.title} ({bookingStageLabel(hold.stage)})</p>)}
       {(night.offers ?? []).map((offer) => <Offer key={offer.dealId || offer.opportunityId || offer.title} offer={offer} />)}
       {night.talks.length ? <p className="text-slate-300">In talks: {night.talks.map((talk) => talk.title).join(", ")}</p> : null}
       {night.away.length ? <p className="text-slate-300">Away: {night.away.join(", ")}</p> : null}

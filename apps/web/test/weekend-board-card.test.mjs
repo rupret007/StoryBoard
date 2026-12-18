@@ -37,7 +37,7 @@ test("each night shows its state, what holds it, and who is away", () => {
   const all = text(tree);
   assert.match(all, /1\s*open,\s*1\s*held,\s*1\s*booked,\s*1\s*with someone away/);
   assert.match(all, /Pitch the open ones/);
-  assert.match(all, /Example Room show\s*\(\s*hold\s*\)/);
+  assert.match(all, /Example Room show\s*\(\s*On hold\s*\)/);
   assert.match(all, /In talks:\s*Example Bar show/);
   assert.match(all, /Away:\s*Sam/);
   assert.match(all, /One booked, held or offered night has\s+someone away/);
