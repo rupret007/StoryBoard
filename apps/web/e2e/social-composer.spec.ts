@@ -19,6 +19,8 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
   });
   expect(selected.ok()).toBe(true);
   const headers = { origin: web, "x-artist-id": artistId };
+  const demo = await page.request.post(`${api}/social/demo-accounts`, { headers });
+  expect(demo.ok(), await demo.text()).toBe(true);
   const oldDrop = await page.request.post(`${api}/social/drops`, {
     headers, data: { note: "Previous rehearsal", platforms: ["facebook"] }
   });
@@ -57,7 +59,7 @@ test("phone Social starts a new drop, keeps approval reachable through caption r
 
   // A sticky action inside the short preview header scrolls away from these
   // captions. Assert its actual viewport position, not just its CSS class.
-  for (const platform of ["Facebook", "Instagram", "TikTok"]) {
+  for (const platform of ["Facebook", "Instagram", "YouTube"]) {
     await page.getByRole("textbox", { name: `${platform} caption`, exact: true }).evaluate((element) => {
       element.scrollIntoView({ block: "center" });
     });

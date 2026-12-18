@@ -1,11 +1,17 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import {
+  effectiveSocialPublishMode,
+  parseEnabledSocialPlatforms,
+  readMetricoolBandRecord,
+  resolveBandSocialVoice,
   resolveRecordedSocialShow,
-  resolveSocialVoice,
   SOCIAL_SHOW_NOT_RECORDED,
   socialApproveAndPostBlockReason,
   socialApproveAndPostSchema,
   socialDropInputSchema,
+  storedAdapterMode,
+  isDemoBand,
+  type SocialAdapterMode,
   type SocialDropInput,
   type SocialPlatform,
   type SocialPostBatchPayload,
@@ -22,7 +28,16 @@ import { SOCIAL_POST_ACTION_TYPE } from "./social.constants";
 import { SocialCaptionService } from "./social-caption.service";
 import { SocialExecutionService } from "./social-execution.service";
 
-const PLATFORMS: SocialPlatform[] = ["facebook", "instagram", "youtube", "tiktok"];
+type BandModeSource = { slug?: string | null; name?: string | null; socialAdapterMode?: unknown };
+
+function publishModeFor(artist: BandModeSource, globalMode: SocialAdapterMode): SocialAdapterMode {
+  return effectiveSocialPublishMode({
+    globalMode,
+    bandMode: storedAdapterMode(artist.socialAdapterMode),
+    slug: artist.slug ?? null,
+    name: artist.name ?? null
+  });
+}
 
 function parseOptionalDate(value?: string | null): Date | null {
   if (!value) return null;
@@ -43,9 +58,7 @@ export class SocialService {
   async workspace(artistId: string, canManage: boolean) {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
     const env = this.execution.env();
-    if (canManage && socialAdapterMode(env) === "mock") {
-      await this.ensureMockAccounts(artistId, artist.name, resolveSocialVoice(artist.name));
-    }
+    const globalMode = socialAdapterMode(env);
     const [posts, accounts, connections, events, voiceProfile] = await Promise.all([
       this.prisma.client.socialPost.findMany({
         where: { artistId },
@@ -77,14 +90,22 @@ export class SocialService {
           timezone: true
         }
       }),
-      this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId }, select: { voiceKey: true } })
+      this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } })
     ]);
-    const voiceKey = voiceProfile?.voiceKey ?? "unknown";
+    const voice = resolveBandSocialVoice({ bandName: artist.name, saved: voiceProfile });
+    const voiceKey = voice.voiceKey;
     return {
       artist: { id: artist.id, name: artist.name },
+      canManage,
       voiceKey,
       voiceLabel: voiceKey === "unknown" ? "Neutral voice" : `${artist.name} voice`,
-      adapterMode: socialAdapterMode(env),
+      voice,
+      adapterMode: publishModeFor(artist, globalMode),
+      globalAdapterMode: globalMode,
+      bandAdapterMode: storedAdapterMode(artist.socialAdapterMode) ?? "mock",
+      demoLocked: isDemoBand(artist),
+      enabledPlatforms: parseEnabledSocialPlatforms(env.SOCIAL_ENABLED_PLATFORMS),
+      metricool: readMetricoolBandRecord(artist.socialMetadata),
       connect: connectReadiness(env),
       accounts: accounts.map((account) => ({
         platform: account.platform,
@@ -101,7 +122,7 @@ export class SocialService {
         scopes: row.scopes
       })),
       events,
-      posts: posts.map((post) => this.execution.presentPost(post)),
+      posts: posts.map((post) => this.execution.presentPost(post, publishModeFor(artist, globalMode))),
       captionDrafting: this.captions.draftingStatus()
     };
   }
@@ -113,15 +134,10 @@ export class SocialService {
   ) {
     const input = socialDropInputSchema.parse(raw);
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
-    // Posting checks use the existing account-matching key.
-    const accountVoice = resolveSocialVoice(artist.name);
-    const voiceRow = await this.prisma.client.socialVoiceProfile.findUnique({
-      where: { artistId },
-      select: { voiceKey: true, confirmedFacts: true }
-    });
-    if (socialAdapterMode(this.execution.env()) === "mock") {
-      await this.ensureMockAccounts(artistId, artist.name, accountVoice);
-    }
+    const voiceRow = await this.prisma.client.socialVoiceProfile.findUnique({ where: { artistId } });
+    const voice = resolveBandSocialVoice({ bandName: artist.name, saved: voiceRow });
+    const accountVoice = voice.accountVoiceKey;
+    const enabledPlatforms = parseEnabledSocialPlatforms(this.execution.env().SOCIAL_ENABLED_PLATFORMS);
     const uploaded = input.mediaAssetId
       ? await this.prisma.client.socialMediaAsset.findFirst({
           where: { id: input.mediaAssetId, artistId }
@@ -139,13 +155,19 @@ export class SocialService {
       ? voiceRow.confirmedFacts.filter((row): row is string => typeof row === "string")
       : [];
     const drafted = await this.captions.draft({
-      voice: voiceRow?.voiceKey ?? "unknown",
+      voice: voice.voiceKey,
       note: input.note,
       mediaKind,
       show,
       extraFacts
     });
-    const drafts = drafted.drafts.filter((draft) => (input.platforms ?? PLATFORMS).includes(draft.platform));
+    const requested = (input.platforms ?? enabledPlatforms).filter((platform) =>
+      enabledPlatforms.includes(platform as (typeof enabledPlatforms)[number])
+    );
+    const drafts = drafted.drafts.filter((draft) => requested.includes(draft.platform));
+    if (!drafts.length) {
+      throw new BadRequestException("Choose Facebook, Instagram, or YouTube. Nothing was drafted.");
+    }
     const accounts = await this.prisma.client.socialAccount.findMany({ where: { artistId } });
 
     const created = await this.prisma.client.$transaction(async (tx) => {
@@ -206,7 +228,7 @@ export class SocialService {
     const approval = await this.approvals.create(artistId, {
       title: `Social post: ${input.note.slice(0, 80)}`,
       actionType: SOCIAL_POST_ACTION_TYPE,
-      payload: this.payloadFromPost(loaded, accountVoice),
+      payload: this.payloadFromPost(loaded, accountVoice, publishModeFor(artist, socialAdapterMode(this.execution.env()))),
       eventId: input.eventId ?? null,
       sourceKey: `social_post:${created}`,
       proposedBy: actor.label,
@@ -260,9 +282,14 @@ export class SocialService {
           throw new ConflictException(approveBlockReason);
         }
       }
+      const artist = await tx.artist.findUniqueOrThrow({
+        where: { id: artistId },
+        select: { name: true, slug: true, socialAdapterMode: true }
+      });
+      const mode = publishModeFor(artist, socialAdapterMode(this.execution.env()));
       const reviewedFingerprint = post.approval.status === ApprovalStatus.pending || post.approval.status === ApprovalStatus.proposed
-        ? socialReviewFingerprint(post, socialAdapterMode(this.execution.env()))
-        : recordedSocialReviewFingerprint(post.approval.payload) ?? socialReviewFingerprint(post, socialAdapterMode(this.execution.env()));
+        ? socialReviewFingerprint(post, mode)
+        : recordedSocialReviewFingerprint(post.approval.payload) ?? socialReviewFingerprint(post, mode);
       if (input.reviewFingerprint !== reviewedFingerprint) {
         throw new ConflictException("The draft, account, media, or posting mode changed. Reload and review before approving.");
       }
@@ -291,7 +318,7 @@ export class SocialService {
         where: { id: post.approval.id, artistId,
           status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }, executionAttemptedAt: null },
         data: { status: ApprovalStatus.approved, approvedAt: new Date(), approvedBy: actor.label,
-          payload: { ...this.payloadFromPost({ ...post, targets }, post.voiceKey), reviewFingerprint: input.reviewFingerprint } as object }
+          payload: { ...this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint } as object }
       });
       if (approved.count !== 1) return { approvalId: post.approval.id, execute: false };
       for (const target of targets) {
@@ -358,11 +385,12 @@ export class SocialService {
         account: { externalAccountId: string; accountLabel: string; voiceKey: SocialVoiceKey } | null;
       }>;
     },
-    voiceKey: SocialVoiceKey
+    voiceKey: SocialVoiceKey,
+    adapterMode: SocialAdapterMode
   ): SocialPostBatchPayload {
     return {
       postId: post.id,
-      adapterMode: socialAdapterMode(this.execution.env()),
+      adapterMode,
       voiceKey,
       mediaUrl: post.mediaAsset?.storageKey ? undefined : post.mediaAsset?.publicUrl,
       mediaKind: post.mediaAsset?.kind,
@@ -398,21 +426,4 @@ export class SocialService {
     }
   }
 
-  private async ensureMockAccounts(artistId: string, artistName: string, voiceKey: SocialVoiceKey) {
-    for (const platform of PLATFORMS) {
-      await this.prisma.client.socialAccount.upsert({
-        where: { artistId_platform: { artistId, platform } },
-        create: {
-          artistId,
-          platform,
-          accountLabel: `${artistName} ${platform}`,
-          externalAccountId: `mock-${platform}-${artistId.slice(-6)}`,
-          voiceKey,
-          status: "active",
-          handle: artistName.toLowerCase().replace(/\s+/g, "")
-        },
-        update: {}
-      });
-    }
-  }
 }

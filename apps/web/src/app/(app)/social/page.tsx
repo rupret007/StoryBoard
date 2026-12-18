@@ -1,8 +1,18 @@
 import { PageHeader } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
-import { SocialClient, type SocialWorkspace } from "./social-client";
+import { SocialHub } from "./social-hub";
+import type { SocialWorkspace } from "./social-client";
 
-export default async function SocialPage() {
+function one(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function SocialPage({
+  searchParams
+}: {
+  searchParams: Promise<{ connected?: string | string[]; connectError?: string | string[]; pagePicker?: string | string[] }>;
+}) {
+  const query = await searchParams;
   let workspace: SocialWorkspace | null = null;
   let artistId: string | null = null;
   let canManage = false;
@@ -26,19 +36,21 @@ export default async function SocialPage() {
     <div className="space-y-8">
       <PageHeader
         title="Social"
-        description="Drop a photo or video from your phone or computer (or paste a URL). The manager LLM drafts caption variants in this band's voice from confirmed facts, then an owner reviews and approves. Mock sends, private uploads, processing, and confirmed public posts have separate receipts."
+        description="Compose, this week, inbox, analytics, and connections for this band. Nothing posts until an owner approves it."
       />
       {loadError ? (
         <p role="alert" className="text-sm text-rose-200">
           {loadError}
         </p>
       ) : (
-        <SocialClient
-          key={artistId ?? "unverified"}
+        <SocialHub
           artistId={artistId}
           canManage={canManage}
           isOwner={isOwner}
           initial={workspace}
+          connected={one(query.connected)}
+          connectError={one(query.connectError)}
+          pagePicker={one(query.pagePicker)}
         />
       )}
     </div>

@@ -93,7 +93,7 @@ function memory(clock = now) {
     outsider: { id: "outsider", email: "outsider@example.test", name: "Outsider" }
   };
   const artists = {
-    "band-a": { id: "band-a", name: "Stalemate" },
+    "band-a": { id: "band-a", name: "Stalemate", socialMetadata: { metricool: { blogId: "7600605", verifiedAt: "2026-12-18T17:00:00.000Z", verifiedBy: "owner@example.test" } } },
     "band-b": { id: "band-b", name: "Rad Dad" }
   };
   const voices = { "band-a": { voiceKey: "stalemate" } };

@@ -16,8 +16,7 @@ const CATEGORIES: [SocialInboxCategory, string][] = [
 const PLATFORMS: [SocialPlatform, string][] = [
   ["facebook", "Facebook"],
   ["instagram", "Instagram"],
-  ["youtube", "YouTube"],
-  ["tiktok", "TikTok"]
+  ["youtube", "YouTube"]
 ];
 
 export type SocialInboxPaste = {
@@ -351,7 +350,7 @@ export function SocialInboxView({
               <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-social-inbox" disabled={saving}>
                 {saving ? "Recording item" : "Record inbox item"}
               </button>
-              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM, including a TikTok reminder. This does not call Facebook, Instagram, YouTube, or TikTok.</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste a comment or DM. This does not call Facebook, Instagram, or YouTube.</p>
             </div>
           </form>
         ) : null}

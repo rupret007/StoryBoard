@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { SHOW_PROMOTION_TASK_PREFIX, type SocialStatusPanel } from "@storyboard/shared";
+import { readMetricoolBandRecord, SHOW_PROMOTION_TASK_PREFIX, type SocialStatusPanel } from "@storyboard/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { presentSocialStatus, type SocialStatusApproval, type SocialStatusPost, type SocialStatusSnapshot, type SocialStatusTask } from "./ask-social-status";
 
@@ -86,6 +86,14 @@ export class SocialStatusService {
 
   async read(artistId: string, now = new Date()): Promise<SocialStatusPanel> {
     const records = await loadSocialStatusRecords(this.prisma.client, artistId);
-    return presentSocialStatus({ artistId, now, ...records }).panel;
+    const artist = this.prisma.client.artist?.findUnique
+      ? await this.prisma.client.artist.findUnique({ where: { id: artistId }, select: { socialMetadata: true } })
+      : null;
+    return presentSocialStatus({
+      artistId,
+      now,
+      ...records,
+      metricool: readMetricoolBandRecord(artist?.socialMetadata)
+    }).panel;
   }
 }

@@ -295,7 +295,7 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   assert.match(status.answer, /Processing — publication unconfirmed/);
   assert.match(status.answer, /Share a day-of reminder — .+Jun 15, 2026 \(today\) — Late show/);
   assert.doesNotMatch(status.answer, /Jun 14/);
-  assert.match(status.answer, /Metricool and native platform schedules aren't visible yet/);
+  assert.match(status.answer, /No Metricool blog is saved for this band/);
   assert.ok(status.citations.some((row) => row.href === "/social" && row.id === manic));
 
   const opposite = await ask(member, radDad, "social status");
@@ -306,7 +306,7 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   const emptyMember = await operator(emptyId, "member");
   const empty = await ask(emptyMember, emptyId, "How's our social?");
   assert.match(empty.answer, /No confirmed public post, pending social approval, stuck receipt, or promotion-kit task is recorded/);
-  assert.match(empty.answer, /Metricool and native platform schedules aren't visible yet/);
+  assert.match(empty.answer, /No Metricool blog is saved for this band/);
   assert.equal(empty.mode, "deterministic");
 
   const nextShow = await ask(member, stalemate, "what's on for the next show");

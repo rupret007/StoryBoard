@@ -52,7 +52,8 @@ test("the verified Stalemate Linktree URL is the canonical UTM convention", () =
 });
 
 test("Dec 17 readiness keeps the bands apart and names Travis blockers exactly", () => {
-  const stalemate = buildPrelaunchAnalyticsReport({ voiceKey: "stalemate" });
+  const savedMetricool = { blogId: "7600605", verifiedAt: "2026-12-18T17:00:00.000Z", verifiedBy: "owner@example.test" };
+  const stalemate = buildPrelaunchAnalyticsReport({ voiceKey: "stalemate", metricool: savedMetricool });
   const rad = buildPrelaunchAnalyticsReport({ voiceKey: "rad_dad" });
   const unknown = buildPrelaunchAnalyticsReport({ voiceKey: "unknown" });
   assert.equal(stalemate.handoffDate, PRELAUNCH_HANDOFF_DATE);
@@ -64,6 +65,11 @@ test("Dec 17 readiness keeps the bands apart and names Travis blockers exactly",
   assert.equal(stalemate.utmConvention.href, live);
   assert.deepEqual(stalemate.checklist.map((item) => item.id), [...PRELAUNCH_CHECKLIST_IDS]);
   assert.equal(stalemate.readiness.every((item) => item.status === "completed"), true);
+  assert.match(stalemate.readiness.find((item) => item.id === "metricool").detail, /7600605/);
+  const unsaved = buildPrelaunchAnalyticsReport({ voiceKey: "stalemate" });
+  assert.equal(unsaved.launchReady, false);
+  assert.equal(unsaved.readiness.find((item) => item.id === "metricool").status, "launch_blocking");
+  assert.match(unsaved.readiness.find((item) => item.id === "metricool").detail, /No Metricool blog is saved/);
   assert.equal(JSON.stringify(stalemate).includes(PRELAUNCH_BLOCKER_OWNER), false);
   assert.deepEqual(stalemate.otherBands.map((band) => band.siteCode), ["raddad"]);
   assert.equal(JSON.stringify(stalemate.otherBands).includes("launch_blocking"), false);

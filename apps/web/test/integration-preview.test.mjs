@@ -43,9 +43,9 @@ test("unconfigured social connect controls are preview badges and stay disabled"
   assert.match(text(tree), /Connect accounts/);
   assert.match(text(tree), /Credentials are not configured on this server yet/);
   const previews = tree.filter((node) => node.props?.children === "Preview");
-  assert.equal(previews.length, 2);
+  assert.equal(previews.length, 1);
   const disabled = tree.filter((node) => node.type === "button" && node.props?.children === "Connect" && node.props.disabled);
-  assert.equal(disabled.length, 2);
+  assert.equal(disabled.length, 1);
   assert.ok(disabled.every((node) => /min-h-11/.test(node.props.className) && node.props.href === undefined));
   const live = tree.find((node) => node.type === "a" && node.props?.children === "Connect");
   assert.match(live.props.href, /\/social\/connect\/youtube_publish\/start\?artistId=band-a$/);

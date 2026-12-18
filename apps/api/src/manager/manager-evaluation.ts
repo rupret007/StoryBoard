@@ -747,9 +747,9 @@ function goldenResults(candidateVersion: string): EvalResult[] {
     && !socialAnswer.answer.includes("Jun 14")
     && !socialAnswer.answer.includes("Rad Dad")
     && socialAnswer.evidence.some((row) => row.href === "/social")
-    && socialAnswer.answer.includes("Metricool and native platform schedules aren't visible yet.")
+    && socialAnswer.answer.includes("No Metricool blog is saved for this band.")
     && emptySocial.answer.includes("No confirmed public post")
-    && emptySocial.answer.includes("Metricool and native platform schedules aren't visible yet.")
+    && emptySocial.answer.includes("No Metricool blog is saved for this band.")
     && refusedSocial.answer.startsWith("Nothing was posted.")
     && socialAnswer.panel.externalWrites === false
     && socialAnswer.panel.readOnly === true

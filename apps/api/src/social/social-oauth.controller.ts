@@ -1,7 +1,15 @@
 import { Controller, Get, Query, Req, Res } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { resolveSocialVoice, type SocialPlatform } from "@storyboard/shared";
+import {
+  isDemoBand,
+  planMetaPageBind,
+  requireSocialApiUrl,
+  resolveSocialVoice,
+  storedAdapterMode,
+  type MetaPageCandidate,
+  type SocialPlatform
+} from "@storyboard/shared";
 import { AuthService } from "../auth/auth.service";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
@@ -17,6 +25,8 @@ import {
 } from "./social.constants";
 
 const STATE_TTL_MS = 15 * 60 * 1000;
+const OAUTH_FETCH_TIMEOUT_MS = 10_000;
+const PAGE_SELECTION_TTL_MS = 15 * 60 * 1000;
 
 @Controller("auth")
 export class SocialOAuthController {
@@ -53,7 +63,7 @@ export class SocialOAuthController {
         url.searchParams.set("client_secret", secret);
         url.searchParams.set("redirect_uri", redirectUri);
         url.searchParams.set("code", tokenCode);
-        const shortLived = await fetch(url);
+        const shortLived = await this.oauthFetch(url);
         const shortData = (await shortLived.json()) as Record<string, unknown>;
         if (!shortLived.ok || typeof shortData.access_token !== "string") {
           throw new Error("meta_token_exchange_failed");
@@ -63,46 +73,76 @@ export class SocialOAuthController {
         longUrl.searchParams.set("client_id", appId);
         longUrl.searchParams.set("client_secret", secret);
         longUrl.searchParams.set("fb_exchange_token", shortData.access_token);
-        const longLived = await fetch(longUrl);
+        const longLived = await this.oauthFetch(longUrl);
         const longData = (await longLived.json()) as Record<string, unknown>;
         const userToken = longLived.ok && typeof longData.access_token === "string" ? longData.access_token : shortData.access_token;
-        const pages = await fetch(
-          `https://graph.facebook.com/v23.0/me/accounts?fields=id,name,access_token,instagram_business_account&access_token=${encodeURIComponent(userToken)}`
+        const pages = await this.oauthFetch(
+          "https://graph.facebook.com/v23.0/me/accounts?fields=id,name,access_token,instagram_business_account",
+          { headers: { Authorization: `Bearer ${userToken}` } }
         );
         const pageData = (await pages.json()) as { data?: Array<Record<string, unknown>> };
-        if (!pages.ok || pageData.data?.length !== 1) throw new Error("meta_select_one_page");
-        const page = pageData.data[0];
-        if (typeof page?.id !== "string" || typeof page.access_token !== "string" || typeof page.name !== "string") {
-          throw new Error("meta_page_unavailable");
+        if (!pages.ok) throw new Error("meta_page_unavailable");
+        const candidates: MetaPageCandidate[] = [];
+        for (const page of pageData.data ?? []) {
+          if (typeof page?.id !== "string" || typeof page.access_token !== "string" || typeof page.name !== "string") continue;
+          const ig = page.instagram_business_account as { id?: string } | undefined;
+          let instagramUsername: string | null = null;
+          if (ig?.id) {
+            const profile = await this.oauthFetch(
+              `https://graph.facebook.com/v23.0/${encodeURIComponent(ig.id)}?fields=id,username`,
+              { headers: { Authorization: `Bearer ${page.access_token}` } }
+            );
+            const profileData = await profile.json() as Record<string, unknown>;
+            if (!profile.ok || profileData.id !== ig.id || typeof profileData.username !== "string") {
+              throw new Error("instagram_account_unavailable");
+            }
+            instagramUsername = profileData.username;
+          }
+          candidates.push({
+            id: page.id,
+            name: page.name,
+            accessToken: page.access_token,
+            instagramBusinessId: ig?.id ?? null,
+            instagramUsername
+          });
         }
-        const ig = page?.instagram_business_account as { id?: string } | undefined;
+        const plan = planMetaPageBind(candidates);
+        if (plan.action === "none") throw new Error("meta_select_one_page");
+        const scopes = String(shortData.scope ?? "").split(",").filter(Boolean);
+        if (plan.action === "pick") {
+          return {
+            secrets: { v: 1 as const, accessToken: userToken },
+            accountLabel: "Choose a Facebook Page",
+            scopes,
+            accounts: [],
+            pendingPages: candidates
+          };
+        }
+        const page = plan.page;
         const accounts: Array<{ platform: SocialPlatform; externalAccountId: string; accountLabel: string }> = [
           { platform: "facebook", externalAccountId: page.id, accountLabel: page.name }
         ];
-        if (ig?.id) {
-          const profile = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(ig.id)}?fields=id,username`, {
-            headers: { Authorization: `Bearer ${page.access_token}` }
+        if (page.instagramBusinessId && page.instagramUsername) {
+          accounts.push({
+            platform: "instagram",
+            externalAccountId: page.instagramBusinessId,
+            accountLabel: page.instagramUsername
           });
-          const profileData = await profile.json() as Record<string, unknown>;
-          if (!profile.ok || profileData.id !== ig.id || typeof profileData.username !== "string") {
-            throw new Error("instagram_account_unavailable");
-          }
-          accounts.push({ platform: "instagram", externalAccountId: ig.id, accountLabel: profileData.username });
         }
         return {
           secrets: {
             v: 1 as const,
             accessToken: userToken,
-            pageAccessToken: page.access_token,
+            pageAccessToken: page.accessToken,
             pageId: page.id,
-            instagramBusinessId: ig?.id
+            instagramBusinessId: page.instagramBusinessId ?? undefined
           },
-          accountLabel: typeof page?.name === "string" ? page.name : "Facebook Page",
-          scopes: String(shortData.scope ?? "").split(",").filter(Boolean),
+          accountLabel: page.name,
+          scopes,
           accounts
         };
       },
-      `${this.config.getOrThrow<string>("API_URL") ?? "http://localhost:4000"}/auth/meta/callback`
+      `${this.apiOrigin()}/auth/meta/callback`
     );
   }
 
@@ -114,7 +154,7 @@ export class SocialOAuthController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: false }) reply: FastifyReply
   ) {
-    const apiUrl = this.config.get<string>("API_URL") ?? "http://localhost:4000";
+    const apiUrl = this.apiOrigin();
     const redirect = this.config.get<string>("YOUTUBE_PUBLISH_REDIRECT_URI")?.trim()
       ?? `${apiUrl}/auth/youtube-publish/callback`;
     return this.finish(
@@ -132,7 +172,7 @@ export class SocialOAuthController {
           this.config.get<string>("YOUTUBE_CLIENT_SECRET") ?? this.config.get<string>("GOOGLE_CLIENT_SECRET")
         )?.trim();
         if (!clientId || !clientSecret) throw new Error("youtube_not_configured");
-        const response = await fetch(GOOGLE_TOKEN_URL, {
+        const response = await this.oauthFetch(GOOGLE_TOKEN_URL, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
@@ -147,7 +187,7 @@ export class SocialOAuthController {
         if (!response.ok || typeof data.refresh_token !== "string" || typeof data.access_token !== "string") {
           throw new Error("youtube_token_exchange_failed");
         }
-        const channelResponse = await fetch("https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true", {
+        const channelResponse = await this.oauthFetch("https://www.googleapis.com/youtube/v3/channels?part=id,snippet&mine=true", {
           headers: { Authorization: `Bearer ${data.access_token}` }
         });
         const channelData = await channelResponse.json() as { items?: Array<{ id?: string; snippet?: { title?: string } }> };
@@ -179,7 +219,7 @@ export class SocialOAuthController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: false }) reply: FastifyReply
   ) {
-    const apiUrl = this.config.get<string>("API_URL") ?? "http://localhost:4000";
+    const apiUrl = this.apiOrigin();
     const redirect = `${apiUrl}/auth/tiktok/callback`;
     return this.finish(
       reply,
@@ -192,7 +232,7 @@ export class SocialOAuthController {
         const key = this.config.get<string>("TIKTOK_CLIENT_KEY")?.trim();
         const secret = this.config.get<string>("TIKTOK_CLIENT_SECRET")?.trim();
         if (!key || !secret) throw new Error("tiktok_not_configured");
-        const response = await fetch(TIKTOK_OAUTH_TOKEN, {
+        const response = await this.oauthFetch(TIKTOK_OAUTH_TOKEN, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
@@ -207,7 +247,7 @@ export class SocialOAuthController {
         if (!response.ok || typeof data.access_token !== "string" || typeof data.open_id !== "string") {
           throw new Error("tiktok_token_exchange_failed");
         }
-        const profileResponse = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", {
+        const profileResponse = await this.oauthFetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name", {
           headers: { Authorization: `Bearer ${data.access_token}` }
         });
         const profile = await profileResponse.json() as { data?: { user?: { open_id?: string; display_name?: string } }; error?: { code?: string } };
@@ -243,6 +283,7 @@ export class SocialOAuthController {
       accountLabel: string;
       scopes: string[];
       accounts: Array<{ platform: SocialPlatform; externalAccountId: string; accountLabel: string }>;
+      pendingPages?: MetaPageCandidate[];
     }>,
     redirectUri: string
   ) {
@@ -260,9 +301,41 @@ export class SocialOAuthController {
       await this.membership.assertMembership(operator.id, st.artistId);
       await this.roles.assertOwner(operator.id, st.artistId);
       const exchanged = await exchange(code.trim(), redirectUri);
+      if (exchanged.pendingPages && exchanged.pendingPages.length > 1) {
+        const selection = await this.prisma.client.socialPageSelection.create({
+          data: {
+            artistId: st.artistId,
+            operatorId: operator.id,
+            encryptedPayload: this.secretBox.encryptJson({
+              v: 1,
+              scopes: exchanged.scopes,
+              userAccessToken: typeof exchanged.secrets.accessToken === "string" ? exchanged.secrets.accessToken : undefined,
+              pages: exchanged.pendingPages
+            }),
+            expiresAt: new Date(Date.now() + PAGE_SELECTION_TTL_MS)
+          }
+        });
+        await this.prisma.client.auditEvent.create({
+          data: {
+            artistId: st.artistId,
+            aggregateType: "SocialPageSelection",
+            aggregateId: selection.id,
+            action: "social.connection.page_picker",
+            actorLabel: operator.email,
+            actorOperatorId: operator.id,
+            metadata: {
+              provider,
+              pageCount: exchanged.pendingPages.length,
+              pageNames: exchanged.pendingPages.map((page) => page.name)
+            }
+          }
+        });
+        return reply.redirect(`${webUrl}/social?pagePicker=${encodeURIComponent(selection.id)}`);
+      }
       const blob = this.secretBox.encryptJson(exchanged.secrets);
       await this.prisma.client.$transaction(async (tx) => {
         const artist = await tx.artist.findUniqueOrThrow({ where: { id: st.artistId } });
+        const accountMode = isDemoBand(artist) || storedAdapterMode(artist.socialAdapterMode) !== "real" ? "mock" : "real";
         const connection = await tx.integrationConnection.upsert({
           where: { artistId_provider: { artistId: st.artistId, provider } },
           create: {
@@ -284,8 +357,8 @@ export class SocialOAuthController {
         for (const account of exchanged.accounts) {
           await tx.socialAccount.upsert({
             where: { artistId_platform: { artistId: st.artistId, platform: account.platform } },
-            create: { artistId: st.artistId, ...account, voiceKey: resolveSocialVoice(artist.name), status: "active", scopes: exchanged.scopes },
-            update: { ...account, voiceKey: resolveSocialVoice(artist.name), status: "active", scopes: exchanged.scopes }
+            create: { artistId: st.artistId, ...account, voiceKey: resolveSocialVoice(artist.name), status: "active", scopes: exchanged.scopes, adapterMode: accountMode },
+            update: { ...account, voiceKey: resolveSocialVoice(artist.name), status: "active", scopes: exchanged.scopes, adapterMode: accountMode }
           });
         }
         await tx.auditEvent.create({
@@ -304,5 +377,16 @@ export class SocialOAuthController {
     } catch {
       return fail("connect_failed");
     }
+  }
+
+  private apiOrigin(): string {
+    return requireSocialApiUrl({
+      apiUrl: this.config.get<string>("API_URL"),
+      adapterMode: this.config.get<string>("SOCIAL_ADAPTER") === "real" ? "real" : "mock"
+    });
+  }
+
+  private oauthFetch(url: string | URL, init?: RequestInit): Promise<Response> {
+    return fetch(url, { ...init, signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS) });
   }
 }

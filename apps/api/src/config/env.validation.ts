@@ -143,6 +143,7 @@ const envSchema = z
     API_PORT: z.coerce.number().int().positive().default(4000),
     API_LISTEN_HOST: z.string().min(1).default("0.0.0.0"),
     WEB_URL: z.string().url().default("http://localhost:3000"),
+    API_URL: z.string().url().default("http://localhost:4000"),
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required (see .env.example)"),
     // Optional direct connection for Prisma CLI migrations (Neon). Blank means unset.
     // The API process keeps using DATABASE_URL and never opens this URL.
@@ -273,6 +274,10 @@ const envSchema = z
       .string()
       .optional()
       .transform((value) => (value === "real" ? "real" : "mock")),
+    SOCIAL_ENABLED_PLATFORMS: z.string().optional(),
+    SOCIAL_MEDIA_TOKEN_TTL_SECONDS: z.coerce.number().int().min(3600).max(86400).optional(),
+    METRICOOL_ENABLED: z.string().optional().transform((value) => value === "true"),
+    METRICOOL_TOKEN: z.string().optional(),
     SOCIAL_MEDIA_DIR: z.string().optional(),
     BAND_ASSETS_DIR: z.string().optional(),
     SOCIAL_CAPTION_DAILY_CALL_LIMIT: socialCaptionDailyCallLimitSchema,
@@ -308,6 +313,13 @@ const envSchema = z
     )
   })
   .superRefine((data, ctx) => {
+    if (data.SOCIAL_ADAPTER === "real" && !data.API_URL.startsWith("https://")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "API_URL must use https:// when SOCIAL_ADAPTER=real",
+        path: ["API_URL"]
+      });
+    }
     if (data.AUTH_DEV_BYPASS && data.NODE_ENV === "production") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

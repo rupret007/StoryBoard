@@ -44,6 +44,8 @@ export function boundSocialSecrets(
 
 export type SocialCredentialEnv = {
   SOCIAL_ADAPTER?: string | undefined;
+  SOCIAL_ENABLED_PLATFORMS?: string | undefined;
+  API_URL?: string | undefined;
   YOUTUBE_CLIENT_ID?: string | undefined;
   YOUTUBE_CLIENT_SECRET?: string | undefined;
   TIKTOK_CLIENT_KEY?: string | undefined;

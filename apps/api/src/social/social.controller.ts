@@ -15,7 +15,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { socialConnectProviderSchema } from "@storyboard/shared";
+import { requireSocialApiUrl, socialConnectProviderSchema } from "@storyboard/shared";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
@@ -189,7 +189,10 @@ export class SocialController {
     }
     const artistId = await this.artistId(operator, req, queryArtistId ?? artistHeader);
     await this.roles.assertOwner(operator.id, artistId);
-    const apiUrl = this.config.get<string>("API_URL") ?? "http://localhost:4000";
+    const apiUrl = requireSocialApiUrl({
+      apiUrl: this.config.get<string>("API_URL"),
+      adapterMode: this.config.get<string>("SOCIAL_ADAPTER") === "real" ? "real" : "mock"
+    });
     const state = signOAuthState(
       { artistId, issuedAt: Date.now(), operatorId: operator.id },
       this.config.getOrThrow<string>("SESSION_SECRET")

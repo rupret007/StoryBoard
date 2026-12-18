@@ -1,9 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
+  effectiveSocialPublishMode,
   preserveSocialTargetPostId,
   shouldSendSocialTarget,
   shouldSkipSocialTargetSend,
+  storedAdapterMode,
+  type SocialAdapterMode,
   type SocialPlatform,
   type SocialVoiceKey
 } from "@storyboard/shared";
@@ -11,7 +14,7 @@ import { ApprovalStatus, AuditSeverity, type SocialPostStatus, type SocialTarget
 import { AuditService } from "../audit/audit.service";
 import { SecretBox } from "../integrations/crypto/secret-box";
 import { PrismaService } from "../prisma/prisma.service";
-import { buildSocialAdapterRegistry, type SocialAdapterRegistry } from "./social-adapters";
+import { buildSocialAdapterRegistry, type SocialAdapterRegistry, type SocialPlatformAdapter } from "./social-adapters";
 import {
   socialAdapterMode,
   boundSocialSecrets,
@@ -35,6 +38,8 @@ export class SocialExecutionService implements SocialPublisherPort {
   env(): SocialCredentialEnv {
     return {
       SOCIAL_ADAPTER: this.config.get<string>("SOCIAL_ADAPTER"),
+      SOCIAL_ENABLED_PLATFORMS: this.config.get<string>("SOCIAL_ENABLED_PLATFORMS"),
+      API_URL: this.config.get<string>("API_URL"),
       YOUTUBE_CLIENT_ID: this.config.get<string>("YOUTUBE_CLIENT_ID"),
       YOUTUBE_CLIENT_SECRET: this.config.get<string>("YOUTUBE_CLIENT_SECRET"),
       TIKTOK_CLIENT_KEY: this.config.get<string>("TIKTOK_CLIENT_KEY"),
@@ -51,7 +56,22 @@ export class SocialExecutionService implements SocialPublisherPort {
   }
 
   async getPost(artistId: string, postId: string) {
-    return this.presentPost(await this.requirePost(artistId, postId));
+    const post = await this.requirePost(artistId, postId);
+    const artists = this.prisma.client.artist;
+    const artist = artists?.findUnique
+      ? await artists.findUnique({ where: { id: artistId }, select: { name: true, slug: true, socialAdapterMode: true } })
+      : artists?.findUniqueOrThrow
+        ? await artists.findUniqueOrThrow({ where: { id: artistId } })
+        : null;
+    const mode = artist
+      ? effectiveSocialPublishMode({
+          globalMode: socialAdapterMode(this.env()),
+          bandMode: storedAdapterMode(artist.socialAdapterMode),
+          slug: artist.slug,
+          name: artist.name
+        })
+      : socialAdapterMode(this.env());
+    return this.presentPost(post, mode);
   }
 
   async requirePost(artistId: string, postId: string) {
@@ -69,6 +89,7 @@ export class SocialExecutionService implements SocialPublisherPort {
   }
 
   presentPost(post: {
+    metricoolPostId?: string | null;
     id: string;
     note: string;
     voiceKey: SocialVoiceKey;
@@ -118,7 +139,7 @@ export class SocialExecutionService implements SocialPublisherPort {
       attemptedAt: Date;
       adapterMode: string;
     }>;
-  }) {
+  }, adapterMode?: SocialAdapterMode) {
     const projectedLogOutcome = (log: typeof post.sendLogs[number]) => {
       if (log.adapterMode === "mock" && log.externalPostId) return "simulated";
       if (log.externalPostId && log.platform === "youtube" && log.outcome === "sent") return "private_upload";
@@ -165,7 +186,8 @@ export class SocialExecutionService implements SocialPublisherPort {
     }
     return {
       id: post.id,
-      reviewFingerprint: recordedSocialReviewFingerprint(post.approval?.payload) ?? socialReviewFingerprint(post, socialAdapterMode(this.env())),
+      metricoolPostId: post.metricoolPostId ?? null,
+      reviewFingerprint: recordedSocialReviewFingerprint(post.approval?.payload) ?? socialReviewFingerprint(post, adapterMode ?? socialAdapterMode(this.env())),
       note: post.note,
       voiceKey: post.voiceKey,
       status,
@@ -226,7 +248,18 @@ export class SocialExecutionService implements SocialPublisherPort {
     } });
     if (!ownerDecision) throw new BadRequestException("This approval has no verified owner decision.");
     const payload = parseSocialPostPayload(approval.payload);
-    if (payload.adapterMode !== socialAdapterMode(this.env())) {
+    const artistForMode = await this.prisma.client.artist.findUniqueOrThrow({
+      where: { id: artistId },
+      select: { name: true, slug: true, socialAdapterMode: true }
+    });
+    const globalMode = socialAdapterMode(this.env());
+    const bandMode = effectiveSocialPublishMode({
+      globalMode,
+      bandMode: storedAdapterMode(artistForMode.socialAdapterMode),
+      slug: artistForMode.slug,
+      name: artistForMode.name
+    });
+    if (payload.adapterMode !== bandMode) {
       throw new BadRequestException("Posting mode changed after review. Nothing was sent.");
     }
     const post = await this.requirePost(artistId, payload.postId);
@@ -278,7 +311,15 @@ export class SocialExecutionService implements SocialPublisherPort {
       }
       for (const target of enabled) {
         const row = post.targets.find((item) => item.id === target.targetId)!;
-        const secrets = adapters[target.platform].mode === "real"
+        const targetMode = effectiveSocialPublishMode({
+          globalMode,
+          bandMode: storedAdapterMode(artist.socialAdapterMode),
+          accountMode: storedAdapterMode(row.account?.adapterMode),
+          slug: artist.slug,
+          name: artist.name
+        });
+        const adapter = this.adapterFor(adapters, target.platform, targetMode);
+        const secrets = adapter.mode === "real"
           ? await this.secretsFor(artistId, target.platform, target.accountExternalId ?? "") : null;
         const attempt = await this.prisma.client.$transaction(async (tx) => {
           const claimed = await tx.socialPostTarget.updateMany({
@@ -290,7 +331,7 @@ export class SocialExecutionService implements SocialPublisherPort {
             artistId, postId: post.id, targetId: row.id, approvalRequestId: approvalId,
             platform: target.platform, accountExternalId: target.accountExternalId ?? null,
             voiceKey: post.voiceKey, outcome: "unknown", requestSummary: { platform: target.platform },
-            durationMs: 0, adapterMode: adapters[target.platform].mode,
+            durationMs: 0, adapterMode: adapter.mode,
             errorMessage: "Posting attempt started; its outcome is not yet confirmed."
           } });
         });
@@ -303,7 +344,7 @@ export class SocialExecutionService implements SocialPublisherPort {
           mediaByteSize: post.mediaAsset?.byteSize ?? undefined,
           mediaMimeType: post.mediaAsset?.mimeType ?? undefined,
           mediaKind: post.mediaAsset?.kind ?? payload.mediaKind,
-          adapter: adapters[target.platform], accessToken: secrets?.pageAccessToken ?? secrets?.accessToken,
+          adapter, accessToken: secrets?.pageAccessToken ?? secrets?.accessToken,
           refreshToken: secrets?.refreshToken,
           clientId: this.env().YOUTUBE_CLIENT_ID ?? this.env().GOOGLE_CLIENT_ID,
           clientSecret: this.env().YOUTUBE_CLIENT_SECRET ?? this.env().GOOGLE_CLIENT_SECRET,
@@ -381,6 +422,16 @@ export class SocialExecutionService implements SocialPublisherPort {
       })),
       socialMode: socialAdapterMode(this.env())
     };
+  }
+
+  private adapterFor(
+    registry: SocialAdapterRegistry,
+    platform: SocialPlatform,
+    mode: SocialAdapterMode
+  ): SocialPlatformAdapter {
+    const current = registry[platform];
+    if (current.mode === mode) return current;
+    return buildSocialAdapterRegistry({ mode })[platform];
   }
 
   private async secretsFor(artistId: string, platform: SocialPlatform, approvedAccountId: string): Promise<SocialStoredSecrets> {

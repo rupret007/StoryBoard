@@ -69,6 +69,7 @@ for (const [postStatus, approvalStatus] of [
     };
     const client = {
       artistMembership: { findUnique: async () => ({ role: "owner" }) },
+      artist: { findUniqueOrThrow: async () => ({ name: "Stalemate" }) },
       socialPost: { findFirst: async () => post, update: write("post write", post) },
       socialPostTarget: {
         updateMany: write("target write", target), update: write("target write", target)
@@ -154,6 +155,7 @@ function pendingApprovalGateFixture(postStatus) {
   };
   const client = {
     artistMembership: { findUnique: async () => ({ role: "owner" }) },
+    artist: { findUniqueOrThrow: async () => ({ name: "Stalemate" }) },
     socialPost: { findFirst: async () => post, update: write("post write", post) },
     socialPostTarget: {
       updateMany: write("target write", target), update: write("target write", target)
