@@ -169,7 +169,7 @@ for (const { id, path: pathname } of SMOKE_PAGES) {
     await checkPage(session, info, pathname, async (page) => {
       await expectSignedInPage(page, pathname);
       if (pathname === "/dashboard") {
-        await page.getByRole("heading", { name: "Today", exact: true }).waitFor({ timeout: 10_000 });
+        await page.getByRole("heading", { name: "Needs you", exact: true }).waitFor({ timeout: 10_000 });
       }
     });
   });
