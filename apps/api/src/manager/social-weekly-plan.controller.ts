@@ -73,6 +73,28 @@ export class SocialWeeklyPlanController {
   }
 }
 
+@Controller("manager/prelaunch-analytics")
+@UseGuards(SessionAuthGuard)
+export class PrelaunchAnalyticsController {
+  constructor(
+    private readonly membership: MembershipService,
+    private readonly roles: RolePolicyService,
+    private readonly plans: SocialWeeklyPlanService
+  ) {}
+
+  /** Verified Dec 17 pre-launch report for the open band. No platform is called. */
+  @Get()
+  async get(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertCanRead(operator.id, artistId);
+    return this.plans.prelaunchReport(artistId);
+  }
+}
+
 @Controller("manager/social-analytics-snapshots")
 @UseGuards(SessionAuthGuard)
 export class SocialAnalyticsSnapshotController {

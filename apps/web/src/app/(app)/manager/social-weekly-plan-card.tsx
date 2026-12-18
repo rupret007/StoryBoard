@@ -27,7 +27,16 @@ const METRIC_LABELS: [keyof SocialAnalyticsMetrics, string][] = [
   ["watchTimeSeconds", "Watch time (seconds)"],
   ["periodStart", "Period start"],
   ["periodEnd", "Period end"],
-  ["note", "Note"]
+  ["note", "Note"],
+  ["siteCode", "GoatCounter site code"],
+  ["baselineKind", "Baseline kind"],
+  ["utmSource", "utm_source"],
+  ["utmMedium", "utm_medium"],
+  ["utmCampaign", "utm_campaign"],
+  ["utmContent", "utm_content"],
+  ["goatcounterHit", "GoatCounter hit check"],
+  ["utmCapture", "UTM capture check"],
+  ["bioClickthrough", "Bio click-through check"]
 ];
 
 const SOURCES: [SocialAnalyticsSource, string][] = [
@@ -51,6 +60,15 @@ export type AnalyticsSnapshotDraft = {
   qualifyingPlays: string;
   spend: string;
   note: string;
+  siteCode: string;
+  baselineKind: "" | "historical_prelaunch" | "launch_refresh";
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmContent: string;
+  goatcounterHit: "" | "pass" | "fail";
+  utmCapture: "" | "pass" | "fail";
+  bioClickthrough: "" | "pass" | "fail";
 };
 
 const EMPTY_SNAPSHOT: AnalyticsSnapshotDraft = {
@@ -65,7 +83,16 @@ const EMPTY_SNAPSHOT: AnalyticsSnapshotDraft = {
   landingArrivals: "",
   qualifyingPlays: "",
   spend: "",
-  note: ""
+  note: "",
+  siteCode: "",
+  baselineKind: "",
+  utmSource: "",
+  utmMedium: "",
+  utmCampaign: "",
+  utmContent: "",
+  goatcounterHit: "",
+  utmCapture: "",
+  bioClickthrough: ""
 };
 
 const COUNT_FIELDS: [keyof AnalyticsSnapshotDraft, string][] = [
@@ -78,10 +105,19 @@ const COUNT_FIELDS: [keyof AnalyticsSnapshotDraft, string][] = [
   ["spend", "Spend"]
 ];
 
+const VALUE_LABELS: Record<string, string> = {
+  historical_prelaunch: "Historical pre-launch",
+  launch_refresh: "Launch refresh",
+  pass: "Pass",
+  fail: "Fail",
+  not_checked: "Not checked"
+};
+
 function metricLines(metrics: SocialAnalyticsMetrics): string[] {
   return METRIC_LABELS.flatMap(([key, label]) => {
     const value = metrics[key];
-    return value === undefined ? [] : [`${label}: ${String(value)}`];
+    if (value === undefined) return [];
+    return [`${label}: ${VALUE_LABELS[String(value)] ?? String(value)}`];
   });
 }
 
@@ -181,6 +217,34 @@ export function SocialWeeklyPlanCard({ artistId, canManage }: { artistId: string
       }
       const note = snapshotDraft.note.trim();
       if (note) body.note = note;
+      if (snapshotDraft.platform === "goatcounter" && snapshotDraft.siteCode.trim()) {
+        const siteCode = snapshotDraft.siteCode.trim().toLowerCase();
+        if (!/^[a-z0-9_]{1,16}$/.test(siteCode)) throw new Error("That site code cannot be stored. Nothing was saved.");
+        body.siteCode = siteCode;
+      }
+      if (snapshotDraft.cadence === "baseline" && snapshotDraft.baselineKind) body.baselineKind = snapshotDraft.baselineKind;
+      const utm = {
+        utmSource: snapshotDraft.utmSource.trim(),
+        utmMedium: snapshotDraft.utmMedium.trim(),
+        utmCampaign: snapshotDraft.utmCampaign.trim(),
+        utmContent: snapshotDraft.utmContent.trim()
+      };
+      const utmValues = [utm.utmSource, utm.utmMedium, utm.utmCampaign, utm.utmContent].filter(Boolean);
+      if (utmValues.length > 0) {
+        if (!utm.utmSource || !utm.utmMedium || !utm.utmCampaign) {
+          throw new Error("UTM attribution needs a source, medium, and campaign. Content is optional. Nothing was saved.");
+        }
+        if (utmValues.some((value) => !/^[a-z0-9_]{1,48}$/.test(value))) {
+          throw new Error("UTM values use lowercase letters, numbers, and underscores. Nothing was saved.");
+        }
+        body.utmSource = utm.utmSource;
+        body.utmMedium = utm.utmMedium;
+        body.utmCampaign = utm.utmCampaign;
+        if (utm.utmContent) body.utmContent = utm.utmContent;
+      }
+      if (snapshotDraft.goatcounterHit) body.goatcounterHit = snapshotDraft.goatcounterHit;
+      if (snapshotDraft.utmCapture) body.utmCapture = snapshotDraft.utmCapture;
+      if (snapshotDraft.bioClickthrough) body.bioClickthrough = snapshotDraft.bioClickthrough;
       const next = await scopedApiFetch(artistId)<SocialAnalyticsSnapshotList>("/manager/social-analytics-snapshots", { method: "POST", json: body });
       setSnapshots(next);
       setSnapshotDraft((current) => ({
@@ -356,6 +420,49 @@ export function SocialWeeklyPlanView({
                   <option value="weekly">Weekly</option>
                 </select>
               </label>
+              {snapshotDraft.cadence === "baseline" ? (
+                <label className="block min-w-0 sm:col-span-2">
+                  <span className="sb-label">Baseline layer</span>
+                  <select className="sb-select mt-1" data-testid="analytics-baseline-kind" value={snapshotDraft.baselineKind} onChange={(event) => setField("baselineKind", event.target.value as AnalyticsSnapshotDraft["baselineKind"])}>
+                    <option value="">Unspecified baseline</option>
+                    <option value="historical_prelaunch">Historical pre-launch</option>
+                    <option value="launch_refresh">Launch refresh</option>
+                  </select>
+                </label>
+              ) : null}
+              {snapshotDraft.platform === "goatcounter" ? (
+                <>
+                  <label className="block min-w-0 sm:col-span-2">
+                    <span className="sb-label">GoatCounter site code</span>
+                    <input className="sb-input mt-1" data-testid="analytics-site-code" maxLength={16} value={snapshotDraft.siteCode} onChange={(event) => setField("siteCode", event.target.value)} />
+                  </label>
+                  {([
+                    ["utmSource", "utm_source"],
+                    ["utmMedium", "utm_medium"],
+                    ["utmCampaign", "utm_campaign"],
+                    ["utmContent", "utm_content"]
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="block min-w-0">
+                      <span className="sb-label">{label}</span>
+                      <input className="sb-input mt-1" data-testid={`analytics-${key}`} maxLength={48} value={snapshotDraft[key]} onChange={(event) => setField(key, event.target.value)} />
+                    </label>
+                  ))}
+                  {([
+                    ["goatcounterHit", "GoatCounter hit check"],
+                    ["utmCapture", "UTM capture check"],
+                    ["bioClickthrough", "Bio click-through check"]
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="block min-w-0">
+                      <span className="sb-label">{label}</span>
+                      <select className="sb-select mt-1" data-testid={`analytics-${key}`} value={snapshotDraft[key]} onChange={(event) => setField(key, event.target.value as AnalyticsSnapshotDraft[typeof key])}>
+                        <option value="">Not recorded</option>
+                        <option value="pass">Pass</option>
+                        <option value="fail">Fail</option>
+                      </select>
+                    </label>
+                  ))}
+                </>
+              ) : null}
               <label className="block min-w-0">
                 <span className="sb-label">Period start</span>
                 <input className="sb-input mt-1" type="date" value={snapshotDraft.periodStart} onChange={(event) => setField("periodStart", event.target.value)} />
@@ -378,7 +485,7 @@ export function SocialWeeklyPlanView({
                 <button type="submit" className="sb-btn-secondary min-h-11" data-testid="record-analytics-snapshot" disabled={recording}>
                   {recording ? "Recording snapshot" : "Record analytics snapshot"}
                 </button>
-                <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste counts you already have. Spend is a whole currency unit. This does not call GoatCounter, Facebook, Instagram, YouTube, or TikTok.</p>
+                <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Paste counts you already have. Leave the GoatCounter site code blank to use this band&apos;s code. A launch refresh does not replace the Dec 17 historical counts. This does not call GoatCounter, Facebook, Instagram, YouTube, or TikTok.</p>
               </div>
             </form>
           ) : (
@@ -394,7 +501,7 @@ export function SocialWeeklyPlanView({
                 const lines = metricLines(snapshot.metrics);
                 return (
                   <li key={snapshot.id} className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3">
-                    <p className="text-sm font-semibold text-[var(--text-primary)]">{snapshot.cadenceLabel ? `${snapshot.platformLabel} · ${snapshot.cadenceLabel}` : snapshot.platformLabel}</p>
+                    <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{[snapshot.platformLabel, snapshot.cadenceLabel, snapshot.baselineKindLabel, snapshot.siteCode].filter(Boolean).join(" · ")}</p>
                     <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{snapshot.capturedLabel}</p>
                     {snapshot.redacted ? <p className="mt-1 text-sm text-[var(--text-secondary)]">Some stored fields were hidden.</p> : null}
                     {lines.length > 0 ? (

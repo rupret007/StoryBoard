@@ -39,8 +39,15 @@ and saved media, approves that week locally, and records a pasted analytics
 snapshot. `POST /manager/social-weekly-plans/:id/approve` writes one local
 `ApprovalRequest` per item (`social_weekly_plan_item`, already approved) and
 does not post. `POST /manager/social-analytics-snapshots` stores a GoatCounter,
-Facebook, Instagram, YouTube, or TikTok baseline or weekly paste. Neither call
-leaves StoryBoard. Nothing is posted or scheduled.
+Facebook, Instagram, YouTube, or TikTok baseline or weekly paste. A GoatCounter
+paste can name site code `stalemate` or `raddad` and the UTM fields
+`utm_source`, `utm_medium`, `utm_campaign`, and optional `utm_content`.
+`baselineKind` separates a Dec 17 historical pre-launch count from a launch
+refresh. The historical catalog is not replaced. `GET /manager/prelaunch-analytics`
+reports that handoff for the open band: equal marketing priority, readiness
+(`completed`, `pending_verification`, `launch_blocking`, including
+`AWAITING TRAVIS`), and the production validation checklist. Those calls
+stay in StoryBoard. Nothing is posted, scheduled, or fetched.
 
 The Social inbox card records a pasted comment or DM, triages it, and drafts
 a reply from that band's confirmed facts. Unknown facts are flagged for Jeff.

@@ -65,6 +65,7 @@ export * from "./manager-today";
 export * from "./market-pitch-desk";
 export * from "./social-status-panel";
 export * from "./social-weekly-plan";
+export * from "./prelaunch-analytics";
 export * from "./social-inbox";
 export * from "./today-feedback";
 export * from "./reply-triage";

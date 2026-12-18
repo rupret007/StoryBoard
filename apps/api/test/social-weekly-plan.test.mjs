@@ -10,7 +10,7 @@ const { Test } = require("@nestjs/testing");
 const { FastifyAdapter } = require("@nestjs/platform-fastify");
 const { ConfigService } = require("@nestjs/config");
 const { SocialWeeklyPlanService } = require("../dist/manager/social-weekly-plan.service.js");
-const { SocialWeeklyPlanController, SocialAnalyticsSnapshotController } = require("../dist/manager/social-weekly-plan.controller.js");
+const { SocialWeeklyPlanController, SocialAnalyticsSnapshotController, PrelaunchAnalyticsController } = require("../dist/manager/social-weekly-plan.controller.js");
 const { AuditService } = require("../dist/audit/audit.service.js");
 const { AuthService } = require("../dist/auth/auth.service.js");
 const { SignupPolicyService } = require("../dist/auth/signup-policy.service.js");
@@ -302,7 +302,37 @@ test("approving a week writes one local approval per item and a pasted snapshot 
   assert.equal(saved.metrics.qualifyingPlays, 3);
   assert.equal(saved.metrics.spend, 0);
   assert.equal(saved.redacted, false);
+  assert.equal(saved.siteCode, "stalemate");
+  assert.equal(saved.metrics.siteCode, "stalemate");
   assert.equal(db.snapshots.filter((row) => row.artistId === "band-a" && row.platform === "goatcounter").length, 1);
+  await assert.rejects(() => service.recordSnapshot("band-a", {
+    platform: "goatcounter", cadence: "baseline", siteCode: "raddad", landingArrivals: 1
+  }, actor, now), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.match(error.message, /other band/);
+    return true;
+  });
+  const radBefore = await service.prelaunchReport("band-b", now);
+  assert.equal(radBefore.historicalBaselines.find((row) => row.platform === "facebook").count, 247);
+  assert.equal(radBefore.launchReady, false);
+  assert.equal(radBefore.externalReads, false);
+  await assert.rejects(() => service.recordSnapshot("band-b", {
+    platform: "facebook", cadence: "baseline", baselineKind: "historical_prelaunch", followers: 999
+  }, actor, now), (error) => {
+    assert.equal(error.getStatus(), 400);
+    assert.match(error.message, /247 followers/);
+    return true;
+  });
+  await service.recordSnapshot("band-b", {
+    platform: "facebook", cadence: "baseline", baselineKind: "launch_refresh", followers: 999
+  }, actor, now);
+  const radAfter = await service.prelaunchReport("band-b", now);
+  assert.equal(radAfter.historicalBaselines.find((row) => row.platform === "facebook").count, 247);
+  assert.equal(radAfter.launchBaselines.find((row) => row.platform === "facebook").followers, 999);
+  const stalemateReport = await service.prelaunchReport("band-a", now);
+  assert.equal(stalemateReport.goatcounter.siteCode, "stalemate");
+  assert.equal(stalemateReport.launchReady, true);
+  assert.equal(JSON.stringify(stalemateReport).includes("AWAITING TRAVIS"), false);
   await assert.rejects(() => service.recordSnapshot("band-a", {
     platform: "facebook", cadence: "baseline", reach: 1, access_token: token
   }, actor, now), (error) => {
@@ -327,7 +357,7 @@ test("approving a week writes one local approval per item and a pasted snapshot 
 test("the session guard blocks anonymous, cross-band, and viewer drafts", async () => {
   const db = memory(new Date());
   const module = await Test.createTestingModule({
-    controllers: [SocialWeeklyPlanController, SocialAnalyticsSnapshotController],
+    controllers: [SocialWeeklyPlanController, SocialAnalyticsSnapshotController, PrelaunchAnalyticsController],
     providers: [
       AuthService,
       SignupPolicyService,
@@ -349,6 +379,8 @@ test("the session guard blocks anonymous, cross-band, and viewer drafts", async 
   try {
     const anonymous = await app.inject({ method: "GET", url: "/manager/social-weekly-plans" });
     assert.equal(anonymous.statusCode, 401);
+    const anonymousReport = await app.inject({ method: "GET", url: "/manager/prelaunch-analytics" });
+    assert.equal(anonymousReport.statusCode, 401);
 
     const foreign = await app.inject({
       method: "GET", url: "/manager/social-weekly-plans",
@@ -463,6 +495,29 @@ test("the session guard blocks anonymous, cross-band, and viewer drafts", async 
     assert.equal(recorded.json().snapshots.some((row) => row.platform === "youtube" && row.metrics.subscribers === 11), true);
     assert.doesNotMatch(recorded.body, new RegExp(token));
     assert.doesNotMatch(recorded.body, /access_token|storageKey|Private count/);
+    const wrongSite = await app.inject({
+      method: "POST", url: "/manager/social-analytics-snapshots",
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-a", "content-type": "application/json" },
+      payload: { platform: "goatcounter", cadence: "baseline", siteCode: "raddad", landingArrivals: 3 }
+    });
+    assert.equal(wrongSite.statusCode, 400);
+    assert.match(wrongSite.body, /other band/);
+    const report = await app.inject({
+      method: "GET", url: "/manager/prelaunch-analytics",
+      headers: { cookie: cookie("viewer", "band-a"), "x-artist-id": "band-a" }
+    });
+    assert.equal(report.statusCode, 200, report.body);
+    assert.equal(report.json().externalReads, false);
+    assert.equal(report.json().goatcounter.siteCode, "stalemate");
+    assert.equal(report.json().launchReady, true);
+    assert.equal(report.json().marketingPriority, "equal");
+    assert.doesNotMatch(report.body, /AWAITING TRAVIS|access_token|storageKey/);
+    assert.doesNotMatch(report.body, new RegExp(token));
+    const foreignReport = await app.inject({
+      method: "GET", url: "/manager/prelaunch-analytics",
+      headers: { cookie: cookie("member", "band-a"), "x-artist-id": "band-b" }
+    });
+    assert.equal(foreignReport.statusCode, 403);
     assert.deepEqual(db.forbidden, []);
   } finally {
     await app.close();
