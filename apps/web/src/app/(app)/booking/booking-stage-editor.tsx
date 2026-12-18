@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ApiHttpError, apiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import { bookingConflictSummary, type BookingDateConflicts } from "@/lib/booking-conflicts";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { useBookingConflictLookup } from "./booking-conflict-warning";
 import type { BookingOpportunity } from "@/lib/types";
 
@@ -103,28 +104,28 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
     }
   }
 
-  if (!canManage) return <p className="text-xs text-[var(--text-muted)]">Recorded stage: {opportunity.stage}</p>;
+  if (!canManage) return <p className="text-xs text-[var(--text-muted)]">Recorded stage: {bookingStageLabel(opportunity.stage)}</p>;
 
   return <div className="space-y-3" data-testid={`booking-stage-editor-${opportunity.id}`}>
     <label className="block">
       <span className="sb-label">Next stage for {opportunity.title}</span>
       <select className="sb-select mt-1 text-xs" value={stage} disabled={busy || !current.updatedAt || !choices.length}
         onChange={(event) => { setStage(event.target.value); setReview(null); }}>
-        <option value={current.stage}>{current.stage} (recorded)</option>
-        {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
-        {stage !== current.stage && !allowed ? <option value={stage} disabled>{stage} (no longer available)</option> : null}
+        <option value={current.stage}>{bookingStageLabel(current.stage)} (recorded)</option>
+        {choices.map((choice) => <option key={choice} value={choice}>{bookingStageLabel(choice)}</option>)}
+        {stage !== current.stage && !allowed ? <option value={stage} disabled>{bookingStageLabel(stage)} (no longer available)</option> : null}
       </select>
     </label>
-    {current.stage === "closed" ? <p className="text-xs text-[var(--text-muted)]">This opportunity is closed. Its history cannot be reopened from the pipeline.</p> : null}
+    {current.stage === "closed" ? <p className="text-xs text-[var(--text-muted)]">This booking is done. Its history stays as recorded.</p> : null}
     {!current.updatedAt ? <p role="alert" className="text-xs text-amber-200">The saved version is unavailable. Reload the pipeline before changing its stage.</p> : null}
     {error ? <p role="alert" className="text-xs text-amber-200">{error}</p> : null}
     {needsReload ? <button type="button" className="sb-btn-secondary text-xs" disabled={busy} onClick={() => void loadLatest()}>Load latest details</button> : null}
     {review ? <section aria-label={`Review stage for ${opportunity.title}`} className="space-y-3 rounded-lg border border-[var(--border-strong)] p-3">
       <h4 className="text-sm font-semibold">Review stage change</h4>
-      <p className="text-sm">{review.opportunity.stage} → {review.stage}</p>
+      <p className="text-sm">{bookingStageLabel(review.opportunity.stage)} → {bookingStageLabel(review.stage)}</p>
       <BookingReviewFacts opportunity={review.opportunity} />
       <p data-testid="booking-stage-review-copy" className={review.stage === "confirmed" || review.stage === "closed" ? "text-xs text-amber-200" : "text-xs text-[var(--text-muted)]"}>{bookingStageReviewCopy(review.stage)}</p>
-      {stale || mustReview ? <p role="status" className="text-xs text-amber-200">Review the latest saved details before another save. Your selected stage remains {stage}.</p> : null}
+      {stale || mustReview ? <p role="status" className="text-xs text-amber-200">Review the latest saved details before another save. Your selected stage remains {bookingStageLabel(stage)}.</p> : null}
       {conflictSummary ? <p role="status" className="text-xs text-amber-200">
         This date already has: {conflictSummary.items}. You can still continue.
       </p> : null}
@@ -134,7 +135,7 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
     </section> : null}
     {(stale || mustReview) && !needsReload ? <section aria-label="Latest saved booking details" className="space-y-2 rounded-lg border border-amber-500/30 p-3">
       <h4 className="text-sm font-semibold">Latest saved details</h4>
-      <p className="text-xs">Recorded stage: {current.stage}</p>
+      <p className="text-xs">Recorded stage: {bookingStageLabel(current.stage)}</p>
       <BookingReviewFacts opportunity={current} />
       {stage === current.stage ? <p className="text-xs">The latest record already has the selected stage. No new write is needed.</p> : !allowed ? <p className="text-xs">The selected move is no longer available. Choose one of the latest stage options.</p> : null}
     </section> : null}

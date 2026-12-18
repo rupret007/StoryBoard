@@ -566,7 +566,7 @@ function projectNextAction(
   if (!selected && booking.availability === "unavailable") {
     return navigateAction(
       "record_gig",
-      "Record a dated gig when it is known. Booking posture could not be verified; StoryBoard will not invent outreach.",
+      "Record a dated gig when it is known. The booking list could not be loaded; StoryBoard will not invent outreach.",
       opsWorkspaceHref({ tab: "events" }),
       { tab: "events" }
     );

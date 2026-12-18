@@ -10,7 +10,7 @@ const client = readFileSync(join(root, "src/app/(app)/booking/booking-client.tsx
 test("empty booking stages stay labeled on desktop, with mobile-only stage-switcher copy", () => {
   assert.match(
     client,
-    /No opportunities in \{stage\}\.<span className="sm:hidden"> Choose another stage to see this band's recorded deals\.<\/span>/
+    /Nothing in \{bookingStageLabel\(stage\)\}\.<span className="sm:hidden"> Choose another stage to see this band's recorded deals\.<\/span>/
   );
   assert.doesNotMatch(client, /sm:hidden">No opportunities in \{stage\}/);
 });

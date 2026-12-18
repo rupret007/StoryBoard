@@ -99,7 +99,7 @@ test("S07 no-auto-pitch copy, Add an event path, and Create opportunity stay pin
 
   const bookingClient = source("apps/web/src/app/(app)/booking/booking-client.tsx");
   assert.match(bookingClient, /NO_AUTO_PITCH_COPY/);
-  assert.match(bookingClient, /Create opportunity/);
+  assert.match(bookingClient, /Add booking/);
   assert.doesNotMatch(bookingClient, /Travis books/);
 
   const events = source("apps/web/src/app/(app)/operations/operations-client.tsx");
@@ -137,7 +137,7 @@ test("S08 booking next-action and stage review name no individual", () => {
   assert.match(showControl, /No recorded action right now/);
   assert.match(
     showControl,
-    /Review the recorded posture below\. StoryBoard will not invent work to fill an empty queue\./
+    /Review what's recorded below\. StoryBoard will not invent work to fill an empty queue\./
   );
   assert.match(showControl, /Add an event/);
 });

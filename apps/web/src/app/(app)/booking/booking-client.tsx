@@ -10,6 +10,7 @@ import type { BookingOpportunity, Venue } from "@/lib/types";
 import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
 import { dealNextStep } from "@/lib/booking-deal-copy";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { BookedForm } from "./booked-form";
 import { BookingConflictWarning, BookingDatePreview } from "./booking-conflict-warning";
 import { BookingTargetEditor } from "./booking-target-editor";
@@ -125,7 +126,7 @@ export function BookingClient({
       setChosenStage("target");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the opportunity");
+      setError(err instanceof Error ? err.message : "Could not save this booking");
     } finally {
       setBusy(false);
     }
@@ -146,7 +147,7 @@ export function BookingClient({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              New opportunity
+              New booking
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
               {NO_AUTO_PITCH_COPY}.
@@ -181,6 +182,7 @@ export function BookingClient({
                 </option>
               ))}
             </select>
+            <a href="/venues" className="mt-2 inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline">Venue not listed? Add venue</a>
           </label>
           <label className="block w-full sm:w-44">
             <span className="sb-label">Target date (optional)</span>
@@ -197,7 +199,7 @@ export function BookingClient({
             className="sb-btn-primary shrink-0"
           >
             <Plus className="h-4 w-4" />
-            Create opportunity
+            Add booking
           </button>
         </form>
         <BookingDatePreview artistId={artistId} date={targetDate} />
@@ -212,8 +214,8 @@ export function BookingClient({
         </div>
         {loadError ? null : opportunities.length === 0 ? (
           <EmptyState
-            title="No opportunities yet"
-            description={canManage ? "Create your first deal above. Cards group by stage so you can scan momentum like a CRM board." : `An owner or member can record the first opportunity. ${NO_AUTO_PITCH_COPY}.`}
+            title="No bookings yet"
+            description={canManage ? "Add your first booking above. Cards group by where each room stands." : `An owner or member can record the first booking. ${NO_AUTO_PITCH_COPY}.`}
             icon={<Kanban className="h-6 w-6" />}
           />
         ) : (
@@ -228,11 +230,11 @@ export function BookingClient({
                 onChange={(event) => setChosenStage(event.target.value as (typeof STAGES)[number])}
               >
                 {STAGES.map((stage) => (
-                  <option key={stage} value={stage}>{stage} ({byStage[stage].length})</option>
+                  <option key={stage} value={stage}>{bookingStageLabel(stage)} ({byStage[stage].length})</option>
                 ))}
               </select>
               <p id="booking-stage-count" className="mt-2 text-xs text-[var(--text-muted)]" role="status">
-                {byStage[visibleStage].length} of {opportunities.length} recorded opportunities shown.
+                {byStage[visibleStage].length} of {opportunities.length} bookings shown.
               </p>
             </div>
             <div className="flex min-w-0 gap-4 pb-2 sm:overflow-x-auto">
@@ -244,14 +246,14 @@ export function BookingClient({
               >
                 <div className="flex items-center justify-between px-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    {stage.replace("_", " ")}
+                    {bookingStageLabel(stage)}
                   </span>
                   <Badge variant={stageStyle[stage] ?? "neutral"}>
                     {byStage[stage]?.length ?? 0}
                   </Badge>
                 </div>
                 <div className="min-h-[120px] space-y-2 rounded-[var(--radius-xl)] border border-dashed border-[var(--border)] bg-[var(--surface-0)]/50 p-2">
-                  {byStage[stage].length === 0 ? <p className="p-2 text-sm text-[var(--text-muted)]">No opportunities in {stage}.<span className="sm:hidden"> Choose another stage to see this band's recorded deals.</span></p> : null}
+                  {byStage[stage].length === 0 ? <p className="p-2 text-sm text-[var(--text-muted)]">Nothing in {bookingStageLabel(stage)}.<span className="sm:hidden"> Choose another stage to see this band's recorded deals.</span></p> : null}
                   {(byStage[stage] ?? []).map((o) => (
                     <OppCard
                       key={o.id}
@@ -266,7 +268,7 @@ export function BookingClient({
                       onSaved={(saved, notice) => {
                         setOpportunities((rows) => rows.map((row) => row.id === saved.id ? saved : row));
                         setChosenStage(saved.stage as (typeof STAGES)[number]);
-                        setNotice(notice ?? `${saved.title}: recorded as ${saved.stage}.`);
+                        setNotice(notice ?? `${saved.title}: recorded as ${bookingStageLabel(saved.stage)}.`);
                         router.refresh();
                       }}
                     />

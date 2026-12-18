@@ -235,26 +235,33 @@ function moveStagePosition(step: number, count: number, setPosition: (position: 
 }
 
 export function StageCurrentSongLyrics({ song }: { song: StageItem["song"] }) {
+  const [open, setOpen] = useState(false);
   const href = openableLyricDocUrl(song?.lyricsUrl);
   const lyrics = song?.lyrics?.trim() ?? "";
-  if (href) {
-    return (
-      <a
-        data-testid="stage-open-lyric-doc"
-        className="inline-flex min-h-[44px] max-w-full items-center rounded-lg border border-zinc-500 px-3 font-semibold underline [overflow-wrap:anywhere]"
-        style={stageTapStyle}
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Open lyric Doc
-      </a>
-    );
-  }
-  if (!lyrics) {
+  // Stored lyrics stay in the large stage text. A Doc link would leave this page and drop the wake lock.
+  if (lyrics) return null;
+  if (!href) {
     return <p className="text-sm text-zinc-400" data-testid="stage-no-lyrics">No lyrics on file for this song.</p>;
   }
-  return null;
+  return (
+    <div data-testid="stage-lyric-doc-note">
+      <button
+        type="button"
+        className="inline-flex min-h-[44px] max-w-full items-center rounded-lg border border-zinc-500 px-3 font-semibold [overflow-wrap:anywhere]"
+        style={stageTapStyle}
+        aria-expanded={open}
+        aria-controls="stage-current-doc-lyrics"
+        onClick={() => setOpen((current) => !current)}
+      >
+        Show lyrics
+      </button>
+      {open ? (
+        <p id="stage-current-doc-lyrics" className="mt-3 text-sm leading-relaxed text-zinc-300">
+          Lyrics are in the Doc; paste them into the song to show them here.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 function itemTitle(item: StageItem) {

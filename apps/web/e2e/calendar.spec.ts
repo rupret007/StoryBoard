@@ -31,7 +31,7 @@ test("a show appears in both calendar views and the month grid fits a phone", as
   await page.goto("/calendar?view=month&month=2042-06");
   const grid = page.getByRole("table", { name: "June 2042 calendar" });
   const showDay = grid.getByRole("cell", { name: /June 5, 2042/ });
-  await expect(showDay.getByRole("link", { name: new RegExp(title) })).toHaveAttribute("href", dayOf);
+  await expect(showDay.getByRole("link", { name: new RegExp(title) })).toHaveAttribute("href", "/calendar?view=agenda&month=2042-06#2042-06-05");
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   await page.getByRole("link", { name: "Agenda", exact: true }).click();

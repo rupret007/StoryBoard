@@ -35,7 +35,7 @@ test("deal summary copy redacts contact details and keeps the UTC target day", (
   assert.match(text, /Dec 12, 2026/);
   assert.match(text, /Target date is today/);
   assert.equal(text.includes("Dec 11"), false);
-  assert.match(text, /Stage: offer/);
+  assert.match(text, /Stage: Offer/);
   assert.match(text, /Terms: USD 500\.00/);
   assert.match(text, /Conditions: Call \[redacted\] or see \[redacted\]/);
   assert.match(text, /Next: Review terms/);

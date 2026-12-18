@@ -64,21 +64,31 @@ function MonthGrid({ month, label, today, groups }: {
               const currentMonth = key.startsWith(`${month}-`);
               const events = groups.get(key) ?? [];
               return (
-                <td key={date.toISOString()} aria-label={fullDate.format(date)} className="h-20 border border-[var(--border)] p-0.5 align-top sm:h-28 sm:p-1">
-                  <span aria-current={key === today ? "date" : undefined} className={`inline-flex min-w-5 justify-center rounded-full px-0.5 text-xs leading-5 ${key === today ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : currentMonth ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"}`}>{date.getUTCDate()}</span>
-                  <div className="space-y-0.5">
-                    {events.slice(0, 3).map((event) => {
-                      const time = eventTime(event);
-                      const detail = `${event.title}, ${event.type}, ${time}, ${event.status}`;
-                      return (
-                        <Link key={event.id} href={eventHref(event)} aria-label={detail} title={detail}
-                          className={`block min-w-0 rounded border-l-2 px-0.5 py-0.5 text-[10px] leading-tight sm:px-1 sm:text-xs ${typeTones[event.type] ?? ""}`}>
-                          <time dateTime={event.startsAt} className="block truncate text-[var(--text-secondary)]">{time}</time>
-                          <span className={`block truncate font-medium ${event.status === "cancelled" ? "line-through" : ""}`}>{event.title}</span>
-                        </Link>
-                      );
-                    })}
-                    {events.length > 3 ? <Link href={`${calendarHref("agenda", month)}#${key}`} aria-label={`${events.length - 3} more events on ${fullDate.format(date)}`} className="block truncate text-[10px] text-[var(--accent)] hover:underline sm:text-xs">+{events.length - 3} more</Link> : null}
+                <td key={date.toISOString()} aria-label={fullDate.format(date)} className="border border-[var(--border)] p-0.5 align-top sm:h-28 sm:p-1">
+                  <Link
+                    href={`${calendarHref("agenda", month)}#${key}`}
+                    className="flex min-h-11 w-full min-w-0 flex-col overflow-hidden rounded-md px-0.5 py-1 sm:hidden"
+                    aria-label={events.length ? `${fullDate.format(date)}. ${events.map((event) => event.title).join(", ")}` : fullDate.format(date)}
+                  >
+                    <span aria-current={key === today ? "date" : undefined} className={`inline-flex min-w-5 justify-center rounded-full px-0.5 text-xs leading-5 ${key === today ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : currentMonth ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"}`}>{date.getUTCDate()}</span>
+                    {events.length ? <span className="truncate text-xs font-medium text-[var(--text-primary)]">{events.length === 1 ? events[0]!.title : `${events.length} events`}</span> : null}
+                  </Link>
+                  <div className="hidden sm:block">
+                    <span aria-current={key === today ? "date" : undefined} className={`inline-flex min-w-5 justify-center rounded-full px-0.5 text-xs leading-5 ${key === today ? "bg-[var(--accent)] font-semibold text-[var(--on-accent)]" : currentMonth ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"}`}>{date.getUTCDate()}</span>
+                    <div className="space-y-0.5">
+                      {events.slice(0, 3).map((event) => {
+                        const time = eventTime(event);
+                        const detail = `${event.title}, ${event.type}, ${time}, ${event.status}`;
+                        return (
+                          <Link key={event.id} href={eventHref(event)} aria-label={detail} title={detail}
+                            className={`block min-h-11 min-w-0 rounded border-l-2 px-1 py-1 text-xs leading-tight ${typeTones[event.type] ?? ""}`}>
+                            <time dateTime={event.startsAt} className="block truncate text-[var(--text-secondary)]">{time}</time>
+                            <span className={`block truncate font-medium ${event.status === "cancelled" ? "line-through" : ""}`}>{event.title}</span>
+                          </Link>
+                        );
+                      })}
+                      {events.length > 3 ? <Link href={`${calendarHref("agenda", month)}#${key}`} aria-label={`${events.length - 3} more events on ${fullDate.format(date)}`} className="inline-flex min-h-11 items-center truncate text-xs text-[var(--accent)] hover:underline">+{events.length - 3} more</Link> : null}
+                    </div>
                   </div>
                 </td>
               );

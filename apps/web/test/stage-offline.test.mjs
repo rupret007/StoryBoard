@@ -243,8 +243,9 @@ test("a dead signal with a cached setlist keeps the songs, the offline line, and
       assert.equal(stage.calls[0].scope, "band-a");
       assert.equal(stage.calls[0].path, "/setlists/set-1/stage");
       const lyric = elements(view).find((node) => node.props?.song?.title === "Two");
-      const link = lyric.type(lyric.props);
-      assert.equal(elements(link).find((node) => node.type === "a").props.href, "https://docs.example.test/lyrics");
+      assert.equal(lyric.type(lyric.props), null);
+      assert.equal(elements(view).some((node) => node.props?.target === "_blank"), false);
+      assert.match(text(view), /Two lyric/);
     } finally {
       stage.dispose();
     }

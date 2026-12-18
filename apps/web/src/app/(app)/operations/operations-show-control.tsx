@@ -18,6 +18,7 @@ import {
   type OpsWorkspaceTab
 } from "@storyboard/shared";
 import { ArrowRight, CalendarDays, ListMusic, Ticket } from "lucide-react";
+import { bookingStageLabel } from "@/lib/booking-stage-labels";
 
 type BadgeVariant = "neutral" | "warning" | "success" | "danger" | "accent";
 
@@ -99,7 +100,7 @@ export function OperationsShowControl({
         };
       })()
     : null;
-  const nextContext = next ? showControlActionContextLabel(next.code) : "Recorded posture";
+  const nextContext = next ? showControlActionContextLabel(next.code) : "What's recorded";
 
   return (
     <section
@@ -108,7 +109,7 @@ export function OperationsShowControl({
       className="rounded-[var(--radius-xl)] border border-[var(--border-strong)] bg-[var(--surface-1)] p-5 shadow-[var(--shadow-sm)]"
     >
       <header className="mb-4">
-        <p className="sb-kicker">Show control</p>
+        <p className="sb-kicker">Shows</p>
         <h2 id="ops-show-control-heading" className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
           One clear next move
         </h2>
@@ -135,7 +136,7 @@ export function OperationsShowControl({
               className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
               data-testid="ops-show-control-next"
             >
-              {next?.nextAction ?? "Review the recorded posture below. StoryBoard will not invent work to fill an empty queue."}
+              {next?.nextAction ?? "Review what's recorded below. StoryBoard will not invent work to fill an empty queue."}
             </p>
             {!canManage ? (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -187,7 +188,7 @@ export function OperationsShowControl({
 
       <div className="mt-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="sb-kicker">Recorded posture</p>
+          <p className="sb-kicker">What&apos;s recorded</p>
           <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Why this action is first</h3>
         </div>
         <p className="max-w-xl text-xs leading-relaxed text-[var(--text-muted)]">
@@ -314,10 +315,10 @@ export function OperationsShowControl({
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Booking</p>
             <Ticket className="h-4 w-4 text-[var(--accent)]" aria-hidden />
           </div>
-          <div className="mt-3"><Badge>{NO_AUTO_PITCH_COPY}</Badge></div>
+          <p className="mt-3 text-sm text-[var(--text-muted)]">{NO_AUTO_PITCH_COPY}.</p>
           {control.booking.availability === "unavailable" ? (
             <>
-              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Booking posture unavailable</h3>
+              <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Booking list couldn&apos;t be loaded</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
             </>
           ) : control.booking.availability === "empty" ? (
@@ -325,14 +326,14 @@ export function OperationsShowControl({
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No open pipeline work</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">{control.booking.nextAction}</p>
               <p className="mt-2 text-xs text-[var(--text-muted)]">
-                {control.booking.totalCount} recorded opportunit{control.booking.totalCount === 1 ? "y" : "ies"}
+                {control.booking.totalCount} recorded booking{control.booking.totalCount === 1 ? "" : "s"}
               </p>
             </>
           ) : (
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.booking.title}</h3>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge variant={control.booking.stage === "hold" ? "warning" : "violet"}>{control.booking.stage}</Badge>
+                <Badge variant={control.booking.stage === "hold" ? "warning" : "violet"}>{bookingStageLabel(control.booking.stage)}</Badge>
                 <span className="text-xs text-[var(--text-muted)]">
                   {control.booking.openCount} open · {control.booking.totalCount} recorded
                 </span>

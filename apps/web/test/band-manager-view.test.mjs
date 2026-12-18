@@ -11,6 +11,7 @@ import {
   settlementPanel,
   showClock,
   showDayKicker,
+  showDayLineup,
   showDayNotes,
   showDayTimeline,
   soonestNextShow,
@@ -27,10 +28,33 @@ test("show-day timing uses the recorded zone and leaves missing times blank", ()
   assert.equal(showClock("2026-12-12T00:00:00.000Z", "America/Chicago"), "6:00 PM");
   assert.equal(showClock(null, "America/Chicago"), "—");
   assert.equal(showDayKicker("2026-12-12T18:00:00.000Z", "America/Chicago", new Date("2026-12-11T18:00:00.000Z")), "Show tomorrow");
-  const slots = showDayTimeline({ loadInAt: "2026-12-12T00:00:00.000Z", timezone: "America/Chicago" });
-  assert.deepEqual(slots.map((slot) => slot.label), ["Load-in", "Doors", "Set", "Curfew"]);
+  const slots = showDayTimeline({
+    loadInAt: "2026-12-12T00:00:00.000Z",
+    soundcheckAt: "2026-12-12T01:00:00.000Z",
+    timezone: "America/Chicago"
+  });
+  assert.deepEqual(slots.map((slot) => slot.label), ["Load-in", "Soundcheck", "Doors", "Set", "Curfew"]);
   assert.equal(slots[0].time, "6:00 PM");
-  assert.equal(slots[1].time, "—");
+  assert.equal(slots[1].time, "7:00 PM");
+  assert.equal(slots[2].time, "—");
+});
+
+test("show day lineup is a read-only name, role, and availability list", () => {
+  assert.deepEqual(showDayLineup([
+    { id: "a", response: "available", assignment: "Lead vocals", bandMember: { name: "Ada", instruments: ["guitar"], roles: ["vocals"] } },
+    { id: "b", response: "tentative", bandMember: { name: "Bea", instruments: ["bass"], roles: [] } },
+    { id: "c", response: "unavailable", bandMember: { name: "Cal", instruments: [], roles: ["drums"] } },
+    { id: "d", response: "unknown", bandMember: { name: "  ", instruments: ["keys"] } },
+    { id: "", response: "available", bandMember: { name: "Missing id" } }
+  ]), [
+    { id: "a", name: "Ada", role: "Lead vocals", availability: "Coming" },
+    { id: "b", name: "Bea", role: "bass", availability: "Maybe" },
+    { id: "c", name: "Cal", role: "drums", availability: "Can't make it" }
+  ]);
+  assert.deepEqual(showDayLineup(null), []);
+  assert.equal(showDayLineup([{ id: "e", response: "custom_status", bandMember: { name: "Dee" } }])[0].availability, "custom status");
+  assert.equal(showDayLineup([{ id: "e", bandMember: { name: "Dee" } }])[0].availability, "No answer yet");
+  assert.equal(showDayLineup([{ id: "e", bandMember: { name: "Dee" } }])[0].role, "Role not set");
 });
 
 test("show day picks the requested gig, otherwise the next one, and skips cancelled records", () => {
@@ -335,7 +359,12 @@ test("show day toggles settlement without a send or finalize control", () => {
   assert.match(markup, /Even split/);
   assert.equal(elements(next).some((node) => node.type === "button" && /send|finalize/i.test(textOf(node))), false);
   assert.equal(elements(next).find(({ type, props }) => type === "a" && props?.href?.includes("focus=money")).props.href, model.settlement.href);
-  assert.equal(elements(next).find((node) => node.type === "a" && textOf(node) === "Open advance sheet").props.href, model.advanceHref);
+    assert.equal(elements(next).find((node) => node.type === "a" && textOf(node) === "Open advance sheet").props.href, model.advanceHref);
+  const timeline = elements(first).find(({ props }) => props?.["data-testid"] === "show-day-timeline");
+  assert.match(timeline.props.className, /grid-cols-3/);
+  assert.match(timeline.props.className, /sm:grid-cols-5/);
+  assert.match(textOf(first), /Who's coming/);
+  assert.match(textOf(first), /No lineup is recorded/);
 });
 
 test("venue stage pills filter real rows and switching bands does not contact a venue", async () => {
