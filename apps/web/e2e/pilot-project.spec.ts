@@ -20,7 +20,7 @@ test("phone tracks an unfinished undated project and keeps failed-save drafts", 
   const member = await memberResponse.json();
 
   await page.goto("/operations");
-  await page.getByRole("tab", { name: "Events", exact: true }).click();
+  await page.getByRole("tab", { name: "Shows", exact: true }).click();
   const addEvent = page.getByRole("heading", { name: "Add an event", exact: true }).locator("..");
   const eventTitle = `E2E unsaved practice ${suffix}`;
   await addEvent.getByLabel("Title", { exact: true }).fill(eventTitle);

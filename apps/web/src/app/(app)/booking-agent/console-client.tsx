@@ -87,7 +87,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
     try {
       const result = await fetchBand<{ engaged: boolean }>("/booking-agent/kill-switch", { method: "POST", json: { engaged: next } });
       setOverride({ source: status, engaged: result.engaged });
-      setSwitchFeedback(result.engaged ? "Kill switch engaged." : "Kill switch disengaged.");
+      setSwitchFeedback(result.engaged ? "All automation paused." : "Automation can run again.");
     } catch (error) {
       setSwitchFeedback(error instanceof Error ? error.message : "Could not verify the kill switch change.");
     } finally {
@@ -99,7 +99,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
   const ready = status?.settings.enabled === true && engaged === false && !status.realSendingEnabled;
   async function runOnce() {
     if (!isOwner || !ready || runBusy || switchBusy ||
-      !window.confirm("Run the booking agent once? Real sending is off. This run uses the mock adapter and may prepare drafts, approval requests, or internal booking updates.")) return;
+      !window.confirm("Run the booking agent once? Real sending is off. This run uses practice mode and may prepare drafts, approval requests, or internal booking updates.")) return;
     setRunBusy(true);
     setRunFeedback("");
     try {
@@ -124,7 +124,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
       <div>
         <h2 className="text-lg font-semibold">{!status ? "Agent status unavailable" : !status.settings.enabled ? "Agent OFF" :
           engaged ? "Agent stopped" : `Agent enabled · ${autonomy[status.settings.autonomyLevel]}`}</h2>
-        {engaged !== undefined && <p>{engaged ? "Kill switch engaged" : "Kill switch disengaged"}</p>}
+        {engaged !== undefined && <p>{engaged ? "All automation paused" : "Automation can run again"}</p>}
       </div>
       {canManage && (engaged !== true || isOwner) && <button className={engaged ? "sb-btn-secondary" : "sb-btn-primary"}
         type="button" disabled={switchBusy} onClick={() => void changeSwitch(!engaged)}>
@@ -132,7 +132,7 @@ export function AgentControls({ artistId, isOwner, canManage, status, overview }
       </button>}
     </div>
     {overview && status && <>
-      <p>Real sending: {status.realSendingEnabled ? "ON (deployment flag)" : "OFF (mock adapter)"} · Scheduler: {status.schedulerEnabled ? "ON" : "OFF"}</p>
+      <p>Real sending: {status.realSendingEnabled ? "ON (deployment flag)" : "OFF (practice mode)"} · Scheduler: {status.schedulerEnabled ? "ON" : "OFF"}</p>
       <h3 className="font-semibold">Today · {status.settings.timeZone}</h3>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {Object.entries({ "First pitches evaluated": status.today.pitched, Drafted: status.today.drafted,

@@ -68,7 +68,7 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   assert.match(showControl, /No recorded action right now/);
   assert.match(
     showControl,
-    /Review the recorded posture below\. StoryBoard will not invent work to fill an empty queue\./
+    /Review what's recorded below\. StoryBoard will not invent work to fill an empty queue\./
   );
   assert.match(showControl, />\s*Add an event\s*</);
 });

@@ -58,8 +58,14 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
     <div className="space-y-8">
       <PageHeader
         title={APP_NAV_LABELS["/booking"]}
-        description={`Stage opportunities from target to close. ${NO_AUTO_PITCH_COPY}.`}
+        description={`Track the rooms you want, the pitches out, and the shows that are booked. ${NO_AUTO_PITCH_COPY}.`}
       />
+      <nav aria-label="Booking" className="flex flex-wrap gap-2">
+        <Link className="sb-btn-secondary min-h-11" href="/booking-inbox">Booking replies</Link>
+        <Link className="sb-btn-secondary min-h-11" href="/booking-campaigns">Pitch campaigns</Link>
+        <Link className="sb-btn-secondary min-h-11" href="/venues">Venues</Link>
+        <Link className="sb-btn-secondary min-h-11" href="/prospects">Find venues &amp; shows</Link>
+      </nav>
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (
         <HoldsPanel artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />

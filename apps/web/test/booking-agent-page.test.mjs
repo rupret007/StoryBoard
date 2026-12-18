@@ -53,10 +53,10 @@ test("overview shows default OFF, killed and enabled states and the server flags
   const { html, reads } = await render("owner");
   assert.deepEqual(reads, ["/setup-status", "/booking-agent/status", "/booking-profile/open-dates"]);
   assert.match(html, /<time dateTime="2030-06-07">.*<time dateTime="2030-06-08">/);
-  assert.match(html, /Agent OFF.*Kill switch engaged.*Real sending: OFF \(mock adapter\).*Scheduler: OFF/);
+  assert.match(html, /Agent OFF.*All automation paused.*Real sending: OFF \(practice mode\).*Scheduler: OFF/);
   assert.match(html, /First pitches evaluated.*Sent \(mock\) \/ daily cap.*0 \/ 10.*Open escalations.*Follow-ups due now/);
   assert.match(html, /Disengage kill switch.*disabled="">Run once now/);
-  assert.match((await render("owner", { ...live, killSwitchEngaged: true })).html, /Agent stopped.*Kill switch engaged/);
+  assert.match((await render("owner", { ...live, killSwitchEngaged: true })).html, /Agent stopped.*All automation paused/);
   assert.match((await render("owner", live)).html, /Agent enabled · Draft only.*Engage kill switch.*>Run once now/);
   assert.match((await render("owner", live, {}, { realSendingEnabled: true, schedulerEnabled: true })).html,
     /Real sending: ON.*Scheduler: ON.*disabled="">Run once now/);

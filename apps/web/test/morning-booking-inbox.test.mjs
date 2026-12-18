@@ -118,7 +118,11 @@ test("the inbox previews replies, pending decisions and expiring holds for the v
   assert.match(markup, /href="#needs-you"[^>]*>5 more replies/);
   assert.match(markup, /href="\/approvals#pending-decisions"[^>]*>2 more approvals/);
   assert.match(markup, /href="\/booking#holds"[^>]*>1 more hold/);
-  assert.doesNotMatch(markup, /<button|<form|Already approved|Reply with a draft waiting|Pavilion|Later hold|Expired hold|Hold without a deadline/);
+  const morning = markup.slice(0, markup.indexOf('data-testid="booking-inbox-reader"'));
+  assert.doesNotMatch(morning, /<button|<form|Already approved|Reply with a draft waiting|Pavilion|Later hold|Expired hold|Hold without a deadline/);
+  assert.match(markup, /aria-expanded="false"[^>]*>Inbox reader/);
+  assert.match(markup, /aria-expanded="false"[^>]*>Reply voice/);
+  assert.match(markup, /aria-expanded="false"[^>]*>Quiet venues/);
   assert.deepEqual(bookingCopyLintViolations(markup), []);
 });
 

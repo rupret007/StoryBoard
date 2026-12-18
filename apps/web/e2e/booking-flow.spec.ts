@@ -311,7 +311,7 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   await page.getByRole("button", { name: "Create campaign" }).click();
   await page.getByLabel(`Prospect for ${campaignName}`).selectOption({ label: `${prospectName} · Austin` });
   await page.getByLabel(`Add recipient to ${campaignName}`).click();
-  await expect(page.getByText("ready", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: campaignName }).getByText("Ready", { exact: true })).toBeVisible();
   await page.getByLabel(`Preview & request approval for ${campaignName}`).click();
   await expect(page.getByText("Personalized email preview")).toBeVisible();
   await expect(page.getByText(/execution creates Gmail drafts only/i)).toBeVisible();
@@ -472,7 +472,7 @@ test("unfinished running order survives tabs and a newer saved version arriving 
   await builder.getByLabel(`Add break to ${setName}`).click();
   await builder.getByLabel(`Move position 2 up in ${setName}`).click();
   await builder.getByLabel(`Transition after position 1 in ${setName}`).fill("Check tuning before the opener");
-  await page.getByRole("tab", { name: "Events", exact: true }).click();
+  await page.getByRole("tab", { name: "Shows", exact: true }).click();
   await expect(builder).toBeHidden();
   await page.getByRole("tab", { name: "Music & setlists" }).click();
   await expect(builder.getByLabel(`Notes for setlist ${setName}`)).toHaveValue("My unfinished show cues");
@@ -672,7 +672,7 @@ test("catalog preview and explicit apply stay pinned to the music workspace band
   expect(preview.headers()["x-artist-id"]).toBe(artistId);
   expect(preview.postDataJSON().dryRun).toBe(true);
   await expect(page.getByRole("button", { name: "Apply import", exact: true })).toBeEnabled();
-  await page.getByRole("tab", { name: "Events", exact: true }).click();
+  await page.getByRole("tab", { name: "Shows", exact: true }).click();
   await page.getByRole("tab", { name: "Music & setlists" }).click();
   const applyRequest = page.waitForRequest((request) => request.url().endsWith("/songs/import") && request.method() === "POST");
   await page.getByRole("button", { name: "Apply import", exact: true }).click();
@@ -1286,7 +1286,7 @@ test("show finance records produce grounded outcome answers", async ({ page }) =
   await page.getByRole("button", { name: "Finalize PDF" }).last().click();
   await expect(page.getByText("finalized", { exact: true }).last()).toBeVisible();
 
-  await page.getByRole("tab", { name: "Events" }).click();
+  await page.getByRole("tab", { name: "Shows" }).click();
   const completedShow = operationsEventCard(page, eventTitle);
   await completedShow.getByText("Manage readiness details", { exact: true }).click();
   const completedSetAt = new Date(Date.now() - 2 * 3600000);
@@ -1698,7 +1698,7 @@ async function immediateSendFlow(page: Page, oneTap: boolean) {
 
   await page.goto("/booking-campaigns");
   const campaignCard = page.getByRole("article", { name: campaignName });
-  await expect(campaignCard).toContainText("sent");
+  await expect(campaignCard).toContainText("Sent");
   await expect(campaignCard.getByRole("button", { name: `Mark ${prospectName} as replied`, exact: true })).toBeVisible();
   await page.goto("/tasks");
   await expect(page.getByRole("rowheader", { name: `Follow up with ${prospectName}`, exact: true })).toBeVisible();
@@ -1932,7 +1932,7 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await db.query('INSERT INTO "ArtistMembership" (id, "artistId", "operatorId", role, "createdAt") VALUES ($1, $1, $2, $3, NOW())', [artistId, me.operator.id, "owner"]);
     await artistApi(page, artistId, "/auth/session/artist", "POST", { artistId });
     await page.goto("/booking");
-    await expect(page.getByText("No opportunities yet", { exact: true })).toBeVisible();
+    await expect(page.getByText("No bookings yet", { exact: true })).toBeVisible();
     await expect(page.getByLabel("View booking stage", { exact: true })).toHaveCount(0);
     const booking = await artistApi<{ id: string }>(page, artistId, "/booking-opportunities", "POST", { title: bookingTitle, stage: "hold" });
     let writes = 0;
@@ -1940,8 +1940,8 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     await page.reload();
     const picker = page.getByLabel("View booking stage", { exact: true });
     await expect(picker).toHaveValue("hold");
-    await expect(picker.locator("option")).toHaveText(["target (0)", "outreach (0)", "conversation (0)", "nurture (0)", "offer (0)", "hold (1)", "confirmed (0)", "closed (0)"]);
-    await expect(page.locator("#booking-stage-count")).toHaveText("1 of 1 recorded opportunities shown.");
+    await expect(picker.locator("option")).toHaveText(["Want to play (0)", "Pitched (0)", "Talking (0)", "Maybe later (0)", "Offer (0)", "On hold (1)", "Booked (0)", "Done (0)"]);
+    await expect(page.locator("#booking-stage-count")).toHaveText("1 of 1 bookings shown.");
     await expect(page.locator('[data-testid^="booking-column-"]:visible')).toHaveCount(1);
     const editor = page.getByTestId(`booking-stage-editor-${booking.id}`);
     await editor.getByRole("combobox").selectOption("confirmed");
@@ -1949,8 +1949,8 @@ test("phone pipeline opens a populated stage and keeps review drafts while brows
     const review = editor.getByRole("region", { name: `Review stage for ${bookingTitle}` });
     await expect(review).toBeVisible();
     await picker.selectOption("target");
-    await expect(page.getByTestId("booking-column-target")).toContainText("No opportunities in target. Choose another stage");
-    await expect(page.locator("#booking-stage-count")).toHaveText("0 of 1 recorded opportunities shown.");
+    await expect(page.getByTestId("booking-column-target")).toContainText("Nothing in Want to play. Choose another stage");
+    await expect(page.locator("#booking-stage-count")).toHaveText("0 of 1 bookings shown.");
     await expect(review).toBeHidden();
     await picker.selectOption("hold");
     await expect(review).toBeVisible();
@@ -1985,11 +1985,11 @@ test("booking stage review explains confirmation and writes only after reviewed 
   await page.getByLabel("View booking stage", { exact: true }).selectOption("hold");
   const editor = page.getByTestId(`booking-stage-editor-${booking.id}`);
   const choice = editor.getByRole("combobox");
-  await expect(choice.locator("option")).toHaveText(["hold (recorded)", "offer", "confirmed", "closed"]);
+  await expect(choice.locator("option")).toHaveText(["On hold (recorded)", "Offer", "Booked", "Done"]);
   await choice.selectOption("confirmed");
   await editor.getByRole("button", { name: "Review stage change", exact: true }).click();
   const review = editor.getByRole("region", { name: "Review stage for E2E Travis booked this room" });
-  await expect(review).toContainText("hold → confirmed");
+  await expect(review).toContainText("On hold → Booked");
   const missingTarget = review.getByTestId("booking-review-target-date");
   await expect(missingTarget).toHaveText("Not recorded — set show start/end/timezone in Shows & calendar after confirming");
   await expect(missingTarget.locator("time")).toHaveCount(0);
@@ -2004,21 +2004,21 @@ test("booking stage review explains confirmation and writes only after reviewed 
   await choice.selectOption("confirmed");
   await editor.getByRole("button", { name: "Review stage change", exact: true }).click();
   await editor.getByRole("button", { name: "Save reviewed stage" }).click();
-  await expect(page.getByText("E2E Travis booked this room: recorded as confirmed.", { exact: true })).toBeVisible();
+  await expect(page.getByText("E2E Travis booked this room: recorded as Booked.", { exact: true })).toBeVisible();
   await expect(page.getByLabel("View booking stage", { exact: true })).toHaveValue("confirmed");
   await expect(editor).toBeVisible();
   expect(writes).toBe(1);
   const events = await artistApi<Array<{ id: string; opportunityId: string; startsAt: string | null; status: string }>>(page, artistId, "/events");
   const gig = events.find((event) => event.opportunityId === booking.id);
   expect(gig).toMatchObject({ status: "confirmed", startsAt: null });
-  await expect(choice.locator("option")).toHaveText(["confirmed (recorded)", "closed"]);
+  await expect(choice.locator("option")).toHaveText(["Booked (recorded)", "Done"]);
   await choice.selectOption("closed");
   await editor.getByRole("button", { name: "Review stage change", exact: true }).click();
   await expect(editor).toContainText("does not cancel an existing gig");
   await expect(editor.getByTestId("booking-stage-review-copy")).toContainText("When you are ready");
   await expect(editor.getByTestId("booking-stage-review-copy")).toContainText("StoryBoard will not send a pitch; a person still books");
   await editor.getByRole("button", { name: "Save reviewed stage" }).click();
-  await expect(page.getByText("E2E Travis booked this room: recorded as closed.", { exact: true })).toBeVisible();
+  await expect(page.getByText("E2E Travis booked this room: recorded as Done.", { exact: true })).toBeVisible();
   expect((await artistApi<{ status: string }>(page, artistId, `/events/${gig!.id}`)).status).toBe("confirmed");
   await expect(editor.getByRole("combobox")).toBeDisabled();
 });

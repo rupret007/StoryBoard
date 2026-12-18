@@ -3,7 +3,7 @@
 import { Badge } from "@storyboard/ui";
 import { useState } from "react";
 import { ShowDayLiveTools } from "@/components/show-day-live-tools";
-import type { SettlementPanel, ShowDayNote, ShowDayTimelineSlot } from "@/lib/band-manager-view";
+import type { SettlementPanel, ShowDayLineupPerson, ShowDayNote, ShowDayTimelineSlot } from "@/lib/band-manager-view";
 import type { ShowCalendarEvent } from "@/lib/show-calendar-ics";
 
 export type ShowDayModel = {
@@ -15,6 +15,7 @@ export type ShowDayModel = {
   subtitle: string;
   zoneNote: string | null;
   timeline: ShowDayTimelineSlot[];
+  participants?: ShowDayLineupPerson[];
   notes: ShowDayNote[];
   advanceLabel: string;
   advanceHref: string;
@@ -57,15 +58,31 @@ export function ShowDayClient({ model }: { model: ShowDayModel }) {
         <section id="show-day-panel-run" role="tabpanel" aria-labelledby="show-day-tab-run" className={mode === "run" ? "min-w-0 space-y-4" : "hidden min-w-0 space-y-4 lg:block"}>
           <div>
             <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Run of show</h2>
-            <ol className="mt-2 grid grid-cols-4 gap-2" data-testid="show-day-timeline">
+            <ol className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5" data-testid="show-day-timeline">
               {model.timeline.map((slot) => (
-                <li key={slot.key} className={`min-w-0 rounded-xl border px-1 py-2 text-center ${slot.key === "set" ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-[var(--border)] bg-[var(--surface-0)]"}`}>
-                  <p className="whitespace-nowrap text-[11px] font-semibold uppercase text-[var(--text-muted)]">{slot.label}</p>
-                  <p className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums">{slot.time}</p>
+                <li key={slot.key} className={`min-w-0 rounded-xl border px-2 py-2 text-center ${slot.key === "set" ? "border-[var(--accent)] bg-[var(--accent-muted)]" : "border-[var(--border)] bg-[var(--surface-0)]"}`}>
+                  <p className="text-[11px] font-semibold uppercase leading-tight text-[var(--text-muted)] [overflow-wrap:anywhere]">{slot.label}</p>
+                  <p className="mt-1 text-sm font-semibold leading-tight tabular-nums [overflow-wrap:anywhere]">{slot.time}</p>
                 </li>
               ))}
             </ol>
             {model.zoneNote ? <p className="mt-2 text-xs text-[var(--text-muted)]">{model.zoneNote}</p> : null}
+          </div>
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Who&apos;s coming</h2>
+            {(model.participants ?? []).length ? (
+              <ul className="mt-2 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-0)]" data-testid="show-day-lineup">
+                {(model.participants ?? []).map((person) => (
+                  <li key={person.id} className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-semibold wrap-anywhere">{person.name}</p>
+                      <p className="text-[var(--text-secondary)] wrap-anywhere">{person.role}</p>
+                    </div>
+                    <p className="text-[var(--text-secondary)]">{person.availability}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-2 text-sm text-[var(--text-secondary)]">No lineup is recorded for this show.</p>}
           </div>
           <div>
             <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Contacts and gear</h2>

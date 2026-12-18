@@ -11,6 +11,7 @@ import {
   showDayDate,
   showDayKicker,
   showDayNotes,
+  showDayLineup,
   showDayStatus,
   showDayTimeline,
   showDayZoneNote,
@@ -67,11 +68,13 @@ export default async function ShowDayPage({ searchParams }: {
         zoneNote: showDayZoneNote(timezone),
         timeline: showDayTimeline({
           loadInAt: dayOf?.event.loadInAt,
+          soundcheckAt: dayOf?.event.soundcheckAt,
           doorsAt: dayOf?.event.doorsAt,
           setAt: dayOf?.event.setAt,
           curfewAt: dayOf?.event.curfewAt,
           timezone
         }),
+        participants: showDayLineup(dayOf?.event.participants),
         notes: dayOf ? showDayNotes({
           contact: dayOf.event.contact ? {
             fullName: dayOf.event.contact.fullName,
@@ -103,6 +106,7 @@ export default async function ShowDayPage({ searchParams }: {
           city: dayOf?.event.venue?.city,
           locationName: dayOf?.event.locationName,
           loadInAt: dayOf?.event.loadInAt,
+          soundcheckAt: dayOf?.event.soundcheckAt,
           doorsAt: dayOf?.event.doorsAt,
           setAt: dayOf?.event.setAt,
           curfewAt: dayOf?.event.curfewAt,
@@ -131,7 +135,7 @@ export default async function ShowDayPage({ searchParams }: {
         }
       };
       if (dayOfResult.status === "rejected") {
-        model = { ...model, timeline: showDayTimeline({ timezone }), notes: [] };
+        model = { ...model, timeline: showDayTimeline({ timezone }), notes: [], participants: [] };
       }
     }
   } catch {

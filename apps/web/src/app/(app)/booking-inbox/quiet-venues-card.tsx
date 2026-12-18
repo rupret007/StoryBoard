@@ -34,7 +34,7 @@ export function QuietVenuesCard({ artistId, canManage, view, loadError }: { arti
   const [error, setError] = useState<string | null>(null);
 
   if (loadError) {
-    return <SurfaceCard><h2 className="text-lg font-semibold">Gone quiet</h2><p role="alert" className="text-sm text-rose-200">Quiet venues could not be loaded. Reload to try again.</p></SurfaceCard>;
+    return <SurfaceCard><h2 className="text-lg font-semibold">Gone quiet</h2><p role="alert" className="text-sm text-[var(--danger)]">Quiet venues could not be loaded. Reload to try again.</p></SurfaceCard>;
   }
   if (!view || (!view.quiet.length && !view.waiting)) return null;
 
@@ -55,24 +55,24 @@ export function QuietVenuesCard({ artistId, canManage, view, loadError }: { arti
   return (
     <SurfaceCard>
       <h2 className="text-lg font-semibold">Gone quiet</h2>
-      <p className="text-sm text-slate-300">These venues wrote back, got your answer, and have not replied since. A follow-up is a draft in Approvals until someone approves it.</p>
-      {view.waiting ? <p className="text-sm text-slate-300">{view.waiting === 1 ? "One follow-up is" : `${view.waiting} follow-ups are`} already waiting in Approvals.</p> : null}
-      {canManage && view.voice === "not_set" ? <p className="text-sm text-amber-200">Set who signs replies above first. Follow-ups go out in a band member&apos;s voice.</p> : null}
-      {error ? <p role="alert" className="text-sm text-rose-200">{error}</p> : null}
+      <p className="text-sm text-[var(--text-secondary)]">These venues wrote back, got your answer, and have not replied since. A follow-up is a draft in Approvals until someone approves it.</p>
+      {view.waiting ? <p className="text-sm text-[var(--text-secondary)]">{view.waiting === 1 ? "One follow-up is" : `${view.waiting} follow-ups are`} already waiting in Approvals.</p> : null}
+      {canManage && view.voice === "not_set" ? <p className="text-sm text-[var(--warning)]">Set who signs replies above first. Follow-ups go out in a band member&apos;s voice.</p> : null}
+      {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
       <ul className="mt-3 space-y-3">
         {view.quiet.map((row) => {
           const done = prepared[row.opportunityId];
           return (
-            <li key={row.opportunityId} data-testid="quiet-venue" className="rounded border border-slate-700 p-3">
+            <li key={row.opportunityId} data-testid="quiet-venue" className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <p className="font-medium">{row.venueName}</p>
-              <p className="text-sm text-slate-300">{STAGE_LABELS[row.stage]}, quiet {row.daysQuiet} {row.daysQuiet === 1 ? "day" : "days"}{row.step > 1 ? ", last follow-up got no answer" : ""}</p>
+              <p className="text-sm text-[var(--text-secondary)]">{STAGE_LABELS[row.stage]}, quiet {row.daysQuiet} {row.daysQuiet === 1 ? "day" : "days"}{row.step > 1 ? ", last follow-up got no answer" : ""}</p>
               {done ? (
                 <div className="mt-2 text-sm">
                   <p>Follow-up is waiting in Approvals. Nothing was sent.</p>
-                  <pre className="mt-1 whitespace-pre-wrap text-slate-300">{done.preview.body}</pre>
+                  <pre className="mt-1 whitespace-pre-wrap text-[var(--text-secondary)]">{done.preview.body}</pre>
                 </div>
               ) : canManage ? (
-                <button type="button" className="mt-2 rounded bg-slate-200 px-3 py-1 text-sm text-slate-900 disabled:opacity-50" disabled={busyId !== null || view.voice === "not_set"} onClick={() => void prepare(row)}>
+                <button type="button" className="sb-btn-secondary mt-2 min-h-11" disabled={busyId !== null || view.voice === "not_set"} onClick={() => void prepare(row)}>
                   Prepare a follow-up
                 </button>
               ) : null}

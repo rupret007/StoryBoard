@@ -55,7 +55,7 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
     ? await serverApiFetch<ShowMoneyResponse>(`/show-money/${encodeURIComponent(id)}`, options).catch(() => "unavailable" as const)
     : null;
   return <div className="space-y-6">
-    <PageHeader title={data.event.title} description="Run the assigned set from a recorded cursor, keep the show-day checkpoints honest, and record after-show facts without inventing a result." />
+    <PageHeader title={data.event.title} description="Times, the set, and what to write down after the show." />
     <ShowDayLiveTools
       stageHref={data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null}
       attachHref={opsWorkspaceHref({ eventId: id, focus: "details" })}

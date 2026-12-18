@@ -205,6 +205,7 @@ export function showDayDate(startsAt: string | null | undefined, timezone: strin
 
 export function showDayTimeline(event: {
   loadInAt?: string | null | undefined;
+  soundcheckAt?: string | null | undefined;
   doorsAt?: string | null | undefined;
   setAt?: string | null | undefined;
   curfewAt?: string | null | undefined;
@@ -213,10 +214,61 @@ export function showDayTimeline(event: {
   const zone = event.timezone ?? null;
   return [
     { key: "load-in", label: "Load-in", time: showClock(event.loadInAt, zone) },
+    { key: "soundcheck", label: "Soundcheck", time: showClock(event.soundcheckAt, zone) },
     { key: "doors", label: "Doors", time: showClock(event.doorsAt, zone) },
     { key: "set", label: "Set", time: showClock(event.setAt, zone) },
     { key: "curfew", label: "Curfew", time: showClock(event.curfewAt, zone) }
   ];
+}
+
+export type ShowDayLineupPerson = {
+  id: string;
+  name: string;
+  role: string;
+  availability: string;
+};
+
+const LINEUP_AVAILABILITY: Record<string, string> = {
+  available: "Coming",
+  tentative: "Maybe",
+  unavailable: "Can't make it",
+  unknown: "No answer yet"
+};
+
+function lineupRole(person: {
+  assignment?: string | null;
+  bandMember?: { instruments?: readonly string[] | null; roles?: readonly string[] | null } | null;
+}) {
+  const assignment = person.assignment?.trim();
+  if (assignment) return assignment;
+  const instruments = (person.bandMember?.instruments ?? []).map((item) => item.trim()).filter(Boolean);
+  if (instruments.length) return instruments.join(", ");
+  const roles = (person.bandMember?.roles ?? []).map((item) => item.trim()).filter(Boolean);
+  if (roles.length) return roles.join(", ");
+  return "Role not set";
+}
+
+/** Compact read-only lineup for Show Day. Missing names are skipped. */
+export function showDayLineup(participants: readonly {
+  id: string;
+  response?: string | null;
+  assignment?: string | null;
+  bandMember?: { name?: string | null; instruments?: readonly string[] | null; roles?: readonly string[] | null } | null;
+}[] | null | undefined): ShowDayLineupPerson[] {
+  if (!participants?.length) return [];
+  const rows: ShowDayLineupPerson[] = [];
+  for (const person of participants) {
+    const name = person.bandMember?.name?.trim();
+    if (!name || !person.id) continue;
+    const response = person.response?.trim() || "unknown";
+    rows.push({
+      id: person.id,
+      name,
+      role: lineupRole(person),
+      availability: LINEUP_AVAILABILITY[response] ?? response.replaceAll("_", " ")
+    });
+  }
+  return rows;
 }
 
 export function showDayStatus(status: string): { label: string; tone: "success" | "warning" | "neutral" | "danger" } {
@@ -236,6 +288,7 @@ export type ShowSheetInput = {
   city?: string | null | undefined;
   locationName?: string | null | undefined;
   loadInAt?: string | null | undefined;
+  soundcheckAt?: string | null | undefined;
   doorsAt?: string | null | undefined;
   setAt?: string | null | undefined;
   curfewAt?: string | null | undefined;
@@ -303,6 +356,7 @@ export function formatShowSheet(input: ShowSheetInput) {
   if (place) lines.push(place);
   const clocks: [string, string | null | undefined][] = [
     ["Load-in", input.loadInAt],
+    ["Soundcheck", input.soundcheckAt],
     ["Doors", input.doorsAt],
     ["Set", input.setAt],
     ["Curfew", input.curfewAt]

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { elements, loadWebModule } from "./component-harness.mjs";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const folder = "../src/app/(app)/setlists/[id]/stage";
 const text = (node) => elements(node).flatMap(({ props }) => [props?.children].flat()).filter((child) => typeof child === "string").join(" ");
@@ -21,9 +21,15 @@ function song(overrides) {
 }
 
 function loadLyrics() {
+  let mounted;
   const packet = loadWebModule(`${folder}/show-packet.ts`);
   const { StageCurrentSongLyrics } = loadWebModule(`${folder}/stage-client.tsx`, {
     imports: {
+      react: {
+        useState: (value) => mounted.useState(value),
+        useEffect() {},
+        useRef: (value) => ({ current: value })
+      },
       "next/link": { default: "a" },
       "next/navigation": { useRouter() { return { refresh() {} }; } },
       "react-dom": { createPortal: (node) => node },
@@ -37,21 +43,13 @@ function loadLyrics() {
       "./wake-lock-pill": { WakeLockPill() { return null; } }
     }
   });
-  return StageCurrentSongLyrics;
+  mounted = mountComponent(StageCurrentSongLyrics);
+  return mounted;
 }
 
-test("the current song opens a 44px lyric doc only for a strict https url", () => {
-  const StageCurrentSongLyrics = loadLyrics();
-  const linkTree = StageCurrentSongLyrics({ song: song({ lyrics: "Count in", lyricsUrl: "  https://docs.example.test/lyrics  " }) });
-  const link = elements(linkTree).find((node) => node.type === "a");
-  assert.equal(text(link), "Open lyric Doc");
-  assert.equal(link.props.href, "https://docs.example.test/lyrics");
-  assert.equal(link.props.target, "_blank");
-  assert.equal(link.props.rel, "noopener noreferrer");
-  assert.match(link.props.className, /min-h-\[44px\]/);
-  assert.equal(link.props.style.minHeight, 44);
-  assert.equal(link.props.style.minWidth, 44);
-
+test("stored lyrics stay on the stage page and never open a lyric doc tab", () => {
+  const view = loadLyrics();
+  assert.equal(view.render({ song: song({ lyrics: "Count in", lyricsUrl: "  https://docs.example.test/lyrics  " }) }), null);
   for (const lyricsUrl of [
     "http://docs.example.test/lyrics",
     "javascript:alert(1)",
@@ -60,18 +58,35 @@ test("the current song opens a 44px lyric doc only for a strict https url", () =
     "https://docs.example.test/\u0007lyrics",
     "notaurl"
   ]) {
-    const blocked = StageCurrentSongLyrics({ song: song({ lyrics: "Count in", lyricsUrl }) });
-    assert.equal(elements(blocked).some((node) => node.type === "a"), false, lyricsUrl);
-    assert.equal(elements(blocked).some((node) => text(node) === "No lyrics on file for this song."), false, lyricsUrl);
+    const blocked = loadLyrics().render({ song: song({ lyrics: "Count in", lyricsUrl }) });
+    assert.equal(blocked, null, lyricsUrl);
   }
 });
 
+test("a lyric doc without stored lyrics expands on this page", () => {
+  const view = loadLyrics();
+  const props = { song: song({ lyrics: "   ", lyricsUrl: "https://docs.example.test/lyrics" }) };
+  const closed = view.render(props);
+  const button = elements(closed).find((node) => node.type === "button");
+  assert.equal(text(button), "Show lyrics");
+  assert.equal(button.props["aria-expanded"], false);
+  assert.equal(button.props["aria-controls"], "stage-current-doc-lyrics");
+  assert.match(button.props.className, /min-h-\[44px\]/);
+  assert.equal(button.props.style.minHeight, 44);
+  assert.equal(button.props.style.minWidth, 44);
+  assert.equal(elements(closed).some((node) => node.type === "a"), false);
+  button.props.onClick();
+  const open = view.render(props);
+  assert.equal(elements(open).find((node) => node.type === "button").props["aria-expanded"], true);
+  assert.match(text(open), /Lyrics are in the Doc; paste them into the song to show them here\./);
+  assert.equal(elements(open).some((node) => node.type === "a" || node.props?.target === "_blank"), false);
+});
+
 test("a current song with no lyrics and no lyric doc says so", () => {
-  const StageCurrentSongLyrics = loadLyrics();
-  const empty = StageCurrentSongLyrics({ song: song({ lyrics: "   ", lyricsUrl: "   " }) });
+  const empty = loadLyrics().render({ song: song({ lyrics: "   ", lyricsUrl: "   " }) });
   assert.equal(text(empty), "No lyrics on file for this song.");
   assert.equal(elements(empty).some((node) => node.type === "a"), false);
 
-  const lyricsOnly = StageCurrentSongLyrics({ song: song({ lyrics: "Count the band in on 4" }) });
+  const lyricsOnly = loadLyrics().render({ song: song({ lyrics: "Count the band in on 4" }) });
   assert.equal(lyricsOnly, null);
 });

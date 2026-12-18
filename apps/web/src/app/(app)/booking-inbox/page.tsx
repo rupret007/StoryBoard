@@ -12,6 +12,7 @@ import { MorningBookingInbox } from "./morning-booking-inbox";
 import { QuietVenuesCard, type QuietVenuesView } from "./quiet-venues-card";
 import { ReplyTriagePanel, type ReplyTriage } from "./reply-triage-panel";
 import { ReplyVoiceCard, type ReplyVoiceView } from "./reply-voice-card";
+import { ClosedDisclosure } from "@/components/closed-disclosure";
 
 export default async function BookingInboxPage() {
   let replies: BookingReply[] | null = null;
@@ -95,11 +96,8 @@ export default async function BookingInboxPage() {
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <MorningBookingInbox triage={triage} approvals={approvals} holds={holds} />
         <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
-        <InboxReaderCard key={`inbox-${artistId ?? "unverified"}`} artistId={artistId} isOwner={isOwner} view={inbox} loadError={inboxLoadError} />
         <BookingNextActionsCard view={nextActions} loadError={nextActionsLoadError} />
-        <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
-        <QuietVenuesCard key={`quiet-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} view={quiet} loadError={quietLoadError} />
         {offerChecks === null ? <p role="alert" className="text-sm text-amber-100">Offer checks could not be loaded. Refresh Booking Inbox to try again.</p> : null}
         <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         {replies && settings ? (
@@ -107,6 +105,15 @@ export default async function BookingInboxPage() {
         ) : (
           <p role="alert" className="text-sm text-rose-200">Tracked replies and settings could not be loaded. Reload to try again.</p>
         )}
+        <ClosedDisclosure title="Inbox reader" testId="booking-inbox-reader">
+          <InboxReaderCard key={`inbox-${artistId ?? "unverified"}`} artistId={artistId} isOwner={isOwner} view={inbox} loadError={inboxLoadError} />
+        </ClosedDisclosure>
+        <ClosedDisclosure title="Reply voice" testId="booking-inbox-reply-voice">
+          <ReplyVoiceCard key={`voice-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} isOwner={isOwner} voice={voice} loadError={voiceLoadError} />
+        </ClosedDisclosure>
+        <ClosedDisclosure title="Quiet venues" testId="booking-inbox-quiet-venues">
+          <QuietVenuesCard key={`quiet-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} view={quiet} loadError={quietLoadError} />
+        </ClosedDisclosure>
       </>)}
     </div>
   );

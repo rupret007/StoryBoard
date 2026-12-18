@@ -11,6 +11,7 @@ test("the show sheet prints recorded fields and skips anything missing", () => {
     city: "Dallas",
     locationName: "Side door",
     loadInAt: "2026-12-12T22:00:00.000Z",
+    soundcheckAt: "2026-12-12T22:30:00.000Z",
     doorsAt: "2026-12-12T23:30:00.000Z",
     setAt: "2026-12-13T01:00:00.000Z",
     curfewAt: "2026-12-13T04:00:00.000Z",
@@ -25,6 +26,7 @@ test("the show sheet prints recorded fields and skips anything missing", () => {
     "Sat, Dec 12",
     "Trees · Dallas",
     "Load-in: 4:00 PM",
+    "Soundcheck: 4:30 PM",
     "Doors: 5:30 PM",
     "Set: 7:00 PM",
     "Curfew: 10:00 PM",
@@ -75,6 +77,7 @@ test("a 7 PM Central evening show stays on that Central date", () => {
   assert.equal(sheet.includes("undefined"), false);
   assert.equal(sheet.includes("null"), false);
   assert.equal(sheet.includes("Load-in"), false);
+  assert.equal(sheet.includes("Soundcheck"), false);
   assert.equal(sheet.includes("Doors"), false);
   assert.equal(sheet.includes("Curfew"), false);
 });
