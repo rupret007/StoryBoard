@@ -53,10 +53,10 @@ export function PitchTemplates({ artistId, isOwner, templates, previewValues, fi
 
   return (
     <SurfaceCard id="first-pitch-template" className="scroll-mt-20 space-y-3">
-      <h2 className="text-sm font-semibold">Pitch templates</h2>
+      <h2 className="text-lg font-semibold">Pitch templates</h2>
       {templates ? <>
         <p className="text-sm text-[var(--text-secondary)]">
-          The newest version of each template is available for new campaigns. Preview uses sample dates, band facts, live video, venue, and contact.
+          New campaigns use the latest saved template. Previews use sample details and never send email.
           {!isOwner ? " An owner can save custom versions." : ""}
         </p>
         {!firstRun && !templates.length ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => void save()}>
@@ -140,14 +140,17 @@ function PitchTemplateEditor({ initial, kind, isOwner, editingNew, previewValues
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           <label className="block"><span className="sb-label">Template name</span><input required maxLength={160} className="sb-input mt-1.5" value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label className="block"><span className="sb-label">Pitch subject</span><input required maxLength={240} className="sb-input mt-1.5" value={subjectTemplate} onChange={(event) => setPitch({ ...pitch, subjectTemplate: event.target.value })} /></label>
-          <label className="block"><span className="sb-label">Pitch body</span><textarea required maxLength={12_000} className="sb-input mt-1.5 min-h-40 font-mono text-sm" value={bodyTemplate} onChange={(event) => setPitch({ ...pitch, bodyTemplate: event.target.value })} /></label>
-          <p className="text-xs text-[var(--text-muted)]">Available variables {bookingTemplateVariables.map((variable) => `{{${variable}}}`).join(", ")}.</p>
+          <label className="block"><span className="sb-label">Pitch body</span><textarea required maxLength={12_000} className="sb-input mt-1.5 min-h-40 text-sm" value={bodyTemplate} onChange={(event) => setPitch({ ...pitch, bodyTemplate: event.target.value })} /></label>
+          <details className="text-sm text-[var(--text-secondary)]">
+            <summary className="min-h-11 cursor-pointer content-center font-medium">What can I put in braces?</summary>
+            <p>{bookingTemplateVariables.map((variable) => `{{${variable}}}`).join(", ")}</p>
+          </details>
           <button type="submit" className="sb-btn-secondary" disabled={errors.length > 0}>Save template</button>
         </fieldset>
       </form> : isOwner ? <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit as new version</button> : null}
       {errors.length ? <p role="alert" className="text-sm text-rose-100">{errors.join(" ")}</p> : preview ? (
         <div className="rounded-lg bg-[var(--surface-0)] p-3 text-sm [overflow-wrap:anywhere]">
-          <h3 className="sb-label">Preview</h3>
+          <h3 className="sb-label">Draft preview</h3>
           <p className="mt-1 font-medium">{preview.subject}</p>
           <p className="mt-2 whitespace-pre-wrap">{preview.body}</p>
         </div>

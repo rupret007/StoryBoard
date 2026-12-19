@@ -58,7 +58,7 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
     try {
       const result = await scopedApiFetch(canManage ? artistId : null)<{ prepared: number; approvals: unknown[] }>(
         "/booking-campaigns/follow-ups/prepare", { method: "POST", json: {} });
-      setMessage(`${result.prepared} follow-up(s) are waiting in Approvals. Nothing was sent.`);
+      setMessage(`${result.prepared} follow-up draft${result.prepared === 1 ? " is" : "s are"} waiting in Approvals. Nothing was sent.`);
       setShowApprovalsLink(true);
       router.refresh();
     } catch (cause) {
@@ -95,10 +95,72 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
       router.refresh();
     } catch (cause) {
       setError(operatorActionErrorMessage(cause,
-        "Could not save follow-up cadence. Refresh the page and try again."));
+        "Could not save the follow-up timing. Refresh the page and try again."));
     } finally {
       setBusy(false);
     }
+  }
+
+  const timing = (
+    <>
+      <p className="text-[var(--text-secondary)]">
+        {followUpCadenceSummary(saved)} Replies, declines and requests to stop end follow-ups sooner.
+      </p>
+      {isOwner ? (
+        <form data-testid="follow-up-cadence" className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(event) => void saveCadence(event)}>
+          <label className="block text-sm">
+            <span className="sb-label">First follow-up (days after the pitch)</span>
+            <input className="sb-input mt-1.5" type="number" min={1} max={90} step={1} value={firstDays}
+              onChange={(event) => setFirstDays(event.target.value)} />
+          </label>
+          <label className="block text-sm">
+            <span className="sb-label">Last follow-up (days after the first)</span>
+            <input className="sb-input mt-1.5" type="number" min={1} max={90} step={1} value={secondDays}
+              onChange={(event) => setSecondDays(event.target.value)} />
+          </label>
+          <button type="submit" className="sb-btn-secondary" disabled={busy}>Save timing</button>
+          <p className="sm:col-span-3 text-sm text-[var(--text-secondary)]">This keeps existing due dates. Nothing is sent.</p>
+        </form>
+      ) : null}
+    </>
+  );
+  const feedback = (
+    <>
+      {message ? <p role="status" className="mt-3 text-sm font-semibold">{message}{showApprovalsLink ? <> <Link href="/approvals" className="inline-flex min-h-11 items-center underline">Open Approvals</Link></> : null}</p> : null}
+      {error ? <p role="alert" className="mt-3 rounded-lg border border-[var(--border-strong)] px-3 py-2 text-sm text-[var(--danger)]">{error}</p> : null}
+    </>
+  );
+
+  if (!due.length && !manual.length && !mismatch.length) {
+    return (
+      <div className="text-sm">
+        <details>
+          <summary className="min-h-11 cursor-pointer content-center font-medium">
+            Campaign follow-ups · {waiting ? `${waiting} waiting in Approvals` : "None due"}
+          </summary>
+          <p className="mb-2">No follow-ups are ready to prepare.</p>
+          {done > 0 && <p className="mb-2">{done} finished</p>}
+          {timing}
+        </details>
+        {feedback}
+      </div>
+    );
+  }
+
+  function dueList(items: FollowUpRow[]) {
+    return (
+      <ul className="mt-3 space-y-3 text-sm">
+        {items.map((row) => {
+          const date = describeTaskDueDate(row.followUpDueAt);
+          return (
+            <li key={row.recipientId}>
+              <strong className="font-semibold">{row.prospectName}</strong>{date && ` · Due ${date.label}`}
+              <p className="text-[var(--text-secondary)]">{followUpCadenceStepLabel(row.step, saved)} · {row.campaignName}</p>
+            </li>
+          );
+        })}
+      </ul>
+    );
   }
 
   return (
@@ -106,47 +168,30 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
       <section aria-labelledby="follow-ups-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="follow-ups-heading" className="text-lg font-semibold">Follow-ups</h2>
+            <h3 id="follow-ups-heading" className="text-lg font-semibold">Campaign follow-ups</h3>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              {followUpCadenceSummary(saved)} A reply, a decline, an opt-out or a do-not-contact venue stops it sooner. Each batch waits in Approvals for you.
+              Review each draft in Approvals. Nothing is sent automatically.
             </p>
           </div>
           {canManage && due.length ? (
             <button type="button" className="sb-btn-primary inline-flex items-center gap-2" disabled={busy} onClick={() => void prepare()}>
               <MailCheck className="h-4 w-4" aria-hidden="true" />
-              {busy ? "Preparing…" : `Prepare ${due.length} follow-up${due.length === 1 ? "" : "s"} for approval`}
+              {busy ? "Preparing…" : `Prepare ${due.length} follow-up draft${due.length === 1 ? "" : "s"}`}
             </button>
           ) : null}
         </div>
-        {isOwner ? (
-          <form data-testid="follow-up-cadence" className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(event) => void saveCadence(event)}>
-            <label className="block text-sm">
-              <span className="sb-label">First follow-up (days after the pitch)</span>
-              <input className="sb-input mt-1.5" type="number" min={1} max={90} step={1} value={firstDays}
-                onChange={(event) => setFirstDays(event.target.value)} />
-            </label>
-            <label className="block text-sm">
-              <span className="sb-label">Last follow-up (days after the first)</span>
-              <input className="sb-input mt-1.5" type="number" min={1} max={90} step={1} value={secondDays}
-                onChange={(event) => setSecondDays(event.target.value)} />
-            </label>
-            <button type="submit" className="sb-btn-secondary" disabled={busy}>Save cadence</button>
-            <p className="sm:col-span-3 text-sm text-[var(--text-secondary)]">Still at most two follow-ups. Already stored due dates stay put. Nothing is sent.</p>
-          </form>
-        ) : null}
-        <p className="mt-3 text-sm">
-          <Badge variant={due.length ? "warning" : "neutral"}>{due.length} due</Badge>{" "}
-          <Badge variant="neutral">{waiting} waiting in Approvals</Badge>{" "}
-          <Badge variant="neutral">{done} finished</Badge>
-        </p>
-        {due.length ? (
-          <ul className="mt-3 space-y-1 text-sm">
-            {due.slice(0, 10).map((row) => (
-              <li key={row.recipientId}>{row.prospectName} — {followUpCadenceStepLabel(row.step, saved)} · {row.campaignName}</li>
-            ))}
-            {due.length > 10 ? <li>and {due.length - 10} more</li> : null}
-          </ul>
-        ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No follow-ups are ready to prepare.</p>}
+        <div className="mt-3 flex flex-wrap gap-2 text-sm empty:mt-0">
+          {due.length > 0 && <Badge variant="warning">{due.length} due</Badge>}
+          {waiting > 0 && <Badge>{waiting} waiting in Approvals</Badge>}
+          {done > 0 && <Badge>{done} finished</Badge>}
+        </div>
+        {due.length > 0 && dueList(due.slice(0, 3))}
+        {due.length > 3 && (
+          <details className="mt-2 text-sm">
+            <summary className="min-h-11 cursor-pointer content-center font-medium">More due ({due.length - 3})</summary>
+            {dueList(due.slice(3))}
+          </details>
+        )}
         {manual.length ? (
           <div className="mt-3 text-sm text-[var(--text-secondary)]">
             <p>{manual.length} pitch{manual.length === 1 ? " needs" : "es need"} manual follow-up. Check the original mailbox for replies before contacting anyone.</p>
@@ -170,8 +215,11 @@ export function FollowUpsPanel({ artistId, canManage, isOwner = false, rows, cad
             {mismatch.length} follow-up{mismatch.length === 1 ? " needs" : "s need"} the original band mailbox. Check or reconnect the band sender in Gmail settings.
           </p>
         ) : null}
-        {message ? <p role="status" className="mt-3 text-sm font-semibold">{message}{showApprovalsLink ? <> <Link href="/approvals" className="underline">Open Approvals</Link></> : null}</p> : null}
-        {error ? <p role="alert" className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">{error}</p> : null}
+        <details className="mt-3 text-sm">
+          <summary className="min-h-11 cursor-pointer content-center font-medium">Follow-up timing</summary>
+          {timing}
+        </details>
+        {feedback}
       </section>
     </SurfaceCard>
   );

@@ -332,11 +332,11 @@ test("manual prospect can gain a buyer and enter an approval-ready campaign", as
   const deliveryMode = page.getByLabel("Delivery after approval");
   await expect(deliveryMode).toHaveValue("draft_only");
   await page.getByLabel("Campaign name").fill(campaignName);
-  await page.getByRole("button", { name: "Create campaign" }).click();
+  await page.getByRole("button", { name: "Create campaign draft" }).click();
   await page.getByLabel(`Prospect for ${campaignName}`).selectOption({ label: `${prospectName} · Austin` });
   await page.getByLabel(`Add recipient to ${campaignName}`).click();
   await expect(page.getByRole("article", { name: campaignName }).getByText("Ready", { exact: true })).toBeVisible();
-  await page.getByLabel(`Preview & request approval for ${campaignName}`).click();
+  await page.getByLabel(`Request draft review for ${campaignName}`).click();
   await expect(page.getByText("Personalized email preview")).toBeVisible();
   await expect(page.getByText(/execution creates Gmail drafts only/i)).toBeVisible();
   await expect(page.getByText(/If Approvals offers Approve and send, choosing it changes the batch to send email/i)).toBeVisible();

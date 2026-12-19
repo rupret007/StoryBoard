@@ -17,7 +17,7 @@ function Route({ route }: { route: TripRoute }) {
               {night.venues.length ? (
                 <ul className="ml-4 list-disc">
                   {night.venues.map((venue) => (
-                    <li key={venue.venueId}><a className="underline" href={venueHref(venue.venueId)}>{venue.name}</a> · {venue.city}: {venue.reason}</li>
+                    <li key={venue.venueId}><a className="inline-flex min-h-11 min-w-11 max-w-full items-center underline" href={venueHref(venue.venueId)}>{venue.name}</a> · {venue.city}: {venue.reason}</li>
                   ))}
                 </ul>
               ) : <p className="ml-4 text-slate-400">No venues of yours near enough. Add venues with a map point or the same city.</p>}

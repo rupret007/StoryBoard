@@ -1,0 +1,163 @@
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  bandTimeZone,
+  generateTailoredPitch,
+  isBookingOptedOut,
+  isLoggedReplyThread,
+  outreachStages,
+  outreachWritingRulesSchema,
+  planOutreachWaves,
+  type OutreachProfile,
+  type OutreachTarget,
+  type OutreachWorkspace
+} from "@storyboard/shared";
+import { PrismaService } from "../prisma/prisma.service";
+import { doNotContactRecipients } from "./venue-do-not-contact";
+
+const contact = { select: { artistId: true, email: true, venueId: true, contactKind: true } };
+const blocked = "This contact opted out or was marked do not contact.";
+
+@Injectable()
+export class OutreachIntelligenceService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async workspace(artistId: string, now = new Date(), targetId?: string): Promise<OutreachWorkspace> {
+    const db = this.prisma.client;
+    const where = { artistId, ...(targetId ? { id: targetId } : {}) };
+    const [artist, prospects, connections, optOuts, blockedRooms] = await Promise.all([
+      db.artist.findUniqueOrThrow({
+        where: { id: artistId },
+        select: { name: true, bookingProfile: true, managerSettings: { select: { timezone: true } } }
+      }),
+      db.bookingProspect.findMany({
+        where,
+        include: {
+          contact,
+          venue: { select: { artistId: true, genres: true, capacity: true, notes: true } },
+          campaignRecipients: {
+            where: { campaign: { artistId } },
+            orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+            take: 1,
+            include: {
+              contact,
+              campaign: { select: { dateWindowStart: true, dateWindowEnd: true } },
+              replies: {
+                where: { artistId },
+                orderBy: { receivedAt: "desc" },
+                take: 1,
+                select: { summary: true, snippet: true, providerThreadId: true, intent: true }
+              },
+              deliveries: {
+                where: { artistId, providerThreadId: { not: null } },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+                select: { providerThreadId: true }
+              }
+            }
+          }
+        }
+      }),
+      db.networkConnection.findMany({
+        where: { ...where, status: { not: "archived" }, kind: { not: "scene" } },
+        include: { contact, touches: { where: { artistId }, orderBy: { occurredAt: "desc" }, take: 1 } }
+      }),
+      db.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
+      db.venue.findMany({ where: { artistId, doNotContact: true }, select: { id: true } })
+    ]);
+    const rooms = new Set(blockedRooms.map((room) => room.id));
+    const blockedRecipients = await doNotContactRecipients(
+      db,
+      artistId,
+      prospects.flatMap((p) => p.campaignRecipients.map((r) => r.id))
+    );
+    const saved = artist.bookingProfile;
+    const profile: OutreachProfile = {
+      ...saved,
+      bandName: artist.name,
+      outreachWritingRules: outreachWritingRulesSchema.parse(saved?.outreachWritingRules ?? {})
+    };
+    function quality(person: { artistId: string; email: string | null; venueId: string | null } | null) {
+      const local = person?.artistId === artistId ? person : null;
+      return {
+        hasEmail: Boolean(local?.email),
+        hasContact: Boolean(local),
+        blockedReason:
+          (local?.email && isBookingOptedOut(local.email, optOuts)) ||
+          (local?.venueId && rooms.has(local.venueId))
+            ? blocked
+            : null
+      };
+    }
+    const targets: OutreachTarget[] = prospects.map((p) => {
+      const r = p.campaignRecipients[0];
+      const reply = r?.replies[0];
+      const venue = p.venue?.artistId === artistId ? p.venue : null;
+      const thread = reply?.providerThreadId;
+      const person = r?.contact ?? p.contact;
+      const details = quality(person);
+      const window = [r?.campaign.dateWindowStart, r?.campaign.dateWindowEnd]
+        .flatMap((date) => (date ? [date.toISOString().slice(0, 10)] : []))
+        .join(" to ");
+      return {
+        id: p.id,
+        name: p.name,
+        kind: person?.artistId === artistId && person.contactKind === "promoter" ? "promoter" : "venue",
+        city: p.city,
+        window,
+        genres: venue?.genres ?? [],
+        capacity: p.capacity ?? venue?.capacity ?? null,
+        notes: [p.notes, venue?.notes].join(" "),
+        ...details,
+        blockedReason:
+          p.status === "disqualified"
+            ? "This lead was ruled out in Find shows."
+            : (p.venueId && rooms.has(p.venueId)) || (r && blockedRecipients.has(r.id))
+              ? blocked
+              : details.blockedReason,
+        status: r?.status ?? p.status,
+        replyIntent: reply ? (reply.intent ?? "unknown") : null,
+        replySummary: reply?.summary ?? reply?.snippet ?? r?.outcomeNote ?? null,
+        providerThreadId:
+          thread && !isLoggedReplyThread(thread) ? thread : (r?.deliveries[0]?.providerThreadId ?? null),
+        followUpDueAt: r?.followUpDueAt?.toISOString() ?? null
+      };
+    });
+    for (const connection of connections) {
+      const touch = connection.touches[0];
+      const details = quality(connection.contact);
+      targets.push({
+        id: connection.id,
+        name: connection.name,
+        city: connection.homeCity,
+        kind: connection.kind === "band" || connection.kind === "promoter" ? connection.kind : "venue",
+        genres: connection.genres,
+        notes: connection.notes,
+        ...details,
+        blockedReason:
+          connection.doNotContact || touch?.outcome === "asked_to_stop" ? blocked : details.blockedReason,
+        showSwap: touch?.ask === "show_trade",
+        status: touch?.outcome ?? (touch?.sentAt ? "sent" : (touch?.kind ?? "queued")),
+        replySummary: touch?.summary ?? null
+      });
+    }
+    const plan = planOutreachWaves(targets, profile, {
+      now,
+      timeZone: bandTimeZone(artist.managerSettings?.timezone)
+    });
+    const counts = Object.fromEntries(
+      Object.keys(outreachStages).map((key) => [key, 0])
+    ) as OutreachWorkspace["counts"];
+    for (const row of [...plan.wave1, ...plan.wave2, ...plan.excluded]) counts[row.stage]++;
+    return { profile, plan, counts };
+  }
+
+  async pitch(artistId: string, targetId: string, window?: string) {
+    const { profile, plan } = await this.workspace(artistId, new Date(), targetId);
+    const target = [...plan.wave1, ...plan.wave2, ...plan.excluded].find((row) => row.id === targetId);
+    if (!target) throw new NotFoundException("Target not found.");
+    if (target.excluded || ["passed", "booked"].includes(target.stage)) {
+      throw new BadRequestException(target.reason ?? "This conversation is closed.");
+    }
+    return generateTailoredPitch(target, profile, window ? { window } : {});
+  }
+}

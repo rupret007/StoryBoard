@@ -1,3 +1,4 @@
+import { Prisma } from "../generated/prisma/client";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import type { ArtistBookingProfileInput } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
@@ -69,7 +70,18 @@ export class BookingProfilesService {
     const genres = data.genres
       ? [...new Set(data.genres.map((genre) => genre.trim()))]
       : undefined;
+    const promo = {
+      ...(data.activePromoTitle !== undefined ? { activePromoTitle: data.activePromoTitle } : {}),
+      ...(data.activePromoUrl !== undefined ? { activePromoUrl: data.activePromoUrl } : {}),
+      ...(data.showSwapMarket !== undefined ? { showSwapMarket: data.showSwapMarket } : {}),
+      ...(data.setLengthMinutes !== undefined ? { setLengthMinutes: data.setLengthMinutes } : {}),
+      ...(data.changeoverMinutes !== undefined ? { changeoverMinutes: data.changeoverMinutes } : {}),
+      ...(data.outreachWritingRules !== undefined
+        ? { outreachWritingRules: data.outreachWritingRules === null ? Prisma.DbNull : data.outreachWritingRules }
+        : {})
+    };
     const create = {
+      ...promo,
       artistId,
       homeCity: data.homeCity ?? null,
       homeRegion: data.homeRegion ?? null,
@@ -84,6 +96,7 @@ export class BookingProfilesService {
       typicalDraw: data.typicalDraw ?? null
     };
     const update = {
+      ...promo,
       ...(data.homeCity !== undefined ? { homeCity: data.homeCity } : {}),
       ...(data.homeRegion !== undefined ? { homeRegion: data.homeRegion } : {}),
       ...(data.homeCountry !== undefined

@@ -121,3 +121,6 @@ export * from "./reply-read-core";
 export * from "./reply-intent-fixtures";
 export * from "./analytics-events";
 export * from "./networking";
+export * from "./outreach-intelligence";
+export * from "./outreach-pitch";
+export * from "./schemas/activity";

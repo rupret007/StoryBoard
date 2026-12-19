@@ -103,7 +103,7 @@ test("booking profile and campaign drafts stay in their open band after another 
     await expect(campaignTab.getByTitle(bandAName, { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(campaignTab.getByRole("textbox", { name: "Campaign name", exact: true })).toHaveValue(campaignName);
     const savedCampaign = campaignTab.waitForResponse((response) => response.url() === `${api}/booking-campaigns` && response.request().method() === "POST");
-    await campaignTab.getByRole("button", { name: "Create campaign", exact: true }).click();
+    await campaignTab.getByRole("button", { name: "Create campaign draft", exact: true }).click();
     const campaignResponse = await savedCampaign;
     expect(campaignResponse.ok(), await campaignResponse.text()).toBe(true);
     expect(campaignResponse.request().headers()["x-artist-id"]).toBe(bandA);

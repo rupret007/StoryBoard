@@ -52,7 +52,7 @@ for (const [actionType, modeCopy] of [
       }]
     };
     const card = elements(render(props)).find(({ type }) => typeof type === "function" && type.name === "CampaignCard");
-    const prepare = elements(card.type(card.props)).find(({ props }) => props?.["aria-label"] === "Preview & request approval for Example run");
+    const prepare = elements(card.type(card.props)).find(({ props }) => props?.["aria-label"] === "Request draft review for Example run");
     prepare.props.onClick();
     await new Promise(setImmediate);
     const tree = elements(render(props));

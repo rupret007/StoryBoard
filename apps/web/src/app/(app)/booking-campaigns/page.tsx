@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { PageHeader, SurfaceCard } from "@storyboard/ui";
-import { parseBookingFollowUpCadence, pitchTemplateKinds, type BookingFollowUpCadence, type BookingTemplateValues } from "@storyboard/shared";
+import { parseBookingFollowUpCadence, pitchTemplateKinds, type BookingFollowUpCadence, type BookingTemplateValues, type OutreachWorkspace } from "@storyboard/shared";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { BookingCampaign, BookingMarketSprint, BookingProfileResponse, BookingProspect, Contact, DocumentTemplate } from "@/lib/types";
+import { OutreachPlanner } from "./outreach-planner";
 import { BookingCampaignsClient } from "./booking-campaigns-client";
 import { FollowUpsPanel, type FollowUpRow } from "./follow-ups-panel";
 import { BestDatesCard, type BestDatesView } from "./best-dates-card";
@@ -19,6 +20,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
   const firstRunPitch = source === "first-run";
   const firstRunTemplate = source === "first-run-template";
   const showCampaignTools = !firstRunPitch && !firstRunTemplate;
+  let workspace: OutreachWorkspace | null = null;
   let campaigns: BookingCampaign[] = [];
   let followUps: FollowUpRow[] | null = null;
   let cadence = parseBookingFollowUpCadence({});
@@ -46,7 +48,7 @@ export default async function BookingCampaignsPage({ searchParams }: {
     accessState = access.accessState;
     canManage = access.canManage;
     const readOptions = { cache: "no-store", artistId } as const;
-    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult, followUpRows, cadenceResult] =
+    const [campaignRows, prospectRows, contactRows, sprintRows, profileResult, templateResult, followUpRows, cadenceResult, outreachResult] =
     await Promise.allSettled([
       firstRunTemplate ? [] : serverApiFetch<BookingCampaign[]>("/booking-campaigns", readOptions),
       showCampaignTools ? serverApiFetch<BookingProspect[]>("/booking-prospects", readOptions) : [],
@@ -57,8 +59,10 @@ export default async function BookingCampaignsPage({ searchParams }: {
         serverApiFetch<DocumentTemplate[]>(`/document-templates?kind=${kind}`, readOptions)
       )) : [],
       showCampaignTools ? serverApiFetch<FollowUpRow[]>("/booking-campaigns/follow-ups", readOptions) : null,
-      showCampaignTools ? serverApiFetch<BookingFollowUpCadence>("/booking-campaigns/follow-ups/cadence", readOptions) : parseBookingFollowUpCadence({})
+      showCampaignTools ? serverApiFetch<BookingFollowUpCadence>("/booking-campaigns/follow-ups/cadence", readOptions) : parseBookingFollowUpCadence({}),
+      showCampaignTools ? serverApiFetch<OutreachWorkspace>("/booking-outreach/workspace", readOptions) : null
     ]);
+    if (outreachResult.status === "fulfilled") workspace = outreachResult.value;
     if (showCampaignTools) {
       try {
         weekendBoard = await serverApiFetch<WeekendBoardView>("/weekend-board", readOptions);
@@ -111,28 +115,50 @@ export default async function BookingCampaignsPage({ searchParams }: {
   } catch {
     loadError = "Could not check your access to pitch campaigns. Refresh the page, then ask a band owner to check your access if the problem continues.";
   }
+  const followUpPanel = followUps ? (
+    <FollowUpsPanel key={artistId} artistId={artistId} canManage={canManage} isOwner={isOwner} rows={followUps} cadence={cadence} />
+  ) : (
+    <SurfaceCard>
+      <h3 className="text-lg font-semibold">Campaign follow-ups</h3>
+      <p role="alert" className="text-sm text-[var(--warning)]">Follow-ups could not be loaded. Refresh the page to see which venues are due.</p>
+    </SurfaceCard>
+  );
+  // The campaign panel already lists these conversations with their next step.
+  const listedRecipients = new Set(followUps?.filter((row) =>
+    row.due || row.reason === "manual_send_reported" || row.reason === "reply_tracking_unavailable"
+  ).map((row) => row.recipientId));
+  const listedProspects = campaigns.flatMap((campaign) => campaign.recipients
+    .filter((row) => listedRecipients.has(row.id))
+    .map((row) => row.prospect.id));
+
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8 [overflow-wrap:anywhere]">
       <PageHeader
         title={firstRunPitch ? "First pitch draft" : firstRunTemplate ? "Review your pitch template" : "Pitch campaigns"}
-        description={firstRunPitch ? "Use your template to start a message you can edit later." : firstRunTemplate
-          ? "Read the example and save a template to reuse in your draft."
-          : "Write booking pitches, choose who to contact, and review each message."}
-        actions={firstRunPitch || firstRunTemplate ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link> : null}
+        description={firstRunPitch ? "Start a draft you can edit later. Nothing is sent." : firstRunTemplate
+          ? "Review the example and save a template for future drafts."
+          : "Check replies and review pitch drafts. Nothing is sent automatically."}
+        actions={firstRunPitch || firstRunTemplate
+          ? <Link href="/setup" className="sb-btn-secondary">Back to Get started</Link>
+          : canManage && !loadError ? <a href="#new-campaign" className="sb-btn-secondary">New campaign draft</a> : null}
       />
-      {showCampaignTools ? <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} /> : null}
-      {showCampaignTools ? <BestDatesCard key={`best-${artistId ?? "unverified"}`} slate={bestDates} loadError={bestDatesLoadError} artistId={artistId} canManage={canManage} /> : null}
-      {showCampaignTools ? <TripRoutesCard trips={tripRoutes} loadError={tripLoadError} /> : null}
-      {showCampaignTools ? <ShortNoticeCard key={`short-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} /> : null}
-      {showCampaignTools && (followUps ? (
-        <FollowUpsPanel artistId={artistId} canManage={canManage} isOwner={isOwner} rows={followUps} cadence={cadence} />
-      ) : (
-        <SurfaceCard>
-          <h2 className="text-lg font-semibold">Follow-ups</h2>
-          <p role="alert" className="text-sm text-rose-200">Follow-ups could not be loaded. Refresh the page to see which venues are due.</p>
-        </SurfaceCard>
-      ))}
-      {showCampaignTools ? <OutcomeLearningCard key={`outcomes-${artistId ?? "unverified"}`} artistId={artistId} /> : null}
+      {showCampaignTools && artistId && (
+        <>
+          <OutreachPlanner key={artistId} workspace={workspace} artistId={artistId} canManage={canManage} listedProspects={listedProspects}>
+            {followUpPanel}
+          </OutreachPlanner>
+          <details>
+            <summary className="min-h-11 cursor-pointer content-center text-lg font-semibold">
+              Plan weekends, trips and last-minute shows
+            </summary>
+            <div className="mt-3 space-y-5">
+              <WeekendBoardCard board={weekendBoard} loadError={weekendLoadError} />
+              <TripRoutesCard trips={tripRoutes} loadError={tripLoadError} />
+              <ShortNoticeCard key={`short-${artistId}`} artistId={artistId} canManage={canManage} />
+            </div>
+          </details>
+        </>
+      )}
       <BookingCampaignsClient
         key={`${artistId ?? "unavailable"}:${typeof source === "string" ? source : "campaigns"}`}
         artistId={artistId}
@@ -150,6 +176,15 @@ export default async function BookingCampaignsPage({ searchParams }: {
         firstRunPitch={firstRunPitch}
         firstRunTemplate={firstRunTemplate}
       />
+      {showCampaignTools && artistId && (
+        <>
+          <BestDatesCard key={`best-${artistId}`} slate={bestDates} loadError={bestDatesLoadError} artistId={artistId} canManage={canManage} />
+          <details>
+            <summary className="min-h-11 cursor-pointer content-center text-lg font-semibold">Past pitch results</summary>
+            <OutcomeLearningCard key={`outcomes-${artistId}`} artistId={artistId} />
+          </details>
+        </>
+      )}
     </div>
   );
 }

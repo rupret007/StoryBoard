@@ -164,7 +164,7 @@ test("pitch rendering splits stored headers, supports legacy bodies, and flags u
   assert.equal(renderBookingTemplate(subjectTemplate, previewValues), "Following up with Example Hall");
   assert.equal(renderBookingTemplate(bodyTemplate, previewValues), "Hello Example Booker, from Test Band.");
   assert.deepEqual(splitPitchTemplate(pitch.kind, pitch.bodyTemplate), {
-    subjectTemplate: "Booking inquiry — {{artistName}}",
+    subjectTemplate: "Booking inquiry from {{artistName}}",
     bodyTemplate: pitch.bodyTemplate
   });
   assert.throws(() => renderBookingTemplate("Hi {{booker}}.", previewValues), { message: "Unknown template variable: booker" });

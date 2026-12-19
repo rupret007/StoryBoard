@@ -4,8 +4,6 @@ import { SurfaceCard } from "@storyboard/ui";
 import { useState, type FormEvent } from "react";
 import { publicApiBaseUrl } from "@/lib/api";
 
-const fieldClass = "rounded-lg border border-[var(--border)] bg-[var(--surface-0)] px-3 py-2 text-sm min-h-11";
-
 export function AuditExport({ artistId }: { artistId: string }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null);
@@ -45,34 +43,34 @@ export function AuditExport({ artistId }: { artistId: string }) {
         ? "Download started with the newest 10,000 events. Choose a smaller date range to export earlier events."
         : "Download started." });
     } catch {
-      setFeedback({ message: "The audit log could not be downloaded. Try again.", error: true });
+      setFeedback({ message: "Activity could not be downloaded. Try again.", error: true });
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <SurfaceCard padding="lg">
+    <SurfaceCard id="activity-export" className="min-w-0 scroll-mt-20">
       <section aria-labelledby="audit-export-heading" className="space-y-3">
-        <h2 id="audit-export-heading" className="text-lg font-semibold">Export audit log</h2>
+        <h2 id="audit-export-heading" className="text-lg font-semibold">Export activity</h2>
         <p className="text-sm text-[var(--text-muted)]">Emails and phone numbers are masked. Only this band&apos;s events are included.</p>
-        <form onSubmit={download} className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-sm">
+        <form onSubmit={download} className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="grid min-w-0 gap-1 text-sm">
             Format
-            <select name="format" defaultValue="csv" className={fieldClass}>
+            <select name="format" defaultValue="csv" className="sb-select min-w-0">
               <option value="csv">CSV</option>
               <option value="json">JSON</option>
             </select>
           </label>
-          <label className="grid gap-1 text-sm">
+          <label className="grid min-w-0 gap-1 text-sm">
             From date (UTC)
-            <input type="date" name="from" className={fieldClass} />
+            <input type="date" name="from" className="sb-input min-w-0" />
           </label>
-          <label className="grid gap-1 text-sm">
+          <label className="grid min-w-0 gap-1 text-sm">
             To date (UTC)
-            <input type="date" name="to" className={fieldClass} />
+            <input type="date" name="to" className="sb-input min-w-0" />
           </label>
-          <button type="submit" className="sb-btn-primary" disabled={busy}>{busy ? "Preparing export…" : "Download"}</button>
+          <button type="submit" className="sb-btn-primary" disabled={busy}>{busy ? "Preparing export…" : "Download activity"}</button>
         </form>
         {feedback && <p role={feedback.error ? "alert" : "status"} className="text-sm">{feedback.message}</p>}
       </section>

@@ -53,8 +53,21 @@ const nullableId = z.string().trim().min(1).max(128).nullable().optional();
 const isoDate = z.string().datetime({ offset: true });
 export const defaultPreferredShowDays = [4, 5, 6] as const;
 
+export const outreachWritingRulesSchema = z.object({
+  concise: z.boolean().default(true),
+  plainEnglish: z.boolean().default(true),
+  noEmDashes: z.boolean().default(true),
+  customNotes: z.string().trim().max(1000).optional()
+});
+
 export const artistBookingProfileSchema = z
   .object({
+    activePromoTitle: nullableText,
+    activePromoUrl: z.httpUrl().max(2000).nullish(),
+    showSwapMarket: nullableText,
+    setLengthMinutes: z.int().positive().max(1440).nullish(),
+    changeoverMinutes: z.int().min(0).max(1440).nullish(),
+    outreachWritingRules: outreachWritingRulesSchema.nullish(),
     homeCity: nullableText,
     homeRegion: nullableText,
     homeCountry: nullableText,
@@ -233,8 +246,8 @@ export function isPitchTemplateKind(kind: string): kind is PitchTemplateKind {
   return kind === "pitch_first" || kind === "pitch_followup";
 }
 
-const firstPitchSubject = "Booking inquiry — {{artistName}}";
-const followUpSubject = "Following up — {{artistName}}";
+const firstPitchSubject = "Booking inquiry from {{artistName}}";
+const followUpSubject = "Following up with {{artistName}}";
 
 export const starterPitchTemplates = [
   {
@@ -318,6 +331,7 @@ export function renderBookingPitchText(template: string, values: BookingTemplate
 
 function tidyPitchText(text: string): string {
   return text
+    .replaceAll(/[\u2013\u2014]/g, "-")
     .replaceAll(/[ \t]+(?=\r?$)/gm, "")
     .replaceAll(/(?:\r?\n){3,}/g, "\n\n")
     .trim();

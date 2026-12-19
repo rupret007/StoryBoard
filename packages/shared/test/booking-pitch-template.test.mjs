@@ -47,3 +47,13 @@ test("show nights and draw accept empty nights and zero draw and reject invalid 
     assert.equal(artistBookingProfileSchema.safeParse({ typicalDraw }).success, false);
   }
 });
+
+test("starter, final follow-up and saved pitch drafts avoid long dashes", () => {
+  for (const { kind, bodyTemplate } of [...starterPitchTemplates,
+    { kind: "pitch_followup", bodyTemplate: shared.BOOKING_FINAL_FOLLOW_UP_TEMPLATE },
+    { kind: "pitch_first", bodyTemplate: "Subject: Show \u2014 {{artistName}}\n\nMay\u2013June" }
+  ]) {
+    const draft = renderBookingPitch(splitPitchTemplate(kind, bodyTemplate), { artistName: "Test\u2014Band" }, kind);
+    assert.doesNotMatch(draft.subject + draft.body, /[\u2013\u2014]/);
+  }
+});

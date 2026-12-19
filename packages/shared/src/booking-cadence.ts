@@ -13,7 +13,7 @@ export const BOOKING_FOLLOW_UP_CADENCE_DAYS = [7, 14] as const;
 export const BOOKING_MAX_FOLLOW_UPS = BOOKING_FOLLOW_UP_CADENCE_DAYS.length;
 
 const followUpDayCount = z.int().min(1).max(90);
-/** Owner-only band cadence: exactly two follow-ups, each 1–90 days. */
+/** Owner-only band cadence: exactly two follow-ups, each 1 to 90 days. */
 export const bookingFollowUpCadencePatchSchema = z.object({
   firstDays: followUpDayCount,
   secondDays: followUpDayCount
@@ -188,7 +188,7 @@ export function bookingCopyLintViolations(text: string): string[] {
  * Built-in copy for the last follow-up. Follow-up 1 uses the band's saved
  * "pitch_followup" template, or the starter follow-up template.
  */
-export const BOOKING_FINAL_FOLLOW_UP_TEMPLATE = `Subject: One last note — {{artistName}}
+export const BOOKING_FINAL_FOLLOW_UP_TEMPLATE = `Subject: One last note from {{artistName}}
 
 Hi {{contactName}},
 

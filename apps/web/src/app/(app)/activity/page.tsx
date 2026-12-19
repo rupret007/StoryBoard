@@ -1,7 +1,8 @@
-import { EmptyState, PageHeader, SurfaceCard } from "@storyboard/ui";
+import { EmptyState, PageHeader } from "@storyboard/ui";
 import { Activity as ActivityIcon } from "lucide-react";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import type { AuditEvent } from "@/lib/types";
+import { ActivityTimeline } from "./timeline";
 import { AuditExport } from "./audit-export";
 
 export default async function ActivityPage() {
@@ -16,57 +17,31 @@ export default async function ActivityPage() {
       cache: "no-store"
     });
   } catch {
-    loadError = "Activity could not be loaded. Reload to see the audit log.";
+    loadError = "Activity could not be loaded. Refresh the page to see recent changes.";
   }
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Activity"
-        description="A record of approvals, booking edits, and commands for this band."
+        description="See what changed for your band, from booking replies to approvals."
+        actions={exportArtistId && events.length > 0 ? <a className="sb-btn-secondary" href="#activity-export">Export activity</a> : null}
       />
 
-      {exportArtistId && <AuditExport key={exportArtistId} artistId={exportArtistId} />}
-
       {loadError ? (
-        <p role="alert" className="text-sm text-amber-200">
+        <p role="alert" className="text-sm text-[var(--warning)]">
           {loadError}
         </p>
       ) : events.length === 0 ? (
         <EmptyState
-          title="No events yet"
-          description="As you use StoryBoard, important actions will appear in this timeline."
+          title="No activity yet"
+          description="Your band’s bookings, replies and approvals will appear here."
           icon={<ActivityIcon className="h-6 w-6" />}
         />
       ) : (
-        <SurfaceCard padding="lg" className="relative overflow-hidden">
-          <div
-            className="absolute bottom-0 left-[1.35rem] top-8 w-px bg-[var(--border-strong)]"
-            aria-hidden
-          />
-          <ul className="relative space-y-0">
-            {events.map((e) => (
-              <li key={e.id} className="relative flex gap-4 pb-8 pl-1 last:pb-0">
-                <div className="relative z-10 mt-1.5 flex h-3 w-3 shrink-0 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-1)] shadow-[0_0_12px_rgba(34,211,238,0.35)]" />
-                <div className="min-w-0 flex-1 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-0)] px-4 py-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-medium text-[var(--text-primary)]">
-                      {e.action}
-                    </span>
-                    <time className="text-xs tabular-nums text-[var(--text-muted)]">
-                      {new Date(e.createdAt).toLocaleString()}
-                    </time>
-                  </div>
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    {e.aggregateType} · {e.aggregateId}
-                    {e.actorLabel ? ` · ${e.actorLabel}` : ""}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </SurfaceCard>
+        <ActivityTimeline events={events} />
       )}
+      {exportArtistId && <AuditExport key={exportArtistId} artistId={exportArtistId} />}
     </div>
   );
 }

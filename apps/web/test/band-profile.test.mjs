@@ -5,6 +5,9 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 const profilePath = "../src/components/booking-profile-form.tsx";
 const artistId = "test-band";
 const profileFields = {
+  activePromoTitle: null, activePromoUrl: null, showSwapMarket: null,
+  setLengthMinutes: null, changeoverMinutes: null,
+  outreachWritingRules: { concise: true, plainEnglish: true, noEmDashes: true },
   homeCity: "Test City",
   homeRegion: "Test Region",
   homeCountry: "US",
@@ -177,7 +180,7 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   page = await loadBand();
   const refreshed = booking(page.editor);
   assert.equal(control(refreshed, "Home city").value, "Edited Test City");
-  assert.equal(control(refreshed, "Region / state").value, "Updated Test Region");
+  assert.equal(control(refreshed, "State or region").value, "Updated Test Region");
 
   requests.length = 0;
   currentArtistId = "example-band";
@@ -206,9 +209,9 @@ test("Band profile recovers from failed loads, preserves edits on refresh, and p
   serverMembers = [];
   serverProfile = profileResponse({ ...serverProfile.profile, homeCity: null }, ["home market"]);
   page = await loadBand();
-  assert.ok(hasText(booking(page.editor), "Missing: home market"));
+  assert.ok(hasText(booking(page.editor), "To finish your profile, add your home city."));
   assert.equal(control(booking(page.editor), "Home city").value, "");
-  assert.ok(hasText(roster(page.roster), "No members yet — add the people who play in this band"));
+  assert.ok(hasText(roster(page.roster), "No members yet. Add the people who play in this band."));
 
   role = "viewer";
   page = await loadBand();
@@ -241,12 +244,18 @@ test("the Band profile editor preserves booking payload serialization", async ()
   const booking = mountProfile();
   const { editor: props } = await loadBand();
   for (const [label, value] of [
+    ["Featured song or video", "Live session"],
+    ["Featured link", "https://example.org/session"],
+    ["City for show swaps", "Test City"],
+    ["Set length (minutes)", "35"],
+    ["Time to change bands (minutes)", "0"],
+    ["Notes for draft review", "Check the date"],
     ["Home city", " Test City "],
-    ["Region / state", "   "],
+    ["State or region", "   "],
     ["Country code", " US "],
     ["Short booking pitch", " Example pitch "],
-    ["Press kit URL (optional)", " https://example.com/press "],
-    ["Live video URL (optional)", " https://example.com/live "],
+    ["Press kit link", " https://example.com/press "],
+    ["Live video link", " https://example.com/live "],
     ["Genres (comma separated)", " Rock, , Pop "]
   ]) {
     control(booking(props), label).onChange({ target: { value } });
@@ -255,6 +264,9 @@ test("the Band profile editor preserves booking payload serialization", async ()
   await new Promise(setImmediate);
   assert.deepEqual(payload, {
     ...profileFields,
+    activePromoTitle: "Live session", activePromoUrl: "https://example.org/session", showSwapMarket: "Test City",
+    setLengthMinutes: 35, changeoverMinutes: 0,
+    outreachWritingRules: { ...profileFields.outreachWritingRules, customNotes: "Check the date" },
     homeCity: " Test City ",
     homeRegion: "   ",
     homeCountry: " US ",

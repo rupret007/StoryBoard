@@ -1,0 +1,203 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { AuditEventsController } = require("../dist/audit-events/audit-events.controller.js");
+const { AuditService } = require("../dist/audit/audit.service.js");
+const { OutreachIntelligenceController } = require("../dist/booking/outreach-intelligence.controller.js");
+const { OutreachIntelligenceService } = require("../dist/booking/outreach-intelligence.service.js");
+const { BookingProfilesService } = require("../dist/booking/booking-profiles.service.js");
+const { SessionAuthGuard } = require("../dist/auth/session-auth.guard.js");
+const { RolePolicyService } = require("../dist/auth/role-policy.service.js");
+
+const operator = { id: "person", email: "person@example.org" };
+const membership = {
+  resolveArtistId(id, session, header) {
+    assert.equal(id, operator.id);
+    assert.equal(session, null);
+    return header ?? "band-a";
+  }
+};
+const roles = (role) =>
+  new RolePolicyService({ client: { artistMembership: { findUnique: async () => ({ role }) } } });
+const input = {
+  action: "reply.recorded",
+  category: "reply",
+  title: "Reply logged",
+  summary: "Asked about dates",
+  externalRef: "ref1"
+};
+
+test("both controllers require a session and both writes reject viewers before accessing data", async () => {
+  for (const controller of [AuditEventsController, OutreachIntelligenceController]) {
+    assert.ok(Reflect.getMetadata("__guards__", controller).includes(SessionAuthGuard));
+  }
+  const guard = new SessionAuthGuard({ parseSessionFromRequest: () => null });
+  await assert.rejects(guard.canActivate({ switchToHttp: () => ({ getRequest: () => ({}) }) }), {
+    status: 401
+  });
+  const viewer = roles("viewer");
+  await assert.rejects(new AuditEventsController({}, membership, viewer, {}).ingest(input, operator, {}), {
+    status: 403
+  });
+  await assert.rejects(
+    new OutreachIntelligenceController({}, membership, viewer).draft({ targetId: "a" }, operator, {}),
+    { status: 403 }
+  );
+});
+
+test("POST ingest deduplicates per band, preserves actor and rejects unsafe links", async () => {
+  const events = [];
+  const locks = [];
+  const db = {
+    $transaction: (fn) => fn(db),
+    $executeRaw: (sql, key) => locks.push(key),
+    auditEvent: {
+      findFirst({ where }) {
+        assert.deepEqual(where.metadata.path, ["externalRef"]);
+        return events.find(
+          (e) => e.artistId === where.artistId && e.metadata.externalRef === where.metadata.equals
+        );
+      },
+      create({ data }) {
+        const event = { ...data, id: String(events.length) };
+        events.push(event);
+        return event;
+      }
+    }
+  };
+  const api = new AuditEventsController(
+    { client: db },
+    membership,
+    roles("member"),
+    new AuditService({ client: db })
+  );
+  const ingest = (data, band) => api.ingest(data, operator, {}, band);
+  const first = await ingest(input);
+  assert.equal(first.actorOperatorId, operator.id);
+  assert.deepEqual(await ingest({ ...input, summary: "Retry" }), first);
+  assert.notEqual((await ingest(input, "band-b")).id, first.id);
+  assert.equal(locks[0], locks[1]);
+  assert.notEqual(locks[0], locks[2]);
+  await ingest({ ...input, externalRef: undefined });
+  await ingest({ ...input, externalRef: undefined });
+  assert.equal(events.length, 4);
+  for (const patch of [
+    { externalUrl: "javascript:bad()" },
+    { category: "unknown" },
+    { nextActionDueAt: "yesterday" }
+  ]) {
+    await assert.rejects(ingest({ ...input, ...patch }), { status: 400 });
+  }
+});
+
+test("GET workspace scopes sources, joins latest activity, and POST pitch-draft uses only saved eligible targets", async () => {
+  const rows = (data) => ({
+    findMany({ where }) {
+      assert.equal(where.artistId, "band-a");
+      return data.filter((row) => !where.id || row.id === where.id);
+    }
+  });
+  const db = {
+    artist: {
+      findUniqueOrThrow({ where }) {
+        assert.equal(where.id, "band-a");
+        return {
+          name: "Paper Lights",
+          bookingProfile: { targetCapacityMax: 150, genres: ["pop"], showSwapMarket: "Lake City" }
+        };
+      }
+    },
+    bookingProspect: rows([
+      {
+        id: "room",
+        name: "Room",
+        capacity: 120,
+        campaignRecipients: [
+          {
+            id: "r",
+            campaign: {},
+            status: "replied",
+            followUpDueAt: new Date("2001-02-01"),
+            replies: [{ summary: "Which dates?", providerThreadId: "thread-example", intent: "needs_info" }],
+            deliveries: []
+          }
+        ]
+      },
+      { id: "large", capacity: 1000, name: "Arena", campaignRecipients: [] }
+    ]),
+    bookingCampaignRecipient: { findMany: () => [] },
+    networkConnection: rows([
+      {
+        id: "duo",
+        kind: "band",
+        name: "New\u2014Duo",
+        genres: ["pop"],
+        touches: [{ kind: "reply_logged", outcome: "interested", summary: "Interested" }]
+      },
+      {
+        id: "blocked",
+        kind: "promoter",
+        name: "Agency",
+        contact: { artistId: "band-a", email: "blocked@example.org" },
+        touches: []
+      }
+    ]),
+    bookingOptOut: rows([{ kind: "email", value: "blocked@example.org" }]),
+    venue: rows([])
+  };
+  const api = new OutreachIntelligenceController(
+    new OutreachIntelligenceService({ client: db }),
+    membership,
+    roles("member")
+  );
+  const { plan, counts } = await api.get(operator, {});
+  assert.deepEqual(counts, {
+    queued: 0,
+    replied_warm: 1,
+    sent: 0,
+    passed: 0,
+    booked: 0,
+    excluded: 2,
+    follow_up_due: 1
+  });
+  const room = [...plan.wave1, ...plan.wave2].find((row) => row.id === "room");
+  assert.equal(room.providerThreadId, "thread-example");
+  assert.equal(room.replySummary, "Which dates?");
+  const draft = await api.draft({ targetId: "duo" }, operator, {});
+  assert.match(draft.body, /show swap in Lake City/);
+  assert.doesNotMatch(draft.subject + draft.body, /[\u2013\u2014]/);
+  for (const targetId of ["blocked", "large", ""])
+    await assert.rejects(api.draft({ targetId }, operator, {}), { status: 400 });
+  await assert.rejects(api.draft({ targetId: "missing" }, operator, {}), { status: 404 });
+});
+
+test("profile promo and writing preferences survive unrelated partial updates", async () => {
+  let saved;
+  const service = new BookingProfilesService(
+    {
+      client: {
+        artistBookingProfile: {
+          upsert({ create, update }) {
+            saved = saved ? { ...saved, ...update } : create;
+            return saved;
+          },
+          findUnique: () => saved
+        }
+      }
+    },
+    { log() {} }
+  );
+  const promo = {
+    activePromoTitle: "Live",
+    activePromoUrl: "https://example.org/live",
+    showSwapMarket: "Bay City",
+    setLengthMinutes: 40,
+    changeoverMinutes: 10,
+    outreachWritingRules: { concise: false, plainEnglish: true, noEmDashes: true }
+  };
+  await service.put("band-a", promo);
+  await service.put("band-a", { genres: ["folk"] });
+  const { profile } = await service.get("band-a");
+  for (const [key, value] of Object.entries(promo)) assert.deepEqual(profile[key], value);
+});
