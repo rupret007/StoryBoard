@@ -212,7 +212,7 @@ export function BookingInboxClient({
         <div className="space-y-3">
           {replies.map((reply) => (
             <ReplyCard
-              key={reply.id}
+              key={`${reply.id}-${reply.analyzedAt ?? "unread"}`}
               artistId={artistId}
               reply={reply}
               offerCheck={checksByReply.get(reply.id) ?? null}

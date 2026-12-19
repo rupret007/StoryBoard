@@ -26,6 +26,10 @@ test("Ask Manager is a 44px control on every signed-in page and hides with stage
   assert.match(bar, /aria-live="polite"/);
 });
 
+test("Ask Manager remounts on band switch so a stale conversation from another band is not shown", () => {
+  assert.match(shell, /<AskManagerDrawer key=\{artistId \?\? "unverified"\} artistId=\{artistId \?\? null\} membershipRole=\{membershipRole\} \/>/);
+});
+
 test("the phone header shows the band switcher and the current band name", () => {
   const mobile = sidebar.slice(sidebar.indexOf("export function MobileAppNav"));
   assert.match(mobile, /title=\{bandName\}/);

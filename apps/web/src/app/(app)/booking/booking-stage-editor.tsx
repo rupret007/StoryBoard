@@ -1,7 +1,7 @@
 "use client";
 
 import { HOLD_CONFLICT_PREFIX, bookingStageReviewCopy, describeBookingTarget, nextBookingStages } from "@storyboard/shared";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiHttpError, apiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
@@ -39,7 +39,11 @@ export function BookingStageEditor({ opportunity, artistId, canManage, onSaved, 
   const relevantConflicts = latestConflicts?.date === reviewDay ? latestConflicts : dateConflicts;
   const conflictSummary = checkConflicts && relevantConflicts?.date === reviewDay
     ? bookingConflictSummary(relevantConflicts) : null;
-
+  const knownStage = useRef(current.stage);
+  useEffect(() => {
+    if (!review && current.stage !== knownStage.current) setStage(current.stage);
+    knownStage.current = current.stage;
+  }, [current.stage, review]);
 
   function startReview() {
     if (!canReview) return;

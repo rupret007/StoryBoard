@@ -30,6 +30,15 @@ test("Manager shows a reloadable alert when the profile fetch fails, not guided 
   );
 });
 
+test("a chat failure before intake is shown, not silently swallowed", () => {
+  const intakeGate = client.slice(client.indexOf("if (!profile?.intakeCompletedAt)"), client.indexOf("const firstPriorityFactors"));
+  assert.match(intakeGate, /\{error \? <div[^>]*role="alert">\{error\}<\/div> : null\}/);
+  assert.ok(
+    intakeGate.indexOf('role="alert">{error}') < intakeGate.indexOf("<Intake "),
+    "the chat error alert should render before the Intake form, at the top of the pre-intake view"
+  );
+});
+
 test("the setup lineup link targets Manager before and after intake", () => {
   const [intake, workspace] = client.split("const firstPriorityFactors");
   assert.match(intake, /<section id="band-context"[^>]*>[\s\S]*?<Intake /);

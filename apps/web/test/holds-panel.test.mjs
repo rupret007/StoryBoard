@@ -148,7 +148,7 @@ test("viewers only read; a failed load is not an empty list", () => {
 test("the booking page loads holds on their own and copy stays neutral", () => {
   const page = readFileSync(new URL("../src/app/(app)/booking/page.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<HoldList>\("\/booking\/holds", readOptions\)\.catch\(\(\) => \{\n\s*holdsLoadError = true;/);
-  assert.match(page, /<HoldsPanel artistId=\{artistId\} canManage=\{accessState === "manage"\} holds=\{holds\} opportunities=\{opportunities\} loadError=\{holdsLoadError\} \/>/);
+  assert.match(page, /<HoldsPanel key=\{artistId\} artistId=\{artistId\} canManage=\{accessState === "manage"\} holds=\{holds\} opportunities=\{opportunities\} loadError=\{holdsLoadError\} \/>/);
   const all = text(load([], []).render({ artistId: "test-band", canManage: true, opportunities, loadError: false, holds: list([hold(), hold({ id: "o8", state: "expiring" })]) }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
 });
