@@ -95,11 +95,11 @@ export default async function BookingInboxPage() {
       <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <MorningBookingInbox triage={triage} approvals={approvals} holds={holds} />
-        <ReplyTriagePanel artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
+        <ReplyTriagePanel key={`triage-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
         <BookingNextActionsCard view={nextActions} loadError={nextActionsLoadError} />
         <LogReplyCard key={`log-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
         {offerChecks === null ? <p role="alert" className="text-sm text-amber-100">Offer checks could not be loaded. Refresh Booking Inbox to try again.</p> : null}
-        <DealFlowPanel artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
+        <DealFlowPanel key={`deals-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         {replies && settings ? (
           <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} initialOfferChecks={offerChecks?.filter(({ source }) => source === "campaign") ?? null} />
         ) : (

@@ -165,5 +165,5 @@ export default async function ShowDayPage({ searchParams }: {
       </div>
     );
   }
-  return <ShowDayClient model={model} />;
+  return <ShowDayClient key={model.eventId} model={model} />;
 }

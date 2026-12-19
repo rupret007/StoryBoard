@@ -183,6 +183,20 @@ test("a failed refresh warns even before any offer has a check, but never repeat
   }
 });
 
+test("the reply card remounts once a reply is analyzed, so the AI draft is not left stale behind an empty box", () => {
+  const unanalyzed = { ...longReply, analyzedAt: null, suggestedReplySubject: null, suggestedReplyBody: null };
+  const analyzed = { ...longReply, analyzedAt: "2027-03-02T09:00:00.000Z", suggestedReplySubject: "Re: Booking", suggestedReplyBody: "We can hold that date." };
+
+  const { render: renderBefore, mount } = load({ onSync: async () => ({}), initialReplies: [unanalyzed] });
+  const before = elements(renderBefore()).find((node) => node.props?.reply === unanalyzed);
+  const after = elements(load({ onSync: async () => ({}), initialReplies: [analyzed] }).render()).find((node) => node.props?.reply === analyzed);
+  assert.notEqual(before.key, after.key, "the reply card's key must change once the reply is analyzed, forcing a remount");
+
+  const analyzedTree = mount(after.type)(after.props);
+  const body = elements(analyzedTree).find((node) => node.type === "textarea" && node.props["aria-label"] === "Reply body");
+  assert.equal(body.props.value, "We can hold that date.", "a fresh mount must seed the draft from the newly analyzed suggestion");
+});
+
 test("long reply text and sender addresses wrap inside the card at phone width", () => {
   const { render, mount } = load({ onSync: async () => ({}), initialReplies: [longReply] });
   const card = elements(render()).find((node) => node.props?.reply === longReply);

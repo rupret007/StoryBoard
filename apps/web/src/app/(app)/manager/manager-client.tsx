@@ -394,6 +394,7 @@ export function ManagerClient({ activeArtistId, initialProfile, profileLoadError
   if (profileLoadError) return <SurfaceCard className="mx-auto max-w-3xl"><p className="sb-kicker">Manager setup</p><h2 className="mt-2 text-xl font-semibold">The operating profile could not be loaded</h2><p className="mt-2 text-sm text-[var(--text-secondary)]" role="alert">A failed load is not incomplete setup. Refresh to try again; StoryBoard will not ask you to redo intake from a missing profile fetch.</p><button type="button" className="sb-btn-secondary mt-4" onClick={() => router.refresh()}>Reload Manager</button></SurfaceCard>;
   if (!profile?.intakeCompletedAt) return (
     <div className="space-y-8">
+      {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200" role="alert">{error}</div> : null}
       <SurfaceCard>
         <div className="flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-[var(--accent)]" /><h2 className="font-semibold">Talk it through</h2></div>
         <p className="mt-2 text-sm text-[var(--text-muted)]">Ask or give a direction before setup is finished. Setup stays optional, under this chat.</p>

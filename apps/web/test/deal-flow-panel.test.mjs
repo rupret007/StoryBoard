@@ -231,7 +231,7 @@ test("the inbox page loads deals separately and copy stays neutral", () => {
   const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<DealFlowItem\[\]>\("\/deal-flow", \{ cache: "no-store", artistId \}\)/);
   assert.match(page, /catch \{\n\s*dealsLoadError = true;/);
-  assert.match(page, /<DealFlowPanel artistId=\{artistId\} canManage=\{canManage\} deals=\{deals\} loadError=\{dealsLoadError\} \/>/);
+  assert.match(page, /<DealFlowPanel key=\{`deals-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} canManage=\{canManage\} deals=\{deals\} loadError=\{dealsLoadError\} \/>/);
   const all = text(load([], []).render({ artistId: "test-band", canManage: true, deals: [deal(), deal({ id: "d2", status: "negotiating", counter: { feeMinor: 50000, date: "2027-03-20", note: null } })], loadError: false }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
 });

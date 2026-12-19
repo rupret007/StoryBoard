@@ -71,7 +71,9 @@ export function loadWebModule(path, { imports = {}, globals = {} } = {}) {
 // Render the actual handlers with state per mounted component and no DOM.
 export function mountComponent(Component) {
   const state = [];
+  const refs = [];
   let cursor = 0;
+  let refCursor = 0;
   let rendering = false;
   let rerender = false;
   return {
@@ -86,11 +88,21 @@ export function mountComponent(Component) {
         }
       }];
     },
+    // Refs persist across renders; dependency arrays are not tracked, so the effect body must be idempotent.
+    useRef(initial) {
+      const index = refCursor++;
+      if (!(index in refs)) refs[index] = { current: initial };
+      return refs[index];
+    },
+    useEffect(fn) {
+      fn();
+    },
     render(props) {
       rendering = true;
       try {
         for (let attempt = 0; attempt < 25; attempt++) {
           cursor = 0;
+          refCursor = 0;
           rerender = false;
           const tree = Component(props);
           if (!rerender) return tree;

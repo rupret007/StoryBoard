@@ -68,7 +68,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       </nav>
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (
-        <HoldsPanel artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />
+        <HoldsPanel key={artistId} artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />
       ) : null}
       <BookingClient
         key={artistId ?? "unavailable"}

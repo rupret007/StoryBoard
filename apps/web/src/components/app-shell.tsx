@@ -47,7 +47,7 @@ export function AppShell({
           showTeamLink={showTeamLink === true}
         />
         <ApprovalPreviewSheet artistId={artistId ?? null} />
-        <AskManagerDrawer artistId={artistId ?? null} membershipRole={membershipRole} />
+        <AskManagerDrawer key={artistId ?? "unverified"} artistId={artistId ?? null} membershipRole={membershipRole} />
       </MobileChromeGate>
       <div className="contents" data-app-chrome>
         <AppSidebar

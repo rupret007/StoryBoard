@@ -83,7 +83,11 @@ function loadStageEditor(events, respond) {
   const { BookingStageEditor } = loadWebModule("../src/app/(app)/booking/booking-stage-editor.tsx", {
     imports: {
       "@storyboard/shared": shared,
-      react: { useState: (initial) => component.useState(initial) },
+      react: {
+        useState: (initial) => component.useState(initial),
+        useRef: (initial) => component.useRef(initial),
+        useEffect: (fn) => component.useEffect(fn)
+      },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },
       "@/lib/api": { ApiHttpError, apiFetch: async (path, init) => { requests.push({ path, init }); return respond(path, init); } },
       "@/lib/observability/band-events": captureInto(events),

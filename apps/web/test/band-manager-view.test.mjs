@@ -495,3 +495,8 @@ test("show day and venues pages read the existing records and do not post", asyn
   assert.match(venues, /serverApiFetch<BookingOpportunity\[\]>\("\/booking-opportunities", options\)/);
   assert.match(venues, /<VenuePipelineBoard /);
 });
+
+test("show day remounts on event switch so a stale copied show sheet cannot leak into another show", () => {
+  const showDay = readFileSync(new URL("../src/app/(app)/show-day/page.tsx", import.meta.url), "utf8");
+  assert.match(showDay, /<ShowDayClient key=\{model\.eventId\} model=\{model\} \/>/);
+});

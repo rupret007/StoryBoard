@@ -103,7 +103,7 @@ test("the inbox page loads the queue separately and copy stays neutral", () => {
   const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<ReplyTriage>\("\/reply-triage", \{ cache: "no-store", artistId \}\)/);
   assert.match(page, /catch \{\n\s*triageLoadError = true;/);
-  assert.match(page, /<ReplyTriagePanel artistId=\{artistId\} canManage=\{canManage\} triage=\{triage\} loadError=\{triageLoadError\} \/>/);
+  assert.match(page, /<ReplyTriagePanel key=\{`triage-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} canManage=\{canManage\} triage=\{triage\} loadError=\{triageLoadError\} \/>/);
   const all = text(load([], []).render({ artistId: "test-band", canManage: true, triage: triage(), loadError: false }));
   assert.deepEqual(bookingCopyLintViolations(all), []);
 });
