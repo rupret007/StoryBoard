@@ -160,6 +160,20 @@ export class SocialBandService {
       select: { socialMetadata: true }
     });
     const blogId = input.blogId.trim();
+    if (blogId) {
+      // Best-effort check only: two concurrent saves of the same new blogId could both pass this
+      // and race past each other. No unique DB constraint exists on a JSON path, so this stays simple.
+      const collision = await this.prisma.client.artist.findFirst({
+        where: {
+          id: { not: artistId },
+          socialMetadata: { path: ["metricool", "blogId"], equals: blogId }
+        },
+        select: { id: true }
+      });
+      if (collision) {
+        throw new ConflictException("That Metricool blog id is already saved for another band. Nothing was saved.");
+      }
+    }
     const record = blogId
       ? metricoolBandRecordSchema.parse({
           blogId,
@@ -245,6 +259,19 @@ export class SocialBandService {
     const post = await this.execution.requirePost(artistId, postId);
     if (post.status === "posted") {
       throw new ConflictException("This drop is already recorded as posted. Nothing was changed.");
+    }
+    if (input.blogId) {
+      const artist = await this.prisma.client.artist.findUniqueOrThrow({
+        where: { id: artistId },
+        select: { socialMetadata: true }
+      });
+      const metricool = readMetricoolBandRecord(artist.socialMetadata);
+      if (!metricool) {
+        throw new ConflictException("Save a Metricool blog id for this band before syncing. Nothing was changed.");
+      }
+      if (metricool.blogId !== input.blogId) {
+        throw new ConflictException("That Metricool blog id does not match the one saved for this band. Nothing was changed.");
+      }
     }
     const metrics = input.analytics ? sanitizeMetricoolAnalytics(input.analytics.metrics) : null;
     await this.prisma.client.$transaction(async (tx) => {

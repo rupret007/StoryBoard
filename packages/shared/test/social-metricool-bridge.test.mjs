@@ -77,7 +77,7 @@ test("an approved drop becomes a Metricool MCP payload without marking itself po
     publicationAt: new Date("2026-12-19T01:00:00.000Z"),
     timeZone: "America/Chicago",
     note: "Friday at the room.",
-    mediaUrls: ["https://api.example/social/media/asset/public/token"],
+    mediaUrls: ["https://api.example/social/media/asset/public/token", "http://api.example/insecure.jpg", "not-a-url"],
     targets: [
       { platform: "facebook", enabled: true, caption: "Friday at the room.", mediaKind: "photo" },
       { platform: "instagram", enabled: true, caption: "Friday. Nine-ish.", mediaKind: "photo" },
@@ -93,10 +93,19 @@ test("an approved drop becomes a Metricool MCP payload without marking itself po
   assert.equal(handoff.info.youtubeData.madeForKids, false);
   assert.equal(handoff.info.youtubeData.title, "Friday");
   assert.equal(handoff.bundles.length, 3);
+  assert.deepEqual(handoff.info.media, ["https://api.example/social/media/asset/public/token"], "http and invalid media URLs are dropped, https media is kept");
   assert.equal(shared.metricoolCreateScheduledPostSchema.parse(handoff.payload).blogId, "7600605");
   const record = shared.readMetricoolBandRecord({ metricool: { blogId: "7600605", verifiedAt: "2026-12-18T17:00:00.000Z", verifiedBy: "owner@example.test" } });
   assert.equal(record.blogId, "7600605");
   assert.equal(shared.readMetricoolBandRecord({}), null);
   assert.equal(shared.metricoolSyncSchema.parse({ metricoolPostId: "mc-1" }).metricoolPostId, "mc-1");
   assert.throws(() => shared.metricoolSyncSchema.parse({}), /Metricool post id|analytics/);
+});
+
+test("the Metricool sync schema accepts an optional blogId and rejects a malformed one, without requiring it", () => {
+  assert.equal(shared.metricoolSyncSchema.parse({ metricoolPostId: "mc-1", blogId: "7600605" }).blogId, "7600605");
+  assert.equal(shared.metricoolSyncSchema.parse({ metricoolPostId: "mc-1" }).blogId, undefined);
+  assert.throws(() => shared.metricoolSyncSchema.parse({ metricoolPostId: "mc-1", blogId: "not-digits" }));
+  assert.throws(() => shared.metricoolSyncSchema.parse({ metricoolPostId: "mc-1", blogId: "" }));
+  assert.throws(() => shared.metricoolSyncSchema.parse({ metricoolPostId: "mc-1", blogId: "1".repeat(21) }));
 });
