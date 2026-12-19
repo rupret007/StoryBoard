@@ -45,7 +45,7 @@ export default async function SummaryPage() {
     <div className="space-y-8">
       <PageHeader
         title="Weekly summary"
-        description={`Generated ${new Date(summary.generatedAt).toLocaleString()} from live Postgres — your manager snapshot.`}
+        description={`Generated ${new Date(summary.generatedAt).toLocaleString()} from live Postgres - your manager snapshot.`}
       />
 
       {insightsLoadError ? (
@@ -158,7 +158,7 @@ export default async function SummaryPage() {
                     className="shrink-0 tabular-nums text-[var(--text-muted)]"
                     data-testid={`summary-overdue-due-${t.id}`}
                   >
-                    {due ? `${due.label} (overdue)` : "—"}
+                    {due ? `${due.label} (overdue)` : "-"}
                   </span>
                 </li>
               );
@@ -262,7 +262,7 @@ export default async function SummaryPage() {
               <span className="text-[var(--accent)]">
                 {c.intent ?? "unknown"}
               </span>{" "}
-              — {c.rawInput}
+              - {c.rawInput}
             </li>
           ))}
           {summary.recentCommands.length === 0 ? (

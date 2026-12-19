@@ -228,7 +228,7 @@ test("deal, deposit, expense, profit, shares and an invoice draft on a phone, wi
   const invoice = page.getByTestId("invoice-draft");
   await expect(invoice.getByText("Door share (estimate)")).toBeVisible();
   await expect(invoice.getByText("Less deposit received")).toBeVisible();
-  await expect(page.getByText("Draft only. StoryBoard does not send invoices, charge cards or create payment links.")).toBeVisible();
+  await expect(page.getByText("Draft only. BandDuder does not send invoices, charge cards or create payment links.")).toBeVisible();
   await page.getByRole("button", { name: "Copy email text" }).click();
   await expect(page.getByText("Copied. Paste it into your own email.")).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -252,7 +252,7 @@ test("desktop shows the floating Ask Manager button and it opens the dialog", as
   await expect(button).toBeVisible();
   await expect(page.getByTestId("band-tab-bar")).toHaveCount(0);
   await button.click();
-  await expect(page.getByRole("dialog", { name: "Ask Manager" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Ask Duder" })).toBeVisible();
 });
 
 test("a phone tab bar keeps its tabs above the home indicator safe area", async ({ page }) => {
@@ -320,7 +320,7 @@ for (const shape of [
     } else {
       await page.getByTestId("ask-manager-button").click();
     }
-    const dialog = page.getByRole("dialog", { name: "Ask Manager" });
+    const dialog = page.getByRole("dialog", { name: "Ask Duder" });
     await expect(dialog).toBeVisible();
     // Confirm the override reached CSS before judging the geometry.
     const insetTop = await page.evaluate(() => {
@@ -343,7 +343,7 @@ for (const shape of [
     });
     expect(insetRight).toBe(shape.insets.right + "px");
 
-    await expectClearOfInsets(dialog.getByRole("button", { name: "Close Ask Manager" }), shape.viewport, shape.insets, "Close");
+    await expectClearOfInsets(dialog.getByRole("button", { name: "Close Ask Duder" }), shape.viewport, shape.insets, "Close");
     await expectClearOfInsets(dialog.locator("textarea"), shape.viewport, shape.insets, "textarea");
     await expectClearOfInsets(dialog.getByRole("button", { name: "Send to the manager" }), shape.viewport, shape.insets, "Send");
   });

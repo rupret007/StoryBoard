@@ -76,7 +76,7 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
   const offNotice = turnedOff ? (
     <div role="status" className="space-y-2 text-sm">
       <p>Inbox reading is off. {turnedOff === "unconfirmed"
-        ? "Google revocation could not be confirmed. Review StoryBoard access in your Google Account settings. "
+        ? "Google revocation could not be confirmed. Review BandDuder access in your Google Account settings. "
         : turnedOff === "already-off" ? "It was already off when checked. "
           : "Google access was revoked. "}Reconnect Gmail to keep drafting pitches.</p>
       {artistId && <a className="sb-btn-secondary min-h-11" href={`${apiBaseUrl()}/integrations/google/authorize?artistId=${encodeURIComponent(artistId)}`}>Reconnect Gmail</a>}
@@ -151,8 +151,8 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
             <div className="space-y-2">
               <p className="text-sm">
                 {view.status === "reconnect_required"
-                  ? "Google signed StoryBoard out of this mailbox. Reconnect to see booking mail here."
-                  : "Let StoryBoard read recent mail in this band’s Gmail to sort booking emails here. This step asks Google only for permission to read mail and to confirm which account it is. Access already allowed stays in place. Nothing is sent."}
+                  ? "Google signed BandDuder out of this mailbox. Reconnect to see booking mail here."
+                  : "Let BandDuder read recent mail in this band’s Gmail to sort booking emails here. This step asks Google only for permission to read mail and to confirm which account it is. Access already allowed stays in place. Nothing is sent."}
               </p>
               <a className="sb-btn-primary inline-flex min-h-11 w-full items-center justify-center sm:w-auto" href={connectHref}>
                 {view.status === "reconnect_required" ? "Reconnect inbox reading" : "Connect inbox reading"}
@@ -221,7 +221,7 @@ export function InboxReaderCard({ artistId, isOwner, view, loadError }: { artist
         {view.canTurnOff && isOwner && !turnedOff ? (
           confirmOff ? (
             <div className="space-y-2 rounded-lg border border-amber-500/30 p-3">
-              <p className="text-sm">Turning this off attempts to revoke StoryBoard’s Google access and deletes this band’s saved connection. Other personal or band connections using the same Google account may also need to reconnect. Reconnect Gmail to keep drafting pitches.</p>
+              <p className="text-sm">Turning this off attempts to revoke BandDuder’s Google access and deletes this band’s saved connection. Other personal or band connections using the same Google account may also need to reconnect. Reconnect Gmail to keep drafting pitches.</p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <button type="button" className="sb-btn-secondary min-h-11" disabled={busyId !== null} onClick={() => void turnOff()}>
                   {busyId === "turn-off" ? "Turning off…" : "Turn off inbox reading"}

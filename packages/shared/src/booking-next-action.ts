@@ -251,7 +251,7 @@ export function bookingNextAction(fact: BookingNextActionFact): BookingNextActio
       : fact.followUpDue
         ? "a follow-up is due"
         : `there has been no reply in ${fact.daysSinceLastTouch} days`;
-    return decide("call", `This is a room you usually call, and ${why}. StoryBoard will not place the call.`, fact);
+    return decide("call", `This is a room you usually call, and ${why}. BandDuder will not place the call.`, fact);
   }
   if (fact.followUpDue) {
     return decide("follow_up", "A follow-up is due. Preparing one only creates an approval; nothing is sent.", fact);

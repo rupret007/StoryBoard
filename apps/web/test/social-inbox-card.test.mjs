@@ -15,7 +15,7 @@ const list = {
   externalWrites: false,
   sends: false,
   truncated: false,
-  notice: "Approving a reply stays in StoryBoard. Nothing is sent. Standing auto-rules are off.",
+  notice: "Approving a reply stays in BandDuder. Nothing is sent. Standing auto-rules are off.",
   emptyDetail: null,
   items: [
     {

@@ -92,7 +92,7 @@ export default async function BookingInboxPage() {
   deals = deals?.map((deal) => ({ ...deal, offerCoach: dealChecks.get(deal.id) ?? null })) ?? null;
   return (
     <div className="space-y-8">
-      <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads StoryBoard created, capture offer details, and prepare a human-approved response." />
+      <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads BandDuder created, capture offer details, and prepare a human-approved response." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <MorningBookingInbox triage={triage} approvals={approvals} holds={holds} />
         <ReplyTriagePanel key={`triage-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />

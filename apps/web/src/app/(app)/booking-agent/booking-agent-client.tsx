@@ -9,9 +9,9 @@ import { useState, type FormEvent } from "react";
 export type OptOutRow = BookingOptOut & { id: string; reason: string | null; source: "manual" | "reply" | "bounce" };
 
 const autonomyCopy = {
-  draft_only: "Draft only — prepares drafts for a human to send from Approvals or Gmail.",
-  approve_each: "Approve each — asks a human to approve every outbound message.",
-  auto_within_limits: "Auto within limits — sends only when every limit passes. Otherwise, asks for approval."
+  draft_only: "Draft only - prepares drafts for a human to send from Approvals or Gmail.",
+  approve_each: "Approve each - asks a human to approve every outbound message.",
+  auto_within_limits: "Auto within limits - sends only when every limit passes. Otherwise, asks for approval."
 };
 
 const numberFields = [

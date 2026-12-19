@@ -101,7 +101,7 @@ function actionChange(action: ManagerConversationTaskUpdateAction) {
   if (action.operation === "complete") return "Mark done";
   if (action.operation === "start") return "Mark in progress";
   if (action.operation === "resume") return "Resume and clear the blocker/waiting party";
-  if (action.operation === "block") return `Mark blocked — ${action.blockedReason}`;
+  if (action.operation === "block") return `Mark blocked - ${action.blockedReason}`;
   if (action.operation === "reschedule") return `Move due date to ${displayDate(action.dueDate!)}`;
   if (action.operation === "clear_due_date") return "Clear due date";
   if (action.operation === "set_waiting_on") return `Waiting on ${action.waitingOn}`;
@@ -126,7 +126,7 @@ export function resolveManagerTaskUpdate(input: {
   const parsed = parseOperation(input.message);
   if (!parsed) return result("needs_clarification", "State one supported change: mark a task done, in progress, blocked because a reason, waiting on someone, move its due date, resume it, or clear its due date/waiting party.");
   if ((parsed.blockedReason && managerTextContainsSensitiveValue(parsed.blockedReason)) || (parsed.waitingOn && managerTextContainsSensitiveValue(parsed.waitingOn))) {
-    return result("blocked_sensitive", "That update appears to contain a credential or sensitive identifier. Keep the secret out of StoryBoard and record only a safe blocker or waiting party.");
+    return result("blocked_sensitive", "That update appears to contain a credential or sensitive identifier. Keep the secret out of BandDuder and record only a safe blocker or waiting party.");
   }
   if (parsed.blockedReason && parsed.blockedReason.length > 1000) return result("needs_clarification", "Keep the blocker under 1,000 characters.");
   if (parsed.waitingOn && (parsed.waitingOn.length < 1 || parsed.waitingOn.length > 240)) return result("needs_clarification", "Name the waiting party in 240 characters or fewer.");
@@ -134,7 +134,7 @@ export function resolveManagerTaskUpdate(input: {
   const reference = resolveManagerSubjectReference(input.message, managerSubjectCandidates({ tasks: input.tasks }));
   if (reference.status === "needs_clarification") return result("needs_clarification", reference.clarification ?? "Which task do you mean?", { taskId: reference.candidates[0]?.id ?? null });
   if (reference.status !== "resolved" || reference.subject?.kind !== "task") {
-    return result("needs_clarification", "Name the exact StoryBoard task, or put its title in quotation marks, so I do not update the wrong commitment.");
+    return result("needs_clarification", "Name the exact BandDuder task, or put its title in quotation marks, so I do not update the wrong commitment.");
   }
   const task = input.tasks.find((candidate) => candidate.id === reference.subject!.id);
   if (!task) return result("needs_clarification", "I do not see that task in the current band workspace.");

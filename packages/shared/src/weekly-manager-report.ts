@@ -388,7 +388,7 @@ export function combineWeeklyReports(reports: readonly WeeklyManagerReport[], no
 
 function linkLines(title: string, rows: readonly WeeklyReportLink[]): string[] {
   if (!rows.length) return [`${title}: none.`];
-  return [`${title}:`, ...rows.map((row) => `- ${row.title}${row.detail ? ` — ${row.detail}` : ""}`)];
+  return [`${title}:`, ...rows.map((row) => `- ${row.title}${row.detail ? ` - ${row.detail}` : ""}`)];
 }
 
 /** Plain-text body for an owner-only approval email draft. Never sent from here. */
@@ -398,7 +398,7 @@ export function formatWeeklyReportEmail(
 ): { subject: string; body: string } {
   const focus = combined ?? null;
   const name = focus ? focus.bandNames.join(" and ") : report.artistName;
-  const subject = `Weekly manager report — ${name} (${report.weekStart} to ${report.weekEnd})`;
+  const subject = `Weekly manager report - ${name} (${report.weekStart} to ${report.weekEnd})`;
   const counts = focus?.counts ?? report.counts;
   const needs = focus?.needsYou ?? report.needsYou;
   const stop = focus?.stopDoing ?? report.stopDoing;
@@ -419,14 +419,14 @@ export function formatWeeklyReportEmail(
     `- Unpaid member shares: ${counts.unpaidMemberShares}`,
     "",
     "3 things that need you",
-    ...(needs.length ? needs.map((item, index) => `${index + 1}. ${item.title} — ${item.detail} (${item.href})`) : ["Nothing waiting on you."]),
+    ...(needs.length ? needs.map((item, index) => `${index + 1}. ${item.title} - ${item.detail} (${item.href})`) : ["Nothing waiting on you."]),
     "",
     "What to stop doing",
     ...(stop.length ? stop.map((row) => `- ${row.venueName}: ${row.detail}`) : ["No venues finished the cadence without a reply."]),
     "",
     ...linkLines("Upcoming shows missing advance", report.lists.upcomingAdvance),
     "",
-    "This is a StoryBoard draft for you to review in Approvals. Nothing was sent."
+    "This is a BandDuder draft for you to review in Approvals. Nothing was sent."
   ].join("\n");
   return { subject, body };
 }

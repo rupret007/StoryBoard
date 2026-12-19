@@ -1,23 +1,25 @@
-# Band tools — no new app
+# Band tools: no new app
 
 This is the consolidation map for Jeff's music software. **Jeff talks to Bob.**
-StoryBoard is the band-business engine. It does **not** become a second song
-catalog, a promo publisher, or a rehearsal room.
+BandDuder is the customer-facing band-business engine. The repository and
+package names remain StoryBoard pending cutover. BandDuder does **not** become
+a second song catalog, a promo publisher, or a rehearsal room.
 
 | Tool | Role | Do |
 | --- | --- | --- |
 | **[Bob](https://github.com/rupret007/bob-ops-dashboard)** | Front door / status board | See what is live. Bob does not own catalog or booking records. |
-| **[StoryBoard](https://github.com/rupret007/StoryBoard)** | Band-business OS (the engine) | Booking, setlists, invoices, Manager chat, approvals. Consume Vault. |
+| **[BandDuder](https://github.com/rupret007/StoryBoard)** | Band-business OS (the engine) | Booking, setlists, invoices, Duder / Manager chat, approvals. Consume Vault. Repo name remains StoryBoard. |
 | **[AI-Music-Vault](https://github.com/rupret007/AI-Music-Vault)** | Sole song catalog | Scores, rights, keys, what's alive. Private. Do not commit it here. |
 | **[Show Night](https://github.com/rupret007/rad-dad-show-night)** | Live run sheet | Optional setlist import onto the current artist. Not a fourth band. |
-| **[StoryLiner](https://github.com/rupret007/StoryLiner)** | Promo | Stays separate and is not archived. StoryBoard Phase 1 can approve-and-post with ported adapters; it never auto-posts. |
+| **[StoryLiner](https://github.com/rupret007/StoryLiner)** | Promo | Stays separate and is not archived. BandDuder Phase 1 can approve-and-post with ported adapters; it never auto-posts. |
 | **[WebJam](https://github.com/rupret007/webjam)** | Making room | Stays separate. Bounces stay in Vault / local workbench. |
 
-## Consolidated path: Vault → StoryBoard
+## Consolidated path: Vault to BandDuder
 
 1. In Vault, keep `data/master_catalog.json` as the spine. Regenerate the slim
-   StoryBoard feed with `python3 scripts/export_app_api.py` → `data/app_api.json`.
-   StoryBoard rejects the spine as an import file.
+   BandDuder feed with `python3 scripts/export_app_api.py` into `data/app_api.json`.
+   BandDuder rejects the spine as an import file. The Vault JSON still uses the
+   internal `storyboard` field map.
 2. On a machine that already has those **local** files, dry-run then apply. Replace
    `example-band` with the target workspace's artist slug.
 
@@ -34,7 +36,7 @@ catalog, a promo publisher, or a rehearsal room.
    `show.json` or official-set dump; public suggestions are not the official
    set. The Band operations preview names planned titles and parked / cover /
    Travis skips. Remote catalog URLs are rejected.
-3. StoryBoard then has Vault songs plus Vault `setlist_ready_default_import`
+3. BandDuder then has Vault songs plus Vault `setlist_ready_default_import`
    (the published `default_live` planner slice) for Band operations and
    Manager chat. It maps the live Vault honesty fields: `title` / `key` →
    `musicalKey` / `bpm_int` / `notes` ← `vault_ref` / `active` ←
@@ -45,13 +47,13 @@ catalog, a promo publisher, or a rehearsal room.
 Default import is Vault's published `setlist_ready_default_import` /
 `import_scope=default_live` slice. Live repertoire is Rad Dad + Jeff Story
 + recorded Rad Dad plays, gated by `setlist_ready`. Hybrid labels in that
-slice stay on the current artist — not a fourth live band. A Stalemate
+slice stay on the current artist, not a fourth live band. A Stalemate
 row Vault already marked `default_live` (for example Everyday) stays here
 too; that is still not a fourth live band. An empty published slice stays
-   empty, including when a Show Night running order is also supplied — Show
+   empty, including when a Show Night running order is also supplied. Show
    Night binds planned Vault titles only and does not mint covers or unknown
    songs. A local official-set dump is the same bind; public suggestions are
-   not the official set. **Travis books** — he is the human booker, not a pitch target.
+   not the official set. **Travis books**. He is the human booker, not a pitch target.
 Stalemate, Trailer Swift, and Something Dirty catalogs stay parked unless
 `--include-parked`. Guest sets stay off unless
 `--include-guest-sets`, and they still land on the current artist.
@@ -68,10 +70,10 @@ Details: [`docs/catalog-import.md`](docs/catalog-import.md).
 
 ## Deprecated language
 
-Do not describe StoryBoard as a parallel catalog, a place to re-enter the 150
+Do not describe BandDuder as a parallel catalog, a place to re-enter the 150
 songs by hand, or a replacement for Vault scores/rights. An empty song table
 after seed is an explicit missing import, not a second catalog.
 
 Do not archive StoryLiner or fold WebJam into this repo. StoryLiner posting
-adapters were ported into StoryBoard Social; the StoryLiner repo remains the
+adapters were ported into BandDuder Social; the StoryLiner repo remains the
 original promo tool.

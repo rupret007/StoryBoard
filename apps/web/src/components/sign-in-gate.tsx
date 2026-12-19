@@ -1,3 +1,4 @@
+import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 import { publicApiBaseUrl } from "@/lib/api";
 
 export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLogin: boolean; inviteToken?: string; authError?: boolean }) {
@@ -6,8 +7,9 @@ export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLo
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-8 py-10 shadow-lg">
+        <BandDuderLogo className="mb-6 h-10 w-auto" />
         <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-          Sign in to StoryBoard
+          Sign in to BandDuder
         </h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
           {inviteToken ? "Sign in with the email on your invitation. You will return here to join the band." : "Sign in to see your bands, upcoming shows, and assigned work."}
@@ -28,7 +30,7 @@ export function SignInGate({ showDevLogin, inviteToken, authError }: { showDevLo
           </a>
         ) : null}
         <p className="mt-4 text-xs text-[var(--text-muted)]">
-          New here? StoryBoard is invite-only — sign in from the invitation link your band owner shared.
+          New here? BandDuder is invite-only. Sign in from the invitation link your band owner shared.
         </p>
       </div>
     </main>

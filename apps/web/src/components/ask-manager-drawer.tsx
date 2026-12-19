@@ -2,6 +2,7 @@
 
 import {
   ASK_MANAGER_STARTERS,
+  DUDER_LABELS,
   grokHandoffSummary,
   presentCommandResult,
   type AskStoryBoardProposal,
@@ -9,8 +10,9 @@ import {
   type ManagerAssistantRecord,
   type ManagerAssistantResponse
 } from "@storyboard/shared";
-import { Bot, Loader2, MessageSquare, Send, X } from "lucide-react";
+import { Bot, Loader2, Send, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { scopedApiFetch } from "@/lib/api";
 import { OPEN_ASK_MANAGER_EVENT } from "@/components/mobile/command-palette-items";
 
@@ -114,7 +116,7 @@ export function AskManagerDrawer({
         note = presented.answer;
       } else if (proposal.kind === "recommendation") {
         await api(`/manager/recommendations/${encodeURIComponent(proposal.recommendationId)}/accept`, { method: "POST", json: {} });
-        note = "Confirmed in StoryBoard. Nothing was emailed or posted.";
+        note = "Confirmed in BandDuder. Nothing was emailed or posted.";
       } else if (proposal.kind === "campaign_follow_up") {
         const prepared = await api<{ approvals: { approval: { id: string } }[] }>("/booking-campaigns/follow-ups/prepare", {
           method: "POST",
@@ -189,15 +191,15 @@ export function AskManagerDrawer({
         <button
           type="button"
           data-testid="ask-manager-button"
-          aria-label="Ask Manager"
+          aria-label={DUDER_LABELS.ask}
           className="sb-btn-primary fixed right-4 bottom-24 z-40 min-h-11 shadow-lg lg:bottom-28"
           onClick={() => {
             dialogRef.current?.showModal();
             setOpen(true);
           }}
         >
-          <MessageSquare className="h-4 w-4" aria-hidden />
-          Ask Manager
+          <DuderAvatar size="sm" />
+          {DUDER_LABELS.ask}
         </button>
       </div>
       <dialog
@@ -209,11 +211,14 @@ export function AskManagerDrawer({
       >
         <div className="flex h-full flex-col bg-[var(--surface-1)] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] shadow-2xl">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 id={titleId} className="text-lg font-semibold">Ask Manager</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">Questions and directions for this band. Drafts stay here until a person approves them.</p>
+            <div className="flex items-start gap-3">
+              <DuderAvatar size="md" />
+              <div>
+                <h2 id={titleId} className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">Questions and directions for this band. A recommendation is advice. A draft stays here until a person approves it. Nothing is sent until that approval is carried out.</p>
+              </div>
             </div>
-            <button ref={closeRef} type="button" aria-label="Close Ask Manager" className="sb-btn-ghost min-h-11 min-w-11" onClick={() => dialogRef.current?.close()}>
+            <button ref={closeRef} type="button" aria-label={`Close ${DUDER_LABELS.ask}`} className="sb-btn-ghost min-h-11 min-w-11" onClick={() => dialogRef.current?.close()}>
               <X className="h-5 w-5" aria-hidden />
             </button>
           </div>
@@ -240,7 +245,7 @@ export function AskManagerDrawer({
             ) : null}
             {turns.map((turn) => (
               <article key={turn.id} className={`rounded-xl border p-3 ${turn.role === "user" ? "border-[var(--border)] bg-[var(--surface-0)]" : "border-[var(--accent)]/30 bg-[var(--accent-muted)]"}`}>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{turn.role === "user" ? "You" : "Manager"}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{turn.role === "user" ? "You" : "Duder"}</p>
                 <p className="mt-2 whitespace-pre-line break-words text-sm text-[var(--text-primary)]">{turn.text}</p>
                 {turn.records?.length ? (
                   <ul className="mt-3 space-y-1 text-sm">
@@ -270,7 +275,7 @@ export function AskManagerDrawer({
             ))}
             {lastManager && asking ? (
               <div className={`rounded-xl border p-3 ${lastManager.suggestGrokBot ? "border-amber-400/40 bg-amber-500/10" : "border-[var(--border)]"}`}>
-                {lastManager.suggestGrokBot ? <p className="mb-2 text-sm text-amber-100">This may need a look outside StoryBoard. An owner still approves before Grok Bot receives it.</p> : null}
+                {lastManager.suggestGrokBot ? <p className="mb-2 text-sm text-amber-100">This may need a look outside BandDuder. An owner still approves before Grok Bot receives it.</p> : null}
                 <button type="button" className={`min-h-11 ${lastManager.suggestGrokBot ? "sb-btn-primary" : "sb-btn-secondary"}`} disabled={busy} onClick={() => void sendToGrok(lastManager)}>
                   <Bot className="h-4 w-4" aria-hidden />
                   Send to Grok Bot

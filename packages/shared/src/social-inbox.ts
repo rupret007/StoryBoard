@@ -30,7 +30,7 @@ const MONTH = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|ju
 const NAME_STOP = new Set([
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
   "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
-  "jeff", "storyboard", "facebook", "instagram", "youtube", "tiktok", "tonight", "today", "tomorrow"
+  "jeff", "storyboard", "bandduder", "duder", "facebook", "instagram", "youtube", "tiktok", "tonight", "today", "tomorrow"
 ]);
 
 const SPAM = /\b(followers|crypto|bitcoin|\bnft\b|onlyfans|forex|click here|act now|make money|check my bio|promo package|buy likes|free likes)\b/i;
@@ -148,8 +148,8 @@ export type ParsedSocialInboxIngest = {
   receivedAt: Date;
 };
 
-const NOTICE = "Comments and DMs recorded for this band. Booking and venue messages come first. Approving a reply stays in StoryBoard. Nothing is sent to Facebook, Instagram, YouTube, or TikTok. Standing auto-rules are off.";
-const APPROVAL_NOTICE = "Selected replies are approved in StoryBoard. Nothing was sent.";
+const NOTICE = "Comments and DMs recorded for this band. Booking and venue messages come first. Approving a reply stays in BandDuder. Nothing is sent to Facebook, Instagram, YouTube, or TikTok. Standing auto-rules are off.";
+const APPROVAL_NOTICE = "Selected replies are approved in BandDuder. Nothing was sent.";
 
 const PLATFORM_LABEL: Record<SocialPlatform, string> = {
   facebook: "Facebook",
@@ -380,7 +380,7 @@ export function draftSocialInboxReply(input: {
 }): SocialInboxDraftText {
   const voice = input.voice === "stalemate" || input.voice === "rad_dad" || input.voice === "unknown" ? input.voice : "unknown";
   const manual = input.platform === "tiktok";
-  const reminder = "Manual reminder. StoryBoard does not reply on TikTok.";
+  const reminder = "Manual reminder. BandDuder does not reply on TikTok.";
   if (input.triage === "spam" || input.triage === "troll") {
     return {
       body: [input.triage === "spam" ? "No reply. Marked as spam." : "No reply. Marked as troll.", manual ? reminder : null].filter((line) => line != null).join("\n"),
@@ -437,7 +437,7 @@ export function parseSocialInboxCategory(value: unknown): SocialInboxCategory | 
 
 function rejectIngestSecrets(value: unknown, key = ""): void {
   if (key && SECRET_KEY.test(key)) {
-    throw new SocialInboxInputError("That inbox item includes a field StoryBoard will not store. Nothing was saved.");
+    throw new SocialInboxInputError("That inbox item includes a field BandDuder will not store. Nothing was saved.");
   }
   if (typeof value === "string" && inboxTextRejected(value)) {
     throw new SocialInboxInputError("That inbox item includes a secret, a token link, or a local path. Nothing was saved.");

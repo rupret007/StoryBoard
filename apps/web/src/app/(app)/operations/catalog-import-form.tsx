@@ -88,7 +88,7 @@ export function CatalogImportForm({ artistId, canManage }: { artistId: string | 
     <SurfaceCard>
       <h2 className="font-semibold">Import catalog JSON</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">
-        Choose or paste a local catalog export in <strong>app_api.json format</strong> or a Show Night <strong>show.json</strong> or official-set dump. Preview first, then apply to save the reviewed songs and setlists in this workspace. The default import includes songs from parked projects only when the export publishes them in its default selection. Guest sets require opt-in. StoryBoard never fetches a URL, sends a pitch, or publishes a post from an import.
+        Choose or paste a local catalog export in <strong>app_api.json format</strong> or a Show Night <strong>show.json</strong> or official-set dump. Preview first, then apply to save the reviewed songs and setlists in this workspace. The default import includes songs from parked projects only when the export publishes them in its default selection. Guest sets require opt-in. BandDuder never fetches a URL, sends a pitch, or publishes a post from an import.
       </p>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <label>
@@ -150,7 +150,7 @@ export function CatalogImportForm({ artistId, canManage }: { artistId: string | 
           {review.setlists.length ? (
             <ul className="mt-2 list-disc pl-5 text-[var(--text-secondary)]">
               {review.setlists.map((setlist) => (
-                <li key={setlist.name}>{setlist.name} — {setlist.itemCount} item{setlist.itemCount === 1 ? "" : "s"}</li>
+                <li key={setlist.name}>{setlist.name} - {setlist.itemCount} item{setlist.itemCount === 1 ? "" : "s"}</li>
               ))}
             </ul>
           ) : <p className="mt-2 text-[var(--text-muted)]">No setlist is planned from this payload.</p>}

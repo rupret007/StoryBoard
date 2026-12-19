@@ -95,7 +95,7 @@ test("turning on reply checks names the threads it reads and changes only this b
   const render = loadComponent(requests);
   const tree = render();
   assert.equal(text(button(tree)), "Turn on reply checks");
-  assert.match(text(tree), /Gmail threads StoryBoard started for this band's pitches/);
+  assert.match(text(tree), /Gmail threads BandDuder started for this band's pitches/);
   assert.deepEqual(requests, []);
   assert.deepEqual(bookingCopyLintViolations(text(tree)), []);
   button(tree).props.onClick();
@@ -151,7 +151,7 @@ test("Gmail read permission lost after loading gives the owner a reconnect actio
   assert.match(link.props.href, /authorize\?artistId=test-band&access=inbox_read$/);
   assert.equal(button(tree), undefined);
   const copy = text(tree);
-  assert.match(copy, /Give StoryBoard permission to read Gmail, then return to Approvals/);
+  assert.match(copy, /Give BandDuder permission to read Gmail, then return to Approvals/);
   assert.doesNotMatch(copy, /400|GMAIL_SCOPE_MISSING/);
   assert.deepEqual(bookingCopyLintViolations(copy), []);
   assert.equal(requests.length, 1);

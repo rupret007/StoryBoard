@@ -142,7 +142,7 @@ function expectedAttendance(input: OfferEvaluationInput, assumptions: string[]):
   const source = past.length >= 2 ? `attendance at ${past.length} past shows here`
     : past.length === 1 ? "attendance at the last show here, ±25%"
     : "the band’s saved typical draw, ±25%";
-  const paid = low === high ? String(low) : `${low}–${high}`;
+  const paid = low === high ? String(low) : `${low}-${high}`;
   assumptions.push(`Assumes ${paid} paid tickets based on ${source}, capped at the room’s ${capacity} capacity.`);
   return { low, high };
 }

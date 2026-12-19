@@ -67,7 +67,7 @@ function capacityFactor(input: VenueFitScoreInput) {
   if (min == null && max == null) return unknown("capacity", "Your target capacity is not set");
   const low = min ?? 0;
   const high = max ?? Infinity;
-  const target = min != null && max != null ? `${min}–${max}` : min != null ? `${min}+` : `up to ${max}`;
+  const target = min != null && max != null ? `${min}-${max}` : min != null ? `${min}+` : `up to ${max}`;
   if (capacity >= low && capacity <= high) return known("capacity", 1, `Capacity ${capacity} fits your ${target} target`);
   const near = capacity < low ? capacity >= low * 0.75 : capacity <= high * 1.25;
   return near

@@ -191,7 +191,7 @@ export function outboundPayloadProblem(issues: readonly IssueLike[]): string {
   if (path === "campaign.deliveryMode") return "its delivery choice is not recognized";
   if (path.startsWith("campaign")) {
     return issue.code === "unrecognized_keys"
-      ? "its campaign details include fields StoryBoard does not recognize"
+      ? "its campaign details include fields BandDuder does not recognize"
       : "its campaign details cannot be read";
   }
   if (path.startsWith("followUp")) return "its follow-up details are incomplete";
@@ -229,8 +229,8 @@ export function campaignFollowUpHasMalformedDate(payload: unknown): boolean {
 export function campaignFollowUpUnresolvedMessage(problems: readonly CampaignFollowUpProblem[]): string {
   const code = problems[0]?.code;
   const detail = code === "recipient_not_in_campaign" || code === "recipient_id_missing"
-    ? "StoryBoard could not find that recipient in its campaign to set one"
-    : "StoryBoard could not find its campaign to set one";
+    ? "BandDuder could not find that recipient in its campaign to set one"
+    : "BandDuder could not find its campaign to set one";
   return `${OUTBOUND_PAYLOAD_INVALID_PREFIX}: the follow-up date for a recipient is missing, and ${detail}. Nothing was sent.`;
 }
 

@@ -41,7 +41,7 @@ export function dateSlateHoldApproval(entry: DateSlateEntry, actor: { actorLabel
       reason: entry.reason,
       holdPlaced: false,
       sendsNothing: true,
-      nextStep: "If you approve, ask the venue for the date yourself and record the hold in Booking. StoryBoard does not place it. Approving re-checks the night and the venue first."
+      nextStep: "If you approve, ask the venue for the date yourself and record the hold in Booking. BandDuder does not place it. Approving re-checks the night and the venue first."
     },
     proposedBy: actor.actorLabel,
     actorOperatorId: actor.actorOperatorId

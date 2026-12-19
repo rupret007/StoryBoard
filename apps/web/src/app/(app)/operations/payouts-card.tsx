@@ -58,7 +58,7 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
       setList(next);
       setOpen(null);
       setNote("");
-      setStatus(`Recorded ${money(row.currency, row.amountMinor)} paid to ${row.memberName}. StoryBoard did not move any money.`);
+      setStatus(`Recorded ${money(row.currency, row.amountMinor)} paid to ${row.memberName}. BandDuder did not move any money.`);
       onPayoutChanged();
     } catch (cause) {
       setError(message(cause, "Check the payout list before trying again."));
@@ -87,7 +87,7 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
     <SurfaceCard>
       <section aria-labelledby="payouts-heading" data-testid="member-payouts">
         <h2 id="payouts-heading" className="font-semibold">Member payouts</h2>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">Each member&apos;s share of finalized shows. Record a payout after you pay someone. StoryBoard keeps the record; it does not move money.</p>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">Each member&apos;s share of finalized shows. Record a payout after you pay someone. BandDuder keeps the record; it does not move money.</p>
         {loadFailed ? <p role="alert" className="mt-3 text-sm text-amber-100">Payouts could not be loaded. <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reload payouts</button></p> : null}
         {list && !loadFailed ? (
           <>

@@ -43,7 +43,7 @@ export default async function NotificationsPage() {
           title="No band on this account"
           description="Create or join a band before changing notification settings. A blank page is not the same as empty settings."
           icon={<Bell className="h-6 w-6" />}
-          action={<Link href="/" className="sb-btn-secondary">Back to StoryBoard</Link>}
+          action={<Link href="/" className="sb-btn-secondary">Back to BandDuder</Link>}
         />
       </div>
     );
@@ -56,7 +56,7 @@ export default async function NotificationsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Notifications"
-        description="Control how StoryBoard reaches you for this artist. Email stays draft-based until you send from your inbox."
+        description="Control how BandDuder reaches you for this artist. Email stays draft-based until you send from your inbox."
       />
       <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />
     </div>

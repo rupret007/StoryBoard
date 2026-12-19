@@ -157,7 +157,7 @@ test("Today ranks real work, caps the list, counts the rest and prepares approva
   assert.equal(byKind.get("hold_expiring").href, `/booking?opportunity=${hold.id}#opportunity-${hold.id}`);
   assert.equal(byKind.get("hold_expiring").action, undefined);
   assert.match(byKind.get("booking_next_action").title, /: /);
-  assert.match(byKind.get("booking_next_action").detail, /StoryBoard will not|will not place the call|also need a person/);
+  assert.match(byKind.get("booking_next_action").detail, /BandDuder will not|will not place the call|also need a person/);
   assert.equal(byKind.get("booking_next_action").href, "/booking-inbox#next-on-bookings");
   // The overdue item fell off the capped list; check it on the uncapped candidates so the count is still locked.
   const uncapped = await ctx.today.candidates(artistId);

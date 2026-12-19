@@ -67,7 +67,7 @@ export class MockGoogleDriveAdapter implements GoogleDriveAdapter {
     return [
       {
         id: `${folderId}-doc1`,
-        name: "StoryBoard mock asset",
+        name: "BandDuder mock asset",
         webViewLink: `https://drive.mock/file/${folderId}`
       }
     ];
@@ -91,7 +91,7 @@ export class MockBandsintownAdapter implements BandsintownAdapter {
     return [
       {
         id: "mock-bit-e1",
-        title: `${artistIdentifier} — Mock Tour Night 1`,
+        title: `${artistIdentifier} - Mock Tour Night 1`,
         venueName: "Mock Hall",
         city: "Mockville",
         region: "MV",
@@ -100,7 +100,7 @@ export class MockBandsintownAdapter implements BandsintownAdapter {
       },
       {
         id: "mock-bit-e2",
-        title: `${artistIdentifier} — Mock Tour Night 2`,
+        title: `${artistIdentifier} - Mock Tour Night 2`,
         venueName: "Mock Basement",
         city: "Mockburg",
         startsAt: new Date(base.getTime() + 86400000 * 21).toISOString()

@@ -1,5 +1,5 @@
 export const PARSE_COUNT_INVALID_MESSAGE =
-  "Enter a whole number. StoryBoard will not invent a count.";
+  "Enter a whole number. BandDuder will not invent a count.";
 
 export type ParseCountResult =
   | { ok: true; value: number | null }

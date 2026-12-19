@@ -44,7 +44,7 @@ test("empty Home and Show Day name the next step, and Ask Manager uses plain boo
   await page.goto("/");
   await page.getByTestId("band-tab-more").click();
   await page.getByTestId("nav-ask-manager").filter({ visible: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Ask Manager" });
+  const drawer = page.getByRole("dialog", { name: "Ask Duder" });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByTestId("ask-manager-starters").getByRole("button", { name: "What's in the booking pipeline?" })).toBeVisible();
   await drawer.getByRole("button", { name: "What's in the booking pipeline?" }).click();

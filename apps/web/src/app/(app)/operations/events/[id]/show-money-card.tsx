@@ -331,7 +331,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
               <Link className="sb-btn-secondary inline-flex min-h-11 items-center" href={`/operations/events/${view.event.id}/invoice`}>Open invoice draft</Link>
               <Link className="sb-btn-secondary inline-flex min-h-11 items-center" href={`/operations/events/${view.event.id}/invoice?kind=deposit_request`}>Deposit request draft</Link>
             </div>
-            <p className="text-xs text-[var(--text-muted)]">Drafts only. StoryBoard does not send invoices or take payments.</p>
+            <p className="text-xs text-[var(--text-muted)]">Drafts only. BandDuder does not send invoices or take payments.</p>
           </div>
         ) : canManage ? <p className="text-sm text-[var(--text-secondary)]">Confirm the show to draft an invoice.</p> : null}
       </SurfaceCard>

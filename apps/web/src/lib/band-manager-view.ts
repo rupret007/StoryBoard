@@ -176,7 +176,7 @@ export function showDayZoneNote(timezone: string | null | undefined) {
 }
 
 export function showClock(value: string | null | undefined, timezone: string | null | undefined) {
-  if (!value) return "—";
+  if (!value) return "-";
   const instant = new Date(value);
   if (!Number.isFinite(instant.getTime())) return "Invalid";
   const zone = validZone(timezone) ?? "UTC";
@@ -364,7 +364,7 @@ export function formatShowSheet(input: ShowSheetInput) {
   for (const [label, value] of clocks) {
     if (!recordedSheetLine(value)) continue;
     const time = showClock(value, zone);
-    if (!time || time === "—" || time === "Invalid") continue;
+    if (!time || time === "-" || time === "Invalid") continue;
     lines.push(`${label}: ${time}`);
   }
   const contact = recordedSheetLine(input.contactName);

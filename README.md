@@ -1,19 +1,31 @@
-# StoryBoard
+# BandDuder
 
 [![Quality](https://github.com/rupret007/StoryBoard/actions/workflows/quality.yml/badge.svg)](https://github.com/rupret007/StoryBoard/actions/workflows/quality.yml)
 
-StoryBoard is a phone-first manager for a working band. One workspace per band:
-what needs you today, who you are booking, what a venue offered, the night of
-the show, and the set on stage. **Public repo:**
-[github.com/rupret007/StoryBoard](https://github.com/rupret007/StoryBoard).
+**Every band needs a Duder.** BandDuder is your all-in-one AI band management
+platform. One workspace per band: what needs you today, who you are booking,
+what a venue offered, the night of the show, and the set on stage.
+
+**Public repo and infrastructure identifiers remain StoryBoard** pending a
+phased cutover. Clone and deploy still use
+[github.com/rupret007/StoryBoard](https://github.com/rupret007/StoryBoard),
+`@storyboard/*` packages, `STORYBOARD_*` env vars, and related service names.
+See [`docs/DOMAIN_MIGRATION_PLAN.md`](docs/DOMAIN_MIGRATION_PLAN.md).
 
 It is built so any band can run the day from a phone, starting with the pilot
 bands and ready for the next one. Each band is its own workspace. Switching
 bands switches shows, money, drafts, and the calendar feed with it.
 
 **Drafts only.** Pitches, counters, advance mail, settlement notes, and social
-posts stay drafts until a person approves them. StoryBoard does not auto-send
+posts stay drafts until a person approves them. BandDuder does not auto-send
 or auto-post.
+
+## Meet Duder
+
+Duder is the AI band manager inside BandDuder. Ask Duder from Manager or from
+the Ask Duder control. Duder recommends, drafts, and waits. A person still
+approves anything that leaves the building. Duder stays inside the open band
+and the signed-in role. See [`docs/DUDER_PERSONALITY.md`](docs/DUDER_PERSONALITY.md).
 
 Try a production-built local demo with
 [the container bundle](#docker-quickstart). For source development, use
@@ -56,12 +68,12 @@ is the [band-manager quickstart](docs/band-manager-quickstart.md).
   Drive, or social work. Adapters are mock until configured.
   The **Market pitch** card on Manager answers who can be pitched in this
   market today, who needs a follow-up, and what is blocking the rest, from
-  recorded rooms and with no model call. Ask StoryBoard answers the same
+  recorded rooms and with no model call. Ask Duder answers the same
   question the same way. It also answers a social status question from this
   band's posts, approvals, receipts, and promotion-kit tasks, with no model
   call and no post. It only reads; open the linked record to act.
 - **Network.** Bands, promoters, venue people, and scene folks worth knowing.
-  StoryBoard ranks who to talk to and drafts a hello or a nudge for Approvals. Owners of multiple bands see a generic overlap warning when a recipient matches open or recent outreach in another band they own.
+  BandDuder ranks who to talk to and drafts a hello or a nudge for Approvals. Owners of multiple bands see a generic overlap warning when a recipient matches open or recent outreach in another band they own.
   Nothing is sent until a person approves and sends it. The Gmail banner shows
   the selected sender or asks you to connect or reconnect before sending.
   Band Gmail needs compose permission to send. Inbox reading is a separate
@@ -92,12 +104,13 @@ Prerequisites: **Node 22.22.x**, **pnpm 10.x** (via Corepack), **Docker** with C
 cd /path/to/StoryBoard
 corepack enable && corepack prepare pnpm@10.32.0 --activate
 cp .env.example .env
-pnpm install   # runs prepare → builds @storyboard/shared into dist/
+pnpm install   # runs prepare, then builds @storyboard/shared into dist/
 pnpm infra:up  # Postgres 16 + Redis 7
 pnpm db:generate
 pnpm db:migrate
 # local-only Dev login: set AUTH_DEV_BYPASS=true in .env, then seed its owner
 pnpm db:seed
+pnpm demo:seed    # optional fictional Demo Band workspace
 pnpm dev
 ```
 
@@ -113,10 +126,12 @@ variables for real sign-in, or set `AUTH_DEV_BYPASS=true` in `.env` and run
 `pnpm db:seed` for the local-only **Dev login**. Do not enable dev bypass on an
 internet-facing deployment.
 
-- Web: http://localhost:3000 — Google (or Dev login). New operators without a
+- Web: http://localhost:3000. Use Google or Dev login. New operators without a
   band go through **onboarding** (name the band, or paste an invite). Owners
   invite bandmates and start another band from **Team**. Then: Today, Show day,
-  Venues, Booking, Approvals, and the rest of the shell.
+  Venues, Booking, Approvals, and the rest of the shell. The sign-in screen
+  shows the BandDuder mark. After sign-in, Ask Duder is available to owners
+  and members.
 - API: http://localhost:4000/health
 
 The web app loads the repo-root `.env` via `apps/web/next.config.ts` so
@@ -267,14 +282,18 @@ and examples.
 
 ## Read next
 
-- [`docs/README.md`](docs/README.md) — documentation index by task
-- [`docs/band-manager-quickstart.md`](docs/band-manager-quickstart.md) — one page for the day
-- [`AGENTS.md`](AGENTS.md) — concise rules for coding agents
-- [`DESIGN.md`](DESIGN.md) — visual system to read before UI changes
-- [`docs/codex-handoff.md`](docs/codex-handoff.md) — delivery log for coding agents
-- [`docs/developer-runbook.md`](docs/developer-runbook.md) — setup, validation, release
+- [`docs/README.md`](docs/README.md): documentation index by task
+- [`docs/band-manager-quickstart.md`](docs/band-manager-quickstart.md): one page for the day
+- [`docs/BRANDING.md`](docs/BRANDING.md): BandDuder identity and visual system
+- [`docs/DUDER_PERSONALITY.md`](docs/DUDER_PERSONALITY.md): Duder voice and action states
+- [`docs/DOMAIN_MIGRATION_PLAN.md`](docs/DOMAIN_MIGRATION_PLAN.md): kept StoryBoard identifiers and cutover plan
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): operational today versus planned work
+- [`AGENTS.md`](AGENTS.md): concise rules for coding agents
+- [`DESIGN.md`](DESIGN.md): visual system to read before UI changes
+- [`docs/codex-handoff.md`](docs/codex-handoff.md): delivery log for coding agents
+- [`docs/developer-runbook.md`](docs/developer-runbook.md): setup, validation, release
 - [`docs/architecture.md`](docs/architecture.md) and
-  [`docs/domain-model.md`](docs/domain-model.md) — system and data boundaries
-- [`docs/band-pilot.md`](docs/band-pilot.md) — pilot preparation for two named bands
-- [`.cursor/plans/storyboard-master-plan.md`](.cursor/plans/storyboard-master-plan.md)
-  — historical roadmap only; do not treat it as current scope
+  [`docs/domain-model.md`](docs/domain-model.md): system and data boundaries
+- [`docs/band-pilot.md`](docs/band-pilot.md): pilot preparation for two named bands
+- [`.cursor/plans/storyboard-master-plan.md`](.cursor/plans/storyboard-master-plan.md):
+  historical roadmap only; do not treat it as current scope

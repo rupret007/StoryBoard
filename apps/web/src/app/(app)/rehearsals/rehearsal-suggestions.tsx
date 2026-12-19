@@ -70,7 +70,7 @@ export function FindRehearsalTime({ artistId, timezone, onPick, saving }: {
       {loading ? <p role="status" className="mt-3 text-sm">Finding open times…</p> : null}
       {error ? <p role="alert" className="mt-3 text-sm text-red-300 [overflow-wrap:anywhere]">{error}</p> : null}
       {result && !result.suggestions.length ? <p role="status" className="mt-3 text-sm">
-        No open times in this range — {result.skipped.away} days had someone away, {result.skipped.busy} were already booked.
+        No open times in this range - {result.skipped.away} days had someone away, {result.skipped.busy} were already booked.
       </p> : null}
       {result?.suggestions.length ? <ul aria-label="Open rehearsal times" className="mt-3 space-y-2">
         {result.suggestions.map((slot) => <li key={slot.startsAt}>

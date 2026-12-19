@@ -25,7 +25,7 @@ const CATEGORY: Record<ReplyTriageCategory, { priority: number; label: string; n
   unknown: { priority: 70, label: "Unclear", nextStep: "Read it and decide what it is.", needsPerson: true },
   bounce: { priority: 50, label: "Bounced", nextStep: "The address bounced. Find a better contact.", needsPerson: true },
   decline: { priority: 30, label: "Passed", nextStep: "They passed. Close the booking or note when to try again.", needsPerson: true },
-  opt_out: { priority: 0, label: "Opted out", nextStep: "Recorded. StoryBoard will not pitch them again.", needsPerson: false },
+  opt_out: { priority: 0, label: "Opted out", nextStep: "Recorded. BandDuder will not pitch them again.", needsPerson: false },
   out_of_office: { priority: 0, label: "Out of office", nextStep: "No action needed.", needsPerson: false },
   automated: { priority: 0, label: "Automatic message", nextStep: "No action needed.", needsPerson: false }
 };
@@ -161,7 +161,7 @@ export function replyStarterDraft(
 ): { subject: string; body: string } | null {
   const line = STARTER_LINES[category];
   if (!line) return null;
-  const original = values.subject?.trim().replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || `Booking — ${values.artistName}`;
+  const original = values.subject?.trim().replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "") || `Booking - ${values.artistName}`;
   const greeting = values.contactName?.trim() ? `Hi ${values.contactName.trim()},` : "Hi,";
   return { subject: `Re: ${original}`, body: `${greeting}\n\n${line}\n\nThanks,\n${values.artistName}` };
 }

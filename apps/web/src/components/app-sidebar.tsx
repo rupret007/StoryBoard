@@ -28,10 +28,8 @@ import {
   MapPinned,
   Music,
   Menu,
-  MessageSquare,
   Search,
   ShieldCheck,
-  Sparkles,
   SquareKanban,
   Terminal,
   UserCog,
@@ -41,6 +39,7 @@ import {
 import { useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   APP_NAV_LABELS,
+  DUDER_LABELS,
   approvalCountBadgeText,
   mobileNavClusterActive,
   mobileNavClusterRows,
@@ -49,6 +48,8 @@ import {
   type AppNavLink,
   type MobileNavScreen
 } from "@storyboard/shared";
+import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
+import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { OPEN_ASK_MANAGER_EVENT } from "@/components/mobile/command-palette-items";
 import { BandSwitcher, OperatorSession } from "@/components/operator-session";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
@@ -183,8 +184,8 @@ function AskNavButton({ onNavigate }: { onNavigate?: () => void }) {
         window.dispatchEvent(new Event(OPEN_ASK_MANAGER_EVENT));
       }}
     >
-      <MessageSquare className="h-4 w-4 shrink-0 opacity-80" aria-hidden />
-      <span className="flex-1 truncate text-left">Ask Manager</span>
+      <DuderAvatar size="sm" className="h-8 w-8 shrink-0 rounded-full" />
+      <span className="flex-1 truncate text-left">{DUDER_LABELS.ask}</span>
     </button>
   );
 }
@@ -331,9 +332,9 @@ export function AppSidebar({ approvalAttention, operatorEmail, memberships, curr
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface-1)] lg:flex">
-      <div className="flex items-center gap-3 border-b border-[var(--border)] px-5 py-6">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-muted)] text-[var(--accent)]"><Sparkles className="h-5 w-5" aria-hidden /></div>
-        <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">StoryBoard</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
+      <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-6">
+        <BandDuderLogo compact className="h-9 w-9 shrink-0 rounded-xl" />
+        <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold tracking-tight text-[var(--text-primary)]">BandDuder</p><p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p></div>
         <button type="button" className={chromeIconButtonClass} aria-label="Open command" data-testid="command-box-trigger" onClick={() => dispatchChrome("storyboard:open-command")}>
           <Terminal className="h-5 w-5" aria-hidden />
         </button>
@@ -412,9 +413,12 @@ export function MobileAppNav({ approvalAttention, operatorEmail, memberships, cu
     <>
       <header className="sticky top-0 z-20 mt-5 flex min-h-16 min-w-0 flex-col gap-2 overflow-x-hidden border-b border-[var(--border)] bg-[var(--canvas)]/95 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] backdrop-blur sm:mx-2 sm:mt-8 md:mx-6 lg:hidden">
         <div className="flex min-w-0 items-center justify-between gap-2">
-          <div className="min-w-0 flex-1 pr-3">
-            <p className="text-sm font-semibold text-[var(--text-primary)]">StoryBoard</p>
-            <p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p>
+          <div className="flex min-w-0 flex-1 items-center gap-2 pr-3">
+            <BandDuderLogo compact className="h-8 w-8 shrink-0 rounded-lg" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[var(--text-primary)]">BandDuder</p>
+              <p className="truncate text-xs text-[var(--text-muted)]" title={bandName}>{bandName}</p>
+            </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
           <Link href="/approvals" aria-label={`Approvals: ${mobileLabel}`} title={mobileLabel} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-semibold ${approvalAttention?.attentionTotal === 0 ? "border-[var(--border)] bg-[var(--surface-1)] text-[var(--text-muted)]" : attentionTone(approvalAttention)}`}>

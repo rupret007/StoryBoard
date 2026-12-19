@@ -55,7 +55,7 @@ export function CommandBar({ artistId }: { artistId?: string }) {
   return (
     <section
       className="rounded-[var(--radius-xl)] border border-cyan-500/20 bg-[var(--surface-1)]/95 p-4 shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)] md:px-5"
-      aria-label="StoryBoard command"
+      aria-label="BandDuder command"
     >
       <div className="mb-2 flex items-center gap-2 text-[var(--text-primary)]">
         <Terminal className="h-4 w-4 text-[var(--accent)]" aria-hidden />
@@ -70,7 +70,7 @@ export function CommandBar({ artistId }: { artistId?: string }) {
         onSubmit={(e) => void run(e)}
       >
         <label className="sr-only" htmlFor="sb-command">
-          StoryBoard command
+          BandDuder command
         </label>
         <div className="relative flex-1">
           <Sparkles className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />

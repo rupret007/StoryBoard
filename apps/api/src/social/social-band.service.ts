@@ -473,7 +473,7 @@ export class SocialBandService {
   }
 
   private readSelection(payload: string): { scopes: string[]; userAccessToken?: string; pages: MetaPageCandidate[] } {
-    if (!this.secretBox.configured()) throw new BadRequestException("StoryBoard cannot read the saved Page list.");
+    if (!this.secretBox.configured()) throw new BadRequestException("BandDuder cannot read the saved Page list.");
     const stored = this.secretBox.decryptJson<{ scopes?: string[]; userAccessToken?: string; pages?: MetaPageCandidate[] }>(payload);
     return {
       scopes: stored.scopes ?? [],

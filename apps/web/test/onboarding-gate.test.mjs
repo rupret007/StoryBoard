@@ -44,6 +44,8 @@ function onboarding(canCreateFirstWorkspace) {
           return response.promise;
         }
       };
+      if (name === "@/components/brand/BandDuderLogo") return { BandDuderLogo: () => null };
+      if (name === "@/components/brand/DuderAvatar") return { DuderAvatar: () => null };
       return require(name);
     }
   });
@@ -62,7 +64,7 @@ function onboarding(canCreateFirstWorkspace) {
   };
 }
 
-const inviteOnlyNote = "StoryBoard is invite-only. Ask a band owner for an invitation link, then paste it below.";
+const inviteOnlyNote = "BandDuder is invite-only. Ask a band owner for an invitation link, then paste it below.";
 
 test("eligible operators see the new band and accept-invite forms", () => {
   const gate = onboarding(true);

@@ -60,7 +60,7 @@ test("catalog import defaults to the live band and dry-run reconcile creates not
   assert.equal(plan.setlists.length, 2);
   assert.equal(plan.setlists[0]?.name, "Vault setlist-ready");
   assert.deepEqual(plan.setlists[0]?.items.map((item) => item.label), ["Harbor Lights"]);
-  assert.equal(plan.setlists[1]?.name, "Rad Dad — official set");
+  assert.equal(plan.setlists[1]?.name, "Rad Dad - official set");
   assert.deepEqual(plan.setlists[1]?.items.map((item) => item.label), ["Harbor Lights"]);
   assert.equal(plan.counts.parkedSkipped, 1);
   assert.equal(plan.counts.guestSetsSkipped, 1);
@@ -106,7 +106,7 @@ test("parked catalog and guest sets stay opt-in and stay on the current artist",
   assert.ok(plan.songs.some((song) => song.title === "Trailer Sketch"));
   assert.ok(plan.songs.some((song) => song.title === "Dirty Sketch"));
   assert.ok(!plan.songs.some((song) => song.title === "Solo Sketch"));
-  assert.ok(plan.setlists.some((setlist) => setlist.name === "Stalemate — guest set"));
+  assert.ok(plan.setlists.some((setlist) => setlist.name === "Stalemate - guest set"));
   assert.match(plan.setlists.find((setlist) => setlist.name.startsWith("Stalemate"))?.notes ?? "", /current artist only/i);
 });
 
@@ -195,7 +195,7 @@ test("Manager records from a Vault plan stay live-band only", () => {
 
 test("published default-live setlist is labeled as the slice and keeps parked-named projects on the current artist", () => {
   const plan = shared.planCatalogImport({ vault: vaultFixture }, { workspaceLabels: true });
-  assert.equal(plan.setlists[0]?.name, "Imported setlist — default live");
+  assert.equal(plan.setlists[0]?.name, "Imported setlist - default live");
   assert.match(plan.setlists[0]?.notes ?? "", /setlist_ready_default_import|default_live/i);
   assert.match(plan.setlists[0]?.notes ?? "", /for this workspace only.*Importing sends no pitches/i);
   assert.ok(plan.songs.some((song) => song.title === "Everyday" && song.project === "Stalemate"));
@@ -238,7 +238,7 @@ test("Show Night does not mint Vault-excluded or unknown titles when a Vault cat
   const showNightOnly = shared.planCatalogImport({ showNight: showNightFixture });
   assert.deepEqual(showNightOnly.songs.map((song) => song.title).sort(), ["Cover Example", "Harbor Lights"]);
   assert.equal(showNightOnly.songs.every((song) => song.origin === "show_night"), true);
-  assert.equal(showNightOnly.setlists[0]?.name, "Rad Dad — official set");
+  assert.equal(showNightOnly.setlists[0]?.name, "Rad Dad - official set");
   assert.deepEqual(showNightOnly.setlists[0]?.items.map((item) => item.label), ["Harbor Lights", "Cover Example"]);
 });
 
@@ -492,7 +492,7 @@ test("catalog status names Vault, Show Night, demo, and manual rows without call
   assert.equal(overlapPlan.songs.every((song) => song.origin === "vault"), true);
   assert.equal(overlapPlan.setlists.length, 2);
   assert.equal(overlapPlan.setlists[0]?.name, "Vault default-live");
-  assert.equal(overlapPlan.setlists[1]?.name, "Rad Dad — official set");
+  assert.equal(overlapPlan.setlists[1]?.name, "Rad Dad - official set");
   const overlapStatus = shared.describeWorkspaceCatalogStatus({
     songs: overlapPlan.songs.map((song) => ({ sourceKey: song.sourceKey })),
     setlists: overlapPlan.setlists.map((setlist) => ({ sourceKey: setlist.sourceKey }))
@@ -601,7 +601,7 @@ test("Show Night official-set dump honors the official slug and refuses suggesti
   assert.equal(shared.catalogWorkspaceUsesVaultFraming(leftoverStatus), true);
 
   const guests = shared.planCatalogImport({ showNight: officialSetDump, includeGuestSets: true }, { workspaceLabels: true });
-  const guestSet = guests.setlists.find((setlist) => setlist.name === "Example Guests — guest set");
+  const guestSet = guests.setlists.find((setlist) => setlist.name === "Example Guests - guest set");
   assert.ok(guestSet);
   assert.match(guestSet.notes ?? "", /current artist only/i);
 
@@ -656,7 +656,7 @@ test("catalog:import CLI dry-runs app_api, requires an apply target, and rejects
   assert.equal(dryRun.status, 0, dryRun.stderr);
   assert.match(dryRun.stdout, /Catalog import dry-run/);
   assert.match(dryRun.stdout, /planned songs 3/);
-  assert.match(dryRun.stdout, /setlist Imported setlist — default live \(3 items\)/);
+  assert.match(dryRun.stdout, /setlist Imported setlist - default live \(3 items\)/);
   assert.match(dryRun.stdout, /song Example Opener \(vault:catalog_import_v1:TEST-001\)/);
   assert.match(dryRun.stdout, /song Example Bridge \(vault:catalog_import_v1:TEST-002\)/);
   assert.match(dryRun.stdout, /song Example Closer \(vault:catalog_import_v1:TEST-003\)/);

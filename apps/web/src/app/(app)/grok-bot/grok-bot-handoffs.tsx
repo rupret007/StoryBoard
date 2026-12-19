@@ -380,7 +380,7 @@ export function GrokBotHandoffs({ artistId, initial, suggestions }: { artistId: 
               return (
               <li key={row.id} className="space-y-2 rounded-lg border border-white/10 p-3">
                 <p className="text-sm font-medium">{KIND_TEXT[row.kind]}: {row.summary}</p>
-                <p className="text-xs text-slate-300">{statusText}{row.suggestedByApp ? " · suggested by StoryBoard" : ""}</p>
+                <p className="text-xs text-slate-300">{statusText}{row.suggestedByApp ? " · suggested by Duder" : ""}</p>
                 {row.briefing ? (
                   <details className="text-xs">
                     <summary className="min-h-11 cursor-pointer content-center">Briefing for Grok Bot</summary>

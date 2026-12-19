@@ -1,11 +1,11 @@
 import type { RehearsalConflict } from "@/lib/rehearsals";
 
 export function dateRangeLabel(startsOn: string, endsOn: string) {
-  return startsOn === endsOn ? startsOn : `${startsOn} – ${endsOn}`;
+  return startsOn === endsOn ? startsOn : `${startsOn} - ${endsOn}`;
 }
 
 export function recurringConflictLabel(memberName: string, summary: string) {
-  return `${memberName} — away (${summary.charAt(0).toLowerCase()}${summary.slice(1)})`;
+  return `${memberName} - away (${summary.charAt(0).toLowerCase()}${summary.slice(1)})`;
 }
 
 export const conflictWarningStyle = "rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-100";

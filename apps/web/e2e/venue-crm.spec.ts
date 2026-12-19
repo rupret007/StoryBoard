@@ -120,7 +120,7 @@ test("a held date leads from Today, Venues and Holds to an explicit show confirm
   await expect(today).toHaveAttribute("href", href);
   await today.click();
   await expect(review.getByLabel("Show date")).toHaveValue(date);
-  await expect(review).toContainText("StoryBoard saves the show here. Nothing is sent to the venue.");
+  await expect(review).toContainText("BandDuder saves the show here. Nothing is sent to the venue.");
 
   await page.goto("/booking-loop");
   const fromWeeklyLoop = page.getByRole("link", { name: /Example held show/ });

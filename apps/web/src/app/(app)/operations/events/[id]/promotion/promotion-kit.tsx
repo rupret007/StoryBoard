@@ -81,7 +81,7 @@ export function PromotionKit({ artistId, endpoint, canManage, initial, activeSte
     <>
       <SurfaceCard>
         <p className="text-sm text-[var(--text-secondary)]">{kit.startLabel}</p>
-        <p className="mt-2 text-sm">Review these drafts in Approvals before using them. StoryBoard keeps promotion in the app.</p>
+        <p className="mt-2 text-sm">Review these drafts in Approvals before using them. BandDuder keeps promotion in the app.</p>
         {needsRefresh ? <p className="mt-2 text-sm text-amber-100">Show details changed. Prepare a fresh draft for review.</p> : null}
         {approval?.status === "rejected" ? <p className="mt-2 text-sm text-amber-100">This draft was set aside. Review the details before preparing it again.</p> : null}
         {approval && approval.status !== "rejected" ? (

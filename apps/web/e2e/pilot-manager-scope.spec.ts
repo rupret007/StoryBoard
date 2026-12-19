@@ -32,7 +32,7 @@ test("a stale Manager tab keeps intake, chat, reads, and cadence in its displaye
 
   await selectBand(artistA);
   await page.goto("/manager");
-  await expect(page.getByRole("heading", { name: "Tell StoryBoard enough to manage the tradeoffs", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tell Duder what matters to your band", exact: true })).toBeVisible();
   await page.getByLabel("Home market", { exact: true }).fill("Chicago, IL");
   const ambition = `Keep band A's pilot facts separate ${suffix}`;
   const memberName = `E2E Manager performer ${suffix}`;

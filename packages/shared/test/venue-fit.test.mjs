@@ -14,10 +14,10 @@ const reason = (kind, result) => result.reasons.filter((entry) => entry.kind ===
 
 test("capacity explains known matches, misses, unknown targets and one-sided targets", () => {
   for (const [capacity, ok, text] of [
-    [150, true, "Capacity 150 fits your 150–300 target"],
-    [300, true, "Capacity 300 fits your 150–300 target"],
-    [80, false, "Capacity 80 is below your 150–300 target"],
-    [900, false, "Capacity 900 is above your 150–300 target"],
+    [150, true, "Capacity 150 fits your 150-300 target"],
+    [300, true, "Capacity 300 fits your 150-300 target"],
+    [80, false, "Capacity 80 is below your 150-300 target"],
+    [900, false, "Capacity 900 is above your 150-300 target"],
     [null, null, "Capacity unknown"]
   ]) assert.deepEqual(reason("capacity", fit({ capacity })), [[ok, text]]);
   assert.deepEqual(reason("capacity", fit({}, {}, { ...profile, targetCapacityMin: null, targetCapacityMax: null })),
@@ -39,16 +39,16 @@ test("market respects country, uses region first and falls back to city", () => 
 test("drive handles both thresholds and leaves out missing estimates", () => {
   for (const [minutes, expected] of [
     [null, []], [40, [[true, "About 40 min from home"]]], [120, [[true, "About 2 h from home"]]],
-    [180, [[true, "About 3 h from home"]]], [181, [[null, "About 3 h drive — pair with nearby dates"]]],
-    [300, [[null, "About 5 h drive — pair with nearby dates"]]],
-    [360, [[null, "About 6 h drive — pair with nearby dates"]]], [361, [[false, "Over 6 h drive"]]]
+    [180, [[true, "About 3 h from home"]]], [181, [[null, "About 3 h drive - pair with nearby dates"]]],
+    [300, [[null, "About 5 h drive - pair with nearby dates"]]],
+    [360, [[null, "About 6 h drive - pair with nearby dates"]]], [361, [[false, "Over 6 h drive"]]]
   ]) assert.deepEqual(reason("drive", fit({ driveMinutesFromBase: minutes })), expected);
 });
 
 test("contact and history show recorded evidence", () => {
   assert.deepEqual(reason("contact", fit()), [[true, "Booking email on file"]]);
   assert.deepEqual(reason("contact", fit({}, { hasBookingEmail: false, hasWebsite: true })),
-    [[null, "No booking email yet — check the venue website"]]);
+    [[null, "No booking email yet - check the venue website"]]);
   assert.deepEqual(reason("contact", fit({}, { hasBookingEmail: false })), [[false, "No way to reach the booker yet"]]);
   assert.deepEqual(reason("history", fit()), []);
   assert.deepEqual(reason("history", fit({}, { playedBefore: true, activeStage: "conversation", lastPitchedAt: pitched })),

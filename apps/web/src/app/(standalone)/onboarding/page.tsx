@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 import { SignInGate } from "@/components/sign-in-gate";
 import { ApiHttpError, serverApiFetch } from "@/lib/api-server";
 import { InviteClient } from "./invite-client";
@@ -16,8 +17,8 @@ export default async function StandaloneOnboardingPage({ searchParams }: {
       return <SignInGate showDevLogin={process.env.AUTH_DEV_BYPASS === "true"}
         {...(inviteToken ? { inviteToken } : {})} authError={Boolean(params.authError)} />;
     }
-    return <main className="mx-auto max-w-md p-8"><h1>Unable to check your sign-in</h1>
-      <p>Your invitation is still in this link. Try again when StoryBoard is reachable.</p>
+    return <main className="mx-auto max-w-md p-8"><BandDuderLogo compact className="mb-4 h-10 w-10 rounded-xl" /><h1>Unable to check your sign-in</h1>
+      <p>Your invitation is still in this link. Try again when BandDuder is reachable.</p>
       <a href={inviteToken ? `/onboarding?invite=${encodeURIComponent(inviteToken)}` : "/onboarding"}>Try again</a>
     </main>;
   }

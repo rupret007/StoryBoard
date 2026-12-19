@@ -432,7 +432,7 @@ export function validateEnv(config: Record<string, unknown>): StoryboardEnv {
       .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
       .join("; ");
     throw new Error(
-      `StoryBoard env validation failed. Copy .env.example to .env and adjust. ${detail}`
+      `BandDuder env validation failed. Copy .env.example to .env and adjust. ${detail}`
     );
   }
   return parsed.data;

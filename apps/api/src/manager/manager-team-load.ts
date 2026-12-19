@@ -218,7 +218,7 @@ export function deterministicManagerTeamLoad(input: { members: ManagerTeamLoadMe
     ...(missingDates ? [{ code: "dates_missing", detail: `${missingDates} open task${missingDates === 1 ? " has" : "s have"} no due date, so near-term pressure is incomplete.`, nextAction: "Give real commitments credible dates or deliberately leave non-commitments unscheduled.", evidenceIds: open.filter((task) => !task.dueAt).map((task) => task.id).slice(0, 8) }] : [])
   ];
   const summary = !members.length
-    ? "StoryBoard cannot review team workload until the working lineup is recorded."
+    ? "BandDuder cannot review team workload until the working lineup is recorded."
     : `${open.length} open task${open.length === 1 ? " is" : "s are"} recorded: ${assignedCount} resolve to active members and ${unassigned.length} still need ownership review. ${availabilityKnown} of ${members.length} active member${members.length === 1 ? " has" : "s have"} a current capacity check-in.${concentrated ? " Recorded work is concentrated with one member." : ""}`;
   const nextAction = suggestions[0]
     ? `Review whether ${suggestions[0].memberName} should own “${suggestions[0].taskTitle}”; the role match is evidence, not an automatic assignment.`

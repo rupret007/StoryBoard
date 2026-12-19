@@ -165,7 +165,7 @@ export class WorkflowTelegramService {
     }
 
     const token = this.botToken();
-    const header = `[StoryBoard] ${artist.name}\n\n`;
+    const header = `[BandDuder] ${artist.name}\n\n`;
     const fullText = `${header}${input.text}`.slice(0, 4000);
 
     let sendResult: TelegramSendMessageResult;
@@ -246,11 +246,11 @@ export class WorkflowTelegramService {
     actionType: string;
   }): Promise<void> {
     const text = [
-      `Why: Approval execution failed — needs immediate attention.`,
+      `Why: Approval execution failed - needs immediate attention.`,
       "",
       `Approval: ${input.title}`,
       `Action: ${input.actionType}`,
-      `Open StoryBoard to inspect and reconcile it. Check the provider before preparing any replacement; do not retry an uncertain write.`
+      `Open BandDuder to inspect and reconcile it. Check the provider before preparing any replacement; do not retry an uncertain write.`
     ].join("\n");
     await this.sendUrgent({
       artistId: input.artistId,

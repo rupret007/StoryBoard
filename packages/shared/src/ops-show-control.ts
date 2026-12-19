@@ -459,7 +459,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: "Booking records are unavailable. StoryBoard will not send a pitch; a person still books.",
+      nextAction: "Booking records are unavailable. BandDuder will not send a pitch; a person still books.",
       href: "/booking",
       code: "booking_unavailable"
     };
@@ -475,7 +475,7 @@ function projectBooking(input: OpsShowControlInput, now: Date): OpsShowControl["
       stage: null,
       title: null,
       opportunityId: null,
-      nextAction: "No open booking work is recorded. StoryBoard will not send a pitch; a person still books.",
+      nextAction: "No open booking work is recorded. BandDuder will not send a pitch; a person still books.",
       href: "/booking",
       code: "booking_empty"
     };
@@ -505,7 +505,7 @@ function projectNextAction(
   if (!input.eventsAvailable) {
     return navigateAction(
       "refresh_ops",
-      "Refresh Band operations. StoryBoard will not guess the live show from incomplete records.",
+      "Refresh Band operations. BandDuder will not guess the live show from incomplete records.",
       "/operations"
     );
   }
@@ -522,7 +522,7 @@ function projectNextAction(
     if (!afterShowFactsRecorded(selected.event)) {
       return navigateAction(
         "review_overdue_gig",
-        `${selected.event.title} is still open after its recorded show window. Open after-show wrap-up to record attendance, money, lessons, and the relationship outcome; StoryBoard will not invent a result and will not close the gig automatically.`,
+        `${selected.event.title} is still open after its recorded show window. Open after-show wrap-up to record attendance, money, lessons, and the relationship outcome; BandDuder will not invent a result and will not close the gig automatically.`,
         `/operations/events/${selected.event.id}`
       );
     }
@@ -557,7 +557,7 @@ function projectNextAction(
   if (!selected && booking.availability === "empty") {
     return navigateAction(
       "record_gig",
-      "Record a dated draft, hold, or confirmed gig when it is known. StoryBoard will not invent a live schedule.",
+      "Record a dated draft, hold, or confirmed gig when it is known. BandDuder will not invent a live schedule.",
       opsWorkspaceHref({ tab: "events" }),
       { tab: "events" }
     );
@@ -566,7 +566,7 @@ function projectNextAction(
   if (!selected && booking.availability === "unavailable") {
     return navigateAction(
       "record_gig",
-      "Record a dated gig when it is known. The booking list could not be loaded; StoryBoard will not invent outreach.",
+      "Record a dated gig when it is known. The booking list could not be loaded; BandDuder will not invent outreach.",
       opsWorkspaceHref({ tab: "events" }),
       { tab: "events" }
     );

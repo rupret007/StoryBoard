@@ -411,7 +411,7 @@ export class BookingFollowUpsService {
           };
           const fingerprint = createHash("sha256").update(JSON.stringify({ actionType, payload })).digest("hex").slice(0, 32);
           approvals.push(await this.recordApproval(tx, artistId, {
-            title: `${sendOnExecution ? "Send" : "Draft"} follow-up ${step} to ${batch.length} venue(s) — ${campaign.name}`,
+            title: `${sendOnExecution ? "Send" : "Draft"} follow-up ${step} to ${batch.length} venue(s) - ${campaign.name}`,
             actionType,
             payload,
             sourceKey: `booking_follow_up_v1:${encodeURIComponent(campaign.id)}:${step}:${fingerprint}`,

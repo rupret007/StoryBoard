@@ -339,7 +339,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
                 {memberShares.map((split) => (
                   <li key={split.bandMemberId} className="flex justify-between gap-2">
                     <span>{split.name} · {split.basisPoints / 100}%</span>
-                    <span>{split.amountMinor == null ? "—" : money(split.amountMinor)}</span>
+                    <span>{split.amountMinor == null ? "-" : money(split.amountMinor)}</span>
                   </li>
                 ))}
               </ul>

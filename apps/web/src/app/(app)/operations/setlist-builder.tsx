@@ -289,15 +289,15 @@ export function SetlistBuilder({
   const stateLabel = draftStatus.saving
     ? "Saving running order"
     : draftStatus.issue === "save-conflict"
-      ? "Saved version changed — your draft is kept"
+      ? "Saved version changed - your draft is kept"
       : draftStatus.issue === "read-failed"
-        ? "Latest saved version unavailable — your draft is kept"
+        ? "Latest saved version unavailable - your draft is kept"
         : draftStatus.issue === "version-missing" || draftStatus.issue === "invalid-receipt"
-          ? "Saved version unverified — your draft is kept"
+          ? "Saved version unverified - your draft is kept"
           : draftStatus.issue
-            ? "Save not confirmed — your draft is kept"
+            ? "Save not confirmed - your draft is kept"
             : draftStatus.needsReview
-              ? "Review needed — your draft is kept"
+              ? "Review needed - your draft is kept"
               : draftStatus.dirty
                 ? "Unsaved running order"
                 : "Saved version loaded";
@@ -307,7 +307,7 @@ export function SetlistBuilder({
     : draftStatus.issue === "save-conflict"
       ? "The running order changed since you opened it. Review latest to compare the saved changes with your draft before another save."
       : draftStatus.issue === "save-unconfirmed"
-        ? "Do not retry blindly: the earlier request may have reached StoryBoard. Review latest before deciding what to save."
+        ? "Do not retry blindly: the earlier request may have reached BandDuder. Review latest before deciding what to save."
         : draftStatus.issue
           ? "A reliable saved version is required before saving or choosing a draft. Check the connection or access, then try Review latest."
           : draftStatus.needsReview
@@ -377,7 +377,7 @@ export function SetlistBuilder({
           <p className="text-sm font-semibold">{stateLabel}</p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">{stateDetail}</p>
           {!state.base ? (
-            <p className="mt-2 text-xs text-amber-200">StoryBoard could not verify which running-order version you opened. Review latest before saving.</p>
+            <p className="mt-2 text-xs text-amber-200">BandDuder could not verify which running-order version you opened. Review latest before saving.</p>
           ) : null}
           {reviewNote ? <p className="mt-2 text-xs text-[var(--text-secondary)]">{reviewNote}</p> : null}
           <button

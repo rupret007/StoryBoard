@@ -10,5 +10,5 @@ const env = {
 if (env.sentryDsn?.trim() || env.posthogKey?.trim()) {
   import("./lib/observability/client")
     .then(({ startClientObservability }) => startClientObservability(env))
-    .catch((error: unknown) => console.warn("StoryBoard observability did not load.", error));
+    .catch((error: unknown) => console.warn("BandDuder observability did not load.", error));
 }

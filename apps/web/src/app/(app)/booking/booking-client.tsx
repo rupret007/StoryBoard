@@ -165,7 +165,7 @@ export function BookingClient({
               className="sb-input mt-1.5"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Example Hall — fall window"
+              placeholder="e.g. Example Hall - fall window"
             />
           </label>
           <label className="block w-full sm:w-56">
@@ -330,7 +330,7 @@ function OppCard({
         data-testid={`booking-target-${o.id}`}
       >
         {target.label}
-        {target.note ? ` — ${target.note}` : ""}
+        {target.note ? ` - ${target.note}` : ""}
       </p>
       {dateConflicts && dateConflicts.date === o.targetDate?.slice(0, 10) ? <BookingConflictWarning data={dateConflicts} /> : null}
       {canManage && artistId ? <BookingTargetEditor opportunity={o} artistId={artistId}

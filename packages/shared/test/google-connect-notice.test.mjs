@@ -25,8 +25,8 @@ test("every callback failure code reads as plain English and never echoes the co
     missing_code_or_state: /choose Connect Gmail or Reconnect Gmail/i,
     token_exchange_failed: /choose Connect Gmail or Reconnect Gmail/i,
     no_refresh_token_retry_with_consent: /connect Gmail again/,
-    oauth_not_configured: /Ask the person who runs StoryBoard/,
-    encryption_not_configured: /Ask the person who runs StoryBoard/,
+    oauth_not_configured: /Ask the person who runs BandDuder/,
+    encryption_not_configured: /Ask the person who runs BandDuder/,
     dev_login_blocked: /Sign in with Google/
   };
   for (const [code, nextStep] of Object.entries(nextSteps)) {

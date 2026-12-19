@@ -73,7 +73,7 @@ function describeCurrencyReview(count: number, currencies: string[], eventCurren
   const listed = currencies.join(", ");
   const noun = count === 1 ? "invoice" : "invoices";
   const verb = count === 1 ? "It is" : "They are";
-  return `${count} ${noun} in ${listed} need${count === 1 ? "s" : ""} review. ${verb} not included in these ${eventCurrency} totals; StoryBoard did not convert ${count === 1 ? "it" : "them"}.`;
+  return `${count} ${noun} in ${listed} need${count === 1 ? "s" : ""} review. ${verb} not included in these ${eventCurrency} totals; BandDuder did not convert ${count === 1 ? "it" : "them"}.`;
 }
 
 function unique(values: string[]) { return [...new Set(values)]; }
@@ -149,7 +149,7 @@ export function deterministicEventDayOf(event: EventDayOfInput, readiness: ShowR
       : mode === "in_progress"
         ? "The recorded checkpoints have passed; stay on the event until curfew."
         : !recordedEnd && event.startsAt && now >= event.startsAt
-          ? "This gig is still open after its recorded start. Review or complete it; StoryBoard will not assume it is live without an end."
+          ? "This gig is still open after its recorded start. Review or complete it; BandDuder will not assume it is live without an end."
           : "The recorded show-day sequence is complete; finish the post-show work.";
   return {
     eventId: event.id,

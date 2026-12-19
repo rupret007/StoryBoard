@@ -53,9 +53,9 @@ test("open task copy text strips hidden characters, redacts contact details, and
   assertPlain(text);
   assert.equal(text, [
     "Open tasks",
-    "• blocked — Email [redacted] about the plot — overdue — Call [redacted]",
-    "• in progress — Print the setlist — today",
-    "• todo — Open [redacted] — Tue, Dec 15 — [redacted]"
+    "• blocked - Email [redacted] about the plot - overdue - Call [redacted]",
+    "• in progress - Print the setlist - today",
+    "• todo - Open [redacted] - Tue, Dec 15 - [redacted]"
   ].join("\n"));
   assert.equal(text.includes("pat@example.com"), false);
   assert.equal(text.includes("pat@example.test"), false);
@@ -70,7 +70,7 @@ test("open task copy text strips hidden characters, redacts contact details, and
   assert.equal(formatOpenTasksCopyText(null, NOW), "No open tasks.");
   assert.equal(formatOpenTasksCopyText([{ title: "Done", status: "done" }], NOW), "No open tasks.");
   const undated = formatOpenTasksCopyText([{ title: "Confirm doors", status: "todo", dueAt: null }], NOW);
-  assert.equal(undated, "Open tasks\n• todo — Confirm doors");
+  assert.equal(undated, "Open tasks\n• todo - Confirm doors");
   assert.equal(undated.includes("overdue"), false);
   assert.equal(undated.includes("today"), false);
 
@@ -83,8 +83,8 @@ test("open task copy text strips hidden characters, redacts contact details, and
   assert.equal(hidden.includes("example.com"), false);
   assert.equal(hidden.includes("214"), false);
   assert.equal(hidden.includes("@"), false);
-  assert.match(hidden, /Email \[redacted\] about the plot — Call \[redacted\]/);
-  assert.match(hidden, /Email \[redacted\] — \[redacted\]/);
+  assert.match(hidden, /Email \[redacted\] about the plot - Call \[redacted\]/);
+  assert.match(hidden, /Email \[redacted\] - \[redacted\]/);
 });
 
 function createHooks() {

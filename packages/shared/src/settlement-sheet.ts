@@ -123,7 +123,7 @@ export function settlementDealGross(deal: SettlementDeal): SettlementDealResult 
   }
   dealGrossMinor += deal.bonusMinor ?? 0;
   if (!Number.isSafeInteger(dealGrossMinor) || dealGrossMinor > MONEY_MINOR_MAX) {
-    return { ok: false, reason: "The deal total is larger than StoryBoard can record." };
+    return { ok: false, reason: "The deal total is larger than BandDuder can record." };
   }
   const deposit = deal.depositReceivedMinor ?? 0;
   return {

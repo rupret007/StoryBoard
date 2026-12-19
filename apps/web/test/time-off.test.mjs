@@ -31,7 +31,7 @@ test("time off shows its empty state and lists saved ranges by member", () => {
   const html = card([block]);
   assert.match(html, /id="time-off"/);
   assert.match(html, /<h3[^>]*>Example Player<\/h3>/);
-  assert.match(html, /2032-06-05 – 2032-06-07 · Example vacation/);
+  assert.match(html, /2032-06-05 - 2032-06-07 · Example vacation/);
   assert.doesNotMatch(html, /<button/);
   const linked = card([block], { canManage: true, ownMemberId: block.bandMemberId,
     members: [{ id: "player-2", name: "Example Teammate" }, { id: block.bandMemberId, name: block.memberName }] });
@@ -42,15 +42,15 @@ test("time off shows its empty state and lists saved ranges by member", () => {
 test("conflict status renders each unavailable member and stays hidden with no conflicts", () => {
   const render = (conflicts) => renderToStaticMarkup(createElement(warning.ConflictWarning, { conflicts }));
   assert.equal(render([]), "");
-  assert.match(render([{ ...block, source: "blocked_date" }]), /role="status".*Conflict: Example Player is unavailable \(2032-06-05 – 2032-06-07\)/);
+  assert.match(render([{ ...block, source: "blocked_date" }]), /role="status".*Conflict: Example Player is unavailable \(2032-06-05 - 2032-06-07\)/);
   assert.match(render([{ ...block, source: "event_response", startsOn: null, endsOn: null }]), /unavailable \(event response\)/);
-  assert.match(render([{ ...block, source: "time_off", recurring: true, summary: "Every Tuesday" }]), /Example Player — away \(every Tuesday\)/);
+  assert.match(render([{ ...block, source: "time_off", recurring: true, summary: "Every Tuesday" }]), /Example Player - away \(every Tuesday\)/);
 });
 
 test("recurring summaries retain weekday capitalization and format monthly ordinals", () => {
   const weekly = timeOffSummary({ frequency: "weekly", weekday: 2 });
   assert.equal(weekly, "Every Tuesday");
-  assert.equal(warning.recurringConflictLabel("Example Player", weekly), "Example Player — away (every Tuesday)");
+  assert.equal(warning.recurringConflictLabel("Example Player", weekly), "Example Player - away (every Tuesday)");
   assert.deepEqual([1, 2, 3, 11, 12, 13, 21, 31].map((dayOfMonth) => timeOffSummary({ frequency: "monthly", dayOfMonth })),
     ["1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "31st"].map((day) => `Monthly on the ${day}`));
 });

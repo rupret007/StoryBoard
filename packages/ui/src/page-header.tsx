@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export function PageHeader({
-  eyebrow = "StoryBoard",
+  eyebrow = "BandDuder",
   title,
   description,
   actions

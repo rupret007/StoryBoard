@@ -90,7 +90,7 @@ for (const [role, label, hint] of [
     const date = new Date(expiresAt).toLocaleDateString(undefined, { dateStyle: "long" });
     assert.equal(text(tree.find(({ type }) => type === "h1")), "Join Test Band");
     assert.equal(text(tree.find(({ type }) => type === "p")),
-      `Signed in as ${email}. You'll join as ${label} — ${hint} This link expires ${date}.`);
+      `Signed in as ${email}. You'll join as ${label} - ${hint} This link expires ${date}.`);
     assert.equal(text(tree.find(({ props }) => props.type === "submit")), "Join Test Band");
   });
 }

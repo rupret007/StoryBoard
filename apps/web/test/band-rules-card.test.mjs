@@ -71,7 +71,7 @@ test("saving sends whole numbers in cents and minutes, then waits for an owner",
   await new Promise(setImmediate);
   assert.deepEqual(sent(requests).at(-1), ["test-band", "/band-rules/approve", "POST", { updatedAt: savedAt }]);
   assert.match(text(component.render(props)), /Approved by an owner/);
-  assert.match(text(component.render(props)), /Booking rules approved\. StoryBoard will use this saved version to check offers/);
+  assert.match(text(component.render(props)), /Booking rules approved\. BandDuder will use this saved version to check offers/);
 });
 
 test("a bare city in regions warns that it matches every state, and a state on that city clears the warning", () => {

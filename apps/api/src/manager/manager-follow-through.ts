@@ -328,11 +328,11 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
       source,
       "blocked",
       "reconciled",
-      "External effect observed — repair required",
-      `A band member found an outside effect for “${externalEffect.title}”. This closes duplicate-risk review for that request, but it does not prove the full batch succeeded or repair StoryBoard's linked records.${remainingUnresolved ? ` “${remainingUnresolved.title}” still has an unresolved provider outcome.` : ""}`,
+      "External effect observed - repair required",
+      `A band member found an outside effect for “${externalEffect.title}”. This closes duplicate-risk review for that request, but it does not prove the full batch succeeded or repair BandDuder's linked records.${remainingUnresolved ? ` “${remainingUnresolved.title}” still has an unresolved provider outcome.` : ""}`,
       remainingUnresolved
-        ? "Open Approvals and reconcile every remaining provider outcome. Then record a task for any verified follow-up or CRM correction StoryBoard cannot link here. Do not run the original requests again."
-        : "Open the provider result and linked workflow. Record a task for any verified follow-up or CRM correction that StoryBoard cannot link here, and do not run the original request again.",
+        ? "Open Approvals and reconcile every remaining provider outcome. Then record a task for any verified follow-up or CRM correction BandDuder cannot link here. Do not run the original requests again."
+        : "Open the provider result and linked workflow. Record a task for any verified follow-up or CRM correction that BandDuder cannot link here, and do not run the original request again.",
       remainingUnresolved
         ? {
             href: "/approvals#needs-reconciliation",
@@ -359,8 +359,8 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
       "in_motion",
       "execution_in_progress",
       "Provider execution in progress",
-      `StoryBoard claimed the one-shot execution for “${activeExecution.title}”. Its bounded provider call may still be running.`,
-      "Wait for the final result. StoryBoard will not offer reconciliation or a replacement while the execution lease is active.",
+      `BandDuder claimed the one-shot execution for “${activeExecution.title}”. Its bounded provider call may still be running.`,
+      "Wait for the final result. BandDuder will not offer reconciliation or a replacement while the execution lease is active.",
       { href: "/approvals#execution-in-progress", label: "View execution" },
       {
         kind: "approval",
@@ -383,7 +383,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
       !terminalApprovalReconciliation(approval.reconciliations)
   );
   if (unknownExecution) {
-    return base(source, "blocked", "execution_unknown", "Execution outcome unknown", `StoryBoard recorded an execution attempt for “${unknownExecution.title}” but no final result. It is not safe to call this executable or retry it automatically.`, "Open Approvals and reconcile the provider result before taking another action.", { href: "/approvals", label: "Reconcile approval" }, { kind: "approval", id: unknownExecution.id, label: unknownExecution.title, title: unknownExecution.title, status: "execution_unknown" }, null, unknownExecution.updatedAt);
+    return base(source, "blocked", "execution_unknown", "Execution outcome unknown", `BandDuder recorded an execution attempt for “${unknownExecution.title}” but no final result. It is not safe to call this executable or retry it automatically.`, "Open Approvals and reconcile the provider result before taking another action.", { href: "/approvals", label: "Reconcile approval" }, { kind: "approval", id: unknownExecution.id, label: unknownExecution.title, title: unknownExecution.title, status: "execution_unknown" }, null, unknownExecution.updatedAt);
   }
 
   const approvalFailure = approvals.find(
@@ -432,7 +432,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
 
   if (source.outcome === "blocked" && source.outcomeReason === "approval_simulated") {
     const simulated = approvals[0];
-    return base(source, "blocked", "approval_simulated", "Provider action was simulated", "The linked approval ran through a mock adapter. StoryBoard recorded the workflow test, not a real Calendar or Drive result.", "Connect and verify the real provider before treating this outside work as complete.", { href: "/approvals", label: "View simulated approval" }, simulated ? { kind: "approval", id: simulated.id, label: simulated.title, title: simulated.title, status: "simulated" } : recommendationTarget(source), null, simulated?.updatedAt ?? null);
+    return base(source, "blocked", "approval_simulated", "Provider action was simulated", "The linked approval ran through a mock adapter. BandDuder recorded the workflow test, not a real Calendar or Drive result.", "Connect and verify the real provider before treating this outside work as complete.", { href: "/approvals", label: "View simulated approval" }, simulated ? { kind: "approval", id: simulated.id, label: simulated.title, title: simulated.title, status: "simulated" } : recommendationTarget(source), null, simulated?.updatedAt ?? null);
   }
 
   if (approvals.length && approvals.every((approval) => approval.status === "executed")) {
@@ -469,7 +469,7 @@ export function projectManagerFollowThrough(source: ManagerFollowThroughSource, 
 
   const approvedRecord = approvals.find((approval) => approval.status === "approved" && !approval.executionAttemptedAt);
   if (approvedRecord) {
-    return base(source, "completed", "internal_change_complete", "Approval recorded — no execution step", `“${approvedRecord.title}” was approved, and its action type does not call a provider. StoryBoard will not present it as executable.`, "No provider action remains for this approval. Review the linked internal record if more work is needed.", { href: "/approvals", label: "View approval record" }, { kind: "approval", id: approvedRecord.id, label: approvedRecord.title, title: approvedRecord.title, status: approvedRecord.status }, null, approvedRecord.updatedAt);
+    return base(source, "completed", "internal_change_complete", "Approval recorded - no execution step", `“${approvedRecord.title}” was approved, and its action type does not call a provider. BandDuder will not present it as executable.`, "No provider action remains for this approval. Review the linked internal record if more work is needed.", { href: "/approvals", label: "View approval record" }, { kind: "approval", id: approvedRecord.id, label: approvedRecord.title, title: approvedRecord.title, status: approvedRecord.status }, null, approvedRecord.updatedAt);
   }
 
   if (source.outcome === "blocked") {

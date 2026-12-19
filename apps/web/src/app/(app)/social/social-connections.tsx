@@ -200,7 +200,7 @@ export function SocialConnections({
         <h2 className="text-lg font-semibold">Metricool</h2>
         <p className="text-sm text-[var(--text-secondary)]">
           {workspace?.metricool
-            ? `Blog ${workspace.metricool.blogId} is saved. Verified ${workspace.metricool.verifiedAt} by ${workspace.metricool.verifiedBy}. StoryBoard does not call Metricool from this form.`
+            ? `Blog ${workspace.metricool.blogId} is saved. Verified ${workspace.metricool.verifiedAt} by ${workspace.metricool.verifiedBy}. BandDuder does not call Metricool from this form.`
             : "No Metricool blog is saved for this band. Paste the numeric blog id from Metricool."}
         </p>
         {isOwner ? (

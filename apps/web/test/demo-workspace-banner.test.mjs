@@ -35,7 +35,7 @@ async function renderLayout(currentArtistId, memberships, activeArtistId) {
 }
 
 test("the banner follows the resolved demo slug rather than the name or other memberships", async () => {
-  const banner = /aria-label="Demo workspace"[^>]*><strong>Demo workspace<\/strong> <span>Fictional sample data — nothing here is real and nothing is sent<\/span>/;
+  const banner = /aria-label="Demo workspace"[^>]*><strong>Demo workspace<\/strong> <span>Fictional sample data - nothing here is real and nothing is sent<\/span>/;
   assert.match(await renderLayout(demo.artistId, [example, demo], demo.artistId), banner);
   assert.match(await renderLayout(null, [demo, example], demo.artistId), banner);
   assert.doesNotMatch(await renderLayout(example.artistId, [demo, example], example.artistId), /Demo workspace/);

@@ -368,7 +368,7 @@ export function SocialClient({
           className="mt-3 text-sm text-[var(--text-secondary)]"
         >
           {workspace.captionDrafting?.notice ??
-            "Template captions — no LLM key is set. These are the fallback drafts."}
+            "Template captions - no LLM key is set. These are the fallback drafts."}
         </p>
       </SurfaceCard>
 

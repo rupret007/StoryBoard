@@ -75,6 +75,6 @@ export async function reportRequestError(
     });
     await flush(2000);
   } catch (reportError) {
-    console.warn("StoryBoard error reporting failed.", reportError);
+    console.warn("BandDuder error reporting failed.", reportError);
   }
 }

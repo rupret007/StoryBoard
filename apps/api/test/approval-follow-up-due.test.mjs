@@ -87,7 +87,7 @@ test("createMany refuses a campaign pitch whose campaign cannot be found, with a
       (error) => {
         assert.equal(error.getStatus(), 400);
         assert.equal(typeof error.getResponse().message, "string");
-        assert.match(error.message, /^This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing, and StoryBoard could not find .+\. Nothing was sent\.$/);
+        assert.match(error.message, /^This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing, and BandDuder could not find .+\. Nothing was sent\.$/);
         return true;
       }
     );

@@ -15,7 +15,7 @@ test("the glossary renders each term with its own definition", () => {
   const entries = [...html.matchAll(/<dt[^>]*>([^<]+)<\/dt><dd[^>]*>([^<]+)<\/dd>/g)];
   assert.deepEqual(entries.map(([, term]) => term), [
     "Pitch", "Campaign", "Approvals", "Draft-only delivery", "Lead / prospect", "Market sprint",
-    "Manager", "Setup checklist", "Band profile", "Venue vs. contact", "Press kit / EPK", "Weekly loop"
+    "Duder", "Manager", "Setup checklist", "Band profile", "Venue vs. contact", "Press kit / EPK", "Weekly loop"
   ]);
   assert.match(entries.find(([, term]) => term === "Draft-only delivery")[2], /approved batch is executed.*creates Gmail drafts/);
   assert.match(entries.find(([, term]) => term === "Market sprint")[2], /Local booking pushes/);

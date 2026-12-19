@@ -86,7 +86,7 @@ export function SocialStatusView({
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-0)] p-3" data-testid="social-status-days-dark">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">Days dark</p>
-                <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-[var(--text-primary)]">{daysDark === null || daysDark === undefined ? "—" : String(daysDark)}</p>
+                <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-[var(--text-primary)]">{daysDark === null || daysDark === undefined ? "-" : String(daysDark)}</p>
                 <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                   {panel.lastConfirmedPost
                     ? `${panel.lastConfirmedPost.dateLabel}. ${panel.lastConfirmedPost.platform}.`

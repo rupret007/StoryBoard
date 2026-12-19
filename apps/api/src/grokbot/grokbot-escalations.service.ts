@@ -546,7 +546,7 @@ export class GrokBotEscalationsService {
         const prepared = await this.replies.prepareApproval(artistId, row.replyId, answer.draftReply, actorLabel, row.requestedByOperatorId);
         approvalId = (prepared.approval as { id: string }).id;
       } else {
-        note = [note, `Suggested message — ${answer.draftReply.subject}\n\n${answer.draftReply.body}`].filter(Boolean).join("\n\n");
+        note = [note, `Suggested message - ${answer.draftReply.subject}\n\n${answer.draftReply.body}`].filter(Boolean).join("\n\n");
       }
     }
 

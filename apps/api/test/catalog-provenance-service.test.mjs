@@ -38,7 +38,7 @@ test("catalog JSON preview uses workspace-neutral setlist names and reuses recor
   assert.equal(result.dryRun, true);
   assert.deepEqual(result.created, { songs: 0, setlists: 0 });
   assert.deepEqual(result.plan.songs.map(({ title }) => title), ["Example Opener"]);
-  assert.deepEqual(result.plan.setlists.map(({ name }) => name), ["Imported setlist — default live", "Show Night official set"]);
+  assert.deepEqual(result.plan.setlists.map(({ name }) => name), ["Imported setlist - default live", "Show Night official set"]);
   assert.deepEqual(result.reconciliation.createSetlists.map(({ name }) => name), ["Show Night official set"]);
   assert.equal(result.reconciliation.skipSetlists[0].sourceKey, catalogSetlistKey);
 

@@ -1078,7 +1078,7 @@ export function answerBookingAgentReply(subject: string, body: string, profile: 
     if (/^(?:what (?:genre(?:s)?|style|kind of music) (?:do you play|are you)|your (?:genre|style))$/i.test(fact) && genres.length) return `Genres: ${genres.join(", ")}`;
     if (/^where (?:are you (?:based|from)|is the band based)$/i.test(fact) && market) return `Home market: ${market}`;
     if (/^what (?:venue )?capacity (?:do you (?:typically )?play|are you targeting)$/i.test(fact) && targetCapacityMin != null && targetCapacityMax != null) {
-      return `Target venue capacity: ${targetCapacityMin}–${targetCapacityMax}`;
+      return `Target venue capacity: ${targetCapacityMin}-${targetCapacityMax}`;
     }
     return null;
   });

@@ -43,7 +43,7 @@ export function formatOpenTasksCopyText(tasks: readonly OpenTaskCopyInput[] | nu
     const status = statusLabel(task.status);
     const due = dueLabel(task.dueAt, now);
     const reason = scrubTaskCopy(task.blockedReason);
-    lines.push(`• ${status} — ${title}${due ? ` — ${due}` : ""}${reason ? ` — ${reason}` : ""}`);
+    lines.push(`• ${status} - ${title}${due ? ` - ${due}` : ""}${reason ? ` - ${reason}` : ""}`);
   }
   return lines.join("\n");
 }

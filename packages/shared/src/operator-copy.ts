@@ -1,10 +1,10 @@
 export const PITCH_DRAFT_SAFETY_COPY = "This creates a draft. Nothing is sent.";
 
 export const COMMAND_HELPER_COPY =
-  "Ask in plain words; risky work creates an approval row — nothing sends silently.";
+  "Ask in plain words; risky work creates an approval row - nothing sends silently.";
 
 export const NO_AUTO_PITCH_COPY =
-  "StoryBoard will not send a pitch; a person still books";
+  "BandDuder will not send a pitch; a person still books";
 
 export const BOOKING_TERMS_APPLIED_COPY =
   `Reviewed terms were saved on the linked opportunity. Null analysis fields did not erase recorded fees. Next: confirm this booking when you are ready. ${NO_AUTO_PITCH_COPY}.`;

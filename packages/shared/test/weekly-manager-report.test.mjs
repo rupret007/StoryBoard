@@ -160,7 +160,7 @@ test("the email draft is a review text, never a send, and names the week", () =>
   };
   report.counts.pitchesSent = 2;
   const email = formatWeeklyReportEmail(report);
-  assert.match(email.subject, /Weekly manager report — Example Band/);
+  assert.match(email.subject, /Weekly manager report - Example Band/);
   assert.match(email.body, /Quiet week/);
   assert.match(email.body, /3 things that need you/);
   assert.match(email.body, /Read 1 venue reply/);

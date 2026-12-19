@@ -61,13 +61,13 @@ export function afterShowWriteAllowed(
   if (event.type !== "gig") {
     return {
       allowed: false,
-      reason: "After-show facts apply to a recorded gig only. StoryBoard will not invent a result for a rehearsal or other event."
+      reason: "After-show facts apply to a recorded gig only. BandDuder will not invent a result for a rehearsal or other event."
     };
   }
   if (event.status === "completed" || event.status === "cancelled") {
     return {
       allowed: true,
-      reason: "Record attendance, money, and lessons from this show. StoryBoard will not invent a result or close the gig for you."
+      reason: "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
     };
   }
   const startMs = instantMs(event.startsAt);
@@ -86,7 +86,7 @@ export function afterShowWriteAllowed(
   }
   return {
     allowed: true,
-    reason: "Record attendance, money, and lessons from this show. StoryBoard will not invent a result or close the gig for you."
+    reason: "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
   };
 }
 
@@ -109,7 +109,7 @@ export function afterShowNextAction(input: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "finalize_settlement",
-      nextAction: `Finalize the draft settlement for ${input.event.title}. This freezes matching event expenses. StoryBoard will not close the gig automatically.`,
+      nextAction: `Finalize the draft settlement for ${input.event.title}. This freezes matching event expenses. BandDuder will not close the gig automatically.`,
       href: moneyHref,
       tab: "deals",
       focus: "money"
@@ -120,7 +120,7 @@ export function afterShowNextAction(input: {
     return {
       policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
       code: "after_show_settlement",
-      nextAction: `After-show facts are recorded for ${input.event.title}. Open a draft settlement when you are ready. StoryBoard will not invent net or close the gig.`,
+      nextAction: `After-show facts are recorded for ${input.event.title}. Open a draft settlement when you are ready. BandDuder will not invent net or close the gig.`,
       href: moneyHref,
       tab: "deals",
       focus: "money"
@@ -130,7 +130,7 @@ export function afterShowNextAction(input: {
   return {
     policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
     code: "after_show_recorded",
-    nextAction: `Facts and settlement are recorded for ${input.event.title}. Mark the gig completed when you are ready. StoryBoard will not close it automatically.`,
+    nextAction: `Facts and settlement are recorded for ${input.event.title}. Mark the gig completed when you are ready. BandDuder will not close it automatically.`,
     href: `/operations/events/${input.event.id}`
   };
 }

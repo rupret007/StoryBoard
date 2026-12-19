@@ -14,10 +14,10 @@ const item = { id: "example-tee", name: "Example Tee", variant: "M", priceMinor:
 const render = (Component, props) => renderToStaticMarkup(createElement(Component, { artistId, ...props }));
 
 test("inventory shows empty and inclusive low-stock states with read-only viewer rows", () => {
-  assert.match(render(MerchInventory, { items: [], canManage: true }), /No merch yet — add your first item to start counting sales\./);
+  assert.match(render(MerchInventory, { items: [], canManage: true }), /No merch yet - add your first item to start counting sales\./);
   const items = [item, { ...item, id: "example-cap", name: "Example Cap", onHand: 0, lowStockAt: null, lowStock: false }];
   const viewer = render(MerchInventory, { items, canManage: false });
-  assert.match(viewer, /1 item running low: Example Tee \(M\) – 3 left/);
+  assert.match(viewer, /1 item running low: Example Tee \(M\) - 3 left/);
   assert.match(viewer, /id="merch".*Example Tee · M.*\$15\.00.*Low stock/);
   assert.equal(viewer.match(/Low stock/g)?.length, 1);
   assert.doesNotMatch(viewer, /<form|<input|<button/);

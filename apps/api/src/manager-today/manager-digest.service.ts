@@ -632,7 +632,7 @@ export class ManagerDigestService {
         model,
         store: false,
         max_output_tokens: 180,
-        instructions: "Write one short paragraph restating only the supplied StoryBoard counts. Do not invent work, names, venues, money, or advice. Do not mention AI.",
+        instructions: "Write one short paragraph restating only the supplied BandDuder counts. Do not invent work, names, venues, money, or advice. Do not mention AI.",
         input: JSON.stringify({
           counts: report.counts,
           needsYou: report.needsYou.length,

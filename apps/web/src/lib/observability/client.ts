@@ -121,7 +121,7 @@ export async function startClientObservability(env: ClientObservabilityEnv, load
       sentry.init(sentryBrowserOptions(sentry, dsn, env.sentryEnvironment?.trim(), env.sentryRelease));
       started.push("sentry");
     } catch (error) {
-      console.warn("StoryBoard error reporting did not start.", error);
+      console.warn("BandDuder error reporting did not start.", error);
     }
   }
   if (posthogKey) {
@@ -138,7 +138,7 @@ export async function startClientObservability(env: ClientObservabilityEnv, load
       });
       started.push("posthog");
     } catch (error) {
-      console.warn("StoryBoard analytics did not start.", error);
+      console.warn("BandDuder analytics did not start.", error);
     }
   }
   return started;

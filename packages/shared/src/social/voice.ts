@@ -88,7 +88,7 @@ export const STALEMATE_VOICE: SocialVoiceProfile = {
     "Rehearsal went long. No one's complaining."
   ],
   badExamples: [
-    "We are SO EXCITED to announce our upcoming show — don't miss out on this unforgettable night!!!",
+    "We are SO EXCITED to announce our upcoming show - don't miss out on this unforgettable night!!!",
     "Honored to share that we've been working incredibly hard and are proud to reveal our new single!"
   ]
 };
@@ -107,7 +107,7 @@ export const RAD_DAD_VOICE: SocialVoiceProfile = {
     "slightly chaotic"
   ],
   toneRules: [
-    "It's okay to be enthusiastic — Rad Dad is allowed to have exclamation marks.",
+    "It's okay to be enthusiastic - Rad Dad is allowed to have exclamation marks.",
     "Reference specific songs or albums when relevant.",
     "Never sound corporate or formal.",
     "The singalong is always the point. Center it.",

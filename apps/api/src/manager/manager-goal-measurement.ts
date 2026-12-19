@@ -63,7 +63,7 @@ export function deterministicManagerGoalMeasurement(input: {
     observedValue: null,
     difference: null,
     label: labels.manual,
-    summary: "This goal uses progress entered by the band; StoryBoard is not claiming an automatic source.",
+    summary: "This goal uses progress entered by the band; BandDuder is not claiming an automatic source.",
     nextAction: "Record progress when the band has verified the result.",
     evidenceIds: [goal.id],
     observedAt: now.toISOString()
@@ -93,14 +93,14 @@ export function deterministicManagerGoalMeasurement(input: {
   const summary = status === "in_sync"
     ? `Recorded progress matches ${observedValue} ${labels[goal.measurementKind].toLowerCase()}.`
     : status === "not_recorded"
-      ? `StoryBoard can verify ${observedValue} ${labels[goal.measurementKind].toLowerCase()}, but this goal has no recorded progress value.`
+      ? `BandDuder can verify ${observedValue} ${labels[goal.measurementKind].toLowerCase()}, but this goal has no recorded progress value.`
       : status === "records_ahead"
-        ? `StoryBoard can verify ${observedValue}, which is ${difference} more than the goal currently records.`
-        : `The goal records ${recordedValue}, but the selected StoryBoard source currently verifies ${observedValue}. External or deleted work may explain the difference.`;
+        ? `BandDuder can verify ${observedValue}, which is ${difference} more than the goal currently records.`
+        : `The goal records ${recordedValue}, but the selected BandDuder source currently verifies ${observedValue}. External or deleted work may explain the difference.`;
   const nextAction = status === "in_sync"
     ? "Keep recording the underlying work; the goal will be checked again from the same source."
     : status === "recorded_ahead"
-      ? "Review whether progress happened outside StoryBoard before reconciling the goal downward."
+      ? "Review whether progress happened outside BandDuder before reconciling the goal downward."
       : `Review the evidence and reconcile the goal to ${observedValue}.`;
 
   return {

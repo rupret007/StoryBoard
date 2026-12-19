@@ -601,11 +601,11 @@ function isParkedProject(project: string | undefined, declared?: unknown) {
 export function vaultSetlistIdentity(usedPublishedDefault: boolean, workspaceLabels = false) {
   return usedPublishedDefault
     ? {
-        name: workspaceLabels ? "Imported setlist — default live" : VAULT_DEFAULT_LIVE_SETLIST_NAME,
+        name: workspaceLabels ? "Imported setlist - default live" : VAULT_DEFAULT_LIVE_SETLIST_NAME,
         notes: "Uses the published setlist_ready_default_import / default_live selection for this workspace only. Your team sets the running order. Importing sends no pitches."
       }
     : {
-        name: workspaceLabels ? "Imported setlist — setlist ready" : VAULT_SETLIST_READY_SETLIST_NAME,
+        name: workspaceLabels ? "Imported setlist - setlist ready" : VAULT_SETLIST_READY_SETLIST_NAME,
         notes: "Uses the songs marked setlist ready in this catalog. Your team sets the running order. Importing sends no pitches."
       };
 }
@@ -888,7 +888,7 @@ export function planCatalogImport(input: {
       if (isRecord(parsed.data.storyboard) && isRecord(parsed.data.storyboard.field_map)) {
         const map = parsed.data.storyboard.field_map;
         if (asText(map.bpm) && asText(map.bpm) !== "bpm_int") {
-          warnings.push("The catalog maps tempo to another field. StoryBoard prefers bpm_int and will not invent a tempo.");
+          warnings.push("The catalog maps tempo to another field. BandDuder prefers bpm_int and will not invent a tempo.");
         }
       }
       const publishedDefaultRows = Array.isArray(parsed.data.setlist_ready_default_import)
@@ -1003,7 +1003,7 @@ export function planCatalogImport(input: {
       if (officialItems.length) {
         setlists.push({
           sourceKey: `shownight:${CATALOG_IMPORT_POLICY_VERSION}:set:rad-dad`,
-          name: workspaceLabels ? "Show Night official set" : "Rad Dad — official set",
+          name: workspaceLabels ? "Show Night official set" : "Rad Dad - official set",
           status: "draft",
           notes: clipNotes(eventLabel),
           items: officialItems
@@ -1043,7 +1043,7 @@ export function planCatalogImport(input: {
         if (items.length) {
           setlists.push({
             sourceKey: `shownight:${CATALOG_IMPORT_POLICY_VERSION}:set:${guestSlug}`,
-            name: `${guest.name} — guest set`,
+            name: `${guest.name} - guest set`,
             status: "draft",
             notes: clipNotes(`Imported onto the current artist only. ${eventLabel}${isParkedProject(guestProject) ? " Parked catalog act; not a new live band." : ""}`),
             items
@@ -1062,7 +1062,7 @@ export function planCatalogImport(input: {
   }
 
   if (input.vault != null && !catalogLocatorLooksRemote(input.vault) && vaultSongsSeen > 0 && songs.length === 0) {
-    warnings.push("No catalog songs matched the default live selection (setlist_ready_default_import / import_scope=default_live). StoryBoard will not invent songs or setlists.");
+    warnings.push("No catalog songs matched the default live selection (setlist_ready_default_import / import_scope=default_live). BandDuder will not invent songs or setlists.");
   }
 
   return {

@@ -205,7 +205,7 @@ export function RehearsalsClient({ artistId, canManage }: { artistId: string; ca
       <h2 id="upcoming-rehearsals" className="font-semibold">Upcoming rehearsals</h2>
       {loadError ? <p role="alert" className="text-sm">Upcoming rehearsals could not be loaded. <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Try again</button></p> : null}
       {!loadError && rows === null ? <p role="status" className="text-sm">Loading rehearsals…</p> : null}
-      {!loadError && rows?.length === 0 ? <p className="text-sm">{canManage ? "No rehearsals scheduled. Pick a time above — StoryBoard will flag anyone who's away." : "No rehearsals scheduled."}</p> : null}
+      {!loadError && rows?.length === 0 ? <p className="text-sm">{canManage ? "No rehearsals scheduled. Pick a time above - BandDuder will flag anyone who's away." : "No rehearsals scheduled."}</p> : null}
       {rows?.map((row) => {
         const directions = rehearsalDirectionsUrl(row.locationName);
         const calendarReady = canBuildRehearsalCalendarIcs(row);

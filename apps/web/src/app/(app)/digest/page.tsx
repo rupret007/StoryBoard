@@ -51,7 +51,7 @@ export default async function DigestPage() {
           <Section title="Needs you" count={digest.needsYou.items.length} empty="Nothing needs you right now.">
             <ol className="space-y-1 text-sm">
               {digest.needsYou.items.map((item) => (
-                <li key={item.key}><Link href={item.href} className="underline">{item.title}</Link> — {item.detail}</li>
+                <li key={item.key}><Link href={item.href} className="underline">{item.title}</Link> - {item.detail}</li>
               ))}
             </ol>
             {digest.needsYou.hiddenCount ? <p className="text-sm text-[var(--text-secondary)]">{digest.needsYou.hiddenCount} more after these on the dashboard.</p> : null}

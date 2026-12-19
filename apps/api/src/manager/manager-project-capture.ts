@@ -114,7 +114,7 @@ export function managerProjectCapturePreview(action: ManagerConversationProjectA
   const overdueAtCapture = milestones.filter((milestone) => milestone.dueAt < now).length;
   const lines = milestones.map((milestone) => {
     const date = milestone.dueAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-    return `• ${date} — ${milestone.title}`;
+    return `• ${date} - ${milestone.title}`;
   });
   return `Project: ${action.name}\nType: ${action.projectType.replaceAll("_", " ")}\nTarget: ${due}\nStatus: Active\nMilestones (${milestones.length}):\n${lines.join("\n")}${overdueAtCapture ? `\n\nCompressed timeline: ${overdueAtCapture} milestone${overdueAtCapture === 1 ? " is" : "s are"} already due by the request date. You can reschedule them after setup.` : ""}`;
 }
@@ -129,9 +129,9 @@ export function resolveManagerProjectCapture(input: {
   if (!requested) return result("not_project", "");
   if (!requested.type) return result("needs_clarification", "Name one project type: release, tour, content campaign, or business project.");
   if (input.message.includes("\n") || /(?:^|\s)(?:and\s+also|plus\s+another|second\s+project|two\s+projects)\b/i.test(input.message)) return result("needs_clarification", "Please give me one project at a time so its target date and milestone plan stay exact.");
-  if (managerTextContainsSensitiveValue(input.message)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep the secret out of StoryBoard chat and name only the safe project.");
+  if (managerTextContainsSensitiveValue(input.message)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep the secret out of BandDuder chat and name only the safe project.");
   if (/\?\s*$/.test(input.message)) return result("needs_clarification", "That reads like a question. Say “plan our … for YYYY-MM-DD” when you want a project prepared for review.");
-  if (!requested.dateText) return result("needs_clarification", "Give this project one exact target date, including the year—for example, 2026-10-15 or October 15, 2026.");
+  if (!requested.dateText) return result("needs_clarification", "Give this project one exact target date, including the year, for example, 2026-10-15 or October 15, 2026.");
   const dueDate = parseCalendarDate(requested.dateText);
   if (!dueDate) return result("needs_clarification", "That target date is not valid. Use YYYY-MM-DD or a full date such as October 15, 2026.");
   if (!requested.name || requested.name.length < 3 || requested.name.length > 240) return result("needs_clarification", "Use one project name between 3 and 240 characters.");
@@ -161,7 +161,7 @@ export function managerConversationProjectRecommendation(action: ManagerConversa
   return {
     stableKey: `conversation-project-${key}`.slice(0, 80),
     title: `Create project: ${action.name}`.slice(0, 200),
-    reason: "You explicitly asked StoryBoard to create one band project with a target date and working plan.",
+    reason: "You explicitly asked Duder to create one band project with a target date and working plan.",
     nextAction: `Review the ${action.projectType.replaceAll("_", " ")} project and its ${projectPlanTemplate(action.projectType, managerConversationProjectDueAt(action)).length} dated milestones, then create it.`,
     workstream,
     priority: "low" as const,

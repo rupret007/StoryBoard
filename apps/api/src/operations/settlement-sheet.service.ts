@@ -269,7 +269,7 @@ export class SettlementSheetService {
       merchAppliedMinor = merch.grossMinor;
     }
     const grossMinor = result.dealGrossMinor + merchAppliedMinor;
-    if (!Number.isSafeInteger(grossMinor) || grossMinor > MONEY_MINOR_MAX) throw new BadRequestException("The settlement total is larger than StoryBoard can record.");
+    if (!Number.isSafeInteger(grossMinor) || grossMinor > MONEY_MINOR_MAX) throw new BadRequestException("The settlement total is larger than BandDuder can record.");
     const expenses = await tx.expense.aggregate({
       where: { artistId, eventId, currency: { equals: currency, mode: "insensitive" } }, _sum: { amountMinor: true }
     });

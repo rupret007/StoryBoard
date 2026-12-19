@@ -108,7 +108,7 @@ export class InvitesService {
         artistId,
         acceptUrl,
         inviteeEmail: email,
-        artistName: artist?.name ?? "StoryBoard",
+        artistName: artist?.name ?? "BandDuder",
         role: input.role
       });
     } catch {

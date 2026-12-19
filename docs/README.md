@@ -1,23 +1,31 @@
-# StoryBoard documentation
+# BandDuder documentation
 
 Use this page to choose the smallest document that answers your question. The
 root [`README.md`](../README.md) is the product overview and quickest way to
-start StoryBoard; this directory holds the operational and implementation
+start BandDuder. This directory holds the operational and implementation
 detail.
+
+The customer-facing product name is **BandDuder**. The AI band manager is
+**Duder**. Repository, package, env, and Docker identifiers remain
+**StoryBoard** until a phased cutover. See
+[`DOMAIN_MIGRATION_PLAN.md`](DOMAIN_MIGRATION_PLAN.md).
 
 ## Start by task
 
-| I want to… | Read |
+| I want to... | Read |
 | --- | --- |
 | Run a band day to day (Today, venue pipeline, offer check, show day, stage) | [`band-manager-quickstart.md`](band-manager-quickstart.md) |
-| Start StoryBoard on a laptop (Postgres 16, Redis 7, demo seed) | [`../README.md`](../README.md), [`developer-runbook.md`](developer-runbook.md) |
+| Start BandDuder on a laptop (Postgres 16, Redis 7, demo seed) | [`../README.md`](../README.md), [`developer-runbook.md`](developer-runbook.md) |
+| Meet Duder and the brand system | [`BRANDING.md`](BRANDING.md), [`DUDER_PERSONALITY.md`](DUDER_PERSONALITY.md) |
+| See what is operational versus planned | [`ROADMAP.md`](ROADMAP.md) |
+| Plan domain, OAuth, and identifier cutover | [`DOMAIN_MIGRATION_PLAN.md`](DOMAIN_MIGRATION_PLAN.md) |
 | Turn on optional error reporting or page-view analytics | [`../README.md`](../README.md#privacy-first-observability), [`.env.example`](../.env.example) |
 | Prepare the named two-band pilot | [`band-pilot.md`](band-pilot.md), [`pilot-hosting-choice.md`](pilot-hosting-choice.md), [`pilot-evidence.md`](pilot-evidence.md) |
 | Back up and verify database recovery | [`backup-restore.md`](backup-restore.md) |
-| Run StoryBoard locally | [`developer-runbook.md`](developer-runbook.md) |
+| Run BandDuder locally | [`developer-runbook.md`](developer-runbook.md) |
 | Understand the current shipped state | [`codex-handoff.md`](codex-handoff.md) |
 | Take over development and reduce reliance on external AI | [Grok Bot development handoff](grok-development.md) |
-| See how Vault, Bob, StoryBoard, StoryLiner, and WebJam split | [`../APPS.md`](../APPS.md) |
+| See how Vault, Bob, BandDuder, StoryLiner, and WebJam split | [`../APPS.md`](../APPS.md) |
 | Understand system boundaries | [`architecture.md`](architecture.md) |
 | Understand records and relationships | [`domain-model.md`](domain-model.md) |
 | Find a package or code entry point | [`package-map.md`](package-map.md) |

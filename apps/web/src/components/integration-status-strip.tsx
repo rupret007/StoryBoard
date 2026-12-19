@@ -54,7 +54,7 @@ export function IntegrationStatusStrip({ artistId, canConnectGoogle }: { artistI
   if (data === null) {
     return (
       <p role="status" className="text-[11px] text-[var(--text-muted)]">
-        StoryBoard couldn’t check connected services. Refresh this page to check again.
+        BandDuder couldn’t check connected services. Refresh this page to check again.
       </p>
     );
   }

@@ -218,11 +218,11 @@ export class WorkflowJobProcessorService {
       return { ok: true, skipped: true };
     }
 
-    const subject = `You're invited to join ${artistName ?? "StoryBoard"}`;
+    const subject = `You're invited to join ${artistName ?? "BandDuder"}`;
     const body = [
       `You've been invited to collaborate on ${artistName ?? "an artist workspace"} as ${role ?? "member"}.`,
       "",
-      `Accept your invitation here (link expires as shown in StoryBoard):`,
+      `Accept your invitation here (link expires as shown in BandDuder):`,
       acceptUrl,
       "",
       "If you did not expect this, you can ignore this message."
@@ -405,7 +405,7 @@ export class WorkflowJobProcessorService {
         return {
           kind: WorkflowNotificationKind.approval_approved,
           title: `Approval approved: ${title}`,
-          body: `"${title}" (${actionType}) was approved. Review its current status in StoryBoard.`
+          body: `"${title}" (${actionType}) was approved. Review its current status in BandDuder.`
         };
       case "rejected":
         return {
@@ -423,13 +423,13 @@ export class WorkflowJobProcessorService {
         return {
           kind: WorkflowNotificationKind.approval_failed,
           title: `Approval execution failed: ${title}`,
-          body: `Execution failed for "${title}" (${actionType}). Open the approval in StoryBoard for details.`
+          body: `Execution failed for "${title}" (${actionType}). Open the approval in BandDuder for details.`
         };
       default:
         return {
           kind: WorkflowNotificationKind.approval_created,
           title: `New approval: ${title}`,
-          body: `An approval was created: "${title}" (${actionType}). Please review in StoryBoard.`
+          body: `An approval was created: "${title}" (${actionType}). Please review in BandDuder.`
         };
     }
   }
@@ -498,7 +498,7 @@ export class WorkflowJobProcessorService {
     }
     const recipients = await this.targets.listOwnerAndMembers(artistId);
     const title = "Integration connection updated";
-    const body = `The ${provider} connection for this artist was updated. Verify integrations in StoryBoard.`;
+    const body = `The ${provider} connection for this artist was updated. Verify integrations in BandDuder.`;
     const kind = WorkflowNotificationKind.integration_connection_changed;
     const prefsMap = await this.prefs.prefsForOperators(
       artistId,
@@ -581,7 +581,7 @@ export class WorkflowJobProcessorService {
         .map((t) => `- ${t.title}${t.dueAt ? ` (due ${t.dueAt.toISOString().slice(0, 10)})` : ""}`);
       const title = `${overdue.length} overdue task(s)`;
       const body = [
-        `StoryBoard automation: you have ${overdue.length} overdue task(s).`,
+        `BandDuder automation: you have ${overdue.length} overdue task(s).`,
         "",
         ...lines,
         overdue.length > 12 ? `\n… and ${overdue.length - 12} more` : ""
@@ -675,7 +675,7 @@ export class WorkflowJobProcessorService {
       const lines = stale.slice(0, 12).map((t) => `- ${t.title}`);
       const title = `${stale.length} stale follow-up(s)`;
       const body = [
-        `StoryBoard automation: ${stale.length} incomplete task(s) have not been updated in ${staleDays}+ days.`,
+        `BandDuder automation: ${stale.length} incomplete task(s) have not been updated in ${staleDays}+ days.`,
         "",
         ...lines,
         stale.length > 12 ? `\n… and ${stale.length - 12} more` : ""
@@ -905,7 +905,7 @@ export class WorkflowJobProcessorService {
             `Approved status to review (${approvalWorkQueue.approvedNotExecutable.length})`,
             ...approvalWorkQueue.approvedNotExecutable
               .slice(0, 8)
-              .map((a) => `- ${a.title} (no executable StoryBoard action)`)
+              .map((a) => `- ${a.title} (no executable BandDuder action)`)
           );
         }
         if (
@@ -933,7 +933,7 @@ export class WorkflowJobProcessorService {
           continue;
         }
 
-        const title = `StoryBoard ${cadence} digest — ${artist.name}`;
+        const title = `BandDuder ${cadence} digest - ${artist.name}`;
         const body = sections.join("\n\n");
         await this.notifications.createForRecipients({
           artistId: artist.id,
