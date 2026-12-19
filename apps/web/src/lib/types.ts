@@ -144,6 +144,12 @@ export type ArtistBookingProfile = {
   genres: string[];
   targetCapacityMin?: number | null;
   targetCapacityMax?: number | null;
+  activePromoTitle?: string | null;
+  activePromoUrl?: string | null;
+  showSwapMarket?: string | null;
+  setLengthMinutes?: number | null;
+  changeoverMinutes?: number | null;
+  outreachWritingRules?: import("@storyboard/shared").ArtistBookingProfileInput["outreachWritingRules"];
   bookingPitch?: string | null;
   pressKitUrl?: string | null;
   liveVideoUrl?: string | null;

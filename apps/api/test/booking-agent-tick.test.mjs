@@ -479,7 +479,7 @@ test("campaign email snapshots and venue, opt-outs, and fit filter targets befor
   const selected = selectFirstPitchTargets(prospects.slice(3), profile, [], [], 5);
   assert.deepEqual(selected.map(({ prospect }) => prospect.id), ["first"]);
   const draft = composeFirstPitch("Test Band", profile, prospect("first"));
-  assert.equal(draft.subject, "Booking inquiry — Test Band");
+  assert.equal(draft.subject, "Booking inquiry from Test Band");
   assert.match(draft.body, /Example Booker/);
   assert.match(draft.body, /https:\/\/example\.com\/press/);
 });

@@ -29,7 +29,7 @@ function Night({ night }: { night: WeekendNight }) {
     <li data-testid="weekend-night" data-state={night.state} className={`rounded border p-2 text-sm ${STATE_TONES[night.state]}`}>
       <p className="font-medium">{night.label}: {WEEKEND_NIGHT_STATE_LABELS[night.state]}</p>
       {night.gigs.map((gig) => (
-        <p key={gig.eventId}><Link href={`/operations/events/${encodeURIComponent(gig.eventId)}`} className="underline">{gig.title}</Link>{gig.venueName && gig.venueName !== gig.title ? ` at ${gig.venueName}` : ""}</p>
+        <p key={gig.eventId}><Link href={`/operations/events/${encodeURIComponent(gig.eventId)}`} className="inline-flex min-h-11 min-w-11 max-w-full items-center underline">{gig.title}</Link>{gig.venueName && gig.venueName !== gig.title ? ` at ${gig.venueName}` : ""}</p>
       ))}
       {night.holds.map((hold) => <p key={hold.opportunityId}>{hold.title} ({bookingStageLabel(hold.stage)})</p>)}
       {(night.offers ?? []).map((offer) => <Offer key={offer.dealId || offer.opportunityId || offer.title} offer={offer} />)}
@@ -51,7 +51,7 @@ export function WeekendBoardCard({ board, loadError }: { board: WeekendBoardView
       <h2 className="text-lg font-semibold">Weekends</h2>
       <p className="text-sm text-slate-300">
         Next {board.weeks} weeks of Friday and Saturday nights for this band: {counts.open} open, {counts.offer_pending ? `${counts.offer_pending} offer pending, ` : ""}{counts.held} held, {counts.booked} booked, {counts.away} with someone away.
-        {counts.open ? " Pitch the open ones with a short-notice push below." : ""}
+        {counts.open ? " Use Last-minute shows below to draft a pitch for an open night." : ""}
       </p>
       {counts.conflicts ? <p className="text-sm text-amber-200">{counts.conflicts === 1 ? "One booked, held or offered night has" : `${counts.conflicts} booked, held or offered nights have`} someone away.</p> : null}
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">

@@ -1449,6 +1449,12 @@ model TaskDependency {
 }
 
 model ArtistBookingProfile {
+  activePromoTitle      String?
+  activePromoUrl        String?
+  showSwapMarket        String?
+  setLengthMinutes      Int?
+  changeoverMinutes     Int?
+  outreachWritingRules  Json?
   id                String   @id @default(cuid())
   artistId          String   @unique
   homeCity          String?

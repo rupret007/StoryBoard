@@ -1,7 +1,7 @@
 "use client";
 
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
-import { CheckCircle2, MailCheck, Plus, Send, UserRoundPlus } from "lucide-react";
+import { Badge, SurfaceCard } from "@storyboard/ui";
+import { CheckCircle2, MailCheck, Plus, UserRoundPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
@@ -198,7 +198,7 @@ export function BookingCampaignsClient({
         { method: "POST", json: {} }
       );
       setPreviews(result.previews);
-      setAnnouncement(result.previews.length ? "Campaign approval requested. The message previews are available below." : "Campaign approval requested.");
+      setAnnouncement(result.previews.length ? "Campaign approval requested. The drafts are ready for review." : "Campaign approval requested.");
       setPreviewDeliveryMode(result.approval.actionType === "outbound_email_send_batch" ? "send_on_execution" : "draft_only");
       router.refresh();
     } catch (caught) {
@@ -257,16 +257,38 @@ export function BookingCampaignsClient({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {alerts}
+      {previews.length > 0 ? <SurfaceCard><div className="flex items-center gap-2"><MailCheck className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Personalized email preview</h2></div><p className="mt-1 text-xs text-[var(--text-muted)]">{previewDeliveryMode === "send_on_execution" ? "These messages are waiting in Approvals. Choose Approve and send to send the batch now, or Approve only and choose Carry out when ready." : "These messages are waiting in Approvals. Execution creates Gmail drafts only. If Approvals offers Approve and send, choosing it changes the batch to send email."}</p><div className="mt-4 space-y-3">{previews.map((preview) => <div key={preview.recipientId} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><p className="text-xs text-[var(--text-muted)]">To: {preview.to}</p><p className="mt-1 font-medium text-[var(--text-primary)]">{preview.subject}</p><pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-[var(--text-secondary)]">{preview.body}</pre><p className="mt-2 text-xs text-[var(--text-muted)]">Follow up: {(() => { const due = describeTaskDueDate(preview.followUpDueAt); return due ? `${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : "date unavailable"; })()}</p></div>)}</div><a className="sb-btn-secondary mt-4" href="/approvals"><CheckCircle2 className="h-4 w-4" />Open Approvals</a></SurfaceCard> : null}
+
+      {!firstRunPitch && campaignsLoaded && initialCampaigns.length > 0 && (
+        <div className="space-y-5">
+          <h2 className="text-2xl font-semibold tracking-tight">Saved campaigns</h2>
+          {initialCampaigns.map((campaign) => (
+            <CampaignCard
+              key={campaign.id}
+              artistId={artistId}
+              campaign={campaign}
+              qualifiedProspects={qualifiedProspects}
+              contacts={contacts}
+              busy={busy}
+              accessState={canManage ? "manage" : accessState === "read_only" ? "read_only" : "unavailable"}
+              onAdd={addRecipient}
+              onPrepare={prepare}
+              onUpdateRecipient={updateRecipient}
+            />
+          ))}
+        </div>
+      )}
       {canManage ? <SurfaceCard id="new-campaign" className="scroll-mt-20">
         <div>
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{firstRunPitch ? "Write your pitch" : "New draft campaign"}</h2>
+          <h2 className="text-lg font-semibold">{firstRunPitch ? "Write your pitch" : "New campaign draft"}</h2>
           <p id="campaign-template-help" className="mt-1 text-xs text-[var(--text-muted)]">
-            {firstRunPitch ? "Text in braces fills in band or venue details when a recipient is chosen later." : <>Available variables {bookingTemplateVariables.map((name) => `{{${name}}}`).join(", ")}. Each campaign is limited to 25 recipients.</>}
+            {firstRunPitch ? "Text in braces fills in band or venue details when a recipient is chosen later." :
+              "Save one draft, then choose up to 25 recipients. StoryBoard fills in the text in braces for each person."}
           </p>
         </div>
-        <form className="mt-4 grid gap-3" onSubmit={(event) => void create(event)}>
+        <form className="mt-5 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" onSubmit={(event) => void create(event)}>
           <label className="block"><span className="sb-label">Campaign name</span><input required className="sb-input mt-1.5" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="First booking outreach" /></label>
           <label className="block"><span className="sb-label">Start from template</span>
             <select className="sb-select mt-1.5" value={pitch.id} onChange={(event) => {
@@ -278,32 +300,32 @@ export function BookingCampaignsClient({
                 ? <option value={pitchDraft.id}>{pitchDraft.name} (in this draft)</option> : null}
             </select>
           </label>
-          <div className={firstRunPitch ? "" : "grid gap-3 md:grid-cols-[1fr_160px]"}><label className="block"><span className="sb-label">Subject template</span><input required maxLength={240} className="sb-input mt-1.5" value={pitch.subjectTemplate} onChange={(event) => setPitchDraft({ ...pitch, subjectTemplate: event.target.value })} /></label>{!firstRunPitch && <label className="block"><span className="sb-label">Follow-up days</span><input required min="1" max="90" type="number" className="sb-input mt-1.5" value={form.defaultFollowUpDays} onChange={(event) => setForm({ ...form, defaultFollowUpDays: event.target.value })} /></label>}</div>
+          <div className={firstRunPitch ? "md:col-span-2" : "grid min-w-0 grid-cols-1 gap-3 md:col-span-2 md:grid-cols-[minmax(0,1fr)_160px]"}><label className="block"><span className="sb-label">Subject template</span><input required maxLength={240} className="sb-input mt-1.5" value={pitch.subjectTemplate} onChange={(event) => setPitchDraft({ ...pitch, subjectTemplate: event.target.value })} /></label>{!firstRunPitch && <label className="block"><span className="sb-label">Days to follow up</span><input required min="1" max="90" type="number" className="sb-input mt-1.5" value={form.defaultFollowUpDays} onChange={(event) => setForm({ ...form, defaultFollowUpDays: event.target.value })} /></label>}</div>
           {firstRunPitch ? null : lockDraftOnly ? (
-            <p className="text-sm text-[var(--text-secondary)]" data-testid="weekly-loop-draft-only">Weekly batch: delivery is locked to Gmail drafts only. An approved batch creates drafts after a separate Carry out action; nothing is sent.</p>
+            <p className="text-sm text-[var(--text-secondary)]" data-testid="weekly-loop-draft-only">This weekly campaign creates Gmail drafts only. After approval, choose Carry out to create the drafts.</p>
           ) : (
             <div>
               <label className="sb-label" htmlFor="campaign-delivery">Delivery after approval</label>
-              <select id="campaign-delivery" aria-describedby="campaign-delivery-help" className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only (recommended)</option><option value="send_on_execution">Send immediately when an approved batch is executed</option></select>
-              <p id="campaign-delivery-help" className="mt-1 block text-xs text-[var(--text-muted)]">Review the messages in Approvals before choosing how to deliver them. A batch can contain up to 25 recipients.</p>
+              <select id="campaign-delivery" aria-describedby="campaign-delivery-help" className="sb-select mt-1.5" value={form.deliveryMode} onChange={(event) => setForm({ ...form, deliveryMode: event.target.value as typeof form.deliveryMode })}><option value="draft_only">Create Gmail drafts only</option><option value="send_on_execution">Send when I choose Carry out</option></select>
+              <p id="campaign-delivery-help" className="mt-1 block text-xs text-[var(--text-muted)]">Review each message in Approvals. Sending requires a separate action.</p>
             </div>
           )}
-          {!firstRunPitch && <label className="block"><span className="sb-label">Market sprint</span><select className="sb-select mt-1.5" value={form.marketSprintId} onChange={(event) => setForm({ ...form, marketSprintId: event.target.value })}><option value="">Unassigned</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>}
-          <label className="block"><span className="sb-label">Email template</span><textarea required aria-describedby="campaign-template-help" maxLength={12_000} className="sb-input mt-1.5 min-h-48 font-mono text-sm" value={pitch.bodyTemplate} onChange={(event) => setPitchDraft({ ...pitch, bodyTemplate: event.target.value })} /></label>
-          <div>
-            {firstRunPitch ? <p className="mb-2 text-sm">{PITCH_DRAFT_SAFETY_COPY}</p> : null}
-            <button className="sb-btn-primary" disabled={busy === "create"} type="submit"><Plus className="h-4 w-4" />{firstRunPitch ? "Create pitch draft" : "Create campaign"}</button>
+          {!firstRunPitch && sprints.length > 0 && <label className="block min-w-0"><span className="sb-label">Market list (optional)</span><select className="sb-select mt-1.5" value={form.marketSprintId} onChange={(event) => setForm({ ...form, marketSprintId: event.target.value })}><option value="">Unassigned</option>{sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}</select></label>}
+          <label className="block min-w-0 md:col-span-2"><span className="sb-label">Email template</span><textarea required aria-describedby="campaign-template-help" maxLength={12_000} className="sb-input mt-1.5 min-h-48 text-sm" value={pitch.bodyTemplate} onChange={(event) => setPitchDraft({ ...pitch, bodyTemplate: event.target.value })} /></label>
+          {!firstRunPitch && (
+            <details className="text-sm text-[var(--text-secondary)] md:col-span-2">
+              <summary className="min-h-11 cursor-pointer content-center font-medium">What can I put in braces?</summary>
+              <p>{bookingTemplateVariables.map((name) => `{{${name}}}`).join(", ")}</p>
+            </details>
+          )}
+          <div className="md:col-span-2">
+            <p className="mb-2 text-sm">{PITCH_DRAFT_SAFETY_COPY}</p>
+            <button className="sb-btn-primary" disabled={busy === "create"} type="submit"><Plus className="h-4 w-4" />{firstRunPitch ? "Create pitch draft" : "Create campaign draft"}</button>
           </div>
         </form>
       </SurfaceCard> : !campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Refresh the page to load campaigns before creating a draft.</p></SurfaceCard> : accessState === "read_only" ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">You can view campaigns. Ask a band member or owner to make changes or prepare an approval.</p></SurfaceCard> : <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Refresh the page to load campaigns and check your band access.</p></SurfaceCard>}
 
-      {!firstRunPitch && <>
-      {templates}
-
-      {previews.length > 0 ? <SurfaceCard><div className="flex items-center gap-2"><MailCheck className="h-4 w-4 text-[var(--accent)]" /><h2 className="text-sm font-semibold text-[var(--text-primary)]">Personalized email preview</h2></div><p className="mt-1 text-xs text-[var(--text-muted)]">{previewDeliveryMode === "send_on_execution" ? "These messages are waiting in Approvals. Choose Approve and send to send the batch now, or Approve only and choose Carry out when ready." : "These messages are waiting in Approvals. Execution creates Gmail drafts only. If Approvals offers Approve and send, choosing it changes the batch to send email."}</p><div className="mt-4 space-y-3">{previews.map((preview) => <div key={preview.recipientId} className="rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><p className="text-xs text-[var(--text-muted)]">To: {preview.to}</p><p className="mt-1 font-medium text-[var(--text-primary)]">{preview.subject}</p><pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-[var(--text-secondary)]">{preview.body}</pre><p className="mt-2 text-xs text-[var(--text-muted)]">Follow up: {(() => { const due = describeTaskDueDate(preview.followUpDueAt); return due ? `${due.label}${due.timing === "past" ? " (overdue)" : due.timing === "today" ? " (today)" : ""}` : "date unavailable"; })()}</p></div>)}</div><a className="sb-btn-secondary mt-4" href="/approvals"><CheckCircle2 className="h-4 w-4" />Open approval center</a></SurfaceCard> : null}
-
-      {!campaignsLoaded ? <SurfaceCard><p className="text-sm text-[var(--text-muted)]">Pitch campaigns could not be loaded. Refresh the page to see your campaigns.</p></SurfaceCard> : initialCampaigns.length === 0 ? <EmptyState title="No pitch campaigns yet" description={canManage ? "Start with one pitch. Pick a template in the form above and save your draft." : "An owner or member can write the first pitch draft."} icon={<Send className="h-6 w-6" />} action={canManage ? <a href="#new-campaign" className="sb-btn-secondary">Write a draft</a> : null} /> : <div className="space-y-5">{initialCampaigns.map((campaign) => <CampaignCard key={campaign.id} artistId={artistId} campaign={campaign} qualifiedProspects={qualifiedProspects} contacts={contacts} busy={busy} accessState={canManage ? "manage" : accessState === "read_only" ? "read_only" : "unavailable"} onAdd={addRecipient} onPrepare={prepare} onUpdateRecipient={updateRecipient} />)}</div>}
-      </>}
+      {!firstRunPitch && templates}
     </div>
   );
 }
@@ -351,15 +373,15 @@ function CampaignCard({
       <SurfaceCard>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 id={headingId} className="text-base font-semibold text-[var(--text-primary)]">{campaign.name}</h2>
               <Badge variant={campaign.status === "draft" ? "accent" : campaign.status === "active" ? "warning" : "neutral"}>{campaignStatusLabels[campaign.status] ?? "Status unavailable"}</Badge>
             </div>
             <p className="mt-1 text-xs text-[var(--text-muted)]">{campaign.recipients.length}/25 recipients · {campaign.deliveryMode === "send_on_execution" ? "Send when you choose Carry out" : "Create drafts when you choose Carry out"} · follow up after {campaign.defaultFollowUpDays} days</p>
           </div>
           {canPrepareInitial || canPrepareReplacement ? (
-            <button aria-label={canPrepareReplacement ? `${replacementLabel} for ${campaign.name}` : `Preview & request approval for ${campaign.name}`} type="button" className="sb-btn-primary" disabled={busy === `prepare-${campaign.id}`} onClick={() => void onPrepare(campaign.id)}>
-              <MailCheck className="h-4 w-4" />{canPrepareReplacement ? replacementLabel : "Preview & request approval"}
+            <button aria-label={canPrepareReplacement ? `${replacementLabel} for ${campaign.name}` : `Request draft review for ${campaign.name}`} type="button" className="sb-btn-primary" disabled={busy === `prepare-${campaign.id}`} onClick={() => void onPrepare(campaign.id)}>
+              <MailCheck className="h-4 w-4" />{canPrepareReplacement ? replacementLabel : "Request draft review"}
             </button>
           ) : campaign.approvalRequestId ? <a className="sb-btn-secondary" href="/approvals">View approval</a>
             : !canManage ? <Badge variant="neutral">{accessState === "read_only" ? "Read only" : "Access unavailable"}</Badge> : null}
@@ -386,7 +408,7 @@ function CampaignCard({
           <p role="status" className="mt-3 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-3 text-xs text-cyan-100">The previous request is closed. Choose Prepare replacement approval to review a new request.</p>
         ) : null}
         {canManage && campaign.status === "draft" && campaign.recipients.length >= 25 ? <p role="status" className="mt-3 text-xs text-[var(--text-muted)]">This campaign is full. Start another draft to add more venues.</p> : null}
-        {canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}
+        {canManage && campaign.status === "draft" && available.length > 0 ? <div className="mt-4 flex flex-col gap-2 sm:flex-row"><select aria-label={`Prospect for ${campaign.name}`} className="sb-select min-w-0 flex-1" value={prospectId} onChange={(event) => setProspectId(event.target.value)}><option value="">Add a qualified prospect</option>{available.map((prospect) => <option key={prospect.id} value={prospect.id}>{prospect.name} · {prospect.city}</option>)}</select><button aria-label={`Add recipient to ${campaign.name}`} type="button" className="sb-btn-secondary" disabled={!prospectId || busy === `add-${campaign.id}`} onClick={() => { void onAdd(campaign.id, prospectId); setProspectId(""); }}><UserRoundPlus className="h-4 w-4" />Add recipient</button></div> : null}
         <div className="mt-4 space-y-2">{campaign.recipients.map((recipient) => <RecipientRow key={recipient.id} artistId={artistId} campaign={campaign} recipient={recipient} contacts={contacts} busy={busy} canManage={canManage} onUpdate={onUpdateRecipient} />)}{campaign.recipients.length === 0 ? <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-4 text-sm text-[var(--text-muted)]">Add a venue you marked as qualified in Find shows. Link a booking email before requesting approval.</p> : null}</div>
       </SurfaceCard>
     </article>
@@ -428,7 +450,7 @@ function RecipientRow({ artistId, campaign, recipient, contacts, busy, canManage
   }
   const headingId = `campaign-recipient-${recipient.id}`;
   const canSetOutcome = canManage && (recipient.status === "drafted" || recipient.status === "sent" || recipient.status === "replied");
-  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{manualAt && recipient.status === "drafted" ? "Manual send reported" : recipientStatusLabels[recipient.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">
+  return <article aria-labelledby={headingId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-0)] p-3"><div><div className="flex flex-wrap items-center gap-2"><p id={headingId} className="font-medium text-[var(--text-primary)]">{recipient.prospect.name}</p><Badge variant={recipient.status === "drafted" ? "warning" : recipient.status === "ready" ? "success" : "neutral"}>{manualAt && recipient.status === "drafted" ? "Manual send reported" : recipientStatusLabels[recipient.status] ?? "Status unavailable"}</Badge></div><p className="mt-1 text-xs text-[var(--text-muted)]">{recipient.contact?.email ?? "No booking email saved."}</p></div><div className="flex flex-wrap items-center gap-2">
     {manualAt && <span className="text-xs text-[var(--text-muted)]">Manually sent, reported by a member</span>}
     {canManage && manualAt && (confirmRemove
       ? <div className="space-y-2">

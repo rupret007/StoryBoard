@@ -36,7 +36,7 @@ test("each night shows its state, what holds it, and who is away", () => {
   assert.deepEqual(nights.map(({ props }) => props["data-state"]), ["booked", "held", "open", "away"]);
   const all = text(tree);
   assert.match(all, /1\s*open,\s*1\s*held,\s*1\s*booked,\s*1\s*with someone away/);
-  assert.match(all, /Pitch the open ones/);
+  assert.match(all, /draft a pitch for an open night/);
   assert.match(all, /Example Room show\s*\(\s*On hold\s*\)/);
   assert.match(all, /In talks:\s*Example Bar show/);
   assert.match(all, /Away:\s*Sam/);
@@ -54,7 +54,7 @@ test("a load failure is plain and nothing open means no pitch nudge", () => {
   const full = board();
   full.counts = { ...full.counts, open: 0, conflicts: 0 };
   const all = text(render(WeekendBoardCard({ board: full, loadError: false })));
-  assert.doesNotMatch(all, /Pitch the open ones|booked, held or offered night/);
+  assert.doesNotMatch(all, /draft a pitch for an open night|booked, held or offered night/);
 });
 
 test("a night with a live offer reads Offer pending and links to the offer with a 44px target", () => {

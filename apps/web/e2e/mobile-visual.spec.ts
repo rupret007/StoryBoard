@@ -113,6 +113,16 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       slug: "10-manager-market",
       path: "/manager",
       ready: page.getByRole("heading", { name: "Market pitch", exact: true })
+    },
+    {
+      slug: "11-booking-profile",
+      path: "/band#booking-profile",
+      ready: page.getByRole("button", { name: "Save profile", exact: true })
+    },
+    {
+      slug: "12-activity",
+      path: "/activity",
+      ready: page.getByRole("heading", { name: "Recent activity", exact: true })
     }
   ];
 
@@ -130,6 +140,14 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       }
       if (view.slug === "06-venues") {
         await expect(page.getByText("Example Visual Hall", { exact: true }).first()).toBeVisible();
+      }
+      if (view.slug === "11-booking-profile") {
+        await page.locator("#booking-profile summary").filter({ hasText: "Music and press links" }).click();
+        await page.locator("#booking-profile summary").filter({ hasText: "Pitch style" }).click();
+        await expectMinTapTarget(page.getByLabel("Featured link", { exact: true }), "Featured link");
+      }
+      if (view.slug === "12-activity") {
+        await expectMinTapTarget(page.getByRole("combobox", { name: "Activity category" }), "Activity category");
       }
       if (view.slug === "10-manager-market") {
         await expect(page.getByRole("heading", { name: "Social status", exact: true })).toBeVisible();
@@ -160,6 +178,30 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
       drain(consoleErrors, pageErrors, view.slug);
     });
   }
+
+  await test.step("a long venue name and its draft fit mobile and desktop", async () => {
+    const name = "ExampleHall".repeat(12);
+    await post("/booking-prospects", { kind: "venue", city: "Example City", name });
+    await page.goto("/booking-campaigns");
+    const wave = page.locator("main summary").filter({ hasText: "Wave 2" });
+    await expectMinTapTarget(wave, "Later pitch suggestions");
+    await wave.click();
+    const review = page.getByRole("button", { name: `Review pitch draft for ${name}` });
+    await expectMinTapTarget(review, "Review pitch draft");
+    await expectNoHorizontalOverflow(page, "Long venue name");
+    await review.click();
+    const dialog = page.getByRole("dialog", { name: `Pitch draft for ${name}` });
+    await expectMinTapTarget(dialog.getByRole("button", { name: "Copy draft message" }), "Copy draft message");
+    await expect(dialog).toContainText("Nothing is sent automatically.");
+    await expect(dialog).not.toContainText(/[\u2013\u2014]/);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page, `Pitch draft at ${width}px`);
+      expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.screenshot({ path: path.join(artifactDir, `13-pitch-draft-${width}.png`), animations: "disabled" });
+    }
+    drain(consoleErrors, pageErrors, "Pitch draft");
+  });
 });
 
 test("favicon is served", async ({ page, request }) => {

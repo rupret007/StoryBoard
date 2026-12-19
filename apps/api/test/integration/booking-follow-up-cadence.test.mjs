@@ -252,7 +252,7 @@ test("day-7 and day-14 follow-ups land in Approvals, send only on execution, the
   assert.equal(approval.payload.followUp.step, 1);
   assert.equal(approval.payload.drafts[0].message.to, "example-hall@example.com");
   assert.equal(approval.payload.drafts[0].message.threadId, `example-pitch-thread-${due.recipient.id}`);
-  assert.match(approval.payload.drafts[0].message.subject, /Following up — Stalemate/);
+  assert.match(approval.payload.drafts[0].message.subject, /Following up with Stalemate/);
   assert.equal(ctx.gmail.sent.length, 0, "preparing never sends");
 
   rows = byId(await ctx.followUps.list(artistId));
@@ -281,7 +281,7 @@ test("day-7 and day-14 follow-ups land in Approvals, send only on execution, the
   const second = await ctx.followUps.prepare(artistId, { recipientIds: [due.recipient.id] }, ctx.operator.email, ctx.operator.id, later);
   const secondApproval = await client.approvalRequest.findUniqueOrThrow({ where: { id: second.approvals[0].approval.id } });
   assert.equal(secondApproval.payload.followUp.step, 2);
-  assert.match(secondApproval.payload.drafts[0].message.subject, /One last note — Stalemate/);
+  assert.match(secondApproval.payload.drafts[0].message.subject, /One last note from Stalemate/);
   t.mock.timers.enable({ apis: ["Date"], now: later });
   await approveAndExecute(ctx, secondApproval.id);
   t.mock.timers.reset();

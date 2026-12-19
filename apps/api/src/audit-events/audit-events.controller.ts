@@ -1,4 +1,5 @@
-import { Controller, Get, Headers, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { activityIngestSchema } from "@storyboard/shared";
+import { BadRequestException, Body, Post, Controller, Get, Headers, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { AuditService } from "../audit/audit.service";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -7,7 +8,7 @@ import type { RequestOperator } from "../auth/request-operator";
 import { RolePolicyService } from "../auth/role-policy.service";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
 import { PrismaService } from "../prisma/prisma.service";
-import { projectAuditEventsForRead } from "./audit-event-projection";
+import { projectAuditEventForRead, projectAuditEventsForRead } from "./audit-event-projection";
 import { AUDIT_EXPORT_LIMIT, auditExportCsv, auditExportFilters, projectAuditEventForExport } from "./audit-export";
 
 @Controller("audit-events")
@@ -19,6 +20,36 @@ export class AuditEventsController {
     private readonly roles: RolePolicyService,
     private readonly audit: AuditService
   ) {}
+
+  @Post("ingest")
+  async ingest(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, req.storyboardSession ?? null, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = activityIngestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const { action, ...metadata } = parsed.data;
+    const { externalRef } = metadata;
+    return this.prisma.client.$transaction(async tx => {
+      if (externalRef) {
+        // Serialize concurrent retries without changing the immutable audit table.
+        const key = JSON.stringify(["activity", artistId, externalRef]);
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+        const existing = await tx.auditEvent.findFirst({
+          where: { artistId, metadata: { path: ["externalRef"], equals: externalRef } }
+        });
+        if (existing) return projectAuditEventForRead(existing);
+      }
+      return this.audit.log({
+        artistId, aggregateType: "Activity", aggregateId: externalRef ?? artistId,
+        actorOperatorId: operator.id, actorLabel: operator.email, action, metadata
+      }, tx);
+    });
+  }
 
   @Get()
   async list(

@@ -1,3 +1,5 @@
+import { OutreachIntelligenceController } from "./outreach-intelligence.controller";
+import { OutreachIntelligenceService } from "./outreach-intelligence.service";
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
@@ -58,6 +60,7 @@ import { InboxReaderService } from "./inbox-reader.service";
     BookingNextActionsController,
     OutcomeLearningController,
     BookingOpportunitiesController,
+    OutreachIntelligenceController,
     BookingProfilesController,
     BookingProspectsController,
     BookingCampaignsController,
@@ -82,6 +85,7 @@ import { InboxReaderService } from "./inbox-reader.service";
     BookingNextActionsService,
     OutcomeLearningService,
     BookingOpportunitiesService,
+    OutreachIntelligenceService,
     BookingProfilesService,
     BookingProspectsService,
     BookingCampaignsService,

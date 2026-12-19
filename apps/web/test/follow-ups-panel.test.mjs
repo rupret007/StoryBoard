@@ -81,7 +81,7 @@ test("due rows and copy use the band cadence instead of hardcoded 7 and 14", () 
   assert.match(all, /5 days later/);
   assert.doesNotMatch(all, /Day-7 follow-up/);
   assert.doesNotMatch(all, /day 14/);
-  assert.equal(button(tree, "Save cadence"), undefined, "members cannot change cadence");
+  assert.equal(button(tree, "Save timing"), undefined, "members cannot change cadence");
 });
 
 test("owners can save cadence and nothing is sent", async () => {

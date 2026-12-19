@@ -92,7 +92,7 @@ export function BandMembers({
         <p role="alert" className="mt-3 text-sm text-amber-200">Band members could not be loaded. Reload this page to try again.</p>
       ) : members.length === 0 && editing !== "new" ? (
         <p className="mt-3 text-sm text-[var(--text-muted)]">
-          {artistId ? "No members yet — add the people who play in this band" : "No members yet."}
+          {artistId ? "No members yet. Add the people who play in this band." : "No members yet."}
         </p>
       ) : null}
       {artistId && members && editing === "new" ? (

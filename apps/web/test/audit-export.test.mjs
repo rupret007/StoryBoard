@@ -11,6 +11,7 @@ async function renderActivity(role) {
   const reads = [];
   const { default: Page } = loadWebModule(base + "page.tsx", { imports: {
     ...imports,
+    "./timeline": loadWebModule(base + "timeline.tsx", { imports }),
     "./audit-export": loadWebModule(base + "audit-export.tsx", { imports }),
     "@/lib/api-server": {
       serverBandAccess: async () => {
@@ -25,7 +26,7 @@ async function renderActivity(role) {
 
 test("Activity shows the export form and masking copy only for the verified band's owner", async () => {
   const owner = await renderActivity("owner");
-  assert.match(owner.html, /Export audit log/);
+  assert.match(owner.html, /Export activity/);
   assert.match(owner.html, /Emails and phone numbers are masked\. Only this band&#x27;s events are included\./);
   assert.match(owner.html, /<option value="csv" selected="">CSV<\/option><option value="json">JSON<\/option>/);
   assert.match(owner.html, /From date \(UTC\)<input type="date"[^>]*name="from"/);
@@ -33,7 +34,7 @@ test("Activity shows the export form and masking copy only for the verified band
   assert.deepEqual(owner.reads, [["/audit-events?take=80", "test-band"]]);
   for (const role of ["member", "viewer", "unavailable"]) {
     const { html, reads } = await renderActivity(role);
-    assert.doesNotMatch(html, /Export audit log|Emails and phone numbers are masked/);
+    assert.doesNotMatch(html, /Export activity|Emails and phone numbers are masked/);
     assert.deepEqual(reads, role === "unavailable" ? [] : owner.reads);
   }
 });

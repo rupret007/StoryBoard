@@ -72,8 +72,8 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
   return (
     <SurfaceCard>
       <section aria-labelledby="short-notice-heading" id="short-notice" data-testid="short-notice">
-        <h2 id="short-notice-heading" className="text-lg font-semibold">Short-notice push</h2>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Offer your open nights this weekend or in the next few weeks to venues in one city. It makes a draft campaign with quick follow-ups; you still approve every email.</p>
+        <h2 id="short-notice-heading" className="text-lg font-semibold">Last-minute shows</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Find open nights in one city and make a campaign draft. You review each email before anything is sent.</p>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="text-sm">How far out
             <select className="sb-input mt-1" value={weeks} onChange={(event) => { const next = Number(event.target.value); setWeeks(next); setPreview(null); }}>
@@ -84,7 +84,7 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
             </select>
           </label>
           {preview?.markets.length ? (
-            <label className="text-sm">City
+            <label className="min-w-0 text-sm">City
               <select className="sb-input mt-1" value={city} onChange={(event) => { setCity(event.target.value); void look(event.target.value, weeks); }}>
                 <option value="">Pick a city</option>
                 {preview.markets.map((market) => <option key={market.city} value={market.city}>{market.city} ({market.venues})</option>)}
@@ -101,7 +101,7 @@ export function ShortNoticeCard({ artistId, canManage }: { artistId: string | nu
               <ul className="space-y-1" aria-label="Venues to pitch">
                 {preview.venues.map((venue) => (
                   <li key={venue.prospectId}>
-                    <label><input type="checkbox" checked={Boolean(picked[venue.prospectId])} onChange={(event) => setPicked((current) => ({ ...current, [venue.prospectId]: event.target.checked }))} /> {venue.name}{venue.inOpenPitch ? " (already has a pitch waiting or sent)" : ""}</label>
+                    <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={Boolean(picked[venue.prospectId])} onChange={(event) => setPicked((current) => ({ ...current, [venue.prospectId]: event.target.checked }))} /> {venue.name}{venue.inOpenPitch ? " (already has a pitch waiting or sent)" : ""}</label>
                   </li>
                 ))}
               </ul>
