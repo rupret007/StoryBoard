@@ -49,6 +49,30 @@ async function activeArtistId(page: Page) {
   return artistId!;
 }
 
+// Home merges Manager Today across every band the operator belongs to, so two bands can
+// legitimately show the same-looking item title (e.g. "Check 1 approval result") at once.
+// Scope to this test's own band via its pill, as money-loop and venue-crm already do, so
+// other bands on the shared dev operator can never make a dashboard assertion here match
+// more than one element.
+async function selectTodayBand(page: Page, artistId: string) {
+  await expect(page.getByTestId("manager-today")).toBeVisible();
+  const pills = page.getByTestId("today-band-pills");
+  // Pills only render when the operator belongs to more than one band; with a single
+  // band there is nothing from another band that could duplicate the item.
+  if ((await pills.count()) === 0) return;
+  // createBrowserTestWorkspace appends its own timestamp, so read the stored band name back.
+  const me = await (await page.request.get(`${browserTestApiUrl}/auth/me`)).json() as {
+    memberships: Array<{ artistId: string; artistName: string }>;
+  };
+  const bandName = me.memberships.find((membership) => membership.artistId === artistId)?.artistName;
+  expect(bandName, "The test band must be one of the operator's bands").toBeTruthy();
+  const pill = pills.getByRole("button", { name: bandName!, exact: true });
+  await expect(async () => {
+    await pill.click();
+    await expect(pill).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
+  }).toPass();
+}
+
 async function artistApi<T>(page: Page, artistId: string, path: string, method: "GET" | "POST" | "PUT" | "PATCH" = "GET", data?: unknown) {
   const response = await page.request.fetch(`${browserTestApiUrl}${path}`, {
     method,
@@ -1511,8 +1535,11 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   eventStart.setMinutes(0, 0, 0);
   const eventEnd = new Date(eventStart.getTime() + 3 * 3600000);
 
-  await signInForBrowserTest(page);
-  const artistId = await activeArtistId(page);
+  // Its own band: the shared seeded band is reused by many parallel specs, and Home merges
+  // Manager Today across every band on the shared dev operator, so asserting against a
+  // shared band risks a same-looking item from another band making the dashboard locator
+  // below resolve to more than one element.
+  const artistId = await createBrowserTestWorkspace(page, "Test Band Stale Logistics");
   const event = await artistApi<{ id: string }>(page, artistId, "/events", "POST", {
     type: "gig",
     status: "confirmed",
@@ -1551,6 +1578,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   await expect(page.getByRole("heading", { name: "Approval results to check" })).toBeVisible();
   await expect(page.getByText(/StoryBoard will not retry this work automatically/i)).toBeVisible();
   await expect(page.getByRole("link", { name: "Check in Approvals" })).toHaveAttribute("href", "/approvals#needs-reconciliation");
+  await selectTodayBand(page, artistId);
   await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toBeVisible();
 
   await page.goto("/approvals");
@@ -1595,6 +1623,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
 
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Approval results to check" })).toHaveCount(0);
+  await selectTodayBand(page, artistId);
   await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toHaveCount(0);
 
   const reconciledQueue = await artistApi<{
