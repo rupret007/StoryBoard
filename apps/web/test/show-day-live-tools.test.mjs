@@ -197,6 +197,7 @@ test("add to calendar downloads an ics file and directions stay a maps link", as
   timers[0].callback();
   assert.deepEqual(revoked, [clicked[0].href]);
 
+  const createLink = documentStub.createElement;
   documentStub.createElement = () => ({
     href: "",
     download: "",
@@ -208,6 +209,11 @@ test("add to calendar downloads an ics file and directions stay a maps link", as
   assert.equal(timers.length, 1);
   assert.equal(revoked.length, 2);
   assert.equal(revoked[1], "blob:calendar-1");
+  const renderAgain = () => view.render({ stageHref: null, attachHref: "/operations", calendar });
+  assert.match(text(renderAgain()), /Could not download.*Subscribe to calendar/);
+  documentStub.createElement = createLink;
+  add.props.onClick();
+  assert.equal(elements(renderAgain()).some((node) => node.props.role === "alert"), false);
   const body = await created[0].text();
   assert.match(body, /BEGIN:VCALENDAR\r\n/);
   assert.match(body.replace(/\r\n[ \t]/g, ""), /Stage mode: https:\/\/storyboard\.example\/setlists\/set-1\/stage/);

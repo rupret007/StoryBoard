@@ -99,10 +99,13 @@ export async function apiFetch<T>(
   const res = await fetch(url, fetchInit);
   if (!res.ok) {
     const text = await res.text();
-    throw new ApiHttpError(
-      res.status,
-      operatorApiErrorMessage(text, `${res.status} ${res.statusText}`)
-    );
+    const message = operatorApiErrorMessage(text, `${res.status} ${res.statusText}`);
+    const retry = res.status === 429 ? res.headers.get("Retry-After") : null;
+    const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : 0;
+    if (Number.isSafeInteger(seconds) && seconds > 0) {
+      throw new ApiHttpError(429, `${message} Try again in ${seconds} second${seconds === 1 ? "" : "s"}.`);
+    }
+    throw new ApiHttpError(res.status, message);
   }
   return res.json() as Promise<T>;
 }

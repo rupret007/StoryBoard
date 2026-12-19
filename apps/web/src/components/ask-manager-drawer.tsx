@@ -71,7 +71,6 @@ export function AskManagerDrawer({
     setBusy(true);
     setError(null);
     setHandoff(null);
-    setDraft("");
     setTurns((current) => [...current, { id: `user-${current.length}`, role: "user", text: message }]);
     try {
       const api = scopedApiFetch(artistId);
@@ -80,6 +79,7 @@ export function AskManagerDrawer({
         json: { message, ...(conversationId ? { conversationId } : {}) },
         signal: AbortSignal.timeout(25_000)
       });
+      if (text === draft) setDraft("");
       setTurns((current) => [...current, {
         id: `manager-${current.length}`,
         role: "manager",
@@ -91,6 +91,7 @@ export function AskManagerDrawer({
         conversationId: reply.conversationId
       }]);
     } catch (failure) {
+      setTurns((current) => current.slice(0, -1));
       setError(failure instanceof Error ? failure.message : "The manager could not answer.");
     } finally {
       setBusy(false);
@@ -286,8 +287,8 @@ export function AskManagerDrawer({
                 ) : null}
               </div>
             ) : null}
-            {error ? <p role="alert" className="text-sm text-red-300">{error}</p> : null}
           </div>
+          {error ? <p role="alert" className="wrap-anywhere text-sm text-red-300">{error}</p> : null}
           {asking ? (
             <form className="mt-3 flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void send(draft); }}>
               <label className="sr-only" htmlFor={inputId}>Message the manager</label>
