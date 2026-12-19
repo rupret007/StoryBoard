@@ -37,9 +37,16 @@ export function BookingInboxClient({
   const checksStale = Boolean(refreshed?.stale && checks);
   const checksByReply = new Map((checks ?? []).map((check) => [check.id, check]));
 
-  async function reload() {
-    setReplies(await apiFetch<BookingReply[]>("/booking-replies"));
-    setSettings(await apiFetch<BookingReplySettings>("/booking-replies/settings"));
+  async function reload(message: string) {
+    const [nextReplies, nextSettings] = await Promise.allSettled([
+      apiFetch<BookingReply[]>("/booking-replies"),
+      apiFetch<BookingReplySettings>("/booking-replies/settings")
+    ]);
+    if (nextReplies.status === "fulfilled") setReplies(nextReplies.value);
+    if (nextSettings.status === "fulfilled") setSettings(nextSettings.value);
+    setNotice(nextReplies.status === "rejected" || nextSettings.status === "rejected"
+      ? `${message} Some inbox details could not be refreshed. Reload the page before repeating this action.`
+      : message);
     if (initialOfferChecks !== undefined) {
       const fresh = await apiFetch<OfferCheckView[]>("/offer-check").catch(() => null);
       setLocalChecks((current) => fresh
@@ -61,8 +68,7 @@ export function BookingInboxClient({
         "/booking-replies/sync",
         { method: "POST" }
       );
-      await reload();
-      setNotice(bookingReplySyncNotice(result));
+      await reload(bookingReplySyncNotice(result));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Reply sync failed");
     } finally {
@@ -95,7 +101,6 @@ export function BookingInboxClient({
         method: "POST",
         ...(json ? { json } : {})
       });
-      await reload();
       let message = "Reply updated.";
       if (path === "apply-terms") {
         message = BOOKING_TERMS_APPLIED_COPY;
@@ -110,7 +115,7 @@ export function BookingInboxClient({
           ? `Date held on ${new Date(`${date}T12:00:00.000Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}. Nothing was sent and no calendar was changed.`
           : "Date held. Nothing was sent and no calendar was changed.";
       }
-      setNotice(message);
+      await reload(message);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Action failed");
     } finally {

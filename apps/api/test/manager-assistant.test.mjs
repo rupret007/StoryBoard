@@ -160,6 +160,7 @@ test("POST /manager/assistant returns 429 once the operator rate limit is exceed
     return true;
   });
   assert.equal(replies, 2);
+  assert.equal(headers["Access-Control-Expose-Headers"], "Retry-After");
   assert.ok(Number(headers["Retry-After"]) >= 1);
   assert.equal((await call("op-2")).answer, "Next show is Friday.");
   assert.equal(replies, 3);

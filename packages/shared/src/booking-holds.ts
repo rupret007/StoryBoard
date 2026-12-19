@@ -59,11 +59,11 @@ export function holdState(expiresOn: string | null, today: string): HoldState {
 }
 
 export function holdNextStep(state: HoldState, expiresOn: string | null, today: string) {
-  if (state === "expired") return "This hold has run out. Confirm the show with Booked it, or release the date.";
+  if (state === "expired") return "This hold has run out. Review and confirm show, or release the date.";
   if (state === "no_expiry") return "This hold has no last day. Set one so the date is not held forever.";
   const days = dayNumber(expiresOn!) - dayNumber(today);
-  if (state === "expiring") return days === 0 ? "The hold ends today. Confirm or release it." : `The hold ends in ${days} day${days === 1 ? "" : "s"}. Confirm or release it.`;
-  return "Held. Confirm with Booked it when the venue says yes, or release it.";
+  if (state === "expiring") return days === 0 ? "The hold ends today. Review and confirm show, or release it." : `The hold ends in ${days} day${days === 1 ? "" : "s"}. Review and confirm show, or release it.`;
+  return "Held. Review and confirm show when the venue says yes, or release it.";
 }
 
 export type HoldConflict = { kind: "show" | "hold" | "offer" | "time_off" | "travel"; label: string };

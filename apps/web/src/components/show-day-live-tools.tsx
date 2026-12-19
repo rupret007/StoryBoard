@@ -23,6 +23,7 @@ export function ShowDayLiveTools({
   const stageLabel = stageHref ? "Open Stage mode" : "Attach a setlist for Stage mode";
   const stageClass = stageHref ? "sb-btn-primary min-h-11 w-full" : "sb-btn-secondary min-h-11 w-full";
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const [calendarError, setCalendarError] = useState(false);
   const [copiedText, setCopiedText] = useState("");
 
   function browserOrigin() {
@@ -43,23 +44,31 @@ export function ShowDayLiveTools({
   }
 
   function downloadCalendar() {
-    if (!calendar || typeof document === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return;
-    const body = buildShowCalendarIcs({ ...calendar, appOrigin: browserOrigin() }, new Date());
-    if (!body) return;
-    const blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
+    if (!calendar) return;
+    setCalendarError(false);
+    let url: string | undefined;
+    let link: HTMLAnchorElement | undefined;
     try {
-      const link = document.createElement("a");
-      link.href = url;
+      const body = buildShowCalendarIcs({ ...calendar, appOrigin: browserOrigin() }, new Date());
+      if (!body) {
+        setCalendarError(true);
+        return;
+      }
+      const fileUrl = URL.createObjectURL(new Blob([body], { type: "text/calendar;charset=utf-8" }));
+      url = fileUrl;
+      link = document.createElement("a");
+      link.href = fileUrl;
       link.download = showCalendarFilename(calendar);
       link.rel = "noopener";
       document.body.appendChild(link);
       link.click();
-      link.remove();
       // iOS Safari reads the blob after click returns. Revoking here cancels the download.
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
     } catch {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
+      setCalendarError(true);
+    } finally {
+      link?.remove();
     }
   }
 
@@ -81,6 +90,9 @@ export function ShowDayLiveTools({
           <button type="button" className="sb-btn-secondary min-h-[44px] w-full min-w-0 whitespace-normal text-center" data-testid="add-to-calendar" onClick={() => downloadCalendar()}>Add to Calendar</button>
         ) : null}
       </div>
+      {calendarError ? (
+        <p role="alert" className="text-sm text-amber-100">Could not download the calendar file. Try again or use Subscribe to calendar above.</p>
+      ) : null}
       {directions ? (
         <a className="sb-btn-secondary min-h-[44px] w-full min-w-0" data-testid="show-directions" href={directions} target="_blank" rel="noopener noreferrer">Directions</a>
       ) : null}

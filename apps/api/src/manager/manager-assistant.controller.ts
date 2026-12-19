@@ -33,6 +33,7 @@ export class ManagerAssistantController {
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     if (!this.rates.allow(operator.id)) {
       reply.header("Retry-After", String(this.rates.retryAfterSeconds(operator.id)));
+      reply.header("Access-Control-Expose-Headers", "Retry-After");
       reply.header("Cache-Control", "no-store");
       throw new HttpException("Too Many Requests", HttpStatus.TOO_MANY_REQUESTS);
     }

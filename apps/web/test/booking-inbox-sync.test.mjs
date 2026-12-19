@@ -27,7 +27,7 @@ const button = (tree, label) =>
   elements(tree).find(({ type, props }) => type === "button" && text({ props }).includes(label));
 const settle = () => new Promise(setImmediate);
 
-function load({ onSync, onOfferCheck = async () => [], initialReplies = [], initialOfferChecks }) {
+function load({ onSync, onReplies, onOfferCheck = async () => [], initialReplies = [], initialOfferChecks }) {
   let active;
   const requests = [];
   const { BookingInboxClient } = loadWebModule(
@@ -55,7 +55,7 @@ function load({ onSync, onOfferCheck = async () => [], initialReplies = [], init
           scopedApiFetch: () => async (path, options) => {
             requests.push({ path, options });
             if (path === "/booking-replies/sync") return onSync();
-            if (path === "/booking-replies") return initialReplies;
+            if (path === "/booking-replies") return onReplies ? onReplies() : initialReplies;
             if (path === "/booking-replies/settings") return settings;
             if (path === "/offer-check") return onOfferCheck();
             return {};
@@ -205,4 +205,17 @@ test("long reply text and sender addresses wrap inside the card at phone width",
   assert.match(snippet.props.className, /\bwrap-anywhere\b/);
   const sender = elements(tree).find((node) => node.type === "p" && text(node).includes(longReply.fromEmail));
   assert.match(sender.props.className, /\bwrap-anywhere\b/);
+});
+
+test("a successful draft request survives a failed inbox refresh without repeating the POST", async () => {
+  const { render, mount, requests } = load({
+    initialReplies: [{ ...longReply, suggestedReplyBody: "Can we confirm load-in?" }],
+    onReplies: async () => { throw new Error("offline"); }
+  });
+  const card = elements(render()).find((node) => node.props.reply);
+  button(mount(card.type)(card.props), "Preview & request approval").props.onClick();
+  await settle();
+  assert.match(text(status(render())), /Reply draft is waiting in Approvals.*Reload the page/);
+  assert.equal(requests.filter(({ options }) => options?.method === "POST").length, 1);
+  assert.equal(requests[0].path, "/booking-replies/reply-1/prepare-approval");
 });

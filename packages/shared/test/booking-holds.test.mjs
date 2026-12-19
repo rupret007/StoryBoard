@@ -37,11 +37,12 @@ test("hold state and next step are worked out on read", () => {
   assert.equal(holdState("2026-12-02", "2026-12-03"), "expired");
   assert.equal(holdState(null, "2026-12-03"), "no_expiry");
   assert.match(holdNextStep("expired", "2026-12-02", "2026-12-03"), /run out/);
-  assert.match(holdNextStep("expiring", "2026-12-03", "2026-12-03"), /ends today/);
+  assert.match(holdNextStep("expiring", "2026-12-03", "2026-12-03"), /ends today\. Review and confirm show/);
   assert.match(holdNextStep("expiring", "2026-12-04", "2026-12-03"), /ends in 1 day\./);
-  assert.match(holdNextStep("expiring", "2026-12-05", "2026-12-03"), /ends in 2 days\./);
+  assert.match(holdNextStep("expiring", "2026-12-05", "2026-12-03"), /ends in 2 days\. Review and confirm show/);
   assert.match(holdNextStep("no_expiry", null, "2026-12-03"), /no last day/);
-  assert.match(holdNextStep("active", "2026-12-20", "2026-12-03"), /Booked it/);
+  assert.match(holdNextStep("active", "2026-12-20", "2026-12-03"), /Review and confirm show/);
+  assert.match(holdNextStep("expired", "2026-12-02", "2026-12-03"), /Review and confirm show/);
 });
 
 test("shows, other holds and time off block; other offers only show", () => {

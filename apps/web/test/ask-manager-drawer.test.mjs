@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { elements, loadWebModule, mountComponent } from "./component-harness.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const drawer = readFileSync(join(root, "src/components/ask-manager-drawer.tsx"), "utf8");
@@ -65,4 +66,41 @@ test("Manager chat is available before intake, and setup stays visible under the
   assert.match(intake, /Read only/);
   const workspace = manager.slice(manager.indexOf("const firstPriorityFactors"));
   assert.ok(workspace.indexOf("Talk it through") < workspace.indexOf("90-day plan"));
+});
+
+test("Ask Manager shows the API retry delay and keeps the question ready for a manual retry", async () => {
+  let retry = "37";
+  const api = loadWebModule("../src/lib/api.ts", {
+    globals: {
+      process: { env: {} }, Headers, Error,
+      fetch: async () => new Response(JSON.stringify({ statusCode: 429, message: "Too Many Requests" }), {
+        status: 429, headers: retry ? { "Retry-After": retry } : {}
+      })
+    }
+  });
+  let mounted;
+  const { AskManagerDrawer } = loadWebModule("../src/components/ask-manager-drawer.tsx", {
+    globals: { Error, AbortSignal },
+    imports: {
+      "@/lib/api": api,
+      react: {
+        useState: (value) => mounted.useState(value),
+        useRef: (value) => mounted.useRef(value),
+        useEffect() {},
+        useId: () => "test"
+      }
+    }
+  });
+  mounted = mountComponent(AskManagerDrawer);
+  const nodes = () => elements(mounted.render({ artistId: "band-a", membershipRole: "member" }));
+  const input = () => nodes().find((node) => node.type === "textarea");
+  input().props.onChange({ target: { value: "When is load-in?" } });
+  for (const [header, expected] of [["37", " Try again in 37 seconds."], ["1", " Try again in 1 second."], ["bad", ""], [null, ""]]) {
+    retry = header;
+    nodes().find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+    await new Promise(setImmediate);
+    assert.equal(nodes().find((node) => node.props.role === "alert").props.children, "Too Many Requests" + expected);
+    assert.equal(input().props.value, "When is load-in?");
+    assert.equal(nodes().find((node) => node.props.type === "submit").props.disabled, false);
+  }
 });

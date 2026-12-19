@@ -6,7 +6,7 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 
 const hold = (patch) => ({
   id: "o1", title: "Example Hall show", venueName: "Example Hall", date: "2027-03-13", expiresOn: "2027-02-01",
-  state: "active", nextStep: "Held. Confirm with Booked it when the venue says yes, or release it.", conflicts: [], ...patch
+  state: "active", nextStep: "Held. Review and confirm show when the venue says yes, or release it.", conflicts: [], ...patch
 });
 const list = (holds) => ({ today: "2026-12-03", timeZone: "America/Chicago", holds });
 const opportunities = [
