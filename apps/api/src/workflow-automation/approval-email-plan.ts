@@ -47,6 +47,6 @@ export async function decideApprovalEmail(
   return {
     send: true,
     subject: `${waiting} approvals are waiting for your decision`,
-    body: `${waiting} approvals are waiting for a decision in StoryBoard. The newest is: ${copy.title.replace(/^New approval: /, "")}. Open Approvals to review them.`
+    body: `${waiting} approvals are waiting for a decision in BandDuder. The newest is: ${copy.title.replace(/^New approval: /, "")}. Open Approvals to review them.`
   };
 }

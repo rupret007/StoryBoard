@@ -46,7 +46,7 @@ test("successful /auth/me stays ready and a 401-shaped plain object is not sign-
 });
 
 test("unreachable copy keeps the saved-records honesty line", () => {
-  assert.equal(shared.APP_AUTH_UNREACHABLE_TITLE, "StoryBoard is unreachable");
+  assert.equal(shared.APP_AUTH_UNREACHABLE_TITLE, "BandDuder is unreachable");
   assert.match(shared.APP_AUTH_SAVED_RECORDS_COPY, /Saved band records are kept/);
   assert.match(shared.APP_AUTH_SAVED_RECORDS_COPY, /If a save was interrupted/);
 });

@@ -26,7 +26,7 @@ test("a venue that fits on every factor scores 100, and each factor says why", (
   assert.equal(result.score, 100);
   assert.equal(result.basedOn, 6);
   assert.equal(result.summary, "Fit score 100/100 from 6 of 6 factors");
-  assert.match(factor(result, "capacity").reason, /Capacity 200 fits your 100–300 target/);
+  assert.match(factor(result, "capacity").reason, /Capacity 200 fits your 100-300 target/);
   assert.match(factor(result, "draw").reason, /fills about 60% of the room/);
   assert.match(factor(result, "distance").reason, /40 min drive, well inside your limit of 180/);
   assert.equal(factor(result, "genre").reason, "Shared genre: punk");

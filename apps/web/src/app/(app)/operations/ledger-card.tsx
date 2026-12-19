@@ -170,7 +170,7 @@ export function LedgerCard({ artistId, canManage, settlements }: { artistId: str
         </select>
       </div>
       {currencies === null && <p className="text-sm text-[var(--text-muted)]">Currency list unavailable. Showing USD.</p>}
-      <p className="text-sm text-[var(--text-muted)]">Balances are kept separately per currency. StoryBoard never converts between currencies.</p>
+      <p className="text-sm text-[var(--text-muted)]">Balances are kept separately per currency. BandDuder never converts between currencies.</p>
       {error && <p role="alert" className="text-sm text-red-300">{error} <button type="button" className="underline" onClick={() => { setError(""); setRevision((value) => value + 1); }}>Reload ledger</button></p>}
       {!summary && !error && <p role="status">Loading ledger…</p>}
       {summary?.empty && <p className="text-sm text-[var(--text-muted)]">No money recorded yet. Finalize a show settlement or add a payment.</p>}

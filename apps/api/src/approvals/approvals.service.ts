@@ -1838,7 +1838,7 @@ export class ApprovalsService {
           approvalReconciliationHasKnownExternalEffect(approval)
         ) {
           throw new ConflictException(
-            "StoryBoard already has a recorded external effect; review and repair the saved provider result"
+            "BandDuder already has a recorded external effect; review and repair the saved provider result"
           );
         }
         const conclusive = approvalReconciliationIsConclusive(input.outcome);

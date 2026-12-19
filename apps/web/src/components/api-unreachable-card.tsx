@@ -2,6 +2,7 @@ import {
   APP_AUTH_SAVED_RECORDS_COPY,
   APP_AUTH_UNREACHABLE_TITLE
 } from "@storyboard/shared";
+import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 
 export function ApiUnreachableCard() {
   return (
@@ -10,6 +11,7 @@ export function ApiUnreachableCard() {
         className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-8 py-10 shadow-lg"
         data-testid="api-unreachable"
       >
+        <BandDuderLogo compact className="mb-4 h-10 w-10 rounded-xl" />
         <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
           {APP_AUTH_UNREACHABLE_TITLE}
         </h1>

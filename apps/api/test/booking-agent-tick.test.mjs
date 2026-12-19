@@ -605,7 +605,7 @@ test("answers contain only profile facts and require every request to match", ()
     "What style do you play?", "What venue capacity do you typically play?"
   ].join("\n"), profile), [
     "Press kit: https://example.com/press", "Live video: https://example.com/live",
-    "Home market: Example City, Example Region, Example Country", "Genres: Example Rock", "Target venue capacity: 75–200"
+    "Home market: Example City, Example Region, Example Country", "Genres: Example Rock", "Target venue capacity: 75-200"
   ].join("\n"));
   for (const request of ["Where are you based and can you play Saturday?", "Can you share an EPK? Please confirm",
     "Can you share an EPK, and how many members are in the band?", "Can you send a rider?",

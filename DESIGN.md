@@ -1,6 +1,6 @@
 ---
 version: alpha
-name: StoryBoard
+name: BandDuder
 description: Dark band-operations UI. Every color below is a custom property already declared in apps/web/src/app/globals.css, or a print override in the EPK sheet. Spacing and type are the Tailwind utilities those components already apply. Do not add a second palette.
 omitted:
   - section: motion
@@ -189,13 +189,13 @@ components:
     typography: "{typography.badge}"
 ---
 
-# StoryBoard
+# BandDuder
 
 Read this before changing UI. The normative values are the YAML tokens. They match `@apps/web/src/app/globals.css`, `@apps/web/src/app/layout.tsx`, and `@packages/ui/src/index.ts`. `html` does not set a font size, so `rem` values below assume the 16px browser default.
 
 ## Overview
 
-StoryBoard should feel like a quiet desk for a working band: dark, dense enough to scan on a phone, and explicit about what a person still has to do. The canvas is near-black with a cyan accent glow and a faint violet wash. Accent is for the one next action and for focus, not for decoration. Surfaces step from `--canvas` through `--surface-0` … `--surface-3`. Text has three jobs only: primary, secondary, and muted.
+BandDuder should feel like a quiet desk for a working band: dark, dense enough to scan on a phone, and explicit about what a person still has to do. The canvas is near-black with a cyan accent glow and a faint violet wash. Accent is for the one next action and for focus, not for decoration. Surfaces step from `--canvas` through `--surface-0` to `--surface-3`. Text has three jobs only: primary, secondary, and muted. Brand assets live under `apps/web/public/brand/` and are documented in [`docs/BRANDING.md`](docs/BRANDING.md).
 
 The live app sets `color-scheme: dark` on `:root` and does not ship a light theme. The only light colors in the repo are the print rules for the electronic press kit.
 
@@ -288,13 +288,13 @@ Disabled controls use `opacity-45` (`0.45`). Primary and ghost disabled controls
 
 ## Shapes
 
-`--radius-lg` is 12px and `--radius-xl` is 16px on `:root`. Those names are also Tailwind theme variables (`0.5rem` and `0.75rem` in the imported theme). StoryBoard's unlayered `:root` block wins, so `rounded-lg` and `rounded-xl` resolve to 12px and 16px. Buttons, inputs, selects, nav rows, and the ghost button use `rounded-lg`. `SurfaceCard`, `EmptyState`, `MetricStat`, and `CommandCenterCard` use `rounded-[var(--radius-xl)]`. Badges use `rounded-md` (`--radius-md` stays Tailwind's `0.375rem`) with `px-2 py-0.5`. Pills such as the command-center "Structured actions" chip use `rounded-full`, which StoryBoard does not override. Empty-state icons sit in a 48px `rounded-xl` tile. The same override applies to `--shadow-sm` and `--shadow-md`: the values in Colors / Elevation are the ones that win, not Tailwind's defaults.
+`--radius-lg` is 12px and `--radius-xl` is 16px on `:root`. Those names are also Tailwind theme variables (`0.5rem` and `0.75rem` in the imported theme). BandDuder's unlayered `:root` block wins, so `rounded-lg` and `rounded-xl` resolve to 12px and 16px. Buttons, inputs, selects, nav rows, and the ghost button use `rounded-lg`. `SurfaceCard`, `EmptyState`, `MetricStat`, and `CommandCenterCard` use `rounded-[var(--radius-xl)]`. Badges use `rounded-md` (`--radius-md` stays Tailwind's `0.375rem`) with `px-2 py-0.5`. Pills such as the command-center "Structured actions" chip use `rounded-full`, which BandDuder does not override. Empty-state icons sit in a 48px `rounded-xl` tile. The same override applies to `--shadow-sm` and `--shadow-md`: the values in Colors / Elevation are the ones that win, not Tailwind's defaults.
 
 ## Voice & Content Strategy
 
-- **Tone.** Direct and concrete. Say what happened and what is left. The product copy in `@packages/shared/src/operator-copy.ts` is the model: "This creates a draft. Nothing is sent." and "StoryBoard will not send a pitch; a person still books."
+- **Tone.** Direct and concrete. Say what happened and what is left. The product copy in `@packages/shared/src/operator-copy.ts` is the model: "This creates a draft. Nothing is sent." and "BandDuder will not send a pitch; a person still books." Duder is the AI band manager. Voice rules live in [`docs/DUDER_PERSONALITY.md`](docs/DUDER_PERSONALITY.md).
 - **Capitalization.** Sentence case for page titles, buttons, and headings ("Command center", "Offers and deals", "Create venue"). Uppercase is only for eyebrows, kickers, and field labels.
-- **Terminology.** StoryBoard is the product name. Bands are bands or workspaces, not projects. A pitch, counter, advance email, or settlement note is a draft until a person approves it. Do not call a draft a send.
+- **Terminology.** BandDuder is the product name. Duder is the AI band manager. Bands are bands or workspaces, not projects. A pitch, counter, advance email, or settlement note is a draft until a person approves it. Do not call a draft a send.
 - **Actions.** Button labels name the outcome ("Create venue", "Save event details", "Check for replies"). The primary button is the single next step on that block.
 - **Empty, loading, and error.** Empty copy says what is missing and where it comes from ("No open offers. Start a deal from an offer in Needs you."). Errors say the load failed and that a missing list is not an empty band. Do not invent a zero, a fee, or a sent message.
 - **Numbers and dates.** Money is entered as currency and stored in cents. Calendar due dates use the shared UTC calendar label (`describeTaskDueDate`), not `toLocaleDateString()`. Show times use the recorded IANA zone.
@@ -305,7 +305,7 @@ Shared primitives live in `@packages/ui`. Pages should use them instead of new c
 
 - **Buttons.** `.sb-btn-primary`, `.sb-btn-secondary`, and `.sb-btn-ghost` in `@apps/web/src/app/globals.css`. All are `inline-flex`, `min-h-11` (44px), `rounded-lg`, `text-sm`, `gap-2` on primary and secondary. Primary is `px-4 py-2.5 font-semibold`. Secondary is the same padding with a `--control-border` border. Ghost is `px-3 py-2`. Hover shifts the fill only. Do not add a fourth button style.
 - **Inputs.** `.sb-input` and `.sb-select` are `min-h-11 w-full rounded-lg px-3 py-2.5 text-sm` on `--surface-0` with `--control-border`. Selects add `pr-9` and `appearance-none`. Placeholders use `--text-muted` at full opacity. Labels use `.sb-label`.
-- **Page header.** `PageHeader`: accent eyebrow (default "StoryBoard"), `h1`, optional description (`max-w-2xl`), optional actions. Stacks until `sm`, then the actions sit at the end. Bottom border is `--border`, padding-bottom 32px.
+- **Page header.** `PageHeader`: accent eyebrow (default "BandDuder"), `h1`, optional description (`max-w-2xl`), optional actions. Stacks until `sm`, then the actions sit at the end. Bottom border is `--border`, padding-bottom 32px.
 - **Cards.** `SurfaceCard` padding `none | sm | md | lg` (`p-4`, `p-5`, `p-6`). Default is resting `--surface-1` with `--shadow-sm`. `elevated` uses `--surface-2`, `--border-strong`, and `--shadow-md`. `MetricStat` is a surface card that links when `href` is set; the value is the metric style. `EmptyState` is a dashed `--border-strong` stack, centered, with an optional 48px icon and an action slot. `CommandCenterCard` is a fixed four-step explainer (Intent resolution, Dry run, Approval gate, Audit trail), not a generic panel.
 - **Badge.** `inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums`. Pass `variant`. Do not recolor it with a one-off hex.
 - **Phone chrome.** Approvals and **Open navigation** are `min-h-11 min-w-11`. Nav rows are `min-h-11` with `px-3 py-2.5`.
@@ -315,7 +315,7 @@ Shared primitives live in `@packages/ui`. Pages should use them instead of new c
 ## Do's and Don'ts
 
 - Do read this file and `@apps/web/src/app/globals.css` before styling. Use the CSS variables and `packages/ui` primitives.
-- Do keep outreach, counters, advance mail, and settlement notes as drafts. A person approves and sends. StoryBoard does not auto-pitch.
+- Do keep outreach, counters, advance mail, and settlement notes as drafts. A person approves and sends. BandDuder does not auto-pitch.
 - Do keep one primary action per block. Secondary and ghost carry the rest.
 - Do keep a scannable stack: eyebrow or kicker, one title, one short description, then the control. Do not add a second heading size to a card that already has `text-lg` or `text-2xl`.
 - Do keep 390×844 layouts inside the viewport. `document.documentElement.scrollWidth` must be less than or equal to `clientWidth`. Long titles wrap (`overflow-wrap` / `min-w-0`). A tab row may scroll inside itself; it must not widen the page.

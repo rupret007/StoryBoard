@@ -19,7 +19,7 @@ export default async function ApprovalsPage() {
     });
   } catch {
     loadError =
-      "StoryBoard couldn’t load the approval queue. Refresh this page to try again.";
+      "BandDuder couldn’t load the approval queue. Refresh this page to try again.";
   }
 
   return (

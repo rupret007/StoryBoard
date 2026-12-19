@@ -11,7 +11,7 @@ export type SocialStatusRecords = {
 };
 
 /**
- * The social_status query. Ask StoryBoard and the Manager card both use this read.
+ * The social_status query. Ask Duder and the Manager card both use this read.
  * Simulated, private-upload, and processing receipts are classified later by presentSocialStatus.
  */
 export async function loadSocialStatusRecords(db: PrismaService["client"], artistId: string): Promise<SocialStatusRecords> {

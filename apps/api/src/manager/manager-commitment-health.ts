@@ -133,7 +133,7 @@ export function deterministicManagerCommitmentHealth(tasks: CommitmentTask[], no
   });
   const pressure = items.filter((item) => item.severity === "high").length;
   const summary = !open.length
-    ? "There is no open task commitment in StoryBoard."
+    ? "There is no open task commitment in BandDuder."
     : pressure
       ? `${pressure} open commitment${pressure === 1 ? " needs" : "s need"} intervention now: ${counts.blocked} blocked and ${counts.overdue} overdue.`
       : counts.repeatedlyDeferred

@@ -163,7 +163,7 @@ export function managerEventCapturePreview(action: ManagerConversationEventActio
     minute: "2-digit",
     timeZoneName: "short"
   }).format(new Date(action.startsAt));
-  return `Event: ${action.title}\nType: ${action.eventType.replaceAll("_", " ")}\nStatus: ${action.status}\nStarts: ${start}\nLocation: ${action.locationName ?? "Not recorded"}\nAvailability: ${action.bandMemberIds.length} active member${action.bandMemberIds.length === 1 ? "" : "s"} will start as unknown\n\nThis creates only StoryBoard records. It does not contact anyone or add an external calendar event.`;
+  return `Event: ${action.title}\nType: ${action.eventType.replaceAll("_", " ")}\nStatus: ${action.status}\nStarts: ${start}\nLocation: ${action.locationName ?? "Not recorded"}\nAvailability: ${action.bandMemberIds.length} active member${action.bandMemberIds.length === 1 ? "" : "s"} will start as unknown\n\nThis creates only BandDuder records. It does not contact anyone or add an external calendar event.`;
 }
 
 export function resolveManagerEventCapture(input: {
@@ -179,10 +179,10 @@ export function resolveManagerEventCapture(input: {
   const mentionsEventType = /\b(?:gig|show|rehearsal|studio\s+session|recording\s+session|release\s+(?:event|day)|promotion\s+event|promo\s+event|travel(?:\s+day)?|meeting)\b/i.test(source);
   if (!carrier || !mentionsEventType) return result("not_event", "");
   if (input.message.includes("\n") || /\b(?:and also|plus another|second event|two events)\b/i.test(source)) return result("needs_clarification", "Please give me one event at a time so its status, time, and lineup review stay exact.");
-  if (managerTextContainsSensitiveValue(source)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep the secret out of StoryBoard chat and name only the safe event details.");
-  if (/\?\s*$/.test(source)) return result("needs_clarification", "That reads like a question. State one event explicitly—for example, “Schedule a rehearsal called Album run-through on 2026-10-15 at 7:00 PM.”");
+  if (managerTextContainsSensitiveValue(source)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep the secret out of BandDuder chat and name only the safe event details.");
+  if (/\?\s*$/.test(source)) return result("needs_clarification", "That reads like a question. State one event explicitly, for example, “Schedule a rehearsal called Album run-through on 2026-10-15 at 7:00 PM.”");
   const match = EVENT_PATTERN.exec(source);
-  if (!match) return result("needs_clarification", "Use one event type, name, exact date, and time—for example, “Schedule a rehearsal called Album run-through on 2026-10-15 at 7:00 PM.”");
+  if (!match) return result("needs_clarification", "Use one event type, name, exact date, and time, for example, “Schedule a rehearsal called Album run-through on 2026-10-15 at 7:00 PM.”");
   if (!input.timezone) return result("needs_clarification", "An event time needs a Manager timezone. Set it in Manager cadence, then repeat this request so the preview is exact.");
   const type = eventType(match[2] ?? "");
   const status = (match[1]?.toLocaleLowerCase() ?? "draft") as ManagerConversationEventStatus;
@@ -225,7 +225,7 @@ export function managerConversationEventRecommendation(action: ManagerConversati
   return {
     stableKey: `conversation-event-${key}`.slice(0, 80),
     title: `Add event: ${action.title}`.slice(0, 200),
-    reason: "You explicitly asked StoryBoard to record one band event with an exact start time.",
+    reason: "You explicitly asked Duder to record one band event with an exact start time.",
     nextAction: `Review the ${action.status} ${action.eventType.replaceAll("_", " ")} and its availability setup, then add it.`,
     workstream,
     priority: "low" as const,

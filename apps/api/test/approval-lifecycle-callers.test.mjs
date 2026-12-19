@@ -327,7 +327,7 @@ test("weekly summary exposes separate approval queues and leads with uncertain o
   assert.match(result.recommendations[0], /never retry/i);
   assert.match(result.recommendations[1], /separate execution step/i);
   assert.match(result.recommendations[2], /decision\(s\) waiting/i);
-  assert.match(result.recommendations[3], /no executable StoryBoard action/i);
+  assert.match(result.recommendations[3], /no executable BandDuder action/i);
 });
 
 function workflowProcessor(overrides = {}) {

@@ -374,7 +374,7 @@ test("createOpportunityFromVenue links venue and defaults title", async () => {
   const { service, state } = serviceFixture();
   const opp = await service.createOpportunityFromVenue("artist-a", "venue-example", {}, "owner", "op-1");
   assert.equal(opp.venueId, "venue-example");
-  assert.equal(opp.title, "Example Hall — booking");
+  assert.equal(opp.title, "Example Hall - booking");
   assert.equal(opp.created, true);
   assert.equal(state.opportunities.length, 1);
 });

@@ -15,7 +15,7 @@ test("MORNING docs tell an owner how to reconnect Gmail before checking replies"
   assert.match(morning, /Reconnect Gmail/);
   assert.match(morning, /owner/i);
   assert.match(morning, /Morning booking inbox/);
-  assert.match(morning, /Google signed StoryBoard out/);
+  assert.match(morning, /Google signed BandDuder out/);
   assert.match(morning, /read-only Gmail permission|gmail\.readonly/);
   assert.match(morning, /Nothing was sent/);
   assert.match(morning, /Periodic reply checks/);

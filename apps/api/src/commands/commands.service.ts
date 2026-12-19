@@ -248,8 +248,8 @@ export class CommandsService {
           where: { artistId, venueId: v.id }
         })) ?? null;
       const to = contact?.email ?? "booking@venue.mock";
-      const subject = `Show inquiry — ${v.name}`;
-      const body = `Hi — we're routing dates through StoryBoard. Interested in ${v.name} for a future date. Can we grab 15 minutes?\n\n— ${actorLabel}`;
+      const subject = `Show inquiry for ${v.name}`;
+      const body = `Hi, we're routing dates through BandDuder. Interested in ${v.name} for a future date. Can we grab 15 minutes?\n\n${actorLabel}`;
       const preview = `To: ${to}\nSubject: ${subject}\n\n${body}`;
       drafts.push({
         venueId: v.id,
@@ -355,7 +355,7 @@ export class CommandsService {
     const notes: string[] = [];
     if (bandsintownConfigured) {
       notes.push(
-        "Bandsintown is limited to the active StoryBoard artist's own event context."
+        "Bandsintown is limited to the active BandDuder artist's own event context."
       );
     } else {
       notes.push(

@@ -421,8 +421,8 @@ test("next show payout prints the recorded fee, agreement, and invoice without a
   assert.equal(queries[0].include.deals.include.agreements.where.artistId, artistId);
   assert.equal(queries[0].include.deals.include.invoices.where.artistId, artistId);
   assert.match(response.answer, /Trees · Dec 12, 2026/);
-  assert.match(response.answer, /Trees guarantee — Fee: USD 1500\.00/);
-  assert.match(response.answer, /Door split — proposed — No fee is recorded on the deal\./);
+  assert.match(response.answer, /Trees guarantee - Fee: USD 1500\.00/);
+  assert.match(response.answer, /Door split - proposed - No fee is recorded on the deal\./);
   assert.match(response.answer, /Agreement: Performance agreement · signed/);
   assert.match(response.answer, /Invoice: INV-1 · issued/);
   assert.match(response.answer, /Invoice: INV-2 · partially paid/);
@@ -621,7 +621,7 @@ test("next show payout skips cancelled and declined amounts and labels a draft",
     agreements: [{ id: "ag-off", artistId, title: "Void contract", status: "signed", version: 1 }]
   })]);
   assert.match(cancelled.answer, /No active deal is on file\./);
-  assert.match(cancelled.answer, /Called off — recorded status: cancelled\./);
+  assert.match(cancelled.answer, /Called off - recorded status: cancelled\./);
   assert.equal(cancelled.answer.includes("2500"), false);
   assert.equal(cancelled.answer.includes("USD"), false);
   assert.equal(cancelled.answer.includes("Fee:"), false);
@@ -630,7 +630,7 @@ test("next show payout skips cancelled and declined amounts and labels a draft",
 
   const declined = await ask([deal("deal-no", "declined", 180000, { title: "Passed offer" })]);
   assert.match(declined.answer, /No active deal is on file\./);
-  assert.match(declined.answer, /Passed offer — recorded status: declined\./);
+  assert.match(declined.answer, /Passed offer - recorded status: declined\./);
   assert.equal(declined.answer.includes("1800"), false);
   assert.equal(declined.answer.includes("Fee:"), false);
 
@@ -640,22 +640,22 @@ test("next show payout skips cancelled and declined amounts and labels a draft",
   assert.equal(canceled.answer.includes("Fee:"), false);
 
   const draft = await ask([deal("deal-draft", "draft", 150000)]);
-  assert.match(draft.answer, /Trees guarantee — draft — Fee: USD 1500\.00/);
+  assert.match(draft.answer, /Trees guarantee - draft - Fee: USD 1500\.00/);
   assert.equal(draft.answer.includes("No active deal"), false);
 
   const proposed = await ask([deal("deal-proposed", "proposed", 40000, { title: "Door split" })]);
-  assert.match(proposed.answer, /Door split — proposed — Fee: USD 400\.00/);
+  assert.match(proposed.answer, /Door split - proposed - Fee: USD 400\.00/);
 
   const negotiating = await ask([deal("deal-talk", "negotiating", 50000)]);
-  assert.match(negotiating.answer, /Trees guarantee — negotiating — Fee: USD 500\.00/);
+  assert.match(negotiating.answer, /Trees guarantee - negotiating - Fee: USD 500\.00/);
 
   const confirmed = await ask([
     deal("deal-cancelled", "cancelled", 999900, { title: "Old guarantee" }),
     deal("deal-ok", "accepted", 80000, { title: "Trees guarantee" }),
     deal("deal-done", "completed", 100, { title: "Settled door" })
   ]);
-  assert.match(confirmed.answer, /Trees guarantee — Fee: USD 800\.00/);
-  assert.match(confirmed.answer, /Settled door — Fee: USD 1\.00/);
+  assert.match(confirmed.answer, /Trees guarantee - Fee: USD 800\.00/);
+  assert.match(confirmed.answer, /Settled door - Fee: USD 1\.00/);
   assert.equal(confirmed.answer.includes("9999"), false);
   assert.equal(confirmed.answer.includes("Old guarantee"), false);
   assert.equal(confirmed.answer.includes("No active deal"), false);
@@ -881,10 +881,10 @@ test("open tasks stay on this band, count overdue by UTC day, and redact hidden 
   assert.equal(taskQueries[0].select.blockedReason, true);
   const packed = JSON.stringify(response);
   assert.match(response.answer, /4 open tasks\. 1 overdue\./);
-  assert.match(response.answer, /todo — Email \[redacted\] and \[redacted\] about the plot — overdue/);
-  assert.match(response.answer, /in progress — Print the setlist — today/);
-  assert.match(response.answer, /todo — Open \[redacted\] — Tue, Dec 15/);
-  assert.match(response.answer, /blocked — Confirm doors — Call \[redacted\]/);
+  assert.match(response.answer, /todo - Email \[redacted\] and \[redacted\] about the plot - overdue/);
+  assert.match(response.answer, /in progress - Print the setlist - today/);
+  assert.match(response.answer, /todo - Open \[redacted\] - Tue, Dec 15/);
+  assert.match(response.answer, /blocked - Confirm doors - Call \[redacted\]/);
   assert.match(response.answer, /Open tasks at \/tasks\./);
   assert.equal(response.citations.length, 1);
   assert.equal(response.citations[0].href, "/tasks");
@@ -905,7 +905,7 @@ test("open tasks stay on this band, count overdue by UTC day, and redact hidden 
   settings.timezone = "America/New_York";
   const chicago = await askService(client).ask(artistId, operator, "What's overdue?", now);
   assert.match(chicago.answer, /4 open tasks\. 1 overdue\./);
-  assert.match(chicago.answer, /Print the setlist — today/);
+  assert.match(chicago.answer, /Print the setlist - today/);
   assert.equal(chicago.answer.includes("task-secret"), false);
 
   rows.splice(0, rows.length);
@@ -954,9 +954,9 @@ test("a task due at UTC midnight is today for a Chicago band, not overdue", asyn
   const overdueQuery = queries.find((query) => query.where?.dueAt);
   assert.equal(overdueQuery.where.dueAt.lt.toISOString(), "2026-12-12T00:00:00.000Z");
   assert.match(response.answer, /2 open tasks\. 1 overdue\./);
-  assert.match(response.answer, /todo — Call the venue — today/);
-  assert.match(response.answer, /todo — Load the van — overdue/);
-  assert.equal(response.answer.includes("Call the venue — overdue"), false);
+  assert.match(response.answer, /todo - Call the venue - today/);
+  assert.match(response.answer, /todo - Load the van - overdue/);
+  assert.equal(response.answer.includes("Call the venue - overdue"), false);
   assert.equal(response.citations[0].href, "/tasks");
   assert.equal(response.answer.includes("task-midnight"), false);
 });

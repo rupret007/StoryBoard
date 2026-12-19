@@ -310,11 +310,11 @@ test("PostHog page titles keep a section name and drop gig and venue names", () 
     }).$title,
     "Stage"
   );
-  assert.equal(scrubAnalyticsProperties({ $title: "StoryBoard", $pathname: "/" }).$title, "StoryBoard");
+  assert.equal(scrubAnalyticsProperties({ $title: "BandDuder", $pathname: "/" }).$title, "BandDuder");
   assert.equal(scrubAnalyticsProperties({ $title: "Show day", $pathname: "/venues" }).$title, "Show day");
   assert.equal(
     scrubAnalyticsProperties({ $title: "booker@venue.example at a private house", $pathname: "/calendar-feed/tok.ics" }).$title,
-    "StoryBoard"
+    "BandDuder"
   );
   const once = scrubAnalyticsProperties({ $title: "Example Hall hold", $pathname: "/booking" });
   assert.equal(once.$title, "Venue pipeline");

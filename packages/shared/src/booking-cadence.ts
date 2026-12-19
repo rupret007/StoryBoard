@@ -42,7 +42,7 @@ export function followUpCadenceStepLabel(step: number | null, cadence?: unknown)
 /** Operator-facing summary of the two-step sequence. Invalid cadence falls back to 7 then 14. */
 export function followUpCadenceSummary(cadence?: unknown): string {
   const { firstDays, secondDays } = parseBookingFollowUpCadence(cadence);
-  return `One follow-up ${firstDays} ${dayWord(firstDays)} after a pitch, one last note ${secondDays} ${dayWord(secondDays)} later, then StoryBoard stops.`;
+  return `One follow-up ${firstDays} ${dayWord(firstDays)} after a pitch, one last note ${secondDays} ${dayWord(secondDays)} later, then BandDuder stops.`;
 }
 
 /** Matches the campaign approval batch limit. */

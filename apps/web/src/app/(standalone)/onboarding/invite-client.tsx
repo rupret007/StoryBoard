@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { clearStoredTodayMarks } from "@/app/(app)/dashboard/today-marks";
 import { apiFetch } from "@/lib/api";
 import { resetAnalytics } from "@/lib/observability/analytics";
+import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 import { clearAllCachedStageSetlists } from "@/lib/stage-setlist-cache";
 
 type InvitePreview = {
@@ -95,13 +96,14 @@ export function InviteClient({ email }: { email: string }) {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
+      <BandDuderLogo className="mb-6 h-10 w-auto" />
       <h1 className="text-lg font-semibold text-[var(--text-primary)]">
         {details ? joinLabel : "Accept invitation"}
       </h1>
       <p className="mt-2 text-sm text-[var(--text-secondary)]">
         Signed in as {email}.{" "}
         {details && role
-          ? `You'll join as ${role.label} — ${role.hint} This link expires ${new Date(details.expiresAt).toLocaleDateString(undefined, { dateStyle: "long" })}.`
+          ? `You'll join as ${role.label} - ${role.hint} This link expires ${new Date(details.expiresAt).toLocaleDateString(undefined, { dateStyle: "long" })}.`
           : "Choose Join band to accept the invitation for this email."}
       </p>
       <button type="button" disabled={busy} className="mt-3 min-h-11 text-sm underline" onClick={() => void changeAccount()}>Use another account</button>
@@ -138,7 +140,7 @@ export function InviteClient({ email }: { email: string }) {
       </form>
       <p className="mt-8 text-center text-sm text-[var(--text-muted)]">
         <Link href="/" className="text-[var(--accent)] hover:underline">
-          Back to StoryBoard
+          Back to BandDuder
         </Link>
       </p>
     </div>

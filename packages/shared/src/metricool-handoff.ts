@@ -85,7 +85,7 @@ const ANALYTICS_KEYS = new Set([
 
 export function socialScheduleNote(metricool: { blogId: string } | null | undefined, scheduledCount = 0): string {
   const saved = metricool?.blogId
-    ? `Metricool blog ${metricool.blogId} is saved in StoryBoard.`
+    ? `Metricool blog ${metricool.blogId} is saved in BandDuder.`
     : "No Metricool blog is saved for this band.";
   const scheduled = scheduledCount > 0
     ? ` ${scheduledCount} ${scheduledCount === 1 ? "drop is" : "drops are"} recorded as scheduled in Metricool. That is not a public post.`
@@ -241,6 +241,6 @@ export function buildMetricoolHandoff(input: {
     payload,
     info,
     bundles,
-    notice: "This is a copy for Metricool. autoPublish is off, so Metricool will not publish it by itself. StoryBoard has not marked this drop as posted."
+    notice: "This is a copy for Metricool. autoPublish is off, so Metricool will not publish it by itself. BandDuder has not marked this drop as posted."
   });
 }

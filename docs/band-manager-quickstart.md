@@ -1,9 +1,12 @@
 # Band manager quickstart
 
-One page. Use this every day. The band named in the header is the workspace
-you are changing. Switch bands before you book, spend, or approve. Nothing
-emails, texts, posts, or writes to a calendar until you approve it in
+One page. Use this every day in BandDuder. The band named in the header is the
+workspace you are changing. Switch bands before you book, spend, or approve.
+Nothing emails, texts, posts, or writes to a calendar until you approve it in
 **Approvals** and then Execute.
+
+Duder is the AI band manager. Ask Duder from **Manager**. Duder recommends and
+drafts. A person still approves.
 
 Pilot notes for two named bands are in [`band-pilot.md`](band-pilot.md). A
 new band starts empty and does not inherit another band's songs, shows, or
@@ -14,14 +17,14 @@ money.
 1. Open **Dashboard**. **Today** ranks work for the bands you belong to. Tap
    an item to go to it. **Prepare** only creates approvals; it does not send.
    Done, snooze, and hide can be undone for 5 seconds.
-2. Open **Digest** for the weekly report: what StoryBoard did this week, the
+2. Open **Digest** for the weekly report: what BandDuder did this week, the
    **3 things that need you** (each linked to the draft or record), upcoming
    shows missing advance facts, money, and venues to park until next season.
    If you own more than one band, a combined block is at the bottom. For
    owners, **Email me this report (draft)** puts the open band's report in
    Approvals as a draft addressed to you. Review it there. Nothing is sent.
 
-If Gmail signed StoryBoard out, reconnect from the amber banner. See
+If Gmail signed BandDuder out, reconnect from the amber banner. See
 [Reconnect Gmail](MORNING.md). Nothing is sent while you reconnect.
 
 `Cmd+K` (or `Ctrl+K`) jumps to a page, venue, show, or band. It does not
@@ -29,7 +32,7 @@ send anything.
 
 ## A venue replies
 
-1. Open **Booking replies**. Read the reply. StoryBoard names the intent
+1. Open **Booking replies**. Read the reply. BandDuder names the intent
    (interested, offer, question, decline, and so on) from the message.
 2. If they offered a date, place a **hold** from the inbox (last day required).
    Confirm with **Booked it** when the show is real, or release the date.
@@ -46,7 +49,7 @@ send anything.
 ## Follow-ups and pitches
 
 Pitches and follow-ups always land in **Approvals** first. The weekly loop
-(**Weekly loop**) tells you who is due. After both follow-ups, StoryBoard
+(**Weekly loop**) tells you who is due. After both follow-ups, BandDuder
 stops. Digest will suggest parking venues that never answered until next
 season, with a re-pitch date.
 
@@ -54,7 +57,7 @@ season, with a re-pitch date.
 market sprint, or your home city when no sprint is active. Rooms with the
 same venue or mailbox are grouped, and each group gets one next action: a
 follow-up due, ready for your review, waiting on a reply, needs research,
-or blocked, with the reason and a link to the record. Ask StoryBoard
+or blocked, with the reason and a link to the record. Ask Duder
 answers "Who can we pitch in this market today?" the same way. The list
 only reads. Nothing is sent; open the linked prospect, campaign, or
 approval to act.
@@ -70,19 +73,19 @@ approval to act.
 3. Open the set's **Stage Mode** for the running order, inline lyrics, and
    the show packet. Print stays on this device. The screen wake lock holds
    while Stage Mode is open.
-4. Promote the show from the promotion kit on the gig (Band admin → show
+4. Promote the show from the promotion kit on the gig (Band admin, then show
    control). Prepare drafts and tasks, then review them in Approvals.
    Promotion approvals cannot execute. Structured-data export for the show
-   is on the same show record; copy it out, StoryBoard does not publish it.
+   is on the same show record; copy it out. BandDuder does not publish it.
 5. Subscribe your phone calendar from **Calendar**. The `.ics` link is
    private to you and this band. Do not forward it.
 6. After the night, wrap up the gig, open a **settlement**, check the numbers,
-   finalize, then record member payouts. StoryBoard records money; it never
+   finalize, then record member payouts. BandDuder records money; it never
    moves it.
 
 ## Questions
 
-**Ask StoryBoard** on **Manager** answers from this band's records. It will not
+**Ask Duder** on **Manager** answers from this band's records. It will not
 send mail, change a deal, or post for you. A social status question reads this
 band's last confirmed public post, pending social approvals, stuck receipts,
 and promotion-kit tasks due in the next 14 days. Simulated, private, and
@@ -92,9 +95,9 @@ platform schedules are not part of that read.
 ## When to hand off to Grok Bot
 
 Use **Grok Bot handoffs** when a person should call, chase a quiet venue, or
-research something StoryBoard cannot see. An owner approves each handoff.
+research something BandDuder cannot see. An owner approves each handoff.
 Grok Bot brings a note back; it does not email the venue or agree to dates
-or fees. Do not hand off money, contracts, or legal questions — those stay
+or fees. Do not hand off money, contracts, or legal questions. Those stay
 with you.
 
 ## More than one band
@@ -104,8 +107,8 @@ money follow the open band. Use **Filter Today by band** to focus the Today
 list. Digest shows the open band's report. Combined weekly numbers are
 available to owners of more than one band.
 
-Start another band from **Team → Start another band**. It is empty. Invite
-that band's people after you switch to it. Share the invitation link; StoryBoard
+Start another band from **Team, then Start another band**. It is empty. Invite
+that band's people after you switch to it. Share the invitation link; BandDuder
 does not email it for you.
 
 ## What never happens by itself

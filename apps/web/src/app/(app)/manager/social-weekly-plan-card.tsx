@@ -337,7 +337,7 @@ export function SocialWeeklyPlanView({
           <div className="min-w-0">
             <h2 id="social-weekly-plan-heading" className="text-lg font-semibold">Weekly plan</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-              Monday draft from confirmed shows and saved media. Approving the week stays in StoryBoard. Nothing is posted.
+              Monday draft from confirmed shows and saved media. Approving the week stays in BandDuder. Nothing is posted.
             </p>
           </div>
           {canManage ? (
@@ -355,7 +355,7 @@ export function SocialWeeklyPlanView({
             <p className="text-sm text-[var(--text-secondary)]">You can read this week. A member drafts, approves, and records counts.</p>
           )}
         </div>
-        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans?.notice ?? "A draft stays in StoryBoard. Nothing is posted, scheduled, or sent."}</p>
+        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{plans?.notice ?? "A draft stays in BandDuder. Nothing is posted, scheduled, or sent."}</p>
         {plansError ? <p className="text-sm text-[var(--danger)]" role="alert">{plansError}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {approveError ? <p className="text-sm text-[var(--danger)]" role="alert">{approveError}</p> : null}
@@ -371,7 +371,7 @@ export function SocialWeeklyPlanView({
             {current ? (
               <div className="space-y-3" data-testid="social-weekly-items">
                 <p className="text-sm text-[var(--text-secondary)]">{`${current.statusLabel}. ${current.voiceLabel} voice.`}</p>
-                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in StoryBoard. Nothing was posted.</p> : null}
+                {current.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">This week is approved in BandDuder. Nothing was posted.</p> : null}
                 {current.unreadable ? <p className="text-sm text-[var(--text-primary)]">This saved plan could not be read.</p> : null}
                 {current.items.length === 0 && !current.unreadable ? <p className="text-sm text-[var(--text-primary)]">Nothing is due this week from confirmed shows, and no saved media is ready.</p> : null}
                 <ul className="space-y-3">

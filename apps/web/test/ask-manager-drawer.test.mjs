@@ -13,7 +13,7 @@ const sidebar = readFileSync(join(root, "src/components/app-sidebar.tsx"), "utf8
 const manager = readFileSync(join(root, "src/app/(app)/manager/manager-client.tsx"), "utf8");
 
 test("Ask Manager is a 44px control on every signed-in page and hides with stage chrome", () => {
-  assert.match(drawer, /aria-label="Ask Manager"/);
+  assert.match(drawer, /aria-label=\{DUDER_LABELS\.ask\}|aria-label="Ask Duder"/);
   assert.match(drawer, /min-h-11/);
   assert.match(drawer, /Send to Grok Bot/);
   assert.match(drawer, /aria-label="Send to the manager"/);

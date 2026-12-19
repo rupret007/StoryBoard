@@ -289,7 +289,7 @@ test("a saved pitch refused at approve names the missing follow-up date instead 
 
   const copy = words(render(component, queue([approval()])));
   assert.match(copy, /saved details are incomplete or invalid: the follow-up date for a recipient is missing\. Ask for the saved pitch to be repaired, then try again\./);
-  assert.doesNotMatch(copy, /StoryBoard refused this pitch|Could not confirm your approval|Retry approved send/);
+  assert.doesNotMatch(copy, /BandDuder refused this pitch|Could not confirm your approval|Retry approved send/);
   assert.deepEqual(bookingCopyLintViolations(copy), []);
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve"]);
 });
@@ -307,7 +307,7 @@ test("an approved pitch refused at execute shows the specific reason once, with 
   assert.match(copy, /booker@example\.test.*Not sent/);
   assert.match(copy, /the follow-up date for a recipient is missing\. Nothing was sent\. Ask for the saved pitch to be repaired, then try again\./);
   assert.equal(copy.match(/Nothing was sent/g).length, 1, "the server's trailing sentence is not repeated");
-  assert.doesNotMatch(copy, /StoryBoard refused this pitch|Check Gmail/);
+  assert.doesNotMatch(copy, /BandDuder refused this pitch|Check Gmail/);
   assert.equal(button(after, "Retry approved send"), undefined);
   assert.deepEqual(bookingCopyLintViolations(copy), []);
   assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute", "/approvals/a1"]);
@@ -330,7 +330,7 @@ test("sendRefusal and reviewResult map the saved-pitch prefix and leave other re
   });
   assert.equal(sendRefusal(Object.assign(new Error(INCOMPLETE_PITCH), { status: 409 })), null);
   assert.equal(sendRefusal(Object.assign(new Error("Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."), { status: 400 })), null);
-  assert.equal(sendRefusal(Object.assign(new Error("BAD_REQUEST"), { status: 400 })).reason, "StoryBoard refused this pitch.");
+  assert.equal(sendRefusal(Object.assign(new Error("BAD_REQUEST"), { status: 400 })).reason, "BandDuder refused this pitch.");
   assert.equal(sendRefusal(Object.assign(new Error("This booking is closed. Nothing was sent."), { status: 400 })).reason, "This booking is closed.");
 
   const result = reviewResult(approval(), { status: "approved", executionAttemptedAt: null, payload: {} }, sendRefusal(incompletePitch()));

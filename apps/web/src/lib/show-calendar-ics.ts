@@ -256,7 +256,7 @@ export function buildShowCalendarIcs(event: ShowCalendarEvent, now: Date = new D
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//StoryBoard//Show Day//EN",
+    "PRODID:-//BandDuder//Show Day//EN",
     "CALSCALE:GREGORIAN",
     "BEGIN:VEVENT",
     `UID:storyboard-event-${uidPart(event.id || "")}@storyboard.local`,

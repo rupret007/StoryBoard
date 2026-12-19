@@ -171,7 +171,7 @@ export function deterministicShowReadiness(event: ShowReadinessInput, activeMemb
   const severityOrder = { high: 0, med: 1, low: 2 } as const;
   gaps.sort((a, b) => severityOrder[a.severity] - severityOrder[b.severity]);
   const headline = status === "ready"
-    ? `${event.title} is show-ready based on the records currently in StoryBoard.`
+    ? `${event.title} is show-ready based on the records currently in BandDuder.`
     : status === "blocked"
       ? `${event.title} is blocked by ${gaps[0]?.title.toLowerCase() ?? "a critical missing detail"}.`
       : status === "not_ready"

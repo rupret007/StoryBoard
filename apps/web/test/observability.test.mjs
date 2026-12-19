@@ -224,7 +224,7 @@ test("a service that fails to load is skipped without breaking the page or the o
   };
   assert.deepEqual([...(await client.startClientObservability({ sentryDsn: DSN, posthogKey: "phc_projectkey" }, loaders))], ["posthog"]);
   assert.equal(inits.posthog.length, 1);
-  assert.deepEqual(warnings, ["StoryBoard error reporting did not start."]);
+  assert.deepEqual(warnings, ["BandDuder error reporting did not start."]);
 });
 
 test("server request errors are reported only on Node with a DSN set", async () => {

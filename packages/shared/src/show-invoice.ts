@@ -10,7 +10,7 @@ import { settlementDealGross, type SettlementDealType } from "./settlement-sheet
 export const SHOW_INVOICE_KINDS = ["invoice", "deposit_request"] as const;
 export type ShowInvoiceKind = (typeof SHOW_INVOICE_KINDS)[number];
 
-export const SHOW_INVOICE_NOTICE = "Draft only. StoryBoard does not send invoices, charge cards or create payment links.";
+export const SHOW_INVOICE_NOTICE = "Draft only. BandDuder does not send invoices, charge cards or create payment links.";
 
 export type ShowInvoiceParty = {
   name: string | null;

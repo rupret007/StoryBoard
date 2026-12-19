@@ -337,7 +337,7 @@ function recommendationRank(
   if (item.stableKey === "knowledge-refresh") add(facts.knowledgeHealth?.status === "conflicted" ? "knowledge_conflict" : "knowledge_refresh_can_wait", facts.knowledgeHealth?.status === "conflicted" ? 45 : -45, facts.knowledgeHealth?.status === "conflicted" ? "authoritative band facts conflict" : "knowledge refresh can wait behind active delivery pressure");
   if (item.stableKey.startsWith("goal-measurement-")) add("goal_measurement_review", item.priority === "med" ? 10 : -35, item.priority === "med" ? "recorded progress is not fully supported by the selected source" : "progress reconciliation can wait behind active delivery pressure");
   if (item.stableKey === "weekly-focus") add("fallback_focus", -25, "fallback focus has no recorded urgency");
-  if (item.evidenceIds.length) add("recorded_evidence", 5, "supported by StoryBoard records");
+  if (item.evidenceIds.length) add("recorded_evidence", 5, "supported by BandDuder records");
 
   const score = factors.reduce((total, factor) => total + factor.impact, 0);
   return { item, score, originalIndex, factors };
@@ -573,7 +573,7 @@ function decisionOptions(value: unknown) {
   }).slice(0, 6);
 }
 
-const MISSING_TRADEOFF = "Not recorded yet—add the real cost, benefit, or risk before choosing.";
+const MISSING_TRADEOFF = "Not recorded yet. Add the real cost, benefit, or risk before choosing.";
 
 function questionWorkstream(question: string): ManagerWorkstream {
   if (/\b(show|gig|book|booking|venue|festival|tour|market)\b/i.test(question)) return "live";
@@ -712,7 +712,7 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     addToday({
       stableKey: "complete-intake",
       title: "Finish the manager setup",
-      reason: "Your goals, lineup, constraints, and band type are needed before StoryBoard can weigh tradeoffs well.",
+      reason: "Your goals, lineup, constraints, and band type are needed before Duder can weigh tradeoffs well.",
       nextAction: "Complete the guided Manager setup.",
       workstream: "band_operations",
       priority: "high",
@@ -1055,7 +1055,7 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     } : {
       stableKey: "weekly-focus",
       title: "Choose one meaningful outcome for today",
-      reason: "No urgent operational gap is visible in StoryBoard right now.",
+      reason: "No urgent operational gap is visible in BandDuder right now.",
       nextAction: goal ? `Advance “${goal.title}” before opening new work.` : "Record one measurable 90-day goal, then define its next action.",
       workstream: goal?.workstream ?? "band_operations",
       priority: "low",
@@ -1082,7 +1082,7 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     .map((item) => ({ title: item.title, explanation: `${item.status}. ${item.nextAction}`, evidenceIds: unique([item.recommendationId, item.target.id]) }));
   const followThroughWaiting = followThroughItems
     .filter((item) => item.stage === "waiting_external")
-    .map((item) => ({ title: `${item.title} — ${item.status}`, dueAt: item.dates.dueAt, evidenceIds: unique([item.recommendationId, item.target.id]) }));
+    .map((item) => ({ title: `${item.title} - ${item.status}`, dueAt: item.dates.dueAt, evidenceIds: unique([item.recommendationId, item.target.id]) }));
   const followThroughRisks = followThroughItems
     .filter((item) => item.state === "blocked")
     .map((item) => ({ title: `Follow-through blocked: ${item.title}`, detail: `${item.detail} ${item.nextAction}`, confidence: 1, evidenceIds: unique([item.recommendationId, item.target.id]) }));
@@ -1112,18 +1112,18 @@ export function deterministicManagerBriefCandidates(facts: ManagerFacts, now = n
     waitingOn: [
       ...followThroughWaiting,
       ...inProgressApprovals.map((approval) => ({
-        title: `${approval.title} — provider execution in progress`,
+        title: `${approval.title} - provider execution in progress`,
         dueAt: null,
         evidenceIds: [approval.id]
       })),
-      ...(facts.workSequence?.waiting.filter((item) => item.state === "waiting_on_prerequisites" && !followThroughWaitingTargetIds.has(item.taskId)).map((item) => ({ title: `${item.title} — ${item.reason}`, dueAt: item.dueAt, evidenceIds: item.evidenceIds.slice(0, 8) })) ?? []),
-      ...(facts.commitmentHealth?.items.filter((item) => item.waitingOn && !followThroughWaitingTargetIds.has(item.taskId)).map((item) => ({ title: `${item.title} — waiting on ${item.waitingOn}`, dueAt: item.dueAt, evidenceIds: [item.taskId] })) ?? []),
+      ...(facts.workSequence?.waiting.filter((item) => item.state === "waiting_on_prerequisites" && !followThroughWaitingTargetIds.has(item.taskId)).map((item) => ({ title: `${item.title} - ${item.reason}`, dueAt: item.dueAt, evidenceIds: item.evidenceIds.slice(0, 8) })) ?? []),
+      ...(facts.commitmentHealth?.items.filter((item) => item.waitingOn && !followThroughWaitingTargetIds.has(item.taskId)).map((item) => ({ title: `${item.title} - waiting on ${item.waitingOn}`, dueAt: item.dueAt, evidenceIds: [item.taskId] })) ?? []),
       ...proposedDeals.map((deal) => ({ title: deal.title, dueAt: deal.expiresAt?.toISOString() ?? null, evidenceIds: [deal.id] })),
       ...facts.campaignRecipients.filter((recipient) => recipient.status === "sent").map((recipient) => ({ title: "Booking outreach awaiting reply", dueAt: recipient.followUpDueAt?.toISOString() ?? null, evidenceIds: [recipient.id] }))
     ].slice(0, 10),
     risksAndOpportunities: [
       ...followThroughRisks,
-      ...reconciliationApprovals.filter((item) => !followThroughBlockedTargetIds.has(item.approval.id)).map(({ approval, stage }) => ({ title: stage === "execution_unknown" ? `Execution outcome unknown: ${approval.title}` : `Approval failed: ${approval.title}`, detail: stage === "execution_unknown" ? "A provider attempt was claimed without a final result. Verify the outside system; StoryBoard will not retry it automatically." : "Review the saved provider and delivery result before preparing any replacement request. StoryBoard will not retry this approval.", confidence: 1, evidenceIds: [approval.id] })),
+      ...reconciliationApprovals.filter((item) => !followThroughBlockedTargetIds.has(item.approval.id)).map(({ approval, stage }) => ({ title: stage === "execution_unknown" ? `Execution outcome unknown: ${approval.title}` : `Approval failed: ${approval.title}`, detail: stage === "execution_unknown" ? "A provider attempt was claimed without a final result. Verify the outside system; BandDuder will not retry it automatically." : "Review the saved provider and delivery result before preparing any replacement request. BandDuder will not retry this approval.", confidence: 1, evidenceIds: [approval.id] })),
       ...(facts.knowledgeHealth && facts.knowledgeHealth.status !== "healthy" ? [{ title: facts.knowledgeHealth.status === "conflicted" ? "Conflicting manager knowledge" : "Band knowledge needs review", detail: facts.knowledgeHealth.summary, confidence: 1, evidenceIds: facts.knowledgeHealth.evidenceIds.slice(0, 8) }] : []),
       ...(facts.evidenceHealth && facts.evidenceHealth.status !== "strong" ? [{ title: "Operating evidence needs confirmation", detail: facts.evidenceHealth.summary, confidence: facts.evidenceHealth.confidence, evidenceIds: facts.evidenceHealth.evidenceIds.slice(0, 8) }] : []),
       ...(availabilityConflicts.length ? [{ title: "Member availability conflict", detail: `${availabilityConflicts.length} upcoming event${availabilityConflicts.length === 1 ? " has" : "s have"} an unavailable participant.`, confidence: 1, evidenceIds: availabilityConflicts.slice(0, 8).map((event) => event.id) }] : []),
@@ -1358,7 +1358,7 @@ function deterministicManagerChatBase(
   const memoryCapture = assessManagerMemoryCapture(question);
 
   if (subjectReference?.status === "needs_clarification" && !managerQuestionAsksForBookingPackage(question)) return {
-    answer: subjectReference.clarification ?? "Which StoryBoard record do you mean?",
+    answer: subjectReference.clarification ?? "Which BandDuder record do you mean?",
     citations: subjectReference.candidates.map((candidate) => candidate.id).slice(0, 10),
     recommendation: null
   };
@@ -1400,14 +1400,14 @@ function deterministicManagerChatBase(
     if (continuity.intent === "explain") return {
       answer: current
         ? `I recommended “${current.title}” because ${current.reason} The current next step is ${current.nextAction}`
-        : `The recorded reason for “${prior.title}” was ${prior.reason} I do not see that same recommendation in the current brief now, so treat it as prior advice—not a current instruction.` ,
+        : `The recorded reason for “${prior.title}” was ${prior.reason} I do not see that same recommendation in the current brief now, so treat it as prior advice, not a current instruction.` ,
       citations: currentEvidence.slice(0, 10),
       recommendation: null
     };
     if (continuity.intent === "recheck") return {
       answer: current
-        ? `Yes—“${current.title}” is still supported by the current records. ${current.reason} The next step remains ${current.nextAction}`
-        : `No—not as a current priority. “${prior.title}” is no longer present in the current brief. Recheck the underlying task, show, goal, or project before acting on the older recommendation.`,
+        ? `Yes. “${current.title}” is still supported by the current records. ${current.reason} The next step remains ${current.nextAction}`
+        : `No, not as a current priority. “${prior.title}” is no longer present in the current brief. Recheck the underlying task, show, goal, or project before acting on the older recommendation.`,
       citations: currentEvidence.slice(0, 10),
       recommendation: null
     };
@@ -1441,7 +1441,7 @@ function deterministicManagerChatBase(
     recommendation: {
       stableKey: memoryCapture.key.replace(/^operator_note_/, "remember_").slice(0, 80),
       title: `Remember: ${memoryCapture.label}`,
-      reason: "You explicitly asked StoryBoard to remember this durable band fact.",
+      reason: "You explicitly asked Duder to remember this durable band fact.",
       nextAction: `Review and save: “${memoryCapture.value.slice(0, 400)}”`,
       workstream: "band_operations",
       priority: "low",
@@ -1461,7 +1461,7 @@ function deterministicManagerChatBase(
     if (!items.length) return { answer: "No accepted, blocked, or recently completed Manager recommendation is recorded. Acceptance is not inferred from conversation alone.", citations: [], recommendation: null };
     const counts = facts.followThrough.counts;
     return {
-      answer: `${active.length ? `${counts.inMotion} item${counts.inMotion === 1 ? " is" : "s are"} in motion, ${counts.needsAction} ${counts.needsAction === 1 ? "needs" : "need"} a decision or action, and ${counts.blocked} ${counts.blocked === 1 ? "is" : "are"} blocked.` : "There is no active accepted work; these are the most recent completed items."}\n\n${items.map((item) => `• ${item.title} — ${item.status}. ${item.nextAction}`).join("\n")}`,
+      answer: `${active.length ? `${counts.inMotion} item${counts.inMotion === 1 ? " is" : "s are"} in motion, ${counts.needsAction} ${counts.needsAction === 1 ? "needs" : "need"} a decision or action, and ${counts.blocked} ${counts.blocked === 1 ? "is" : "are"} blocked.` : "There is no active accepted work; these are the most recent completed items."}\n\n${items.map((item) => `• ${item.title} - ${item.status}. ${item.nextAction}`).join("\n")}`,
       citations: [...new Set(items.flatMap((item) => [item.recommendationId, item.target.id]))].slice(0, 10),
       recommendation: null
     };
@@ -1483,7 +1483,7 @@ function deterministicManagerChatBase(
   if (managerQuestionAsksForBookingPackage(question)) {
     const target = managerQuestionAsksAboutVenuePack(question, facts.opportunities);
     if (!target) return {
-      answer: "Name a single recorded booking opportunity or venue for your band. If the target is missing, add it in Booking and record its contact in CRM. StoryBoard will not auto-pitch. Review any proposed outreach through Approvals.",
+      answer: "Name a single recorded booking opportunity or venue for your band. If the target is missing, add it in Booking and record its contact in CRM. BandDuder will not auto-pitch. Review any proposed outreach through Approvals.",
       citations: [],
       recommendation: null
     };
@@ -1507,7 +1507,7 @@ function deterministicManagerChatBase(
         ...(goals.length ? [`Active live goals: ${goals.map((goal) => goal.title).join(" · ")}`] : []),
         contacts?.length ? `Recorded venue contacts: ${contacts.join(" / ")}.` : "Add or confirm the venue's booking contact in CRM.",
         links.length ? links.join("\n") : "Add your press kit or live video to the Booking profile.",
-        "Confirm the venue's submission process and the set format your band can offer. Review any proposed outreach through Approvals. StoryBoard will not auto-pitch."
+        "Confirm the venue's submission process and the set format your band can offer. Review any proposed outreach through Approvals. BandDuder will not auto-pitch."
       ].join("\n\n"),
       citations: [target.id, ...goals.map((goal) => goal.id)],
       recommendation: null
@@ -1541,9 +1541,9 @@ function deterministicManagerChatBase(
   if (knowledgeQuestion && facts.knowledgeHealth) {
     const health = facts.knowledgeHealth;
     const attention = health.items.filter((item) => item.state !== "current").slice(0, Math.min(3, responsePolicy.itemLimit));
-    const lines = attention.map((item) => `• ${item.key.replaceAll("_", " ")} — ${item.reason}`);
+    const lines = attention.map((item) => `• ${item.key.replaceAll("_", " ")} - ${item.reason}`);
     return {
-      answer: `${health.summary} Knowledge health is ${health.score}/100; that measures consistency, confirmation, confidence, and age—not whether the band is doing well.${lines.length ? `\n\nCheck these first:\n${lines.join("\n")}\n\n${health.nextAction}` : " Nothing currently needs reconfirmation."}`,
+      answer: `${health.summary} Knowledge health is ${health.score}/100; that measures consistency, confirmation, confidence, and age, not whether the band is doing well.${lines.length ? `\n\nCheck these first:\n${lines.join("\n")}\n\n${health.nextAction}` : " Nothing currently needs reconfirmation."}`,
       citations: health.evidenceIds.slice(0, 10),
       recommendation: null
     };
@@ -1601,11 +1601,11 @@ function deterministicManagerChatBase(
     const upcoming = facts.decisions.filter((decision) => decision.status === "decided" && (!decision.reviewAt || decision.reviewAt > now));
     const reviewed = facts.decisions.filter((decision) => decision.status === "reviewed").sort((a, b) => (b.reviewedAt?.getTime() ?? 0) - (a.reviewedAt?.getTime() ?? 0));
     const target = subject?.kind === "decision" ? facts.decisions.find((decision) => decision.id === subject.id) : due[0] ?? open[0] ?? upcoming[0] ?? reviewed[0];
-    if (!target) return { answer: "There is no open or scheduled band decision in StoryBoard. When the band faces a real tradeoff, record the options, what you choose, what you expect to happen, and when you will check the result.", citations: [], recommendation: null };
+    if (!target) return { answer: "There is no open or scheduled band decision in BandDuder. When the band faces a real tradeoff, record the options, what you choose, what you expect to happen, and when you will check the result.", citations: [], recommendation: null };
     const citations = [target.id];
     if (target.status === "open") {
       const options = decisionOptions(target.options);
-      const optionLines = options.map((option) => `• ${option.label} — ${option.tradeoff}`);
+      const optionLines = options.map((option) => `• ${option.label} - ${option.tradeoff}`);
       return {
         answer: `The open decision is “${target.title}”.${target.context ? ` ${target.context}` : ""}${optionLines.length ? `\n\nThe recorded options are:\n${optionLines.join("\n")}` : ""}\n\nDo not choose from instinct alone. Pick the option the band can explain, write down the expected result, and set a review date. That turns this into a testable decision instead of a permanent argument.`,
         citations,
@@ -1619,7 +1619,7 @@ function deterministicManagerChatBase(
     };
     const reviewDue = Boolean(target.reviewAt && target.reviewAt <= now);
     return {
-      answer: `For “${target.title}”, the band chose “${target.choice}”.${target.rationale ? ` The recorded reason was: ${target.rationale}` : ""}${target.expectedOutcome ? ` The expected result was: ${target.expectedOutcome}` : ""}\n\n${reviewDue ? "The review date has arrived. Record what actually happened—even if the result is mixed or inconclusive—before changing the story after the fact." : target.reviewAt ? `The review is scheduled for ${eventDate(target.reviewAt)}. Keep the choice intact until there is enough outcome evidence to judge it.` : "No review date is recorded, so this choice does not yet have a reliable learning checkpoint."}`,
+      answer: `For “${target.title}”, the band chose “${target.choice}”.${target.rationale ? ` The recorded reason was: ${target.rationale}` : ""}${target.expectedOutcome ? ` The expected result was: ${target.expectedOutcome}` : ""}\n\n${reviewDue ? "The review date has arrived. Record what actually happened-even if the result is mixed or inconclusive before changing the story after the fact." : target.reviewAt ? `The review is scheduled for ${eventDate(target.reviewAt)}. Keep the choice intact until there is enough outcome evidence to judge it.` : "No review date is recorded, so this choice does not yet have a reliable learning checkpoint."}`,
       citations,
       recommendation: null
     };
@@ -1628,7 +1628,7 @@ function deterministicManagerChatBase(
   if (teamLoadQuestion && facts.teamLoad) {
     const load = facts.teamLoad;
     const rows = load.members.slice().sort((left, right) => right.overdue - left.overdue || right.blocked - left.blocked || right.dueWithinHorizon - left.dueWithinHorizon || right.openTasks - left.openTasks || left.name.localeCompare(right.name));
-    const lines = rows.slice(0, responsePolicy.itemLimit).map((member) => `• ${member.name} — ${member.openTasks} open; ${member.dueWithinHorizon} due within ${load.horizonDays} days${member.overdue ? `; ${member.overdue} overdue` : ""}${member.blocked ? `; ${member.blocked} blocked` : ""}; capacity check-in ${member.availability}.`);
+    const lines = rows.slice(0, responsePolicy.itemLimit).map((member) => `• ${member.name} - ${member.openTasks} open; ${member.dueWithinHorizon} due within ${load.horizonDays} days${member.overdue ? `; ${member.overdue} overdue` : ""}${member.blocked ? `; ${member.blocked} blocked` : ""}; capacity check-in ${member.availability}.`);
     const suggestion = load.suggestions[0];
     const recommendation: ManagerRecommendationDraft | null = suggestion ? {
       stableKey: `assign_${suggestion.taskId}_${suggestion.memberId}`.slice(0, 80),
@@ -1651,8 +1651,8 @@ function deterministicManagerChatBase(
     const sequence = facts.workSequence;
     const ready = sequence.readyNow.slice(0, responsePolicy.itemLimit);
     const waiting = sequence.waiting.slice(0, responsePolicy.itemLimit);
-    const readyLines = ready.map((item) => `• ${item.title} — ${item.reason}${item.ownerLabel ? ` Owner: ${item.ownerLabel}.` : " No owner is recorded."}`);
-    const waitingLines = waiting.map((item) => `• ${item.title} — ${item.reason}`);
+    const readyLines = ready.map((item) => `• ${item.title} - ${item.reason}${item.ownerLabel ? ` Owner: ${item.ownerLabel}.` : " No owner is recorded."}`);
+    const waitingLines = waiting.map((item) => `• ${item.title} - ${item.reason}`);
     return {
       answer: `${sequence.summary}${readyLines.length ? `\n\nReady now:\n${readyLines.join("\n")}` : "\n\nNothing is currently ready to start."}${waitingLines.length ? `\n\nWaiting:\n${waitingLines.join("\n")}` : ""}\n\nThis order uses recorded task prerequisites and blockers. It does not estimate effort, duration, or anyone's private capacity.`,
       citations: unique([...ready.flatMap((item) => item.evidenceIds), ...waiting.flatMap((item) => item.evidenceIds)]).slice(0, 10),
@@ -1666,7 +1666,7 @@ function deterministicManagerChatBase(
       ? facts.goalPath.goals.filter((path) => path.goalId === subject.id)
       : facts.goalPath.goals.filter((path) => normalizedQuestion.includes(path.goalTitle.toLocaleLowerCase()));
     const paths = (namedPaths.length ? namedPaths : facts.goalPath.goals).slice(0, responsePolicy.itemLimit);
-    const lines = paths.map((path) => `• ${path.goalTitle} — ${path.reason} ${path.nextAction}`);
+    const lines = paths.map((path) => `• ${path.goalTitle} - ${path.reason} ${path.nextAction}`);
     return {
       answer: `${facts.goalPath.summary}${lines.length ? `\n\n${lines.join("\n")}` : ""}\n\nThis path uses recorded goals, initiatives, measurements, tasks, and prerequisites. It does not estimate effort, conversion, duration, or private capacity.`,
       citations: unique(paths.flatMap((path) => path.evidenceIds)).slice(0, 10),
@@ -1678,7 +1678,7 @@ function deterministicManagerChatBase(
     const pressure = (subject?.kind === "task"
       ? facts.commitmentHealth.items.filter((item) => item.taskId === subject.id)
       : facts.commitmentHealth.items.filter((item) => item.state !== "active")).slice(0, responsePolicy.itemLimit);
-    const lines = pressure.map((item) => `• ${item.title} — ${item.reasons.join(" ")} ${item.ownerLabel ? `Owner: ${item.ownerLabel}.` : "No owner is recorded."}`);
+    const lines = pressure.map((item) => `• ${item.title} - ${item.reasons.join(" ")} ${item.ownerLabel ? `Owner: ${item.ownerLabel}.` : "No owner is recorded."}`);
     return {
       answer: subject?.kind === "task"
         ? pressure[0]
@@ -1695,13 +1695,13 @@ function deterministicManagerChatBase(
       ? facts.projects.filter((project) => project.id === subject.id)
       : facts.projects.filter((project) => !["completed", "cancelled"].includes(project.status));
     const lines = activeProjects.slice(0, responsePolicy.itemLimit).map((project) => project.readiness
-      ? `• ${project.name} — ${project.readiness.status.replaceAll("_", " ")} at ${project.readiness.score}/100; ${project.readiness.nextMilestone ? `next: ${project.readiness.nextMilestone.title}` : project.readiness.nextAction}`
-      : `• ${project.name} — ${project.status}${project.dueAt ? `; due ${eventDate(project.dueAt)}` : "; no due date recorded"}`);
+      ? `• ${project.name} - ${project.readiness.status.replaceAll("_", " ")} at ${project.readiness.score}/100; ${project.readiness.nextMilestone ? `next: ${project.readiness.nextMilestone.title}` : project.readiness.nextAction}`
+      : `• ${project.name} - ${project.status}${project.dueAt ? `; due ${eventDate(project.dueAt)}` : "; no due date recorded"}`);
     const recommendation = subject?.kind === "project"
       ? [...brief.today, ...brief.thisWeek].find((item) => item.evidenceIds.includes(subject.id)) ?? null
       : matchingRecommendation(brief, ["releases", "content", "band_operations"]);
     return {
-      answer: activeProjects.length ? `Here is the recorded project picture:\n${lines.join("\n")}\n\n${recommendation ? recommendation.nextAction : "Open the highest-risk project and assign its next milestone."}` : "There is no active release, content, tour, or business project in StoryBoard. Create the real project and its target date before relying on a release plan.",
+      answer: activeProjects.length ? `Here is the recorded project picture:\n${lines.join("\n")}\n\n${recommendation ? recommendation.nextAction : "Open the highest-risk project and assign its next milestone."}` : "There is no active release, content, tour, or business project in BandDuder. Create the real project and its target date before relying on a release plan.",
       citations: unique(activeProjects.flatMap((project) => project.readiness?.evidenceIds ?? [project.id])).slice(0, 10),
       recommendation: actionableRecommendation(recommendation)
     };
@@ -1724,7 +1724,7 @@ function deterministicManagerChatBase(
       ? [...brief.today, ...brief.thisWeek].find((item) => item.evidenceIds.includes(subject.id)) ?? null
       : matchingRecommendation(brief);
     return {
-      answer: `${unrealistic ? "The ambition is useful as a direction, but the recorded timeframe or constraints do not support treating it as a forecast. " : ""}${health.summary} The plan-health score is ${health.score}/100; it checks target direction, deadlines, measurement integrity, linked work, and blockers—not elapsed-time pace or probability.${drift ? `\n\nBefore trusting the recorded value for “${drift.goalTitle},” reconcile it: ${drift.summary} ${drift.nextAction}` : attention ? `\n\nFor “${attention.title}”: ${attention.target.summary} ${attention.reasons[0]} ${attention.target.nextAction}` : nextPlannedTask ? `\n\nThe next recorded step is “${nextPlannedTask.title}”. Assign a real owner if it still says the band generally.` : "\n\nSet one measurable goal with a deadline, then link an initiative and a next task."}`,
+      answer: `${unrealistic ? "The ambition is useful as a direction, but the recorded timeframe or constraints do not support treating it as a forecast. " : ""}${health.summary} The plan-health score is ${health.score}/100; it checks target direction, deadlines, measurement integrity, linked work, and blockers, not elapsed-time pace or probability.${drift ? `\n\nBefore trusting the recorded value for “${drift.goalTitle},” reconcile it: ${drift.summary} ${drift.nextAction}` : attention ? `\n\nFor “${attention.title}”: ${attention.target.summary} ${attention.reasons[0]} ${attention.target.nextAction}` : nextPlannedTask ? `\n\nThe next recorded step is “${nextPlannedTask.title}”. Assign a real owner if it still says the band generally.` : "\n\nSet one measurable goal with a deadline, then link an initiative and a next task."}`,
       citations: unique(subject?.kind === "goal" ? (namedGoal?.evidenceIds ?? [subject.id]) : [...health.goals.flatMap((goal) => goal.evidenceIds), ...(nextPlannedTask ? [nextPlannedTask.id] : [])]).slice(0, 10),
       recommendation: actionableRecommendation(recommendation)
     };
@@ -1749,7 +1749,7 @@ function deterministicManagerChatBase(
     if (eventWithSchedule?.dayOf && eventWithSchedule.dayOf.timeline.length) {
       const dayOf = eventWithSchedule.dayOf;
       const nextCheckpoint = dayOf.nextCheckpoint;
-      runOfShowLine = `${eventWithSchedule.title} (${formatRecordedShowTime(eventWithSchedule.startsAt?.toISOString(), eventWithSchedule.timezone)}; ${eventWithSchedule.status}) — ${nextCheckpoint ? `next checkpoint is ${nextCheckpoint.label} at ${formatRecordedShowTime(nextCheckpoint.at, eventWithSchedule.timezone)}.` : "No next checkpoint is recorded; the recorded checkpoints have passed."}${dayOf.depositRemainingMinor > 0 ? ` Deposit remaining ${money(dayOf.depositRemainingMinor, dayOf.currency)}.` : ""}${dayOf.overdueTaskCount > 0 ? ` ${dayOf.overdueTaskCount} advance task${dayOf.overdueTaskCount === 1 ? " is" : "s are"} overdue.` : ""}`;
+      runOfShowLine = `${eventWithSchedule.title} (${formatRecordedShowTime(eventWithSchedule.startsAt?.toISOString(), eventWithSchedule.timezone)}; ${eventWithSchedule.status}) - ${nextCheckpoint ? `next checkpoint is ${nextCheckpoint.label} at ${formatRecordedShowTime(nextCheckpoint.at, eventWithSchedule.timezone)}.` : "No next checkpoint is recorded; the recorded checkpoints have passed."}${dayOf.depositRemainingMinor > 0 ? ` Deposit remaining ${money(dayOf.depositRemainingMinor, dayOf.currency)}.` : ""}${dayOf.overdueTaskCount > 0 ? ` ${dayOf.overdueTaskCount} advance task${dayOf.overdueTaskCount === 1 ? " is" : "s are"} overdue.` : ""}`;
       runOfShowEvidence = dayOf.evidenceIds.slice(0, 8);
     } else if (nextUpcomingEvent) {
       runOfShowLine = `${nextUpcomingEvent.title} (${formatRecordedShowTime(nextUpcomingEvent.startsAt?.toISOString(), nextUpcomingEvent.timezone)}; ${nextUpcomingEvent.status}) has no recorded day-of timeline yet. Add load-in, soundcheck, doors, set, and curfew before relying on run-of-show.`;
@@ -1792,7 +1792,7 @@ function deterministicManagerChatBase(
     }
     if (subject?.kind === "settlement") {
       const settlement = facts.settlements.find((item) => item.id === subject.id);
-      if (settlement) return { answer: `The settlement for “${settlement.event.title}” is ${settlement.status.replaceAll("_", " ")}: gross ${money(settlement.grossMinor, settlement.currency)}, recorded expenses ${money(settlement.expenseMinor, settlement.currency)}, and net ${money(settlement.netMinor, settlement.currency)}.${settlement.status === "finalized" ? " That is the finalized StoryBoard record." : " Review the underlying income and expenses before finalizing it."}`, citations: [settlement.id], recommendation: null };
+      if (settlement) return { answer: `The settlement for “${settlement.event.title}” is ${settlement.status.replaceAll("_", " ")}: gross ${money(settlement.grossMinor, settlement.currency)}, recorded expenses ${money(settlement.expenseMinor, settlement.currency)}, and net ${money(settlement.netMinor, settlement.currency)}.${settlement.status === "finalized" ? " That is the finalized BandDuder record." : " Review the underlying income and expenses before finalizing it."}`, citations: [settlement.id], recommendation: null };
     }
     const draftSettlements = facts.settlements.filter((settlement) => settlement.status === "draft");
     const recommendation = matchingRecommendation(brief, ["business"]);
@@ -1815,7 +1815,7 @@ function deterministicManagerChatBase(
       };
     }
     const songLines = activeSongs.slice(0, responsePolicy.itemLimit).map((song) => `• ${song.title}${song.musicalKey ? ` (${song.musicalKey})` : ""}`);
-    const setlistLines = setlists.slice(0, responsePolicy.itemLimit).map((setlist) => `• ${setlist.name} — ${setlist.status}${setlist.itemCount != null ? `; ${setlist.itemCount} item${setlist.itemCount === 1 ? "" : "s"}` : ""}`);
+    const setlistLines = setlists.slice(0, responsePolicy.itemLimit).map((setlist) => `• ${setlist.name} - ${setlist.status}${setlist.itemCount != null ? `; ${setlist.itemCount} item${setlist.itemCount === 1 ? "" : "s"}` : ""}`);
     const status = describeWorkspaceCatalogStatus({
       songs: songs.map((song) => ({ sourceKey: song.sourceKey ?? null })),
       setlists: setlists.map((setlist) => ({ sourceKey: setlist.sourceKey ?? null }))
@@ -1839,7 +1839,7 @@ function deterministicManagerChatBase(
       : deskEvents(facts, now, todayOnly);
     const targetEvent = candidates[0];
     if (!targetEvent) return {
-      answer: `No ${todayOnly ? "event for today" : "current or upcoming dated event"} is recorded in StoryBoard. A schedule is not recorded for this request. Record the real event date, timezone, and day-of checkpoints in Band operations before relying on run-of-show.`,
+      answer: `No ${todayOnly ? "event for today" : "current or upcoming dated event"} is recorded in BandDuder. A schedule is not recorded for this request. Record the real event date, timezone, and day-of checkpoints in Band operations before relying on run-of-show.`,
       citations: [], recommendation: null
     };
     const dayOf = targetEvent.dayOf;
@@ -1854,8 +1854,8 @@ function deterministicManagerChatBase(
       const time = formatRecordedShowTime(item.at, targetEvent.timezone);
       const marker = item.state === "passed" ? " ✓" : item.state === "next" ? " ←" : "";
       const locationNote = item.location ? ` at ${item.location}` : "";
-      const notes = item.notes ? ` — ${item.notes}` : "";
-      return `• ${time} — ${item.label}${locationNote}${notes}${marker}`;
+      const notes = item.notes ? ` - ${item.notes}` : "";
+      return `• ${time} - ${item.label}${locationNote}${notes}${marker}`;
     });
     const checkpointPatterns: [RegExp, string][] = [
       [/\bload[- ]?in\b/i, "Load-in"], [/\bsoundcheck\b/i, "Soundcheck"],
@@ -1886,12 +1886,12 @@ function deterministicManagerChatBase(
       const showDay = event.dayOf && event.startsAt && event.startsAt.getTime() <= now.getTime() + DAY_MS;
       if (event.readiness) {
         const firstGap = event.readiness.gaps[0];
-        return `• ${event.title} — ${showDate(event, facts)}; ${event.readiness.status.replaceAll("_", " ")} at ${event.readiness.score}/100 (${event.readiness.confidenceLabel} confidence)${showDay ? `; ${event.dayOf!.headline.toLowerCase()}` : firstGap ? `; first gap: ${firstGap.title.toLowerCase()}` : ""}`;
+        return `• ${event.title} - ${showDate(event, facts)}; ${event.readiness.status.replaceAll("_", " ")} at ${event.readiness.score}/100 (${event.readiness.confidenceLabel} confidence)${showDay ? `; ${event.dayOf!.headline.toLowerCase()}` : firstGap ? `; first gap: ${firstGap.title.toLowerCase()}` : ""}`;
       }
       const unavailable = event.participants.filter((participant) => participant.response === "unavailable").length;
       const responses = new Set(event.participants.map((participant) => participant.bandMemberId));
       const unresolved = facts.members.filter((member) => !responses.has(member.id)).length + event.participants.filter((participant) => ["unknown", "tentative"].includes(participant.response)).length;
-      return `• ${event.title} — ${showDate(event, facts)}${unavailable ? `; ${unavailable} unavailable` : unresolved ? `; ${unresolved} availability response${unresolved === 1 ? "" : "s"} unresolved` : "; recorded availability is clear"}`;
+      return `• ${event.title} - ${showDate(event, facts)}${unavailable ? `; ${unavailable} unavailable` : unresolved ? `; ${unresolved} availability response${unresolved === 1 ? "" : "s"} unresolved` : "; recorded availability is clear"}`;
     });
     const recommendation = subject?.kind === "event"
       ? [...brief.today, ...brief.thisWeek].find((item) => item.evidenceIds.includes(subject.id)) ?? null
@@ -1899,7 +1899,7 @@ function deterministicManagerChatBase(
     return {
       answer: upcoming.length
         ? `Here is the live calendar I would manage first:\n${lines.join("\n")}\n\n${recommendation ? recommendation.nextAction : "No immediate live action is recorded."}`
-        : "There are no upcoming shows, rehearsals, or other band events with a date in StoryBoard. If something is actually booked, add it before relying on this schedule.",
+        : "There are no upcoming shows, rehearsals, or other band events with a date in BandDuder. If something is actually booked, add it before relying on this schedule.",
       citations: unique(upcoming.flatMap((event) => event.dayOf && event.startsAt && event.startsAt.getTime() <= now.getTime() + DAY_MS ? event.dayOf.evidenceIds : event.readiness?.evidenceIds ?? [event.id])).slice(0, 10),
       recommendation: actionableRecommendation(recommendation)
     };
@@ -1937,7 +1937,7 @@ function deterministicManagerChatBase(
   if (teamQuestion) {
     const conflicts = facts.events.filter((event) => event.participants.some((participant) => participant.response === "unavailable"));
     return {
-      answer: `${facts.members.length ? `The active lineup is ${facts.members.map((member) => member.name).join(", ")}.` : "No active band members are recorded yet."} ${conflicts.length ? `${conflicts.length} upcoming event${conflicts.length === 1 ? " has" : "s have"} a recorded availability conflict.` : "I do not see a recorded unavailable response on an upcoming event."}\n\n${facts.members.length ? "For a reliable answer on any specific date, make sure every member has a response on that event." : "Add the lineup before using StoryBoard for availability decisions."}`,
+      answer: `${facts.members.length ? `The active lineup is ${facts.members.map((member) => member.name).join(", ")}.` : "No active band members are recorded yet."} ${conflicts.length ? `${conflicts.length} upcoming event${conflicts.length === 1 ? " has" : "s have"} a recorded availability conflict.` : "I do not see a recorded unavailable response on an upcoming event."}\n\n${facts.members.length ? "For a reliable answer on any specific date, make sure every member has a response on that event." : "Add the lineup before using BandDuder for availability decisions."}`,
       citations: unique([...facts.members.map((member) => member.id), ...conflicts.map((event) => event.id)]).slice(0, 10),
       recommendation: actionableRecommendation(matchingRecommendation(brief, ["band_operations", "live"]))
     };
@@ -1947,7 +1947,7 @@ function deterministicManagerChatBase(
   const top = brief.today.slice(0, responsePolicy.itemLimit);
   return {
     answer: top.length
-      ? `I would keep this simple. ${brief.summary}\n\n${top.map((item, index) => `${index + 1}. ${item.title} — ${item.nextAction}`).join("\n")}\n\nI am basing that on what is recorded now. Anything happening outside StoryBoard may change the order.`
+      ? `I would keep this simple. ${brief.summary}\n\n${top.map((item, index) => `${index + 1}. ${item.title} - ${item.nextAction}`).join("\n")}\n\nI am basing that on what is recorded now. Anything happening outside BandDuder may change the order.`
       : "I do not have enough recorded context to give you a responsible priority yet. Complete the operating profile and add the band's current commitments first.",
     citations: unique(top.flatMap((item) => item.evidenceIds)).slice(0, 10),
     recommendation: actionableRecommendation(recommendation)

@@ -61,10 +61,10 @@ const templateCreateSchema = z.object({
     ...templateVariableErrors(pitch.bodyTemplate)
   ];
   if (!pitch.subjectTemplate || pitch.subjectTemplate.length > 240) {
-    errors.push("A pitch subject must have 1–240 characters.");
+    errors.push("A pitch subject must have 1-240 characters.");
   }
   if (!pitch.bodyTemplate || pitch.bodyTemplate.length > 12_000) {
-    errors.push("A pitch body must have 1–12,000 characters.");
+    errors.push("A pitch body must have 1-12,000 characters.");
   }
   for (const message of errors) ctx.addIssue({ code: "custom", path: ["bodyTemplate"], message });
 });
@@ -513,7 +513,7 @@ export class OperationsService {
       select: { id: true, setlistId: true, liveSetlistItemId: true, setlist: { select: { id: true, items: { select: { id: true } } } } }
     });
     if (!event) throw new NotFoundException("Event not found");
-    if (!event.setlistId) throw new BadRequestException("Assign a setlist before marking a live song. StoryBoard will not substitute a set.");
+    if (!event.setlistId) throw new BadRequestException("Assign a setlist before marking a live song. BandDuder will not substitute a set.");
     if (input.setlistItemId == null) {
       if (event.liveSetlistItemId) {
         await this.prisma.client.bandEvent.update({ where: { id: eventId }, data: { liveSetlistItemId: null } });
@@ -997,7 +997,7 @@ export class OperationsService {
       legalDisclaimer: agreement.template?.legalDisclaimer ?? null
     });
   }
-  async prepareDealDelivery(artistId: string, dealId: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, dealId); const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId }, include: { agreements: { include: { snapshots: true }, orderBy: { version: "desc" }, take: 1 } } }); const agreement = deal.agreements[0]; if (!agreement) throw new BadRequestException("Generate and review an agreement first"); if (!deal.buyerEmail) throw new BadRequestException("Buyer email is required"); return this.approvals.create(artistId, { title: `Prepare delivery of ${agreement.title}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: deal.buyerEmail, subject: agreement.title, body: `Please review the attached agreement. StoryBoard document snapshot: ${agreement.snapshots[0]?.id ?? "unavailable"}. A human must attach the approved PDF before sending.` } }] }, opportunityId: deal.opportunityId, proposedBy: actorLabel, actorOperatorId, status: ApprovalStatus.pending }); }
+  async prepareDealDelivery(artistId: string, dealId: string, actorLabel: string, actorOperatorId: string) { await this.assertArtistRecord("deal", artistId, dealId); const deal = await this.prisma.client.dealOffer.findUniqueOrThrow({ where: { id: dealId }, include: { agreements: { include: { snapshots: true }, orderBy: { version: "desc" }, take: 1 } } }); const agreement = deal.agreements[0]; if (!agreement) throw new BadRequestException("Generate and review an agreement first"); if (!deal.buyerEmail) throw new BadRequestException("Buyer email is required"); return this.approvals.create(artistId, { title: `Prepare delivery of ${agreement.title}`, actionType: "outbound_email_batch", payload: { drafts: [{ message: { to: deal.buyerEmail, subject: agreement.title, body: `Please review the attached agreement. BandDuder document snapshot: ${agreement.snapshots[0]?.id ?? "unavailable"}. A human must attach the approved PDF before sending.` } }] }, opportunityId: deal.opportunityId, proposedBy: actorLabel, actorOperatorId, status: ApprovalStatus.pending }); }
 
   invoices(artistId: string) { return this.prisma.client.invoice.findMany({ where: { artistId }, include: { payments: true, dealOffer: true, event: true }, orderBy: { updatedAt: "desc" } }); }
   private async validateInvoiceRelations(artistId: string, input: InvoiceCreate | InvoicePatch) { if (input.dealOfferId) await this.assertArtistRecord("deal", artistId, input.dealOfferId); if (input.eventId) await this.assertArtistRecord("event", artistId, input.eventId); }

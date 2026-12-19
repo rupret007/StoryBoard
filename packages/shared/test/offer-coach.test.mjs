@@ -46,7 +46,7 @@ test("door projection uses recorded draw, room capacity and ticket price", () =>
   const result = check("You get 80% of the door, $10 tickets.", { typicalDraw: 80, capacity: 90 });
   assert.deepEqual(result.payout, money(48000, 72000));
   assert.deepEqual(result.takeHome, money(48000, 72000));
-  assert.match(result.assumptions.join(" "), /60–90 paid/);
+  assert.match(result.assumptions.join(" "), /60-90 paid/);
   assert.match(result.risks.join(" "), /No guaranteed/);
   assert.equal(result.nextStep.kind, "clarify");
 });

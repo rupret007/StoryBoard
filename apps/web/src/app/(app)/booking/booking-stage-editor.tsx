@@ -163,8 +163,8 @@ function BookingReviewFacts({ opportunity }: { opportunity: BookingOpportunity }
       <dt className="text-[var(--text-muted)]">Recorded target date</dt>
       <dd data-testid="booking-review-target-date">{targetDateTime ? <>
         <time dateTime={targetDateTime}>{target.label}</time>
-        {target.note ? ` — ${target.note}` : ""}
-      </> : "Not recorded — set show start/end/timezone in Shows & calendar after confirming"}</dd>
+        {target.note ? ` - ${target.note}` : ""}
+      </> : "Not recorded - set show start/end/timezone in Shows & calendar after confirming"}</dd>
     </div>
     <div><dt className="text-[var(--text-muted)]">Recorded fee</dt><dd>{opportunity.proposedFeeMinor != null ? `${opportunity.proposedCurrency ?? "Currency not recorded"} ${(opportunity.proposedFeeMinor / 100).toFixed(2)}` : "Not recorded"}</dd></div>
     <div><dt className="text-[var(--text-muted)]">Conditions</dt><dd className="whitespace-pre-wrap">{opportunity.negotiationConditions?.trim() || "Not recorded"}</dd></div>

@@ -83,9 +83,9 @@ function resolveMember(memberText: string, members: ManagerTaskAssignmentMember[
 }
 
 function availabilityLabel(availability: ManagerTaskAssignmentMember["availability"]) {
-  if (availability === "available") return "Available — current voluntary check-in";
-  if (availability === "limited") return "Limited — current voluntary check-in";
-  if (availability === "unavailable") return "Unavailable — current voluntary check-in";
+  if (availability === "available") return "Available - current voluntary check-in";
+  if (availability === "limited") return "Limited - current voluntary check-in";
+  if (availability === "unavailable") return "Unavailable - current voluntary check-in";
   return "Not recorded";
 }
 
@@ -109,7 +109,7 @@ export function resolveManagerTaskAssignment(input: {
 
   const reference = resolveManagerSubjectReference(input.message, managerSubjectCandidates({ tasks: input.tasks }));
   if (reference.status === "needs_clarification") return result("needs_clarification", reference.clarification ?? "Which task do you mean?", { taskId: reference.candidates[0]?.id ?? null });
-  if (reference.status !== "resolved" || reference.subject?.kind !== "task") return result("needs_clarification", "Name the exact StoryBoard task, or put its title in quotation marks, so I do not assign the wrong work.");
+  if (reference.status !== "resolved" || reference.subject?.kind !== "task") return result("needs_clarification", "Name the exact BandDuder task, or put its title in quotation marks, so I do not assign the wrong work.");
   const task = input.tasks.find((candidate) => candidate.id === reference.subject!.id);
   if (!task) return result("needs_clarification", "I do not see that task in the current band workspace.");
   if (task.status === "done") return result("needs_clarification", `“${task.title}” is already complete and cannot receive a new owner.`, { taskId: task.id });

@@ -359,7 +359,7 @@ function decide(records: readonly MarketPitchRecord[], scope: MarketPitchScope):
       return base("blocked", "Reconnect Gmail before preparing a follow-up.", "A provider-confirmed send is due for follow-up, but the sender is disconnected. A missing mailbox is not a green light.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
     }
     if (scope.sender.state === "manual") {
-      return base("follow_up_due", "Check the original mailbox by hand.", "A provider-confirmed send is due for follow-up. The selected sender is a personal mailbox, so StoryBoard will not prepare the follow-up. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
+      return base("follow_up_due", "Check the original mailbox by hand.", "A provider-confirmed send is due for follow-up. The selected sender is a personal mailbox, so BandDuder will not prepare the follow-up. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
     }
     return base("follow_up_due", "Prepare a follow-up for human review.", "A provider-confirmed send is recorded and the follow-up day has arrived on the band's calendar. The next step is human review. This list did not prepare or send it.", "provider_send", providerSentOn, hrefFor(records, "recipient"));
   }
@@ -426,7 +426,7 @@ function briefFor(scope: MarketPitchScope, detail: string, venues: readonly Mark
     detail,
     ...venues.map((venue) => {
       const sender = venue.sender ? ` Sender: ${venue.sender}.` : "";
-      return `• ${venue.venueName} — ${BUCKET_LABEL[venue.bucket]}. ${venue.action} ${venue.reason} Evidence: ${venue.evidenceKind}${venue.evidenceDate ? ` ${venue.evidenceDate}` : " with no evidence date"}.${sender} Record: ${venue.href}`;
+      return `• ${venue.venueName} - ${BUCKET_LABEL[venue.bucket]}. ${venue.action} ${venue.reason} Evidence: ${venue.evidenceKind}${venue.evidenceDate ? ` ${venue.evidenceDate}` : " with no evidence date"}.${sender} Record: ${venue.href}`;
     })
   ];
   return lines.join("\n");

@@ -133,8 +133,8 @@ function scheduleText(event: CalendarFeedEvent): string | null {
 
 export function renderCalendar(artistName: string, events: CalendarFeedEvent[]): string {
   const lines = [
-    "BEGIN:VCALENDAR", "PRODID:-//StoryBoard//Band Calendar//EN", "VERSION:2.0",
-    "CALSCALE:GREGORIAN", `X-WR-CALNAME:${escapeText(artistName)} (StoryBoard)`
+    "BEGIN:VCALENDAR", "PRODID:-//BandDuder//Band Calendar//EN", "VERSION:2.0",
+    "CALSCALE:GREGORIAN", `X-WR-CALNAME:${escapeText(artistName)} (BandDuder)`
   ];
   for (const event of events) {
     if (!event.startsAt || Number.isNaN(+event.startsAt)) continue;

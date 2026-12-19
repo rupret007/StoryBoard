@@ -58,7 +58,7 @@ export function deterministicManagerEvidenceHealth(input: EvidenceInput, now = n
   const datedEvents = activeEvents.filter((event) => event.startsAt && event.startsAt >= now).sort((left, right) => (left.startsAt?.getTime() ?? 0) - (right.startsAt?.getTime() ?? 0));
   const nearestEvent = datedEvents[0];
   const live = !activeEvents.length
-    ? area("live", "Shows and rehearsals", "missing", "No active show, rehearsal, travel, or studio event is recorded.", "Is any hold, rehearsal, travel day, or show happening that is not in StoryBoard yet?", [])
+    ? area("live", "Shows and rehearsals", "missing", "No active show, rehearsal, travel, or studio event is recorded.", "Is any hold, rehearsal, travel day, or show happening that is not in BandDuder yet?", [])
     : !datedEvents.length
       ? area("live", "Shows and rehearsals", "needs_confirmation", `${activeEvents.length} active event record${activeEvents.length === 1 ? " has" : "s have"} no upcoming date to anchor advice.`, "Which active event should have a real date next?", activeEvents.map((event) => event.id))
       : nearestEvent?.readiness && nearestEvent.readiness.confidence < 0.6
@@ -85,7 +85,7 @@ export function deterministicManagerEvidenceHealth(input: EvidenceInput, now = n
   const activeProjects = input.projects.filter((project) => !["completed", "cancelled"].includes(project.status));
   const weakestProject = activeProjects.filter((project) => project.readiness).sort((left, right) => (left.readiness?.confidence ?? 1) - (right.readiness?.confidence ?? 1))[0];
   const projects = !activeProjects.length
-    ? area("projects", "Releases and projects", "missing", "No active release, content, tour, or business project is recorded.", "Is any release, campaign, tour, or business project already in motion outside StoryBoard?", [])
+    ? area("projects", "Releases and projects", "missing", "No active release, content, tour, or business project is recorded.", "Is any release, campaign, tour, or business project already in motion outside BandDuder?", [])
     : weakestProject?.readiness && weakestProject.readiness.confidence < 0.6
       ? area("projects", "Releases and projects", "needs_confirmation", `${weakestProject.name} has incomplete planning evidence, so project advice should stay cautious.`, "Which missing target date, milestone, owner, metric, asset, or budget fact can be recorded first?", weakestProject.readiness.evidenceIds)
       : area("projects", "Releases and projects", "current", `${activeProjects.length} active project${activeProjects.length === 1 ? " has" : "s have"} enough recorded structure for bounded planning.`, null, activeProjects.flatMap((project) => project.readiness?.evidenceIds ?? [project.id]));
@@ -94,7 +94,7 @@ export function deterministicManagerEvidenceHealth(input: EvidenceInput, now = n
   const agedDeal = input.deals.filter((deal) => ["draft", "proposed", "negotiating"].includes(deal.status) && (ageDays(deal.updatedAt, now) ?? 0) > 45).sort((left, right) => (left.updatedAt?.getTime() ?? 0) - (right.updatedAt?.getTime() ?? 0))[0];
   const agedSettlement = input.settlements.filter((settlement) => (ageDays(settlement.updatedAt, now) ?? 0) > 30).sort((left, right) => (left.updatedAt?.getTime() ?? 0) - (right.updatedAt?.getTime() ?? 0))[0];
   const money = !financialRows.length
-    ? area("money", "Deals and money", "missing", "No open offer, invoice, or settlement is recorded. That does not prove that nothing is owed or expected.", "Is any offer, deposit, invoice, payment, expense, or settlement open outside StoryBoard?", [])
+    ? area("money", "Deals and money", "missing", "No open offer, invoice, or settlement is recorded. That does not prove that nothing is owed or expected.", "Is any offer, deposit, invoice, payment, expense, or settlement open outside BandDuder?", [])
     : agedDeal
       ? area("money", "Deals and money", "stale", `The open deal “${agedDeal.title}” has not changed for ${ageDays(agedDeal.updatedAt, now)} days.`, "Is that deal still active, and what exact term or response is outstanding?", financialRows.map((row) => row.id))
       : agedSettlement
@@ -107,7 +107,7 @@ export function deterministicManagerEvidenceHealth(input: EvidenceInput, now = n
   const goals = !input.goals.length
     ? area("goals", "Goals and progress", "missing", "No active measurable Manager goal is recorded.", "What observable result should the band pursue first, and by when?", [])
     : drift
-      ? area("goals", "Goals and progress", "conflicted", drift.summary, "Should the band reconcile the saved goal number with the selected StoryBoard source?", drift.evidenceIds)
+      ? area("goals", "Goals and progress", "conflicted", drift.summary, "Should the band reconcile the saved goal number with the selected BandDuder source?", drift.evidenceIds)
       : missingMeasurement
         ? area("goals", "Goals and progress", "needs_confirmation", "At least one active goal has no current measurement assessment.", "Which goal still needs a progress source or an honest current value?", input.goals.map((goal) => goal.id))
       : unmeasured
@@ -125,9 +125,9 @@ export function deterministicManagerEvidenceHealth(input: EvidenceInput, now = n
   const attention = areas.filter((item) => item.state !== "current").sort((left, right) => stateOrder[left.state] - stateOrder[right.state]);
   const priorityQuestions = attention.filter((item) => item.nextQuestion).slice(0, 3).map((item) => ({ area: item.area, question: item.nextQuestion as string, reason: item.summary, evidenceIds: item.evidenceIds }));
   const summary = status === "strong"
-    ? "StoryBoard has strong operating-record coverage for current Manager answers. Outside activity can still change the picture."
+    ? "BandDuder has strong operating-record coverage for current Manager answers. Outside activity can still change the picture."
     : status === "usable"
-      ? `StoryBoard can help from the recorded picture, but ${attention.length} operating area${attention.length === 1 ? " needs" : "s need"} confirmation or setup.`
+      ? `BandDuder can help from the recorded picture, but ${attention.length} operating area${attention.length === 1 ? " needs" : "s need"} confirmation or setup.`
       : `Manager answers are constrained because ${attention.length} operating area${attention.length === 1 ? " is" : "s are"} missing, stale, conflicted, or incomplete.`;
   return {
     policyVersion: MANAGER_EVIDENCE_POLICY_VERSION,
@@ -162,9 +162,9 @@ export function calibrateManagerChatResult(result: ManagerChatResult, facts: Man
   if (!health) return result;
   if (managerQuestionAsksAboutEvidence(question)) {
     const attention = health.areas.filter((item) => item.state !== "current").sort((left, right) => stateOrder[left.state] - stateOrder[right.state]);
-    const lines = attention.slice(0, 4).map((item) => `• ${item.label} — ${item.summary}${item.nextQuestion ? ` Next check: ${item.nextQuestion}` : ""}`);
+    const lines = attention.slice(0, 4).map((item) => `• ${item.label} - ${item.summary}${item.nextQuestion ? ` Next check: ${item.nextQuestion}` : ""}`);
     return {
-      answer: `${health.summary} This is ${health.confidenceLabel}-confidence operating coverage, not a rating of the band or a guarantee that activity outside StoryBoard is absent.${lines.length ? `\n\nCheck these first:\n${lines.join("\n")}` : "\n\nNo operating area currently needs a record check."}`,
+      answer: `${health.summary} This is ${health.confidenceLabel}-confidence operating coverage, not a rating of the band or a guarantee that activity outside BandDuder is absent.${lines.length ? `\n\nCheck these first:\n${lines.join("\n")}` : "\n\nNo operating area currently needs a record check."}`,
       citations: health.evidenceIds.slice(0, 10),
       recommendation: null
     };

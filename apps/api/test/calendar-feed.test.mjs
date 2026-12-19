@@ -38,7 +38,7 @@ test("ICS escapes text, folds at 75 UTF-8 octets and emits only the allowed fiel
   assert.ok(lines.some((line) => line.startsWith(" ")));
   assert.ok(lines.every((line) => Buffer.byteLength(line) <= 75));
   const unfolded = rendered.replaceAll("\r\n ", "");
-  assert.match(unfolded, /X-WR-CALNAME:Test\\, Band \(StoryBoard\)/);
+  assert.match(unfolded, /X-WR-CALNAME:Test\\, Band \(BandDuder\)/);
   assert.ok(unfolded.includes("SUMMARY:Example\\\\Show\\, Part\\; 2\\n" + "🎵é".repeat(32) + " (Gig)"));
   assert.match(unfolded, /DTSTAMP:20400201T023000Z\r\nDTSTART:20400201T023000Z\r\nDTEND:20400201T043000Z/);
   assert.match(unfolded, /DTSTART:20400203T010000Z\r\nDTEND:20400203T040000Z/);

@@ -5,7 +5,7 @@
  */
 export type AppAuthLoadKind = "ready" | "sign_in" | "unreachable";
 
-export const APP_AUTH_UNREACHABLE_TITLE = "StoryBoard is unreachable";
+export const APP_AUTH_UNREACHABLE_TITLE = "BandDuder is unreachable";
 
 export const APP_AUTH_SAVED_RECORDS_COPY =
   "Check your connection, then try again. Saved band records are kept. If a save was interrupted, check the record before submitting it again.";

@@ -152,7 +152,7 @@ export function buildShowPromotion(show: PromotionShow, details: ShowPromotionDe
         instagram,
         facebook,
         x: xDraft(after ? hooks.thank : `${startLabel} · ${eventLine}`, link),
-        email: `Subject: ${subjects[step.key]} — ${band}\n\n${[
+        email: `Subject: ${subjects[step.key]} - ${band}\n\n${[
           hooks[step.key], !after && publicDetails, link, band
         ].filter(Boolean).join("\n\n")}`
       }

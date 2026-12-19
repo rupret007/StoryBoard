@@ -24,7 +24,7 @@ export default async function InvoiceDraftPage({ params, searchParams }: {
   return (
     <div className="space-y-4">
       <div className="no-print space-y-2">
-        <PageHeader title={kind === "invoice" ? "Invoice draft" : "Deposit request draft"} description="Check it, then copy or print it yourself. StoryBoard does not send it." />
+        <PageHeader title={kind === "invoice" ? "Invoice draft" : "Deposit request draft"} description="Check it, then copy or print it yourself. BandDuder does not send it." />
         <div className="flex flex-wrap gap-x-4">
           <Link className="inline-flex min-h-11 items-center text-sm underline" href={`${show}#money`}>Back to show money</Link>
           <Link className="inline-flex min-h-11 items-center text-sm underline" href={kind === "invoice" ? `${show}/invoice?kind=deposit_request` : `${show}/invoice`}>

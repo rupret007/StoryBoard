@@ -39,7 +39,7 @@ export default async function ContactsPage({ searchParams }: {
     <div className="space-y-8">
       <PageHeader
         title="Contacts"
-        description="Promoters, venue staff, and partners — optionally linked to venues."
+        description="Promoters, venue staff, and partners - optionally linked to venues."
       />
       <ContactsClient key={JSON.stringify([artistId, initialVenueId])} initialVenueId={initialVenueId} artistId={artistId} canManage={canManage && !loadError} initialContacts={contacts} venues={venues} loadError={loadError} contextError={contextError} />
     </div>

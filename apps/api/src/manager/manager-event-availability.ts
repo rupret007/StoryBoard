@@ -110,7 +110,7 @@ function responseLabel(value: ManagerEventAvailabilityResponse) {
 export function managerEventAvailabilityPreview(action: ManagerConversationEventAvailabilityAction) {
   const previous = responseLabel(action.previousResponse);
   const next = responseLabel(action.response);
-  return `Event: ${action.eventTitle}\nMember: ${action.bandMemberName}\nAvailability: ${previous === next ? next : `${previous} → ${next}`}\n\nThis updates only the shared StoryBoard availability list. It does not notify the member or save a private explanation.`;
+  return `Event: ${action.eventTitle}\nMember: ${action.bandMemberName}\nAvailability: ${previous === next ? next : `${previous} → ${next}`}\n\nThis updates only the shared BandDuder availability list. It does not notify the member or save a private explanation.`;
 }
 
 export function resolveManagerEventAvailability(input: {
@@ -126,8 +126,8 @@ export function resolveManagerEventAvailability(input: {
   const carrier = /^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:mark|record|set)\b/i.test(source) || Boolean(parts);
   if (!carrier || !mentionsAvailability) return result("not_availability", "");
   if (input.message.includes("\n") || /\b(?:and also|plus another|second member|two members|everyone|whole band|all members)\b/i.test(source)) return result("needs_clarification", "Please record one active member for one event at a time so the review stays exact.");
-  if (managerTextContainsSensitiveValue(source)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep it out of StoryBoard chat and record only the member's availability response.");
-  if (!parts) return result("needs_clarification", "Use one active member, one exact event, and available, tentative, unavailable, or unknown—for example, “Mark Morgan available for Bluebird show.”");
+  if (managerTextContainsSensitiveValue(source)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep it out of BandDuder chat and record only the member's availability response.");
+  if (!parts) return result("needs_clarification", "Use one active member, one exact event, and available, tentative, unavailable, or unknown, for example, “Mark Morgan available for Bluebird show.”");
 
   const memberResolution = resolveMember(parts.memberText, input.members);
   if (!memberResolution.member) {

@@ -14,10 +14,10 @@ export type ParseCurrencyToMinorOptions = {
 const CURRENCY_INPUT = /^\d+(?:\.\d{1,2})?$/;
 
 export const PARSE_CURRENCY_INVALID_MESSAGE =
-  "Enter a non-negative amount with up to two decimal places. StoryBoard will not invent a figure.";
-export const PARSE_CURRENCY_REQUIRED_MESSAGE = "Amount is required. StoryBoard will not invent a figure.";
-export const PARSE_CURRENCY_MIN_MESSAGE = "Enter an amount greater than zero. StoryBoard will not invent a figure.";
-export const PARSE_CURRENCY_RANGE_MESSAGE = "Enter an amount StoryBoard can record. StoryBoard will not invent a figure.";
+  "Enter a non-negative amount with up to two decimal places. BandDuder will not invent a figure.";
+export const PARSE_CURRENCY_REQUIRED_MESSAGE = "Amount is required. BandDuder will not invent a figure.";
+export const PARSE_CURRENCY_MIN_MESSAGE = "Enter an amount greater than zero. BandDuder will not invent a figure.";
+export const PARSE_CURRENCY_RANGE_MESSAGE = "Enter an amount BandDuder can record. BandDuder will not invent a figure.";
 
 export function parseCurrencyToMinor(
   value: string,

@@ -224,9 +224,9 @@ export const socialWeeklyPlanDraftRequestSchema = z.object({
   weekStart: z.string().regex(DAY).optional()
 }).strict();
 
-const PLAN_NOTICE = "A draft stays in StoryBoard. Approving a week records that decision locally. Nothing is posted, scheduled, or sent.";
-const SNAPSHOT_NOTICE = "These counts were recorded for this band. StoryBoard did not call GoatCounter, Facebook, Instagram, YouTube, or TikTok.";
-const APPROVAL_NOTICE = "This week is approved in StoryBoard. Nothing was posted or sent.";
+const PLAN_NOTICE = "A draft stays in BandDuder. Approving a week records that decision locally. Nothing is posted, scheduled, or sent.";
+const SNAPSHOT_NOTICE = "These counts were recorded for this band. BandDuder did not call GoatCounter, Facebook, Instagram, YouTube, or TikTok.";
+const APPROVAL_NOTICE = "This week is approved in BandDuder. Nothing was posted or sent.";
 
 export function socialVoiceLabel(voice: SocialVoiceKey): string {
   if (voice === "stalemate") return "Stalemate";
@@ -364,7 +364,7 @@ export function buildSocialWeeklyPlan(input: {
         id: `${show.id}:${step.key}`,
         kind: "promo_arc",
         step: step.key,
-        title: `${step.title} — ${title}`,
+        title: `${step.title} - ${title}`,
         detail: `${bandDayLabel(dueOn)} at ${place}. Confirmed show. Draft only.`,
         idea: safeIdea(voiceKey, promoIdea(voiceKey, step.key, place, when)),
         eventId: show.id,
@@ -769,7 +769,7 @@ const ANALYTIC_COUNTS = ["reach", "views", "followers", "subscribers", "landingA
 
 function rejectSecretAnalyticsShape(value: unknown, key = ""): void {
   if (key && SECRET_KEY.test(key)) {
-    throw new SocialWeeklyPlanInputError("That snapshot includes a field StoryBoard will not store. Nothing was saved.");
+    throw new SocialWeeklyPlanInputError("That snapshot includes a field BandDuder will not store. Nothing was saved.");
   }
   if (typeof value === "string" && (SECRET_TEXT.test(value) || /https?:\/\//i.test(value) || /(?:^|\/)data\/social-media\b|(?:^|[\\/])(?:Users|home|var|tmp)\b|^[A-Za-z]:\\|^file:/i.test(value))) {
     throw new SocialWeeklyPlanInputError("That snapshot includes a secret, a link, or a local path. Nothing was saved.");

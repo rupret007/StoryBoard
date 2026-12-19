@@ -126,7 +126,7 @@ test("A1 signed-out gate", async ({ browser }, info) => {
     const watched = await openWatched(context, true);
     const { page } = watched;
     await checkPage(watched, info, "/dashboard", async () => {
-      await page.getByText("Sign in to StoryBoard").first().waitFor({ timeout: 10_000 });
+      await page.getByText("Sign in to BandDuder").first().waitFor({ timeout: 10_000 });
     });
     for (const pathname of ["/grok-bot", "/booking-inbox"]) {
       await checkPage(watched, info, pathname, async () => {
@@ -157,7 +157,7 @@ async function expectSignedInPage(page: Page, pathname: string) {
   const landed = new URL(page.url()).pathname;
   if (landed !== pathname) throw new Error(`landed on ${landed}`);
   await page.locator("main").first().waitFor({ timeout: 10_000 });
-  if (await page.getByText("Sign in to StoryBoard").count()) throw new Error("shows the sign-in gate");
+  if (await page.getByText("Sign in to BandDuder").count()) throw new Error("shows the sign-in gate");
   if (await page.getByText(/could not be loaded|could not be verified|could not be checked/i).count()) {
     throw new Error("page reports data that could not be loaded");
   }

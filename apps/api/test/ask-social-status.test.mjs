@@ -81,12 +81,12 @@ test("an 11:30 p.m. Central kit task stays on the venue day and unconfirmed rece
   assert.match(confirmed ?? "", /Manic/);
   assert.match(confirmed ?? "", /52 days ago/);
   assert.doesNotMatch(confirmed ?? "", /YouTube|TikTok|Simulated|Rad Dad/);
-  assert.match(read.answer, /Share a day-of reminder — .+Jun 15, 2026 \(today\)/);
+  assert.match(read.answer, /Share a day-of reminder - .+Jun 15, 2026 \(today\)/);
   assert.doesNotMatch(read.answer, /Jun 14|Too far out|Rad Dad|2020/);
   assert.match(read.answer, /Not counted as posted/);
-  assert.match(read.answer, /Simulated — nothing sent/);
-  assert.match(read.answer, /Private upload — not public/);
-  assert.match(read.answer, /Processing — publication unconfirmed/);
+  assert.match(read.answer, /Simulated - nothing sent/);
+  assert.match(read.answer, /Private upload - not public/);
+  assert.match(read.answer, /Processing - publication unconfirmed/);
   assert.match(read.answer, /Last analytics import: Instagram · .+Jun 1, 2026/);
   assert.match(read.answer, /No Metricool blog is saved for this band/);
   assert.ok(read.evidence.some((row) => row.id === "post-real" && row.href === "/social" && row.facts.confirmed === true));
@@ -188,7 +188,7 @@ test("Ask records social_status without calling ManagerService", async () => {
   assert.equal(writes.length, 0);
   assert.equal(read.mode, "deterministic");
   assert.match(read.answer, /Last confirmed public post: Manic · Instagram · .* · 52 days ago/);
-  assert.match(read.answer, /Review the Manic clip — pending/);
+  assert.match(read.answer, /Review the Manic clip - pending/);
   assert.ok(read.citations.some((row) => row.href === "/social"));
   assert.equal(audits[0].action, "manager.question_answered");
   assert.equal(audits[0].metadata.intent, "social_status");

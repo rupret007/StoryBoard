@@ -62,7 +62,7 @@ function legacyCategory(action: string) {
 }
 
 function actorName(label: string) {
-  if (label === "bullmq" || label === "automation") return "StoryBoard";
+  if (label === "bullmq" || label === "automation") return "BandDuder";
   if (label === "telegram") return "Telegram";
   return label;
 }

@@ -103,7 +103,7 @@ export function VenueTargetsCard({ artistId, canManage }: { artistId: string | n
 
       <div className="space-y-2">
         <h3 className="text-base font-semibold">No email: call or web form</h3>
-        <p className="text-xs text-slate-400">These venues have no booking email. A person calls or fills the form; StoryBoard only adds a task.</p>
+        <p className="text-xs text-slate-400">These venues have no booking email. A person calls or fills the form; BandDuder only adds a task.</p>
         {data.callLane.length ? (
           <ul className="space-y-2">
             {data.callLane.map((target) => (

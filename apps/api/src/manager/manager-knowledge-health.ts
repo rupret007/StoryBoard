@@ -133,7 +133,7 @@ export function deterministicManagerKnowledgeHealth(input: { profile: KnowledgeP
   const summary = status === "healthy"
     ? "The Manager's saved knowledge is consistent with the operating profile and currently confirmed."
     : status === "conflicted"
-      ? "Some saved knowledge conflicts with the operating profile. StoryBoard will use the profile until the duplicate memory is repaired."
+      ? "Some saved knowledge conflicts with the operating profile. BandDuder will use the profile until the duplicate memory is repaired."
       : items.length ? "Some saved knowledge needs confirmation before it should influence long-range advice." : "The Manager has no saved band knowledge to verify yet.";
   const next = items.find((item) => item.state === "conflicted") ?? items.find((item) => item.state === "unconfirmed") ?? items.find((item) => item.state === "low_confidence") ?? items.find((item) => item.state === "stale");
   return {

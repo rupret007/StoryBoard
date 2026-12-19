@@ -21,8 +21,8 @@ export default async function GrokBotPage() {
   }
   const live = list?.configured === true;
   const description = live
-    ? "Prepare call notes, research, and replies for band review. An owner approves each handoff, then StoryBoard sends it to the live Grok Bot. Nothing is sent to venues without owner approval."
-    : "Prepare call notes, research, and replies for band review. An owner approves each handoff before it leaves StoryBoard. Nothing is sent to venues without owner approval.";
+    ? "Prepare call notes, research, and replies for band review. An owner approves each handoff, then BandDuder sends it to the live Grok Bot. Nothing is sent to venues without owner approval."
+    : "Prepare call notes, research, and replies for band review. An owner approves each handoff before it leaves BandDuder. Nothing is sent to venues without owner approval.";
   return (
     <div className="space-y-6">
       <PageHeader title="Grok Bot" description={description} />

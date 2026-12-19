@@ -49,15 +49,15 @@ const RULE_INPUT_HELP: Partial<Record<keyof Rules, string>> = {
 
 function rulesError(cause: unknown, action: "save" | "approve") {
   const status = cause && typeof cause === "object" && "status" in cause ? cause.status : undefined;
-  if (status === 401) return "Sign in to StoryBoard again, then reopen your band’s booking rules.";
+  if (status === 401) return "Sign in to BandDuder again, then reopen your band’s booking rules.";
   if (status === 403) {
     return action === "approve" ? "Ask an owner of this band to approve the rules."
       : "Ask an owner or member of this band to save the rules.";
   }
   if (status === 429) return "Wait a minute, then check the saved rules before trying again.";
   return action === "approve"
-    ? "StoryBoard couldn’t confirm approval. Refresh this page and review the saved rules before approving again."
-    : "StoryBoard couldn’t confirm the save. Copy your edits, then refresh this page to check the saved rules.";
+    ? "BandDuder couldn’t confirm approval. Refresh this page and review the saved rules before approving again."
+    : "BandDuder couldn’t confirm the save. Copy your edits, then refresh this page to check the saved rules.";
 }
 
 /** The band's booking rules. Starts empty; nothing is filled in for the band. */
@@ -74,7 +74,7 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
     return (
       <SurfaceCard>
         <h2 className="text-lg font-semibold">Booking rules</h2>
-        <p role="alert" className="mt-2 text-sm text-amber-100">StoryBoard couldn’t load the booking rules. Refresh this page to try again.</p>
+        <p role="alert" className="mt-2 text-sm text-amber-100">BandDuder couldn’t load the booking rules. Refresh this page to try again.</p>
       </SurfaceCard>
     );
   }
@@ -137,7 +137,7 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
     try {
       const approved = await scopedApiFetch(artistId)<BandRulesView>("/band-rules/approve", { method: "POST", json: { updatedAt: view.updatedAt } });
       setView(approved);
-      setMessage("Booking rules approved. StoryBoard will use this saved version to check offers.");
+      setMessage("Booking rules approved. BandDuder will use this saved version to check offers.");
     } catch (cause) {
       setError(rulesError(cause, "approve"));
     } finally {
@@ -159,7 +159,7 @@ export function BandRulesCard({ artistId, canManage, isOwner, initial }: {
           <h2 id="band-rules-heading" className="text-lg font-semibold">Booking rules</h2>
           <Badge variant={status[0] as "neutral" | "success" | "warning"}>{status[1]}</Badge>
         </div>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">Your own numbers for offers and drafts. Leave anything you have not decided empty; StoryBoard never fills these in for you.</p>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Your own numbers for offers and drafts. Leave anything you have not decided empty; BandDuder never fills these in for you.</p>
         {view.facts.length ? (
           <ul className="mt-3 list-disc pl-5 text-sm">{view.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
         ) : (

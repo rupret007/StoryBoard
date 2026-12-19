@@ -107,7 +107,7 @@ export function BookingInboxClient({
       } else if (path === "prepare-approval") {
         message = "Reply draft is waiting in Approvals.";
       } else if (path === "prepare-confirmation") {
-        message = "Booking confirmation is waiting in Approvals. StoryBoard will not pitch or send from here.";
+        message = "Booking confirmation is waiting in Approvals. BandDuder will not pitch or send from here.";
       } else if (path === "place-hold") {
         captureBandEvent("hold_created", { status: "held" });
         const date = (json as { date?: string } | undefined)?.date;
@@ -141,7 +141,7 @@ export function BookingInboxClient({
               Tracked Gmail threads
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-[var(--text-muted)]">
-              StoryBoard checks only campaign threads it created. It does not search or
+              BandDuder checks only campaign threads it created. It does not search or
               display your general inbox.
             </p>
           </div>
@@ -190,7 +190,7 @@ export function BookingInboxClient({
           </p>
         ) : settings.reconnectRequired ? (
           <p className="mt-3 text-xs text-amber-300">
-            Reconnect Google as an owner. Google signed StoryBoard out, or the read-only Gmail permission is missing. Nothing was sent.
+            Reconnect Google as an owner. Google signed BandDuder out, or the read-only Gmail permission is missing. Nothing was sent.
           </p>
         ) : null}
         {settings.lastSyncedAt ? (
@@ -210,7 +210,7 @@ export function BookingInboxClient({
       {replies.length === 0 ? (
         <EmptyState
           title="No tracked replies yet"
-          description="After an approved campaign draft is sent or StoryBoard sends an approved pitch, new replies will appear here."
+          description="After an approved campaign draft is sent or BandDuder sends an approved pitch, new replies will appear here."
           icon={<MailSearch className="h-6 w-6" />}
         />
       ) : (

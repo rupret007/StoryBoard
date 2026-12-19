@@ -236,10 +236,10 @@ export function MarketSprintsClient({ artistId, canManage, initialSprints }: {
           {editing === sprint.id ? <SprintForm sprint={sprint} busy={busy}
             onSave={(fields, original) => save(fields, sprint.id, original)} onCancel={() => setEditing(null)} /> : <>
             <p className="mt-3 text-sm text-[var(--text-muted)]">
-              Show window: {sprint.targetDateWindowStart?.slice(0, 10) ?? "Open"} – {sprint.targetDateWindowEnd?.slice(0, 10) ?? "Open"}
+              Show window: {sprint.targetDateWindowStart?.slice(0, 10) ?? "Open"} - {sprint.targetDateWindowEnd?.slice(0, 10) ?? "Open"}
             </p>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Targets: {sprint.targetQualifiedCount ?? "—"} qualified · {sprint.targetOutreachCount ?? "—"} outreach · {sprint.targetBookedCount ?? "—"} bookings
+              Targets: {sprint.targetQualifiedCount ?? "-"} qualified · {sprint.targetOutreachCount ?? "-"} outreach · {sprint.targetBookedCount ?? "-"} bookings
             </p>
             <SprintProgress sprint={sprint} artistId={artistId} />
             <div className="mt-4 flex flex-wrap items-center gap-2">

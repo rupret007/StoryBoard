@@ -86,7 +86,7 @@ const ANALYTICS_PAGE_TITLES: Record<string, string> = {
   setlists: "Stage",
   help: "Help"
 };
-const SAFE_ANALYTICS_TITLES = new Set(["StoryBoard", ...Object.values(ANALYTICS_PAGE_TITLES)]);
+const SAFE_ANALYTICS_TITLES = new Set(["BandDuder", ...Object.values(ANALYTICS_PAGE_TITLES)]);
 
 function analyticsPathname(properties: Record<string, unknown>) {
   for (const key of ["$pathname", "$session_entry_pathname"]) {
@@ -110,7 +110,7 @@ export function generalizeAnalyticsTitle(title: string, properties: Record<strin
   const trimmed = title.trim();
   if (SAFE_ANALYTICS_TITLES.has(trimmed)) return trimmed;
   const segment = analyticsPathname(properties).split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
-  return ANALYTICS_PAGE_TITLES[segment] ?? "StoryBoard";
+  return ANALYTICS_PAGE_TITLES[segment] ?? "BandDuder";
 }
 
 /**

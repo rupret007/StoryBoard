@@ -1,6 +1,8 @@
 "use client";
 
-import { parseInviteInput } from "@storyboard/shared";
+import { ONBOARDING_GREETING, parseInviteInput } from "@storyboard/shared";
+import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
+import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
@@ -55,13 +57,20 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
     <main className="flex min-h-screen flex-col items-center justify-center bg-[var(--canvas)] px-6 py-16">
       <div className="w-full max-w-lg space-y-10">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Welcome to StoryBoard
-          </h1>
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">
+          <BandDuderLogo className="mb-6 h-10 w-auto" />
+          <div className="flex items-start gap-3">
+            <DuderAvatar size="lg" />
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Welcome to BandDuder
+              </h1>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">{ONBOARDING_GREETING}</p>
+            </div>
+          </div>
+          <p className="mt-4 text-sm text-[var(--text-secondary)]">
             {canCreateFirstWorkspace
               ? "Each band is its own workspace. Name yours to start, or paste an invitation to join one. Invite bandmates after the band exists. Nothing is emailed until you share a link."
-              : "StoryBoard is invite-only. Ask a band owner for an invitation link, then paste it below."}
+              : "BandDuder is invite-only. Ask a band owner for an invitation link, then paste it below."}
           </p>
         </div>
 

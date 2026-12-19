@@ -14,7 +14,7 @@ const plans = {
   currentWeekEnd: "2026-12-20",
   externalWrites: false,
   publishes: false,
-  notice: "A draft stays in StoryBoard. Nothing is posted, scheduled, or sent to Facebook, Instagram, YouTube, TikTok, or Metricool.",
+  notice: "A draft stays in BandDuder. Nothing is posted, scheduled, or sent to Facebook, Instagram, YouTube, TikTok, or Metricool.",
   emptyDetail: null,
   plans: [{
     id: "plan-1",
@@ -75,7 +75,7 @@ const snapshots = {
   version: "social_analytics_snapshot_v1",
   artistId: "band-a",
   externalReads: false,
-  notice: "These counts were already stored for this band. StoryBoard did not call Facebook, Instagram, YouTube, TikTok, or Metricool.",
+  notice: "These counts were already stored for this band. BandDuder did not call Facebook, Instagram, YouTube, TikTok, or Metricool.",
   emptyDetail: null,
   snapshots: [{
     id: "snap-1",
@@ -150,7 +150,7 @@ test("Stalemate and Rad Dad drafts stay distinct and nothing offers to post", ()
   assert.match(text(form), /Landing-page arrivals/);
   const locked = view({ plans: { ...plans, plans: [{ ...plans.plans[0], status: "approved", statusLabel: "Approved" }] } });
   assert.equal(elements(locked).find((node) => node.props?.["data-testid"] === "approve-social-week"), undefined);
-  assert.match(text(locked), /approved in StoryBoard/);
+  assert.match(text(locked), /approved in BandDuder/);
 });
 
 test("a viewer can read and cannot save, and empty and error states stay explicit", () => {

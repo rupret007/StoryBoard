@@ -617,7 +617,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "tasks-overdue",
         title: "Catch up on overdue tasks",
-        reason: `${plural(input.overdueCount, "task")} ${input.overdueCount === 1 ? "is" : "are"} past due — reduces booking health and follow-up risk.`,
+        reason: `${plural(input.overdueCount, "task")} ${input.overdueCount === 1 ? "is" : "are"} past due - reduces booking health and follow-up risk.`,
         href: "/tasks",
         severity: input.meetsOverdueClusterUrgent ? "high" : "med"
       });
@@ -626,7 +626,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "tasks-stale",
         title: "Refresh stale follow-ups",
-        reason: `${plural(input.staleCount, "task")} ${input.staleCount === 1 ? "hasn't" : "haven't"} been updated in a while — momentum is slipping.`,
+        reason: `${plural(input.staleCount, "task")} ${input.staleCount === 1 ? "hasn't" : "haven't"} been updated in a while - momentum is slipping.`,
         href: "/tasks",
         severity: input.meetsStaleClusterUrgent ? "high" : "med"
       });
@@ -635,7 +635,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "campaign-followups-due",
         title: "Work campaign follow-ups",
-        reason: `${input.dueCampaignFollowUpCount} approved pitch follow-up(s) are due — record the reply or move the deal deliberately.`,
+        reason: `${input.dueCampaignFollowUpCount} approved pitch follow-up(s) are due - record the reply or move the deal deliberately.`,
         href: "/booking-campaigns",
         severity: "med"
       });
@@ -649,7 +649,7 @@ export class OperationalIntelligenceService {
       actions.push({
         id: "pipeline-move",
         title: "Move stalled pipeline deals",
-        reason: `${plural(stuck.length, "active opportunity", "active opportunities")} in outreach/conversation — define the next step or close loop.`,
+        reason: `${plural(stuck.length, "active opportunity", "active opportunities")} in outreach/conversation - define the next step or close loop.`,
         href: "/booking",
         severity: "low"
       });
@@ -669,7 +669,7 @@ function buildApprovalReconciliationText(
   return [
     `Why: ${count} approval outcome(s) require reconciliation for ${artistName}.`,
     "",
-    "Verify the provider and saved delivery history before preparing replacement work. StoryBoard will not retry an uncertain outside write automatically."
+    "Verify the provider and saved delivery history before preparing replacement work. BandDuder will not retry an uncertain outside write automatically."
   ].join("\n");
 }
 
@@ -677,7 +677,7 @@ function buildApprovalAgingText(count: number, artistName: string): string {
   return [
     `Why: ${count} approval(s) pending past the critical aging threshold for ${artistName}.`,
     "",
-    `Review and decide in StoryBoard to unblock execution.`
+    `Review and decide in BandDuder to unblock execution.`
   ].join("\n");
 }
 
@@ -689,7 +689,7 @@ function buildOverdueClusterText(
   return [
     `Why: Severe overdue task cluster (${count} tasks, threshold ${threshold}) for ${artistName}.`,
     "",
-    `Prioritize Tasks view — past-due work compounds.`
+    `Prioritize Tasks view - past-due work compounds.`
   ].join("\n");
 }
 

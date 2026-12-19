@@ -148,7 +148,7 @@ test("console arrows wrap and move focus, while Space activates the focused link
 test("a new band sees what to set up first; a ready band, other tabs and failed reads do not", async () => {
   const fresh = (await render("owner", shared.defaultBookingAgentSettings, {}, {}, newBandSetup)).html;
   assert.match(fresh, /data-testid="agent-setup-guide".*Set up these first.*Nothing is sent/);
-  assert.match(fresh, /href="\/example\/booking_profile"[^>]*>Step booking_profile<\/a> — Detail booking_profile\./);
+  assert.match(fresh, /href="\/example\/booking_profile"[^>]*>Step booking_profile<\/a> - Detail booking_profile\./);
   assert.match(fresh, /href="\/example\/venues".*href="\/example\/templates"/);
   assert.doesNotMatch(fresh, /Step press_kit/); // not something the agent needs
   assert.match(fresh, /href="\/setup"[^>]*>See all Get started steps/);

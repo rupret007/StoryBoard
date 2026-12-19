@@ -86,7 +86,7 @@ test("the offer card shows a range, its assumptions, member shares and a single 
   const props = { check, artistId: "example-band", canManage: true };
   const tree = component.render(props);
   assert.match(text(tree), /Offer check Unclear Door split/);
-  assert.match(text(tree), /\$200\.00–\$500\.00/);
+  assert.match(text(tree), /\$200\.00-\$500\.00/);
   assert.match(text(tree), /\$470\.00\s+before band expenses/);
   assert.match(text(tree), /Assumes 40–80 paid tickets.*Example Member/);
   assert.match(text(tree), /No guaranteed performance fee/);

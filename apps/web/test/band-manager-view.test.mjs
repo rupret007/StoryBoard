@@ -26,7 +26,7 @@ const now = new Date("2030-06-16T18:00:00.000Z");
 
 test("show-day timing uses the recorded zone and leaves missing times blank", () => {
   assert.equal(showClock("2026-12-12T00:00:00.000Z", "America/Chicago"), "6:00 PM");
-  assert.equal(showClock(null, "America/Chicago"), "—");
+  assert.equal(showClock(null, "America/Chicago"), "-");
   assert.equal(showDayKicker("2026-12-12T18:00:00.000Z", "America/Chicago", new Date("2026-12-11T18:00:00.000Z")), "Show tomorrow");
   const slots = showDayTimeline({
     loadInAt: "2026-12-12T00:00:00.000Z",
@@ -36,7 +36,7 @@ test("show-day timing uses the recorded zone and leaves missing times blank", ()
   assert.deepEqual(slots.map((slot) => slot.label), ["Load-in", "Soundcheck", "Doors", "Set", "Curfew"]);
   assert.equal(slots[0].time, "6:00 PM");
   assert.equal(slots[1].time, "7:00 PM");
-  assert.equal(slots[2].time, "—");
+  assert.equal(slots[2].time, "-");
 });
 
 test("show day lineup is a read-only name, role, and availability list", () => {
@@ -334,7 +334,7 @@ test("show day toggles settlement without a send or finalize control", () => {
       { key: "load-in", label: "Load-in", time: "6:00 PM" },
       { key: "doors", label: "Doors", time: "7:00 PM" },
       { key: "set", label: "Set", time: "9:00 PM" },
-      { key: "curfew", label: "Curfew", time: "—" }
+      { key: "curfew", label: "Curfew", time: "-" }
     ],
     notes: [{ label: "Day-of", title: "House engineer", detail: "FOH" }],
     advanceLabel: "Advance draft saved. Nothing was sent.",

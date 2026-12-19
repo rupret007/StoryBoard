@@ -50,9 +50,9 @@ test("holds copy uses the band's day, keeps expired holds, and redacts contact d
   assert.match(text, /priority Call \[redacted\]/);
   assert.match(text, /notes See \[redacted\] and \[redacted\]. Call \[redacted\]/);
   assert.match(text, /Old date at Gone Room/);
-  assert.match(text, /expired — ran out/);
+  assert.match(text, /expired - ran out/);
   assert.match(text, /Dec 11/);
-  assert.match(text, /Undated room — No last day/);
+  assert.match(text, /Undated room - No last day/);
   assert.equal((text.match(/no last day/gi) ?? []).length, 1);
   assert.equal(text.includes("bob@"), false);
   assert.equal(text.includes("214"), false);
@@ -67,7 +67,7 @@ test("holds copy uses the band's day, keeps expired holds, and redacts contact d
   const past = formatHoldsCopyText([{ title: "Past", expiresOn: "2026-12-01", date: "2026-12-01" }], NOW, "America/Chicago");
   assert.match(past, /1 expired hold needs a decision/);
   assert.match(past, /Past/);
-  assert.match(past, /expired — ran out/);
+  assert.match(past, /expired - ran out/);
 
   const evening = new Date("2026-12-13T01:00:00.000Z");
   const stillHeld = formatHoldsCopyText([

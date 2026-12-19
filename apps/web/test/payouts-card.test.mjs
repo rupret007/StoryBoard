@@ -59,7 +59,7 @@ test("owed shares load, a payout is recorded with date and method, and the copy 
     ["test-band", "/member-payouts/s1/m1/paid", "POST", { paidOn: "2026-12-02", method: "bank_transfer", note: "Example note" }]
   ]);
   tree = component.render(props);
-  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /Recorded \$150\.01 paid to Example One\.\s+StoryBoard did not move any money\./);
+  assert.match(text(elements(tree).find(({ props: p }) => p?.role === "status")), /Recorded \$150\.01 paid to Example One\.\s+BandDuder did not move any money\./);
   assert.match(text(tree), /Bank transfer/);
   assert.match(text(tree), /Example note/);
   assert.equal(changes, 1);

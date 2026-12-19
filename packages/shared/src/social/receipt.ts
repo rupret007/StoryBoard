@@ -47,23 +47,23 @@ export function socialReceiptIsConfirmedPublic(target: SocialReceiptTarget, outc
 /** An ID alone is never proof that a public post exists. */
 export function socialReceiptLabel(target: SocialReceiptTarget): string {
   switch (target.status) {
-    case "simulated": return "Simulated — nothing sent";
-    case "private_upload": return "Private upload — not public";
-    case "processing": return "Processing — publication unconfirmed";
-    case "draft_only": return "Inbox draft — finish in TikTok";
-    case "scheduled_in_metricool": return "Scheduled in Metricool — not posted from StoryBoard";
+    case "simulated": return "Simulated - nothing sent";
+    case "private_upload": return "Private upload - not public";
+    case "processing": return "Processing - publication unconfirmed";
+    case "draft_only": return "Inbox draft - finish in TikTok";
+    case "scheduled_in_metricool": return "Scheduled in Metricool - not posted from BandDuder";
     case "posted": return target.externalPostId ? "Public post confirmed" : "Publication unconfirmed";
-    case "sending": return "Send started — outcome unconfirmed";
-    case "unknown": return "Outcome unknown — check the platform before any new approval";
-    case "failed": return "Failed — publication unconfirmed";
+    case "sending": return "Send started - outcome unconfirmed";
+    case "unknown": return "Outcome unknown - check the platform before any new approval";
+    case "failed": return "Failed - publication unconfirmed";
     case "refused": return "Send refused";
-    case "approved": return "Owner approved — no send attempt recorded";
-    case "not_attempted": return "No send attempt recorded — review approval status";
+    case "approved": return "Owner approved - no send attempt recorded";
+    case "not_attempted": return "No send attempt recorded - review approval status";
     case "skipped": return "Disabled";
-    case "cancelled": return "Approval closed — no send attempt recorded";
+    case "cancelled": return "Approval closed - no send attempt recorded";
     case "draft":
     case "pending": return "Awaiting owner approval";
-    default: return "Status unconfirmed — refresh to review";
+    default: return "Status unconfirmed - refresh to review";
   }
 }
 

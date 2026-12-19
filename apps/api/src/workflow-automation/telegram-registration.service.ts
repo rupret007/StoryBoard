@@ -212,7 +212,7 @@ export class TelegramRegistrationService {
 
   private async sendAckIfPossible(chatId: string): Promise<void> {
     const text =
-      "StoryBoard: this chat is linked for urgent alerts. You can close this conversation.";
+      "BandDuder: this chat is linked for urgent alerts. You can close this conversation.";
     const token = this.config.get<string>("TELEGRAM_BOT_TOKEN")?.trim();
     try {
       if (token) {

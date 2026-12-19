@@ -186,7 +186,7 @@ export type ManagerAssistantResponse = {
 const DEVELOPER_LABEL = /\b(?:gmail|cal|calendar|drive|bit|tm|bandsintown|ticketmaster)\s*:/i;
 
 export function grokHandoffSummary(question: string, answer: string): string {
-  return `Question: ${question.trim()}\n\nStoryBoard: ${answer.trim()}`.trim().slice(0, 2000);
+  return `Question: ${question.trim()}\n\nDuder: ${answer.trim()}`.trim().slice(0, 2000);
 }
 
 function readable(value: unknown): string | null {
@@ -291,7 +291,7 @@ export function presentCommandResult(payload: { intent?: unknown; result?: unkno
 
   if (intent === "research_booking_intel" || intent === "enqueue_research_refresh") {
     return {
-      answer: note ?? "StoryBoard checked the records it already has. Outside research can go to Grok Bot after an owner approves.",
+      answer: note ?? "I checked this band’s records. Outside research can go to Grok Bot after an owner approves.",
       records: records.length ? records : [{ id: "grok-bot", label: "Grok Bot handoffs", href: "/grok-bot" }]
     };
   }

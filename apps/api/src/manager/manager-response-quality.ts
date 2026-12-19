@@ -123,7 +123,7 @@ export function applyManagerResponseAdaptation<T extends { answer: string; recom
     answer = answer
       .replace(/^I would keep this simple\.\s*/i, "")
       .replace(/\bMy next move would be:\s*/gi, "Next: ")
-      .replace(/\bI am basing that on what is recorded now\.\s*/gi, "That order uses the current StoryBoard record. ");
+      .replace(/\bI am basing that on what is recorded now\.\s*/gi, "That order uses the current BandDuder record. ");
   }
   const nextAction = result.recommendation?.nextAction?.trim();
   if (policy.requireConcreteNextAction && nextAction && !normalized(answer).includes(normalized(nextAction))) {

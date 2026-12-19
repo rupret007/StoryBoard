@@ -25,7 +25,7 @@ test("a rules read shows who read it, the facts, the questions and why", () => {
     analysisMode: "rules", intent: "needs_info", summary: "Asked about pay, draw or tech.", confidence: 0.8,
     questions: ["What kind of draw do you bring?"], evidence: ["Asks about pay, draw or tech.", "Signed by Dana."]
   });
-  assert.match(all, /Read by StoryBoard's rules/);
+  assert.match(all, /Read by BandDuder's rules/);
   assert.match(all, /How sure: 80%/);
   assert.match(all, /They asked \(1\)/);
   assert.match(all, /What kind of draw do you bring\?/);

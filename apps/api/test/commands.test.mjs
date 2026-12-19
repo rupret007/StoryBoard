@@ -158,7 +158,7 @@ test("booking intel uses only the active artist for Bandsintown context", async 
   assert.equal(result.result.mode, "manual");
   assert.deepEqual(result.result.ticketmasterVenues, []);
   assert.deepEqual(result.result.ticketmasterEvents, []);
-  assert.match(result.result.note, /active StoryBoard artist/i);
+  assert.match(result.result.note, /active BandDuder artist/i);
   assert.match(result.result.note, /no synthetic market leads/i);
   assert.equal(calls.commandRuns, 1);
   assert.equal(calls.audits, 1);

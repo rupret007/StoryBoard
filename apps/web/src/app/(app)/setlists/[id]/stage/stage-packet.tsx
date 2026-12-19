@@ -62,7 +62,7 @@ export function StagePacket({
       ) : null}
 
       <section className="mt-5 min-w-0" aria-labelledby="stage-plot-heading">
-        <h2 id="stage-plot-heading" className="text-xl font-bold">Stage plot — Starter layout</h2>
+        <h2 id="stage-plot-heading" className="text-xl font-bold">Stage plot - Starter layout</h2>
         <p className="mt-1 text-sm">These markers are a starter layout. Move them to match this show.</p>
         <svg
           viewBox="0 0 100 100"
@@ -142,7 +142,7 @@ export function StagePacket({
       </div>
 
       <section className="mt-5 min-w-0" aria-labelledby="input-list-heading">
-        <h2 id="input-list-heading" className="text-xl font-bold">Input list{isStarterChannelList(layout.channels) ? " — Starter template" : ""}</h2>
+        <h2 id="input-list-heading" className="text-xl font-bold">Input list{isStarterChannelList(layout.channels) ? " - Starter template" : ""}</h2>
         <ul className="mt-3 space-y-3">
           {layout.channels.map((row) => (
             <li key={row.id} className="min-w-0 rounded-lg border border-zinc-700 bg-[#111827] p-3" data-testid={`input-channel-${row.channel}`}>
@@ -171,11 +171,11 @@ export function StagePacket({
       </section>
 
       <section className="mt-5" aria-labelledby="monitor-heading">
-        <h2 id="monitor-heading" className="text-xl font-bold">Monitor mixes{isStarterMonitorList(layout.monitors) ? " — Starter template" : ""}</h2>
+        <h2 id="monitor-heading" className="text-xl font-bold">Monitor mixes{isStarterMonitorList(layout.monitors) ? " - Starter template" : ""}</h2>
         <ul className="mt-3 space-y-3">
           {layout.monitors.map((mix) => (
             <li key={mix.id} className="min-w-0 rounded-lg border border-zinc-700 bg-[#111827] p-3">
-              <p className="[overflow-wrap:anywhere]">{mix.mix} — {mix.who} — {mix.notes}</p>
+              <p className="[overflow-wrap:anywhere]">{mix.mix} - {mix.who} - {mix.notes}</p>
               <label className="stage-noprint mt-2 block text-sm font-semibold">
                 Mix
                 <input className="mt-1 box-border min-h-11 w-full min-w-0 max-w-full rounded-lg border border-zinc-600 bg-[#090d16] px-3" style={stageTapStyle} aria-label={`Mix name for ${mix.mix || "monitor"}`} value={mix.mix} maxLength={40} onChange={(event) => onLayout(updateMonitor(layout, mix.id, "mix", event.target.value))} />

@@ -66,14 +66,14 @@ function songLine(order: number, item: SetlistCopyItem) {
   if (typeof bpm === "number" && Number.isInteger(bpm) && bpm >= 20 && bpm <= 400) meta.push(`${bpm} BPM`);
   const seconds = recordedSeconds(item.song?.durationSeconds);
   if (seconds != null) meta.push(formatSetlistDuration(seconds));
-  return meta.length ? `${order}. ${title} — ${meta.join(" · ")}` : `${order}. ${title}`;
+  return meta.length ? `${order}. ${title} - ${meta.join(" · ")}` : `${order}. ${title}`;
 }
 
 function markerLine(item: SetlistCopyItem) {
   const kind = item.itemType === "note" ? "Note" : "Break";
   const fallback = item.itemType === "note" ? "Note" : "Set break";
   const label = cleanCopyField(item.label) ?? fallback;
-  return `— ${kind}: ${label} —`;
+  return `- ${kind}: ${label} -`;
 }
 
 function totalLine(items: readonly SetlistCopyItem[]) {

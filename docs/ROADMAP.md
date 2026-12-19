@@ -1,0 +1,57 @@
+# BandDuder roadmap
+
+This is an honest split between what the app does today and what is still
+planned. Unfinished work is not described as operational.
+
+## Operational today
+
+These flows exist in the current product, with drafts-only outreach and
+per-band isolation:
+
+- One workspace per band. Switching bands switches shows, money, drafts, and
+  the private `.ics` feed. A second band starts empty. Stalemate and Rad Dad
+  stay isolated.
+- Today, venue pipeline, offer check, holds, show day, Stage Mode, and the
+  printable show packet.
+- Booking campaigns, reply tracking, and approval-gated Gmail drafts or sends.
+- Manager briefs, Ask Duder, tasks, goals, memory review, and follow-through
+  against recorded work.
+- Approvals for Gmail, Calendar, Drive, and social work. Unknown provider
+  outcomes are not auto-retried.
+- Manual money records: invoices, payments, settlements, and member payouts.
+  BandDuder records money. It does not move it.
+- Optional Vault catalog import from a local JSON file.
+- Demo Band as an opt-in fictional workspace.
+- Owner-only Telegram outbound alerts and `/start` registration.
+- Cross-band outreach warning: a generic advisory when an exact recipient
+  matches open or recent outreach in another band the signed-in operator owns.
+  Sibling details stay private. The warning does not send.
+
+Adapters stay mock until configured. Observability stays off until a key is
+set. Restricted Gmail inbox reading stays deployment-gated.
+
+## Planned, not operational
+
+Do not treat these as shipped:
+
+- Cross-band scheduling and management as a combined operating calendar or
+  shared crew board. Today you switch bands. Combined weekly digest numbers
+  for an owner of more than one band are not a cross-band scheduler.
+- A custom `bandduder.com` domain, DNS, SSL, and public hostname cutover. Not
+  needed right now (Jeff, 19 December 2026). Bandmates keep using the free
+  public Tailscale Funnel link on NucBox_K6 for now.
+- Renaming internal StoryBoard packages, env vars, cookies, queues, and
+  database identifiers.
+- General inbox access beyond BandDuder-created campaign threads.
+- Auto-send or auto-post.
+- Binary Drive or Gmail document delivery beyond the current approval-gated
+  adapters.
+- YouTube read-only analytics and Spotify beyond mock adapters.
+- A general Telegram command bot.
+
+## How to read older plans
+
+[`codex-handoff.md`](codex-handoff.md) is the delivery log.
+[`.cursor/plans/storyboard-master-plan.md`](../.cursor/plans/storyboard-master-plan.md)
+is historical. If a roadmap item is not listed as operational above, it is
+not operational.

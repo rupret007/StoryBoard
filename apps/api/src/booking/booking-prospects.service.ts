@@ -460,7 +460,7 @@ export class BookingProspectsService {
           data: {
             artistId,
             venueId: venueId ?? null,
-            title: input.opportunityTitle ?? `${current.name} — booking opportunity`,
+            title: input.opportunityTitle ?? `${current.name} - booking opportunity`,
             stage: "target",
             targetDate: input.targetDate ? new Date(input.targetDate) : null,
             marketNotes: input.marketNotes ?? current.notes ?? null,

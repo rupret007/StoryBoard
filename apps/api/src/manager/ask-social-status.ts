@@ -223,7 +223,7 @@ export function presentSocialStatus(input: {
       if (seenReceipt.has(key)) continue;
       seenReceipt.add(key);
       const label = socialReceiptLabel({ status, externalPostId: target.externalPostId ?? null });
-      const line = `${shortText(post.note, platformLabel(target.platform))} · ${platformLabel(target.platform)} — ${label}`;
+      const line = `${shortText(post.note, platformLabel(target.platform))} · ${platformLabel(target.platform)} - ${label}`;
       if (NOT_PUBLIC.has(status)) {
         notPublic.push(line);
         evidenceRows.push(evidence(key, platformLabel(target.platform), SOCIAL_HREF, line, {
@@ -247,7 +247,7 @@ export function presentSocialStatus(input: {
     if (approval.actionType !== "social_post_batch" && approval.actionType !== "show_promotion_review") continue;
     if (approval.status !== "pending" && approval.status !== "proposed") continue;
     const title = shortText(approval.title, "Social approval");
-    const line = `${title} — ${approval.status === "proposed" ? "proposed" : "pending"}`;
+    const line = `${title} - ${approval.status === "proposed" ? "proposed" : "pending"}`;
     approvals.push(line);
     approvalItems.push({
       id: approval.id,
@@ -277,7 +277,7 @@ export function presentSocialStatus(input: {
       const title = shortText(task.title, "Promotion task");
       const show = task.eventTitle ? shortText(task.eventTitle, "") : "";
       const when = due === today ? `${bandDayLabel(due)} (today)` : bandDayLabel(due);
-      const line = [title, when, show].filter(Boolean).join(" — ");
+      const line = [title, when, show].filter(Boolean).join(" - ");
       return [{
         id: task.id,
         eventId: task.eventId,

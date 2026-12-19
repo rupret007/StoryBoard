@@ -15,7 +15,7 @@ test("RSVP summary counts every invited response", () => {
 test("labels display the weekday and times in the rehearsal timezone", () => {
   assert.equal(formatRehearsalSuggestion({
     date: "2026-12-08", startsAt: "2026-12-09T01:00:00Z", endsAt: "2026-12-09T03:00:00Z", timezone: "America/Chicago"
-  }), "Tue, Dec 8 · 7:00 PM–9:00 PM");
+  }), "Tue, Dec 8 · 7:00 PM-9:00 PM");
 });
 
 test("a rehearsal window opened at 7 PM Central starts on that Central day", () => {
