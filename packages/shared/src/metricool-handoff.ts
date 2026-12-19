@@ -71,7 +71,8 @@ export const metricoolAnalyticsPushSchema = z.object({
 
 export const metricoolSyncSchema = z.object({
   metricoolPostId: z.string().trim().min(1).max(80).optional(),
-  analytics: metricoolAnalyticsPushSchema.optional()
+  analytics: metricoolAnalyticsPushSchema.optional(),
+  blogId: blogId.optional()
 }).refine((value) => Boolean(value.metricoolPostId || value.analytics), {
   message: "Provide a Metricool post id or an analytics snapshot."
 });
@@ -163,8 +164,7 @@ export function formatMetricoolPublication(instant: Date, timeZone: string): {
 function httpsMedia(urls: readonly string[]): string[] {
   return urls.filter((url) => {
     try {
-      const parsed = new URL(url);
-      return parsed.protocol === "https:" || parsed.protocol === "http:";
+      return new URL(url).protocol === "https:";
     } catch {
       return false;
     }

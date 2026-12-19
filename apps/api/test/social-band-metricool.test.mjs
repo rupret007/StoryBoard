@@ -1,0 +1,173 @@
+import "reflect-metadata";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { SocialBandService } = require("../dist/social/social-band.service.js");
+const { SocialExecutionService } = require("../dist/social/social-execution.service.js");
+
+function matchesWhere(row, where) {
+  return Object.entries(where).every(([key, value]) => {
+    if (key === "socialMetadata" && value && typeof value === "object" && "path" in value) {
+      let cur = row.socialMetadata;
+      for (const segment of value.path) cur = cur && typeof cur === "object" ? cur[segment] : undefined;
+      return cur === value.equals;
+    }
+    if (value && typeof value === "object" && "not" in value) return row[key] !== value.not;
+    return row[key] === value;
+  });
+}
+
+function select(row, fields) {
+  if (!fields) return structuredClone(row);
+  return Object.fromEntries(Object.keys(fields).map((key) => [key, structuredClone(row[key])]));
+}
+
+function harness() {
+  const artists = new Map();
+  const posts = new Map();
+  const audits = [];
+  const snapshots = [];
+  const addArtist = (id, socialMetadata = null) => artists.set(id, { id, socialMetadata });
+  const addPost = (id, artistId, overrides = {}) => posts.set(id, {
+    id, artistId, status: "approved", metricoolPostId: null,
+    targets: [], mediaAsset: null, approval: null, sendLogs: [], note: "note",
+    voiceKey: "stalemate", createdAt: new Date(), ...overrides
+  });
+
+  const client = {
+    artistMembership: { findUnique: async () => ({ role: "owner" }) },
+    artist: {
+      findUniqueOrThrow: async ({ where, select: fields }) => {
+        const row = artists.get(where.id);
+        if (!row) throw new Error(`artist ${where.id} not found`);
+        return select(row, fields);
+      },
+      findFirst: async ({ where, select: fields }) => {
+        const row = [...artists.values()].find((candidate) => matchesWhere(candidate, where));
+        return row ? select(row, fields) : null;
+      },
+      update: async ({ where, data }) => {
+        const row = artists.get(where.id);
+        Object.assign(row, data);
+        return structuredClone(row);
+      }
+    },
+    socialPost: {
+      findFirst: async ({ where }) => {
+        const row = [...posts.values()].find((candidate) => matchesWhere(candidate, where));
+        return row ? structuredClone(row) : null;
+      },
+      update: async ({ where, data }) => {
+        const row = posts.get(where.id);
+        Object.assign(row, data);
+        return structuredClone(row);
+      }
+    },
+    socialPostTarget: {
+      update: async ({ where, data }) => {
+        for (const post of posts.values()) {
+          const target = post.targets.find((item) => item.id === where.id);
+          if (target) Object.assign(target, data);
+        }
+      }
+    },
+    socialAnalyticsSnapshot: {
+      create: async ({ data }) => { snapshots.push(data); return data; }
+    },
+    auditEvent: { create: async ({ data }) => { audits.push(data); return data; } }
+  };
+  client.$transaction = async (callback) => callback(client);
+
+  const execution = new SocialExecutionService({ client }, {}, { get: () => undefined }, { configured: () => false });
+  const audit = { log: async (input) => client.auditEvent.create({ data: input }) };
+  const service = new SocialBandService({ client }, audit, {}, {}, execution, {});
+  const actor = { label: "owner@example.test", operatorId: "operator-1" };
+  return { service, client, actor, addArtist, addPost, posts, artists, audits, snapshots };
+}
+
+test("saving a Metricool blog id rejects a duplicate already saved on another band", async () => {
+  const { service, actor, addArtist, artists } = harness();
+  addArtist("band-a", { metricool: { blogId: "7600605", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+  addArtist("band-b", null);
+
+  await assert.rejects(
+    service.saveMetricool("band-b", { blogId: "7600605" }, actor),
+    /That Metricool blog id is already saved for another band. Nothing was saved./
+  );
+  assert.equal(artists.get("band-b").socialMetadata, null, "the rejected save left band-b untouched");
+});
+
+test("re-saving the same blog id on the same band still succeeds", async () => {
+  const { service, actor, addArtist } = harness();
+  addArtist("band-a", { metricool: { blogId: "7600605", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+
+  const result = await service.saveMetricool("band-a", { blogId: "7600605" }, actor);
+  assert.equal(result.metricool.blogId, "7600605");
+});
+
+test("clearing a saved blog id never triggers the duplicate guard", async () => {
+  const { service, actor, addArtist, artists } = harness();
+  addArtist("band-a", { metricool: { blogId: "7600605", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+  addArtist("band-b", { metricool: { blogId: "99", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+
+  const result = await service.saveMetricool("band-b", { blogId: "" }, actor);
+  assert.equal(result.metricool, null);
+  assert.equal(artists.get("band-b").socialMetadata.metricool, undefined);
+});
+
+test("a free blog id saves normally when no other band has it", async () => {
+  const { service, actor, addArtist } = harness();
+  addArtist("band-a", null);
+  addArtist("band-b", { metricool: { blogId: "99", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+
+  const result = await service.saveMetricool("band-a", { blogId: "123456" }, actor);
+  assert.equal(result.metricool.blogId, "123456");
+});
+
+test("sync accepts a blogId that matches the band's saved Metricool record", async () => {
+  const { service, actor, addArtist, addPost, posts } = harness();
+  addArtist("band-a", { metricool: { blogId: "7600605", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+  addPost("post-1", "band-a");
+
+  const result = await service.sync("band-a", "post-1", { metricoolPostId: "mc-1", blogId: "7600605" }, actor);
+  assert.equal(result.metricoolPostId ?? posts.get("post-1").metricoolPostId, "mc-1");
+  assert.equal(posts.get("post-1").status, "scheduled_in_metricool");
+});
+
+test("sync rejects a blogId that does not match the band's saved record, with no state change", async () => {
+  const { service, actor, addArtist, addPost, posts } = harness();
+  addArtist("band-a", { metricool: { blogId: "7600605", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+  addPost("post-1", "band-a");
+
+  await assert.rejects(
+    service.sync("band-a", "post-1", { metricoolPostId: "mc-1", blogId: "999999" }, actor),
+    /does not match/
+  );
+  assert.equal(posts.get("post-1").metricoolPostId, null, "no update was applied");
+  assert.equal(posts.get("post-1").status, "approved", "status is unchanged");
+});
+
+test("sync rejects a blogId when the band has no saved Metricool record, with no state change", async () => {
+  const { service, actor, addArtist, addPost, posts } = harness();
+  addArtist("band-a", null);
+  addPost("post-1", "band-a");
+
+  await assert.rejects(
+    service.sync("band-a", "post-1", { metricoolPostId: "mc-1", blogId: "7600605" }, actor),
+    /Save a Metricool blog id/
+  );
+  assert.equal(posts.get("post-1").metricoolPostId, null);
+});
+
+test("sync with an omitted blogId behaves exactly as before", async () => {
+  const { service, actor, addArtist, addPost, posts } = harness();
+  addArtist("band-a", null);
+  addPost("post-1", "band-a");
+
+  const result = await service.sync("band-a", "post-1", { metricoolPostId: "mc-2" }, actor);
+  assert.equal(posts.get("post-1").metricoolPostId, "mc-2");
+  assert.equal(posts.get("post-1").status, "scheduled_in_metricool");
+  assert.ok(result);
+});
