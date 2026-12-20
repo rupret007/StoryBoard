@@ -1,4 +1,3 @@
-import { requireFeature } from "../plan/entitlements";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   MONEY_MINOR_MAX,
@@ -237,7 +236,6 @@ export class SettlementSheetService {
 
   /** Save the sheet: create or update this show's draft settlement from the deal terms. */
   async save(artistId: string, eventId: string, input: SettlementSheetSaveInput, actor: Actor) {
-    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     for (let attempt = 0; ; attempt += 1) {
       try {
         await this.prisma.client.$transaction(async (tx) => {

@@ -79,13 +79,6 @@ export class OnboardingService {
         if (owner?.role !== ArtistMembershipRole.owner) {
           throw new ForbiddenException("Only a band owner can create another workspace");
         }
-        // The serializable transaction retries concurrent claims on the same Free slot.
-        const free = await tx.artistMembership.findFirst({
-          where: { operatorId, role: ArtistMembershipRole.owner,
-            artist: { plan: { plan: { equals: "free", mode: "insensitive" } } } },
-          select: { id: true }
-        });
-        if (free) throw new ConflictException("You already own a Free band. Join the waitlist for another workspace.");
       } else if (await tx.artistMembership.count({ where: { operatorId } }) > 0) {
         throw new BadRequestException("Use Team to create another band workspace");
       }
