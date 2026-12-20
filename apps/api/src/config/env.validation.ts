@@ -265,6 +265,8 @@ const envSchema = z
       .int()
       .positive()
       .optional(),
+    SHOW_DAY_SCAN_MS: z.coerce.number().int().min(60000).optional(),
+    STUCK_QUEUE_THRESHOLD_MS: z.coerce.number().int().min(60000).max(3600000).optional(),
     WORKFLOW_DIGEST_DAILY_MS: z.coerce
       .number()
       .int()

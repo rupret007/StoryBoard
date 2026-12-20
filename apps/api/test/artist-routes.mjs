@@ -6,7 +6,7 @@ import ts from "typescript";
 
 // Exact method and path. Never exempt a controller or a prefix.
 export const publicOrPlatform = new Set([
-  "GET /health", "GET /ready", "GET /meta",
+  "GET /health", "GET /api/health", "GET /ready", "GET /meta",
   "POST /public/waitlist", "PATCH /public/waitlist/answers",
   "GET /admin/waitlist", "GET /admin/waitlist.csv",
   // Platform admin only (PLATFORM_ADMIN_EMAIL); band labels, no payloads.

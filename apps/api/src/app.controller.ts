@@ -10,13 +10,25 @@ export class AppController {
     private readonly prisma: PrismaService,
     private readonly queue: StoryboardQueueService
   ) {}
+
   @Get("health")
   health() {
+    return this.healthBody();
+  }
+
+  @Get("api/health")
+  apiHealth() {
+    return this.healthBody();
+  }
+
+  private async healthBody() {
     const release = apiReleaseName();
+    const queue = this.queue?.healthSnapshot ? await this.queue.healthSnapshot() : null;
     return {
       name: "storyboard-api",
       status: "ok",
-      ...(release ? { release } : {})
+      ...(release ? { release } : {}),
+      queue
     };
   }
 
@@ -54,4 +66,3 @@ export class AppController {
     };
   }
 }
-

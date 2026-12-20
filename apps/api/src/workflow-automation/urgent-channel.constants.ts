@@ -17,4 +17,5 @@ export const URGENT_TELEGRAM_RULES = {
 export type TelegramNotifyCategoryKey =
   | "approvals"
   | "overdueTasks"
-  | "staleFollowUps";
+  | "staleFollowUps"
+  | "showDay";

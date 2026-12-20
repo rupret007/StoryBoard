@@ -115,6 +115,24 @@ workers disconnected from the disposable target throughout the drill.
 5. Remove only the disposable database/container you created when the drill is
    complete. Never run `docker compose down -v` against the live stack.
 
+## One band extract and restore drill
+
+A full database backup includes every band. To prove that one artist can be
+copied without bringing another band's rows along, run the one band drill
+against a source database and, optionally, a scratch restore target:
+
+```bash
+pnpm db:band:drill -- --artist-id <artistId> --dry-run
+STORYBOARD_RESTORE_DATABASE_URL='postgresql://…/storyboard_restore_test_band' \
+  pnpm db:band:drill -- --artist-id <artistId> --restore
+```
+
+The drill extracts every artist-scoped row for that band, including child rows
+that inherit ownership through a parent, restores them into a scratch catalog
+or disposable database, and checks exact row-count parity plus zero rows from
+any other band. It never writes to the source database. Automated coverage
+lives in `scripts/test/band-extract-restore.test.mjs`.
+
 The archive includes the database's encrypted provider-token fields, but **not**
 the external `INTEGRATION_SECRETS_ENCRYPTION_KEY`, session/OAuth secrets, Redis
 queue state, external Google files, or original Vault media/export files. Keep
