@@ -20,6 +20,7 @@ export default async function BookingInboxPage() {
   let approvals: ApprovalWorkQueue | null = null;
   let holds: HoldList | null = null;
   let artistId: string | null = null;
+  let artistSlug: string | null = null;
   let canManage = false;
   let isOwner = false;
   let loadError = "";
@@ -39,6 +40,7 @@ export default async function BookingInboxPage() {
   try {
     const access = await serverBandAccess();
     artistId = access.artistId;
+    artistSlug = access.artistSlug;
     canManage = access.canManage;
     isOwner = access.isOwner;
     const options = { cache: "no-store", artistId } as const;
@@ -92,7 +94,7 @@ export default async function BookingInboxPage() {
   deals = deals?.map((deal) => ({ ...deal, offerCoach: dealChecks.get(deal.id) ?? null })) ?? null;
   return (
     <div className="space-y-8">
-      <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Review replies from pitch threads BandDuder created, capture offer details, and prepare a human-approved response." />
+      <PageHeader title={APP_NAV_LABELS["/booking-inbox"]} description="Replies and offers from venues you pitched. Each card says who wrote, where it came from (with a link to open it, or why there is none), the terms, and your next step. Nothing is sent until you approve it." />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (<>
         <MorningBookingInbox triage={triage} approvals={approvals} holds={holds} />
         <ReplyTriagePanel key={`triage-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} triage={triage} loadError={triageLoadError} />
@@ -101,7 +103,7 @@ export default async function BookingInboxPage() {
         {offerChecks === null ? <p role="alert" className="text-sm text-amber-100">Offer checks could not be loaded. Refresh Booking Inbox to try again.</p> : null}
         <DealFlowPanel key={`deals-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} deals={deals} loadError={dealsLoadError} />
         {replies && settings ? (
-          <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} initialOfferChecks={offerChecks?.filter(({ source }) => source === "campaign") ?? null} />
+          <BookingInboxClient key={artistId ?? "unverified"} artistId={artistId} artistSlug={artistSlug} canManage={canManage} isOwner={isOwner} initialReplies={replies} initialSettings={settings} initialOfferChecks={offerChecks?.filter(({ source }) => source === "campaign") ?? null} />
         ) : (
           <p role="alert" className="text-sm text-rose-200">Tracked replies and settings could not be loaded. Reload to try again.</p>
         )}

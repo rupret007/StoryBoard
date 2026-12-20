@@ -41,6 +41,8 @@ export async function serverBandAccess() {
     operatorId: me.operator.id,
     artistId: membership.artistId,
     artistName: membership.artistName,
+    /** Used to label Demo Band records as sample data. */
+    artistSlug: membership.artistSlug ?? null,
     role: membership.role,
     canManage,
     isOwner: membership.role === "owner",

@@ -167,3 +167,11 @@ Round 7 moved Gmail status into `google-connection-status.ts`. After rebasing on
 Round 7 originally used `20261220120000`, which later collided with migrations already on `main`. After Round 10 landed `20261220140000_artist_plan_kill_switches`, the cohort folder reused that same timestamp.
 
 **Guardrail:** `apps/api/test/prisma-migration-ids.test.mjs` requires the `waitlist_cohorts` migration timestamp to be unique among Prisma folders. The Round 7 migration is `20261220150000_waitlist_cohorts`.
+
+## Clear Deals UX
+
+### Seeded demo records must say Sample data, and every source card must open its source or say why not
+
+"Hangar 9 Listening Room" was fictional demo data seeded inside a real band (venue notes "Fictional demo venue", an `.example.test` booking email, a reply with recipient `demo-rcpt-hangar-nine` and channel Instagram). Deals and Booking Inbox showed it with no Sample data label and no way to open the Instagram message, so it read as a real offer that could not be opened.
+
+**Guardrail:** `packages/shared/src/provenance.ts` owns `isSampleRecord` and `resolveRecordProvenance`. A record is sample data when the workspace is Demo Band, or when it carries a seeded marker: a `demo-` recipient id, an `.example.test` or `@example.com` address, notes saying "Fictional demo venue" or "Sample data", or an explicit `isDemo` / `isSample` flag. Every deal, reply, pipeline, venue, pitch, post, and calendar card renders `ProvenanceBadge` or `SampleDataBadge` from `apps/web/src/components/provenance-badge.tsx`. That shows an amber Sample data badge with its reason, a plain-English Source label, and either a working link or an honest explanation. External links must be `http(s)` URLs with real hosts. They open with `target="_blank" rel="noopener noreferrer"`. `javascript:`, protocol-relative, and reserved test hosts are never linked. `/deal-flow` computes `provenance` on the server so buyer emails stay off the wire. `packages/shared/test/provenance.test.mjs` pins the Hangar 9 markers and the URL safety rules. `apps/web/test/provenance-clarity-guardrails.test.mjs` fails if Deals, Booking Inbox, Dashboard, Social, Calendar, or Venues drop the shared components, if external links lose `rel="noopener noreferrer"`, or if a card with no link stops explaining why.

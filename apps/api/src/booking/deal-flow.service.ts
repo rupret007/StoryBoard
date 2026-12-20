@@ -14,6 +14,8 @@ import {
   OFFER_TRAVEL_CATEGORY,
   offerChecks,
   offerNet,
+  gmailThreadUrl,
+  resolveRecordProvenance,
   venueDoNotContactRefusal,
   type CampaignReplyRead,
   type DealAcceptInput,
@@ -184,7 +186,7 @@ export class DealFlowService {
       },
       include: {
         contact: { select: { fullName: true, email: true } },
-        opportunity: { select: { id: true, title: true, stage: true, venue: { select: { id: true, driveMinutesFromBase: true } } } },
+        opportunity: { select: { id: true, title: true, stage: true, venue: { select: { id: true, driveMinutesFromBase: true, notes: true } } } },
         memos: { orderBy: { version: "desc" }, select: { termsSnapshot: true } }
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
@@ -215,9 +217,11 @@ export class DealFlowService {
       this.pastTravel(artistId, deals.map((deal) => deal.opportunity?.venue?.id).filter((id): id is string => Boolean(id)), now)
     ]);
     const memberSplits = members.map((member) => ({ name: member.name, basisPoints: member.defaultSplitBasisPoints }));
+    const sources = await this.dealSources(artistId, deals.map((deal) => this.dealContext(deal.memos).replyId));
     return deals.map((deal) => {
       const { counter, replyId, materialConditions } = this.dealContext(deal.memos);
       const counterWaiting = Boolean(counter && waiting.has(counter.approvalId));
+      const source = replyId ? sources.replies.get(replyId) ?? null : null;
       return {
         id: deal.id,
         updatedAt: deal.updatedAt.toISOString(),
@@ -236,9 +240,53 @@ export class DealFlowService {
         acceptedAt: deal.acceptedAt?.toISOString() ?? null,
         nextStep: dealNextStep(deal.status, counterWaiting),
         check: checks[deal.id] ?? null,
-        net: isOpenDealStatus(deal.status) ? this.netFor(deal, rules, memberSplits, pastTravel) : null
+        net: isOpenDealStatus(deal.status) ? this.netFor(deal, rules, memberSplits, pastTravel) : null,
+        // Where this offer came from and whether it is seeded sample data. Computed here so buyer emails stay server-side.
+        provenance: resolveRecordProvenance({
+          channel: source?.channel ?? (replyId ? "email" : "manual"),
+          externalUrl: source?.channel === "email" ? gmailThreadUrl(source.threadId) : null,
+          website: source?.website ?? null,
+          internalHref: replyId ? `/booking?tab=replies#reply-${encodeURIComponent(replyId)}` : deal.opportunity ? `/booking?opportunity=${encodeURIComponent(deal.opportunity.id)}#opportunity-${encodeURIComponent(deal.opportunity.id)}` : null,
+          internalLabel: replyId ? "Open in Inbox" : "Open booking",
+          recipientId: source?.recipientId ?? null,
+          notes: [deal.opportunity?.venue?.notes, source?.notes].filter(Boolean).join("\n") || null,
+          email: deal.buyerEmail ?? deal.contact?.email ?? null,
+          text: source?.fromEmail ?? null,
+          artistSlug: sources.artistSlug,
+          noun: "offer"
+        })
       };
     });
+  }
+
+  /** Reply channel, thread and prospect details behind each deal, plus the band slug, for provenance labels. */
+  private async dealSources(artistId: string, replyIds: (string | null)[]) {
+    const ids = [...new Set(replyIds.filter((id): id is string => Boolean(id)))];
+    const [artist, rows] = await Promise.all([
+      this.prisma.client.artist.findUnique({ where: { id: artistId }, select: { slug: true } }),
+      ids.length
+        ? this.prisma.client.bookingReply.findMany({
+          where: { artistId, id: { in: ids } },
+          select: {
+            id: true, recipientId: true, providerThreadId: true, fromEmail: true, evidence: true,
+            recipient: { select: { prospect: { select: { websiteUrl: true, notes: true } } } }
+          }
+        })
+        : Promise.resolve([])
+    ]);
+    const replies = new Map(rows.map((row) => {
+      const evidence = row.evidence && typeof row.evidence === "object" && !Array.isArray(row.evidence) ? row.evidence as Record<string, unknown> : null;
+      const channel = typeof evidence?.channel === "string" ? evidence.channel : "email";
+      return [row.id, {
+        channel,
+        threadId: row.providerThreadId,
+        recipientId: row.recipientId,
+        fromEmail: row.fromEmail,
+        website: row.recipient?.prospect?.websiteUrl ?? null,
+        notes: row.recipient?.prospect?.notes ?? null
+      }];
+    }));
+    return { artistSlug: artist?.slug ?? null, replies };
   }
 
   /** Net math for one open offer: travel from the last show at this venue, else the drive time. */

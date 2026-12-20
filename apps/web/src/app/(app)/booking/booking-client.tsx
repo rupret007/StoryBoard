@@ -9,6 +9,8 @@ import { apiFetch } from "@/lib/api";
 import type { BookingOpportunity, Venue } from "@/lib/types";
 import type { BookingDateConflicts } from "@/lib/booking-conflicts";
 import { AskGrokBot } from "@/components/ask-grok-bot";
+import { ProvenanceBadge } from "@/components/provenance-badge";
+import { opportunityProvenance } from "@/lib/provenance";
 import { dealNextStep } from "@/lib/booking-deal-copy";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
 import { BookedForm } from "./booked-form";
@@ -37,6 +39,7 @@ export function BookingClient({
   venues,
   opportunityRisks = {},
   artistId,
+  artistSlug = null,
   accessState,
   loadError,
   insightsLoadError = false
@@ -45,6 +48,7 @@ export function BookingClient({
   focusedOpportunityId?: string | null;
   venues: Venue[];
   artistId: string | null;
+  artistSlug?: string | null;
   accessState: "manage" | "read_only" | "unavailable";
   loadError: string;
   opportunityRisks?: Record<string, "low" | "med" | "high">;
@@ -263,6 +267,7 @@ export function BookingClient({
                         : {})}
                       dateConflicts={dateConflicts[o.id]}
                       artistId={artistId}
+                      artistSlug={artistSlug}
                       canManage={canManage}
                       reviewHold={o.stage === "hold" && o.id === focusedOpportunityId}
                       onSaved={(saved, notice) => {
@@ -289,6 +294,7 @@ function OppCard({
   risk,
   dateConflicts,
   artistId,
+  artistSlug,
   canManage,
   reviewHold,
   onSaved
@@ -297,6 +303,7 @@ function OppCard({
   risk?: "low" | "med" | "high";
   dateConflicts: BookingDateConflicts | undefined;
   artistId: string | null;
+  artistSlug: string | null;
   canManage: boolean;
   reviewHold: boolean;
   onSaved: (saved: BookingOpportunity, notice?: string) => void;
@@ -317,8 +324,9 @@ function OppCard({
         ) : null}
       </div>
       <p className="mt-1 text-xs text-[var(--text-muted)]">
-        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"}
+        {o.venue ? `${o.venue.name} · ${o.venue.city}` : "No venue"} · Stage: {bookingStageLabel(o.stage)}
       </p>
+      <ProvenanceBadge provenance={opportunityProvenance(o, artistSlug)} />
       <p
         className={`mt-1 text-xs ${
           target.timing === "past"
@@ -337,11 +345,11 @@ function OppCard({
         onSaved={(saved) => onSaved(saved, `${saved.title}: target date updated.`)} /> : null}
       {o.proposedFeeMinor != null ? (
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          Recorded terms {o.proposedCurrency ?? "USD"} {(o.proposedFeeMinor / 100).toFixed(2)}
+          Fee on record: {o.proposedCurrency ?? "USD"} {(o.proposedFeeMinor / 100).toFixed(2)}
         </p>
       ) : null}
       <p className="mt-2 text-xs text-[var(--text-secondary)]" data-testid={`booking-next-action-${o.id}`}>
-        Next: {nextStep}
+        Next step: {nextStep}
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {canManage && artistId && !["confirmed", "closed", "played", "declined"].includes(o.stage)

@@ -238,6 +238,10 @@ export type BookingReplySettings = {
 
 export type BookingReply = {
   id: string;
+  /** Campaign recipient the reply belongs to. Seeded demo replies use a `demo-` id. */
+  recipientId?: string;
+  /** Gmail thread id, or `logged:` for a reply a person logged by hand. */
+  providerThreadId?: string;
   fromEmail: string;
   fromName?: string | null;
   subject?: string | null;

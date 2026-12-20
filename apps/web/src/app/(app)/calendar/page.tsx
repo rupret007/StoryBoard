@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PageHeader } from "@storyboard/ui";
-import { isValidIanaTimeZone } from "@storyboard/shared";
+import { isValidIanaTimeZone, sampleRecordReason } from "@storyboard/shared";
+import { SampleDataBadge } from "@/components/provenance-badge";
 import { serverApiFetch, serverBandAccess, serverBandZone } from "@/lib/api-server";
 import { calendarMonthRange, calendarMonthWeeks, calendarToday, groupCalendarEvents, isCalendarMonth, shiftCalendarMonth } from "@/lib/calendar";
 import type { BandEvent, Venue } from "@/lib/types";
@@ -100,7 +101,7 @@ function MonthGrid({ month, label, today, groups }: {
   );
 }
 
-function Agenda({ groups }: { groups: Map<string, CalendarEvent[]> }) {
+function Agenda({ groups, sampleReason }: { groups: Map<string, CalendarEvent[]>; sampleReason: string | null }) {
   return (
     <div className="space-y-5">
       {[...groups].map(([date, events]) => (
@@ -116,6 +117,7 @@ function Agenda({ groups }: { groups: Map<string, CalendarEvent[]> }) {
                   {event.venue ? <span className="min-w-0 text-[var(--text-secondary)] [overflow-wrap:anywhere]">{[event.venue.name, event.venue.city].filter(Boolean).join(", ")}</span> : null}
                   {event.status === "cancelled" ? <span className="text-xs text-[var(--text-muted)]">Cancelled</span> : null}
                 </Link>
+                {sampleReason ? <div className="px-3 pb-2.5"><SampleDataBadge reason={sampleReason} /></div> : null}
               </li>
             ))}
           </ul>
@@ -143,10 +145,11 @@ export default async function CalendarPage({ searchParams }: {
     serverApiFetch<FeedStatus>("/calendar-feed", { artistId: band.artistId, cache: "no-store" }).catch(() => null)
   ]) : [null, null];
   const groups = groupCalendarEvents(events ?? []);
+  const sampleReason = band ? sampleRecordReason({ artistSlug: band.artistSlug, artistId: band.artistId }) : null;
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Calendar" />
+      <PageHeader title="Calendar" description="Every show, rehearsal, and hold this band has on the books. Open an event to see its details, the venue, and what still needs doing." />
       {band ? <CalendarFeedCard key={`${band.operatorId}:${band.artistId}`} artistId={band.artistId} initialStatus={feed} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1">
@@ -163,7 +166,7 @@ export default async function CalendarPage({ searchParams }: {
       </div>
       {events === null ? <p role="alert" className="text-sm text-[var(--text-secondary)]">The band calendar could not be loaded. Reload this page to try again.</p> : (
         <>
-          {view === "month" ? <MonthGrid month={month} label={label} today={today} groups={groups} /> : <Agenda groups={groups} />}
+          {view === "month" ? <MonthGrid month={month} label={label} today={today} groups={groups} /> : <Agenda groups={groups} sampleReason={sampleReason} />}
           {!events.length ? <div className="space-y-2 rounded-xl border border-dashed border-[var(--border-strong)] p-6 text-center">
             <p className="font-medium">Nothing on the calendar for {label}</p>
             <Link href="/operations?tab=events#ops-add-event" className="inline-flex min-h-11 items-center text-sm text-[var(--accent)] underline">Add a show</Link>

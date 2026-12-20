@@ -100,7 +100,7 @@ export default async function DashboardPage() {
       <div className="space-y-6" data-testid="dashboard-api-unavailable">
         <PageHeader
           title="Home"
-          description="What needs you and what’s coming up."
+          description="What needs you today and what’s coming up. Every card says where its items came from; anything marked Sample data is an example, not a real booking."
         />
         {setupCard}
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
@@ -139,7 +139,7 @@ export default async function DashboardPage() {
     <div className="space-y-5" data-testid="dashboard-loaded">
       <PageHeader
         title="Home"
-        description="What needs you and what’s coming up."
+        description="What needs you today and what’s coming up. Every card says where its items came from; anything marked Sample data is an example, not a real booking."
       />
 
       {setupCard}
@@ -168,7 +168,7 @@ export default async function DashboardPage() {
       ) : null}
 
       <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
-      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
+      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} artistSlug={access?.artistSlug ?? null} />
       <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
       {whatsWorking || whatsWorkingLoadError ? <WhatsWorkingCard snapshot={whatsWorking} loadError={whatsWorkingLoadError} /> : null}
       <BandmateQuickStart bands={bandNames} />

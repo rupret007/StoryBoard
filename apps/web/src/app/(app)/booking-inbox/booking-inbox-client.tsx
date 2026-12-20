@@ -7,12 +7,21 @@ import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import { AskGrokBot, GROKBOT_LOW_CONFIDENCE } from "@/components/ask-grok-bot";
+import { ProvenanceBadge } from "@/components/provenance-badge";
+import { replyProvenance } from "@/lib/provenance";
 import type { BookingReply, BookingReplySettings } from "@/lib/types";
 import { OfferCheckCard } from "./offer-check-card";
 import { ReplyReadFacts } from "./reply-read-facts";
 
+/** Plain-English reply status, so cards never show raw values like needs_info. */
+const REPLY_STATUS_LABELS: Record<string, string> = {
+  interested: "Interested", offer: "Offer", needs_info: "Question", decline: "Passed", out_of_office: "Out of office",
+  unknown: "Unclear", unread: "Unread", reviewed: "Reviewed", archived: "Archived"
+};
+
 export function BookingInboxClient({
   artistId,
+  artistSlug = null,
   canManage,
   isOwner,
   initialReplies,
@@ -20,6 +29,7 @@ export function BookingInboxClient({
   initialOfferChecks
 }: {
   artistId: string | null;
+  artistSlug?: string | null;
   canManage: boolean;
   isOwner: boolean;
   initialReplies: BookingReply[];
@@ -142,7 +152,7 @@ export function BookingInboxClient({
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-[var(--text-muted)]">
               BandDuder checks only campaign threads it created. It does not search or
-              display your general inbox.
+              display your general inbox. Each reply below says where it came from and links to the original when one exists.
             </p>
           </div>
           <button
@@ -219,6 +229,7 @@ export function BookingInboxClient({
             <ReplyCard
               key={`${reply.id}-${reply.analyzedAt ?? "unread"}`}
               artistId={artistId}
+              artistSlug={artistSlug}
               reply={reply}
               offerCheck={checksByReply.get(reply.id) ?? null}
               canManage={canManage}
@@ -235,6 +246,7 @@ export function BookingInboxClient({
 
 function ReplyCard({
   artistId,
+  artistSlug = null,
   reply,
   offerCheck,
   canManage,
@@ -243,6 +255,7 @@ function ReplyCard({
   onAction
 }: {
   artistId: string | null;
+  artistSlug?: string | null;
   reply: BookingReply;
   offerCheck: OfferCheckView | null;
   canManage: boolean;
@@ -269,12 +282,13 @@ function ReplyCard({
               {reply.recipient.prospect.name}
             </h2>
             <Badge variant={reply.processingStatus === "unread" ? "warning" : "neutral"}>
-              {reply.intent ?? reply.processingStatus}
+              {REPLY_STATUS_LABELS[reply.intent ?? reply.processingStatus] ?? reply.intent ?? reply.processingStatus}
             </Badge>
           </div>
           <p className="mt-1 text-xs text-[var(--text-muted)] wrap-anywhere">
             {reply.fromName ?? reply.fromEmail} · {new Date(reply.receivedAt).toLocaleString()} · {reply.recipient.campaign.name}
           </p>
+          <ProvenanceBadge provenance={replyProvenance(reply, artistSlug)} />
         </div>
         {aiEnabled && !reply.analyzedAt ? (
           <button
