@@ -70,7 +70,7 @@ test("dashboard and campaign load errors use operator recovery steps", () => {
   assert.doesNotMatch(dashboard, /pnpm dev:api|API_URL|e instanceof Error \? e.message/);
   assertRecovery(dashboard.match(/The dashboard could not be loaded\.[^<]+/)?.[0] ?? "", /Refresh the page/);
   assertRecovery(source("dashboard/coming-up-card.tsx").match(/Couldn't load what's coming up\.[^<]+/)?.[0] ?? "", /Open the calendar/);
-  assertRecovery(source("booking-campaigns/page.tsx").match(/Follow-ups could not be loaded\.[^<]+/)?.[0] ?? "", /Refresh the page/);
+  assertRecovery(source("booking-campaigns/tab.tsx").match(/Follow-ups could not be loaded\.[^<]+/)?.[0] ?? "", /Refresh the page/);
   assert.doesNotMatch(source("booking-campaigns/booking-campaigns-client.tsx"), /recipient\.status\.replace\(|error instanceof Error \? error\.message/);
 });
 

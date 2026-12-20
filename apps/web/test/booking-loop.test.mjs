@@ -7,7 +7,7 @@ import { elements, loadWebModule, mountComponent } from "./component-harness.mjs
 test("the loop renders setup for a new band and highlights the first actionable step", async () => {
   const artistId = "test-band";
   let replyCount = 0;
-  const { default: BookingLoopPage } = loadWebModule("../src/app/(app)/booking-loop/page.tsx", {
+  const { default: BookingLoopPage } = loadWebModule("../src/app/(app)/booking-loop/tab.tsx", {
     imports: {
       "@storyboard/ui": { PageHeader: () => null, SurfaceCard: "section", Badge: "span" },
       "next/link": { default: "a" },
@@ -39,6 +39,8 @@ test("booking previews the first three actions and links to the full weekly loop
     imports: {
       "@storyboard/ui": { PageHeader: () => null, SurfaceCard: "div", Badge: "span" },
       "next/link": { default: "a" },
+      "./booking-tabs": { BookingTabs: () => null },
+      "./follow-up-today": { FollowUpToday: () => null },
       "./booking-client": { BookingClient: () => null },
       // The holds panel has its own tests (holds-panel.test.mjs).
       "./holds-panel": { HoldsPanel: () => null },
@@ -58,7 +60,7 @@ test("booking previews the first three actions and links to the full weekly loop
   });
   const markup = renderToStaticMarkup(await BookingPage({ searchParams: Promise.resolve({}) }));
   assert.match(markup, /<section aria-labelledby="next-booking-actions"/);
-  assert.match(markup, /href="\/booking-loop"[^>]*>See all/);
+  assert.match(markup, /href="\/booking\?tab=weekly-loop"[^>]*>See all/);
   assert.match(markup, /\/example\/offers[^]*?Example offers[^]*?\/example\/holds[^]*?\/example\/advance/);
   assert.doesNotMatch(markup, /Example (replies|settle)/);
 });
@@ -68,7 +70,7 @@ test("the weekly-loop and first-run campaign entries lock delivery to draft_only
   const requests = [];
   const template = { id: "tpl-1", kind: "pitch_first", name: "First pitch", version: 1, active: true,
     bodyTemplate: "Subject: Test Band at {{prospectName}}\nHi {{contactName}}, Test Band would love to play." };
-  const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/page.tsx", {
+  const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/tab.tsx", {
     imports: {
       "@storyboard/ui": { PageHeader: "header" },
       "./booking-campaigns-client": { BookingCampaignsClient: "campaign-client" },
@@ -143,7 +145,7 @@ test("the weekly-loop and first-run campaign entries lock delivery to draft_only
 test("the follow-ups panel is given the band cadence, not hardcoded 7 and 14", async () => {
   const artistId = "test-band";
   const paths = [];
-  const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/page.tsx", {
+  const { default: CampaignPage } = loadWebModule("../src/app/(app)/booking-campaigns/tab.tsx", {
     imports: {
       "@storyboard/ui": { PageHeader: "header" },
       "./booking-campaigns-client": { BookingCampaignsClient: "campaign-client" },

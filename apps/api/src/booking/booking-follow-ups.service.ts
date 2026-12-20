@@ -10,6 +10,7 @@ import {
   instantToDateTimeLocal,
   parseBookingFollowUpCadence,
   isBookingOptedOut,
+  outboundEmailBatchPayloadSchema,
   renderBookingPitchText,
   scheduledCampaignFollowUpDueAt,
   splitPitchTemplate,
@@ -47,7 +48,7 @@ const recipientInclude = {
   opportunity: { select: { id: true, stage: true, title: true } },
   deliveries: {
     where: { status: { in: [BookingCampaignDeliveryStatus.sent, BookingCampaignDeliveryStatus.drafted, BookingCampaignDeliveryStatus.pending, ...UNCONFIRMED_DELIVERY_STATUSES] } },
-    select: campaignPitchDeliverySelect,
+    select: { ...campaignPitchDeliverySelect, approvalId: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   }
 } satisfies Prisma.BookingCampaignRecipientInclude;
@@ -64,6 +65,7 @@ export type FollowUpRow = {
   followUpDueAt: string | null;
   due: boolean;
   step: number | null;
+  preview?: { to: string; subject: string; body: string; approvalId: string | null };
   reason: FollowUpStopReason | "manual_send_reported" | "reply_tracking_unavailable" | "sender_mismatch" | null;
 };
 
@@ -191,18 +193,75 @@ export class BookingFollowUpsService {
     });
   }
 
+  // Read-only previews and the transactional preparation use the same band template and availability.
+  private async draftRenderer(db: Prisma.TransactionClient, artistId: string, now: Date) {
+    const [artist, profile, savedTemplate] = await Promise.all([
+      db.artist.findUnique({ where: { id: artistId }, select: { name: true } }),
+      db.artistBookingProfile.findUnique({ where: { artistId } }),
+      db.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } })
+    ]);
+    if (!artist) throw new BadRequestException("Band not found");
+    const { dates } = await profileOpenDates(db, artistId, profile?.preferredShowDays ?? [], now);
+    const facts = pitchFacts(profile, dates);
+    return (row: RecipientRow, step: number) => {
+      const template = step === 1
+        ? savedTemplate?.bodyTemplate ?? starterPitchTemplates[1].bodyTemplate
+        : BOOKING_FINAL_FOLLOW_UP_TEMPLATE;
+      const { subjectTemplate, bodyTemplate } = splitPitchTemplate("pitch_followup", template);
+      const values = {
+        artistName: artist.name,
+        contactName: row.contact?.fullName ?? "",
+        prospectName: row.prospect.name,
+        market: [row.prospect.city, row.prospect.region, row.prospect.country].filter(Boolean).join(", "),
+        bookingPitch: profile?.bookingPitch ?? "",
+        pressKitUrl: profile?.pressKitUrl ?? "",
+        ...facts
+      };
+      const threadId = row.deliveries.find((delivery) =>
+        delivery.providerThreadId && delivery.status !== BookingCampaignDeliveryStatus.pending)?.providerThreadId;
+      return {
+        to: row.contact!.email!,
+        subject: renderBookingPitchText(subjectTemplate, values),
+        body: renderBookingPitchText(bodyTemplate, values),
+        ...(threadId ? { threadId } : {})
+      };
+    };
+  }
+
+  private pendingPreview(row: RecipientRow, artistId: string) {
+    // A single-recipient button must never authorize other messages in a batch.
+    for (const delivery of row.deliveries) {
+      const { approval } = delivery;
+      if (delivery.artistId !== artistId || approval.artistId !== artistId || delivery.status !== "pending" ||
+          (approval.status !== "pending" && approval.status !== "proposed") ||
+          (approval.actionType !== "outbound_email_batch" && approval.actionType !== "outbound_email_send_batch")) continue;
+      const parsed = outboundEmailBatchPayloadSchema.safeParse(approval.payload);
+      if (!parsed.success) continue;
+      const { followUp, drafts } = parsed.data;
+      if (followUp?.campaignId !== row.campaignId || drafts.length !== 1 || followUp.recipients[0]?.recipientId !== row.id) continue;
+      const { to, subject, body } = drafts[0]!.message;
+      return { to, subject, body, approvalId: delivery.approvalId };
+    }
+  }
+
   /** Every pitched recipient with its follow-up state; nothing is written. */
-  async list(artistId: string, now = new Date(), operatorId?: string | null): Promise<FollowUpRow[]> {
+  async list(artistId: string, now = new Date(), operatorId?: string | null, previews = false): Promise<FollowUpRow[]> {
     const db = this.prisma.client as unknown as Prisma.TransactionClient;
     const [rows, optOuts, sender] = await Promise.all([
-      this.rows(db, artistId),
+      this.rows(db, artistId, previews ? { contact: { artistId } } : {}),
       this.prisma.client.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
       selectedGmailTracking(this.prisma.client, artistId, operatorId)
     ]);
     const doNotContact = await doNotContactRecipients(db, artistId, rows.map((row) => row.id));
-    return rows.map((row) => {
-      const decision = this.decide(row, optOuts, doNotContact, now, sender);
+    const decisions = rows.map((row) => ({ row, decision: this.decide(row, optOuts, doNotContact, now, sender) }));
+    const render = previews && decisions.some(({ decision }) => decision.due)
+      ? await this.draftRenderer(db, artistId, now) : null;
+    return decisions.map(({ row, decision }) => {
+      const preview = decision.due && render
+        ? { ...render(row, decision.step), approvalId: null }
+        : previews && !decision.due && decision.reason === "approval_pending" ? this.pendingPreview(row, artistId) : undefined;
       return {
+        ...(preview ? { preview } : {}),
         recipientId: row.id,
         campaignId: row.campaignId,
         campaignName: row.campaign.name,
@@ -339,15 +398,11 @@ export class BookingFollowUpsService {
         ...(input.recipientIds ? { id: { in: input.recipientIds } } : {}),
         ...(input.draftOnly ? { contact: { artistId }, replies: { none: { artistId } } } : {})
       };
-      const [rows, optOuts, artist, profile, savedTemplate, sender] = await Promise.all([
+      const [rows, optOuts, sender] = await Promise.all([
         this.rows(tx, artistId, where),
         tx.bookingOptOut.findMany({ where: { artistId }, select: { kind: true, value: true } }),
-        tx.artist.findUnique({ where: { id: artistId }, select: { name: true } }),
-        tx.artistBookingProfile.findUnique({ where: { artistId } }),
-        tx.documentTemplate.findFirst({ where: { artistId, kind: "pitch_followup" }, orderBy: { version: "desc" } }),
         actorOperatorId ? selectedGmailTracking(tx, artistId, actorOperatorId) : undefined
       ]);
-      if (!artist) throw new BadRequestException("Band not found");
       const doNotContact = await doNotContactRecipients(tx, artistId, rows.map((row) => row.id));
       const due = rows.flatMap((row) => {
         if (input.draftOnly && row.campaign.deliveryMode !== BookingCampaignDeliveryMode.draft_only) return [];
@@ -359,8 +414,7 @@ export class BookingFollowUpsService {
       }
       if (!due.length) return { approvals: [], prepared: 0 };
 
-      const { dates } = await profileOpenDates(tx, artistId, profile?.preferredShowDays ?? [], now);
-      const facts = pitchFacts(profile, dates);
+      const render = await this.draftRenderer(tx, artistId, now);
       const groups = new Map<string, { row: RecipientRow; step: number }[]>();
       for (const item of due) {
         const key = `${item.row.campaignId}:${item.step}`;
@@ -373,31 +427,7 @@ export class BookingFollowUpsService {
           const batch = items.slice(start, start + BOOKING_FOLLOW_UP_BATCH_LIMIT);
           const { campaign } = batch[0]!.row;
           const step = batch[0]!.step;
-          const template = step === 1
-            ? savedTemplate?.bodyTemplate ?? starterPitchTemplates[1].bodyTemplate
-            : BOOKING_FINAL_FOLLOW_UP_TEMPLATE;
-          const { subjectTemplate, bodyTemplate } = splitPitchTemplate("pitch_followup", template);
-          const drafts = batch.map(({ row }) => {
-            const values = {
-              artistName: artist.name,
-              contactName: row.contact?.fullName ?? "",
-              prospectName: row.prospect.name,
-              market: [row.prospect.city, row.prospect.region, row.prospect.country].filter(Boolean).join(", "),
-              bookingPitch: profile?.bookingPitch ?? "",
-              pressKitUrl: profile?.pressKitUrl ?? "",
-              ...facts
-            };
-            const threadId = row.deliveries.find((delivery) =>
-              delivery.providerThreadId && delivery.status !== BookingCampaignDeliveryStatus.pending)?.providerThreadId;
-            return {
-              message: {
-                to: row.contact!.email!,
-                subject: renderBookingPitchText(subjectTemplate, values),
-                body: renderBookingPitchText(bodyTemplate, values),
-                ...(threadId ? { threadId } : {})
-              }
-            };
-          });
+          const drafts = batch.map(({ row }) => ({ message: render(row, step) }));
           const sendOnExecution = campaign.deliveryMode === BookingCampaignDeliveryMode.send_on_execution;
           const actionType = sendOnExecution ? "outbound_email_send_batch" : "outbound_email_batch";
           const payload = {

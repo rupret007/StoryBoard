@@ -1,6 +1,8 @@
 import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
+import { BookingTabs, type BookingParams } from "./booking-tabs";
+import { FollowUpToday } from "./follow-up-today";
 import { BookingClient } from "./booking-client";
 import { HoldsPanel, type HoldList } from "./holds-panel";
 import { serverApiFetch } from "@/lib/api-server";
@@ -10,8 +12,10 @@ import type {
   Venue
 } from "@/lib/types";
 
-export default async function BookingPage({ searchParams }: { searchParams: Promise<{ opportunity?: string | string[] }> }) {
-  const { opportunity } = await searchParams;
+export default async function BookingPage({ searchParams }: { searchParams: Promise<BookingParams> }) {
+  const params = await searchParams;
+  const { opportunity, tab } = params;
+  if (tab === "replies" || tab === "venues" || tab === "campaigns" || tab === "weekly-loop") return <BookingTabs params={params} />;
   let opportunities: BookingOpportunity[] = [];
   let venues: Venue[] = [];
   let opportunityRisks: Record<string, "low" | "med" | "high"> = {};
@@ -55,17 +59,13 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+      <BookingTabs params={{}} />
       <PageHeader
         title={APP_NAV_LABELS["/booking"]}
-        description={`Track the rooms you want, the pitches out, and the shows that are booked. ${NO_AUTO_PITCH_COPY}.`}
+        description={NO_AUTO_PITCH_COPY}
       />
-      <nav aria-label="Booking" className="flex flex-wrap gap-2">
-        <Link className="sb-btn-secondary min-h-11" href="/booking-inbox">Booking replies</Link>
-        <Link className="sb-btn-secondary min-h-11" href="/booking-campaigns">Pitch campaigns</Link>
-        <Link className="sb-btn-secondary min-h-11" href="/venues">Venues</Link>
-        <Link className="sb-btn-secondary min-h-11" href="/prospects">Find venues &amp; shows</Link>
-      </nav>
+      {artistId && <FollowUpToday key={artistId} artistId={artistId} canManage={accessState === "manage"} />}
       {artistId ? <NextBookingActions loop={loop} /> : null}
       {artistId ? (
         <HoldsPanel key={artistId} artistId={artistId} canManage={accessState === "manage"} holds={holds} opportunities={opportunities} loadError={holdsLoadError} />
@@ -92,7 +92,7 @@ function NextBookingActions({ loop }: { loop: BookingLoop | null }) {
       <SurfaceCard className="min-w-0 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <h2 id="next-booking-actions" className="text-sm font-semibold">Next booking actions</h2>
-          <Link href="/booking-loop" className="sb-btn-secondary min-h-11">See all</Link>
+          <Link href="/booking?tab=weekly-loop" className="sb-btn-secondary min-h-11">See all</Link>
         </div>
         {!loop ? <p className="mt-2 text-sm">Next booking actions could not be loaded.</p> : steps.length > 0 ? (
           <ul className="mt-2 grid gap-2 lg:grid-cols-3">
@@ -112,8 +112,8 @@ function NextBookingActions({ loop }: { loop: BookingLoop | null }) {
           </ul>
         ) : (
           <p className="mt-2 text-sm">
-            You&apos;re caught up. <Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/prospects">Add targets</Link>
-            {" or "}<Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking-campaigns?from=weekly-loop#new-campaign">draft this week&apos;s batch</Link>.
+            You&apos;re caught up. <Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking?tab=venues">Add targets</Link>
+            {" or "}<Link className="inline-flex min-h-11 items-center text-[var(--accent)] underline" href="/booking?tab=campaigns&from=weekly-loop#new-campaign">draft this week&apos;s batch</Link>.
           </p>
         )}
       </SurfaceCard>

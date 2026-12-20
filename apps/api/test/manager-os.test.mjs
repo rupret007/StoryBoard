@@ -3861,7 +3861,7 @@ test("snapshot tool continuation retains the operator request", async () => {
   const calls = [];
   const client = { responses: { create: async (input) => { calls.push(input); return { output: [{ type: "function_call", name: "read_manager_snapshot", call_id: "call-a", arguments: "{}" }], usage: { input_tokens: 2, output_tokens: 1 } }; } } };
   const service = new managerMod.ManagerService({ client: {} }, { log: async () => undefined }, { get: () => false });
-  const context = await service.readSnapshotTool(client, "test-model", "What should we focus on?", { artist: { id: "artist-a" } });
+  const context = await service.readSnapshotTool(async () => undefined, client, "test-model", "What should we focus on?", { artist: { id: "artist-a" } });
   assert.equal(calls.length, 1);
   assert.deepEqual(context.input[0], { role: "user", content: "What should we focus on?" });
   assert.equal(context.input[2].type, "function_call_output");

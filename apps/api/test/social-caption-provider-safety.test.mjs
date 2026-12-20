@@ -7,6 +7,7 @@ const { SocialCaptionService } = require("../dist/social/social-caption.service.
 const { SocialCaptionBudgetService } = require("../dist/social/social-caption-budget.service.js");
 
 const input = {
+  artistId: "band-a",
   voice: "stalemate", note: "Friday at Burlington Bar.", mediaKind: "video",
   show: { name: "Stalemate at Burlington Bar", place: "Burlington Bar", startsAt: "Friday" }
 };
@@ -118,7 +119,7 @@ test("failed generation consumes its daily slot and cannot be retried over budge
   let reservations = 0;
   let calls = 0;
   const budget = new SocialCaptionBudgetService(config, {
-    client: { $queryRaw: async () => ++reservations === 1 ? [{ calls: 1 }] : [] }
+    client: { $queryRaw: async () => ++reservations === 1 ? [{ id: "row-a", calls: 1 }] : [] }
   });
   t.mock.method(globalThis, "fetch", async () => { calls++; throw new Error("provider-private failure"); });
   const service = new SocialCaptionService(config, budget);

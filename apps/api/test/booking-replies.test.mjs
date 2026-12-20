@@ -202,6 +202,7 @@ function serviceFixture({
       }
     },
     $queryRaw: async (query, opportunityId, artistId) => {
+      if (query.join("").includes("ArtistAiUsageDaily")) return [{ id: "usage-1", calls: 1 }];
       assert.match(query.join(""), /FOR NO KEY UPDATE/);
       return state.opportunities.filter((row) => row.id === opportunityId && row.artistId === artistId);
     },
@@ -233,7 +234,7 @@ function serviceFixture({
 
   const service = new repliesMod.BookingRepliesService(
     { client },
-    { get: (key) => key === "GMAIL_REPLY_SYNC_ENABLED" || (openAiEnabled && key === "OPENAI_ENABLED") },
+    { get: (key) => (key === "GMAIL_REPLY_SYNC_ENABLED" ? true : key === "OPENAI_ENABLED" ? openAiEnabled : undefined) },
     {
       resolveForArtist: async () => ({
         gmail: {

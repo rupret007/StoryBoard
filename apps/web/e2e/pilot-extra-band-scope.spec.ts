@@ -65,8 +65,9 @@ test("older venue, sprint, inbox and advisor tabs keep writes in their original 
     const sprintName = `E2E original sprint ${suffix}`;
     await page.getByLabel("Name", { exact: true }).fill(venueName);
     await page.getByLabel("City", { exact: true }).fill("Austin");
-    await sprintTab.getByLabel("Sprint name", { exact: true }).fill(sprintName);
-    await sprintTab.getByLabel("City", { exact: true }).fill("Austin");
+    const sprintRegion = sprintTab.getByRole("region", { name: "Market sprints" });
+    await sprintRegion.getByLabel("Sprint name", { exact: true }).fill(sprintName);
+    await sprintRegion.getByLabel("City", { exact: true }).fill("Austin");
     await expect(inboxTab.getByLabel("Allow AI analysis of a selected reply")).toBeChecked();
     await expect(advisorTab.getByRole("button", { name: "Generate booking brief", exact: true })).toBeEnabled();
     for (const tab of [page, sprintTab, inboxTab, advisorTab]) {

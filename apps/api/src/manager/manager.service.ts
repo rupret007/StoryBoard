@@ -1,3 +1,4 @@
+import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
 import { managerEvidenceLinks, readManagerEvidenceLinks } from "./manager-pilot-desk";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -1365,7 +1366,7 @@ export class ManagerService {
   }
 
   private openAiClient(timeout?: number) {
-    return new OpenAI(openAiSdkOptions(this.config, timeout ? { timeout, maxRetries: 0 } : {}));
+    return new OpenAI(openAiSdkOptions(this.config, { ...(timeout ? { timeout } : {}), maxRetries: 0 }));
   }
 
   private llmModel() {
@@ -1376,6 +1377,7 @@ export class ManagerService {
     if (!this.config.get<boolean>("OPENAI_ENABLED")) return null;
     const settings = await this.prisma.client.managerSettings.findUnique({ where: { artistId }, select: { aiEnabled: true } });
     if (!settings?.aiEnabled) return null;
+    const record = await reserveAiUsage(this.prisma, this.config, artistId, "manager");
     try {
       const response = await this.openAiClient(10_000).responses.create({
         model: this.llmModel(),
@@ -1388,14 +1390,17 @@ export class ManagerService {
           properties: { answer: { type: "string" }, citations: { type: "array", items: { type: "string" } } }
         } } }
       });
+      await record(response.usage);
       return JSON.parse(response.output_text) as unknown;
-    } catch {
+    } catch (error) {
+      if (error instanceof DailyAiLimitError) throw error;
       return null;
     }
   }
 
-  private async readSnapshotTool(client: OpenAI, model: string, request: string, facts: unknown) {
+  private async readSnapshotTool(record: Awaited<ReturnType<typeof reserveAiUsage>>, client: OpenAI, model: string, request: string, facts: unknown) {
     const first = await client.responses.create({ model, store: false, max_output_tokens: 200, instructions: "You must call the supplied read-only BandDuder tool exactly once. Never invent a tool name.", input: request, tools: [{ type: "function", name: "read_manager_snapshot", description: "Read the current tenant-scoped, redacted BandDuder operating snapshot.", strict: true, parameters: { type: "object", additionalProperties: false, properties: {}, required: [] } }], tool_choice: { type: "function", name: "read_manager_snapshot" } });
+    await record(first.usage);
     const call = first.output.find((item): item is ResponseFunctionToolCall => item.type === "function_call" && item.name === "read_manager_snapshot");
     if (!call) throw new Error("Manager read tool was not selected");
     const input: ResponseInputItem[] = [
@@ -1423,11 +1428,12 @@ export class ManagerService {
     const providerPolicy = managerProviderContextPolicy(facts.memoryFacts, { ...settings, fullContextEnabled: false });
     let providerAttempted = false;
     if ((options.allowModel ?? true) && settings.aiEnabled && this.config.get<boolean>("OPENAI_ENABLED")) {
+      const record = await reserveAiUsage(this.prisma, this.config, artistId, "manager", 2);
       model = this.llmModel();
       try {
         const client = this.openAiClient();
         providerAttempted = true;
-        const context = await this.readSnapshotTool(client, model, `Prepare the ${cadence} manager brief.`, this.providerFacts(facts, false));
+        const context = await this.readSnapshotTool(record, client, model, `Prepare the ${cadence} manager brief.`, this.providerFacts(facts, false));
         const response = await client.responses.create({
           model,
           store: false,
@@ -1436,6 +1442,7 @@ export class ManagerService {
           input: context.input,
           text: { format: { type: "json_schema", name: "manager_brief", strict: true, schema: this.briefJsonSchema() } }
         });
+        await record(response.usage);
         inputTokens = context.inputTokens + (response.usage?.input_tokens ?? 0);
         outputTokens = context.outputTokens + (response.usage?.output_tokens ?? 0);
         const parsed = briefSchema.safeParse(JSON.parse(response.output_text));
@@ -1445,7 +1452,8 @@ export class ManagerService {
         } else {
           mode = "deterministic_fallback";
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof DailyAiLimitError) throw error;
         mode = "deterministic_fallback";
       }
     }
@@ -2470,6 +2478,7 @@ export class ManagerService {
     const providerHistory = projectManagerConversationMessages(rawHistory, fullProviderContextEnabled ? "provider_full" : "provider_redacted");
     let providerAttempted = false;
     if (!memoryCaptureRoute && !naturalFeedbackRoute && !contextCaptureRoute && !taskCaptureRoute && !taskUpdateRoute && !taskAssignmentRoute && !projectCaptureRoute && !eventAvailabilityRoute && !eventCaptureRoute && !writeClaimRoute && !continuityRoute && !subjectRoute && !coachingRoute && !workSequenceRoute && !goalPathRoute && !planHealthRoute && !followThroughRoute && !recordedDeskRoute && settings.aiEnabled && this.config.get<boolean>("OPENAI_ENABLED")) {
+      const record = await reserveAiUsage(this.prisma, this.config, artistId, "manager", 2);
       try {
         model = this.llmModel();
         const client = this.openAiClient();
@@ -2479,7 +2488,7 @@ export class ManagerService {
           responseStyle: facts.profile?.decisionStyle ?? "guided"
         });
         providerAttempted = true;
-        const context = await this.readSnapshotTool(client, model, request, this.providerFacts(providerReasoningFacts, fullProviderContextEnabled));
+        const context = await this.readSnapshotTool(record, client, model, request, this.providerFacts(providerReasoningFacts, fullProviderContextEnabled));
         const response = await client.responses.create({
           model,
           store: false,
@@ -2488,6 +2497,7 @@ export class ManagerService {
           input: context.input,
           text: { format: { type: "json_schema", name: "manager_chat", strict: true, schema: this.chatJsonSchema() } }
         });
+        await record(response.usage);
         inputTokens = context.inputTokens + (response.usage?.input_tokens ?? 0);
         outputTokens = context.outputTokens + (response.usage?.output_tokens ?? 0);
         const parsed = chatOutputSchema.safeParse(JSON.parse(response.output_text));
@@ -2503,7 +2513,10 @@ export class ManagerService {
         } else {
           mode = "deterministic_fallback";
         }
-      } catch { mode = "deterministic_fallback"; }
+      } catch (error) {
+        if (error instanceof DailyAiLimitError) throw error;
+        mode = "deterministic_fallback";
+      }
     }
     const responseFacts = mode === "openai" && fullProviderContextEnabled ? providerReasoningFacts : sharedFacts;
     const calibrated = memoryCaptureRoute || naturalFeedbackRoute || contextCaptureRoute || taskCaptureRoute || taskUpdateRoute || taskAssignmentRoute || projectCaptureRoute || eventAvailabilityRoute || eventCaptureRoute || writeClaimRoute

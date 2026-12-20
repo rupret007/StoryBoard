@@ -1,3 +1,4 @@
+import { DailyAiLimitError } from "../common/artist-ai-usage";
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import OpenAI from "openai";
@@ -31,7 +32,7 @@ export type SocialCaptionResponsesClient = {
           schema: Record<string, unknown>;
         };
       };
-    }): Promise<{ output_text: string; status?: string }>;
+    }): Promise<{ output_text: string; status?: string; usage?: { input_tokens: number; output_tokens: number } }>;
   };
 };
 
@@ -73,7 +74,7 @@ export class SocialCaptionService {
   }
 
   async draft(
-    input: DraftCaptionsInput,
+    { artistId, ...input }: DraftCaptionsInput & { artistId: string },
     client?: SocialCaptionResponsesClient
   ): Promise<SocialCaptionDraftResult> {
     try {
@@ -84,7 +85,7 @@ export class SocialCaptionService {
       }
       // Reserve before constructing/calling the provider. Failed calls still
       // consume their slot; missing or unavailable storage never permits a call.
-      await this.budget.reserve();
+      const record = await this.budget.reserve(artistId);
       const llm = client ?? new OpenAI(openAiSdkOptions(this.config, { timeout: 30_000, maxRetries: 0 }));
       const response = await llm.responses.create({
         model: configuredManagerModel(this.config),
@@ -101,11 +102,13 @@ export class SocialCaptionService {
           }
         }
       });
+      if (response.usage) await record(response.usage);
       if (response.status && response.status !== "completed") {
         throw new Error("Caption generation did not complete.");
       }
       return completeSocialCaptionDrafts(input, JSON.parse(response.output_text));
-    } catch {
+    } catch (error) {
+      if (error instanceof DailyAiLimitError) throw error;
       // Never turn a configured provider failure into a successful draft or expose
       // provider errors, which may contain request details or credentials.
       throw new ServiceUnavailableException(SOCIAL_CAPTION_LLM_NOTICE_FAILED);

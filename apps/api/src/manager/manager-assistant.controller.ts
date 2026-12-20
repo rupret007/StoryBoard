@@ -31,8 +31,9 @@ export class ManagerAssistantController {
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    if (!this.rates.allow(operator.id)) {
-      reply.header("Retry-After", String(this.rates.retryAfterSeconds(operator.id)));
+    const key = JSON.stringify([artistId, operator.id]);
+    if (!await this.rates.allow(key)) {
+      reply.header("Retry-After", String(await this.rates.retryAfterSeconds(key)));
       reply.header("Access-Control-Expose-Headers", "Retry-After");
       reply.header("Cache-Control", "no-store");
       throw new HttpException("Too Many Requests", HttpStatus.TOO_MANY_REQUESTS);

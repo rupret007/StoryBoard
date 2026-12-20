@@ -79,7 +79,7 @@ test("a night with a live offer reads Offer pending and links to the offer with 
 });
 
 test("the page loads the board separately and the copy stays neutral", () => {
-  const page = readFileSync(new URL("../src/app/(app)/booking-campaigns/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/app/(app)/booking-campaigns/tab.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<WeekendBoardView>\("\/weekend-board", readOptions\)/);
   assert.match(page, /catch \{\n\s*weekendLoadError = true;/);
   assert.match(page, /<WeekendBoardCard board=\{weekendBoard\} loadError=\{weekendLoadError\} \/>/);

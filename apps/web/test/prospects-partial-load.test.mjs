@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { loadWebModule } from "./component-harness.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const page = readFileSync(join(root, "src/app/(app)/prospects/page.tsx"), "utf8");
+const page = readFileSync(join(root, "src/app/(app)/prospects/tab.tsx"), "utf8");
 const client = readFileSync(join(root, "src/app/(app)/prospects/prospects-client.tsx"), "utf8");
 const route = "../src/app/(app)/prospects";
 const ui = {
@@ -31,10 +31,11 @@ const prospectsClient = loadWebModule(`${route}/prospects-client.tsx`, {
 
 async function renderProspects({ accessState = "manage", unavailable = [] } = {}) {
   const artistId = "test-band";
-  const { default: ProspectsPage } = loadWebModule(`${route}/page.tsx`, {
+  const { default: ProspectsPage } = loadWebModule(`${route}/tab.tsx`, {
     imports: {
       "@storyboard/ui": ui,
       "./prospects-client": prospectsClient,
+      "../market-sprints/market-sprints-client": { MarketSprintsClient: () => null },
       "@/lib/api-server": {
         serverBandAccess: async () => ({ artistId, accessState }),
         serverApiFetch: async (path, options) => {

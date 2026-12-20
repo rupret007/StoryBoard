@@ -1,7 +1,7 @@
 import { isSafeSentryRelease, sentryReleaseName } from "@storyboard/shared";
 import { z } from "zod";
 
-const socialCaptionCallLimit = z.number().int().min(0).max(2_147_483_647);
+const dailyAiLimit = z.number().int().min(0).max(2_147_483_647);
 
 function ipv4Parts(host: string): [number, number, number, number] | null {
   const parts = host.split(".");
@@ -132,10 +132,21 @@ function isBlockedLlmHostname(hostname: string): boolean {
   const v6 = ipv6Groups(host);
   return v6 ? ipv6Blocked(v6) : false;
 }
-export const socialCaptionDailyCallLimitSchema = z.union([
-  socialCaptionCallLimit,
-  z.string().regex(/^(?:0|[1-9]\d*)$/).transform(Number).pipe(socialCaptionCallLimit)
-]).default(100);
+const dailyLimit = z.union([
+  dailyAiLimit,
+  z.string().regex(/^(?:0|[1-9]\d*)$/).transform(Number).pipe(dailyAiLimit)
+]);
+export const socialCaptionDailyCallLimitSchema = dailyLimit.default(100);
+export const managerDailyCallLimitSchema = dailyLimit.default(200);
+export const managerDailyTokenLimitSchema = dailyLimit.default(1_000_000);
+export const bandQuotaOverridesSchema = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return null; }
+}, z.record(z.string().min(1), z.strictObject({
+  managerCalls: dailyLimit.optional(),
+  managerTokens: dailyLimit.optional(),
+  captionCalls: dailyLimit.optional()
+}))).default({});
 
 const envSchema = z
   .object({
@@ -284,6 +295,9 @@ const envSchema = z
     METRICOOL_TOKEN: z.string().optional(),
     SOCIAL_MEDIA_DIR: z.string().optional(),
     BAND_ASSETS_DIR: z.string().optional(),
+    MANAGER_DAILY_CALL_LIMIT: managerDailyCallLimitSchema,
+    MANAGER_DAILY_TOKEN_LIMIT: managerDailyTokenLimitSchema,
+    AI_QUOTA_OVERRIDES: bandQuotaOverridesSchema,
     SOCIAL_CAPTION_DAILY_CALL_LIMIT: socialCaptionDailyCallLimitSchema,
     META_APP_ID: z.string().optional(),
     META_APP_SECRET: z.string().optional(),

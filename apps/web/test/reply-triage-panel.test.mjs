@@ -100,7 +100,7 @@ test("a failed load is not an empty inbox, and a failed prepare says nothing was
 });
 
 test("the inbox page loads the queue separately and copy stays neutral", () => {
-  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/tab.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<ReplyTriage>\("\/reply-triage", \{ cache: "no-store", artistId \}\)/);
   assert.match(page, /catch \{\n\s*triageLoadError = true;/);
   assert.match(page, /<ReplyTriagePanel key=\{`triage-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} canManage=\{canManage\} triage=\{triage\} loadError=\{triageLoadError\} \/>/);

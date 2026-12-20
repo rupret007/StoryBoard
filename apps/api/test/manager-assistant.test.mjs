@@ -134,7 +134,8 @@ test("POST /manager/assistant stays owner and member only", () => {
 });
 
 test("POST /manager/assistant returns 429 once the operator rate limit is exceeded", async () => {
-  const limiter = new limiterMod.FixedWindowRateLimiter({ limit: 2, windowMs: 60_000, maxKeys: 10 });
+  const FixedWindowRateLimiter = limiterMod.FixedWindowRateLimiter ?? limiterMod.default.FixedWindowRateLimiter;
+  const limiter = new FixedWindowRateLimiter({ limit: 2, windowMs: 60_000, maxKeys: 10 });
   let replies = 0;
   const controller = new controllerMod.ManagerAssistantController(
     { resolveArtistId: async () => "band-a" },

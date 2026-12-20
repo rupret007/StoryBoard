@@ -172,7 +172,7 @@ test("load failures and read failures never look like an empty inbox", () => {
 });
 
 test("the booking inbox page loads the Inbox card with its own load-error flag", () => {
-  const page = readFileSync(join(root, "src/app/(app)/booking-inbox/page.tsx"), "utf8");
+  const page = readFileSync(join(root, "src/app/(app)/booking-inbox/tab.tsx"), "utf8");
   assert.match(page, /serverApiFetch<InboxReaderView>\("\/inbox-reader"/);
   assert.match(page, /inboxLoadError = true/);
   assert.match(page, /<InboxReaderCard key=\{`inbox-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} isOwner=\{isOwner\} view=\{inbox\} loadError=\{inboxLoadError\} \/>/);

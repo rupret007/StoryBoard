@@ -79,7 +79,7 @@ test("a failed load never looks like an empty list", () => {
 test("inbox copy stays neutral, and the inbox page loads the list", () => {
   const source = text(load().render({ view: sample, loadError: false }));
   assert.deepEqual(bookingCopyLintViolations(source), []);
-  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/tab.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<BookingNextActionsView>\("\/booking-next-actions"/);
   assert.match(page, /<BookingNextActionsCard/);
 });
