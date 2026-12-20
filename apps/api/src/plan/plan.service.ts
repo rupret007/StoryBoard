@@ -42,7 +42,7 @@ export class PlanService {
     }
     return {
       artistId, tier, planName: plan.name, priceMonthlyUsd: plan.monthlyPriceCents / 100,
-      billingStatus: "waitlist_beta", grandfathered, features: plan.features, usage,
+      billingStatus: grant.billingStatus, grandfathered, features: plan.features, usage,
       limits: {
         ...limits,
         managerCalls: { ...limits.managerCalls, daily: daily.managerCalls },

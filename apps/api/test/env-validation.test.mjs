@@ -113,15 +113,13 @@ test("development can keep Telegram inbound optional without a webhook secret", 
   assert.equal(config.TELEGRAM_WEBHOOK_SECRET, undefined);
 });
 
-test("production requires a Stripe webhook secret when the Stripe secret key is set", () => {
-  assert.throws(
-    () => envMod.validateEnv(base({
-      NODE_ENV: "production",
-      SESSION_SECRET: "production-session-secret-32chars!!",
-      STRIPE_SECRET_KEY: "sk_test_123"
-    })),
-    /STRIPE_WEBHOOK_SECRET/
-  );
+test("partial Stripe configuration allows production to start with checkout disabled", () => {
+  const partial = envMod.validateEnv(base({
+    NODE_ENV: "production",
+    SESSION_SECRET: "production-session-secret-32chars!!",
+    STRIPE_SECRET_KEY: "sk_test_123"
+  }));
+  assert.equal(partial.STRIPE_WEBHOOK_SECRET, undefined);
   const config = envMod.validateEnv(base({
     NODE_ENV: "production",
     SESSION_SECRET: "production-session-secret-32chars!!",

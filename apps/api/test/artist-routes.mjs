@@ -26,7 +26,7 @@ export const publicOrPlatform = new Set([
   "GET /calendar-feed/:token.ics", "GET /social/media/:id/public/:token",
   "GET /auth/google/callback", "GET /auth/meta/callback",
   "GET /auth/youtube-publish/callback", "GET /auth/tiktok/callback",
-  "POST /integrations/stripe/webhook", "POST /integrations/telegram/webhook",
+  "POST /integrations/stripe/webhook", "POST /billing/webhook", "POST /integrations/telegram/webhook",
   "POST /integrations/grokbot/callback"
 ]);
 

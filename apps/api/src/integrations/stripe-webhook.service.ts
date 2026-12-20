@@ -19,15 +19,14 @@ type StripeEventProcessor = (
  * persist durable work must use the same transaction the claim committed
  * `appliedAt` on. This does not apply invoice payments or call Stripe —
  * BandDuder records money through the existing manual payment path.
- * Future customer.subscription.* handlers would resolve the verified band
- * and write ArtistPlan in that transaction. Today every event is ack-only.
+ * BillingModule registers the ArtistPlan processor at startup.
  */
 @Injectable()
 export class StripeWebhookService {
   private readonly log = new Logger(StripeWebhookService.name);
   private processor: StripeEventProcessor = (event) => this.acknowledge(event);
 
-  /** Test seam: replace the ack handler without a live Stripe call. */
+  /** Register the ack handler without a live Stripe call. */
   useProcessor(processor: StripeEventProcessor): void {
     this.processor = processor;
   }

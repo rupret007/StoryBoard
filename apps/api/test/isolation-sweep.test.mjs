@@ -38,6 +38,7 @@ const publicRoutes = new Map(Object.entries({
   "GET /auth/tiktok/callback": "Checks signed state, matching session, membership and owner role",
   "GET /social/media/:id/public/:token": "Token grants access to the associated media file",
   "POST /integrations/stripe/webhook": "Checks the Stripe signature on the raw body",
+  "POST /billing/webhook": "Checks the Stripe signature on the raw body",
   "POST /integrations/grokbot/callback": "Checks the Grok Bot HMAC signature and timestamp on the raw body; answers become notes or pending approvals only",
   "POST /integrations/telegram/webhook": "Redeems a /start registration token and checks the webhook secret when configured",
   "POST /public/waitlist": "Public waitlist signup endpoint with rate limiting and email normalization",

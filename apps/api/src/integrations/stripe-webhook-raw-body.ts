@@ -97,7 +97,7 @@ export async function bufferStripeWebhookRawBody(
 export function attachStripeWebhookRawBody(fastify: FastifyInstance): void {
   fastify.addHook("preParsing", async (request, reply, payload) => {
     const path = String(request.url ?? "").split("?")[0] ?? "";
-    if (!path.startsWith(STRIPE_WEBHOOK_PATH)) {
+    if (path !== STRIPE_WEBHOOK_PATH && path !== "/billing/webhook") {
       return payload;
     }
     const declared = Number(request.headers["content-length"]);

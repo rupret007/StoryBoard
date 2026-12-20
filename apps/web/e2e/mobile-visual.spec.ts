@@ -333,3 +333,33 @@ test("Duder keeps unchecked drafts visible and manages remembered facts on a pho
   await review.getByRole("button", { name: "Refresh" }).click();
   await expect(review).toContainText("No saved facts to review.");
 });
+
+test("billing fits the phone and returns from Checkout without granting access", async ({ page }) => {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Mobile Billing Band" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  await page.request.post(`${api}/auth/session/artist`, { headers: { origin: web }, data: { artistId } });
+  await page.goto("/settings?billing=success");
+  const card = page.getByRole("region", { name: "Plan and usage" });
+  await expect(card).toContainText("Checkout complete");
+  await expect(card).toContainText("Billing checkout is ready as soon as Stripe keys are connected.");
+  const upgrade = card.getByRole("button", { name: "Upgrade to Pro ($10/mo)" });
+  await expectMinTapTarget(upgrade, "Upgrade");
+  await expect(upgrade).toBeDisabled();
+  await card.getByRole("button", { name: "Dismiss" }).click();
+  await expect(card).not.toContainText("Checkout complete");
+  await mkdir(artifactDir, { recursive: true });
+  await page.screenshot({ path: path.join(artifactDir, "15-billing.png"), animations: "disabled" });
+  await card.getByText("Compare plans").click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: path.join(artifactDir, "15-billing-compare-plans.png"), animations: "disabled", fullPage: true });
+  // The return banner is cosmetic: the band stays on Free until Stripe confirms a subscription.
+  await expect(card.locator("span").filter({ hasText: /^Free$/ })).toBeVisible();
+  await page.goto("/settings?billing=canceled");
+  await expect(card).toContainText("Checkout canceled");
+});

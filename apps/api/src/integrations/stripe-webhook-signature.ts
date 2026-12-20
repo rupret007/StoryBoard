@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export const STRIPE_WEBHOOK_SIGNATURE_TOLERANCE_SEC = 300;
 
 export type StripeWebhookEvent = {
+  data?: unknown;
   id: string;
   type: string | null;
 };
@@ -54,7 +55,7 @@ export function parseStripeEvent(payload: string): StripeWebhookEvent | null {
   if (!id) {
     return null;
   }
-  return { id, type: stripeEventType(parsed) };
+  return { id, type: stripeEventType(parsed), ...(isRecord(parsed) && "data" in parsed ? { data: parsed.data } : {}) };
 }
 
 export function verifyStripeWebhookSignature(input: {
