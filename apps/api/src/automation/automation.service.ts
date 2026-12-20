@@ -1,3 +1,4 @@
+import { requireFeature } from "../plan/entitlements";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import {
   AUTOMATION_AUDIT_ACTIONS,
@@ -142,6 +143,11 @@ export class AutomationService {
       await lockAutomationArtist(tx, artistId);
       const { settings: before } = await this.settings(artistId, tx);
       const after = bandAutomationSettingsSchema.parse({ ...before, ...patch.data });
+      if (patch.data.bookingEmailRepliesLevel === "AUTO_WITHIN_RULES" ||
+          patch.data.socialPostsLevel === "AUTO_WITHIN_RULES" ||
+          patch.data.socialRepliesLevel === "AUTO_WITHIN_RULES") {
+        await requireFeature(tx, artistId, "auto_within_rules");
+      }
       const changes = diffAutomationSettings(before, after);
       if (!Object.keys(changes).length) return after;
       await tx.bandAutomationSettings.upsert({

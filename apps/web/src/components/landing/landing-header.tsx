@@ -7,6 +7,7 @@ export function LandingHeader() {
         <a href="/" aria-label="BandDuder home">
           <BandDuderLogo className="h-8 w-auto" />
         </a>
+        <a href="#pricing" className="ml-auto mr-4 inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--accent)]">Pricing</a>
         <a href="/login" className="sb-btn-secondary min-h-11 text-sm">
           Sign in
         </a>

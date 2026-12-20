@@ -127,3 +127,4 @@ export * from "./outreach-intelligence";
 export * from "./outreach-pitch";
 export * from "./schemas/activity";
 export * from "./automation-policy";
+export * from "./plan-tiers";

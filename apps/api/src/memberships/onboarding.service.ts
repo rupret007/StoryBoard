@@ -1,3 +1,4 @@
+import { DEFAULT_NEW_BAND_PLAN_TIER } from "@storyboard/shared";
 import {
   BadRequestException,
   Injectable,
@@ -89,7 +90,9 @@ export class OnboardingService {
         candidate = `${baseSlug}-${attempt}`;
       }
       if (attempt >= 50) throw new ConflictException("Could not allocate a unique slug");
-      const created = await tx.artist.create({ data: { name: trimmedName, slug: candidate } });
+      const created = await tx.artist.create({
+        data: { name: trimmedName, slug: candidate, plan: { create: { plan: DEFAULT_NEW_BAND_PLAN_TIER.toLowerCase() } } }
+      });
       const membership = await tx.artistMembership.create({
         data: { operatorId, artistId: created.id, role: ArtistMembershipRole.owner }
       });

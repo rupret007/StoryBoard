@@ -5,11 +5,11 @@ const faqs = [
   },
   {
     q: "Who is BandDuder for?",
-    a: "Any working band that books its own shows. Cover bands, original bands, tributes, duos. If you email venues and track follow-ups, BandDuder is built for you."
+    a: "Any working band that books its own shows. Cover bands, original bands, tributes, duos. If you email venues and track follow ups, BandDuder is built for you."
   },
   {
     q: "What will it cost?",
-    a: "Pricing comes later. Early bands help shape it."
+    a: "The waitlist beta is free. At launch, choose Free or pay for Pro once per band."
   },
   {
     q: "Is my band's data private?",

@@ -1,3 +1,4 @@
+import { requireFeature } from "../plan/entitlements";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   assertSocialDraftWeek,
@@ -98,6 +99,7 @@ export class SocialWeeklyPlanService {
     actor: { label: string; operatorId: string },
     now = new Date()
   ): Promise<SocialWeeklyPlanList> {
+    await requireFeature(this.prisma.client, artistId, "batch_weekly_plan");
     const parsed = socialWeeklyPlanDraftRequestSchema.safeParse(raw ?? {});
     if (!parsed.success) {
       throw new BadRequestException("The weekly plan draft was not valid. Nothing was posted.");
@@ -128,6 +130,7 @@ export class SocialWeeklyPlanService {
     actor: { label: string; operatorId: string },
     now = new Date()
   ): Promise<SocialWeeklyPlanApprovalResult> {
+    await requireFeature(this.prisma.client, artistId, "batch_weekly_plan");
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new NotFoundException("Weekly plan not found");
     try {
       return await this.prisma.client.$transaction(async (tx) => {

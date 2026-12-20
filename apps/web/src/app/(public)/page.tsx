@@ -1,3 +1,4 @@
+import { PricingSection } from "@/components/landing/pricing-section";
 import type { Metadata } from "next";
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/public-brand";
 import { LandingHeader } from "@/components/landing/landing-header";
@@ -113,9 +114,10 @@ export default function LandingPage() {
       <HowItWorks />
       <FAQ />
       <ComingSoon />
+      <PricingSection />
 
       {/* Final CTA */}
-      <section className="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6">
+      <section id="waitlist" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 text-center sm:px-6">
         <h2 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
           Get your band a Duder
         </h2>

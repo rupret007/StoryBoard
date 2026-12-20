@@ -7,6 +7,7 @@ import type { RequestOperator } from "./auth/request-operator";
 import { RolePolicyService } from "./auth/role-policy.service";
 import { SessionAuthGuard } from "./auth/session-auth.guard";
 import { csvCell } from "./common/csv";
+import { requireFeature } from "./plan/entitlements";
 import { PrismaService } from "./prisma/prisma.service";
 
 const exportQuery = z.strictObject({
@@ -33,6 +34,7 @@ export class UsageController {
     if (!parsed.success) throw new BadRequestException("Choose a month in YYYY-MM format.");
     const artistId = await this.membership.resolveArtistId(op.id, req.storyboardSession ?? null, header, parsed.data.artistId);
     await this.roles.assertOwner(op.id, artistId);
+    await requireFeature(this.prisma.client, artistId, "usage_csv_export");
     const month = parsed.data.month ?? new Date().toISOString().slice(0, 7);
     const start = new Date(`${month}-01T00:00:00.000Z`);
     const end = new Date(start);
