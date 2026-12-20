@@ -26,13 +26,13 @@ test("blocked dates warn after gig creation and clear after removal", async ({ p
   await timeOff.getByLabel("From", { exact: true }).fill("2099-06-04");
   await timeOff.getByLabel("To", { exact: true }).fill("2099-06-06");
   await timeOff.getByRole("button", { name: "Add time off" }).click();
-  await expect(timeOff).toContainText("2099-06-04 – 2099-06-06");
+  await expect(timeOff).toContainText("2099-06-04 - 2099-06-06");
 
   const form = page.locator("#ops-add-event");
   await form.getByLabel("Title", { exact: true }).fill("Example Gig");
   await form.getByLabel("Starts", { exact: true }).fill("2099-06-05T18:00");
   await form.getByRole("button", { name: "Add event", exact: true }).click();
-  const warning = "Conflict: Example Player is unavailable (2099-06-04 – 2099-06-06)";
+  const warning = "Conflict: Example Player is unavailable (2099-06-04 - 2099-06-06)";
   await expect(form.getByRole("status")).toHaveText(warning);
   const card = page.getByRole("article").filter({ has: page.getByText("Example Gig", { exact: true }) });
   await expect(card.getByRole("status")).toHaveText(warning);

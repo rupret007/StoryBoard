@@ -168,7 +168,7 @@ test("answers use finalized show pay, the next confirmed show, and sent pitches 
   const answered = await makePitch("Answered Lounge", 14);
   await client.bookingReply.create({ data: { artistId, recipientId: answered, fromEmail: "booker@example.test", providerMessageId: "fixture-reply", providerThreadId: "fixture-thread", receivedAt: day(-1) } });
   const silence = await ask("Which venues haven't replied in 10 days?");
-  assert.match(silence.answer, /Long Wait Hall — last sent 12 days ago/);
+  assert.match(silence.answer, /Long Wait Hall - last sent 12 days ago/);
   assert.doesNotMatch(silence.answer, /Recent Room|Answered Lounge/);
   assert.deepEqual(silence.citations.map(({ id }) => id), [old]);
 
@@ -285,15 +285,15 @@ test("social status stays inside one band, ignores unconfirmed receipts, and doe
   assert.match(confirmed ?? "", /Manic/);
   assert.match(confirmed ?? "", /52 days ago/);
   assert.doesNotMatch(confirmed ?? "", /Simulated|Private|Processing|Rad Dad/);
-  assert.match(status.answer, /Review the Manic clip — pending/);
+  assert.match(status.answer, /Review the Manic clip - pending/);
   assert.doesNotMatch(status.answer, /Send the other band a pitch|Rad Dad|RAD_DAD_METRICS_SECRET|STALEMATE_METRICS_SECRET/);
   assert.match(status.answer, /Stuck receipts/);
-  assert.match(status.answer, /Lost response · Facebook — Outcome unknown/);
+  assert.match(status.answer, /Lost response · Facebook - Outcome unknown/);
   assert.match(status.answer, /Not counted as posted/);
-  assert.match(status.answer, /Simulated — nothing sent/);
-  assert.match(status.answer, /Private upload — not public/);
-  assert.match(status.answer, /Processing — publication unconfirmed/);
-  assert.match(status.answer, /Share a day-of reminder — .+Jun 15, 2026 \(today\) — Late show/);
+  assert.match(status.answer, /Simulated - nothing sent/);
+  assert.match(status.answer, /Private upload - not public/);
+  assert.match(status.answer, /Processing - publication unconfirmed/);
+  assert.match(status.answer, /Share a day-of reminder - .+Jun 15, 2026 \(today\) - Late show/);
   assert.doesNotMatch(status.answer, /Jun 14/);
   assert.match(status.answer, /No Metricool blog is saved for this band/);
   assert.ok(status.citations.some((row) => row.href === "/social" && row.id === manic));

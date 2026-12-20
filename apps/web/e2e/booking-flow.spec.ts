@@ -1461,7 +1461,7 @@ test("confirmed event logistics move through approvals before provider execution
     .getByRole("region", { name: "Needs a decision" })
     .getByRole("article", { name: title });
   const readyCard = (title: string) => page
-    .getByRole("region", { name: "Approved — ready to carry out" })
+    .getByRole("region", { name: "Approved - ready to carry out" })
     .getByRole("article", { name: title });
   async function approveAndExecuteLogistics(title: string) {
     const card = pendingCard(title);
@@ -1696,13 +1696,13 @@ async function immediateSendFlow(page: Page, oneTap: boolean) {
   await artistApi(page, artistId, `/booking-campaigns/${campaign.id}/prepare-approval`, "POST", {});
 
   await page.goto("/approvals");
-  const approvalTitle = `Send 1 pitch email(s) — ${campaignName}`;
+  const approvalTitle = `Send 1 pitch email(s) - ${campaignName}`;
   const pendingCard = page
     .getByRole("region", { name: "Needs a decision" })
     .getByRole("article", { name: approvalTitle });
   await expect(pendingCard).toBeVisible();
   const readyCard = page
-    .getByRole("region", { name: "Approved — ready to carry out" })
+    .getByRole("region", { name: "Approved - ready to carry out" })
     .getByRole("article", { name: approvalTitle });
   // The card reads as an email: who it goes to, the subject and the message.
   await expect(pendingCard.getByTestId("approval-email-preview")).toContainText(`immediate-${suffix}@example.test`);
@@ -2020,7 +2020,7 @@ test("booking stage review explains confirmation and writes only after reviewed 
   const review = editor.getByRole("region", { name: "Review stage for E2E Travis booked this room" });
   await expect(review).toContainText("On hold → Booked");
   const missingTarget = review.getByTestId("booking-review-target-date");
-  await expect(missingTarget).toHaveText("Not recorded — set show start/end/timezone in Shows & calendar after confirming");
+  await expect(missingTarget).toHaveText("Not recorded - set show start/end/timezone in Shows & calendar after confirming");
   await expect(missingTarget.locator("time")).toHaveCount(0);
   await expect(review).toContainText("only after the booker has confirmed");
   await expect(review).toContainText("BandDuder will not send a pitch; a person still books");
@@ -2070,7 +2070,7 @@ test("pipeline cards show the recorded target date and flag a passed one on an o
     stage: "outreach"
   });
   await page.goto("/booking");
-  await expect(page.getByTestId(`booking-target-${passed.id}`)).toContainText("(UTC) — Target date passed");
+  await expect(page.getByTestId(`booking-target-${passed.id}`)).toContainText("(UTC) - Target date passed");
   const upcomingLine = page.getByTestId(`booking-target-${upcoming.id}`);
   await expect(upcomingLine).toContainText("(UTC)");
   await expect(upcomingLine).not.toContainText("passed");

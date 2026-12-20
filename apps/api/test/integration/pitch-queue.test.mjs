@@ -101,7 +101,7 @@ test("pending pitch approvals keep their queue slots but rank across pages by th
   assert.equal(second.pendingDecision[0].pitchFit.venueCount, 3);
   assert.equal(second.pendingDecision[1].pitchFit.score, 0);
   assert.equal(second.pendingDecision[2].pitchFit.score, null);
-  assert.ok(first.pendingDecision[0].pitchFit.reasons.includes("Capacity 200 fits your 100–300 target"));
+  assert.ok(first.pendingDecision[0].pitchFit.reasons.includes("Capacity 200 fits your 100-300 target"));
   assert.ok(second.pendingDecision[0].pitchFit.reasons.some((reason) => reason.includes("Example Hall")));
   assert.equal(first.pendingDecision[1].pitchFit, undefined);
   assert.equal(third.readyToExecute[0].id, alreadyApproved.id);

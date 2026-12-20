@@ -45,7 +45,7 @@ test("owner approval with a lost response remains a single simulated send after 
   await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
   await page.getByRole("button", { name: "Refresh status", exact: true }).click();
   for (const platform of ["facebook", "instagram", "youtube"]) {
-    await expect(page.getByTestId(`social-receipt-${platform}`)).toContainText("Simulated — nothing sent");
+    await expect(page.getByTestId(`social-receipt-${platform}`)).toContainText("Simulated - nothing sent");
   }
   await expect(page.getByTestId("social-approve-and-post")).toBeDisabled();
   await expect(page.getByRole("textbox", { name: "Facebook caption" })).toBeDisabled();
@@ -59,7 +59,7 @@ test("owner approval with a lost response remains a single simulated send after 
   expect(posted.sendLogs.every((log: { outcome: string }) => log.outcome === "simulated")).toBe(true);
   await page.reload();
   await page.getByRole("button", { name: "Rehearsal clip", exact: true }).click();
-  await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated — nothing sent");
+  await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated - nothing sent");
 });
 
 test("members can review drafts but cannot approve, reject, or execute social work", async ({ page, browser }) => {
