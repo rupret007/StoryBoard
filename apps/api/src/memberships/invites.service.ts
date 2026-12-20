@@ -1,4 +1,3 @@
-import { requireFeature } from "../plan/entitlements";
 import {
   BadRequestException,
   ConflictException,
@@ -48,7 +47,6 @@ export class InvitesService {
   }): Promise<{ inviteId: string; token: string; expiresAt: Date }> {
     const { artistId, actorOperatorId, actorLabel } = input;
     await this.roles.assertOwner(actorOperatorId, artistId);
-    await requireFeature(this.prisma.client, artistId, "multi_member_roles");
 
     const email = normalizeInviteEmail(input.email);
     if (!email.includes("@")) {
@@ -224,7 +222,6 @@ export class InvitesService {
     actorLabel: string
   ): Promise<{ inviteId: string; acceptUrl: string; expiresAt: Date }> {
     await this.roles.assertOwner(actorOperatorId, artistId);
-    await requireFeature(this.prisma.client, artistId, "multi_member_roles");
     const invite = await this.prisma.client.artistMembershipInvite.findFirst({
       where: { id: inviteId, artistId }
     });
@@ -302,7 +299,6 @@ export class InvitesService {
     }
 
     const result = await this.prisma.client.$transaction(async (tx) => {
-      await requireFeature(tx, invite.artistId, "multi_member_roles");
       // Claim before granting access: a competing terminal transition must win
       // or lose on this row, and the claim rolls back with membership/audits.
       const acceptedAt = new Date();
