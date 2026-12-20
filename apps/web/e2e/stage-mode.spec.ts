@@ -148,6 +148,7 @@ test("offline reload keeps the packet, running order and inline lyrics", async (
   await context.setOffline(false);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/");
   await context.setOffline(true);
