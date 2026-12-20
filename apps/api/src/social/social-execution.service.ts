@@ -25,6 +25,7 @@ import { parseSocialPostPayload, sendSocialTarget, type SocialPublisherPort } fr
 import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
 import { assertSocialOwner } from "./social-owner";
 import { socialMediaAbsolutePath, socialMediaRoot } from "./social-media.store";
+import { assertIntegrationsNotPaused } from "../common/band-kill-switches";
 
 @Injectable()
 export class SocialExecutionService implements SocialPublisherPort {
@@ -235,6 +236,7 @@ export class SocialExecutionService implements SocialPublisherPort {
     actor: { label: string; operatorId?: string | null }
   ) {
     await assertSocialOwner(this.prisma.client, artistId, actor.operatorId);
+    await assertIntegrationsNotPaused(this.prisma, artistId);
     const approval = await this.prisma.client.approvalRequest.findFirst({
       where: { id: approvalId, artistId }
     });

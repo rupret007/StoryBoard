@@ -85,3 +85,29 @@ Web typecheck reads `@storyboard/shared` from `dist/`. After `origin/main` moved
 The public leakage scan already forbids naming platforms that are not live. The landing automation showcase must stay inside that scan.
 
 **Guardrail:** `apps/web/test/public-leakage-guard.test.mjs` asserts `automation-dial-showcase.tsx` is included and that public files do not name Facebook, Instagram, TikTok, YouTube, Metricool, or Gmail.
+
+## Round 10
+
+### Platform band console is admin-only and content-free
+
+`GET /admin/bands` and kill-switch toggles are platform-admin routes. A band owner who is not the platform admin must receive 403. The payload may include band id, slug, name, plan, usage, failed jobs, connection health, and kill-switch flags. It must never include emails, pitches, messages, songs, notes, or venue contacts.
+
+**Guardrail:** `apps/api/test/round10-pilot-readiness.test.mjs` asserts non-admins get 403 and that the list payload has none of those content keys. `GET /admin/bands` and `PATCH /admin/bands/:artistId/kill-switches` stay on the exact `publicOrPlatform` list in `apps/api/test/artist-routes.mjs`.
+
+### Band console views and kill-switch toggles are audited
+
+Opening `/admin/bands` and changing `aiDisabled`, `jobsPaused`, or `integrationsPaused` are operator actions. They must leave an audit row.
+
+**Guardrail:** `apps/api/test/round10-pilot-readiness.test.mjs` asserts a successful list writes `admin.bands.viewed` and a toggle writes `admin.bands.kill_switch.updated`.
+
+### Per-band kill switches stop AI, jobs, and outbound integrations
+
+A paused band must not consume an AI call, must not retry skipped jobs, and must not dispatch outbound provider actions.
+
+**Guardrail:** `apps/api/test/round10-pilot-readiness.test.mjs` turns each switch on and asserts AI reservation returns 403 with zero quota writes, paused jobs return a clean skip, and outbound adapter methods refuse to send. A missing `ArtistPlan` table during rollout reads as switches off so existing quota checks still run.
+
+### Anonymized monthly proof stays a draft and strips identity
+
+The monthly What Worked proof is a draft pending owner approval. It must not include band names, member names, venue names, or emails, and it must never auto-publish.
+
+**Guardrail:** `apps/api/test/round10-pilot-readiness.test.mjs` builds a proof from numbers plus identity fixtures and asserts the snippet contains none of those strings, is marked draft, and is not published.

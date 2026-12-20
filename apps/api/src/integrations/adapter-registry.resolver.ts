@@ -14,6 +14,7 @@ import { RealGmailAdapter } from "./adapters/gmail/real-gmail.adapter";
 import { GMAIL_SCOPE } from "./google-oauth.constants";
 import { ServiceUnavailableException } from "@nestjs/common";
 import { GOOGLE_RECONNECT_REQUIRED_STATUS, withGoogleAuthHealth } from "./google-auth-health";
+import { pauseOutboundAdapters, readBandKillSwitches } from "../common/band-kill-switches";
 
 @Injectable()
 export class AdapterRegistryResolver {
@@ -35,6 +36,12 @@ export class AdapterRegistryResolver {
    */
   async resolveForArtist(artistId: string, operatorId?: string | null): Promise<StoryboardAdapterRegistry> {
     if (operatorId) return this.resolveForOperator(artistId, operatorId);
+    const registry = await this.resolveBandRegistry(artistId);
+    const switches = await readBandKillSwitches(this.prisma, artistId);
+    return switches.integrationsPaused ? pauseOutboundAdapters(registry) : registry;
+  }
+
+  private async resolveBandRegistry(artistId: string): Promise<StoryboardAdapterRegistry> {
     const env = this.envSlice();
     // A job queued by Dev login has no HTTP request left. It still must not
     // open the band's stored grant or the shared refresh token: mock adapters,
@@ -66,6 +73,8 @@ export class AdapterRegistryResolver {
   async resolveForOperator(artistId: string, operatorId?: string | null): Promise<StoryboardAdapterRegistry> {
     const registry = await this.resolveForArtist(artistId);
     if (!operatorId || currentRequestIsDevBypass()) return registry;
+    const switches = await readBandKillSwitches(this.prisma, artistId);
+    if (switches.integrationsPaused) return registry;
     const row = await this.prisma.client.personalGoogleConnection.findUnique({
       where: { artistId_operatorId: { artistId, operatorId } }
     });
@@ -112,7 +121,8 @@ export class AdapterRegistryResolver {
         : buildAdapterRegistry(env);
       return { registry, googleBlocked: true };
     }
-    return { registry: await this.resolveForArtist(artistId), googleBlocked: false };
+    const registry = await this.resolveBandRegistry(artistId);
+    return { registry, googleBlocked: false };
   }
 
   /** Throws the Dev login 403 when this request would reach the band's real Google connection. */

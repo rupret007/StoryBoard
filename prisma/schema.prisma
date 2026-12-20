@@ -2322,10 +2322,18 @@ model UsageEvent {
 }
 
 model ArtistPlan {
-  artistId String @id
-  plan     String @default("pilot")
-  limits   Json   @default("{}")
-  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  artistId              String    @id
+  plan                  String    @default("pilot")
+  limits                Json      @default("{}")
+  /// Platform kill switch: refuse AI quota reservations and LLM calls for this band.
+  aiDisabled            Boolean   @default(false)
+  /// Platform kill switch: skip this band's background jobs without retrying.
+  jobsPaused            Boolean   @default(false)
+  /// Platform kill switch: refuse outbound provider actions for this band.
+  integrationsPaused    Boolean   @default(false)
+  killSwitchReason      String?
+  killSwitchUpdatedAt   DateTime?
+  artist                Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
 }
 
 model ArtistAiUsageDaily {

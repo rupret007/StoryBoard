@@ -4,25 +4,40 @@ import type {
   ApprovalRequest,
   CommandRun,
   DashboardInsights,
+  MonthlyWhatWorked,
   Task,
   WeeklySummary
 } from "@/lib/types";
 import { describeTaskDueDate } from "@storyboard/shared";
 import { bookingStageLabel } from "@/lib/booking-stage-labels";
+import { serverBandAccess } from "@/lib/api-server";
 import Link from "next/link";
+import { MonthlyWhatWorkedPanel } from "./monthly-what-worked";
 
 export default async function SummaryPage() {
   let summary: WeeklySummary | null = null;
   let insights: DashboardInsights | null = null;
+  let monthly: MonthlyWhatWorked | null = null;
+  let monthlyLoadError = false;
+  let canDraft = false;
   let insightsLoadError = false;
   let error: string | null = null;
   try {
-    [summary, insights] = await Promise.all([
+    const access = await serverBandAccess().catch(() => {
+      canDraft = false;
+      return null;
+    });
+    canDraft = Boolean(access?.canManage);
+    [summary, insights, monthly] = await Promise.all([
       serverApiFetch<WeeklySummary>("/weekly-summary", { cache: "no-store" }),
       serverApiFetch<DashboardInsights>("/dashboard/insights", {
         cache: "no-store"
       }).catch(() => {
         insightsLoadError = true;
+        return null;
+      }),
+      serverApiFetch<MonthlyWhatWorked>("/monthly-summary", { cache: "no-store" }).catch(() => {
+        monthlyLoadError = true;
         return null;
       })
     ]);
@@ -47,6 +62,16 @@ export default async function SummaryPage() {
         title="Weekly summary"
         description={`Generated ${new Date(summary.generatedAt).toLocaleString()} from live Postgres - your manager snapshot.`}
       />
+
+      {monthlyLoadError ? (
+        <SurfaceCard className="border-amber-500/20 bg-amber-950/20">
+          <p role="alert" className="text-sm text-amber-100">
+            This month&apos;s recorded numbers could not be loaded. Refresh to try again; a missing total is not a zero.
+          </p>
+        </SurfaceCard>
+      ) : monthly ? (
+        <MonthlyWhatWorkedPanel monthly={monthly} canDraft={canDraft} />
+      ) : null}
 
       {insightsLoadError ? (
         <SurfaceCard className="border-amber-500/20 bg-amber-950/20">

@@ -56,6 +56,8 @@ const outsideArtistPolicy = new Map(Object.entries({
   "GET /onboarding/eligibility": "Checks workspace creation eligibility for the signed-in operator",
   "POST /onboarding/artist": "Creates the first workspace only when sign-up policy permits and the operator has no memberships",
   "GET /admin/jobs": "Cross-band failure history requires the platform administrator email",
+  "GET /admin/bands": "Platform-admin-only operational band console gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
+  "PATCH /admin/bands/:artistId/kill-switches": "Platform-admin-only per-band kill switches gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
   "GET /admin/waitlist": "Platform-admin-only waitlist listing gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
   "GET /admin/waitlist.csv": "Platform-admin-only waitlist CSV export gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL"
 }));
@@ -352,6 +354,21 @@ test("band selection cannot grant access to platform job history", async () => {
   for (const target of [BAND_A, BAND_B]) {
     await assert.rejects(async () => invoke("GET /admin/jobs", {
       target,
+      dependencies: { ConfigService: { get: () => "platform-admin@example.test" } }
+    }), status(403));
+  }
+});
+
+test("band selection cannot grant access to the platform band console", async () => {
+  for (const target of [BAND_A, BAND_B]) {
+    await assert.rejects(async () => invoke("GET /admin/bands", {
+      target,
+      dependencies: { ConfigService: { get: () => "platform-admin@example.test" } }
+    }), status(403));
+    await assert.rejects(async () => invoke("PATCH /admin/bands/:artistId/kill-switches", {
+      target,
+      params: { artistId: BAND_A },
+      body: { aiDisabled: true },
       dependencies: { ConfigService: { get: () => "platform-admin@example.test" } }
     }), status(403));
   }

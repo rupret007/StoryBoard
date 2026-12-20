@@ -44,6 +44,7 @@ import {
 import type { ApprovalRequest, Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
+import { assertIntegrationsNotPaused } from "../common/band-kill-switches";
 import type { CalendarHoldRequest } from "../integrations/adapters/adapter.types";
 import type { GmailDraft } from "../integrations/adapters/adapter.types";
 import { queueShowCalendarApproval } from "../operations/calendar-approval";
@@ -2255,6 +2256,7 @@ export class ApprovalsService {
       await this.registryResolver.assertRealGoogleAllowed(artistId);
     }
     const dryRun = options?.dryRun === true;
+    if (!dryRun) await assertIntegrationsNotPaused(this.prisma, artistId);
     const actorOperatorId = options?.actorOperatorId ?? null;
     const now = new Date();
     const basePayload = isRecord(approvalRow.payload)

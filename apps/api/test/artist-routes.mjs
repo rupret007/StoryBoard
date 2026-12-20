@@ -11,6 +11,8 @@ export const publicOrPlatform = new Set([
   "GET /admin/waitlist", "GET /admin/waitlist.csv",
   // Platform admin only (PLATFORM_ADMIN_EMAIL); band labels, no payloads.
   "GET /admin/jobs",
+  "GET /admin/bands",
+  "PATCH /admin/bands/:artistId/kill-switches",
   "GET /auth/operator/google/start", "GET /auth/operator/google/callback",
   "GET /auth/dev/login", "GET /auth/me", "POST /auth/logout",
   "GET /onboarding/eligibility", "POST /onboarding/artist",

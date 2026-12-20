@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { ServiceUnavailableException } from "@nestjs/common";
+import { ForbiddenException, ServiceUnavailableException } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 import { dailyQuotas, readGrant } from "../plan/entitlements";
 import type { PrismaService } from "../prisma/prisma.service";
+import { assertAiEnabled } from "./band-kill-switches";
 import { appendUsage } from "./usage-event";
 
 export const AI_LIMIT_REACHED = "Daily limit reached for this band. Try again after midnight UTC. No draft was created.";
@@ -25,6 +26,7 @@ export async function reserveAiUsage(
 ) {
   try {
     if (!artistId) throw new Error("Missing artist");
+    await assertAiEnabled(prisma, artistId);
     const grant = await readGrant(prisma.client, artistId);
     const quotas = dailyQuotas(grant, config, artistId);
     const limit = feature === "manager" ? quotas.managerCalls : quotas.captionCalls;
@@ -82,7 +84,7 @@ export async function reserveAiUsage(
       }
     };
   } catch (error) {
-    if (error instanceof DailyAiLimitError) throw error;
+    if (error instanceof DailyAiLimitError || error instanceof ForbiddenException) throw error;
     throw new DailyAiLimitError(AI_LIMIT_UNAVAILABLE);
   }
 }
