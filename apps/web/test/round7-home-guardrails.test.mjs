@@ -26,3 +26,14 @@ test("allowlist onboarding asks for a cohort code and existing memberships skip 
   assert.match(gate, /requiresCohortCode \? \{ cohortCode: cohortCode\.trim\(\) \} : \{\}/);
   assert.match(gate, /min-h-11/);
 });
+
+test("the selected band owns the hub and its sections add no Home fetches", () => {
+  const page = read("../src/app/(app)/dashboard/page.tsx");
+  assert.equal(page.match(/serverApiFetch</g)?.length, 1);
+  assert.match(page, /<HomeHub key=\{access.artistId\}/);
+  for (const file of ["home-hub", "home-quick-actions", "home-scorecard", "home-automation-summary"]) {
+    assert.doesNotMatch(read("../src/app/(app)/dashboard/" + file + ".tsx"), /\b(?:fetch|apiFetch|serverApiFetch)\b/);
+  }
+  const loaded = page.split('data-testid="dashboard-loaded"')[1];
+  assert.match(loaded, /\{hub\}[\s\S]*\{setupCard\}[\s\S]*<TodayCard[\s\S]*<NextShowReadiness[\s\S]*<ComingUpCard[\s\S]*Approval results to check[\s\S]*More numbers & tools/);
+});

@@ -36,7 +36,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: "pnpm --filter @storyboard/api exec node --require ./test/fixtures/register-e2e-venue-pack.cjs dist/main.js",
+      command: "pnpm --filter @storyboard/api exec node --require ./test/fixtures/register-e2e-venue-pack.cjs --require ./test/fixtures/home-automation-outage.cjs dist/main.js",
       cwd: root,
       url: `${apiUrl}/health`,
       env: buildE2eEnvironment({

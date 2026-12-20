@@ -1,11 +1,13 @@
 "use client";
 
 import { DUDER_LABELS, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { scopedApiFetch } from "@/lib/api";
 
-export function AskStoryBoardPanel({ artistId }: { artistId: string }) {
+export function AskStoryBoardPanel({ artistId, variant = "default" }: { artistId: string; variant?: "default" | "home" }) {
+  const home = variant === "home";
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<AskStoryBoardAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,24 +60,25 @@ export function AskStoryBoardPanel({ artistId }: { artistId: string }) {
   }
 
   return (
-    <section className="sb-card space-y-4 p-4 sm:p-5" aria-labelledby="ask-storyboard-heading">
+    <section className={home ? "px-3 pb-3 wrap-anywhere" : "sb-card space-y-4 p-4 sm:p-5"} aria-labelledby="ask-storyboard-heading">
       <div className="flex items-center gap-3">
-        <DuderAvatar size="md" />
+        {!home && <DuderAvatar size="md" />}
         <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
+        {home && <Link className="ml-auto inline-flex min-h-11 items-center text-sm text-[var(--accent)]" href="/duder">More tools</Link>}
       </div>
       <form onSubmit={ask} className="space-y-2">
-        <label htmlFor="storyboard-question" className="block text-sm font-medium">Question for this band</label>
+        <label htmlFor="storyboard-question" className={home ? "sr-only" : "block text-sm font-medium"}>Question for this band</label>
         <div className="flex flex-wrap gap-2">
           <input id="storyboard-question" className="sb-input min-h-11 min-w-0 flex-1" type="text" required maxLength={400}
-            placeholder="What’s pending for OKC?" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={Boolean(busy)} />
-          <button className="sb-btn-primary min-h-11" type="submit" disabled={Boolean(busy) || !question.trim()}>
+            placeholder={home ? "What needs my attention?" : "What’s pending for OKC?"} value={question} onChange={(event) => setQuestion(event.target.value)} disabled={Boolean(busy)} />
+          <button className="sb-btn-primary min-h-11 min-w-11" type="submit" disabled={Boolean(busy) || !question.trim()}>
             {busy === "ask" ? "Checking…" : "Ask"}
           </button>
         </div>
       </form>
       {error ? <p className="text-sm text-red-300" role="alert">{error}</p> : null}
       {result ? (
-        <div className="space-y-3 border-t border-[var(--border)] pt-4">
+        <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-4">
           <div role="status">
             <p className="text-sm font-medium">{result.bandName}</p>
             <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--text-secondary)]">{result.answer}</p>
@@ -84,14 +87,14 @@ export function AskStoryBoardPanel({ artistId }: { artistId: string }) {
             <div>
               <p className="text-sm font-medium">Records used</p>
               <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm">
-                {result.citations.map((row) => <li key={row.id}><a className="break-words text-[var(--accent)] underline" href={row.href}>{row.label}</a></li>)}
+                {result.citations.map((row) => <li key={row.id}><a className="inline-flex min-h-11 min-w-11 max-w-full items-center wrap-anywhere text-[var(--accent)] underline" href={row.href}>{row.label}</a></li>)}
               </ol>
             </div>
           ) : null}
           {approvalId ? (
-            <a className="sb-btn-secondary" href={`/approvals#approval-${encodeURIComponent(approvalId)}`}>Review pending draft</a>
+            <a className="sb-btn-secondary min-h-11" href={`/approvals#approval-${encodeURIComponent(approvalId)}`}>Review pending draft</a>
           ) : result.proposal ? (
-            <button className="sb-btn-secondary" type="button" disabled={Boolean(busy)} onClick={() => { if (result.proposal) void prepare(result.proposal); }}>
+            <button className="sb-btn-secondary min-h-11" type="button" disabled={Boolean(busy)} onClick={() => { if (result.proposal) void prepare(result.proposal); }}>
               {busy === "draft" ? "Preparing…" : result.proposal.label}
             </button>
           ) : null}

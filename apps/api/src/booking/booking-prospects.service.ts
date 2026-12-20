@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import type {
   BookingProspectConversionInput,
@@ -22,6 +23,37 @@ const prospectInclude = {
   contact: true,
   opportunity: { include: { venue: true } }
 } as const;
+
+// Market results travel through the browser before the operator saves them.
+function venueProof(artistId: string, providerId: string) {
+  const secret = process.env.SESSION_SECRET;
+  return secret && createHmac("sha256", secret)
+    .update(JSON.stringify(["ticketmaster-venue", artistId, providerId])).digest("hex");
+}
+
+function writableMetadata(input: Record<string, unknown> | null, existing?: Prisma.JsonValue) {
+  const metadata = { ...input };
+  const stored = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : {};
+  for (const key of ["discoverySources", "venueProof", "signalType", "providerId"]) {
+    delete metadata[key];
+    if (stored[key] !== undefined) metadata[key] = stored[key];
+  }
+  return input === null && !Object.keys(metadata).length ? Prisma.JsonNull : metadata as Prisma.InputJsonObject;
+}
+
+function createMetadata(artistId: string, data: BookingProspectCreateInput) {
+  const input = data.sourceMetadata;
+  const metadata = writableMetadata(input ?? null);
+  if (input?.signalType === "event") {
+    return { ...metadata, signalType: "event", providerId: input.providerId } as Prisma.InputJsonObject;
+  }
+  if (data.sourceSystem === "ticketmaster" && typeof input?.providerId === "string" &&
+      data.sourceRef === `venue:${input.providerId}` && input.venueProof &&
+      input.venueProof === venueProof(artistId, input.providerId)) {
+    return { ...metadata, signalType: "venue", providerId: input.providerId };
+  }
+  return metadata;
+}
 
 @Injectable()
 export class BookingProspectsService {
@@ -136,12 +168,7 @@ export class BookingProspectsService {
         sourceSystem: data.sourceSystem ?? null,
         sourceRef: data.sourceRef ?? null,
         ...(data.sourceMetadata !== undefined
-          ? {
-              sourceMetadata:
-                data.sourceMetadata === null
-                  ? Prisma.JsonNull
-                  : (data.sourceMetadata as Prisma.InputJsonValue)
-            }
+          ? { sourceMetadata: createMetadata(artistId, data) }
           : {}),
         venueId: data.venueId ?? null,
         contactId: data.contactId ?? null,
@@ -199,10 +226,7 @@ export class BookingProspectsService {
     if (data.sourceSystem !== undefined) patch.sourceSystem = data.sourceSystem;
     if (data.sourceRef !== undefined) patch.sourceRef = data.sourceRef;
     if (data.sourceMetadata !== undefined) {
-      patch.sourceMetadata =
-        data.sourceMetadata === null
-          ? Prisma.JsonNull
-          : (data.sourceMetadata as Prisma.InputJsonValue);
+      patch.sourceMetadata = writableMetadata(data.sourceMetadata, current.sourceMetadata);
     }
     if (data.venueId !== undefined) patch.venueId = data.venueId;
     if (data.contactId !== undefined) patch.contactId = data.contactId;
@@ -345,7 +369,7 @@ export class BookingProspectsService {
             websiteUrl: venue.url ?? null,
             sourceSystem: "ticketmaster",
             sourceRef: `venue:${venue.id}`,
-            sourceMetadata: { signalType: "venue", providerId: venue.id },
+            sourceMetadata: { signalType: "venue", providerId: venue.id, venueProof: venueProof(artistId, venue.id) },
             saved: savedRefs.has(`venue:${venue.id}`)
           })),
           ...result.events.map((event) => ({

@@ -208,3 +208,35 @@ The Controlled Automation card printed audit summaries like "Changed bookingEmai
 - Resolve membership and owner role on every session request. Read the customer from that band's plan and build redirects from WEB_URL. A return banner never grants access.
 - Verify the raw signature on both webhook routes. Claim the event and change the plan in the same transaction. Ignore conflicting band, customer or subscription identities. Preserve the customer when a subscription ends.
 - Run `apps/api/test/billing.test.mjs` with the API suite and `pnpm test:e2e:mobile-visual` for the 390px settings flow.
+
+## Unified Home hub
+
+### Inventory and samples inflated results
+
+Count only verified band activity. Suppress sample workspaces, exclude simulations and manual receipts, and keep unsupported or failed measurements distinct from zero.
+
+**Guardrail:** `apps/api/test/home-scorecard.test.mjs` checks provenance, deduplication and independent failures.
+
+### Band changes retained private state or triggered extra reads
+
+Home uses one selected band aggregate and the existing shell session. Reject foreign sections and reset questions, drafts and the replies chooser on band changes.
+
+**Guardrail:** `apps/web/test/round7-home-guardrails.test.mjs` and `apps/web/test/home-hub.test.mjs` enforce scope and request count.
+
+### Missing automation looked enabled
+
+Show unknown status explicitly. Pause overrides every channel on Home. Only owners get management links.
+
+**Guardrail:** `apps/web/test/home-hub.test.mjs` and `apps/web/e2e/home-hub.spec.ts` exercise failure, pause and roles.
+
+### Phone actions fell below the fold or overflowed
+
+Keep all four actions visible on a normal 390 × 844 phone. Controls must measure at least 44 × 44 pixels and content must wrap without horizontal scrolling.
+
+**Guardrail:** Run `apps/web/e2e/home-hub.spec.ts` and inspect the mobile visual captures.
+
+### Home hub added a second header landmark
+
+The Home hub wrapped its title in a header element, so the header locator matched both the app banner and the hub. The band name then appeared twice inside header, and e2e/pilot-access.spec.ts failed with a strict mode violation after an invited member joined a band.
+
+**Guardrail:** The hub title block is a plain div, and the app shell keeps the only page banner. apps/web/test/home-hub.test.mjs fails if home-hub.tsx contains a header element.

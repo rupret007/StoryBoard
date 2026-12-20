@@ -2,7 +2,8 @@ import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
-import type { NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
+import { HomeHub } from "./home-hub";
+import type { HomeAutomationSummary, HomeScorecard, NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
 import type {
   DashboardBandWeek,
   DashboardInsights,
@@ -30,6 +31,8 @@ import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
 import { WhoWePitched, type PitchedCampaign } from "./who-we-pitched";
 
 type DashboardHome = {
+  scorecard?: HomeScorecard | null;
+  automation?: HomeAutomationSummary | null;
   artistId: string;
   stats: DashboardStats | null;
   tasks: Pick<Task, "id" | "title" | "dueAt">[] | null;
@@ -95,13 +98,16 @@ export default async function DashboardPage() {
   const setupCard = setupStatus?.role === "owner" ? <GetStartedCard status={setupStatus} /> : null;
   const now = new Date();
 
+  const hub = access ? (
+    <HomeHub key={access.artistId} artistId={access.artistId} artistName={access.artistName}
+      canManage={access.canManage} isOwner={access.isOwner}
+      scorecard={home?.scorecard ?? null} automation={home?.automation ?? null} />
+  ) : <PageHeader title="Home" description="Your band could not be verified. Refresh to try again." />;
+
   if (commandCenterUnavailable) {
     return (
       <div className="space-y-6" data-testid="dashboard-api-unavailable">
-        <PageHeader
-          title="Home"
-          description="What needs you today and what’s coming up. Every card says where its items came from; anything marked Sample data is an example, not a real booking."
-        />
+        {hub}
         {setupCard}
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
         {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
@@ -137,10 +143,7 @@ export default async function DashboardPage() {
     : [];
   return (
     <div className="space-y-5" data-testid="dashboard-loaded">
-      <PageHeader
-        title="Home"
-        description="What needs you today and what’s coming up. Every card says where its items came from; anything marked Sample data is an example, not a real booking."
-      />
+      {hub}
 
       {setupCard}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
