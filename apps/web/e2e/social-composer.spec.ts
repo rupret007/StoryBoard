@@ -112,7 +112,13 @@ test("after posting an uploaded drop the composer clears media so the next drop 
     mimeType: "image/png",
     buffer: tinyPng
   });
-  await expect(page.getByTestId("social-upload-progress")).toContainText("Stored first-drop.png");
+  try {
+    await expect(page.getByTestId("social-upload-progress")).toContainText("Stored first-drop.png");
+  } catch (error) {
+    console.log("BDDEBUG social url=" + page.url());
+    console.log("BDDEBUG social body=" + (await page.locator("body").innerText()).slice(0, 3000));
+    throw error;
+  }
   await page.getByLabel("Note", { exact: true }).fill("First uploaded drop");
   const firstDraft = page.waitForResponse(
     (response) => response.url() === `${api}/social/drops` && response.request().method() === "POST"
