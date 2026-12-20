@@ -524,6 +524,34 @@ stay deterministic. Optional `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL`
 point the OpenAI SDK at a compatible endpoint and fall back to the existing
 OpenAI settings when unset.
 
+### Duder weekly review
+
+Ask Duder for the weekly plan or choose **Plan my week**. The read-only
+`GET /manager/weekly-plan` groups the open band’s waiting approvals, oldest
+first, into up to five pitches, three follow-ups and two posts. Each item
+represents one approval request, which can cover multiple recipients. The
+drawer also lets members and owners confirm or archive saved memory.
+Profile facts stay under band setup.
+
+Members and owners can call `POST /approvals/batch-approve` with
+`{ approvalIds: string[], batchKey?: string }` and the band header. A batch
+accepts up to 25 IDs. Each distinct approval commits with its own audit event.
+The batch key groups those events. Retrying an approved ID reports
+`already_approved` and leaves the decision intact. Check `results` for each
+outcome, including foreign IDs reported as `not_found` and owner-only social
+approvals refused to members. This operation never executes a draft.
+
+### System mail
+
+BandDuder system email is separate from a band's Gmail. Set
+`SYSTEM_MAIL_HTTP_URL`, `SYSTEM_MAIL_HTTP_TOKEN`, and `SYSTEM_MAIL_FROM`
+together to deliver through an HTTPS API in production. Leave them blank for
+the in-memory mock outbox in development and tests, and a safe no-op in
+production. Development and tests also stay on the mock when those settings
+name a non-loopback provider. Operators manage `GET`/`PATCH /notification-preferences`.
+A mail client can open `GET /public/unsubscribe?token=…`, and a provider can
+submit `POST /public/unsubscribe?token=…`. Neither path reads band data.
+
 ## Commands (`POST /commands/execute`)
 
 The body is JSON validated with Zod. Provide **either** natural language **`text`** or a structured **`intent`** (optional **`payload`**). If **both** are present, **`intent`** takes precedence over substring parsing on **`text`**.

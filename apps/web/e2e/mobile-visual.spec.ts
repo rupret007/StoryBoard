@@ -277,3 +277,59 @@ async function expectMinTapTarget(locator: Locator, label: string) {
   expect(box.height, `${label} height`).toBeGreaterThanOrEqual(tapPx);
   expect(box.width, `${label} width`).toBeGreaterThanOrEqual(tapPx);
 }
+
+test("Duder keeps unchecked drafts visible and manages remembered facts on a phone", async ({ page }) => {
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: "Duder weekly review" }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  const headers = { origin: web, "x-artist-id": artistId };
+  async function post(url: string, data: Record<string, unknown>) {
+    const response = await page.request.post(`${api}${url}`, { headers, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  await post("/auth/session/artist", { artistId });
+  await post("/venues", { name: "Weekly Review Hall", city: "Example City" });
+  const first = await post("/commands/execute", { intent: "draft_venue_outreach", dryRun: true });
+  const second = await post("/commands/execute", { intent: "draft_venue_outreach", dryRun: true });
+  const memory = await post("/manager/assistant", { message: "Remember that Morgan handles production advances" });
+  await post(`/manager/recommendations/${memory.proposals[0].recommendationId}/accept`, {});
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByTestId("command-palette-trigger").filter({ visible: true }).click();
+  const jump = page.getByRole("combobox", { name: "Jump to" });
+  await jump.fill("What is the plan for this week?");
+  await page.getByTestId("ask-duder-fallback").click();
+  const drawer = page.getByRole("dialog", { name: "Ask Duder" });
+  const plan = drawer.getByTestId("weekly-plan");
+  await plan.getByRole("button", { name: "Plan my week" }).click();
+  await expect(plan).toContainText("Pitch these 2.");
+  await plan.getByRole("checkbox").last().uncheck();
+  const approve = plan.getByRole("button", { name: "Approve 1 selected" });
+  await expectMinTapTarget(approve, "Weekly approval");
+  await approve.click();
+  await expect(plan).toContainText("1 approved. Nothing was sent or posted.");
+  await expect(plan.getByRole("checkbox")).not.toBeChecked();
+  const retry = await post("/approvals/batch-approve", { approvalIds: [first.result.approvalId, "missing-approval"] });
+  expect(retry.results.map((item: { outcome: string }) => item.outcome)).toEqual(["already_approved", "not_found"]);
+  const remaining = await page.request.get(`${api}/manager/weekly-plan`, { headers });
+  expect((await remaining.json()).approvalIds).toEqual([second.result.approvalId]);
+  const review = drawer.getByTestId("memory-review");
+  await review.getByRole("button", { name: "Review memory" }).click();
+  await expect(review).toContainText("Morgan handles production advances");
+  const forget = review.getByRole("button", { name: "Forget" });
+  await expectMinTapTarget(forget, "Forget memory");
+  await forget.scrollIntoViewIfNeeded();
+  expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await mkdir(artifactDir, { recursive: true });
+  await page.screenshot({ path: path.join(artifactDir, "14-duder-review.png"), animations: "disabled" });
+  await forget.click();
+  await expect(review).not.toContainText("Morgan handles production advances");
+  await review.getByRole("button", { name: "Refresh" }).click();
+  await expect(review).toContainText("No saved facts to review.");
+});

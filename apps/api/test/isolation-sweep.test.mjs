@@ -41,12 +41,16 @@ const publicRoutes = new Map(Object.entries({
   "POST /integrations/grokbot/callback": "Checks the Grok Bot HMAC signature and timestamp on the raw body; answers become notes or pending approvals only",
   "POST /integrations/telegram/webhook": "Redeems a /start registration token and checks the webhook secret when configured",
   "POST /public/waitlist": "Public waitlist signup endpoint with rate limiting and email normalization",
-  "PATCH /public/waitlist/answers": "Updates waitlist qualification answers using the one-time answer token"
+  "PATCH /public/waitlist/answers": "Updates waitlist qualification answers using the one-time answer token",
+  "GET /public/unsubscribe": "Mail clients open the List-Unsubscribe link as GET; the opaque token is the credential and no band data is read",
+  "POST /public/unsubscribe": "Opaque hashed token identifies one operator's system email preference; answers the same for unknown tokens and reads no band data"
 }));
 
 const outsideArtistPolicy = new Map(Object.entries({
   "GET /auth/me": "Operator-scoped membership enumeration",
   "POST /auth/logout": "Clears the operator's session cookie",
+  "GET /notification-preferences": "Reads only the signed-in operator's own system email preferences",
+  "PATCH /notification-preferences": "Changes only the signed-in operator's own system email preferences",
   "POST /memberships/invites/preview": "Pending invite token and signed-in email scope read-only band and role details",
   "POST /memberships/invites/accept": "Pending invite token and signed-in email grant membership",
   "GET /onboarding/eligibility": "Checks workspace creation eligibility for the signed-in operator",
@@ -1608,4 +1612,70 @@ test("the open dates route gives viewers their band's dates and ignores foreign 
   assert.deepEqual(baseline.weekdays, weekdays);
   assert.equal(baseline.horizonDays, 60);
   assert.deepEqual(await readOpenDates(true), baseline);
+});
+
+test("notification preferences use the session operator even with a foreign band or operator in the request", async () => {
+  const calls = [];
+  const dependencies = { NotificationPreferenceService: {
+    get: (id) => calls.push(["get", id]),
+    update: (id, patch) => calls.push(["update", id, patch])
+  } };
+  const request = { dependencies, target: BAND_B, query: { operatorId: other.id } };
+  await invoke("GET /notification-preferences", request);
+  await invoke("PATCH /notification-preferences", { ...request, body: { weeklyDigest: false } });
+  assert.throws(() => invoke("PATCH /notification-preferences", {
+    ...request, body: { operatorId: other.id, weeklyDigest: true }
+  }), status(400));
+  assert.deepEqual(calls, [["get", actor.id], ["update", actor.id, { weeklyDigest: false }]]);
+});
+
+test("weekly plan and mixed batch scope each row and audit the one approved decision", async () => {
+  const { ManagerService } = await load("manager/manager.service.js");
+  const { ApprovalsService } = await load("approvals/approvals.service.js");
+  const now = new Date("2030-12-02T12:00:00Z");
+  const rows = [
+    ...bandRows("pitch", { actionType: "outbound_email_batch", sourceKey: null,
+      status: "pending", createdAt: now, payload: { proposedInCommand: true } }),
+    ...bandRows("social", { actionType: "social_post_batch",
+      status: "pending", createdAt: now, payload: {} })
+  ].map((row) => ({ ...row, title: `${row.artistId} ${row.id}` }));
+  const approvals = readRows(rows);
+  const audits = [];
+  const notifications = [];
+  const prisma = database({
+    approvalRequest: {
+      ...approvals,
+      findUniqueOrThrow: approvals.findFirst,
+      async updateMany({ where, data }) {
+        const found = rows.filter((row) => matches(row, where));
+        for (const row of found) Object.assign(row, data);
+        return { count: found.length };
+      }
+    },
+    task: readRows(bandRows("task", { status: "todo", dueAt: null }).map((row) => ({ ...row, title: `${row.artistId} task` }))),
+    managerMemoryFact: readRows(bandRows("fact", { key: "note", sourceType: "manager_chat",
+      sensitivity: "normal", updatedAt: now, confirmedAt: null, archivedAt: null }).map((row) => ({ ...row, value: `${row.artistId} memory` }))),
+    auditEvent: { create: async ({ data }) => audits.push(data) }
+  });
+  const audit = new AuditService(prisma);
+  const dependencies = {
+    ManagerService: new ManagerService(prisma, audit),
+    ApprovalsService: new ApprovalsService(prisma, audit, unexpected("provider"), {
+      enqueueApprovalNotify: async (event) => notifications.push(event)
+    })
+  };
+  const plan = await invoke("GET /manager/weekly-plan", { prisma, dependencies });
+  assert.deepEqual(plan.approvalIds, ["pitch-1", "social-1"]);
+  assert.deepEqual(plan.focusTasks.map((task) => task.taskId), ["task-1"]);
+  assert.deepEqual(plan.memoryToReview.map((fact) => fact.id), ["fact-1"]);
+  assert.doesNotMatch(JSON.stringify(plan), /test-band-b|pitch-2|social-2|task-2|fact-2/);
+  const body = { approvalIds: ["pitch-2", "social-1", "pitch-1", "pitch-1"], batchKey: "review-001" };
+  const approve = () => invoke("POST /approvals/batch-approve", { prisma, dependencies, body });
+  assert.deepEqual((await approve()).results.map((item) => item.outcome), ["not_found", "forbidden", "approved"]);
+  assert.equal((await approve()).alreadyApproved, 1);
+  assert.deepEqual(rows.map((row) => row.status), ["approved", "pending", "pending", "pending"]);
+  assert.deepEqual(notifications, [{ artistId: BAND_A, approvalId: "pitch-1", event: "approved" }]);
+  assert.equal(audits.filter((entry) => entry.action === "approval.approved").length, 1);
+  assert.equal(audits.length, 6);
+  assert.ok(audits.every((entry) => entry.artistId === BAND_A && entry.actorOperatorId === actor.id && entry.metadata.batchKey === body.batchKey));
 });

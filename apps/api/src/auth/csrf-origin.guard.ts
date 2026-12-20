@@ -25,7 +25,10 @@ export class CsrfOriginGuard implements CanActivate {
       path.startsWith("/auth/dev/login") ||
       path.startsWith("/integrations/telegram/webhook") ||
       path.startsWith("/integrations/stripe/webhook") ||
-      path.startsWith("/integrations/grokbot/callback")
+      path.startsWith("/integrations/grokbot/callback") ||
+      // RFC 8058 one-click posts come from mail providers with no Origin. The
+      // opaque token is the credential and no session cookie is read.
+      (method === "POST" && path === "/public/unsubscribe")
     ) {
       return true;
     }

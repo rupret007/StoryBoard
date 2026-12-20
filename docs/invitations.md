@@ -14,7 +14,7 @@
 
 | Action | Method | Path | Notes |
 | ------ | ------ | ---- | ----- |
-| Create | `POST` | `/memberships/invites` | Body: `{ artistId, email, role }`. Response includes **`token`** and suggested **`acceptUrl`** (web `/onboarding?invite=…`). After create, **`invite.send`** is enqueued on BullMQ: a **Gmail draft** to the invitee (per-artist adapter, or mock) when the worker runs — see **Phase 4A** in `docs/workflow-automation.md`. |
+| Create | `POST` | `/memberships/invites` | Send `{ artistId, email, role, sendViaSystemMail? }`. The response includes `token` and `acceptUrl`. The default queues a Gmail draft through `invite.send`. An explicit `sendViaSystemMail: true` selects the system mail path below. |
 | List pending | `GET` | `/memberships/invites?artistId=` | Owner only. Rows include **`deliveredAt`**, **`deliveryChannel`**, **`deliveryLastError`** for delivery status. |
 | Revoke | `POST` | `/memberships/invites/:id/revoke` | Body: `{ artistId }`. |
 | Accept | `POST` | `/memberships/invites/accept` | Body: `{ token }`. Sets session cookie. |
@@ -24,6 +24,32 @@
 - `GET /memberships?artistId=` — roster with operator email/name.
 - `PATCH /memberships` — body `{ artistId, operatorId, role }` (guardrails: cannot demote/remove sole owner).
 - `DELETE /memberships?artistId=&operatorId=` — remove a member (not yourself).
+
+## System mail
+
+Only an owner can request system delivery when creating an invite. The API
+returns `deliveryChannel` as `system_mail` when the HTTP provider accepts the
+message, `mock` for the local outbox, `skipped` when disabled, or `failed` on
+error. The invitation link remains available for manual sharing. This path
+never queues a band Gmail draft. The Team form keeps its existing default.
+
+Set `SYSTEM_MAIL_HTTP_URL`, `SYSTEM_MAIL_HTTP_TOKEN`, and `SYSTEM_MAIL_FROM`
+together. Production requires an HTTPS provider. The adapter posts
+`{ from, to, subject, text, headers }` as JSON with bearer authentication.
+A successful response may include a message `id`. With all three settings
+blank, production delivery is disabled and development and tests use a
+bounded in-memory outbox. Development and tests also stay on that mock when
+the three settings name a non-loopback provider, so a leftover `.env` cannot
+send a real message.
+
+Use a public HTTPS `API_URL` for one-click unsubscribe links. Operators can
+read or change their own `productUpdates` and `weeklyDigest` flags with
+`GET` and `PATCH /notification-preferences`. A mail client can open
+`GET /public/unsubscribe?token=…`, and a provider can submit
+`POST /public/unsubscribe?token=…`, without a session to disable both.
+Only the token hash is stored. The endpoint returns the same success
+response for previously used and unknown tokens. Invitation emails carry a
+mailto unsubscribe address. Security emails omit unsubscribe headers.
 
 ## Onboarding without seed
 
@@ -39,7 +65,7 @@
 
 ## Audit actions
 
-- `membership_invite.created`, `.revoked`, `.accepted`
+- `membership_invite.created`, `.revoked`, `.accepted`, `.system_mail_sent`, `.system_mail_mock`, `.system_mail_unavailable`
 - `invite.delivery.completed`, `invite.delivery.failed`, `invite.delivery.skipped` (automation worker)
 - `artist_membership.upsert_via_invite`, role changes, removals, onboarding creates
 

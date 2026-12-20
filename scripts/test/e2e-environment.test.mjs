@@ -12,6 +12,7 @@ const playwrightConfig = new URL("../../apps/web/playwright.config.ts", import.m
 const testDatabaseUrl = "postgresql://test:test@127.0.0.1/storyboard_test";
 const leakedDatabaseUrl = "postgresql://fixture:synthetic-password@db.example.test/storyboard";
 const providerCredentials = [
+  "SYSTEM_MAIL_HTTP_URL", "SYSTEM_MAIL_HTTP_TOKEN", "SYSTEM_MAIL_FROM",
   "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_OAUTH_REFRESH_TOKEN",
   "GOOGLE_CALENDAR_DEFAULT_ID", "GOOGLE_DRIVE_ROOT_FOLDER_ID",
   "INTEGRATION_SECRETS_ENCRYPTION_KEY", "INTEGRATION_SECRETS_KEYS", "TELEGRAM_BOT_TOKEN",

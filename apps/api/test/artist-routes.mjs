@@ -16,6 +16,10 @@ export const publicOrPlatform = new Set([
   "GET /onboarding/eligibility", "POST /onboarding/artist",
   // Invitees do not have a membership until they accept the email-bound token.
   "POST /memberships/invites/preview", "POST /memberships/invites/accept",
+  // Operator-level (not band-level) email preferences, and the public one-click
+  // unsubscribe whose opaque token is the credential. Neither reads band data.
+  "GET /notification-preferences", "PATCH /notification-preferences",
+  "GET /public/unsubscribe", "POST /public/unsubscribe",
   // Bearer links, provider callbacks and signed webhooks.
   "GET /calendar-feed/:token.ics", "GET /social/media/:id/public/:token",
   "GET /auth/google/callback", "GET /auth/meta/callback",

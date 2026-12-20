@@ -112,3 +112,97 @@ export function managerPlanTemplate(bandMode: BandMode, now = new Date()) {
 export function isManagerStarterPlanSourceKey(value: string | null | undefined) {
   return Boolean(value?.startsWith(`${MANAGER_PLAN_TEMPLATE_VERSION}:`));
 }
+
+export const MANAGER_WEEKLY_PLAN_VERSION = "manager_weekly_plan_v1" as const;
+/** "Pitch these 5, follow up these 3, post these 2." */
+export const MANAGER_WEEKLY_PLAN_LIMITS = { pitch: 5, follow_up: 3, post: 2 } as const;
+
+export type ManagerWeeklyPlanKind = keyof typeof MANAGER_WEEKLY_PLAN_LIMITS;
+
+export type ManagerWeeklyPlanCandidate = {
+  approvalId: string;
+  title: string;
+  actionType: string;
+  payload: unknown;
+  createdAt: Date;
+};
+
+export type ManagerWeeklyPlanItem = {
+  approvalId: string;
+  kind: ManagerWeeklyPlanKind;
+  title: string;
+  /** Social posts need an owner to approve. */
+  ownerOnly: boolean;
+};
+
+export type ManagerWeeklyPlanSection = {
+  kind: ManagerWeeklyPlanKind;
+  label: string;
+  limit: number;
+  items: ManagerWeeklyPlanItem[];
+  /** Waiting drafts that did not fit this week's limit. */
+  later: number;
+};
+
+const OUTBOUND_EMAIL_ACTIONS = new Set(["outbound_email_batch", "outbound_email_send_batch"]);
+const SECTION_LABELS: Record<ManagerWeeklyPlanKind, { verb: string; heading: string }> = {
+  pitch: { verb: "Pitch", heading: "Pitches" },
+  follow_up: { verb: "Follow up", heading: "Follow-ups" },
+  post: { verb: "Post", heading: "Posts" }
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Which weekly bucket a waiting draft belongs to. Replies and other approvals stay out of the plan. */
+export function classifyWeeklyPlanApproval(candidate: Pick<ManagerWeeklyPlanCandidate, "actionType" | "payload">): ManagerWeeklyPlanKind | null {
+  if (candidate.actionType === "social_post_batch") return "post";
+  if (!OUTBOUND_EMAIL_ACTIONS.has(candidate.actionType) || !isRecord(candidate.payload)) return null;
+  if (candidate.payload.bookingReplyId) return null;
+  if (candidate.payload.followUp) return "follow_up";
+  return candidate.payload.campaign || candidate.payload.proposedInCommand === true ? "pitch" : null;
+}
+
+function countPhrase(kind: ManagerWeeklyPlanKind, count: number) {
+  return `${SECTION_LABELS[kind].verb.toLowerCase()} ${count === 1 ? "this one" : `these ${count}`}`;
+}
+
+/**
+ * The weekly plan Duder offers: a bounded, ordered list of drafts that already
+ * wait for a person. Building it never creates, approves, or sends anything.
+ */
+export function buildManagerWeeklyPlan(input: { candidates: ManagerWeeklyPlanCandidate[]; now?: Date }) {
+  const now = input.now ?? new Date();
+  const buckets: Record<ManagerWeeklyPlanKind, ManagerWeeklyPlanItem[]> = { pitch: [], follow_up: [], post: [] };
+  const ordered = [...input.candidates].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.approvalId.localeCompare(b.approvalId));
+  const seen = new Set<string>();
+  for (const candidate of ordered) {
+    if (seen.has(candidate.approvalId)) continue;
+    seen.add(candidate.approvalId);
+    const kind = classifyWeeklyPlanApproval(candidate);
+    if (kind) buckets[kind].push({ approvalId: candidate.approvalId, kind, title: candidate.title, ownerOnly: kind === "post" });
+  }
+  const sections = (Object.keys(MANAGER_WEEKLY_PLAN_LIMITS) as ManagerWeeklyPlanKind[]).map((kind): ManagerWeeklyPlanSection => {
+    const limit = MANAGER_WEEKLY_PLAN_LIMITS[kind];
+    return { kind, label: SECTION_LABELS[kind].heading, limit, items: buckets[kind].slice(0, limit), later: Math.max(0, buckets[kind].length - limit) };
+  });
+  const phrases = sections.filter((section) => section.items.length).map((section) => countPhrase(section.kind, section.items.length));
+  const headline = phrases.length
+    ? `${phrases.join(", ")}.`.replace(/^./, (letter) => letter.toUpperCase())
+    : "Nothing is waiting for your approval this week.";
+  return {
+    version: MANAGER_WEEKLY_PLAN_VERSION,
+    generatedAt: now.toISOString(),
+    headline,
+    draftsOnly: true as const,
+    sections,
+    approvalIds: sections.flatMap((section) => section.items.map((item) => item.approvalId))
+  };
+}
+
+export type ManagerWeeklyPlan = ReturnType<typeof buildManagerWeeklyPlan>;
+
+export function managerQuestionAsksForWeeklyPlan(question: string) {
+  return /\b(weekly plan|plan (?:for )?(?:my|our|the|this) week|this week['’]?s plan|what should (?:we|i) (?:pitch|do) this week|week ahead plan)\b/i.test(question);
+}

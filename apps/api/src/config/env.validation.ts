@@ -206,6 +206,15 @@ const envSchema = z
       const trimmed = value.trim();
       return trimmed === "" ? undefined : trimmed;
     }, z.string().min(16).refine((value) => !hasAsciiControl(value), "must not contain CR, LF, or other control characters").optional()),
+    // Optional BandDuder system email (invites, notices). Separate from band Gmail.
+    // All three blank: mock outbox outside production, safe no-op in production.
+    SYSTEM_MAIL_HTTP_URL: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().url().optional()),
+    SYSTEM_MAIL_HTTP_TOKEN: z.preprocess((value) => {
+      if (typeof value !== "string") return value;
+      const trimmed = value.trim();
+      return trimmed === "" ? undefined : trimmed;
+    }, z.string().min(16).refine((value) => !hasAsciiControl(value), "must not contain CR, LF, or other control characters").optional()),
+    SYSTEM_MAIL_FROM: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().email().optional()),
     GMAIL_REPLY_SYNC_REPEAT_MS: z.coerce.number().int().positive().optional(),
     MANAGER_SCHEDULE_SCAN_MS: z.coerce.number().int().min(60000).optional(),
     // How often stored band credentials are checked with the provider (read-only). Default one day.
@@ -403,6 +412,17 @@ const envSchema = z
           path: ["STRIPE_WEBHOOK_SECRET"]
         });
       }
+    }
+    const systemMailParts = [data.SYSTEM_MAIL_HTTP_URL, data.SYSTEM_MAIL_HTTP_TOKEN, data.SYSTEM_MAIL_FROM].filter(Boolean).length;
+    if (systemMailParts > 0 && systemMailParts < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "SYSTEM_MAIL_HTTP_URL, SYSTEM_MAIL_HTTP_TOKEN, and SYSTEM_MAIL_FROM must be set together",
+        path: ["SYSTEM_MAIL_HTTP_URL"]
+      });
+    }
+    if (data.SYSTEM_MAIL_HTTP_URL) {
+      rejectUnsafeOutboundUrl(ctx, data.NODE_ENV, data.SYSTEM_MAIL_HTTP_URL, "SYSTEM_MAIL_HTTP_URL");
     }
     if (data.LLM_BASE_URL) {
       const llmKey = data.LLM_API_KEY?.trim();

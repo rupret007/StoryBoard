@@ -41,6 +41,22 @@ export class ManagerAssistantService {
       throw new BadRequestException("Remove credentials from your question and ask again.");
     }
     const plan = classifyManagerAssistant(input.message);
+    if (plan.route === "weekly_plan") {
+      const weekly = await this.manager.weeklyPlan(artistId);
+      return {
+        answer: [weekly.headline, ...weekly.focusTasks.map((task) => `Do next: ${task.title}`)].join("\n"),
+        mode: "deterministic",
+        records: weekly.sections.flatMap((section) => section.items.map((item) => ({
+          id: item.approvalId,
+          label: `${section.label}: ${item.title}${item.ownerOnly && !isOwner ? " (owner approves)" : ""}`,
+          href: `/approvals#approval-${encodeURIComponent(item.approvalId)}`
+        }))),
+        proposals: [],
+        suggestGrokBot: false,
+        grokKind: plan.grokKind,
+        conversationId: null
+      };
+    }
     if (plan.route === "outside") {
       return {
         answer: "That needs a look outside this band's BandDuder records. Send it to Grok Bot, and an owner approves before anything leaves.",

@@ -38,6 +38,7 @@ import { GrokBotModule } from "./grokbot/grokbot.module";
 import { NetworkingModule } from "./networking/networking.module";
 import { AnalyticsModule } from "./observability/analytics.service";
 import { WaitlistModule } from "./waitlist/waitlist.module";
+import { SystemMailModule } from "./system-mail/system-mail.module";
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { WaitlistModule } from "./waitlist/waitlist.module";
     AnalyticsModule,
     AuthModule,
     MembershipsModule,
+    SystemMailModule,
     AuditModule,
     AutomationModule,
     IntegrationsModule,

@@ -124,3 +124,12 @@ test("OAuth and provider webhook callbacks stay CSRF-exempt", () => {
     true
   );
 });
+
+test("only the exact one-click unsubscribe POST can omit an Origin", () => {
+  const guard = new csrfMod.CsrfOriginGuard(config({ NODE_ENV: "production", WEB_URL: "https://app.example.test" }));
+  const check = (method, url) => guard.canActivate(httpContext({ method, url, headers: {} }));
+  assert.equal(check("POST", "/public/unsubscribe?token=example"), true);
+  for (const [method, path] of [["PATCH", "/notification-preferences"], ["POST", "/public/unsubscribe/other"], ["PATCH", "/public/unsubscribe"]]) {
+    assert.throws(() => check(method, path), (error) => error.getStatus() === 403);
+  }
+});

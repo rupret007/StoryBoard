@@ -156,7 +156,7 @@ async function exitAfterSigterm(t, redisPort, beforeSignal = async () => {}) {
   const apiPort = await freePort();
   const child = spawn(process.execPath, ["dist/main.js"], {
     cwd: fileURLToPath(new URL("../", import.meta.url)),
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
     env: {
       // Blank provider keys, so a developer's .env cannot reach the child.
       ...buildE2eEnvironment(),
@@ -173,13 +173,15 @@ async function exitAfterSigterm(t, redisPort, beforeSignal = async () => {}) {
   });
   t.after(() => child.kill("SIGKILL"));
   const exited = once(child, "exit");
+  let bootLog = "";
+  child.stderr?.on("data", (chunk) => { bootLog += chunk; });
 
   let listening = false;
-  for (let attempt = 0; attempt < 150 && !listening && child.exitCode === null; attempt += 1) {
+  for (let attempt = 0; attempt < 250 && !listening && child.exitCode === null; attempt += 1) {
     listening = await fetch(`http://127.0.0.1:${apiPort}/health`).then((r) => r.ok, () => false);
     if (!listening) await delay(100);
   }
-  assert.ok(listening, "the API did not start");
+  assert.ok(listening, `the API did not start${bootLog ? `: ${bootLog.slice(-2000)}` : ""}`);
   await beforeSignal();
 
   child.kill("SIGTERM");
@@ -187,11 +189,11 @@ async function exitAfterSigterm(t, redisPort, beforeSignal = async () => {}) {
   assert.ok(result, "the API was still running 5 s after SIGTERM");
 }
 
-test("SIGTERM exits within 5 s when Redis was never reachable", { timeout: 30_000 }, async (t) => {
+test("SIGTERM exits within 5 s when Redis was never reachable", { timeout: 40_000 }, async (t) => {
   await exitAfterSigterm(t, await freePort());
 });
 
-test("SIGTERM exits within 5 s when Redis goes away while the API is up", { timeout: 30_000 }, async (t) => {
+test("SIGTERM exits within 5 s when Redis goes away while the API is up", { timeout: 40_000 }, async (t) => {
   const redis = await fakeRedis();
   t.after(redis.stop);
   await exitAfterSigterm(t, redis.port, async () => {

@@ -141,3 +141,14 @@ export function deterministicManagerWorkSequence(tasks: ManagerWorkSequenceTaskI
 export function managerQuestionAsksAboutWorkSequence(question: string) {
   return /\b(prerequisite|dependenc(?:y|ies)|what (?:can|should) (?:we|i) (?:start|do) now|ready now|work sequence|order of work|what unlocks|do first|before (?:we|i)|waiting on another task)\b/i.test(question);
 }
+
+/** The few tasks the weekly plan puts beside the drafts: actionable now, overdue first. */
+export function managerWeeklyFocusTasks(sequence: Pick<ManagerWorkSequence, "readyNow">, limit = 3) {
+  return sequence.readyNow.slice(0, limit).map((item) => ({
+    taskId: item.taskId,
+    title: item.title,
+    dueAt: item.dueAt,
+    overdue: item.overdue,
+    reason: item.reason
+  }));
+}

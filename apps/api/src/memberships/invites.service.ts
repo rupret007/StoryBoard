@@ -13,8 +13,10 @@ import { AuthService } from "../auth/auth.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import {
   ArtistMembershipRole,
+  InviteDeliveryChannel,
   MembershipInviteStatus
 } from "../generated/prisma/enums";
+import { SystemMailService } from "../system-mail/system-mail.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 
@@ -30,7 +32,8 @@ export class InvitesService {
     private readonly roles: RolePolicyService,
     private readonly auth: AuthService,
     private readonly config: ConfigService,
-    private readonly queue: StoryboardQueueService
+    private readonly queue: StoryboardQueueService,
+    private readonly systemMail: SystemMailService
   ) {}
 
   private expiryMs(): number {
@@ -44,7 +47,9 @@ export class InvitesService {
     role: ArtistMembershipRole;
     actorOperatorId: string;
     actorLabel: string;
-  }): Promise<{ inviteId: string; token: string; expiresAt: Date }> {
+    /** Explicit owner opt-in. A system mail request never uses band Gmail. */
+    sendViaSystemMail?: boolean;
+  }): Promise<{ inviteId: string; token: string; expiresAt: Date; deliveryChannel?: InviteDeliveryChannel }> {
     const { artistId, actorOperatorId, actorLabel } = input;
     await this.roles.assertOwner(actorOperatorId, artistId);
 
@@ -102,6 +107,20 @@ export class InvitesService {
     const webUrl = this.config.getOrThrow<string>("WEB_URL");
     const acceptPath = `/onboarding?invite=${encodeURIComponent(rawToken)}`;
     const acceptUrl = `${webUrl.replace(/\/$/, "")}${acceptPath}`;
+    if (input.sendViaSystemMail) {
+      const deliveryChannel = await this.sendInviteThroughSystemMail({
+        inviteId: invite.id,
+        artistId,
+        email,
+        artistName: artist?.name ?? "BandDuder",
+        role: input.role,
+        acceptUrl,
+        expiresAt,
+        actorLabel,
+        actorOperatorId
+      });
+      return { inviteId: invite.id, token: rawToken, expiresAt, deliveryChannel };
+    }
     try {
       await this.queue.enqueueInviteSend({
         inviteId: invite.id,
@@ -116,6 +135,58 @@ export class InvitesService {
     }
 
     return { inviteId: invite.id, token: rawToken, expiresAt };
+  }
+
+  private async sendInviteThroughSystemMail(input: {
+    inviteId: string;
+    artistId: string;
+    email: string;
+    artistName: string;
+    role: ArtistMembershipRole;
+    acceptUrl: string;
+    expiresAt: Date;
+    actorLabel: string;
+    actorOperatorId: string;
+  }): Promise<InviteDeliveryChannel> {
+    const result = await this.systemMail.send({
+      to: input.email,
+      category: "invite",
+      subject: `You are invited to join ${input.artistName} on BandDuder`,
+      text: [
+        `You have been invited to join ${input.artistName} on BandDuder as ${input.role}.`,
+        "",
+        `Accept the invitation: ${input.acceptUrl}`,
+        "",
+        `This link expires on ${input.expiresAt.toISOString().slice(0, 10)}. Sign in with this email address to accept it.`,
+        "If you were not expecting this, you can ignore this message."
+      ].join("\n")
+    });
+    const channel = result.status === "sent"
+      ? result.adapter === "mock" ? InviteDeliveryChannel.mock : InviteDeliveryChannel.system_mail
+      : result.status === "failed" ? InviteDeliveryChannel.failed : InviteDeliveryChannel.skipped;
+    const action = channel === "system_mail" ? "system_mail_sent" : channel === "mock" ? "system_mail_mock" : "system_mail_unavailable";
+    try {
+      await this.prisma.client.artistMembershipInvite.update({
+        where: { id: input.inviteId, artistId: input.artistId },
+        data: {
+          deliveryChannel: channel,
+          deliveredAt: channel === "system_mail" ? new Date() : null,
+          deliveryLastError: result.status === "sent" ? null : result.reason
+        }
+      });
+      await this.audit.log({
+        artistId: input.artistId,
+        aggregateType: "membership_invite",
+        aggregateId: input.inviteId,
+        action: `membership_invite.${action}`,
+        actorLabel: input.actorLabel,
+        actorOperatorId: input.actorOperatorId,
+        metadata: { channel, outcome: result.status }
+      });
+    } catch {
+      /* The invite is already valid. Never retry a potentially delivered email. */
+    }
+    return channel;
   }
 
   async listPending(artistId: string, actorOperatorId: string) {

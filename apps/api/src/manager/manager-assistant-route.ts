@@ -1,8 +1,9 @@
 import { asksToChangeDealOrHold, asksToChangeRecords, type StructuredCommandIntent } from "@storyboard/shared";
+import { managerQuestionAsksForWeeklyPlan } from "./manager-plan";
 import { askIntent } from "./ask-storyboard-answer";
 
 export type AssistantRoutePlan = {
-  route: "ask" | "command" | "chat" | "outside";
+  route: "weekly_plan" | "ask" | "command" | "chat" | "outside";
   commandIntent: StructuredCommandIntent | null;
   commandPayload?: Record<string, number>;
   suggestGrokBot: boolean;
@@ -21,6 +22,9 @@ export function classifyManagerAssistant(message: string): AssistantRoutePlan {
   const lowered = text.toLowerCase();
   const grokKind = outsideCall.test(text) ? "other" as const : "research" as const;
   let suggestGrokBot = outsideCall.test(text) || outsideWeb.test(text);
+  if (managerQuestionAsksForWeeklyPlan(text) && !suggestGrokBot && !/^(?:please\s+)?(?:remember|note|save|keep in mind)\b/i.test(text)) {
+    return { route: "weekly_plan", commandIntent: null, suggestGrokBot: false, grokKind };
+  }
   const command = matchCommand(lowered, text);
   if (command) {
     if (command.intent === "research_booking_intel" || command.intent === "enqueue_research_refresh") suggestGrokBot = true;
