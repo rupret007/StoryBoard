@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { FixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
+import { RedisFixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
 
 /**
  * One operator can chat quickly, and a Playwright pass may ask several questions
@@ -8,8 +8,8 @@ import { FixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
 export const MANAGER_ASSISTANT_RATE_LIMIT = { limit: 60, windowMs: 60_000, maxKeys: 10_000 };
 
 @Injectable()
-export class ManagerAssistantRateLimiter extends FixedWindowRateLimiter {
+export class ManagerAssistantRateLimiter extends RedisFixedWindowRateLimiter {
   constructor() {
-    super(MANAGER_ASSISTANT_RATE_LIMIT);
+    super("assistant", MANAGER_ASSISTANT_RATE_LIMIT);
   }
 }

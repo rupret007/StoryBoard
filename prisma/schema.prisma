@@ -577,6 +577,7 @@ model CalendarFeedToken {
 }
 
 model Artist {
+  aiUsageDaily                ArtistAiUsageDaily[]
   id                          String                       @id @default(cuid())
   name                        String
   slug                        String                       @unique
@@ -2291,7 +2292,22 @@ model WorkflowNotification {
   @@index([artistId, createdAt])
 }
 
-// Global provider-call budget shared by all bands and API processes.
+model ArtistAiUsageDaily {
+  id           String   @id @default(cuid())
+  artistId     String
+  day          DateTime @db.Date
+  feature      String
+  calls        Int      @default(0)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  artist       Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@unique([artistId, day, feature])
+}
+
+// Historical global caption usage, retained for existing installations.
 model SocialCaptionDailyUsage {
   day   DateTime @id @db.Date
   calls Int

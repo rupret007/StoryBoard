@@ -439,7 +439,7 @@ test("another band's name on Venues stays in the switcher, and booking inbox doe
   assert.match(textOf(switcher), /Rad Dad/);
   assert.match(textOf(switcher), /Stalemate/);
 
-  const inbox = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  const inbox = readFileSync(new URL("../src/app/(app)/booking-inbox/tab.tsx", import.meta.url), "utf8");
   assert.match(inbox, /artistId/);
   assert.doesNotMatch(inbox, /artistName/);
   assert.doesNotMatch(inbox, /memberships/);

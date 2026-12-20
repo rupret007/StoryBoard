@@ -1,3 +1,4 @@
+import { DailyAiLimitError, reserveAiUsage } from "../common/artist-ai-usage";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
@@ -123,7 +124,7 @@ export class ManagerDigestService {
       .map((task) => ({ id: task.id, title: task.title, dueOn: bandToday(task.dueAt!, zone) }))
       .filter((task) => task.dueOn <= tomorrow);
     weekly.needsYou = pickWeeklyNeedsYou(list.items);
-    weekly.summary = await this.summarize(weekly, settings?.aiEnabled ?? false);
+    weekly.summary = await this.summarize(artistId, weekly, settings?.aiEnabled ?? false);
     const combined = viewer?.role === ArtistMembershipRole.owner && viewer.operatorId
       ? await this.combinedForOwner(artistId, viewer.operatorId, now, weekly)
       : null;
@@ -604,7 +605,7 @@ export class ManagerDigestService {
     return combineWeeklyReports([current, ...others], now);
   }
 
-  private async summarize(report: WeeklyManagerReport, aiEnabled: boolean): Promise<string> {
+  private async summarize(artistId: string, report: WeeklyManagerReport, aiEnabled: boolean): Promise<string> {
     const fallback = formatWeeklyReportParagraph({
       artistName: report.artistName,
       counts: report.counts,
@@ -619,11 +620,12 @@ export class ManagerDigestService {
     }
     let clientOptions: ReturnType<typeof openAiSdkOptions>;
     try {
-      clientOptions = openAiSdkOptions(config);
+      clientOptions = openAiSdkOptions(config, { maxRetries: 0 });
     } catch {
       report.summarySource = "deterministic";
       return fallback;
     }
+    const record = await reserveAiUsage(this.prisma, config, artistId, "manager");
     try {
       const OpenAI = (await import("openai")).default;
       const client = new OpenAI(clientOptions);
@@ -640,12 +642,14 @@ export class ManagerDigestService {
           upcomingAdvance: report.lists.upcomingAdvance.length
         })
       });
+      await record(response.usage);
       const text = response.output_text?.trim() ?? "";
       if (text && text.length <= 700) {
         report.summarySource = "manager_ai";
         return text;
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DailyAiLimitError) throw error;
       /* keep the numbers-only paragraph */
     }
     report.summarySource = "deterministic";

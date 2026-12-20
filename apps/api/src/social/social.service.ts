@@ -155,6 +155,7 @@ export class SocialService {
       ? voiceRow.confirmedFacts.filter((row): row is string => typeof row === "string")
       : [];
     const drafted = await this.captions.draft({
+      artistId,
       voice: voice.voiceKey,
       note: input.note,
       mediaKind,

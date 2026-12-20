@@ -70,7 +70,7 @@ test("viewers only read; no voice disables preparing; errors and load failures a
 });
 
 test("the inbox page loads quiet venues separately and the copy stays neutral", () => {
-  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/tab.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<QuietVenuesView>\("\/quiet-venues", \{ cache: "no-store", artistId \}\)/);
   assert.match(page, /catch \{\n\s*quietLoadError = true;/);
   assert.match(page, /<QuietVenuesCard key=\{`quiet-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} canManage=\{canManage\} view=\{quiet\} loadError=\{quietLoadError\} \/>/);

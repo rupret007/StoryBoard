@@ -134,13 +134,13 @@ user-supplied fact is true; the owner must review every caption.
 Facebook is longer; YouTube is a title plus description.
 
 Caption SDK calls have a 30-second timeout and no retries. Before each call,
-`SocialCaptionDailyUsage` atomically reserves one attempt across all bands and
+`ArtistAiUsageDaily` atomically reserves one attempt for the active band across
 API processes using the database's UTC day. `SOCIAL_CAPTION_DAILY_CALL_LIMIT`
 defaults to 100; zero disables calls. Failed, rate-limited, timed-out, or invalid
 responses consume their reservation. A missing migration, unavailable database,
 invalid setting, or exhausted cap blocks generation with no fallback draft.
 Disabled/unconfigured LLM templates do not consume a call. Apply the forward
-`20261016010000_social_caption_daily_budget` migration before enabling drafting.
+`20261219210000_artist_ai_usage_daily` migration before enabling drafting.
 This cap covers Social caption calls; it does not change Manager chat budgets.
 
 | Platform | How Phase 1 sends the file |

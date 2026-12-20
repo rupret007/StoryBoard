@@ -17,7 +17,19 @@ const actionCopy: Record<LocalAction, string> = {
   archive: "Archived"
 };
 
-export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) {
+type FollowUpReview = {
+  message: { to: string; subject: string; body: string };
+  sendOnExecution: boolean;
+  busy: boolean;
+  error: string | null;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+export function ApprovalPreviewSheet({ artistId, followUp }: {
+  artistId: string | null;
+  followUp?: FollowUpReview;
+}) {
   const [open, setOpen] = useState(false);
   const [queue, setQueue] = useState<ApprovalWorkQueue | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -26,10 +38,11 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
   const [hidden, setHidden] = useState<Record<string, LocalAction>>({});
 
   useEffect(() => {
+    if (followUp) return;
     const onOpen = () => setOpen(true);
     window.addEventListener(OPEN_APPROVAL_PREVIEW_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_APPROVAL_PREVIEW_EVENT, onOpen);
-  }, []);
+  }, [followUp]);
 
   useEffect(() => {
     if (!open) return;
@@ -77,6 +90,27 @@ export function ApprovalPreviewSheet({ artistId }: { artistId: string | null }) 
     };
     setPending((current) => ({ ...current, [id]: { action, change } }));
     showUndoToast(change);
+  }
+
+  if (followUp) {
+    const { message, busy, onClose, onConfirm, error } = followUp;
+    return (
+      <BottomSheet open onOpenChange={(next) => { if (!next && !busy) onClose(); }}
+        title="Approval preview" description="Review Duder’s follow-up. Approval alone sends nothing.">
+        <div className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]" data-testid="approval-preview-sheet">
+          <p className="text-[var(--text-secondary)]">To {message.to}</p>
+          <p className="font-semibold">{message.subject}</p>
+          <p className="whitespace-pre-wrap leading-relaxed">{message.body}</p>
+          <p className="text-[var(--text-secondary)]">{followUp.sendOnExecution
+            ? "Sending requires a separate action in Approvals."
+            : "Creating the Gmail draft is a separate step in Approvals."}</p>
+          {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
+          <button type="button" className="sb-btn-primary w-full" disabled={busy || !artistId} onClick={onConfirm}>
+            {busy ? "Approving…" : "Confirm approval"}
+          </button>
+        </div>
+      </BottomSheet>
+    );
   }
 
   const cards = (queue?.pendingDecision ?? []).filter((item) => !hidden[item.id]);

@@ -48,7 +48,7 @@ const fixture = {
 
 async function renderInbox({ responses = {}, accessFails = false } = {}) {
   const requests = [];
-  const { default: InboxPage } = loadWebModule("../src/app/(app)/booking-inbox/page.tsx", {
+  const { default: InboxPage } = loadWebModule("../src/app/(app)/booking-inbox/tab.tsx", {
     imports: {
       "@storyboard/ui": { PageHeader: () => null },
       "@/lib/api-server": {

@@ -12,6 +12,7 @@ const load = async (path) => {
 const captions = await load("social/social-caption.service.js");
 
 const input = {
+  artistId: "band-a",
   voice: "stalemate",
   note: "Manic live at Burlington, Friday.",
   mediaKind: "video",

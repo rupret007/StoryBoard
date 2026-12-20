@@ -313,7 +313,7 @@ test("caption budget and validation failures cannot persist a drop or prepare an
           $queryRaw: async () => {
             budgetCalls++;
             if (scenario.budgetError) throw new Error("synthetic-private budget storage failure");
-            return scenario.budgetRows ?? [{ calls: 1 }];
+            return scenario.budgetRows ?? [{ id: "row-a", calls: 1 }];
           }
         }
       };

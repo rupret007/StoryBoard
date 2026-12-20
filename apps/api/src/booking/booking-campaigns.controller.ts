@@ -72,6 +72,17 @@ export class BookingCampaignsController {
     return this.followUps.list(await this.artistId(operator.id, req, artistHeader), new Date(), operator.id);
   }
 
+  @Get("follow-ups/today")
+  async today(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    const rows = await this.followUps.list(artistId, new Date(), operator.id, true);
+    return rows.filter((row) => row.preview);
+  }
+
   /** Band follow-up spacing. Defaults to 7 then 14 days. Read-only for every member. */
   @Get("follow-ups/cadence")
   async followUpCadence(

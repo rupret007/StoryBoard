@@ -228,7 +228,7 @@ test("bad fees, missing email, viewers, failures and empty lists are honest", as
 });
 
 test("the inbox page loads deals separately and copy stays neutral", () => {
-  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/app/(app)/booking-inbox/tab.tsx", import.meta.url), "utf8");
   assert.match(page, /serverApiFetch<DealFlowItem\[\]>\("\/deal-flow", \{ cache: "no-store", artistId \}\)/);
   assert.match(page, /catch \{\n\s*dealsLoadError = true;/);
   assert.match(page, /<DealFlowPanel key=\{`deals-\$\{artistId \?\? "unverified"\}`\} artistId=\{artistId\} canManage=\{canManage\} deals=\{deals\} loadError=\{dealsLoadError\} \/>/);

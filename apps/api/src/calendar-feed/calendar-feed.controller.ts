@@ -46,8 +46,8 @@ export class CalendarFeedPublicController {
     reply.headers(calendarFeedPrivacyHeaders);
     // Checked before any token parsing or lookup, so the limited response is identical for valid and invalid links.
     // The key is the socket address (trustProxy is off, so forwarded headers cannot pick the bucket).
-    if (!this.limiter.allow(req.ip)) {
-      reply.header("Retry-After", String(this.limiter.retryAfterSeconds(req.ip)));
+    if (!await this.limiter.allow(req.ip)) {
+      reply.header("Retry-After", String(await this.limiter.retryAfterSeconds(req.ip)));
       throw new HttpException("Too Many Requests", HttpStatus.TOO_MANY_REQUESTS);
     }
     const calendar = await this.feed.read(token);
