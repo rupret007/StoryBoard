@@ -154,8 +154,9 @@ test("A2 demo login", ({ session }) => {
 
 /** A signed-in page is ready when it stayed put, rendered, and loaded its data. */
 async function expectSignedInPage(page: Page, pathname: string) {
-  const landed = new URL(page.url()).pathname;
-  if (landed !== pathname) throw new Error(`landed on ${landed}`);
+  const expected = new URL(pathname, baseUrl);
+  const actual = new URL(page.url());
+  if (actual.pathname !== expected.pathname || (expected.search && actual.search !== expected.search)) throw new Error(`landed on ${actual.pathname}${actual.search}`);
   await page.locator("main").first().waitFor({ timeout: 10_000 });
   if (await page.getByText("Sign in to BandDuder").count()) throw new Error("shows the sign-in gate");
   if (await page.getByText(/could not be loaded|could not be verified|could not be checked/i).count()) {
