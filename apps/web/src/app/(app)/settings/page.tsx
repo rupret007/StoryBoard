@@ -1,3 +1,4 @@
+import { PlanUsageCard } from "@/components/plan-usage-card";
 import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
 import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { NotificationsClient } from "@/app/(app)/notifications/notifications-client";
@@ -73,6 +74,7 @@ export default async function SettingsPage() {
         <WorkflowNotificationsStrip artistId={activeArtistId} />
         <IntegrationStatusStrip artistId={activeArtistId} canConnectGoogle={isOwner} />
       </section>
+      <PlanUsageCard key={activeArtistId} artistId={activeArtistId} />
       <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />
     </div>
   );

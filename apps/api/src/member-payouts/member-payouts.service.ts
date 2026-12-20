@@ -1,3 +1,4 @@
+import { requireFeature } from "../plan/entitlements";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { bandToday, isValidIanaTimeZone, memberPayoutDateProblem, type MemberPayoutRecordInput } from "@storyboard/shared";
 import type { Prisma } from "../generated/prisma/client";
@@ -110,6 +111,7 @@ export class MemberPayoutsService {
 
   /** Record that a member was paid their share of a finalized settlement. */
   async record(artistId: string, settlementId: string, bandMemberId: string, input: MemberPayoutRecordInput, actor: Actor, now = new Date()) {
+    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     await this.serializable(async (tx) => {
       const row = await this.lockSplit(tx, artistId, settlementId, bandMemberId);
       if (row.settlement.status !== SettlementStatus.finalized || !row.settlement.finalizedAt) {
@@ -135,6 +137,7 @@ export class MemberPayoutsService {
 
   /** Owner-only: take back a payout recorded by mistake. */
   async undo(artistId: string, settlementId: string, bandMemberId: string, actor: Actor) {
+    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     await this.serializable(async (tx) => {
       const row = await this.lockSplit(tx, artistId, settlementId, bandMemberId);
       if (!row.paidAt) throw new BadRequestException(`${row.bandMember.name} is not recorded as paid for this show.`);

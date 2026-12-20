@@ -1,12 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { ServiceUnavailableException } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
-import {
-  bandLimitsSchema, bandQuotaOverridesSchema, managerDailyCallLimitSchema, managerDailyTokenLimitSchema,
-  socialCaptionDailyCallLimitSchema
-} from "../config/env.validation";
-import { appendUsage } from "./usage-event";
+import { dailyQuotas, readGrant } from "../plan/entitlements";
 import type { PrismaService } from "../prisma/prisma.service";
+import { appendUsage } from "./usage-event";
 
 export const AI_LIMIT_REACHED = "Daily limit reached for this band. Try again after midnight UTC. No draft was created.";
 export const AI_LIMIT_UNAVAILABLE = "This band's daily AI limit could not be verified. No draft was created.";
@@ -28,17 +25,10 @@ export async function reserveAiUsage(
 ) {
   try {
     if (!artistId) throw new Error("Missing artist");
-    const plan = await prisma.client.artistPlan.findUnique({ where: { artistId }, select: { limits: true } });
-    const override = {
-      ...(plan ? bandLimitsSchema.parse(plan.limits) : {}),
-      ...bandQuotaOverridesSchema.parse(config.get("AI_QUOTA_OVERRIDES"))[artistId]
-    };
-    const limit = feature === "manager"
-      ? override.managerCalls ?? managerDailyCallLimitSchema.parse(config.get("MANAGER_DAILY_CALL_LIMIT"))
-      : override.captionCalls ?? socialCaptionDailyCallLimitSchema.parse(config.get("SOCIAL_CAPTION_DAILY_CALL_LIMIT"));
-    const tokens = feature === "manager"
-      ? override.managerTokens ?? managerDailyTokenLimitSchema.parse(config.get("MANAGER_DAILY_TOKEN_LIMIT"))
-      : null;
+    const grant = await readGrant(prisma.client, artistId);
+    const quotas = dailyQuotas(grant, config, artistId);
+    const limit = feature === "manager" ? quotas.managerCalls : quotas.captionCalls;
+    const tokens = feature === "manager" ? quotas.totalTokens : null;
     if (limit < calls || tokens === 0) throw new DailyAiLimitError(AI_LIMIT_REACHED);
 
     // The event and counter commit together. A denied reservation returns no

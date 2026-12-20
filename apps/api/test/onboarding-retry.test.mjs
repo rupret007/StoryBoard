@@ -10,7 +10,7 @@ const serializationFailure = () => Object.assign(new Error("TransactionWriteConf
   cause: { originalCode: "40001", kind: "TransactionWriteConflict" }
 });
 
-function fixture({ commitFailures = [], roles = [], counts = [], auditFailureAt } = {}) {
+function fixture({ ownsFree = false, commitFailures = [], roles = [], counts = [], auditFailureAt } = {}) {
   let state = { artists: [], memberships: [], audits: [] };
   const cookies = [];
   let attempts = 0;
@@ -32,6 +32,12 @@ function fixture({ commitFailures = [], roles = [], counts = [], auditFailureAt 
           }
         },
         artistMembership: {
+          findFirst: async ({ where }) => {
+            assert.equal(where.operatorId, "operator");
+            assert.equal(where.role, "owner");
+            assert.equal(where.artist.plan.plan.equals, "free");
+            return ownsFree ? { id: "owned" } : null;
+          },
           findUnique: async ({ where }) => {
             ownerChecks++;
             assert.deepEqual(where, { operatorId_artistId: { operatorId: "operator", artistId: "source-band" } });
@@ -89,6 +95,7 @@ for (const [name, failure] of [
     assert.equal(result.artistId, "band-attempt-2");
     assert.deepEqual(f.stats(), { attempts: 2, ownerChecks: 2, firstBandChecks: 0, auditCalls: 4 });
     assert.equal(f.state().artists.length, 1);
+    assert.equal(f.state().artists[0].plan.create.plan, "free");
     assert.equal(f.state().memberships.length, 1);
     assert.equal(f.state().audits.length, 2);
     assert.equal(f.state().memberships[0].artistId, result.artistId);
@@ -150,4 +157,11 @@ test("unique conflicts remain a 409 without replaying the transaction", async ()
   await assert.rejects(f.additional, (error) => error.getStatus() === 409);
   assert.equal(f.stats().attempts, 1);
   assert.deepEqual(f.cookies, []);
+});
+
+test("an owner cannot claim another Free workspace", async () => {
+  const f = fixture({ ownsFree: true });
+  await assert.rejects(f.additional(), /already own a Free band/);
+  assert.equal(f.state().artists.length, 0);
+  assert.equal(f.cookies.length, 0);
 });

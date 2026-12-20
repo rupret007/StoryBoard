@@ -1,3 +1,4 @@
+import { requireFeature } from "../plan/entitlements";
 import {
   BadRequestException,
   Injectable,
@@ -75,6 +76,9 @@ export class MembershipsAdminService {
       }
     }
 
+    if ((row.role === "viewer" && role !== "viewer") || (row.role === "member" && role === "owner")) {
+      await requireFeature(this.prisma.client, artistId, "multi_member_roles");
+    }
     await this.prisma.client.artistMembership.update({
       where: { id: row.id },
       data: { role }

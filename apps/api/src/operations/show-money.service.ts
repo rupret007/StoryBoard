@@ -1,3 +1,4 @@
+import { requireFeature } from "../plan/entitlements";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   SETTLEMENT_SPLIT_BASIS_POINTS,
@@ -209,6 +210,7 @@ export class ShowMoneyService {
 
   /** Set every active member's default share at once, so they always total 100%. */
   async setMemberShares(artistId: string, input: MemberSharesInput, actor: Actor) {
+    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     await this.prisma.client.$transaction(async (tx) => {
       const db = tx as unknown as Db;
       const active = await db.bandMember.findMany({ where: { artistId, active: true }, select: { id: true } });

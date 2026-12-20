@@ -9,7 +9,7 @@ Cursor loads [`.cursor/rules/storyboard.mdc`](.cursor/rules/storyboard.mdc) on e
 1. **[docs/codex-handoff.md](docs/codex-handoff.md)** — current delivery state, file map, quality gate, boundaries.
 2. **[docs/developer-runbook.md](docs/developer-runbook.md)** — clone, env, Prisma, run, API tables.
 3. **[README.md](README.md)** — product overview, current features, workspace commands.
-4. **[DESIGN.md](DESIGN.md)** — before any UI, layout, or styling change. Tokens, type, 390px tap targets, and drafts-only outreach. Do not invent colors.
+4. **[DESIGN.md](DESIGN.md)** — before any UI, layout, or styling change. Tokens, type, 390px tap targets, and controlled-automation outreach defaults. Do not invent colors.
 
 ## Stack pins
 

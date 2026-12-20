@@ -1,3 +1,4 @@
+import { DEFAULT_NEW_BAND_PLAN_TIER } from "@storyboard/shared";
 import {
   BadRequestException,
   Injectable,
@@ -78,6 +79,13 @@ export class OnboardingService {
         if (owner?.role !== ArtistMembershipRole.owner) {
           throw new ForbiddenException("Only a band owner can create another workspace");
         }
+        // The serializable transaction retries concurrent claims on the same Free slot.
+        const free = await tx.artistMembership.findFirst({
+          where: { operatorId, role: ArtistMembershipRole.owner,
+            artist: { plan: { plan: { equals: "free", mode: "insensitive" } } } },
+          select: { id: true }
+        });
+        if (free) throw new ConflictException("You already own a Free band. Join the waitlist for another workspace.");
       } else if (await tx.artistMembership.count({ where: { operatorId } }) > 0) {
         throw new BadRequestException("Use Team to create another band workspace");
       }
@@ -89,7 +97,9 @@ export class OnboardingService {
         candidate = `${baseSlug}-${attempt}`;
       }
       if (attempt >= 50) throw new ConflictException("Could not allocate a unique slug");
-      const created = await tx.artist.create({ data: { name: trimmedName, slug: candidate } });
+      const created = await tx.artist.create({
+        data: { name: trimmedName, slug: candidate, plan: { create: { plan: DEFAULT_NEW_BAND_PLAN_TIER.toLowerCase() } } }
+      });
       const membership = await tx.artistMembership.create({
         data: { operatorId, artistId: created.id, role: ArtistMembershipRole.owner }
       });
