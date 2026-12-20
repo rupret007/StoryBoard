@@ -156,3 +156,12 @@ test("an unused personal account does not hide the band campaign warning", async
   assert.match(tree, /Reconnect band Gmail to verify its mailbox/);
   assert.doesNotMatch(tree, /Choose Use my Gmail/);
 });
+
+test("seeded shell status renders immediately and a missing seed still waits for the client read", async () => {
+  const seeded = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false } });
+  const initialStatus = { googleConnection: { status: "active", hasEncryptedSecrets: true, accountLabel: "band@example.test", scopes: ["https://www.googleapis.com/auth/gmail.compose"] } };
+  const tree = JSON.stringify(elements(seeded.render({ ...props, initialStatus })));
+  assert.match(tree, /Sending as band@example.test/);
+  const loading = fixture({ googleConnection: { status: "absent", hasEncryptedSecrets: false } });
+  assert.equal(loading.render(props), null);
+});

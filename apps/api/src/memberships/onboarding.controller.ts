@@ -35,9 +35,13 @@ export class OnboardingController {
     const membershipCount = await this.prisma.client.artistMembership.count({
       where: { operatorId: operator.id }
     });
+    const allowlist = this.signupPolicy.mode() === "allowlist";
     return {
       signupMode: this.signupPolicy.mode(),
-      canCreateFirstWorkspace: membershipCount === 0 && await this.signupPolicy.mayCreateFirstWorkspace(operator)
+      // Allowlist operators can open the code form; the code is claimed on create.
+      canCreateFirstWorkspace: membershipCount === 0 && (
+        allowlist || await this.signupPolicy.mayCreateFirstWorkspace(operator)
+      )
     };
   }
 
@@ -62,15 +66,24 @@ export class OnboardingController {
 
   @Post("artist")
   async createArtist(
-    @Body() body: { name?: string; slug?: string },
+    @Body() body: { name?: string; slug?: string; cohortCode?: string },
     @CurrentOperator() operator: RequestOperator,
     @Res({ passthrough: true }) reply: FastifyReply
   ) {
     const name = body?.name;
-    if (!name?.trim()) {
+    if (typeof name !== "string" || !name.trim()) {
       throw new BadRequestException("name required");
     }
-    if (!(await this.signupPolicy.mayCreateFirstWorkspace(operator))) {
+    if ((body.slug !== undefined && typeof body.slug !== "string") ||
+        (body.cohortCode !== undefined && (typeof body.cohortCode !== "string" || body.cohortCode.length > 128))) {
+      throw new BadRequestException("Invalid workspace details");
+    }
+    const cohortCode = body.cohortCode?.trim();
+    if (this.signupPolicy.mode() === "allowlist") {
+      if (!cohortCode) {
+        throw new ForbiddenException("Enter a valid, unexpired cohort code for your account.");
+      }
+    } else if (!(await this.signupPolicy.mayCreateFirstWorkspace(operator))) {
       throw new ForbiddenException("BandDuder is invite-only. Ask a band owner to send you an invitation link.");
     }
     const slug = body.slug?.trim();
@@ -79,6 +92,7 @@ export class OnboardingController {
       actorLabel: operator.email,
       name: name.trim(),
       ...(slug ? { slug } : {}),
+      ...(cohortCode ? { cohortCode } : {}),
       reply
     });
     this.analytics?.captureFor(operator, created.artistId, "band_created", { first: true });

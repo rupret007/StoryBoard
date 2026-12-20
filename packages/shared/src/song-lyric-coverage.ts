@@ -1,4 +1,4 @@
-import { isStrictHttpsUrl } from "@storyboard/shared";
+import { isStrictHttpsUrl } from "./operator-href";
 
 function hasLyricDocControlChar(value: string) {
   for (let index = 0; index < value.length; index += 1) {

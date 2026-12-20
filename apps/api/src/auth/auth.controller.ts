@@ -116,12 +116,18 @@ export class AuthController {
   @UseGuards(SessionAuthGuard)
   async me(
     @CurrentOperator() operator: RequestOperator,
-    @Req() req: FastifyRequest
+    @Req() req: FastifyRequest,
+    @Query("shell") shell?: string
   ) {
     const session = req.storyboardSession ?? null;
     const me = await this.auth.getMe(operator.id, session);
-    // Added only for Dev login, so the web app can tag that activity as demo in analytics.
-    return operator.devBypass === true ? { ...me, devLogin: true as const } : me;
+    // Only the active membership returned by getMe can supply shell data.
+    const artistId = me.currentArtistId ?? me.memberships[0]?.artistId;
+    return {
+      ...me,
+      ...(operator.devBypass ? { devLogin: true } : {}),
+      ...(shell === "1" && artistId ? { shell: await this.auth.shell(operator, artistId) } : {})
+    };
   }
 
   @Post("session/artist")

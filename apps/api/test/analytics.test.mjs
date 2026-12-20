@@ -200,7 +200,7 @@ test("sign-in, band created and band joined are recorded after the action succee
 
   const onboarding = new OnboardingController(
     { createFirstArtist: async () => ({ artistId: REAL, slug: "real-band" }), createAdditionalArtist: async () => ({ artistId: DEMO, slug: "x" }) },
-    { mayCreateFirstWorkspace: async () => true }, {}, { resolveArtistId: async () => REAL }, analytics
+    { mode: () => "invite_only", mayCreateFirstWorkspace: async () => true }, {}, { resolveArtistId: async () => REAL }, analytics
   );
   assert.deepEqual(await onboarding.createArtist({ name: "Example Band" }, operator, {}), { artistId: REAL, slug: "real-band" });
   await onboarding.createAdditionalArtist({ name: "Second Band", sourceArtistId: REAL }, operator, {});

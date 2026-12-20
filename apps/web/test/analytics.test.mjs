@@ -143,9 +143,7 @@ test("the signed-in layout identifies demo workspaces and dev logins as demo", a
         "@/components/onboarding-gate": {},
         "@/components/sign-in-gate": {},
         "@/lib/api-server": {
-          serverApiFetch: async (path) => path === "/auth/me"
-            ? { operator: { id: USER, email: "booker@venue.example", name: "Travis" }, memberships: [{ artistId: BAND, role: "member", artistName: "Example", artistSlug: slug }], currentArtistId: BAND, devLogin }
-            : { approvalAttention: null }
+          serverSession: async () => ({ operator: { id: USER, email: "booker@venue.example", name: "Travis" }, memberships: [{ artistId: BAND, role: "member", artistName: "Example", artistSlug: slug }], currentArtistId: BAND, devLogin })
         }
       },
       globals: { process: { env: {} } }

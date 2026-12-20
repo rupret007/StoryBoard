@@ -23,8 +23,11 @@ const statusLabel: Record<string, string> = {
 const rowLink = "flex min-h-11 min-w-0 flex-col justify-center py-2 wrap-anywhere hover:text-[var(--accent)]";
 
 type Stamped = { createdAt?: string | null; updatedAt?: string | null; manualSendReportedAt?: string | null };
-export type PitchedCampaign = Omit<BookingCampaign, "recipients"> & Stamped & {
-  recipients?: Array<BookingCampaignRecipient & Stamped>;
+export type PitchedCampaign = Pick<BookingCampaign, "id" | "name"> & Stamped & {
+  recipients?: Array<Pick<BookingCampaignRecipient, "id" | "status"> & Stamped & {
+    prospect?: { name: string; city: string } | null;
+    contact?: { fullName: string } | null;
+  }>;
 };
 
 function recordedAt(row: object, key: "createdAt" | "updatedAt" | "manualSendReportedAt") {

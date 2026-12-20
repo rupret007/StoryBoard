@@ -3089,6 +3089,8 @@ model WaitlistSignup {
   status           String   @default("waiting")
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+  inviteCodes      CohortInviteCode[]
+
   @@map("waitlist_signups")
 }
 
@@ -3105,4 +3107,30 @@ model NotificationPreference {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
   operator             Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+}
+
+model WaitlistCohort {
+  id        String             @id @default(uuid())
+  name      String
+  createdAt DateTime           @default(now())
+  codes     CohortInviteCode[]
+
+  @@map("waitlist_cohorts")
+}
+
+model CohortInviteCode {
+  id               String          @id @default(uuid())
+  codeHash         String          @unique
+  maxUses          Int             @default(1)
+  usedCount        Int             @default(0)
+  expiresAt        DateTime
+  createdAt        DateTime        @default(now())
+  cohortId         String
+  cohort           WaitlistCohort  @relation(fields: [cohortId], references: [id], onDelete: Restrict)
+  waitlistSignupId String?
+  waitlistSignup   WaitlistSignup? @relation(fields: [waitlistSignupId], references: [id], onDelete: Restrict)
+
+  @@index([cohortId])
+  @@index([waitlistSignupId])
+  @@map("cohort_invite_codes")
 }

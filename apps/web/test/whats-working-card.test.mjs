@@ -84,7 +84,6 @@ test("a failed or mismatched load says so instead of showing an empty or wrong b
 
 test("the dashboard reads What's working for the active band only and checks the answer's band", () => {
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /serverApiFetch<WhatsWorkingView>\("\/manager\/today\/whats-working", options\)/);
-  assert.match(page, /workingResult.value\?\.artistId === activeBandId/);
+  assert.match(page, /home.whatsWorking.artistId === activeBandId/);
   assert.match(page, /<WhatsWorkingCard snapshot=\{whatsWorking\} loadError=\{whatsWorkingLoadError\} \/>/);
 });

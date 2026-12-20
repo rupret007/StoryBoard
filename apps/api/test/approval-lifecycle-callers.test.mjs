@@ -133,7 +133,8 @@ test("dashboard stats retain pendingApprovals and add the complete approval atte
       task: {
         findMany: async () => [
           { status: "todo", dueAt: new Date("2020-01-01T00:00:00.000Z") }
-        ]
+        ],
+        count: async ({ where }) => where.dueAt ? 1 : 1
       }
     }
   };

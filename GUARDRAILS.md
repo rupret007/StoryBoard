@@ -111,3 +111,59 @@ A paused band must not consume an AI call, must not retry skipped jobs, and must
 The monthly What Worked proof is a draft pending owner approval. It must not include band names, member names, venue names, or emails, and it must never auto-publish.
 
 **Guardrail:** `apps/api/test/round10-pilot-readiness.test.mjs` builds a proof from numbers plus identity fixtures and asserts the snippet contains none of those strings, is marked draft, and is not published.
+
+## Round 7
+
+### Home Gmail banner still loads when the shell seed is missing
+
+Round 7 seeded `ConnectGmailBanner` from `/auth/me?shell=1`. Making `initialStatus` required, and skipping the mount fetch, crashed tests that omitted the seed and left the banner blank when the shell snapshot had no Gmail status.
+
+**Guardrail:** `apps/web/test/connect-gmail-banner.test.mjs` requires a seeded status to render immediately and a missing seed to wait for the client read. `apps/web/test/round7-home-guardrails.test.mjs` keeps the loading return and the seeded-skip fetch in source.
+
+### Dashboard stats fixtures must expose `task.count`
+
+Home metrics switched overdue work from `findMany` to `count`. Approval-lifecycle callers failed with `db.task.count is not a function`.
+
+**Guardrail:** `apps/api/test/approval-lifecycle-callers.test.mjs` stubs `task.count` on the dashboard stats fixture.
+
+### Allowlist is a valid `SIGNUP_MODE`
+
+Env validation and signup-policy tests still treated `allowlist` as unknown after the mode was added.
+
+**Guardrail:** `apps/api/test/signup-policy.test.mjs` accepts `invite_only`, `allowlist`, and `open`, and rejects unknown values such as `invite`. Allowlist eligibility may open the first-workspace form; creating that workspace still requires a valid code.
+
+### Invite-only first-workspace creation still fails before any write
+
+Removing the controller precheck made invite-only `POST /onboarding/artist` skip `ForbiddenException` until later.
+
+**Guardrail:** `apps/api/src/memberships/onboarding.controller.ts` still calls `mayCreateFirstWorkspace` outside allowlist mode. `apps/api/test/allowlist-cohorts.test.mjs` asserts that source check, and allowlist requests without a code fail before `createFirstArtist`.
+
+### Weekly summary helpers cannot hide the service constructor from ESM `import()`
+
+Exporting `weeklyRecommendations` from `weekly-summary.service.ts` made SWC emit getter exports. Node ESM `import()` then saw `WeeklySummaryService` as not a constructor.
+
+**Guardrail:** `apps/api/test/cjs-named-exports.test.mjs` requires `weekly-summary.service.ts` to export only the service class and requires `WeeklySummaryService` to be a function after `import()`. Shared recommendation copy lives in `weekly-recommendations.ts`.
+
+### Onboarding analytics stubs must implement `SignupPolicyService.mode()`
+
+`OnboardingController.createArtist` now branches on `signupPolicy.mode()`. The analytics stub omitted `mode`, so band-created analytics failed.
+
+**Guardrail:** `apps/api/test/analytics.test.mjs` stubs `mode()` on the onboarding policy. `apps/api/test/allowlist-cohorts.test.mjs` asserts the controller reads `this.signupPolicy.mode()`.
+
+### Cohort codes store hashes and cannot overspend under concurrent claims
+
+Allowlist first-workspace creation spends a cohort invite. Plaintext storage, a missing usage check, or a non-atomic claim would let two operators share one use.
+
+**Guardrail:** `prisma/migrations/20261220150000_waitlist_cohorts/migration.sql` is additive, stores `codeHash` only, and checks `maxUses > 0 AND usedCount BETWEEN 0 AND maxUses`. Claims increment with `usedCount < maxUses` inside a Serializable workspace transaction. `apps/api/test/allowlist-cohorts.test.mjs` and `apps/api/test/integration/waitlist-cohorts.test.mjs` cover hash bind, concurrent claims, hash-only persistence, admin-only issuance, missing codes, and additional workspaces that do not spend a code. Existing memberships skip the onboarding gate.
+
+### Extracted Google connection status still honors the SecretBox keyring
+
+Round 7 moved Gmail status into `google-connection-status.ts`. After rebasing onto Round 4, that helper still omitted `INTEGRATION_SECRETS_KEYS`, so a keyring-only deployment would look unconfigured.
+
+**Guardrail:** `apps/api/test/google-connection-status.test.mjs` treats a keyring or the legacy encryption key as OAuth-configured, and asserts both the helper and booking-agent status pass `INTEGRATION_SECRETS_KEYS`.
+
+### New Prisma migrations cannot reuse another folder's timestamp
+
+Round 7 originally used `20261220120000`, which later collided with migrations already on `main`. After Round 10 landed `20261220140000_artist_plan_kill_switches`, the cohort folder reused that same timestamp.
+
+**Guardrail:** `apps/api/test/prisma-migration-ids.test.mjs` requires the `waitlist_cohorts` migration timestamp to be unique among Prisma folders. The Round 7 migration is `20261220150000_waitlist_cohorts`.

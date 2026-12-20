@@ -71,7 +71,7 @@ test("the dashboard directs the operator to review saved approval results", asyn
       "@/components/first-run-checklist": { GetStartedCard: "div" },
       "@/lib/setup-status": { getSetupStatus: async () => null },
       "@/lib/api-server": { serverBandAccess: async () => ({ artistId: "a", memberships: [] }), serverApiFetch: async (path) => {
-        if (path === "/dashboard/stats") return { approvalAttention: { needsReconciliation: 1 } };
+        if (path === "/dashboard/home") return { artistId: "a", stats: { approvalAttention: { needsReconciliation: 1 } } };
         throw new Error("unavailable");
       } },
       "./coming-up-card": { ComingUpCard: "div" },

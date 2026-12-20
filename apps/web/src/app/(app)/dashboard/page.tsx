@@ -2,9 +2,8 @@ import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
-import { getSetupStatus } from "@/lib/setup-status";
+import type { NextShowReadinessModel, SetupStatus } from "@storyboard/shared";
 import type {
-  BookingCampaign,
   DashboardBandWeek,
   DashboardInsights,
   DashboardStats,
@@ -25,130 +24,76 @@ import type { TodayNextShow } from "@/lib/band-manager-view";
 import { BandmateQuickStart } from "./bandmate-quick-start";
 import { ComingUpCard } from "./coming-up-card";
 import { NextShowEmpty, NextShowReadiness } from "./next-show-readiness";
-import {
-  buildNextShowReadiness,
-  inProgressReadinessShows,
-  pickNextShowForReadiness,
-  settledData,
-  showReadinessTiming,
-  type NextShowReadinessModel
-} from "./next-show-readiness-model";
 import { TodayCard, type ManagerToday } from "./today-card";
 import { NetworkingLeadsCard, type NetworkingLeadList } from "./networking-leads-card";
 import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
-import { WhoWePitched } from "./who-we-pitched";
+import { WhoWePitched, type PitchedCampaign } from "./who-we-pitched";
+
+type DashboardHome = {
+  artistId: string;
+  stats: DashboardStats | null;
+  tasks: Pick<Task, "id" | "title" | "dueAt">[] | null;
+  summary: Pick<WeeklySummary, "recommendations" | "bookingPipelineByStage"> | null;
+  bandWeek: DashboardBandWeek | null;
+  insights: Pick<DashboardInsights, "bookingHealth" | "priorityActions"> | null;
+  today: ManagerToday | null;
+  readiness: NextShowReadinessModel | null;
+  whatsWorking: WhatsWorkingView | null;
+  networkLeads: NetworkingLeadList | null;
+  pitches: PitchedCampaign[] | null;
+  setupStatus: SetupStatus | null;
+};
 
 export default async function DashboardPage() {
-  let stats: DashboardStats | null = null;
-  let tasks: Task[] = [];
-  let summary: WeeklySummary | null = null;
-  let bandWeek: DashboardBandWeek | null = null;
-  let insights: DashboardInsights | null = null;
-  let today: ManagerToday | null = null;
-  let todayLoadError = false;
-  let nextShows: Array<TodayNextShow & { endsAt?: string | null; curfewAt?: string | null }> = [];
-  let readiness: NextShowReadinessModel | null = null;
-  let whatsWorking: WhatsWorkingView | null = null;
-  let whatsWorkingLoadError = false;
-  let networkLeads: NetworkingLeadList | null = null;
-  let networkLoadError = false;
-  let pitches: BookingCampaign[] | null = null;
-  let pitchesLoadError = false;
-  let activeBandId: string | null = null;
-  let setupStatus: Awaited<ReturnType<typeof getSetupStatus>> | null = null;
-  let statsLoadError = false;
-  let tasksLoadError = false;
-  let summaryLoadError = false;
-  let insightsLoadError = false;
-  let dashboardLoadError = false;
-  let bandNames: string[] = [];
+  let home: DashboardHome | null = null;
+  let access: Awaited<ReturnType<typeof serverBandAccess>> | null = null;
   try {
-    const access = await serverBandAccess();
-    activeBandId = access.artistId;
-    bandNames = access.memberships.map(({ artistName }) => artistName);
-    const options = { cache: "no-store" as const, artistId: activeBandId };
-    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult,
-      todayResult, networkResult, workingResult, campaignResult, eventsResult] = await Promise.allSettled([
-      serverApiFetch<DashboardStats>("/dashboard/stats", options),
-      serverApiFetch<Task[]>("/tasks", options),
-      serverApiFetch<WeeklySummary>("/weekly-summary", options),
-      serverApiFetch<DashboardInsights>("/dashboard/insights", options),
-      access.isOwner ? getSetupStatus(access) : null,
-      serverApiFetch<DashboardBandWeek>("/dashboard/band-week", options),
-      serverApiFetch<ManagerToday>("/manager/today", options),
-      serverApiFetch<NetworkingLeadList>("/networking/connections?view=leads&limit=3", options),
-      serverApiFetch<WhatsWorkingView>("/manager/today/whats-working", options),
-      serverApiFetch<BookingCampaign[]>("/booking-campaigns", options),
-      serverApiFetch<unknown>("/events", options)
-    ]);
-    if (statsResult.status === "fulfilled") stats = statsResult.value;
-    else statsLoadError = true;
-    if (tasksResult.status === "fulfilled") tasks = tasksResult.value;
-    else tasksLoadError = true;
-    if (summaryResult.status === "fulfilled") summary = summaryResult.value;
-    else summaryLoadError = true;
-    if (insightsResult.status === "fulfilled") insights = insightsResult.value;
-    else insightsLoadError = true;
-    if (setupResult.status === "fulfilled") setupStatus = setupResult.value;
-    if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
-    if (todayResult.status === "fulfilled" && todayResult.value.artistId === activeBandId) {
-      const list = todayResult.value;
-      today = { ...list, scope: {
-        activeArtistId: activeBandId,
-        bands: [{ artistId: activeBandId, artistName: access.artistName, list }],
-        contextUnavailable: false,
-        operatorId: access.operatorId
-      } };
-    } else todayLoadError = true;
-    if (networkResult.status === "fulfilled") networkLeads = networkResult.value;
-    else networkLoadError = true;
-    if (workingResult.status === "fulfilled" && workingResult.value?.artistId === activeBandId) {
-      whatsWorking = workingResult.value;
-    } else whatsWorkingLoadError = true;
-    if (campaignResult.status === "fulfilled" && Array.isArray(campaignResult.value)) pitches = campaignResult.value;
-    else pitchesLoadError = true;
-
-    const next = bandWeek?.nextShow;
-    if (next?.id && next.startsAt) {
-      nextShows = [{
-        artistId: activeBandId, artistName: access.artistName, id: next.id,
-        title: next.title, startsAt: next.startsAt, timezone: next.timezone,
-        locationName: next.locationName, status: next.status, ...showReadinessTiming(next)
-      }];
-    }
-    const show = pickNextShowForReadiness([
-      ...nextShows, ...inProgressReadinessShows(settledData(eventsResult), activeBandId)
-    ], activeBandId);
-    if (show) {
-      const [eventResult, songsResult, dealsResult] = await Promise.allSettled([
-        serverApiFetch<unknown>(`/events/${encodeURIComponent(show.id)}`, options),
-        serverApiFetch<unknown>("/songs", options),
-        serverApiFetch<unknown>("/deals", options)
-      ]);
-      readiness = buildNextShowReadiness({
-        show, event: settledData(eventResult), songs: settledData(songsResult), deals: settledData(dealsResult)
-      });
-    }
+    access = await serverBandAccess();
+    const result = await serverApiFetch<DashboardHome>("/dashboard/home", {
+      artistId: access.artistId, cache: "no-store"
+    });
+    if (result.artistId === access.artistId) home = result;
   } catch {
-    dashboardLoadError = true;
-    todayLoadError = true;
-    networkLoadError = true;
-    pitchesLoadError = true;
+    // Keep the unavailable state separate from a band with no work.
   }
 
-  const commandCenterUnavailable =
-    dashboardLoadError ||
-    (statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError);
+  const activeBandId = access?.artistId;
+  const bandNames = access?.memberships.map(({ artistName }) => artistName) ?? [];
+  const stats = home?.stats ?? null;
+  const overdueList = home?.tasks ?? [];
+  const summary = home?.summary ?? null;
+  const insights = home?.insights ?? null;
+  const statsLoadError = !stats;
+  const tasksLoadError = !home?.tasks;
+  const summaryLoadError = !summary;
+  const insightsLoadError = !insights;
+  const commandCenterUnavailable = statsLoadError && tasksLoadError && summaryLoadError && insightsLoadError;
+  const bandWeek = home?.bandWeek ?? null;
+  const readiness = home?.readiness ?? null;
+  const next = bandWeek?.nextShow;
+  const nextShows: TodayNextShow[] = next && access
+    ? [{ ...next, artistId: access.artistId, artistName: access.artistName }] : [];
+  const list = home?.today;
+  const today = access && list && list.artistId === activeBandId ? {
+    ...list,
+    scope: {
+      activeArtistId: access.artistId,
+      bands: [{ artistId: access.artistId, artistName: access.artistName, list }],
+      contextUnavailable: false,
+      operatorId: access.operatorId
+    }
+  } : null;
+  const todayLoadError = !today;
+  const networkLeads = home?.networkLeads ?? null;
+  const networkLoadError = !networkLeads;
+  const whatsWorking = home?.whatsWorking && home.whatsWorking.artistId === activeBandId ? home.whatsWorking : null;
+  const whatsWorkingLoadError = !whatsWorking;
+  const pitches = home?.pitches ?? null;
+  const pitchesLoadError = !pitches;
+  const setupStatus = access?.isOwner && home?.setupStatus?.artistId === access.artistId
+    ? { ...home.setupStatus, operatorId: access.operatorId, role: access.role } : null;
   const setupCard = setupStatus?.role === "owner" ? <GetStartedCard status={setupStatus} /> : null;
-
   const now = new Date();
-  const overdueList = tasksLoadError
-    ? []
-    : tasks.filter((t) => {
-        if (t.status === "done" || !t.dueAt) return false;
-        const due = describeTaskDueDate(t.dueAt, now);
-        return due?.timing === "past";
-      });
 
   if (commandCenterUnavailable) {
     return (
@@ -498,7 +443,7 @@ export default async function DashboardPage() {
             Overdue by due date
           </h2>
           <ul className="mt-4 divide-y divide-[var(--border)]">
-            {overdueList.slice(0, 8).map((t) => (
+            {overdueList.map((t) => (
               <li
                 key={t.id}
                 className="flex justify-between gap-4 py-3 text-sm first:pt-0"
@@ -517,9 +462,9 @@ export default async function DashboardPage() {
               </li>
             ))}
           </ul>
-          {overdueList.length > 8 ? (
+          {stats && stats.overdueTasks > overdueList.length ? (
             <p className="mt-2 text-xs text-[var(--text-muted)]">
-              +{overdueList.length - 8} more in Tasks
+              +{stats.overdueTasks - overdueList.length} more in Tasks
             </p>
           ) : null}
           <Link

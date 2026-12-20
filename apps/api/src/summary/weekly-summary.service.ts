@@ -1,5 +1,5 @@
-import { plural } from "../operational-intelligence/plural";
 import { isTaskOverdueByUtcDay } from "@storyboard/shared";
+import { weeklyRecommendations } from "./weekly-recommendations";
 import { Injectable } from "@nestjs/common";
 import {
   APPROVAL_LIFECYCLE_POLICY_VERSION,
@@ -75,40 +75,10 @@ export class WeeklySummaryService {
     const pendingApprovals: ApprovalRequest[] =
       approvalWorkQueue.pendingDecision;
 
-    const recommendations: string[] = [];
-    if (approvalWorkQueue.needsReconciliation.length > 0) {
-      recommendations.push(
-        `${approvalWorkQueue.needsReconciliation.length} approval outcome(s) need reconciliation. Check the provider before preparing a replacement; never retry an uncertain outside write blindly.`
-      );
-    }
-    if (approvalWorkQueue.readyToExecute.length > 0) {
-      recommendations.push(
-        `${approvalWorkQueue.readyToExecute.length} approved request(s) are ready for the separate execution step.`
-      );
-    }
-    if (pendingApprovals.length > 0) {
-      recommendations.push(
-        `You have ${pendingApprovals.length} approval decision(s) waiting. Review them before any outbound work is authorized.`
-      );
-    }
-    if (approvalWorkQueue.approvedNotExecutable.length > 0) {
-      recommendations.push(
-        `${approvalWorkQueue.approvedNotExecutable.length} approved request(s) have no executable BandDuder action. Review their status rather than assuming the work ran.`
-      );
-    }
-    if (overdueTasks.length > 0) {
-      recommendations.push(
-        `${plural(overdueTasks.length, "task")} ${overdueTasks.length === 1 ? "is" : "are"} past due - prioritize follow-ups.`
-      );
-    }
     const activePipe = opportunities.filter(
       (o: BookingOpportunity) => !["closed", "confirmed"].includes(o.stage)
     ).length;
-    if (activePipe < 3) {
-      recommendations.push(
-        "Active pipeline is thin - add targets or outreach for new opportunities."
-      );
-    }
+    const recommendations = weeklyRecommendations(approvalWorkQueue.counts, overdueTasks.length, activePipe);
 
     return {
       generatedAt: now.toISOString(),

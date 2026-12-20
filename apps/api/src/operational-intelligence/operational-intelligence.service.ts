@@ -1,11 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { bookingHealthLabel, type BookingHealthLabel } from "@storyboard/shared";
-import {
-  APPROVAL_EXECUTABLE_ACTION_TYPES,
-  APPROVAL_EXECUTION_LEASE_MS
-} from "../approvals/approval-lifecycle";
-import { APPROVAL_RECONCILIATION_CONCLUSIVE_OUTCOMES } from "../approvals/approval-reconciliation";
+import { readApprovalAttention, type ApprovalAttention } from "./approval-attention";
+export type { ApprovalAttention } from "./approval-attention";
 import { ApprovalStatus, BookingStage, TaskStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import { plural } from "./plural";
@@ -66,16 +63,6 @@ export type DashboardInsights = {
   }[];
 };
 
-export type ApprovalAttention = {
-  pendingDecision: number;
-  readyToExecute: number;
-  executionInProgress: number;
-  needsReconciliation: number;
-  reconciled: number;
-  approvedNotExecutable: number;
-  attentionTotal: number;
-};
-
 function utcDayKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
@@ -102,101 +89,7 @@ export class OperationalIntelligenceService {
   ) {}
 
   async getApprovalAttention(artistId: string): Promise<ApprovalAttention> {
-    const executableActions = [...APPROVAL_EXECUTABLE_ACTION_TYPES];
-    const leaseCutoff = new Date(Date.now() - APPROVAL_EXECUTION_LEASE_MS);
-    const [
-      pendingDecision,
-      readyToExecute,
-      executionInProgress,
-      needsReconciliation,
-      reconciled,
-      approvedNotExecutable
-    ] = await Promise.all([
-        this.prisma.client.approvalRequest.count({
-          where: {
-            artistId,
-            status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
-          }
-        }),
-        this.prisma.client.approvalRequest.count({
-          where: {
-            artistId,
-            status: ApprovalStatus.approved,
-            executionAttemptedAt: null,
-            actionType: { in: executableActions }
-          }
-        }),
-        this.prisma.client.approvalRequest.count({
-          where: {
-            artistId,
-            status: ApprovalStatus.approved,
-            executionAttemptedAt: { gt: leaseCutoff },
-            reconciliations: {
-              none: {
-                outcome: {
-                  in: [...APPROVAL_RECONCILIATION_CONCLUSIVE_OUTCOMES]
-                }
-              }
-            }
-          }
-        }),
-        this.prisma.client.approvalRequest.count({
-          where: {
-            artistId,
-            OR: [
-              { status: ApprovalStatus.failed },
-              {
-                status: ApprovalStatus.approved,
-                executionAttemptedAt: { not: null, lte: leaseCutoff }
-              }
-            ],
-            reconciliations: {
-              none: {
-                outcome: {
-                  in: [...APPROVAL_RECONCILIATION_CONCLUSIVE_OUTCOMES]
-                }
-              }
-            }
-          }
-        }),
-        this.prisma.client.approvalRequest.count({
-          where: {
-            artistId,
-            OR: [
-              { status: ApprovalStatus.failed },
-              {
-                status: ApprovalStatus.approved,
-                executionAttemptedAt: { not: null }
-              }
-            ],
-            reconciliations: {
-              some: {
-                outcome: {
-                  in: [...APPROVAL_RECONCILIATION_CONCLUSIVE_OUTCOMES]
-                }
-              }
-            }
-          }
-        }),
-        this.prisma.client.approvalRequest.count({
-          where: {
-            artistId,
-            status: ApprovalStatus.approved,
-            executionAttemptedAt: null,
-            actionType: { notIn: executableActions }
-          }
-        })
-      ]);
-    return {
-      pendingDecision,
-      readyToExecute,
-      executionInProgress,
-      needsReconciliation,
-      reconciled,
-      approvedNotExecutable,
-      attentionTotal:
-        pendingDecision + readyToExecute + needsReconciliation
-    };
+    return readApprovalAttention(this.prisma.client, artistId);
   }
 
   async runUrgentTelegramScan(telegram: WorkflowTelegramService, artistId?: string): Promise<{
@@ -321,7 +214,7 @@ export class OperationalIntelligenceService {
   /**
    * Booking health score: start at 100, subtract weighted impact per factor (documented).
    */
-  async getInsights(artistId: string): Promise<DashboardInsights> {
+  async getInsights(artistId: string, attention?: Promise<ApprovalAttention>): Promise<DashboardInsights> {
     const globalStale =
       this.config.get<number>("WORKFLOW_STALE_FOLLOWUP_DAYS") ?? 7;
     const artist = await this.prisma.client.artist.findUnique({
@@ -362,7 +255,7 @@ export class OperationalIntelligenceService {
       }),
       this.tasks.overdueByDueDate(artistId, grace),
       this.tasks.followUpsOlderThan(artistId, staleDays),
-      this.getApprovalAttention(artistId),
+      attention ?? this.getApprovalAttention(artistId),
       this.agedPendingApprovals(artistId, urgentAgeDays),
       this.prisma.client.task.findMany({
         where: { artistId, status: { not: TaskStatus.done } }

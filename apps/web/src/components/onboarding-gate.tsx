@@ -7,12 +7,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api";
 
-export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
+export function OnboardingGate({ showDevHint, canCreateFirstWorkspace, requiresCohortCode = false }: {
   showDevHint: boolean;
   canCreateFirstWorkspace: boolean;
+  requiresCohortCode?: boolean;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
+  const [cohortCode, setCohortCode] = useState("");
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"create" | "invite" | null>(null);
@@ -24,7 +26,7 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
     try {
       await apiFetch("/onboarding/artist", {
         method: "POST",
-        json: { name: name.trim() }
+        json: { name: name.trim(), ...(requiresCohortCode ? { cohortCode: cohortCode.trim() } : {}) }
       });
       window.location.replace("/setup");
     } catch (err) {
@@ -68,13 +70,15 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
             </div>
           </div>
           <p className="mt-4 text-sm text-[var(--text-secondary)]">
-            {canCreateFirstWorkspace
+            {requiresCohortCode
+              ? "Use your cohort code to start a new band. To join an existing band, use the invitation link from its owner."
+              : canCreateFirstWorkspace
               ? "Each band is its own workspace. Name yours to start, or paste an invitation to join one. Invite bandmates after the band exists. Nothing is emailed until you share a link."
               : "BandDuder is invite-only. Ask a band owner for an invitation link, then paste it below."}
           </p>
         </div>
 
-        {canCreateFirstWorkspace && (
+        {(canCreateFirstWorkspace || requiresCohortCode) && (
           <form
             onSubmit={(e) => void onCreateArtist(e)}
             className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] p-6"
@@ -85,6 +89,22 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               You become the owner. Songs, shows, and money stay in this band.
             </p>
+            {requiresCohortCode && (
+              <label className="mt-3 block text-sm text-[var(--text-secondary)]">
+                Cohort code
+                <input
+                  required
+                  className="sb-input mt-1 min-h-11"
+                  value={cohortCode}
+                  onChange={(e) => setCohortCode(e.target.value)}
+                  maxLength={128}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="Paste your cohort code"
+                />
+              </label>
+            )}
             <label className="mt-3 block text-sm text-[var(--text-secondary)]">
               Band name
               <input
@@ -99,7 +119,7 @@ export function OnboardingGate({ showDevHint, canCreateFirstWorkspace }: {
             <button
               type="submit"
               disabled={busy !== null}
-              className="mt-4 min-h-11 w-full rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#05080d] hover:opacity-95 disabled:opacity-50"
+              className="sb-btn-primary mt-4 min-h-11 w-full"
             >
               {busy === "create" ? "Creating…" : "Create workspace"}
             </button>

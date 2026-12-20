@@ -11,8 +11,7 @@ const bookingPage = readFileSync(join(root, "src/app/(app)/booking/page.tsx"), "
 const bookingClient = readFileSync(join(root, "src/app/(app)/booking/booking-client.tsx"), "utf8");
 
 test("dashboard and summary distinguish a failed insights fetch from a quiet week", () => {
-  assert.match(dashboard, /let insightsLoadError = false/);
-  assert.match(dashboard, /insightsLoadError = true/);
+  assert.match(dashboard, /const insightsLoadError = !insights/);
   assert.match(dashboard, /\{insightsLoadError \?/);
   assert.match(dashboard, /a missing score is not a healthy pipeline/);
   assert.doesNotMatch(dashboard, /\.catch\(\(\) => null\)/);

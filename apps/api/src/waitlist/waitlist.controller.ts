@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Patch,
@@ -41,6 +42,14 @@ export class WaitlistController {
   async listSignups(@CurrentOperator() operator: RequestOperator) {
     this.assertPlatformAdmin(operator);
     return this.waitlist.listSignups();
+  }
+
+  @Post("admin/waitlist/cohorts")
+  @UseGuards(SessionAuthGuard)
+  @Header("Cache-Control", "private, no-store")
+  async createCohort(@Body() body: unknown, @CurrentOperator() operator: RequestOperator) {
+    this.assertPlatformAdmin(operator);
+    return this.waitlist.createCohort(body, operator.id);
   }
 
   @Get("admin/waitlist.csv")

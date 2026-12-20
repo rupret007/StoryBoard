@@ -69,7 +69,7 @@ function fixture({ commitFailures = [], roles = [], counts = [], auditFailureAt 
       cookies.push(payload);
     }
   };
-  const service = new OnboardingService(prisma, audit, auth);
+  const service = new OnboardingService(prisma, audit, auth, { claimFirstWorkspace: async () => {} });
   const input = { operatorId: "operator", actorLabel: "operator@test.invalid", name: "New band", reply: {} };
   return {
     additional: () => service.createAdditionalArtist({ ...input, sourceArtistId: "source-band" }),

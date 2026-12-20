@@ -29,9 +29,15 @@ invalid, or replayed callbacks redirect with `authError=invalid_state`.
   email that matches an active pending invite or the bootstrap owner email on an
   empty instance. Invitations grant access to the inviting band through invite
   acceptance. First-workspace creation in this mode requires bootstrap.
+- `SIGNUP_MODE=allowlist` lets any verified Google email register. Creating a first
+  workspace requires a valid, unexpired cohort code. Codes are stored as hashes,
+  bound codes work only for the matching waitlist email, and each use is claimed
+  inside the workspace transaction. Operators who already belong to a band keep
+  that access and do not need a code to open it. Additional workspaces still
+  require band ownership.
 - `SIGNUP_MODE=open` allows any verified Google email to register and any operator
   with zero memberships to create a first workspace. Established Google operators
-  can sign in in either mode.
+  can sign in in any mode.
 - Set `BOOTSTRAP_OWNER_EMAIL` to a valid Google email on an empty instance. Sign
   in with that verified address and create the first workspace. StoryBoard
   compares the trimmed, lowercase email and checks that no workspace exists.
