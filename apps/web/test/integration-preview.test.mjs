@@ -23,6 +23,7 @@ test("unconfigured social connect controls are preview badges and stay disabled"
     imports: {
       react: {
         useState: (initial) => component.useState(initial),
+        useEffect: () => {},
         useRef: (initial) => ({ current: initial })
       },
       "@/lib/api": {
