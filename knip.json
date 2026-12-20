@@ -1,0 +1,25 @@
+{
+  "prisma": false,
+  "include": ["files", "dependencies", "devDependencies", "unlisted", "unresolved"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.mjs", "prisma.config.ts"],
+      "project": ["scripts/**/*.mjs", "eslint-rules/**/*.mjs"],
+      "ignoreDependencies": ["@prisma/client", "ioredis"]
+    },
+    "apps/api": {
+      "entry": ["src/main.ts", "test/**/*.mjs"],
+      "project": ["src/**/*.ts", "test/**/*.mjs"],
+      "ignore": ["src/generated/**", "src/booking-agent/simulated-mailbox.ts", "src/social/metricool-adapter.ts"],
+      "ignoreDependencies": ["@prisma/client", "ts-node"]
+    },
+    "apps/web": {
+      "playwright": false,
+      "entry": ["e2e/**/*.ts", "playwright.config.ts"],
+      "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts"],
+      "ignore": ["src/components/command-bar.tsx", "src/app/globals.css"],
+      "ignoreDependencies": ["postcss", "zod"]
+    },
+    "packages/*": { "project": ["src/**/*.ts"] }
+  }
+}

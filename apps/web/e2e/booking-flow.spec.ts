@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { dateTimeLocalToIso, instantToDateTimeLocal } from "@storyboard/shared";
-import canonicalVenue from "../../api/test/fixtures/e2e-venue-pack.json";
+import canonicalVenue from "../../../packages/shared/test/fixtures/e2e-venue-pack.json";
 
 const browserTestWebUrl = process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000";
 const browserTestApiUrl = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";

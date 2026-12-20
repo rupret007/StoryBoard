@@ -11,10 +11,10 @@
   "scripts": {
     "dev": "pnpm -r --parallel --filter @storyboard/web --filter @storyboard/api dev",
     "build": "pnpm -r --if-present build",
-    "lint": "pnpm -r --if-present lint",
+    "lint": "pnpm -r --if-present lint && pnpm lint:deps && pnpm lint:migrations && pnpm lint:knip",
     "typecheck": "pnpm --filter @storyboard/shared build && pnpm -r --if-present typecheck",
     "test:automation-guardrails": "pnpm --filter @storyboard/shared build && node --test scripts/test/controlled-automation-guardrails.test.mjs",
-    "test": "pnpm test:automation-guardrails && pnpm test:e2e-env && pnpm test:recovery && pnpm test:round9 && pnpm test:karen-preflight && pnpm test:smoke-lib && pnpm test:pg-utc-timestamps && pnpm test:migrations && pnpm -r --if-present test",
+    "test": "pnpm test:guardrails-r11 && pnpm test:automation-guardrails && pnpm test:e2e-env && pnpm test:recovery && pnpm test:round9 && pnpm test:karen-preflight && pnpm test:smoke-lib && pnpm test:pg-utc-timestamps && pnpm test:migrations && pnpm -r --if-present test",
     "test:migrations": "node --test scripts/test/prisma-migrations-additive.test.mjs",
     "test:pg-utc-timestamps": "node --test scripts/test/pg-utc-timestamp-types.test.mjs",
     "test:smoke-lib": "node --test scripts/test/smoke-lib.test.mjs scripts/test/smoke-sentry.test.mjs scripts/test/test-database-direct.test.mjs scripts/test/smoke-release-agreement.test.mjs",
@@ -50,7 +50,11 @@
     "load-test:bands": "node scripts/load-test-bands.mjs",
     "test:recovery": "node --test scripts/test/database-recovery.test.mjs",
     "test:round9": "node --test scripts/test/band-extract-restore.test.mjs scripts/test/load-test-bands.test.mjs scripts/test/shared-dist-current.test.mjs",
-    "test:pilot-worker": "node scripts/check-pilot-worker.mjs"
+    "test:pilot-worker": "node scripts/check-pilot-worker.mjs",
+    "lint:deps": "depcruise --config .dependency-cruiser.cjs apps packages",
+    "lint:knip": "knip",
+    "lint:migrations": "node scripts/lint-migrations.mjs",
+    "test:guardrails-r11": "node --test scripts/test/r11-guardrails.test.mjs scripts/test/license-allowlist.test.mjs scripts/test/sw-cache-invariant.test.mjs"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"
@@ -65,14 +69,20 @@
       "sharp"
     ],
     "overrides": {
-      "@nestjs/platform-fastify@11.2.7>fastify": "5.12.5"
+      "@nestjs/platform-fastify@11.2.7>fastify": "5.12.5",
+      "eslint-plugin-jsx-a11y>axe-core": "-"
     }
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
+    "dependency-cruiser": "^18.9.1",
     "dotenv": "16.4.7",
-    "pg": "8.14.1",
     "eslint": "9.39.4",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-security": "^4.2.1",
+    "knip": "^5.83.1",
+    "nock": "^15.0.7",
+    "pg": "8.14.1",
     "prisma": "7.6.0",
     "typescript-eslint": "8.46.2"
   }
