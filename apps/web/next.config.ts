@@ -11,9 +11,10 @@ const nextConfig: NextConfig = {
   // The root loading screen streams a 200 shell before these server redirects run,
   // which turns them into late client side redirects that can cancel the next
   // navigation. Config redirects answer with a real HTTP redirect instead.
+  // "/" is deliberately not redirected here: signed out visitors must get the
+  // sign in screen itself at "/". Signed in visits to "/" are redirected by src/middleware.ts.
   async redirects() {
     return [
-      { source: "/", destination: "/dashboard", permanent: false },
       { source: "/setlists", destination: "/operations?tab=music", permanent: false }
     ];
   }
