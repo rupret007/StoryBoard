@@ -18,6 +18,7 @@ import { buildBandGrokBotBriefing } from "./grokbot-briefing";
 import { readGrokBotSuggestions } from "./grokbot-suggestions";
 import { buildGrokBotPayload, grokBotDeepLink, type GrokBotBrief, type GrokBotKind } from "./grokbot-payload";
 import { GROKBOT_CALLBACK_PATH, grokBotDispatchHeaders } from "./grokbot-signature";
+import { assertIntegrationsNotPaused } from "../common/band-kill-switches";
 
 const DISPATCH_TIMEOUT_MS = 10_000;
 const DISPATCH_PENDING = "dispatch pending";
@@ -226,6 +227,7 @@ export class GrokBotEscalationsService {
     const row = await db.grokBotEscalation.findFirst({ where: { id, artistId } });
     if (!row) throw new NotFoundException("Escalation not found");
     if (row.status !== "awaiting_approval") throw new ConflictException("This handoff is not waiting for approval.");
+    await assertIntegrationsNotPaused(this.prisma, artistId);
     const { venue, brief } = await this.assertHandoffStillSafe(artistId, row);
     const configured = this.webhookConfigured();
     const artist = await db.artist.findUniqueOrThrow({ where: { id: artistId }, select: { id: true, slug: true, name: true } });
@@ -281,6 +283,7 @@ export class GrokBotEscalationsService {
     if (!row.approvedAt || !RETRYABLE_STATUSES.includes(row.status as (typeof RETRYABLE_STATUSES)[number])) {
       throw new ConflictException("Only an approved handoff that failed to send, or is waiting for a connection, can be retried.");
     }
+    await assertIntegrationsNotPaused(this.prisma, artistId);
     await this.assertHandoffStillSafe(artistId, row);
     const body = dispatchBody(row.payload);
     if (!body) throw new ConflictException("This handoff has no packet to send. Prepare a fresh one.");

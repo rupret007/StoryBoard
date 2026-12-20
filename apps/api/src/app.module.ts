@@ -39,6 +39,7 @@ import { NetworkingModule } from "./networking/networking.module";
 import { AnalyticsModule } from "./observability/analytics.service";
 import { WaitlistModule } from "./waitlist/waitlist.module";
 import { SystemMailModule } from "./system-mail/system-mail.module";
+import { AdminModule } from "./admin/admin.module";
 
 @Module({
   imports: [
@@ -80,7 +81,8 @@ import { SystemMailModule } from "./system-mail/system-mail.module";
     EpkModule,
     GrokBotModule,
     NetworkingModule,
-    WaitlistModule
+    WaitlistModule,
+    AdminModule
   ],
   controllers: [AppController, UsageController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]

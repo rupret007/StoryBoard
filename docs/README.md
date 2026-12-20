@@ -22,6 +22,7 @@ The customer-facing product name is **BandDuder**. The AI band manager is
 | Turn on optional error reporting or page-view analytics | [`../README.md`](../README.md#privacy-first-observability), [`.env.example`](../.env.example) |
 | Prepare the named two-band pilot | [`band-pilot.md`](band-pilot.md), [`pilot-hosting-choice.md`](pilot-hosting-choice.md), [`pilot-evidence.md`](pilot-evidence.md) |
 | Back up and verify database recovery | [`backup-restore.md`](backup-restore.md) |
+| Handle a pilot incident, pause a band, or check the readiness gate | [`incident-runbook.md`](incident-runbook.md) |
 | Run BandDuder locally | [`developer-runbook.md`](developer-runbook.md) |
 | Understand the current shipped state | [`codex-handoff.md`](codex-handoff.md) |
 | Read permanent repository guardrails | [`../GUARDRAILS.md`](../GUARDRAILS.md) |

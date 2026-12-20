@@ -118,7 +118,13 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       if ((job.attemptsStarted > 1 || job.attemptsMade > 0) && jobOptions(job.name).attempts === 1) {
         throw new UnrecoverableError("Refusing to repeat a one-shot operation");
       }
-      if (job.name === BOOKING_AGENT_RUN_JOB) return this.runScheduledBookingAgent(job.data.artistId);
+      if (job.name === BOOKING_AGENT_RUN_JOB) {
+        const artistId = job.data?.artistId;
+        if (typeof artistId === "string" && artistId && await this.jobProcessor.bandJobsPaused?.(artistId)) {
+          return { ok: true, skipped: true, reason: "jobsPaused" };
+        }
+        return this.runScheduledBookingAgent(artistId);
+      }
       if (isScan(job.name) && job.opts.repeat) return this.fanOut(job.name, job);
       return this.jobProcessor.process(job);
     });

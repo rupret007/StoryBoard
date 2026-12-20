@@ -36,6 +36,12 @@ import { WorkflowTelegramService } from "./workflow-telegram.service";
 import { ShowDayReminderService } from "./show-day-reminder.service";
 import { isScan, type ScanName } from "../queue/workflow-jobs";
 import { runAsJob } from "../queue/job-dev-origin";
+import {
+  JOBS_PAUSED_REASON,
+  OUTBOUND_JOB_NAMES,
+  pausedJobArtistIds,
+  readBandKillSwitches
+} from "../common/band-kill-switches";
 
 function startOfUtcDay(d: Date): Date {
   return new Date(
@@ -84,8 +90,18 @@ export class WorkflowJobProcessorService {
     return runAsJob(job, () => this.dispatch(job));
   }
 
+  async bandJobsPaused(artistId: string): Promise<boolean> {
+    return (await readBandKillSwitches(this.prisma, artistId)).jobsPaused;
+  }
+
   /** Parent scans only select IDs. No band work or provider calls here. */
   async scanTargets(name: ScanName, now: Date): Promise<string[]> {
+    const ids = await this.collectScanTargets(name, now);
+    const paused = await pausedJobArtistIds(this.prisma, ids);
+    return paused.size ? ids.filter((artistId) => !paused.has(artistId)) : ids;
+  }
+
+  private async collectScanTargets(name: ScanName, now: Date): Promise<string[]> {
     const db = this.prisma.client;
     switch (name) {
       case "task.check-overdue":
@@ -130,6 +146,15 @@ export class WorkflowJobProcessorService {
     const artistId = job.data?.artistId;
     if (isScan(job.name) && (typeof artistId !== "string" || !artistId.trim())) {
       throw new Error("Band required for scheduled work");
+    }
+    if (typeof artistId === "string" && artistId.trim() && job.name !== "band.deletion.execute") {
+      const switches = await readBandKillSwitches(this.prisma, artistId);
+      if (switches.jobsPaused) {
+        return { ok: true, skipped: true, reason: JOBS_PAUSED_REASON };
+      }
+      if (switches.integrationsPaused && OUTBOUND_JOB_NAMES.has(job.name)) {
+        return { ok: true, skipped: true, reason: "integrationsPaused" };
+      }
     }
     // A retry after midnight still belongs to the original digest or brief.
     const scheduledAt = new Date(job.data?.windowMs ?? Date.now());

@@ -632,6 +632,31 @@ export type WeeklySummary = {
   recommendations: string[];
 };
 
+export type MonthlyWhatWorked = {
+  generatedAt: string;
+  month: string;
+  pitchesSent: number;
+  repliesReceived: number;
+  showsBooked: number;
+  settlementNetMinor: number | null;
+  payoutsMinor: number | null;
+  currency: string;
+  proof: {
+    status: "draft";
+    pendingOwnerApproval: true;
+    published: false;
+  };
+};
+
+export type AnonymizedProofDraft = {
+  status: "draft";
+  pendingOwnerApproval: true;
+  published: false;
+  month: string;
+  snippet: string;
+  generatedAt: string;
+};
+
 export type BookingAdvisorRun = {
   id: string;
   mode: string;

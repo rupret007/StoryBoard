@@ -11,6 +11,7 @@ import type { TelegramSendMessageResult } from "../integrations/adapters/telegra
 import { TelegramUrgentDedupeStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import type { TelegramNotifyCategoryKey } from "./urgent-channel.constants";
+import { readBandKillSwitches } from "../common/band-kill-switches";
 
 export type TelegramUrgentSendResult =
   | {
@@ -74,6 +75,27 @@ export class WorkflowTelegramService {
     });
     if (!artist) {
       return { ok: false, error: "artist_not_found" };
+    }
+    if ((await readBandKillSwitches(this.prisma, input.artistId)).integrationsPaused) {
+      await this.audit.log({
+        artistId: input.artistId,
+        aggregateType: input.aggregateType ?? "Artist",
+        aggregateId: input.aggregateId ?? artist.id,
+        action: "telegram.urgent.skipped",
+        actorLabel: "automation",
+        metadata: {
+          reason: "integrations_paused",
+          category: input.category,
+          dedupeKey: input.dedupeKey,
+          ...input.metadata
+        }
+      });
+      return {
+        ok: true,
+        delivered: false,
+        mode: "mock",
+        skipped: "integrations_paused"
+      };
     }
     if (!artist.telegramUrgentEnabled) {
       await this.audit.log({

@@ -30,6 +30,11 @@ per-band isolation:
   inside the open band.
 - Owner-only per-band ZIP of CSV files, and owner-requested band deletion with a
   14-day grace period.
+- Monthly What Worked numbers for the open band, plus a draft anonymized proof
+  that stays pending owner approval and is never auto-published.
+- Platform-admin `/admin/bands` console with per-band `aiDisabled`,
+  `jobsPaused`, and `integrationsPaused` kill switches. The console shows
+  operational metadata only.
 
 Adapters stay mock until configured. Observability stays off until a key is
 set. Restricted Gmail inbox reading stays deployment-gated.

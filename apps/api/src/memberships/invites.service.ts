@@ -19,6 +19,7 @@ import {
 import { SystemMailService } from "../system-mail/system-mail.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
+import { readBandKillSwitches } from "../common/band-kill-switches";
 
 export function normalizeInviteEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -148,6 +149,21 @@ export class InvitesService {
     actorLabel: string;
     actorOperatorId: string;
   }): Promise<InviteDeliveryChannel> {
+    if ((await readBandKillSwitches(this.prisma, input.artistId)).integrationsPaused) {
+      try {
+        await this.prisma.client.artistMembershipInvite.update({
+          where: { id: input.inviteId, artistId: input.artistId },
+          data: {
+            deliveryChannel: InviteDeliveryChannel.skipped,
+            deliveredAt: null,
+            deliveryLastError: "integrationsPaused"
+          }
+        });
+      } catch {
+        /* The invite is already valid for manual sharing. */
+      }
+      return InviteDeliveryChannel.skipped;
+    }
     const result = await this.systemMail.send({
       to: input.email,
       category: "invite",
