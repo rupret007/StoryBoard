@@ -348,14 +348,13 @@ test("booking advisor produces reviewable, non-automated guidance", async ({ pag
 
   await page.goto("/advisor");
   const generate = page.getByRole("button", { name: "Generate booking brief" });
-  if (await generate.isVisible().catch(() => false)) await generate.click();
-  try {
-    await expect(page.getByRole("heading", { name: "Current booking brief" })).toBeVisible();
-  } catch (error) {
-    console.log("BDDEBUG advisor url=" + page.url());
-    console.log("BDDEBUG advisor body=" + (await page.locator("body").innerText()).slice(0, 3000));
-    throw error;
+  const briefHeading = page.getByRole("heading", { name: "Current booking brief" });
+  await expect(briefHeading.or(generate)).toBeVisible();
+  if (await generate.isVisible().catch(() => false)) {
+    await expect(generate).toBeEnabled();
+    await generate.click();
   }
+  await expect(briefHeading).toBeVisible();
   await expect(page.getByText(/never sends or changes records/i)).toBeVisible();
   await page.getByRole("button", { name: "Helpful", exact: true }).click();
 });
@@ -718,7 +717,11 @@ test("novice manager intake produces grounded work and Band admin records", asyn
   const verifiedProspectCount = await ensureQualifiedProspect(page, artistId);
   await page.goto("/manager");
   const intake = page.getByRole("heading", { name: "Tell Duder what matters to your band" });
+  const today = page.getByText("Today", { exact: true });
+  await expect(today.or(intake)).toBeVisible();
   if (await intake.isVisible().catch(() => false)) {
+    const buildPlan = page.getByRole("button", { name: "Build my 90-day operating plan" });
+    await expect(buildPlan).toBeEnabled();
     await page.getByLabel("What kind of band?").selectOption("hybrid");
     await page.getByLabel("Career stage").fill("Local working band");
     await page.getByLabel("Home market").fill("Chicago, IL");
@@ -726,15 +729,9 @@ test("novice manager intake produces grounded work and Band admin records", asyn
     await page.getByLabel("What would a great next 12 months look like?").fill("Release an EP and book six profitable regional shows.");
     await page.getByLabel("Band member names").fill("Alex\nMorgan");
     await page.getByLabel("Constraints").fill("Weeknight work schedules");
-    await page.getByRole("button", { name: "Build my 90-day operating plan" }).click();
+    await buildPlan.click();
   }
-  try {
-    await expect(page.getByText("Today", { exact: true })).toBeVisible();
-  } catch (error) {
-    console.log("BDDEBUG manager url=" + page.url());
-    console.log("BDDEBUG manager body=" + (await page.locator("body").innerText()).slice(0, 3000));
-    throw error;
-  }
+  await expect(today).toBeVisible();
   const briefPriorities = page.getByTestId("manager-brief-priorities");
   const briefReview = page.getByTestId("manager-brief-review");
   await expect(briefPriorities.getByText("Weekly operating brief", { exact: true })).toBeVisible();

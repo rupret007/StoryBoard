@@ -107,18 +107,14 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   expect(selected.ok()).toBe(true);
 
   await page.goto("/social");
-  await page.getByTestId("social-file-input").setInputFiles({
+  const fileInput = page.getByTestId("social-file-input");
+  await expect(fileInput).toBeEnabled();
+  await fileInput.setInputFiles({
     name: "first-drop.png",
     mimeType: "image/png",
     buffer: tinyPng
   });
-  try {
-    await expect(page.getByTestId("social-upload-progress")).toContainText("Stored first-drop.png");
-  } catch (error) {
-    console.log("BDDEBUG social url=" + page.url());
-    console.log("BDDEBUG social body=" + (await page.locator("body").innerText()).slice(0, 3000));
-    throw error;
-  }
+  await expect(page.getByTestId("social-upload-progress")).toContainText("Stored first-drop.png");
   await page.getByLabel("Note", { exact: true }).fill("First uploaded drop");
   const firstDraft = page.waitForResponse(
     (response) => response.url() === `${api}/social/drops` && response.request().method() === "POST"
