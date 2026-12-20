@@ -13,7 +13,8 @@ const sidebar = readFileSync(join(root, "src/components/app-sidebar.tsx"), "utf8
 const manager = readFileSync(join(root, "src/app/(app)/manager/manager-client.tsx"), "utf8");
 
 test("Ask Manager is a 44px control on every signed-in page and hides with stage chrome", () => {
-  assert.match(drawer, /aria-label=\{DUDER_LABELS\.ask\}|aria-label="Ask Duder"/);
+  assert.match(drawer, /OPEN_ASK_MANAGER_EVENT/);
+  assert.doesNotMatch(drawer, /ask-manager-button/);
   assert.match(drawer, /min-h-11/);
   assert.match(drawer, /Send to Grok Bot/);
   assert.match(drawer, /aria-label="Send to the manager"/);
@@ -33,13 +34,12 @@ test("Ask Manager remounts on band switch so a stale conversation from another b
 
 test("the phone header shows the band switcher and the current band name", () => {
   const mobile = sidebar.slice(sidebar.indexOf("export function MobileAppNav"));
-  assert.match(mobile, /title=\{bandName\}/);
-  assert.match(mobile, /<BandSwitcher/);
-  assert.match(sidebar, /showBandSwitcher=\{false\}/);
+  assert.match(mobile, /<BandTitle/);
+  assert.match(sidebar, /<BandSwitcher/);
   const session = readFileSync(join(root, "src/components/operator-session.tsx"), "utf8");
   assert.match(session, /aria-label="Band"/);
   assert.doesNotMatch(session, /aria-label="Switch band"/);
-  assert.match(session, /↔/);
+  assert.match(session, /title=\{bandName\}/);
   assert.match(session, /min-w-0/);
 });
 

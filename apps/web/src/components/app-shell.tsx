@@ -2,12 +2,9 @@ import type { ReactNode } from "react";
 import { AskManagerDrawer } from "@/components/ask-manager-drawer";
 import { AppSidebar, MobileAppNav } from "@/components/app-sidebar";
 import { BandTabBar } from "@/components/band-tab-bar";
-import { CommandDock } from "@/components/command-dock";
-import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { ApprovalPreviewSheet } from "@/components/mobile/ApprovalPreviewSheet";
 import { CommandPalette } from "@/components/mobile/CommandPalette";
 import { MobileChromeGate } from "@/components/mobile/MobileChromeGate";
-import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
 import type { ApprovalLifecycleCounts } from "@/lib/types";
 
 export function AppShell({
@@ -42,6 +39,7 @@ export function AppShell({
       <MobileChromeGate>
         <CommandPalette
           artistId={artistId ?? null}
+          canAsk={Boolean(artistId) && (membershipRole === "owner" || membershipRole === "member")}
           bands={memberships ?? []}
           currentArtistId={currentArtistId ?? null}
           showTeamLink={showTeamLink === true}
@@ -68,22 +66,9 @@ export function AppShell({
             {...(showTeamLink ? { showTeamLink: true } : {})}
           />
         </div>
-        <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-[calc(9rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-8 md:px-10 lg:px-12 lg:pb-[calc(9rem+env(safe-area-inset-bottom))]">
+        <main id="main" tabIndex={-1} className="relative flex-1 px-4 py-5 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 md:px-10 lg:px-12 lg:pb-10">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
-        {/* Status strips scroll with the page so the pinned desktop dock stays
-            a single compact command row and never covers page forms. */}
-        {artistId ? (
-          <div data-app-chrome data-testid="workspace-status-strips" className="border-t border-[var(--border)] px-6 py-4 md:px-10 lg:px-12">
-            <div className="mx-auto flex max-w-6xl flex-col gap-3">
-              <WorkflowNotificationsStrip artistId={artistId} />
-              <IntegrationStatusStrip artistId={artistId} canConnectGoogle={showTeamLink === true} />
-            </div>
-          </div>
-        ) : null}
-        <div data-app-chrome data-testid="workspace-command-panel" className="z-30 border-t border-[var(--border)] bg-[var(--canvas)]/90 px-6 pt-1 pb-[calc(5rem+env(safe-area-inset-bottom))] backdrop-blur-lg md:px-10 lg:sticky lg:bottom-0 lg:px-12 lg:pb-1">
-          <CommandDock {...(artistId ? { artistId } : {})} />
-        </div>
         <BandTabBar />
       </div>
     </div>

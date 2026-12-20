@@ -18,7 +18,7 @@ function fixture(label = "owner@example.test", existing = null) {
     }
   };
   const prisma = { client: { $transaction: async (fn) => fn(tx) } };
-  const membership = { assertMembership: async (id, artist) => calls.push(["member", id, artist]) };
+  const membership = { resolveArtistId: async (id, _session, artist) => calls.push(["member", id, artist]) };
   const roles = { assertOwner: async (id, artist) => calls.push(["owner", id, artist]) };
   return { controller: new PersonalGoogleController(prisma, membership, roles), calls };
 }

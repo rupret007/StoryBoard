@@ -240,8 +240,11 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
 }
 
 async function expectPrimaryTapTargets(page: Page, label: string) {
-  await expectMinTapTarget(page.getByRole("button", { name: "Open navigation", exact: true }), `${label} Open navigation`);
+  await expectMinTapTarget(page.getByRole("button", { name: "Menu", exact: true }), `${label} Menu`);
   await expectMinTapTarget(page.getByRole("link", { name: /^Approvals:/ }), `${label} Approvals`);
+  const tabs = page.getByTestId("band-tab-bar").getByRole("link");
+  await expect(tabs).toHaveText(["Home", "Booking", "Shows", "Social", "Duder"]);
+  for (const tab of await tabs.all()) await expectMinTapTarget(tab, label + " tab");
   const primary = page.locator("main .sb-btn-primary");
   const count = await primary.count();
   for (let index = 0; index < count; index += 1) {

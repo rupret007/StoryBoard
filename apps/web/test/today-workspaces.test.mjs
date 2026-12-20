@@ -123,12 +123,13 @@ test("one band's error does not hide the other band or claim it has no work", ()
 test("Needs you appears before Coming up and Who we pitched on Home", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8").split('data-testid="dashboard-loaded"')[1];
-  assert.match(page, /<TodayCard today=\{today\} loadError=\{todayLoadError\} nextShows=\{nextShows\} \/>\s*\{readiness \? <NextShowReadiness model=\{readiness\} \/> : <NextShowEmpty \/>\}\s*<ComingUpCard week=\{bandWeek\} \/>\s*<WhoWePitched campaigns=\{pitches\} loadError=\{pitchesLoadError\} bandKnown=\{Boolean\(activeBandId\)\} \/>/);
+  assert.ok(page.indexOf("<TodayCard") < page.indexOf("<ComingUpCard"));
+  assert.ok(page.indexOf('title="More numbers & tools"') < page.indexOf("<WhoWePitched"));
   assert.match(page, /title="More numbers & tools"/);
   assert.ok(page.indexOf('title="More numbers & tools"') < page.indexOf('data-testid="dashboard-metrics"'));
 });
 
-test("the dashboard loads other lists with the artist header and keeps unavailable bands visible", async () => {
+test("Home loads only the selected band, even when the operator belongs to two", async () => {
   const scopes = [];
   const working = [];
   const { default: DashboardPage } = loadWebModule("../src/app/(app)/dashboard/page.tsx", {
@@ -137,7 +138,7 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
       "next/link": { default: "a" },
       "@/components/first-run-checklist": { GetStartedCard: "div" },
       "@/lib/setup-status": { getSetupStatus: async () => null },
-      "@/lib/api-server": { serverApiFetch: async (path, options) => {
+      "@/lib/api-server": { serverBandAccess: async () => ({ ...first, memberships: [first, second] }), serverApiFetch: async (path, options) => {
         if (path === "/auth/me") return { currentArtistId: first.artistId, memberships: [first, second] };
         if (path === "/dashboard/stats") return { approvalAttention: {} };
         if (path === "/manager/today/whats-working") {
@@ -166,9 +167,9 @@ test("the dashboard loads other lists with the artist header and keeps unavailab
   assert.deepEqual(working, [first.artistId], "What's working is read for the active band by id");
   assert.equal(workingCard.props.snapshot, null, "another band's numbers are dropped");
   assert.equal(workingCard.props.loadError, true);
-  assert.deepEqual(scopes, [undefined, second.artistId]);
+  assert.deepEqual(scopes, [first.artistId]);
   assert.equal(card.props.today.scope.activeArtistId, first.artistId);
   assert.equal(card.props.today.scope.bands[0].list.artistId, first.artistId);
-  assert.equal(card.props.today.scope.bands[1].list, null);
+  assert.equal(card.props.today.scope.bands.length, 1);
   assert.equal(card.props.loadError, false);
 });

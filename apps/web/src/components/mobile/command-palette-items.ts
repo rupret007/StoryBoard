@@ -45,6 +45,7 @@ export function isStageRoute(pathname: string | null | undefined) {
 
 /** cmdk filter: 1 keeps the row, 0 hides it. Matching is case-insensitive. */
 export function scorePaletteEntry(value: string, search: string, keywords: string[] = []) {
+  if (value === "ask-duder") return 0.1;
   const query = search.trim().toLocaleLowerCase();
   if (!query) return 1;
   const haystack = [value, ...keywords].join(" ").toLocaleLowerCase();
@@ -74,13 +75,14 @@ export function buildPaletteItems(input: {
     page({ id: "page-show-day", label: "Show Day", href: "/show-day", keywords: ["show day", "day of", "advance"] }),
     page({ id: "page-setlists", label: "Setlists", href: "/operations?tab=music", keywords: ["setlists", "setlist", "music", "songs"] }),
     page({ id: "page-grok-bot", label: "Grok Bot", href: "/grok-bot", keywords: ["grok", "grok bot", "handoff", "research"] }),
-    page({ id: "page-manager", label: "Manager", href: "/manager", keywords: ["manager", "ask"] }),
+    page({ id: "page-social", label: "Social", href: "/social", keywords: ["social", "posts"] }),
+    page({ id: "page-manager", label: "Duder", href: "/duder", keywords: ["manager", "duder"] }),
     page({ id: "page-venues", label: "Venues", href: "/venues", keywords: ["venues", "rooms"] }),
     page({ id: "page-bands", label: "Bands", href: "/band", keywords: ["bands", "band profile"] }),
     page({
       id: "page-settings",
       label: "Settings",
-      href: "/notifications",
+      href: "/settings",
       hint: "Notifications",
       keywords: ["settings", "notifications", "preferences"]
     }),

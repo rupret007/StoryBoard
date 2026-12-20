@@ -42,10 +42,20 @@ test("empty Home and Show Day name the next step, and Ask Manager uses plain boo
   expect(created.ok(), await created.text()).toBe(true);
 
   await page.goto("/");
-  await page.getByTestId("band-tab-more").click();
-  await page.getByTestId("nav-ask-manager").filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByTestId("command-palette-trigger").filter({ visible: true }).click();
+  const question = "How is the booking pipeline looking?";
+  const messages: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/manager/assistant")) messages.push(request.postData()!);
+  });
+  const input = page.getByRole("combobox", { name: "Jump to" });
+  await input.fill(question);
+  await expect(page.getByTestId("ask-duder-fallback")).toContainText(question);
+  await input.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Ask Duder" });
-  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("textbox")).toHaveValue(question);
+  expect(messages).toEqual([]);
   await expect(drawer.getByTestId("ask-manager-starters").getByRole("button", { name: "What's in the booking pipeline?" })).toBeVisible();
   await drawer.getByRole("button", { name: "What's in the booking pipeline?" }).click();
   await expect(drawer.getByText(/Pitched/)).toBeVisible();

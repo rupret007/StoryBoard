@@ -81,7 +81,7 @@ export class IntegrationsGoogleLinkController {
     }
     const id = artistId.trim();
     assertNotDevLogin(operator);
-    await this.membership.assertMembership(operator.id, id);
+    await this.membership.resolveArtistId(operator.id, null, id);
     if (purpose !== undefined && purpose !== "personal") throw new BadRequestException("Invalid connection purpose.");
     if (purpose !== "personal") await this.roles.assertOwner(operator.id, id);
     if (purpose === "personal" && access !== undefined) throw new BadRequestException("Personal connections support sending only.");

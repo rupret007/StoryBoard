@@ -90,6 +90,7 @@ test("band switching and sign-out failures stay visible and preserve the active 
   await expect(page.getByRole("alert").filter({ hasText: "Band switch unavailable" })).toBeVisible();
   const beforeLogout = await page.context().cookies();
   await page.route("**/auth/logout", (route) => route.fulfill({ status: 503, body: JSON.stringify({ message: "Sign-out unavailable. Try again." }) }));
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Sign-out unavailable" })).toBeVisible();
   expect((await page.context().cookies()).find((c) => c.name === "sb_session")?.value).toBe(beforeLogout.find((c) => c.name === "sb_session")?.value);

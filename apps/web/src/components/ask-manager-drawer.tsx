@@ -54,7 +54,9 @@ export function AskManagerDrawer({
   const owner = membershipRole === "owner";
 
   useEffect(() => {
-    const openDrawer = () => {
+    const openDrawer = (event: Event) => {
+      const question = (event as CustomEvent<string>).detail;
+      if (typeof question === "string" && question.trim()) setDraft(question.trim());
       dialogRef.current?.showModal();
       setOpen(true);
     };
@@ -184,24 +186,6 @@ export function AskManagerDrawer({
 
   return (
     <>
-      {/* Phones open Ask Manager from the Ask tab in the bottom bar, so this floating
-          button only shows on desktop, where it cannot cover page content. The
-          wrapper hides it because .sb-btn-primary sets its own display. */}
-      <div className="hidden lg:contents">
-        <button
-          type="button"
-          data-testid="ask-manager-button"
-          aria-label={DUDER_LABELS.ask}
-          className="sb-btn-primary fixed right-4 bottom-24 z-40 min-h-11 shadow-lg lg:bottom-28"
-          onClick={() => {
-            dialogRef.current?.showModal();
-            setOpen(true);
-          }}
-        >
-          <DuderAvatar size="sm" />
-          {DUDER_LABELS.ask}
-        </button>
-      </div>
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}

@@ -17,6 +17,9 @@ export default defineConfig({
   // enough time to finish the workflow instead of failing mid-assertion.
   timeout: 60_000,
   reporter: [["list"], ["json", { outputFile: "test-results/results.json" }]],
+  // Specs share the seeded operator and its calendar. Parallel workspace
+  // creation can conflict even when each spec creates a separate band.
+  workers: 1,
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   preserveOutput: "always",

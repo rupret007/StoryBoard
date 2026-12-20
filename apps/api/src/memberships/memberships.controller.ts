@@ -16,6 +16,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply } from "fastify";
+import { MembershipService } from "../auth/membership.service";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
@@ -38,6 +39,7 @@ export class MembershipsController {
     private readonly invites: InvitesService,
     private readonly admin: MembershipsAdminService,
     private readonly config: ConfigService,
+    private readonly membership: MembershipService,
     @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
@@ -50,6 +52,7 @@ export class MembershipsController {
     if (!id) {
       throw new BadRequestException("artistId query required");
     }
+    await this.membership.resolveArtistId(operator.id, null, id);
     return this.admin.listMembers(id, operator.id);
   }
 
@@ -69,6 +72,7 @@ export class MembershipsController {
     if (!artistId) {
       throw new BadRequestException("artistId required");
     }
+    await this.membership.resolveArtistId(operator.id, null, artistId);
     const created = await this.invites.createInvite({
       artistId,
       email,
@@ -95,6 +99,7 @@ export class MembershipsController {
     if (!id) {
       throw new BadRequestException("artistId query required");
     }
+    await this.membership.resolveArtistId(operator.id, null, id);
     return this.invites.listPending(id, operator.id);
   }
 
@@ -131,6 +136,7 @@ export class MembershipsController {
     @CurrentOperator() operator: RequestOperator
   ) {
     const artistId = requiredArtistId(body);
+    await this.membership.resolveArtistId(operator.id, null, artistId);
     await this.invites.revoke(
       inviteId,
       artistId,
@@ -147,6 +153,7 @@ export class MembershipsController {
     @CurrentOperator() operator: RequestOperator
   ) {
     const artistId = requiredArtistId(body);
+    await this.membership.resolveArtistId(operator.id, null, artistId);
     const reissued = await this.invites.reissue(
       inviteId,
       artistId,
@@ -176,6 +183,7 @@ export class MembershipsController {
     if (!artistId || !targetOperatorId || !role) {
       throw new BadRequestException("artistId, operatorId, and role required");
     }
+    await this.membership.resolveArtistId(operator.id, null, artistId);
     await this.admin.updateRole({
       artistId,
       targetOperatorId,
@@ -197,6 +205,7 @@ export class MembershipsController {
     if (!id || !target) {
       throw new BadRequestException("artistId and operatorId query required");
     }
+    await this.membership.resolveArtistId(operator.id, null, id);
     await this.admin.removeMember({
       artistId: id,
       targetOperatorId: target,

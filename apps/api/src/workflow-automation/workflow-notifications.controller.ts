@@ -1,5 +1,5 @@
 import {
-  BadRequestException,
+  NotFoundException,
   Controller,
   Get,
   Headers,
@@ -73,7 +73,7 @@ export class WorkflowNotificationsController {
       recipientOperatorId: operator.id
     });
     if (!row) {
-      throw new BadRequestException("Notification not found");
+      throw new NotFoundException("Notification not found");
     }
     return row;
   }

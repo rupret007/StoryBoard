@@ -37,9 +37,8 @@ Do not treat these as shipped:
 - Cross-band scheduling and management as a combined operating calendar or
   shared crew board. Today you switch bands. Combined weekly digest numbers
   for an owner of more than one band are not a cross-band scheduler.
-- A custom `bandduder.com` domain, DNS, SSL, and public hostname cutover. Not
-  needed right now (Jeff, 19 December 2026). Bandmates keep using the free
-  public Tailscale Funnel link on NucBox_K6 for now.
+- Complete the `bandduder.com` hostname cutover, including DNS, TLS, and
+  callback verification. See the [domain migration plan](DOMAIN_MIGRATION_PLAN.md).
 - Renaming internal StoryBoard packages, env vars, cookies, queues, and
   database identifiers.
 - General inbox access beyond BandDuder-created campaign threads.

@@ -200,13 +200,13 @@ test("sign-in, band created and band joined are recorded after the action succee
 
   const onboarding = new OnboardingController(
     { createFirstArtist: async () => ({ artistId: REAL, slug: "real-band" }), createAdditionalArtist: async () => ({ artistId: DEMO, slug: "x" }) },
-    { mayCreateFirstWorkspace: async () => true }, {}, analytics
+    { mayCreateFirstWorkspace: async () => true }, {}, { resolveArtistId: async () => REAL }, analytics
   );
   assert.deepEqual(await onboarding.createArtist({ name: "Example Band" }, operator, {}), { artistId: REAL, slug: "real-band" });
   await onboarding.createAdditionalArtist({ name: "Second Band", sourceArtistId: REAL }, operator, {});
   assert.deepEqual(events.splice(0), [["band_created", REAL, { first: true }], ["band_created", DEMO, { first: false }]]);
 
-  const members = new MembershipsController({ accept: async () => ({ artistId: REAL, role: "member" }) }, {}, config({}), analytics);
+  const members = new MembershipsController({ accept: async () => ({ artistId: REAL, role: "member" }) }, {}, config({}), {}, analytics);
   await members.acceptInvite({ token: "t" }, operator, {});
   assert.deepEqual(events, [["band_joined", REAL, { role: "member" }]]);
 });

@@ -260,16 +260,16 @@ Plus Jakarta Sans is loaded in `@apps/web/src/app/layout.tsx` (`next/font/google
 
 There is no custom `@theme` screen map. Breakpoints are Tailwind's: `sm` 40rem (640px), `md` 48rem (768px), `lg` 64rem (1024px).
 
-The shell (`@apps/web/src/components/app-shell.tsx`) is a row. The desktop sidebar is `hidden` until `lg` (`w-[260px]`). Below `lg`, a sticky header (`min-h-16`, `px-4`, canvas at 95% opacity) carries the band name, the approvals target, and **Open navigation**. The drawer is `w-[min(88vw,340px)]` on `--surface-1`.
+The shell (`@apps/web/src/components/app-shell.tsx`) uses a 260px sidebar from `lg` up. The band switcher sits at the top. Below `lg`, the sticky header (`min-h-16`, `px-4`) uses the selected band as its title, followed by the Approvals badge and Menu. Menu opens a modal drawer with Search, grouped tools, Settings and sign-out. Search and Cmd/Ctrl+K open the same palette. Owners and members can pass a question to Ask Duder for review.
 
-`main` padding is `px-4 py-5 pb-10` (16px, 20px, 40px bottom), then `sm:px-6 sm:py-8`, `md:px-10`, `lg:px-12`. Content is `mx-auto max-w-6xl` (72rem). Below 64rem, `scroll-padding-top` is `4.5rem` so anchored headings clear the phone header.
+`main` padding is `px-4 py-5 pb-[calc(5rem+env(safe-area-inset-bottom))]` (16px, 20px, room for phone tabs), then `sm:px-6 sm:pt-8`, `md:px-10`, `lg:px-12 lg:pb-10`. Content is `mx-auto max-w-6xl` (72rem). Below 64rem, `scroll-padding-top` is `4.5rem` so anchored headings clear the phone header.
 
 At 390px (under `sm`):
 
 - Page headers stack (`flex-col`); the row starts at `sm`.
 - Dashboard metrics are `grid-cols-2` with `gap-3` (12px). Three columns start at `sm`, five at `lg`.
 - The booking board shows one stage. The stage picker is `sm:hidden`; other columns are `hidden sm:flex`.
-- Phone nav rows are the eight-item root in `@packages/shared/src/app-nav.ts` (Dashboard, Manager, Venues, Contacts, Booking, Approvals, Weekly summary, More).
+- The phone tab bar and desktop sidebar share five direct links in `@packages/shared/src/app-nav.ts`, ordered Home, Booking, Shows, Social, Duder. The phone bar clears the device safe area.
 
 Cards use `p-4` (16px), `p-5` (20px, `SurfaceCard` default), or `p-6` (24px). Section stacks use `space-y-8` (32px) or `gap-5` (20px). Empty states use `px-8 py-14`.
 
@@ -279,7 +279,6 @@ Depth is a surface step plus a hairline, not a large drop shadow.
 
 - Resting cards: `shadow-[var(--shadow-sm)]`, which is `0 1px 2px rgba(0, 0, 0, 0.45)`.
 - Elevated cards (`SurfaceCard elevated`, show-control section): `shadow-[var(--shadow-md)]`, which is `0 8px 30px rgba(0, 0, 0, 0.4)`.
-- Command dock only: `shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)]` on top of `--surface-1` at 95% opacity.
 - Mobile drawer: Tailwind `shadow-2xl`, which is `0 25px 50px -12px rgb(0 0 0 / 0.25)` (`--shadow-2xl` is not overridden). Backdrop is `backdrop:bg-black/65`.
 - Focus: `outline: 2px solid var(--accent)` with `outline-offset: 2px` on links, buttons, inputs, selects, textareas, summary, and `[tabindex]`.
 - Input focus also sets `box-shadow: 0 0 0 3px var(--accent-muted)` and border `--accent`.
@@ -308,7 +307,7 @@ Shared primitives live in `@packages/ui`. Pages should use them instead of new c
 - **Page header.** `PageHeader`: accent eyebrow (default "BandDuder"), `h1`, optional description (`max-w-2xl`), optional actions. Stacks until `sm`, then the actions sit at the end. Bottom border is `--border`, padding-bottom 32px.
 - **Cards.** `SurfaceCard` padding `none | sm | md | lg` (`p-4`, `p-5`, `p-6`). Default is resting `--surface-1` with `--shadow-sm`. `elevated` uses `--surface-2`, `--border-strong`, and `--shadow-md`. `MetricStat` is a surface card that links when `href` is set; the value is the metric style. `EmptyState` is a dashed `--border-strong` stack, centered, with an optional 48px icon and an action slot. `CommandCenterCard` is a fixed four-step explainer (Intent resolution, Dry run, Approval gate, Audit trail), not a generic panel.
 - **Badge.** `inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums`. Pass `variant`. Do not recolor it with a one-off hex.
-- **Phone chrome.** Approvals and **Open navigation** are `min-h-11 min-w-11`. Nav rows are `min-h-11` with `px-3 py-2.5`.
+- **Phone chrome.** Approvals and **Menu** are `min-h-11 min-w-11`. Nav rows are `min-h-11` with `px-3 py-2.5`.
 
 `.sb-card` is used in a few pages and has no rule in `globals.css`. New surfaces use `SurfaceCard`.
 
@@ -322,6 +321,6 @@ Shared primitives live in `@packages/ui`. Pages should use them instead of new c
 - Do keep primary actions, inputs, selects, and phone chrome at least 44×44px (`min-h-11`, and `min-w-11` when the control is icon-sized).
 - Do use the same semantic variable names if a surface needs a different treatment. The print sheet reassigns `--border`, `--accent`, and `--text-secondary`. It does not invent parallel names.
 - Don't add hex values, new custom properties, or a light palette for the app shell. `--border-subtle` is referenced in a few components and is not declared on `:root`. Use `--border` or `--border-strong` until that property exists in `globals.css`.
-- Don't introduce a font other than Plus Jakarta Sans, a radius other than `rounded-md`, `rounded-lg`, `rounded-xl`, or `rounded-full`, or a shadow other than `--shadow-sm`, `--shadow-md`, the command-dock glow, and the drawer `shadow-2xl`.
+- Don't introduce a font other than Plus Jakarta Sans, a radius other than `rounded-md`, `rounded-lg`, `rounded-xl`, or `rounded-full`, or a shadow other than `--shadow-sm`, `--shadow-md`, and the drawer `shadow-2xl`.
 - Don't hide overflow on `body` or `main` to mask a wide child. Stage mode (`[data-stage-view]`) is the existing exception: it hides app chrome and locks body scroll on purpose.
 - Don't treat a green screenshot as permission to send, pay, or post. Before a UI pull request, run `pnpm test:e2e:mobile-visual` and look at the full-page PNGs in gitignored `apps/web/e2e-artifacts/mobile-390/`.

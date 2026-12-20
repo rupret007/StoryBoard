@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const page = readFileSync(join(root, "src/app/(app)/manager/page.tsx"), "utf8");
+const page = readFileSync(join(root, "src/app/(app)/duder/page.tsx"), "utf8");
 const client = readFileSync(join(root, "src/app/(app)/manager/manager-client.tsx"), "utf8");
 
 test("a failed manager profile fetch is tracked instead of treated as missing intake", () => {

@@ -12,7 +12,7 @@ export const SMOKE_PAGES = [
   { id: "F1", path: "/show-day" },
   { id: "G3", path: "/team" },
   { id: "G4", path: "/grok-bot" },
-  { id: "G5", path: "/manager" }
+  { id: "G5", path: "/duder" }
 ];
 
 /** Stage mode lives at /setlists/:id/stage, so it is reached through a link on one of these. */

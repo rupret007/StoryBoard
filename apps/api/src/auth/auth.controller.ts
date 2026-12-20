@@ -135,7 +135,7 @@ export class AuthController {
     if (!id) {
       throw new BadRequestException("artistId required");
     }
-    await this.membership.assertMembership(operator.id, id);
+    await this.membership.resolveArtistId(operator.id, null, id);
     await this.roles.assertCanRead(operator.id, id);
     await this.auth.setCurrentArtist(operator.id, id, reply, { devBypass: operator.devBypass === true });
     return { ok: true as const, currentArtistId: id };

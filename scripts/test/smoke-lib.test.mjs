@@ -134,8 +134,7 @@ test("exit codes rank browser failures above Sentry results", () => {
 
 test("the key pages are all covered once", () => {
   assert.deepEqual(SMOKE_PAGES.map((page) => page.path).sort(), [
-    "/booking", "/booking-campaigns", "/booking-inbox", "/dashboard", "/grok-bot",
-    "/manager", "/show-day", "/team", "/venues"
+    "/booking", "/booking-campaigns", "/booking-inbox", "/dashboard", "/duder", "/grok-bot", "/show-day", "/team", "/venues"
   ]);
   // Stage mode has no fixed URL; the smoke follows the app's own link to it.
   assert.equal(STAGE_LINK_PAGES[0], "/show-day");

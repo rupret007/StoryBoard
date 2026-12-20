@@ -49,28 +49,10 @@ async function activeArtistId(page: Page) {
   return artistId!;
 }
 
-// Home merges Manager Today across every band the operator belongs to, so two bands can
-// legitimately show the same-looking item title (e.g. "Check 1 approval result") at once.
-// Scope to this test's own band via its pill, as money-loop and venue-crm already do, so
-// other bands on the shared dev operator can never make a dashboard assertion here match
-// more than one element.
-async function selectTodayBand(page: Page, artistId: string) {
+async function expectTodayBand(page: Page, artistId: string) {
   await expect(page.getByTestId("manager-today")).toBeVisible();
-  const pills = page.getByTestId("today-band-pills");
-  // Pills only render when the operator belongs to more than one band; with a single
-  // band there is nothing from another band that could duplicate the item.
-  if ((await pills.count()) === 0) return;
-  // createBrowserTestWorkspace appends its own timestamp, so read the stored band name back.
-  const me = await (await page.request.get(`${browserTestApiUrl}/auth/me`)).json() as {
-    memberships: Array<{ artistId: string; artistName: string }>;
-  };
-  const bandName = me.memberships.find((membership) => membership.artistId === artistId)?.artistName;
-  expect(bandName, "The test band must be one of the operator's bands").toBeTruthy();
-  const pill = pills.getByRole("button", { name: bandName!, exact: true });
-  await expect(async () => {
-    await pill.click();
-    await expect(pill).toHaveAttribute("aria-pressed", "true", { timeout: 500 });
-  }).toPass();
+  await expect(page.getByRole("combobox", { name: "Band", exact: true })).toHaveValue(artistId);
+  await expect(page.getByTestId("today-band-pills")).toHaveCount(0);
 }
 
 async function artistApi<T>(page: Page, artistId: string, path: string, method: "GET" | "POST" | "PUT" | "PATCH" = "GET", data?: unknown) {
@@ -238,54 +220,55 @@ test("/venues keeps same-name and same-slug outreach bound to the selected venue
   await page.screenshot({ path: testInfo.outputPath("venues-selected-id-mobile.png"), fullPage: true });
 });
 
-test("mobile navigation closes and unlocks scrolling at the desktop breakpoint", async ({ page }) => {
+test("the same five destinations fit at 390 and 1440 and Menu unlocks on resize", async ({ page }) => {
+  const labels = ["Home", "Booking", "Shows", "Social", "Duder"];
+  const paths = ["/dashboard", "/booking", "/operations", "/social", "/duder"];
   await page.setViewportSize({ width: 390, height: 844 });
   await signInForBrowserTest(page);
-  await expect(page.getByTestId("workspace-command-panel")).toHaveCSS("position", "static");
-
   await expect(page.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  const drawer = page.getByRole("dialog", { name: "Navigation" });
-  await expect(drawer).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("hidden");
-  await expect(page.locator("main#main")).toHaveCount(1);
-  await expect(page.getByTestId("approval-count-badge").first()).toHaveText(/^(Approvals|\d+)$/);
-  await expect(page.getByTestId("approval-count-badge").first()).not.toHaveText("?");
-  const rootRows = drawer.getByTestId("mobile-nav-root-rows");
-  await expect(rootRows.locator(":scope > a, :scope > button")).toHaveCount(5);
-  await expect(rootRows.getByRole("link", { name: "Home", exact: true })).toBeVisible();
-  await expect(rootRows.getByRole("link", { name: "Find venues & shows" })).toHaveCount(0);
-  await drawer.getByRole("button", { name: "Shows", exact: true }).click();
-  await expect(drawer.getByRole("link", { name: "Show day", exact: true })).toBeVisible();
-  await drawer.getByRole("button", { name: "Back to main navigation" }).click();
-  await drawer.getByRole("button", { name: "Booking", exact: true }).click();
-  await expect(drawer.getByRole("link", { name: "Booking", exact: true })).toBeVisible();
-  await expect(drawer.getByRole("link", { name: "Pitch campaigns" })).toBeVisible();
-  await drawer.getByRole("button", { name: "Back to main navigation" }).click();
-  await expect(drawer.getByTestId("mobile-nav-root-rows")).toBeVisible();
-  await drawer.getByRole("button", { name: "More", exact: true }).click();
-  const more = drawer.getByRole("navigation", { name: "More", exact: true });
-  await expect(more.getByRole("link", { name: "Glossary" })).toBeVisible();
-  await expect(more.getByRole("link", { name: "Find venues & shows" })).toBeVisible();
-  await expect(more.getByRole("link", { name: "Local booking pushes" })).toBeVisible();
-  await expect(more.getByRole("link", { name: "Booking replies" })).toBeVisible();
-  await drawer.getByRole("button", { name: "Back to main navigation" }).click();
-  await expect(drawer.getByRole("button", { name: "Sign out", exact: true })).toHaveClass(/min-h-11/);
-
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
-  await expect(page.getByRole("navigation", { name: "Main" }).first()).toBeVisible();
-  await expect(page.getByTestId("workspace-command-panel")).toHaveCSS("position", "sticky");
-  const dock = await page.getByTestId("workspace-command-panel").boundingBox();
-  expect(dock, "desktop command dock renders").not.toBeNull();
-  // The pinned dock is one compact command row; it must not cover a quarter of an 800px viewport.
-  expect(dock!.height).toBeLessThan(200);
-  const command = page.getByTestId("workspace-command-panel");
-  await expect(command.getByRole("region", { name: "BandDuder command" })).toBeHidden();
-  await command.getByRole("button", { name: "Command", exact: true }).click();
-  await expect(command.getByRole("region", { name: "BandDuder command" })).toBeVisible();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const nav = page.getByTestId(width === 390 ? "band-tab-bar" : "desktop-nav");
+    const links = nav.getByRole("link");
+    await expect(links).toHaveText(labels);
+    for (const [index, path] of paths.entries()) {
+      await expect(links.nth(index)).toHaveAttribute("href", path);
+      const box = await links.nth(index).boundingBox();
+      expect(Math.min(box!.height, box!.width)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(nav.locator('[aria-current="page"]')).toHaveText("Home");
+    await expect(page.getByTestId("workspace-command-panel")).toHaveCount(0);
+    await expect(page.getByTestId("workspace-status-strips")).toHaveCount(0);
+    await expect(page.getByTestId("approval-count-badge").filter({ visible: true })).toHaveText(/^(Approvals|\d+)$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await expect(drawer).toBeHidden();
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Close menu" })).toBeFocused();
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("hidden");
+    for (const label of ["Show day", "Pitch campaigns", "Glossary", "Find venues & shows", "Local booking pushes", "Booking replies", "Team"]) {
+      await expect(drawer.getByRole("link", { name: label, exact: true })).toBeVisible();
+    }
+    await expect(drawer.getByRole("button", { name: "Sign out" })).toHaveClass(/min-h-11/);
+  }
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByTestId("workspace-status-strips")).toHaveCSS("position", "static");
+});
+
+test("retired workspace URLs redirect before streaming and preserve query parameters", async ({ request }) => {
+  for (const [from, to] of Object.entries({
+    "/manager": "/duder", "/notifications": "/settings", "/today": "/dashboard",
+    "/home": "/dashboard", "/shows": "/operations", "/setlists": "/operations?tab=music"
+  })) {
+    const response = await request.get(from + "?bookmark=1", { maxRedirects: 0 });
+    expect(response.status()).toBe(307);
+    const destination = new URL(response.headers().location!, browserTestWebUrl);
+    expect(destination.searchParams.get("bookmark")).toBe("1");
+    destination.searchParams.delete("bookmark");
+    expect(destination.pathname + destination.search).toBe(to);
+  }
 });
 
 test("manual prospect can gain a buyer and enter an approval-ready campaign", async ({ page }) => {
@@ -1587,7 +1570,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
   await expect(page.getByRole("heading", { name: "Approval results to check" })).toBeVisible();
   await expect(page.getByText(/BandDuder will not retry this work automatically/i)).toBeVisible();
   await expect(page.getByRole("link", { name: "Check in Approvals" })).toHaveAttribute("href", "/approvals#needs-reconciliation");
-  await selectTodayBand(page, artistId);
+  await expectTodayBand(page, artistId);
   await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toBeVisible();
 
   await page.goto("/approvals");
@@ -1632,7 +1615,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
 
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Approval results to check" })).toHaveCount(0);
-  await selectTodayBand(page, artistId);
+  await expectTodayBand(page, artistId);
   await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toHaveCount(0);
 
   const reconciledQueue = await artistApi<{
@@ -2236,10 +2219,10 @@ test("Tasks and Contacts report a load failure instead of a fake-empty workspace
     expect(injected, `expected to inject a loadError fixture into ${path}`).toBe(true);
   }
 
-  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await expectLoadErrorRendersInstead("Tasks", "/tasks", '"initialTasks":', "No tasks");
   await page.goto("/"); // return to a neutral page so the next link click is a fresh transition
-  await page.getByRole("navigation", { name: "Main", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await expectLoadErrorRendersInstead("Contacts", "/contacts", '"initialContacts":', "No contacts");
 });
 

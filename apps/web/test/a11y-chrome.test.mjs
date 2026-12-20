@@ -90,18 +90,13 @@ test("app layout skips the desktop and mobile navigation and supplies a focusabl
   assert.match(readSource("components/sign-in-gate.tsx"), /<main\b[^]*?<h1[^>]*>\s*Sign in to BandDuder/);
 });
 
-test("S07 Sign out is a min-h-11 target and approval labels stay at 11px", () => {
+test("S07 Sign out is a min-h-11 target and approval counts use tabular figures", () => {
   const session = readFileSync(join(root, "src/components/operator-session.tsx"), "utf8");
   assert.match(session, /min-h-11[\s\S]{0,240}Sign out/);
 
   const sidebar = readFileSync(join(root, "src/components/app-sidebar.tsx"), "utf8");
-  assert.match(sidebar, /<dt className="text-\[11px\]/);
-  assert.doesNotMatch(sidebar, /<dt className="text-\[9px\]/);
-  assert.match(
-    sidebar,
-    /text-\[11px\] font-semibold uppercase tracking-wider text-\[var\(--text-muted\)\]">Approvals</
-  );
-
+  assert.match(sidebar, /data-testid="approval-count-badge" className="tabular-nums"/);
+  assert.match(sidebar, /min-h-11 min-w-11/);
   const googleBtn = readFileSync(join(root, "src/components/google-sign-in-button.tsx"), "utf8");
   assert.match(googleBtn, /min-h-11[\s\S]{0,280}Continue with Google/);
 

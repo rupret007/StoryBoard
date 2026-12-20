@@ -68,7 +68,7 @@ function authorizeController(overrides = {}) {
     config(oauthConfig),
     { client: { artist: { findUnique: overrides.findArtist ?? (async ({ where }) => ({ id: where.id, name: "Example Band" })) } } },
     { configured: () => true },
-    { assertMembership: overrides.assertMembership ?? (async () => undefined) },
+    { resolveArtistId: overrides.resolveArtistId ?? (async () => undefined) },
     { assertOwner: overrides.assertOwner ?? (async () => undefined) },
     pkce
   );
@@ -78,7 +78,7 @@ function authorizeController(overrides = {}) {
 test("Dev login can never start Google connect, default or inbox reading", async () => {
   for (const access of [undefined, "inbox_read"]) {
     const reply = replyCapture();
-    const controller = authorizeController({ assertMembership: forbidden("membership"), assertOwner: forbidden("owner check"), findArtist: forbidden("artist lookup") });
+    const controller = authorizeController({ resolveArtistId: forbidden("membership"), assertOwner: forbidden("owner check"), findArtist: forbidden("artist lookup") });
     await assert.rejects(controller.authorize("band-a", devOperator, reply, access), (error) => {
       assert.ok(error instanceof DevLoginGoogleBlockedException);
       assert.equal(error.getStatus(), 403);
@@ -131,7 +131,7 @@ test("browser Dev login connect returns to StoryBoard with dev_login_blocked; AP
       { provide: ConfigService, useValue: config(oauthConfig) },
       { provide: PrismaService, useValue: { client: { artist: { findUnique: forbidden("artist lookup") } } } },
       { provide: SecretBox, useValue: { configured: () => true } },
-      { provide: MembershipService, useValue: { assertMembership: forbidden("membership") } },
+      { provide: MembershipService, useValue: { resolveArtistId: forbidden("membership") } },
       { provide: RolePolicyService, useValue: { assertOwner: forbidden("owner check") } },
       { provide: OAuthPkceStore, useValue: new OAuthPkceStore(config(oauthConfig)).useClient(memoryPkceRedis()) }
     ]

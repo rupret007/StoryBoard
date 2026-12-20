@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const team = readFileSync(join(root, "src/app/(app)/team/page.tsx"), "utf8");
-const notifications = readFileSync(join(root, "src/app/(app)/notifications/page.tsx"), "utf8");
+const notifications = readFileSync(join(root, "src/app/(app)/settings/page.tsx"), "utf8");
 
 test("Team explains a missing band instead of returning a blank page", () => {
   assert.match(team, /No band on this account/);

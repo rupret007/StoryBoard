@@ -63,7 +63,7 @@ test("palette shortcuts, scoring, and live jump targets stay drafts-only navigat
   assert.equal(built.find((item) => item.id === "page-today").href, "/dashboard");
   assert.equal(built.find((item) => item.id === "page-inbox").href, "/approvals");
   assert.equal(built.find((item) => item.id === "page-shows").href, "/operations");
-  assert.equal(built.find((item) => item.id === "page-settings").href, "/notifications");
+  assert.equal(built.find((item) => item.id === "page-settings").href, "/settings");
   assert.equal(built.find((item) => item.id === "page-settings").hint, "Notifications");
   assert.equal(built.find((item) => item.id === "page-approval-preview").action, "preview");
   assert.equal(built.find((item) => item.id === "band-rad").action, "navigate");
@@ -661,12 +661,10 @@ test("shell wires the toast provider, palette, preview sheet, and 44px triggers"
   assert.match(shell, /<div className="flex min-h-screen">\s*<a[\s\S]*?Skip to content/);
   assert.equal(items.OPEN_COMMAND_PALETTE_EVENT, "storyboard:open-command-palette");
   assert.equal(items.OPEN_APPROVAL_PREVIEW_EVENT, "storyboard:open-approval-preview");
-  assert.match(sidebar, /storyboard:open-command-palette/);
-  assert.match(sidebar, /storyboard:open-approval-preview/);
-  assert.match(sidebar, /aria-label="Jump to a page" aria-keyshortcuts="Control\+K Meta\+K"/);
-  assert.match(sidebar, /aria-label="Approval preview"/);
-  assert.match(sidebar, /inline-flex h-11 w-11 min-h-11 min-w-11 shrink-0/);
-  assert.match(sidebar, /flex min-w-0 flex-wrap items-center justify-end gap-2/);
-  const header = sidebar.slice(sidebar.indexOf("<header"), sidebar.indexOf("</header>"));
-  assert.ok(header.indexOf('aria-label="Open navigation"') < header.indexOf('aria-label="Jump to a page"'));
+  assert.match(sidebar, /OPEN_COMMAND_PALETTE_EVENT/);
+  assert.match(sidebar, /aria-keyshortcuts="Control\+K Meta\+K"/);
+  assert.match(sidebar, /min-h-11 min-w-11/);
+  assert.match(sidebar, /<SearchButton onOpen=\{close\}/);
+  assert.equal(items.scorePaletteEntry("ask-duder", "what is next?"), 0.1);
+  assert.match(readSource("components/mobile/CommandPalette.tsx"), /OPEN_ASK_MANAGER_EVENT, \{ detail: query \}/);
 });

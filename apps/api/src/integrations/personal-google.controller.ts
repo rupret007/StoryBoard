@@ -16,7 +16,7 @@ export class PersonalGoogleController {
   private async key(artistId: string | undefined, operator: RequestOperator) {
     assertNotDevLogin(operator);
     if (!artistId?.trim()) throw new BadRequestException("artistId is required");
-    await this.membership.assertMembership(operator.id, artistId.trim());
+    await this.membership.resolveArtistId(operator.id, null, artistId.trim());
     return { artistId: artistId.trim(), operatorId: operator.id };
   }
 

@@ -10,6 +10,7 @@ import {
   UseGuards
 } from "@nestjs/common";
 import type { FastifyReply } from "fastify";
+import { MembershipService } from "../auth/membership.service";
 import { CurrentOperator } from "../auth/current-operator.decorator";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
@@ -25,6 +26,7 @@ export class OnboardingController {
     private readonly onboarding: OnboardingService,
     private readonly signupPolicy: SignupPolicyService,
     private readonly prisma: PrismaService,
+    private readonly membership: MembershipService,
     @Optional() private readonly analytics?: AnalyticsService
   ) {}
 
@@ -49,6 +51,7 @@ export class OnboardingController {
         typeof body.sourceArtistId !== "string" || !body.sourceArtistId.trim()) {
       throw new BadRequestException("Band name and current band are required");
     }
+    await this.membership.resolveArtistId(operator.id, null, body.sourceArtistId.trim());
     const created = await this.onboarding.createAdditionalArtist({
       operatorId: operator.id, actorLabel: operator.email, name: body.name.trim(),
       sourceArtistId: body.sourceArtistId.trim(), reply

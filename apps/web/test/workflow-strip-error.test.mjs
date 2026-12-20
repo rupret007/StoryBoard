@@ -12,7 +12,7 @@ test("workflow strip shows a retryable alert when unread notifications fail to l
   assert.match(strip, /role="alert"/);
   assert.match(strip, /Workflow notifications unavailable/);
   assert.match(strip, /Retry/);
-  assert.match(strip, /href="\/notifications"/);
+  assert.doesNotMatch(strip, /href="\/(?:notifications|settings)"/);
   assert.match(strip, /async function retry/);
   assert.doesNotMatch(strip, /if \(err\) \{\s*return null;/);
 });

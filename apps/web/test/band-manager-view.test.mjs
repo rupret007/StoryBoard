@@ -456,7 +456,7 @@ test("the phone tab bar matches the server on first paint and is stage chrome wh
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/show-day" },
       "@/components/mobile/command-palette-items": { OPEN_ASK_MANAGER_EVENT: "storyboard:open-ask-manager" },
-      "lucide-react": { CalendarDays: "svg", Ellipsis: "svg", Music: "svg", ShieldCheck: "svg", SquareKanban: "svg" },
+      "lucide-react": { House: "svg", Megaphone: "svg", Music: "svg", Sparkles: "svg", SquareKanban: "svg" },
       react: { useState: () => [true, () => {}], useEffect: () => {} }
     }
   });
@@ -466,13 +466,14 @@ test("the phone tab bar matches the server on first paint and is stage chrome wh
   assert.match(markup, /href="\/operations" aria-current="page"/);
   assert.match(markup, />Shows</);
   assert.match(markup, />Booking</);
-  assert.match(markup, />Approvals</);
-  assert.match(markup, /aria-label="More"/);
+  assert.match(markup, />Social</);
+  assert.match(markup, />Duder</);
+  assert.doesNotMatch(markup, />More<|>Approvals</);
   const server = loadWebModule("../src/components/band-tab-bar.tsx", {
     imports: {
       "next/link": { default: "a" },
       "next/navigation": { usePathname: () => "/manager" },
-      "lucide-react": { CalendarDays: "svg", Ellipsis: "svg", Music: "svg", ShieldCheck: "svg", SquareKanban: "svg" },
+      "lucide-react": { House: "svg", Megaphone: "svg", Music: "svg", Sparkles: "svg", SquareKanban: "svg" },
       react: { useState: (value) => [value, () => {}], useEffect: () => {} }
     }
   });
