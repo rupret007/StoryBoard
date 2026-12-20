@@ -22,6 +22,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { TasksService } from "../tasks/tasks.service";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
 import { ManagerService } from "../manager/manager.service";
+import { ArtistDeletionService } from "../artists/artist-deletion.service";
 import {
   BOOKING_FOLLOW_UPS_SCHEDULED, BOOKING_REPLIES_SYNC,
   type BookingRepliesSyncPort, type CheckedCampaignPitch, type ScheduledCampaignFollowUpsPort
@@ -114,6 +115,11 @@ export class WorkflowJobProcessorService {
         return (await db.artist.findMany({ select: { id: true } })).map((row) => row.id);
       case "integrations.token-health":
         return this.moduleRef.get(IntegrationCredentialsService, { strict: false }).healthScanTargets();
+      case "band.deletion.execute":
+        return (await db.artist.findMany({
+          where: { deletionRequestedAt: { not: null }, deletionScheduledFor: { lte: now } },
+          select: { id: true }
+        })).map((row) => row.id);
     }
   }
 
@@ -153,6 +159,8 @@ export class WorkflowJobProcessorService {
         return this.managerScheduleScan(artistId, scheduledAt);
       case "integrations.token-health":
         return this.tokenHealth(artistId);
+      case "band.deletion.execute":
+        return this.bandDeletionExecute(artistId, scheduledAt);
       default:
         this.log.warn(`unknown job: ${job.name}`);
         return { ok: false, unknown: job.name };
@@ -1004,5 +1012,11 @@ export class WorkflowJobProcessorService {
       });
     }
     return { ok: true, cadence, artists: 1, digestSent };
+  }
+
+  private async bandDeletionExecute(artistId: string, scheduledAt: Date) {
+    const deletion = this.moduleRef?.get(ArtistDeletionService, { strict: false });
+    if (!deletion) throw new Error("Band deletion is unavailable");
+    return deletion.executeDue(artistId, scheduledAt);
   }
 }

@@ -18,6 +18,7 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { expandCsvImportBody, venueCsvColumns } from "../common/csv-import";
 import { venueCreateSchema, venuePatchSchema } from "./venue-patch.schema";
 import {
   venueCreateOpportunitySchema,
@@ -160,7 +161,7 @@ export class VenuesController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    const parsed = venueImportSchema.safeParse(body);
+    const parsed = venueImportSchema.safeParse(expandCsvImportBody(body, venueCsvColumns));
     if (!parsed.success) {
       throw new BadRequestException(parsed.error.flatten());
     }

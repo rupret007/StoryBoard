@@ -22,27 +22,39 @@ export default function PrivacyPage() {
             <p>
               When you join the {BRAND_NAME} waitlist, we collect your email address and optional details about your band.
               When you sign in, we store your Google account email and name to manage your session.
+              If you use a band workspace, we store the records that band saves, such as venues, contacts, songs, shows, money records, drafts, and membership details.
             </p>
           </section>
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">How we use it</h2>
             <p>
-              We use your email only to contact you about {BRAND_NAME}. Waitlist data helps us understand what bands need so we can build a better product.
-              We do not sell or share your information with third parties.
+              We use waitlist details to contact you about {BRAND_NAME} and to understand what bands need.
+              Signed-in workspace data is used to run that band's tools. Each band is a separate workspace.
+              We do not sell personal information.
+            </p>
+          </section>
+          <section>
+            <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Connected services</h2>
+            <p>
+              If an owner connects Google, social accounts, or Telegram, {BRAND_NAME} stores the tokens needed for the permissions that owner granted.
+              Those connections stay on that band. Drafts stay drafts until a person approves and sends them.
             </p>
           </section>
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Analytics</h2>
             <p>
-              Public pages use Cloudflare Web Analytics, which does not use cookies and does not track individual visitors.
-              The signed-in app does not send page views to any analytics provider.
+              Public pages can use Cloudflare Web Analytics, which does not use cookies and does not track individual visitors.
+              Optional error reporting and product analytics stay off until a key is set.
+              The signed-in app does not send page views unless those optional tools are configured.
             </p>
           </section>
           <section>
             <h2 className="mb-2 text-lg font-semibold text-[var(--text-primary)]">Your data</h2>
             <p>
-              Band data stays in your workspace and is not shared with other bands. If you want your data removed,
-              email us and we will delete it.
+              Band data stays in that workspace and is not shared with other bands.
+              An owner can download a ZIP of CSV files for that band's records. Secret tokens and encrypted credentials are redacted from the export.
+              An owner can request band deletion. Deletion waits 14 days, and the owner can cancel during that grace period.
+              After the grace period, stored credentials for that band are revoked and the band's workspace records are deleted.
             </p>
           </section>
           <section>
@@ -56,6 +68,7 @@ export default function PrivacyPage() {
           <div className="flex gap-4 text-sm text-[var(--text-muted)]">
             <a href="/" className="hover:text-[var(--text-primary)]">Home</a>
             <a href="/login" className="hover:text-[var(--text-primary)]">Sign in</a>
+            <a href="/terms" className="hover:text-[var(--text-primary)]">Terms</a>
           </div>
         </div>
       </div>

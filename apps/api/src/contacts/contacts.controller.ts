@@ -16,6 +16,8 @@ import { MembershipService } from "../auth/membership.service";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { SessionAuthGuard } from "../auth/session-auth.guard";
+import { csvImportEnvelopeSchema } from "@storyboard/shared";
+import { contactCsvColumns, expandCsvImportBody } from "../common/csv-import";
 import { contactCreateSchema, contactPatchSchema } from "./contact-patch.schema";
 import { ContactsService } from "./contacts.service";
 
@@ -48,6 +50,20 @@ export class ContactsController {
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
     return this.contacts.list(artistId);
+  }
+
+  @Post("import")
+  async importContacts(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = csvImportEnvelopeSchema.safeParse(expandCsvImportBody(body, contactCsvColumns));
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.contacts.importRows(artistId, parsed.data, operator);
   }
 
   @Get(":id")

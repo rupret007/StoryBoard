@@ -127,6 +127,71 @@ export class IntegrationCredentialsService {
    */
   async disconnect(artistId: string, provider: CredentialProvider, actor: Actor) {
     await this.assertOwner(artistId, actor.operatorId);
+    return this.disconnectProvider(artistId, provider, actor, false);
+  }
+
+  /**
+   * Band deletion has no owner session. Revoke each stored provider grant
+   * unless another band still needs it, then delete this band's local rows.
+   */
+  async disconnectAllForDeletion(artistId: string) {
+    const actor = { label: "band-deletion", operatorId: "" };
+    for (const provider of CREDENTIAL_PROVIDERS) {
+      await this.disconnectProvider(artistId, provider, actor, true);
+    }
+  }
+
+  private async grantSharedWithOtherBand(
+    artistId: string,
+    provider: CredentialProvider,
+    accountLabel: string | null
+  ) {
+    const env = this.env();
+    const family = grantClientId(provider, env);
+    const siblingProviders = CREDENTIAL_PROVIDERS.filter((row) => grantClientId(row, env) === family);
+    const sameBandOthers = siblingProviders.filter((row) => row !== provider);
+    const otherBand = accountLabel?.trim()
+      ? await this.prisma.client.integrationConnection.findFirst({
+          where: {
+            artistId: { not: artistId },
+            provider: { in: siblingProviders },
+            encryptedSecrets: { not: Prisma.DbNull },
+            accountLabel: { equals: accountLabel.trim(), mode: "insensitive" }
+          },
+          select: { id: true }
+        })
+      : null;
+    if (otherBand) return true;
+    if (sameBandOthers.length) {
+      const sibling = await this.prisma.client.integrationConnection.findFirst({
+        where: {
+          artistId,
+          provider: { in: sameBandOthers },
+          encryptedSecrets: { not: Prisma.DbNull }
+        },
+        select: { id: true }
+      });
+      if (sibling) return true;
+    }
+    if ((provider === "google" || provider === "youtube_publish") && accountLabel?.trim()) {
+      const personal = await this.prisma.client.personalGoogleConnection.findFirst({
+        where: {
+          artistId: { not: artistId },
+          accountLabel: { equals: accountLabel.trim(), mode: "insensitive" }
+        },
+        select: { artistId: true }
+      });
+      if (personal) return true;
+    }
+    return false;
+  }
+
+  private async disconnectProvider(
+    artistId: string,
+    provider: CredentialProvider,
+    actor: Actor,
+    forDeletion: boolean
+  ) {
     const connection = await this.prisma.client.integrationConnection.findUnique({
       where: { artistId_provider: { artistId, provider } },
       select: { id: true, accountLabel: true, encryptedSecrets: true }
@@ -134,7 +199,10 @@ export class IntegrationCredentialsService {
     const secrets = connection ? this.readSecrets(connection.encryptedSecrets) : null;
     let revoke: RevokeOutcome = connection?.encryptedSecrets ? "not_confirmed" : "no_token";
     if (secrets) {
-      revoke = await this.grantShared(artistId, provider, connection?.accountLabel ?? null, actor.operatorId)
+      const shared = forDeletion
+        ? await this.grantSharedWithOtherBand(artistId, provider, connection?.accountLabel ?? null)
+        : await this.grantShared(artistId, provider, connection?.accountLabel ?? null, actor.operatorId);
+      revoke = shared
         ? "kept_shared_grant"
         : await revokeProviderCredential({
             provider,
@@ -162,7 +230,7 @@ export class IntegrationCredentialsService {
         aggregateId: connection?.id ?? `${artistId}:${provider}`,
         action: "integration.disconnected",
         actorLabel: actor.label,
-        actorOperatorId: actor.operatorId,
+        actorOperatorId: actor.operatorId || null,
         metadata: {
           provider,
           revoke,
