@@ -546,6 +546,7 @@ model Operator {
   approvalReconciliationsRecorded   ApprovalReconciliation[]     @relation("ApprovalReconciliationRecorder")
   bookingAgentSettingsUpdated       BookingAgentSettings[]
   socialPostsCreated                SocialPost[]                 @relation("SocialPostCreator")
+  bandAutomationSettingsUpdated     BandAutomationSettings[]     @relation("BandAutomationSettingsUpdater")
 }
 
 model ArtistMembership {
@@ -580,6 +581,7 @@ model Artist {
   aiUsageDaily                ArtistAiUsageDaily[]
   usageEvents                 UsageEvent[]
   plan                        ArtistPlan?
+  automationSettings          BandAutomationSettings?
   id                          String                       @id @default(cuid())
   name                        String
   slug                        String                       @unique
@@ -2595,6 +2597,37 @@ model BookingAgentSettings {
   updatedAt           DateTime                  @updatedAt
   artist              Artist                    @relation(fields: [artistId], references: [id], onDelete: Cascade)
   updatedBy           Operator?                 @relation(fields: [updatedByOperatorId], references: [id], onDelete: SetNull)
+}
+
+/// Controlled Automation dial, per channel. Approve first is the default for every band.
+enum AutomationLevel {
+  DRAFT_ONLY
+  APPROVE_FIRST
+  AUTO_WITHIN_RULES
+}
+
+/// One row per band. A missing row reads as the Approve first defaults.
+model BandAutomationSettings {
+  id                       String          @id @default(cuid())
+  artistId                 String          @unique
+  /// Instant Pause: stops every auto run on every channel.
+  pausedAll                Boolean         @default(false)
+  minConfidenceScore       Int             @default(85)
+  bookingEmailRepliesLevel AutomationLevel @default(APPROVE_FIRST)
+  bookingEmailDailyCap     Int             @default(10)
+  socialPostsLevel         AutomationLevel @default(APPROVE_FIRST)
+  socialPostsDailyCap      Int             @default(5)
+  socialRepliesLevel       AutomationLevel @default(APPROVE_FIRST)
+  socialRepliesDailyCap    Int             @default(15)
+  /// Local 24h hours. The quiet window may wrap midnight.
+  quietHoursStart          Int             @default(22)
+  quietHoursEnd            Int             @default(8)
+  timeZone                 String          @default("America/Chicago")
+  updatedByOperatorId      String?
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+  artist                   Artist          @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  updatedBy                Operator?       @relation("BandAutomationSettingsUpdater", fields: [updatedByOperatorId], references: [id], onDelete: SetNull)
 }
 
 /// The band's own booking rules and approved answers. Empty until the band sets them; nothing is invented.

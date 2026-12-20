@@ -40,7 +40,26 @@ export class SocialInboxController {
   ) {
     const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
     await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    return this.inbox.recordItem(artistId, body, { label: operator.email, operatorId: operator.id });
+    const actor = { label: operator.email, operatorId: operator.id };
+    const recorded = await this.inbox.recordItem(artistId, body, actor);
+    // Only Auto within rules acts here. Approve first and Draft only leave the item as recorded.
+    const automation = await this.inbox.autoReplyIfAllowed(artistId, recorded.recordedId, actor);
+    return automation.changed
+      ? { ...await this.inbox.listInbox(artistId), recordedId: recorded.recordedId, automation }
+      : { ...recorded, automation };
+  }
+
+  /** Owner-only sweep of open comments and DMs through the Controlled Automation dial. */
+  @Post("auto-replies/run")
+  @HttpCode(200)
+  async runAutoReplies(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.inbox.processAutoReplies(artistId, { label: operator.email, operatorId: operator.id });
   }
 
   /**

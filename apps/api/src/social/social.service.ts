@@ -1,5 +1,7 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Optional } from "@nestjs/common";
 import {
+  AUTOMATION_APPROVER_LABEL,
+  automationChannelLevel,
   effectiveSocialPublishMode,
   parseEnabledSocialPlatforms,
   readMetricoolBandRecord,
@@ -20,6 +22,7 @@ import {
 import { ApprovalStatus, AuditSeverity } from "../generated/prisma/enums";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
+import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { connectReadiness, socialAdapterMode } from "./social-credentials";
 import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
@@ -52,8 +55,109 @@ export class SocialService {
     private readonly approvals: ApprovalsService,
     private readonly audit: AuditService,
     private readonly execution: SocialExecutionService,
-    private readonly captions: SocialCaptionService
+    private readonly captions: SocialCaptionService,
+    @Optional() private readonly automation?: AutomationService
   ) {}
+
+  /**
+   * Controlled Automation for one ready post. Only Auto within rules, outside Pause
+   * all, quiet hours, and the daily cap, approves the post on the owner's standing
+   * rule and runs it through the normal approval executor. The approval row claim and
+   * the executor's one-shot execution claim keep retries from posting twice.
+   */
+  async publishIfAutoAllowed(artistId: string, postId: string, now = new Date()) {
+    if (!this.automation) return { postId, decision: "require_approval" as const, reason: "approve_first", executed: false };
+    const automation = this.automation;
+    const claim = await this.prisma.client.$transaction(async (tx) => {
+      await lockAutomationArtist(tx, artistId);
+      const post = await tx.socialPost.findFirst({
+        where: { id: postId, artistId },
+        include: { targets: { include: { account: true } }, mediaAsset: true, approval: true }
+      });
+      if (!post?.approval || post.approval.artistId !== artistId || post.approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
+        post.approval.sourceKey !== `social_post:${post.id}`) {
+        return { decision: "require_approval" as const, reason: "no_approval_record" };
+      }
+      if (post.status !== "pending_approval" || post.approval.executionAttemptedAt ||
+        (post.approval.status !== ApprovalStatus.pending && post.approval.status !== ApprovalStatus.proposed)) {
+        return { decision: "require_approval" as const, reason: "already_reviewed" };
+      }
+      const enabled = post.targets.filter((target) => target.enabled);
+      const decision = await automation.decide(artistId, "social_posts", {
+        isUnclearIntent: !enabled.length || enabled.some((target) => !target.caption.trim())
+      }, now, enabled.map(target => ({
+        text: target.caption,
+        metadata: { inboundText: [post.note, target.title, ...target.tags, target.facebookEventName].join("\n") }
+      })), tx);
+      if (decision.decision !== "auto_execute") {
+        await automation.recordHeld(tx, artistId, "social_posts", decision, { postId, summary: `Held a post for review (${decision.reason.replaceAll("_", " ")}).` });
+        return { decision: decision.decision, reason: decision.reason };
+      }
+      try {
+        await assertSocialOwner(tx, artistId, decision.ruleOwnerId);
+      } catch {
+        await automation.recordHeld(tx, artistId, "social_posts", decision, { postId, summary: "Held a post: the owner who set Auto is no longer an owner." });
+        return { decision: "require_approval" as const, reason: "rule_owner_missing" };
+      }
+      const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, slug: true, socialAdapterMode: true } });
+      const mode = publishModeFor(artist, socialAdapterMode(this.execution.env()));
+      const reviewFingerprint = socialReviewFingerprint(post, mode);
+      const approved = await tx.approvalRequest.updateMany({
+        where: { id: post.approval.id, artistId, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }, executionAttemptedAt: null },
+        data: {
+          status: ApprovalStatus.approved, approvedAt: now, approvedBy: AUTOMATION_APPROVER_LABEL,
+          // The strict payload schema stays unchanged; approvedBy and the audit trail record the standing rule.
+          payload: { ...this.payloadFromPost(post, post.voiceKey, mode), reviewFingerprint } as object
+        }
+      });
+      if (approved.count !== 1) return { decision: "require_approval" as const, reason: "already_reviewed" };
+      for (const target of post.targets) {
+        await tx.socialPostTarget.update({ where: { id: target.id }, data: { status: target.enabled ? "pending" : "skipped" } });
+      }
+      await tx.socialPost.update({ where: { id: post.id }, data: { status: "approved" } });
+      await this.audit.log({
+        artistId, severity: AuditSeverity.info, aggregateType: "ApprovalRequest", aggregateId: post.approval.id,
+        action: "approval.approved", actorLabel: AUTOMATION_APPROVER_LABEL, actorOperatorId: decision.ruleOwnerId,
+        // The owner who set Auto within rules approved this class of post in advance.
+        metadata: { actionType: SOCIAL_POST_ACTION_TYPE, ownerApproved: true, automated: true, approvalBasis: "standing_rule",
+          level: automationChannelLevel(decision.settings, "social_posts") }
+      }, tx);
+      // Recorded in the locked claim so the daily cap counts this post even if delivery is slow.
+      await automation.recordAuto(tx, artistId, "social_posts", {
+        ...decision.score, postId, approvalId: post.approval.id, adapterMode: mode, platforms: enabled.map((target) => target.platform),
+        todayAutoCount: decision.todayAutoCount + 1, summary: `Auto posted "${post.note.slice(0, 60)}" to ${enabled.map((target) => target.platform).join(", ")}.`
+      }, decision.ruleOwnerId);
+      return { decision: "auto_execute" as const, reason: decision.reason, approvalId: post.approval.id, ruleOwnerId: decision.ruleOwnerId };
+    });
+    if (!("approvalId" in claim)) return { postId, ...claim, executed: false };
+    try {
+      await this.approvals.executeApproved(artistId, claim.approvalId, AUTOMATION_APPROVER_LABEL, { actorOperatorId: claim.ruleOwnerId ?? null });
+    } catch (error) {
+      const current = await this.execution.requirePost(artistId, postId);
+      // A competing run already claimed execution. Its persisted result stands.
+      if (!current.approval?.executionAttemptedAt) throw error;
+    }
+    return { postId, decision: claim.decision, reason: claim.reason, executed: true };
+  }
+
+  /** Runs every ready post for this band through the automation dial, oldest first. */
+  async processScheduledAutoPosts(artistId: string, now = new Date()) {
+    const results: Awaited<ReturnType<SocialService["publishIfAutoAllowed"]>>[] = [];
+    if (!this.automation) return { checked: 0, executed: 0, results };
+    const { settings } = await this.automation.settings(artistId);
+    if (settings.pausedAll || settings.socialPostsLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
+    const ready = await this.prisma.client.socialPost.findMany({
+      where: { artistId, status: "pending_approval",
+        approval: { status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }, executionAttemptedAt: null } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 50, select: { id: true }
+    });
+    for (const { id } of ready) {
+      const result = await this.publishIfAutoAllowed(artistId, id, now);
+      results.push(result);
+      if (["daily_cap_reached", "quiet_hours", "automation_paused", "approve_first", "draft_only", "rule_owner_missing"].includes(result.reason)) break;
+    }
+    return { checked: results.length, executed: results.filter((row) => row.executed).length, results };
+  }
 
   async workspace(artistId: string, canManage: boolean) {
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId } });
@@ -244,6 +348,18 @@ export class SocialService {
       where: { id: created },
       data: { approvalRequestId: approval.id }
     });
+    if (this.automation) {
+      try {
+        await this.publishIfAutoAllowed(artistId, created);
+      } catch {
+        // The post stays in Approvals. A failed auto run never blocks the draft.
+        await this.audit.log({
+          artistId, severity: AuditSeverity.warning, aggregateType: "band_automation", aggregateId: artistId,
+          action: "automation.held", actorLabel: "Duder (auto within rules)",
+          metadata: { channel: "social_posts", postId: created, reason: "auto_run_failed", summary: "Auto post failed to start. The post is waiting in Approvals." }
+        });
+      }
+    }
     await this.audit.log({
       artistId,
       severity: AuditSeverity.info,

@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
+import { AutomationModule } from "../automation/automation.module";
 import { BookingModule } from "../booking/booking.module";
 import { CommandsModule } from "../commands/commands.module";
 import { AskStoryBoardController } from "./ask-storyboard.controller";
@@ -20,7 +21,7 @@ import { ManagerController } from "./manager.controller";
 import { ManagerService } from "./manager.service";
 
 @Module({
-  imports: [AuthModule, ApprovalsModule, BookingModule, CommandsModule],
+  imports: [AuthModule, ApprovalsModule, BookingModule, CommandsModule, AutomationModule],
   controllers: [ManagerController, AskStoryBoardController, ManagerAssistantController, MarketPitchDeskController, SocialStatusController, SocialInboxController, SocialWeeklyPlanController, SocialAnalyticsSnapshotController, PrelaunchAnalyticsController],
   providers: [ManagerService, AskStoryBoardService, MarketPitchDeskService, SocialStatusService, SocialInboxService, SocialWeeklyPlanService, ManagerAssistantService, ManagerAssistantRateLimiter],
   exports: [ManagerService]

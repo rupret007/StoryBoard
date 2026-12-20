@@ -39,6 +39,7 @@ test("booking previews the first three actions and links to the full weekly loop
     imports: {
       "@storyboard/ui": { PageHeader: () => null, SurfaceCard: "div", Badge: "span" },
       "next/link": { default: "a" },
+      "@/components/controlled-automation-card": { ControlledAutomationLink: () => null },
       "./booking-tabs": { BookingTabs: () => null },
       "./follow-up-today": { FollowUpToday: () => null },
       "./booking-client": { BookingClient: () => null },

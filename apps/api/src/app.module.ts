@@ -7,6 +7,7 @@ import { ApprovalsModule } from "./approvals/approvals.module";
 import { ArtistsModule } from "./artists/artists.module";
 import { AuditEventsModule } from "./audit-events/audit-events.module";
 import { AuditModule } from "./audit/audit.module";
+import { AutomationModule } from "./automation/automation.module";
 import { BookingAgentModule } from "./booking-agent/booking-agent.module";
 import { BookingModule } from "./booking/booking.module";
 import { CommandsModule } from "./commands/commands.module";
@@ -49,6 +50,7 @@ import { WaitlistModule } from "./waitlist/waitlist.module";
     AuthModule,
     MembershipsModule,
     AuditModule,
+    AutomationModule,
     IntegrationsModule,
     ArtistsModule,
     VenuesModule,

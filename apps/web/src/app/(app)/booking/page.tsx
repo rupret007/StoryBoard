@@ -1,6 +1,7 @@
 import { APP_NAV_LABELS, NO_AUTO_PITCH_COPY, type BookingLoop } from "@storyboard/shared";
 import { Badge, PageHeader, SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
+import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { BookingTabs, type BookingParams } from "./booking-tabs";
 import { FollowUpToday } from "./follow-up-today";
 import { BookingClient } from "./booking-client";
@@ -64,6 +65,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       <PageHeader
         title={APP_NAV_LABELS["/booking"]}
         description={NO_AUTO_PITCH_COPY}
+        actions={<ControlledAutomationLink />}
       />
       {artistId && <FollowUpToday key={artistId} artistId={artistId} canManage={accessState === "manage"} />}
       {artistId ? <NextBookingActions loop={loop} /> : null}

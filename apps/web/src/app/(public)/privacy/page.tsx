@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BRAND_NAME } from "@storyboard/shared";
+import { BRAND_NAME } from "@/lib/public-brand";
 import { BandDuderLogo } from "@/components/brand/BandDuderLogo";
 
 export const metadata: Metadata = {

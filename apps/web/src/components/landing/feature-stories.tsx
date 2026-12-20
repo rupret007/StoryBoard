@@ -12,7 +12,7 @@ const stories: Story[] = [
   {
     icon: <Mail className="h-6 w-6 text-[var(--accent)]" />,
     title: "Find and pitch the right rooms",
-    body: "Prospects, pipeline stages, and Duder drafts the pitch. Track every lead from first email to booked, and see who needs a follow-up today.",
+    body: "Track leads and follow-ups. Choose Draft only, Approve first, or Auto within rules for booking replies. Preview how confidence scoring and contract holds work before a reply goes out.",
     screenshotSlot: "booking"
   },
   {
@@ -29,7 +29,7 @@ const stories: Story[] = [
   {
     icon: <Share2 className="h-6 w-6 text-[var(--accent)]" />,
     title: "Draft and plan social posts",
-    body: "Plan the week, draft posts, and approve before anything goes out. Nothing is sent or posted until a person approves it."
+    body: "Set posts and comment replies separately to Draft only, Approve first, or Auto within rules. Set a daily cap and a confidence score for routine work. Pause everything with one tap."
   }
 ];
 
@@ -74,7 +74,7 @@ export function FeatureStories() {
 const secondaryFeatures = [
   "Band calendar and per-member feed",
   "Setlists, song library, and rehearsals",
-  "Social drafts you approve before posting",
+  "Social posts with daily caps and one-tap pause",
   "Profit by show from what your band recorded",
   "Press kit and band files",
   "Roles for bandmates: owner, member, viewer"

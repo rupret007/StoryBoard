@@ -1,6 +1,8 @@
 import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
 import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { NotificationsClient } from "@/app/(app)/notifications/notifications-client";
+import { ControlledAutomationCard } from "@/components/controlled-automation-card";
+import type { BandAutomationView } from "@storyboard/shared";
 import { EmptyState, PageHeader } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
 import { Bell } from "lucide-react";
@@ -53,13 +55,20 @@ export default async function SettingsPage() {
 
   const role = me.memberships.find((m) => m.artistId === activeArtistId)?.role;
   const isOwner = role === "owner";
+  let automation: BandAutomationView | null = null;
+  try {
+    automation = await serverApiFetch<BandAutomationView>("/automation", { artistId: activeArtistId, cache: "no-store" });
+  } catch {
+    automation = null;
+  }
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Settings"
-        description="Control how BandDuder reaches you for this band. Email stays draft-based until you send from your inbox."
+        description="Control how much Duder does on its own and how BandDuder reaches you for this band."
       />
+      <ControlledAutomationCard key={activeArtistId} artistId={activeArtistId} initial={automation} />
       <section aria-label="Band status" data-testid="workspace-status-strips" className="space-y-3">
         <WorkflowNotificationsStrip artistId={activeArtistId} />
         <IntegrationStatusStrip artistId={activeArtistId} canConnectGoogle={isOwner} />

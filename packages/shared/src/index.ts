@@ -125,3 +125,4 @@ export * from "./networking";
 export * from "./outreach-intelligence";
 export * from "./outreach-pitch";
 export * from "./schemas/activity";
+export * from "./automation-policy";
