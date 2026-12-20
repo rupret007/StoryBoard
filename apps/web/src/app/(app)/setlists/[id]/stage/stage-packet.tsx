@@ -198,7 +198,7 @@ export function StagePacket({
       <section className="mt-5" aria-labelledby="packet-setlist-heading">
         <h2 id="packet-setlist-heading" className="text-xl font-bold">Setlist</h2>
         <div className="mt-3 space-y-3 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
-          {songs.map((song) => <p key={song.id}>{formatSongBlock(song).join("\n")}</p>)}
+          {songs.map((song) => <p key={song.id}>{formatSongBlock({ ...song, lyrics: null }).join("\n")}{song.lyrics && <span className="stage-noprint">{`\nLyrics: ${song.lyrics}`}</span>}</p>)}
         </div>
       </section>
       <pre className="mt-5 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]" data-testid="show-packet-summary">{summary}</pre>

@@ -1837,6 +1837,23 @@ Open http://localhost:3000 (home redirects to the dashboard shell).
 `/venues`, `/booking-opportunities`, `/booking-prospects`, `/booking-campaigns`,
 `/commands/execute`, and `/weekly-summary`.
 
+### Prepare a phone for a venue without signal
+
+On HTTPS or localhost, sign in to the right band and open Show Day while online.
+Wait for **Saved for offline** before leaving coverage. This also saves the
+attached Stage Mode setlist and inline lyrics. Stage Mode can be saved on its
+own. Bookmark the exact page to reopen it in airplane mode. External documents
+and maps still need a connection.
+
+The service worker tries the network first and uses a separate, anonymous
+reader on network failure or a server error. The reader accepts copies up to
+24 hours old for the last signed-in operator and band on this browser. Signing
+out or switching bands clears them. Browser storage limits or eviction can
+remove them sooner. Print the packet as a backup.
+
+Run `pnpm test:e2e e2e/stage-mode.spec.ts` with the disposable test database
+from section 10 to check offline reloads, printing, reconnection and sign-out.
+
 ## 9. Run both apps
 
 ```bash

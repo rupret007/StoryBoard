@@ -71,6 +71,30 @@ On **`Artist`**:
 | `urgent.telegram.scan` | `{}` | **Repeatable** — same interval as overdue/stale (`WORKFLOW_AUTOMATION_REPEAT_MS`, default 6h). Sends **Telegram** urgent messages for artists with owner-configured routing; see phase 5A below. |
 | `venue.enrich`, `research.refresh` | (existing) | Unchanged stubs. |
 
+## Band-scoped work and failed jobs
+
+A repeat scan lists eligible band IDs and queues one job per band. Overdue tasks,
+stale follow-ups, daily and weekly digests, scheduled Manager briefs, enabled
+Gmail reply checks and urgent Telegram scans use this path. Each child retains
+the parent’s Dev login marker. Its ID includes the job name, artist ID and
+scheduled instant, so replaying the same scan deduplicates retained jobs.
+
+The worker runs up to eight jobs at a time. Read and draft workflows have three
+attempts with exponential backoff starting at two seconds. Telegram, approval
+notifications and booking agent runs get one attempt. The worker refuses a
+second start of a one-shot job after a stall. Unknown provider outcomes require
+human review. The queue never executes approved Gmail or social deliveries.
+
+Open `/admin/jobs` for the latest 100 failures. The API checks the session and
+`PLATFORM_ADMIN_EMAIL`, falling back to `BOOTSTRAP_OWNER_EMAIL` only when the
+platform address is unset. Owning a band alone grants no access. The view
+shows the band, job, attempt count and UTC time. Job payloads, IDs, exception
+text and stack traces stay out of the response. BullMQ keeps up to 500 failures.
+
+For the worker isolation test, set `STORYBOARD_TEST_REDIS_URL` to disposable
+Redis alongside `STORYBOARD_TEST_DATABASE_URL` and run `pnpm test:integration`.
+The test uses a unique queue and removes it afterwards.
+
 ## Phase 5A — Telegram urgent channel (outbound only)
 
 - **Separate from 4B prefs:** Membership **`workflowNotifyPrefs`** still controls **in-app** and **Gmail draft** only. **Telegram** uses **`Artist.telegramUrgentEnabled`**, **`telegramChatId`**, and **`telegramNotifyCategories`** (JSON: approvals, overdueTasks, staleFollowUps). **Owners** set these via `GET` / `PATCH /workflow/telegram`.

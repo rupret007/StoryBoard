@@ -8,7 +8,7 @@ import ts from "typescript";
 export const publicOrPlatform = new Set([
   "GET /health", "GET /ready", "GET /meta",
   "POST /public/waitlist", "PATCH /public/waitlist/answers",
-  "GET /admin/waitlist", "GET /admin/waitlist.csv",
+  "GET /admin/waitlist", "GET /admin/waitlist.csv", "GET /admin/jobs",
   "GET /auth/operator/google/start", "GET /auth/operator/google/callback",
   "GET /auth/dev/login", "GET /auth/me", "POST /auth/logout",
   "GET /onboarding/eligibility", "POST /onboarding/artist",

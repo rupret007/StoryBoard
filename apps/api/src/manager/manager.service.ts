@@ -1541,9 +1541,9 @@ export class ManagerService {
     if (latest && usesCurrentPolicy && usesShareableProviderContext && !predatesCompletedIntake && !predatesTaskChange && !predatesFactChange && latest.createdAt.getTime() >= Date.now() - maxAge) return latest;
     return null;
   }
-  async runScheduledBriefScan(now = new Date()) {
+  async runScheduledBriefScan(now = new Date(), artistId?: string) {
     const rows = await this.prisma.client.managerSettings.findMany({
-      where: { scheduleEnabled: true, timezone: { not: null } },
+      where: { ...(artistId ? { artistId } : {}), scheduleEnabled: true, timezone: { not: null } },
       include: {
         artist: {
           select: {

@@ -81,7 +81,13 @@ export function ShowDayLiveTools({
   return (
     <div data-testid="show-day-live-tools" className="min-w-0 space-y-2">
       <div className="grid gap-2 sm:grid-cols-2">
-        <Link className={stageClass} href={stageHref ?? attachHref}>{stageLabel}</Link>
+        <Link className={stageClass} href={stageHref ?? attachHref} onNavigate={(event) => {
+          // The offline reader handles document navigations, never RSC fetches.
+          if (stageHref && !navigator.onLine) {
+            event.preventDefault();
+            window.location.assign(stageHref);
+          }
+        }}>{stageLabel}</Link>
         <Link className="sb-btn-secondary min-h-11 w-full" href="/calendar#subscribe-calendar">Subscribe to calendar (.ics)</Link>
       </div>
       <div className={`grid min-w-0 gap-2 ${downloadable ? "grid-cols-2" : "grid-cols-1"}`}>

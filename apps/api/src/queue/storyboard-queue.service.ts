@@ -5,11 +5,12 @@ import {
   OnModuleInit
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Queue, Worker } from "bullmq";
+import { type Job, Queue, UnrecoverableError, Worker } from "bullmq";
 import Redis from "ioredis";
 import { closeRedisQuietly, withDeadline } from "../common/shutdown";
 import { reportFailedJob } from "../observability/sentry";
 import { assertJobDevMarker, runAsJob, stampJobDevOrigin } from "./job-dev-origin";
+import { bandJobOptions, isScan, jobOptions, scanIds, type ScanName } from "./workflow-jobs";
 import { WorkflowJobProcessorService } from "../workflow-automation/workflow-job-processor.service";
 import {
   approvalNotifyJobId,
@@ -58,96 +59,60 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     const replySyncMs = this.config.get<number>("GMAIL_REPLY_SYNC_REPEAT_MS") ?? 15 * 60 * 1000;
     const managerScheduleScanMs = this.config.get<number>("MANAGER_SCHEDULE_SCAN_MS") ?? FIFTEEN_MINUTES_MS;
 
-    if (this.config.get<string>("ENABLE_QUEUE_WORKER") !== "false") {
-      // Startup has no HTTP request. Stamp these false so they are ordinary
-      // jobs, and any child they queue inherits that.
-      const background = () => stampJobDevOrigin({});
-      void this.queue
-        .add(
-          "task.check-overdue",
-          background(),
-          {
-            repeat: { every: repeatMs },
-            jobId: "repeat-task-check-overdue"
-          }
-        )
-        .catch((e) =>
-          this.log.warn(`schedule task.check-overdue failed: ${String(e)}`)
-        );
-      if (this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) void this.queue.add("booking-replies.sync", background(), { repeat: { every: replySyncMs }, jobId: "repeat-booking-replies-sync" }).catch((e) => this.log.warn(`schedule booking-replies.sync failed: ${String(e)}`));
-      void this.queue
-        .add(
-          "followup.check-stale",
-          background(),
-          {
-            repeat: { every: repeatMs },
-            jobId: "repeat-followup-check-stale"
-          }
-        )
-        .catch((e) =>
-          this.log.warn(`schedule followup.check-stale failed: ${String(e)}`)
-        );
-      void this.queue
-        .add(
-          "urgent.telegram.scan",
-          background(),
-          {
-            repeat: { every: repeatMs },
-            jobId: "repeat-urgent-telegram-scan"
-          }
-        )
-        .catch((e) =>
-          this.log.warn(`schedule urgent.telegram.scan failed: ${String(e)}`)
-        );
-      void this.queue
-        .add(
-          "digest.generate.daily",
-          background(),
-          {
-            repeat: { every: digestDailyMs },
-            jobId: "repeat-digest-daily"
-          }
-        )
-        .catch((e) =>
-          this.log.warn(`schedule digest.generate.daily failed: ${String(e)}`)
-        );
-      void this.queue
-        .add(
-          "digest.generate.weekly",
-          background(),
-          {
-            repeat: { every: digestWeeklyMs },
-            jobId: "repeat-digest-weekly"
-          }
-        )
-        .catch((e) =>
-          this.log.warn(`schedule digest.generate.weekly failed: ${String(e)}`)
-        );
-      void this.queue
-        .add(
-          "manager.schedule.scan",
-          background(),
-          {
-            repeat: { every: managerScheduleScanMs },
-            jobId: "repeat-manager-schedule-scan"
-          }
-        )
-        .catch((e) =>
-          this.log.warn(`schedule manager.schedule.scan failed: ${String(e)}`)
-        );
+    if (this.config.get<string>("ENABLE_QUEUE_WORKER") === "false") return;
+
+    const intervals: Record<ScanName, number> = {
+      "task.check-overdue": repeatMs,
+      "followup.check-stale": repeatMs,
+      "urgent.telegram.scan": repeatMs,
+      "digest.generate.daily": digestDailyMs,
+      "digest.generate.weekly": digestWeeklyMs,
+      "manager.schedule.scan": managerScheduleScanMs,
+      "booking-replies.sync": replySyncMs
+    };
+    for (const name of Object.keys(intervals) as ScanName[]) {
+      if (name === "booking-replies.sync" && !this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) continue;
+      void this.addJob(name, {}, { repeat: { every: intervals[name] }, jobId: scanIds[name] })
+        .catch(() => this.log.warn(`Could not schedule ${name}`));
     }
 
-    if (this.config.get<string>("ENABLE_QUEUE_WORKER") === "false") {
-      return;
-    }
-    this.worker = new Worker(
-      STORYBOARD_ENRICHMENT_QUEUE,
-      async (job) => runAsJob(job, () => job.name === BOOKING_AGENT_RUN_JOB
-        ? this.runScheduledBookingAgent(job.data.artistId)
-        : this.jobProcessor.process(job)),
-      { connection: this.connection }
-    );
+    this.worker = this.createWorker(this.queue.name, this.connection);
     this.worker.on("failed", reportFailedJob);
+  }
+
+  private createWorker(name: string, connection: Redis) {
+    return new Worker(
+      name,
+      (job) => this.processJob(job),
+      { connection, concurrency: 8 }
+    );
+  }
+
+  private processJob(job: Job) {
+    return runAsJob(job, async () => {
+      // A stalled job can be started again even when attempts is one.
+      if ((job.attemptsStarted > 1 || job.attemptsMade > 0) && jobOptions(job.name).attempts === 1) {
+        throw new UnrecoverableError("Refusing to repeat a one-shot operation");
+      }
+      if (job.name === BOOKING_AGENT_RUN_JOB) return this.runScheduledBookingAgent(job.data.artistId);
+      if (isScan(job.name) && job.opts.repeat) return this.fanOut(job.name, job);
+      return this.jobProcessor.process(job);
+    });
+  }
+
+  private async fanOut(name: ScanName, job: Job) {
+    if (!this.queue) throw new Error("Queue unavailable");
+    // BullMQ records the scheduled occurrence in prevMillis. Retries keep
+    // that instant even across midnight and never wait for child execution.
+    const windowMs = job.opts.prevMillis ?? job.timestamp + job.delay;
+    const artists = await this.jobProcessor.scanTargets(name, new Date(windowMs));
+    const children = artists.map((artistId) => ({
+      name,
+      data: stampJobDevOrigin({ artistId, windowMs }),
+      opts: bandJobOptions(name, artistId, windowMs)
+    }));
+    if (children.length) await this.queue.addBulk(children);
+    return { artists: children.length };
   }
 
   bookingAgentSchedulerEnabled() {
@@ -165,7 +130,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       const data = stampJobDevOrigin({ artistId });
       assertJobDevMarker(data);
       await this.queue?.upsertJobScheduler(key, { every: FIFTEEN_MINUTES_MS }, {
-        name: BOOKING_AGENT_RUN_JOB, data, opts: { removeOnComplete: true, removeOnFail: 100 }
+        name: BOOKING_AGENT_RUN_JOB, data, opts: { ...jobOptions(BOOKING_AGENT_RUN_JOB), removeOnComplete: true }
       });
     } else {
       await this.queue?.removeJobScheduler(key);
@@ -206,7 +171,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     if (!this.queue) return;
     const stamped = stampJobDevOrigin(data);
     assertJobDevMarker(stamped);
-    await this.queue.add(name, stamped, opts);
+    await this.queue.add(name, stamped, { ...jobOptions(name), ...opts });
   }
 
   async enqueueVenueEnrich(venueId: string) {
@@ -263,6 +228,19 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       workerEnabled: this.config.get<string>("ENABLE_QUEUE_WORKER") !== "false",
       workerRunning: Boolean(this.worker)
     };
+  }
+
+  async recentFailures() {
+    if (!this.queue || this.connection?.status !== "ready") return null;
+    const read = this.queue.getFailed(0, 99).catch(() => null);
+    if (!await withDeadline(read, JOB_COUNTS_TIMEOUT_MS)) return null;
+    const rows = await read;
+    return rows?.filter(Boolean).map((job) => ({
+      name: job.name,
+      artistId: typeof job.data?.artistId === "string" ? job.data.artistId : null,
+      attempts: Number.isSafeInteger(job.attemptsMade) ? job.attemptsMade : 0,
+      failedAt: typeof job.finishedOn === "number" ? new Date(job.finishedOn).toISOString() : null
+    })) ?? null;
   }
 
   async jobCounts() {

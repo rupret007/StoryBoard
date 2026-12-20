@@ -71,3 +71,89 @@ test("plays a saved set on a phone and restores the stage position after reload"
   await page.keyboard.press("PageDown");
   await expect(page.getByText("3 / 3", { exact: true })).toBeVisible();
 });
+
+test("offline reload keeps the packet, running order and inline lyrics", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api}/auth/dev/login`);
+  const me = await (await page.request.get(`${api}/auth/me`)).json();
+  const workspace = await page.request.post(`${api}/onboarding/additional-artist`, {
+    headers: { origin: web },
+    data: { sourceArtistId: me.currentArtistId ?? me.memberships[0].artistId, name: `Offline Band ${Date.now()}` }
+  });
+  expect(workspace.ok(), await workspace.text()).toBe(true);
+  const { artistId } = await workspace.json();
+  async function create(path: string, data: object) {
+    const response = await page.request.post(`${api}${path}`, {
+      headers: { origin: web, "x-artist-id": artistId }, data
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  const song = await create("/songs", { title: "Signal Lost", lyrics: "Light the room with a match" });
+  const set = await create("/setlists", {
+    name: "Tonight at the Hall", status: "active",
+    items: [{ songId: song.id }, { itemType: "break", label: "Change guitars" }]
+  });
+  const gig = await create("/events", {
+    type: "gig", status: "confirmed", title: "Hall show", setlistId: set.id,
+    startsAt: "2030-06-16T01:00:00Z", timezone: "UTC", parkingNotes: "Use the west gate"
+  });
+  const stage = `/setlists/${set.id}/stage`;
+  const packet = `/show-day?eventId=${gig.id}`;
+  await page.goto(stage);
+  await expect(page.getByText("Saved for offline")).toBeVisible();
+  await context.setOffline(true);
+  await expect(page.getByText("Offline — showing saved setlist")).toBeVisible();
+  // Prove a cold reload works independently of the old in-page fallback.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("storyboard:stage-setlist:")) localStorage.removeItem(key);
+    }
+  });
+  expect((await page.reload())?.fromServiceWorker()).toBe(true);
+  await expect(page.getByTestId("stage-offline-copy")).toBeVisible();
+  await expect(page.getByText("Tonight at the Hall")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Signal Lost" })).toBeVisible();
+  await expect(page.getByText("Light the room with a match")).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "Change guitars" })).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByText("Saved for offline")).toBeVisible();
+
+  await page.goto(packet);
+  await expect(page.getByText("Saved for offline")).toBeVisible();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText(/Offline — showing saved packet/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hall show" })).toBeVisible();
+  await expect(page.getByText("Use the west gate")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByTestId("show-day-live-tools")).toBeHidden();
+  await expect(page.getByTestId("show-day-timeline")).toBeVisible();
+  await expect(page.getByTestId("show-day-settlement")).toBeVisible();
+  const pdf = await page.pdf({ format: "Letter" });
+  expect(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("link", { name: "Open Stage mode" }).click();
+  await expect(page.getByText("Light the room with a match")).toBeVisible();
+  await page.getByRole("button", { name: "Show packet" }).click();
+  await expect(page.getByTestId("show-packet")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".stage-packet")).toHaveCSS("position", "static");
+  await page.evaluate(async () => { await document.fonts.ready; });
+  const stagePdf = await page.pdf({ format: "Letter" });
+  expect(stagePdf.toString("latin1").match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+
+  await page.emulateMedia({ media: "screen" });
+  await context.setOffline(false);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  await context.setOffline(true);
+  await page.goto(packet);
+  await expect(page.getByText(/No current copy/)).toBeVisible();
+  await expect(page.getByText("Use the west gate")).toHaveCount(0);
+  await context.setOffline(false);
+});

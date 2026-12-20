@@ -199,12 +199,13 @@ export class OperationalIntelligenceService {
     };
   }
 
-  async runUrgentTelegramScan(telegram: WorkflowTelegramService): Promise<{
+  async runUrgentTelegramScan(telegram: WorkflowTelegramService, artistId?: string): Promise<{
     artists: number;
     sends: number;
   }> {
     const artists = await this.prisma.client.artist.findMany({
       where: {
+        ...(artistId ? { id: artistId } : {}),
         telegramUrgentEnabled: true,
         telegramChatId: { not: null }
       },

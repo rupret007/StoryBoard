@@ -282,6 +282,7 @@ function loadStage(hash) {
   }
   const { StageClient } = loadWebModule(`${folder}/stage-client.tsx`, {
     imports: {
+      "@/components/offline-status": { OfflineStatus: "span" },
       react: hooks.api,
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },

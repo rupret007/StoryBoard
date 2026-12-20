@@ -455,15 +455,16 @@ test("daily digest separates reconciliation, ready, pending, and unsupported app
     prisma: {
       client: {
         artist: {
-          findMany: async () => [
-            {
+          findUnique: async ({ where }) => {
+            assert.equal(where.id, "artist-a");
+            return {
               id: "artist-a",
               name: "Test Band",
               workflowOverdueGraceDays: null,
               workflowStaleFollowupDays: null,
               workflowPendingApprovalDays: 0
-            }
-          ]
+            };
+          }
         },
         approvalRequest: {
           findMany: async ({ where }) => {
@@ -481,7 +482,7 @@ test("daily digest separates reconciliation, ready, pending, and unsupported app
       followUpsOlderThan: async () => []
     }
   });
-  await harness.processor.process({ name: "digest.generate.daily", data: {} });
+  await harness.processor.process({ name: "digest.generate.daily", data: { artistId: "artist-a" } });
   notificationRows.push(...harness.createdNotifications);
 
   assert.equal(notificationRows.length, 1);

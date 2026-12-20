@@ -90,6 +90,6 @@ test("S09 day-of, readiness, project readiness, insights, team-load, weekly brie
   const escalation = source("apps/api/src/workflow-automation/workflow-job-processor.service.ts");
   assert.match(escalation, /overdueByDueDate/);
   assert.match(escalation, /taskOverdueUtcCutoff\(now\)/);
-  assert.match(escalation, /dueAt: \{ lt: utcDayStart \}/);
-  assert.match(escalation, /overdueByDueDate\(\s*g\.artistId,\s*artist\?\.workflowOverdueGraceDays \?\? null,\s*now\s*\)/);
+  assert.match(escalation, /dueAt: \{ lt: taskOverdueUtcCutoff\(now\) \}/);
+  assert.match(escalation, /overdueByDueDate\(\s*artistId,\s*artist\?\.workflowOverdueGraceDays \?\? null,\s*now\s*\)/);
 });

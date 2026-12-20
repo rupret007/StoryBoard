@@ -64,6 +64,17 @@ export function scopedApiFetch(artistId: string | null) {
   };
 }
 
+async function clearOfflineShows() {
+  if (typeof window === "undefined") return;
+  // Evict before navigation. Sign-out must still work if a chunk cannot load.
+  try {
+    const offline = await import("./offline-show");
+    offline.clearOfflineShows();
+  } catch {
+    try { localStorage.removeItem("bandduder:offline-scope"); } catch { /* Storage blocked. */ }
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   init?: ApiFetchInit
@@ -96,7 +107,9 @@ export async function apiFetch<T>(
   } else if (body === null) {
     fetchInit.body = null;
   }
+  if (path === "/auth/logout") await clearOfflineShows();
   const res = await fetch(url, fetchInit);
+  if (res.status === 401 || (res.ok && path === "/auth/session/artist")) await clearOfflineShows();
   if (!res.ok) {
     const text = await res.text();
     const message = operatorApiErrorMessage(text, `${res.status} ${res.statusText}`);
