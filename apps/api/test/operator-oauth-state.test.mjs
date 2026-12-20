@@ -146,6 +146,7 @@ test("operator callback exchanges a code only once for a matching state", async 
     applyOperatorOAuthStateCookie: () => undefined,
     readOperatorOAuthStateFromRequest: () => storedState,
     readOperatorOAuthInviteFromRequest: () => null,
+    readOperatorOAuthNextFromRequest: () => null,
     clearOperatorOAuthStateCookie: () => {
       cleared += 1;
       storedState = null;
@@ -171,7 +172,7 @@ test("operator callback exchanges a code only once for a matching state", async 
   );
   assert.equal(
     missingReply.redirects[0],
-    "https://web.example.test/?authError=invalid_state"
+    "https://web.example.test/login?authError=invalid_state"
   );
   assert.equal(completed, 0);
   assert.equal(cleared, 0);
@@ -186,7 +187,7 @@ test("operator callback exchanges a code only once for a matching state", async 
   );
   assert.equal(
     mismatchReply.redirects[0],
-    "https://web.example.test/?authError=invalid_state"
+    "https://web.example.test/login?authError=invalid_state"
   );
   assert.equal(completed, 0);
   assert.equal(cleared, 0);
@@ -199,7 +200,7 @@ test("operator callback exchanges a code only once for a matching state", async 
     {},
     validReply
   );
-  assert.equal(validReply.redirects[0], "https://web.example.test/?signedIn=1");
+  assert.equal(validReply.redirects[0], "https://web.example.test/dashboard");
   assert.equal(completed, 1);
   assert.equal(cleared, 1);
 
@@ -213,7 +214,7 @@ test("operator callback exchanges a code only once for a matching state", async 
   );
   assert.equal(
     replayReply.redirects[0],
-    "https://web.example.test/?authError=invalid_state"
+    "https://web.example.test/login?authError=invalid_state"
   );
   assert.equal(completed, 1);
   assert.equal(cleared, 1);
@@ -239,6 +240,7 @@ test("invitation survives signed OAuth context without reaching Google or accept
   const controller = new controllerMod.AuthController({
     readOperatorOAuthStateFromRequest: () => "nonce",
     readOperatorOAuthInviteFromRequest: () => invite,
+    readOperatorOAuthNextFromRequest: () => null,
     clearOperatorOAuthStateCookie: () => { cleared = true; },
     completeGoogleOperatorLogin: async () => { assert.equal(cleared, true); completed = true; }
   }, config({ WEB_URL: "https://web.example.test" }), {}, {});

@@ -4,7 +4,7 @@ export const AI_MANAGER_NAME = "Duder";
 export const BRAND_DOMAIN = "bandduder.com";
 export const BRAND_URL = `https://${BRAND_DOMAIN}`;
 export const BRAND_TAGLINE = "Every band needs a Duder.";
-export const BRAND_DESCRIPTION = "Your all-in-one AI band management platform.";
+export const BRAND_DESCRIPTION = "The AI band manager for working bands. Duder drafts, you decide.";
 
 // Documentation research only. Never use these as allowed origins or redirects.
 export const RESEARCH_DOMAINS = [

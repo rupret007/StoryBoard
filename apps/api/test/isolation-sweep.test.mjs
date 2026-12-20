@@ -38,7 +38,9 @@ const publicRoutes = new Map(Object.entries({
   "GET /social/media/:id/public/:token": "Token grants access to the associated media file",
   "POST /integrations/stripe/webhook": "Checks the Stripe signature on the raw body",
   "POST /integrations/grokbot/callback": "Checks the Grok Bot HMAC signature and timestamp on the raw body; answers become notes or pending approvals only",
-  "POST /integrations/telegram/webhook": "Redeems a /start registration token and checks the webhook secret when configured"
+  "POST /integrations/telegram/webhook": "Redeems a /start registration token and checks the webhook secret when configured",
+  "POST /public/waitlist": "Public waitlist signup endpoint with rate limiting and email normalization",
+  "PATCH /public/waitlist/answers": "Updates waitlist qualification answers using the one-time answer token"
 }));
 
 const outsideArtistPolicy = new Map(Object.entries({
@@ -47,7 +49,9 @@ const outsideArtistPolicy = new Map(Object.entries({
   "POST /memberships/invites/preview": "Pending invite token and signed-in email scope read-only band and role details",
   "POST /memberships/invites/accept": "Pending invite token and signed-in email grant membership",
   "GET /onboarding/eligibility": "Checks workspace creation eligibility for the signed-in operator",
-  "POST /onboarding/artist": "Creates the first workspace only when sign-up policy permits and the operator has no memberships"
+  "POST /onboarding/artist": "Creates the first workspace only when sign-up policy permits and the operator has no memberships",
+  "GET /admin/waitlist": "Platform-admin-only waitlist listing gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
+  "GET /admin/waitlist.csv": "Platform-admin-only waitlist CSV export gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL"
 }));
 
 const personalWrites = new Map(Object.entries({

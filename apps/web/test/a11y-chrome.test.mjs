@@ -102,8 +102,8 @@ test("S07 Sign out is a min-h-11 target and approval labels stay at 11px", () =>
     /text-\[11px\] font-semibold uppercase tracking-wider text-\[var\(--text-muted\)\]">Approvals</
   );
 
-  const signIn = readFileSync(join(root, "src/components/sign-in-gate.tsx"), "utf8");
-  assert.match(signIn, /min-h-11[\s\S]{0,280}Continue with Google/);
+  const googleBtn = readFileSync(join(root, "src/components/google-sign-in-button.tsx"), "utf8");
+  assert.match(googleBtn, /min-h-11[\s\S]{0,280}Continue with Google/);
 
   const onboarding = readFileSync(join(root, "src/components/onboarding-gate.tsx"), "utf8");
   assert.match(onboarding, /min-h-11[\s\S]{0,280}Create workspace/);

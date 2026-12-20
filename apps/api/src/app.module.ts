@@ -34,6 +34,7 @@ import { EpkModule } from "./epk/epk.module";
 import { GrokBotModule } from "./grokbot/grokbot.module";
 import { NetworkingModule } from "./networking/networking.module";
 import { AnalyticsModule } from "./observability/analytics.service";
+import { WaitlistModule } from "./waitlist/waitlist.module";
 
 @Module({
   imports: [
@@ -71,7 +72,8 @@ import { AnalyticsModule } from "./observability/analytics.service";
     SetupModule,
     EpkModule,
     GrokBotModule,
-    NetworkingModule
+    NetworkingModule,
+    WaitlistModule
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]

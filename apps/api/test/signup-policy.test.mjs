@@ -199,7 +199,7 @@ test("a refused Google sign-up does not write an operator or a session and prese
     const destination = await controller.googleCallback("test-code", "test-state", undefined, request, reply);
     assert.equal(destination, token
       ? `https://example.com/onboarding?invite=${invite}&authError=not_invited`
-      : "https://example.com/?authError=not_invited");
+      : "https://example.com/login?authError=not_invited");
   }
   assert.equal(database.create.mock.callCount(), 0);
   assert.equal(database.update.mock.callCount(), 0);
