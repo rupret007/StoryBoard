@@ -13,7 +13,7 @@ export default async function QuickApprovalsPage() {
     if (!access) throw new Error("Band access unavailable");
     queue = await serverApiFetch<ApprovalWorkQueue>("/approvals/work-queue", { cache: "no-store", artistId: access.artistId });
   } catch {
-    loadError = "StoryBoard couldn’t load the approval queue. Refresh this page to try again.";
+    loadError = "BandDuder couldn’t load the approval queue. Refresh this page to try again.";
   }
   return (
     <div className="space-y-6">

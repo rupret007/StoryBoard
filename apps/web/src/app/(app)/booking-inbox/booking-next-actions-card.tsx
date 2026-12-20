@@ -45,8 +45,8 @@ export function BookingNextActionsCard({ view, loadError }: { view: BookingNextA
       <h2 id="next-on-bookings" className="text-lg font-semibold">Next on each booking</h2>
       <p className="text-sm text-slate-300">
         {needs
-          ? `${needs === 1 ? "1 booking needs a person" : `${needs} bookings need a person`}. These are suggestions only. StoryBoard will not send, call, or change a booking.`
-          : "No booking needs a person right now. StoryBoard will not send, call, or change a booking."}
+          ? `${needs === 1 ? "1 booking needs a person" : `${needs} bookings need a person`}. These are suggestions only. BandDuder will not send, call, or change a booking.`
+          : "No booking needs a person right now. BandDuder will not send, call, or change a booking."}
       </p>
       {view.items.length ? (
         <ul className="mt-3 space-y-2">

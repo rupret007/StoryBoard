@@ -44,7 +44,7 @@ export function formatDealSummaryCopyText(
   const city = scrubCopiedField(deal?.venue?.city);
   const venue = [venueName, city].filter(Boolean).join(" · ") || "No venue";
   const target = describeBookingTarget({ targetDate: deal?.targetDate ?? null, stage, now });
-  const when = `${target.label}${target.note ? ` — ${target.note}` : ""}`;
+  const when = `${target.label}${target.note ? ` - ${target.note}` : ""}`;
   const terms = termsLine(deal?.proposedFeeMinor, deal?.proposedCurrency);
   const conditions = scrubCopiedField(deal?.negotiationConditions);
   const next = scrubCopiedField(dealNextStep(stage, options.canManage === true));

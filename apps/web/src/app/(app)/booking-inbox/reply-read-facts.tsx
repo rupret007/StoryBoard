@@ -76,7 +76,7 @@ export function ReplyReadFacts({ reply, id, canHold, onHold, busy, holdExpiresOn
   if (!reply.summary) return null;
   const rules = reply.analysisMode === "rules";
   const logged = reply.analysisMode === "logged";
-  const heading = rules ? "Read by StoryBoard's rules" : logged ? "Logged by hand" : "AI summary";
+  const heading = rules ? "Read by BandDuder's rules" : logged ? "Logged by hand" : "AI summary";
   const offered = replyOfferedDates(reply);
   const firstOffered = offered[0] ?? null;
   const day = firstOffered ? replyDayOnlyLabel(firstOffered) : replyDayLabel(reply.proposedDate);

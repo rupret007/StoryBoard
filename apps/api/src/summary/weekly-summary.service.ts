@@ -93,12 +93,12 @@ export class WeeklySummaryService {
     }
     if (approvalWorkQueue.approvedNotExecutable.length > 0) {
       recommendations.push(
-        `${approvalWorkQueue.approvedNotExecutable.length} approved request(s) have no executable StoryBoard action. Review their status rather than assuming the work ran.`
+        `${approvalWorkQueue.approvedNotExecutable.length} approved request(s) have no executable BandDuder action. Review their status rather than assuming the work ran.`
       );
     }
     if (overdueTasks.length > 0) {
       recommendations.push(
-        `${plural(overdueTasks.length, "task")} ${overdueTasks.length === 1 ? "is" : "are"} past due — prioritize follow-ups.`
+        `${plural(overdueTasks.length, "task")} ${overdueTasks.length === 1 ? "is" : "are"} past due - prioritize follow-ups.`
       );
     }
     const activePipe = opportunities.filter(
@@ -106,7 +106,7 @@ export class WeeklySummaryService {
     ).length;
     if (activePipe < 3) {
       recommendations.push(
-        "Active pipeline is thin — add targets or outreach for new opportunities."
+        "Active pipeline is thin - add targets or outreach for new opportunities."
       );
     }
 

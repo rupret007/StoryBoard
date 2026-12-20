@@ -53,7 +53,7 @@ export const SHOW_MONEY_MISSING_COPY: Record<ShowMoneyMissing, string> = {
   guarantee: "Add the guarantee to see profit.",
   door_split: "Add the band's share of the door to see profit.",
   expected_door: "Add the expected door take to see profit.",
-  total_too_large: "The deal total is larger than StoryBoard can record."
+  total_too_large: "The deal total is larger than BandDuder can record."
 };
 
 export type ShowMoneyInput = {

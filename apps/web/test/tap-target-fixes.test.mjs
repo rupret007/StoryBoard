@@ -29,5 +29,5 @@ test("the app ships a favicon.ico and an SVG icon using only design tokens", () 
   const ico = readFileSync(new URL("../src/app/favicon.ico", import.meta.url));
   assert.deepEqual([...ico.subarray(0, 4)], [0, 0, 1, 0]);
   const colors = new Set(read("../src/app/icon.svg").match(/#[0-9a-fA-F]{3,8}\b/g));
-  assert.deepEqual([...colors].sort(), ["#090b10", "#22d3ee"]);
+  assert.deepEqual([...colors].sort(), ["#090b10", "#131722", "#22d3ee", "#a78bfa"]);
 });

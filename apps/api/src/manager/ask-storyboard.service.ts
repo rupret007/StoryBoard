@@ -291,7 +291,7 @@ export class AskStoryBoardService {
         row.approvals.length ? "approval waiting" : null,
         row.bookingReplies[0] ? `reply recorded ${recordDate(row.bookingReplies[0].receivedAt)}` : null
       ].filter(Boolean).join(" · ");
-      return evidence(row.id, row.title, bookingHref(row.id), `${row.title} — ${detail}`, {
+      return evidence(row.id, row.title, bookingHref(row.id), `${row.title} - ${detail}`, {
         type: "booking", stage: row.stage, date, hold, holdExpiresOn: expiresOn, approvalWaiting: row.approvals.length > 0, hasReply: row.bookingReplies.length > 0
       });
     });
@@ -318,7 +318,7 @@ export class AskStoryBoardService {
     return {
       answer: desk.brief,
       evidence: desk.venues.slice(0, ASK_EVIDENCE_LIMIT).map((row) => evidence(
-        row.recordId, row.venueName, row.href, `${row.venueName} — ${row.action}`,
+        row.recordId, row.venueName, row.href, `${row.venueName} - ${row.action}`,
         { type: "market_pitch", bucket: row.bucket, evidence: row.evidenceKind }
       ))
     };
@@ -366,7 +366,7 @@ export class AskStoryBoardService {
       if (sentAt <= (newestByVenue.get(venueKey)?.sentAt ?? -Infinity)) continue;
       newestByVenue.set(venueKey, { sentAt, row: evidence(candidate.id, `Pitch to ${candidate.prospect.name}`,
         `/booking-campaigns#campaign-${idPath(candidate.campaignId)}`,
-        `${candidate.prospect.name} — last sent ${elapsed} days ago · ${candidate.followUpCount} follow-ups recorded`,
+        `${candidate.prospect.name} - last sent ${elapsed} days ago · ${candidate.followUpCount} follow-ups recorded`,
         { type: "campaign_pitch", daysSinceSend: elapsed, followUpCount: candidate.followUpCount }) });
     }
     const rows = [...newestByVenue.values()].sort((a, b) => a.sentAt - b.sentAt).map(({ row }) => row);
@@ -547,14 +547,14 @@ export class AskStoryBoardService {
     else if (!active.length) {
       lines.push("No active deal is on file.");
       for (const deal of inactive) {
-        lines.push(`${oneLine(deal.title, "Deal")} — recorded status: ${dealStatusLabel(deal.status)}.`);
+        lines.push(`${oneLine(deal.title, "Deal")} - recorded status: ${dealStatusLabel(deal.status)}.`);
       }
     }
     for (const deal of active) {
       const fee = deal.offerAmountMinor != null ? `Fee: ${amount(deal.offerAmountMinor, deal.currency)}` : "No fee is recorded on the deal.";
       const label = oneLine(deal.title, "Deal");
       const status = dealStatusLabel(deal.status);
-      lines.push(CONFIRMED_DEAL_STATUSES.has(status) ? `${label} — ${fee}` : `${label} — ${status} — ${fee}`);
+      lines.push(CONFIRMED_DEAL_STATUSES.has(status) ? `${label} - ${fee}` : `${label} - ${status} - ${fee}`);
       const agreements = [...deal.agreements].filter((row) => row.artistId === artistId).sort((left, right) => left.version - right.version || left.id.localeCompare(right.id));
       for (const agreement of agreements) {
         const line = documentLine("Agreement", agreement.title, agreement.status);
@@ -850,7 +850,7 @@ export class AskStoryBoardService {
       const status = task.status === "blocked" ? "blocked" : task.status === "in_progress" ? "in progress" : "todo";
       const due = openTaskDueLabel(task.dueAt, now);
       const reason = task.status === "blocked" ? scrubTaskText(task.blockedReason) : "";
-      return `• ${status} — ${title}${due ? ` — ${due}` : ""}${reason ? ` — ${reason}` : ""}`;
+      return `• ${status} - ${title}${due ? ` - ${due}` : ""}${reason ? ` - ${reason}` : ""}`;
     });
     return {
       answer: [summary, ...lines, "Open tasks at /tasks."].join("\n"),

@@ -39,7 +39,7 @@ test("a ready booking profile summarizes the home market, genres, and capacity r
     status: "Ready to book",
     variant: "success",
     linkText: "Edit on Band profile",
-    details: "Example City, Example Region · Rock, Pop · Capacity 100–200"
+    details: "Example City, Example Region · Rock, Pop · Capacity 100-200"
   });
 });
 

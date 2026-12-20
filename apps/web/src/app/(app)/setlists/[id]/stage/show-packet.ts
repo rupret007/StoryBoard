@@ -75,11 +75,11 @@ const CHANNEL_DEFAULTS: readonly Omit<InputChannel, "id" | "channel">[] = [
   { source: "Floor tom", micDi: "e604", stand: "Clip", notes: "" },
   { source: "OH L", micDi: "SM81", stand: "Tall boom", notes: "" },
   { source: "OH R", micDi: "SM81", stand: "Tall boom", notes: "" },
-  { source: "Bass", micDi: "DI", stand: "—", notes: "XLR from pedalboard" },
+  { source: "Bass", micDi: "DI", stand: "-", notes: "XLR from pedalboard" },
   { source: "Guitar L", micDi: "SM57", stand: "Short boom", notes: "Amp mic" },
   { source: "Guitar R", micDi: "SM57", stand: "Short boom", notes: "Amp mic" },
-  { source: "Keys L", micDi: "DI", stand: "—", notes: "Stereo left" },
-  { source: "Keys R", micDi: "DI", stand: "—", notes: "Stereo right" },
+  { source: "Keys L", micDi: "DI", stand: "-", notes: "Stereo left" },
+  { source: "Keys R", micDi: "DI", stand: "-", notes: "Stereo right" },
   { source: "Lead vox", micDi: "SM58", stand: "Tall boom", notes: "" },
   { source: "BV Guitar L", micDi: "SM58", stand: "Tall boom", notes: "" },
   { source: "BV Bass", micDi: "SM58", stand: "Tall boom", notes: "" }
@@ -439,12 +439,12 @@ export function stageRuntimeRemaining(songs: readonly StagePacketSong[], current
 }
 
 export function formatMarkerLine(marker: StageMarker) {
-  return `${marker.label} — ${marker.x}% across, ${marker.y}% from upstage`;
+  return `${marker.label} - ${marker.x}% across, ${marker.y}% from upstage`;
 }
 
 export function formatChannelLine(row: InputChannel) {
   const notes = row.notes.trim();
-  return `Ch ${row.channel} — ${row.source} — ${row.micDi} — ${row.stand}${notes ? ` — ${notes}` : ""}`;
+  return `Ch ${row.channel} - ${row.source} - ${row.micDi} - ${row.stand}${notes ? ` - ${notes}` : ""}`;
 }
 
 export function formatSongBlock(song: StagePacketSong) {
@@ -454,7 +454,7 @@ export function formatSongBlock(song: StagePacketSong) {
   if (song.tuning) bits.push(`Tuning ${song.tuning}`);
   if (song.bpm != null) bits.push(`${song.bpm} BPM`);
   bits.push(song.durationSeconds ? formatSetlistDuration(song.durationSeconds) : "duration missing");
-  const lines = [bits.join(" — ")];
+  const lines = [bits.join(" - ")];
   if (song.cue) lines.push(`Cue: ${song.cue}`);
   if (song.lyrics) lines.push(`Lyrics: ${song.lyrics}`);
   return lines;
@@ -462,20 +462,20 @@ export function formatSongBlock(song: StagePacketSong) {
 
 export function formatShowPacketText(input: { title: string; songs: StagePacketSong[]; layout: StagePacketLayout }) {
   const lines = [
-    `SHOW PACKET — ${input.title}`,
+    `SHOW PACKET - ${input.title}`,
     stageRuntimeLabel(stageRuntimeSummary(input.songs)),
     "",
     "SETLIST",
     ...input.songs.flatMap((song) => formatSongBlock(song)),
     "",
-    "STAGE PLOT — Starter layout",
+    "STAGE PLOT - Starter layout",
     ...input.layout.markers.map(formatMarkerLine),
     "",
-    isStarterChannelList(input.layout.channels) ? "INPUT LIST — Starter template" : "INPUT LIST",
+    isStarterChannelList(input.layout.channels) ? "INPUT LIST - Starter template" : "INPUT LIST",
     ...input.layout.channels.map(formatChannelLine),
     "",
-    isStarterMonitorList(input.layout.monitors) ? "MONITOR MIXES — Starter template" : "MONITOR MIXES",
-    ...input.layout.monitors.map((mix) => `${mix.mix} — ${mix.who} — ${mix.notes.trim()}`),
+    isStarterMonitorList(input.layout.monitors) ? "MONITOR MIXES - Starter template" : "MONITOR MIXES",
+    ...input.layout.monitors.map((mix) => `${mix.mix} - ${mix.who} - ${mix.notes.trim()}`),
     "",
     "Draft only. Nothing is sent."
   ];

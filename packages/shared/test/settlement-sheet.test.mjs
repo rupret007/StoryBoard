@@ -29,7 +29,7 @@ test("each deal type works the band's gross out in whole cents", () => {
   assert.equal(gross({ type: "guarantee", guaranteeMinor: 50000, doorGrossMinor: 99999, doorSplitBasisPoints: 10000 }).dealGrossMinor, 50000, "door figures do not leak into a flat guarantee");
   assert.equal(gross({ type: "door_split", guaranteeMinor: 99999, doorGrossMinor: 10000, doorSplitBasisPoints: 5000 }).dealGrossMinor, 5000, "a guarantee does not leak into a door deal");
   assert.deepEqual(gross({ type: "guarantee_plus_door", guaranteeMinor: shared.MONEY_MINOR_MAX, doorGrossMinor: 100, doorSplitBasisPoints: 10000 }),
-    { ok: false, reason: "The deal total is larger than StoryBoard can record." });
+    { ok: false, reason: "The deal total is larger than BandDuder can record." });
 });
 
 test("deal terms need the figures their type uses, in range, and nothing extra", () => {

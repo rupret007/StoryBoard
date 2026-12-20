@@ -41,7 +41,7 @@ test("the social hub composes three platforms, shows a connect error, and copies
   const posted = await sentResponse.json();
   expect(posted.status).toBe("simulated");
   expect(posted.approval.status).toBe("executed");
-  await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated — nothing sent");
+  await expect(page.getByTestId("social-receipt-facebook")).toContainText("Simulated - nothing sent");
 
   await page.getByTestId("social-metricool-handoff").click();
   await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("7600605");

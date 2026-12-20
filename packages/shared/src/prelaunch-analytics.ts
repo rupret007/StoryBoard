@@ -175,7 +175,7 @@ const STATUS_LABEL: Record<PrelaunchReadinessStatus, string> = {
   launch_blocking: "Launch blocking"
 };
 
-const NOTICE = "This is the Dec 17, 2026 pre-launch handoff plus snapshots recorded in StoryBoard. Historical counts stay in place until a launch baseline is recorded. StoryBoard did not call GoatCounter, Meta, YouTube, or Metricool.";
+const NOTICE = "This is the Dec 17, 2026 pre-launch handoff plus snapshots recorded in BandDuder. Historical counts stay in place until a launch baseline is recorded. BandDuder did not call GoatCounter, Meta, YouTube, or Metricool.";
 
 function statusLabel(status: PrelaunchReadinessStatus): string {
   return STATUS_LABEL[status];
@@ -250,7 +250,7 @@ function metricoolReadiness(record: { blogId: string; verifiedAt: string; verifi
       "metricool",
       "Metricool connection",
       "completed",
-      `Metricool blog ${record.blogId} is saved. Verified ${record.verifiedAt} by ${record.verifiedBy}. StoryBoard did not call Metricool.`
+      `Metricool blog ${record.blogId} is saved. Verified ${record.verifiedAt} by ${record.verifiedBy}. BandDuder did not call Metricool.`
     );
   }
   return item(
@@ -317,7 +317,7 @@ function checkDetail(base: string, state: "pass" | "fail" | null, blocked: boole
     };
   }
   if (state === "pass") {
-    return { status: "completed", detail: `${base} A person recorded a pass in StoryBoard. Nothing was fetched.` };
+    return { status: "completed", detail: `${base} A person recorded a pass in BandDuder. Nothing was fetched.` };
   }
   if (state === "fail") {
     return { status: "pending_verification", detail: `${base} The last recorded check failed. Nothing was fetched.` };
@@ -328,20 +328,20 @@ function checkDetail(base: string, state: "pass" | "fail" | null, blocked: boole
 function checklistFor(band: BandProfile | null, snapshots: PrelaunchSnapshotInput[]): PrelaunchChecklistItem[] {
   const site = band?.siteCode ?? "the band's site code";
   const hit = checkDetail(
-    `Confirm a page view on GoatCounter site code ${site}. StoryBoard does not call GoatCounter.`,
+    `Confirm a page view on GoatCounter site code ${site}. BandDuder does not call GoatCounter.`,
     band ? latestCheck(snapshots, "goatcounterHit") : null,
     false
   );
   const utmBase = band?.voiceKey === "stalemate"
-    ? "Confirm GoatCounter stored utm_source=instagram, utm_medium=bio, and utm_campaign=sm_bio_linktree. utm_content is optional. StoryBoard does not call GoatCounter."
-    : "No canonical UTM campaign was in the Dec 17 handoff. Record utm_source, utm_medium, utm_campaign, and optional utm_content when a person checks GoatCounter. StoryBoard does not call GoatCounter.";
+    ? "Confirm GoatCounter stored utm_source=instagram, utm_medium=bio, and utm_campaign=sm_bio_linktree. utm_content is optional. BandDuder does not call GoatCounter."
+    : "No canonical UTM campaign was in the Dec 17 handoff. Record utm_source, utm_medium, utm_campaign, and optional utm_content when a person checks GoatCounter. BandDuder does not call GoatCounter.";
   const utm = checkDetail(utmBase, band ? latestCheck(snapshots, "utmCapture") : null, false);
   const bioBlocked = band?.voiceKey === "rad_dad";
   const bioBase = band?.voiceKey === "stalemate"
-    ? "Confirm a click from the Instagram bio through Linktree arrives with the Linktree UTM. The bio path itself was verified Dec 17. StoryBoard does not call Linktree or GoatCounter."
+    ? "Confirm a click from the Instagram bio through Linktree arrives with the Linktree UTM. The bio path itself was verified Dec 17. BandDuder does not call Linktree or GoatCounter."
     : bioBlocked
       ? `Instagram website link is ${PRELAUNCH_BLOCKER_OWNER}, so a bio click-through cannot be confirmed.`
-      : "Save a Stalemate or Rad Dad voice before recording a bio click-through. StoryBoard does not call Linktree or GoatCounter.";
+      : "Save a Stalemate or Rad Dad voice before recording a bio click-through. BandDuder does not call Linktree or GoatCounter.";
   const bio = checkDetail(bioBase, band ? latestCheck(snapshots, "bioClickthrough") : null, bioBlocked);
   const gate = baselineGate(band, snapshots);
   return [
@@ -362,7 +362,7 @@ function baselineGate(band: BandProfile | null, snapshots: PrelaunchSnapshotInpu
   if (band.historicalCounts.length === 0) {
     return refreshed.size > 0
       ? { status: "completed", detail: "A launch baseline is recorded. No Dec 17 follower baseline was on file to replace." }
-      : { status: "pending_verification", detail: "No historical follower baseline was in the Dec 17 handoff. Record a launch baseline when a person refreshes counts. StoryBoard does not fetch them." };
+      : { status: "pending_verification", detail: "No historical follower baseline was in the Dec 17 handoff. Record a launch baseline when a person refreshes counts. BandDuder does not fetch them." };
   }
   const waiting = band.historicalCounts.filter((row) => !refreshed.has(row.platform));
   if (waiting.length === 0) {

@@ -258,7 +258,7 @@ export function bookingReplyNextAction(reply: {
   return {
     policyVersion: OPS_NEXT_ACTION_POLICY_VERSION,
     code: "review_reply",
-    nextAction: "Review the tracked reply. StoryBoard will not send or pitch from here.",
+    nextAction: "Review the tracked reply. BandDuder will not send or pitch from here.",
     href: "/booking-inbox"
   };
 }

@@ -136,7 +136,7 @@ export function OperationsShowControl({
               className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]"
               data-testid="ops-show-control-next"
             >
-              {next?.nextAction ?? "Review what's recorded below. StoryBoard will not invent work to fill an empty queue."}
+              {next?.nextAction ?? "Review what's recorded below. BandDuder will not invent work to fill an empty queue."}
             </p>
             {!canManage ? (
               <p className="mt-3 text-xs text-[var(--text-muted)]">
@@ -206,7 +206,7 @@ export function OperationsShowControl({
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">{control.show.title}</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                StoryBoard could not verify the event list. It will not guess which gig is live.
+                BandDuder could not verify the event list. It will not guess which gig is live.
               </p>
             </>
           ) : control.show.availability === "empty" ? (
@@ -232,7 +232,7 @@ export function OperationsShowControl({
                   <p className="text-sm font-semibold text-amber-100">{control.show.wrapUpRecorded ? "After-show facts are recorded" : "After-show wrap-up is ready"}</p>
                   <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
                     {control.show.wrapUpRecorded
-                      ? "Attendance, money, lessons, or the relationship outcome is already saved. Next is a draft settlement when you are ready. StoryBoard will not invent net or close the gig."
+                      ? "Attendance, money, lessons, or the relationship outcome is already saved. Next is a draft settlement when you are ready. BandDuder will not invent net or close the gig."
                       : "Record attendance, gross revenue, lessons, and the buyer or venue relationship outcome. Pre-show gaps stay visible in the record, but they no longer hide this follow-through."}
                   </p>
                 </div>
@@ -270,8 +270,8 @@ export function OperationsShowControl({
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">Set data unavailable</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 {control.set.setlistId
-                  ? "This show has a setlist ID, but StoryBoard could not verify the running order. It will not substitute another set."
-                  : "StoryBoard cannot verify a show or its set while event or setlist data is unavailable."}
+                  ? "This show has a setlist ID, but BandDuder could not verify the running order. It will not substitute another set."
+                  : "BandDuder cannot verify a show or its set while event or setlist data is unavailable."}
               </p>
             </>
           ) : control.set.availability === "empty" ? (
@@ -283,7 +283,7 @@ export function OperationsShowControl({
             <>
               <h3 className="mt-3 text-lg font-semibold [overflow-wrap:anywhere]">No setlist assigned</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. StoryBoard will not invent a running order.
+                {control.show.title} has no recorded set. Attach an existing imported or manually maintained set below. BandDuder will not invent a running order.
               </p>
             </>
           ) : control.set.availability === "missing_record" ? (

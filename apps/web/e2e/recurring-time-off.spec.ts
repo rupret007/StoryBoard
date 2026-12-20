@@ -40,7 +40,7 @@ test("weekly time off warns on matching shows and clears after removal", async (
   await timeOff.getByRole("button", { name: "Add time off" }).click();
   const remove = timeOff.getByRole("button", { name: "Remove recurring time off for Example Player, Every Tuesday" });
   await expect(remove).toBeVisible();
-  const warning = tuesday.getByText("Example Player — away (every Tuesday)", { exact: true });
+  const warning = tuesday.getByText("Example Player - away (every Tuesday)", { exact: true });
   await expect(warning).toBeVisible();
   await expect(wednesday).toBeVisible();
   await expect(wednesday.getByText(/away/)).toHaveCount(0);

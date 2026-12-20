@@ -285,7 +285,7 @@ export function BookingCampaignsClient({
           <h2 className="text-lg font-semibold">{firstRunPitch ? "Write your pitch" : "New campaign draft"}</h2>
           <p id="campaign-template-help" className="mt-1 text-xs text-[var(--text-muted)]">
             {firstRunPitch ? "Text in braces fills in band or venue details when a recipient is chosen later." :
-              "Save one draft, then choose up to 25 recipients. StoryBoard fills in the text in braces for each person."}
+              "Save one draft, then choose up to 25 recipients. BandDuder fills in the text in braces for each person."}
           </p>
         </div>
         <form className="mt-5 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2" onSubmit={(event) => void create(event)}>

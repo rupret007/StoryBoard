@@ -2,7 +2,7 @@ import { showDayEffectiveEndMs } from "@/lib/band-manager-view";
 import { missingLyricsCount } from "@/lib/song-lyric-coverage";
 
 /** En dash. A failed or missing read, never a zero. */
-export const READINESS_UNKNOWN = "–";
+export const READINESS_UNKNOWN = "-";
 
 export const LYRICS_HREF = "/operations?tab=music";
 

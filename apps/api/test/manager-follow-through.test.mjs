@@ -131,13 +131,13 @@ test("observed external effects keep follow-through blocked until linked records
 
   assert.equal(item.state, "blocked");
   assert.equal(item.stage, "reconciled");
-  assert.equal(item.status, "External effect observed — repair required");
+  assert.equal(item.status, "External effect observed - repair required");
   assert.equal(item.canReconcile, false);
   assert.equal(item.target.status, "reconciled_external_effect");
   assert.match(item.detail, /does not prove the full batch succeeded/i);
-  assert.match(item.detail, /does not .*repair StoryBoard's linked records/i);
+  assert.match(item.detail, /does not .*repair BandDuder's linked records/i);
   assert.match(item.nextAction, /record a task/i);
-  assert.match(item.nextAction, /StoryBoard cannot link here/i);
+  assert.match(item.nextAction, /BandDuder cannot link here/i);
   assert.match(item.nextAction, /do not run the original request again/i);
 });
 
@@ -167,7 +167,7 @@ test("an observed external effect outranks a no-effect sibling and keeps the who
 
   assert.equal(item.state, "blocked");
   assert.equal(item.stage, "reconciled");
-  assert.equal(item.status, "External effect observed — repair required");
+  assert.equal(item.status, "External effect observed - repair required");
   assert.equal(item.target.id, externalEffect.id);
   assert.equal(item.target.status, "reconciled_external_effect");
   assert.equal(item.canReconcile, false);

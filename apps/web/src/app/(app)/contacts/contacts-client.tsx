@@ -37,7 +37,7 @@ export function ContactsClient({
 
   async function createContact(e: React.FormEvent) {
     e.preventDefault();
-    if (!artistId || !canManage || loadError) { setError("Contact changes are disabled until StoryBoard can verify member or owner access."); return; }
+    if (!artistId || !canManage || loadError) { setError("Contact changes are disabled until BandDuder can verify member or owner access."); return; }
     setBusy(true);
     setError(null);
     try {
@@ -87,7 +87,7 @@ export function ContactsClient({
           Add contact
         </h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Promoters, venue staff, or general — link to a venue when it helps
+          Promoters, venue staff, or general - link to a venue when it helps
           outreach.
         </p>
         <form
@@ -156,7 +156,7 @@ export function ContactsClient({
       {loadError ? null : initialContacts.length === 0 ? (
         <EmptyState
           title="No contacts"
-          description="Build your promoter and venue rolodex — linked venues help command-driven outreach."
+          description="Build your promoter and venue rolodex - linked venues help command-driven outreach."
           icon={<Users className="h-6 w-6" />}
         />
       ) : (
@@ -184,10 +184,10 @@ export function ContactsClient({
                       {c.contactKind}
                     </td>
                     <td className="px-4 py-3 text-[var(--text-secondary)]">
-                      {c.email ?? "—"}
+                      {c.email ?? "-"}
                     </td>
                     <td className="px-4 py-3 text-[var(--text-muted)]">
-                      {c.venue ? c.venue.name : "—"}
+                      {c.venue ? c.venue.name : "-"}
                     </td>
                   </tr>
                 ))}

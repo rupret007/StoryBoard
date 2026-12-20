@@ -435,7 +435,7 @@ function TaskRow({
         <input className="sb-input min-w-40 py-1.5 text-xs" aria-label={`Waiting on for ${t.title}`} value={waitingOn} disabled={status === "done"} maxLength={240} onChange={(event) => setWaitingOn(event.target.value)} placeholder="Person or organization" />
       </td>
       <td className="py-3 pr-4">
-        {status === "blocked" ? <input className="sb-input min-w-56 py-1.5 text-xs" aria-label={`Blocker for ${t.title}`} value={blockedReason} required maxLength={1000} onChange={(event) => setBlockedReason(event.target.value)} placeholder="What prevents the next step?" /> : <span className="text-[var(--text-muted)]">—</span>}
+        {status === "blocked" ? <input className="sb-input min-w-56 py-1.5 text-xs" aria-label={`Blocker for ${t.title}`} value={blockedReason} required maxLength={1000} onChange={(event) => setBlockedReason(event.target.value)} placeholder="What prevents the next step?" /> : <span className="text-[var(--text-muted)]">-</span>}
       </td>
       <td className="py-3 pr-4">
         <div className="min-w-64 space-y-2">
@@ -444,7 +444,7 @@ function TaskRow({
         </div>
       </td>
       <td className="py-3 pr-4 text-[var(--text-muted)]">
-        {t.opportunity?.title ?? "—"}
+        {t.opportunity?.title ?? "-"}
       </td>
       <td className="py-3">
         <button

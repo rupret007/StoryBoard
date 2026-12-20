@@ -25,7 +25,7 @@ export async function requestFirstPitchApproval(tx: Prisma.TransactionClient, ap
   const recipientId = campaign.recipients[0]!.id;
   // The Approvals UI can review this immediately. A2 does not enqueue provider notifications.
   const [approval] = await approvals.createMany(artistId, [{
-    title: `Draft pitch — ${name}`, actionType: "outbound_email_batch",
+    title: `Draft pitch - ${name}`, actionType: "outbound_email_batch",
     proposedBy: actor?.email ?? "Booking agent", actorOperatorId: actor?.id ?? null,
     payload: { drafts: [{ message }],
       ...((message.body !== action.body || message.headers) && { bookingAgentCompliance: true }),

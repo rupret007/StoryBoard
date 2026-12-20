@@ -31,8 +31,8 @@ test("the EPK projects saved booking details and active names and roles into the
   });
   assert.equal(formatEpkText(epk), [
     "Test Band", "", "Test Band plays original music.", "",
-    "Home market: Test City, Test Region", "Genres: Rock, Pop", "Target venue capacity: 50–150", "",
-    "Lineup", "Test Performer — Vocals, Guitar", "Example Performer", "",
+    "Home market: Test City, Test Region", "Genres: Rock, Pop", "Target venue capacity: 50-150", "",
+    "Lineup", "Test Performer - Vocals, Guitar", "Example Performer", "",
     "Press kit: https://example.com/press", "Live video: https://example.com/live"
   ].join("\n"));
 });

@@ -1,12 +1,15 @@
 # Demo workspace
 
-Demo Band (`demo-band`) is an opt-in, read-only StoryBoard workspace for exploring
+Demo Band (`demo-band`) is an opt-in, read-only BandDuder workspace for exploring
 fictional venue research, CRM contacts, booking stages, tasks, and a press-kit
 preview. Every sample address and link uses `example.com` or `example.org`.
 
+The local database and seed commands still use StoryBoard infrastructure names.
+See [`DOMAIN_MIGRATION_PLAN.md`](DOMAIN_MIGRATION_PLAN.md).
+
 ## Create and open it
 
-1. Set up a local StoryBoard database and apply the migrations. Use the existing
+1. Set up a local BandDuder database and apply the migrations. Use the existing
    local operator from `pnpm db:seed`, or sign in first and set
    `SEED_OPERATOR_EMAIL` to your existing operator's sign-in email. The seed uses
    `dev@localhost` to find the local operator when `SEED_OPERATOR_EMAIL` is unset.
@@ -14,7 +17,7 @@ preview. Every sample address and link uses `example.com` or `example.org`.
 2. From the repository root, run `pnpm demo:seed`. It creates the sample workspace
    and a viewer membership for the configured operator in one transaction.
 3. Sign in as that operator and choose **Demo Band** in the band switcher.
-   The **Demo workspace** banner confirms the active workspace. Open **Band profile → Preview press kit**
+   The **Demo workspace** banner confirms the active workspace. Open **Band profile, then Preview press kit**
    to see the EPK draft assembled from the sample booking profile and lineup.
 
 ## Remove or refresh it

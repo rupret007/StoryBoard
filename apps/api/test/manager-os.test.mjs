@@ -626,7 +626,7 @@ test("manager follow-ups explain and recheck prior advice without duplicating or
   assert.equal(act.recommendation, null);
 
   const stale = intelligence.deterministicManagerChat(managerFacts({ opportunities: [] }), "Is that still right?", now, conversationContinuity.resolveManagerConversationContinuity("Is that still right?", history));
-  assert.match(stale.answer, /No—not as a current priority/i);
+  assert.match(stale.answer, /No, not as a current priority/i);
   assert.equal(stale.recommendation, null);
 });
 
@@ -2304,7 +2304,7 @@ test("plan health is transparent about target direction, measurement, deadlines,
   assert.equal(noPlan.status, "needs_plan");
 });
 
-test("goal measurements reconcile only explicit StoryBoard outcomes and explain drift", () => {
+test("goal measurements reconcile only explicit BandDuder outcomes and explain drift", () => {
   const baseGoal = { id: "goal-a", title: "Book regional shows", measurementKind: "confirmed_gigs", currentValue: 0, createdAt: new Date("2026-07-01T00:00:00.000Z"), deadline: new Date("2026-09-30T23:59:59.000Z") };
   const measurement = goalMeasurement.deterministicManagerGoalMeasurement({
     goal: baseGoal,
@@ -2326,7 +2326,7 @@ test("goal measurements reconcile only explicit StoryBoard outcomes and explain 
   assert.equal(prospects.status, "in_sync");
   const projects = goalMeasurement.deterministicManagerGoalMeasurement({ goal: { ...baseGoal, measurementKind: "completed_projects", currentValue: 2 }, prospects: [], events: [], projects: [{ id: "project-a", goalId: "goal-a", status: "completed" }, { id: "project-b", goalId: "goal-b", status: "completed" }] }, now);
   assert.equal(projects.status, "recorded_ahead");
-  assert.match(projects.nextAction, /outside StoryBoard/i);
+  assert.match(projects.nextAction, /outside BandDuder/i);
   const manual = goalMeasurement.deterministicManagerGoalMeasurement({ goal: { ...baseGoal, measurementKind: "manual", currentValue: 4 }, prospects: [], events: [], projects: [] }, now);
   assert.equal(manual.observedValue, null);
   assert.equal(manual.status, "manual");
@@ -2811,7 +2811,7 @@ test("manager operating evidence distinguishes current, stale, missing, and conf
   const incompleteFacts = managerFacts({
     opportunities: [{ id: "opp-old", title: "Old hold", stage: "target", updatedAt: new Date("2026-04-01T00:00:00.000Z"), targetDate: null }],
     goals: [{ id: "goal-a", title: "Book six regional shows", workstream: "live", status: "active", deadline: new Date("2026-12-01T00:00:00.000Z"), currentValue: 1, targetValue: 6 }],
-    goalMeasurements: [{ goalId: "goal-a", goalTitle: "Book six regional shows", status: "records_ahead", recordedValue: 1, observedValue: 2, summary: "StoryBoard has two confirmed gigs while the goal says one.", evidenceIds: ["goal-a", "event-a"] }]
+    goalMeasurements: [{ goalId: "goal-a", goalTitle: "Book six regional shows", status: "records_ahead", recordedValue: 1, observedValue: 2, summary: "BandDuder has two confirmed gigs while the goal says one.", evidenceIds: ["goal-a", "event-a"] }]
   });
   const incomplete = evidenceHealth.deterministicManagerEvidenceHealth(incompleteFacts, now);
   assert.equal(incomplete.areas.find((item) => item.area === "booking")?.state, "stale");
@@ -2828,7 +2828,7 @@ test("manager conversation calibrates incomplete operating evidence without inve
   const money = intelligence.deterministicManagerChat(facts, "Where does our money stand?", now);
   assert.match(money.answer, /Record check:/);
   assert.match(money.answer, /does not prove that nothing is owed or expected/i);
-  assert.match(money.answer, /outside StoryBoard/i);
+  assert.match(money.answer, /outside BandDuder/i);
   const confidence = intelligence.deterministicManagerChat(facts, "How sure are you, and what records are missing?", now);
   assert.match(confidence.answer, /operating coverage/i);
   assert.match(confidence.answer, /not a rating of the band/i);
@@ -3006,7 +3006,7 @@ test("conversation visibility follows current memory classification for reads, c
     id: "recommendation-memory",
     stableKey: "remember_private_guarantee_ceiling",
     title: "Remember: private guarantee ceiling",
-    reason: "The owner asked StoryBoard to remember it.",
+    reason: "The owner asked BandDuder to remember it.",
     nextAction: "Use the private guarantee ceiling.",
     outcome,
     evidence: [],
@@ -3058,7 +3058,7 @@ test("manager coaching explains vetted band-business concepts in context without
   const settlement = intelligence.deterministicManagerChat(facts, "How does a show settlement work?", now);
   assert.match(settlement.answer, /post-show money check/i);
   assert.match(settlement.answer, /Why it matters:/);
-  assert.match(settlement.answer, /In StoryBoard:/);
+  assert.match(settlement.answer, /In BandDuder:/);
   assert.match(settlement.answer, /1 draft settlement/i);
   assert.deepEqual(settlement.citations, ["settlement-a"]);
   assert.equal(settlement.recommendation, null);
@@ -3072,7 +3072,7 @@ test("manager coaching explains vetted band-business concepts in context without
   assert.match(publishing.answer, /composition/i);
   assert.match(publishing.answer, /does not determine legal ownership/i);
   const unknown = intelligence.deterministicManagerChat(managerFacts(), "Explain neighboring rights in plain language", now);
-  assert.match(unknown.answer, /do not have a reviewed StoryBoard explainer/i);
+  assert.match(unknown.answer, /do not have a reviewed BandDuder explainer/i);
   assert.match(unknown.answer, /Where did the term come up/i);
   assert.equal(unknown.recommendation, null);
   assert.equal(coaching.managerUnrecognizedCoachingTopic("Explain our next priority in plain language"), null);
@@ -3833,7 +3833,7 @@ test("reviewed catalog imports appear only as recorded repertoire in Manager", a
   const imported = managerFacts({ ...records, opportunities: [] });
   const setlist = intelligence.deterministicManagerChat(imported, "What's the setlist?", now);
   assert.match(setlist.answer, /Example Song/);
-  assert.match(setlist.answer, /Imported setlist — default live/);
+  assert.match(setlist.answer, /Imported setlist - default live/);
   assert.doesNotMatch(setlist.answer, /Example Parked Demo/);
   assert.deepEqual(setlist.citations, [records.songs[0].id, records.setlists[0].id]);
   assert.equal(setlist.recommendation, null);

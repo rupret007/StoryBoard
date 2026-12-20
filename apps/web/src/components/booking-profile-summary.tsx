@@ -11,7 +11,7 @@ export function BookingProfileSummary({ initialProfile }: {
   const max = profile?.targetCapacityMax;
   let capacity = "";
   if (min != null && max != null) {
-    capacity = `Capacity ${min}–${max}`;
+    capacity = `Capacity ${min}-${max}`;
   } else if (min != null) {
     capacity = `Capacity minimum ${min}`;
   } else if (max != null) {

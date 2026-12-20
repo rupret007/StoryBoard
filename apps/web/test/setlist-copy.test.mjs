@@ -50,10 +50,10 @@ test("copy text numbers songs, skips blank fields, labels breaks, and totals rec
   assert.equal(full, [
     "Friday set",
     "",
-    "1. House Lights Down — E · 128 BPM · 3:30",
-    "— Break: Retune —",
-    "— Note: Talk —",
-    "2. Second Wind — A · 110 BPM · 4:05",
+    "1. House Lights Down - E · 128 BPM · 3:30",
+    "- Break: Retune -",
+    "- Note: Talk -",
+    "2. Second Wind - A · 110 BPM · 4:05",
     "",
     "Total runtime 7:35"
   ].join("\n"));
@@ -76,9 +76,9 @@ test("copy text numbers songs, skips blank fields, labels breaks, and totals rec
   });
   assertPlain(partial);
   assert.match(partial, /^1\. Only Title$/m);
-  assert.match(partial, /^2\. Keyed — Am$/m);
-  assert.match(partial, /^3\. Tempo — 96 BPM$/m);
-  assert.match(partial, /^4\. Timed — 1:30$/m);
+  assert.match(partial, /^2\. Keyed - Am$/m);
+  assert.match(partial, /^3\. Tempo - 96 BPM$/m);
+  assert.match(partial, /^4\. Timed - 1:30$/m);
   assert.match(partial, /^5\. Blank meta$/m);
   assert.match(partial, /Total runtime 1:30 known · 4 durations missing/);
 
@@ -116,11 +116,11 @@ test("copy text strips control characters, bidi marks, and newline injection", (
   });
   assertPlain(text);
   assert.match(text, /^Friday set$/m);
-  assert.match(text, /^1\. House 2\. Injected Lights — E minor · 128 BPM · 3:30$/m);
-  assert.match(text, /^— Break: Retune now —$/m);
-  assert.match(text, /^2\. Song — A$/m);
-  assert.match(text, /^3\. Song — 0:45$/m);
-  assert.match(text, /^— Note: Note —$/m);
+  assert.match(text, /^1\. House 2\. Injected Lights - E minor · 128 BPM · 3:30$/m);
+  assert.match(text, /^- Break: Retune now -$/m);
+  assert.match(text, /^2\. Song - A$/m);
+  assert.match(text, /^3\. Song - 0:45$/m);
+  assert.match(text, /^- Note: Note -$/m);
   assert.equal(text.split("\n").filter((line) => /^\d+\./.test(line)).length, 3);
   assert.equal(text.includes("attacker@example.test"), false);
   assert.equal(text.includes("abcdefghijklmnop"), false);
@@ -319,8 +319,8 @@ test("Copy setlist writes clipboard text and clears the Copied pill", async () =
   button.props.onClick({ preventDefault() {}, stopPropagation() {} });
   await new Promise((resolve) => setImmediate(resolve));
   const copiedView = view.render();
-  assert.match(copied, /1\. House Lights — E · 128 BPM · 3:30/);
-  assert.match(copied, /— Break: Set break —/);
+  assert.match(copied, /1\. House Lights - E · 128 BPM · 3:30/);
+  assert.match(copied, /- Break: Set break -/);
   assert.match(copied, /2\. Open Road/);
   assert.match(copied, /Total runtime 3:30 known · 1 duration missing/);
   assertPlain(copied);

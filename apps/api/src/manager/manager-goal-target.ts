@@ -94,7 +94,7 @@ export function deterministicManagerGoalTarget(
     finality: "unknown",
     gapValue: null,
     progressRatio: null,
-    summary: "No numeric target is recorded, so StoryBoard cannot determine whether this goal currently meets its intended result.",
+    summary: "No numeric target is recorded, so BandDuder cannot determine whether this goal currently meets its intended result.",
     nextAction: "Record a target, choose whether it means at least, at most, or exactly, and keep the source of the current value explicit."
   };
   if (goal.currentValue === null) return {
@@ -140,7 +140,7 @@ export function deterministicManagerGoalTarget(
       : "Keep recording the same source through the deadline; being within the target now is not a completion forecast."
     : deadlinePassed
       ? "Review what happened, then change the deadline, target, or plan deliberately instead of hiding the miss."
-      : "Use the linked plan and next task; StoryBoard is not predicting whether or when the target will be met.";
+      : "Use the linked plan and next task; BandDuder is not predicting whether or when the target will be met.";
 
   return {
     ...base,

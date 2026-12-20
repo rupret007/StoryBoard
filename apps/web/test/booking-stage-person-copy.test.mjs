@@ -17,7 +17,7 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   const operatorCopy = source("packages/shared/src/operator-copy.ts");
   assert.match(
     operatorCopy,
-    /export const NO_AUTO_PITCH_COPY =\s*"StoryBoard will not send a pitch; a person still books"/
+    /export const NO_AUTO_PITCH_COPY =\s*"BandDuder will not send a pitch; a person still books"/
   );
 
   const nextAction = source("packages/shared/src/ops-next-action.ts");
@@ -68,7 +68,7 @@ test("S08 ops next-action and booking-stage review use person-shaped no-auto-pit
   assert.match(showControl, /No recorded action right now/);
   assert.match(
     showControl,
-    /Review what's recorded below\. StoryBoard will not invent work to fill an empty queue\./
+    /Review what's recorded below\. BandDuder will not invent work to fill an empty queue\./
   );
   assert.match(showControl, />\s*Add an event\s*</);
 });

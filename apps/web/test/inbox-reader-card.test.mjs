@@ -152,7 +152,7 @@ test("turning inbox reading off asks first, then posts once and explains the rec
   buttonNamed(component.render(props), "Turn off inbox reading").props.onClick();
   assert.equal(calls.length, 0);
   const confirm = component.render(props);
-  assert.match(text(confirm), /attempts to revoke StoryBoard’s Google access/);
+  assert.match(text(confirm), /attempts to revoke BandDuder’s Google access/);
   assert.match(text(confirm), /Other personal or band connections using the same Google account may also need to reconnect/);
   assert.ok(buttonNamed(confirm, "Keep it on"));
   buttonNamed(confirm, "Turn off inbox reading").props.onClick();

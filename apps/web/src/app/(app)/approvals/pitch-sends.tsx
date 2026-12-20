@@ -97,7 +97,7 @@ export function sendRefusal(cause: unknown): SendRefusal | null {
   if (text.startsWith("These follow-ups are no longer allowed")) {
     return { reason: "This follow-up is no longer eligible.", nextStep: "Review the booking and the campaign’s follow-up schedule." };
   }
-  return { reason: "StoryBoard refused this pitch.", nextStep: "Review the approval and booking details." };
+  return { reason: "BandDuder refused this pitch.", nextStep: "Review the approval and booking details." };
 }
 
 export function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalRequest | null, refusal: SendRefusal | null): SendResult {

@@ -221,7 +221,7 @@ export function projectOpsLiveRun(input: {
       available: wrapAvailable,
       recorded: afterShowFactsRecorded(input.event),
       reason: wrapAvailable
-        ? "Record attendance, money, and lessons from this show. StoryBoard will not invent a result or close the gig for you."
+        ? "Record attendance, money, and lessons from this show. BandDuder will not invent a result or close the gig for you."
         : phase === "upcoming"
           ? "After-show facts stay closed until this recorded gig has started."
           : "After-show facts apply to a recorded gig that has started or been closed.",

@@ -107,5 +107,5 @@ test("invite expiry stays on the band's evening when UTC has already turned the 
   const body = text(tree);
   assert.match(body, /Dec 12, 2026/);
   assert.equal(body.includes("Dec 13"), false);
-  assert.match(body, /Draft ready — not sent · Dec 12, 2026/);
+  assert.match(body, /Draft ready - not sent · Dec 12, 2026/);
 });

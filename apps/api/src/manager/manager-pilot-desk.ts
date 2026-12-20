@@ -41,7 +41,7 @@ function nextEvents(facts: ManagerFacts, now: Date, type?: string) {
 function taskLine(task: ManagerFacts["tasks"][number], now: Date) {
   const prerequisites = task.prerequisites?.filter((item) => item.prerequisiteTask.status !== "done") ?? [];
   const blocker = task.blockedReason?.trim() || (task.status === "blocked" ? "blocker reason not recorded" : null);
-  return `• ${task.title} — ${due(task.dueAt, now)}; ${blocker ? `blocked: ${blocker}` : prerequisites.length ? "waiting on prerequisites" : task.status.replaceAll("_", " ")}${task.waitingOn ? `; waiting on ${task.waitingOn}` : ""}.${prerequisites.length ? ` First resolve: ${prerequisites.map((item) => item.prerequisiteTask.title).join("; ")}.` : ""}`;
+  return `• ${task.title} - ${due(task.dueAt, now)}; ${blocker ? `blocked: ${blocker}` : prerequisites.length ? "waiting on prerequisites" : task.status.replaceAll("_", " ")}${task.waitingOn ? `; waiting on ${task.waitingOn}` : ""}.${prerequisites.length ? ` First resolve: ${prerequisites.map((item) => item.prerequisiteTask.title).join("; ")}.` : ""}`;
 }
 
 export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Date): ManagerChatResult | null {
@@ -51,7 +51,7 @@ export function recordedPilotDesk(facts: ManagerFacts, question: string, now: Da
     answer: `${facts.artist.name.trim() || "Your band"}: ${answer}`,
     citations: [...new Set(citations)].slice(0, 10), recommendation: null
   });
-  const scope = "This is a bounded view of this band's recorded work; missing records and work outside StoryBoard are not included.";
+  const scope = "This is a bounded view of this band's recorded work; missing records and work outside BandDuder are not included.";
   if (intent === "my_tasks") {
     const member = facts.members.find((item) => item.id === facts.currentMemberId);
     if (!member) return result("Your signed-in account is not linked to an active performer here. Ask a band owner to link your account in Manager → Band context before using My tasks. A name match does not establish ownership.");

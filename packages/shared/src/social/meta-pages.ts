@@ -36,7 +36,7 @@ export function planMetaPageBind(pages: readonly MetaPageCandidate[]): MetaPageP
 const CONNECT_ERRORS: Record<string, string> = {
   provider_authorization_failed: "The network refused the connection. Nothing was saved.",
   missing_code_or_state: "The connection link was incomplete. Start again from Social.",
-  encryption_not_configured: "StoryBoard cannot store connection secrets yet. Nothing was saved.",
+  encryption_not_configured: "BandDuder cannot store connection secrets yet. Nothing was saved.",
   invalid_state: "That connection link expired. Start again from Social.",
   session_mismatch: "Sign in as the owner who started the connection, then try again.",
   connect_failed: "The connection did not finish. Nothing was saved.",

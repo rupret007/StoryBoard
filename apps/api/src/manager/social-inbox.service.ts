@@ -193,7 +193,7 @@ export class SocialInboxService {
           platform: item.platform as SocialPlatform,
           message: item.body,
           confirmedFacts: ctx.facts,
-          excludeNames: [ctx.name, "Jeff", "StoryBoard"]
+          excludeNames: [ctx.name, "Jeff", "BandDuder"]
         });
         const current = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped") ?? null;
         const saved = current

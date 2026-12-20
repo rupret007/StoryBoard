@@ -153,7 +153,7 @@ export function WorkflowNotificationsStrip({ artistId }: { artistId: string }) {
         </ul>
       ) : (
         <p className="text-[var(--text-muted)]">
-          You have unread workflow updates — refreshing…
+          You have unread workflow updates - refreshing…
         </p>
       )}
     </div>

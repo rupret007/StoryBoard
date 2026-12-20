@@ -41,7 +41,7 @@ function PressKit({ epk, reviewScope }: { epk: Epk; reviewScope: { operatorId: s
   const details = [
     { label: "Home market", value: homeMarket },
     { label: "Genres", value: genres.join(", ") },
-    { label: "Target venue capacity", value: capacityRange && `${capacityRange.min}–${capacityRange.max}` }
+    { label: "Target venue capacity", value: capacityRange && `${capacityRange.min}-${capacityRange.max}` }
   ].filter(({ value }) => value);
   const hasDetails = Boolean(bookingPitch || details.length || members.length || media.length);
 
@@ -71,7 +71,7 @@ function PressKit({ epk, reviewScope }: { epk: Epk; reviewScope: { operatorId: s
             <ul className="space-y-1">
               {members.map(({ name, roles }, index) => (
                 <li key={`${name}-${index}`}>
-                  {name}{roles.length ? ` — ${roles.join(", ")}` : null}
+                  {name}{roles.length ? ` - ${roles.join(", ")}` : null}
                 </li>
               ))}
             </ul>

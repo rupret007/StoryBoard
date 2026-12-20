@@ -23,7 +23,7 @@ const dealLabel: Record<OfferEvaluation["dealKind"], string> = {
 
 function range(value: { lowMinor: number; highMinor: number }, currency: string) {
   const low = formatDealFee(value.lowMinor, currency);
-  return value.lowMinor === value.highMinor ? low : `${low}–${formatDealFee(value.highMinor, currency)}`;
+  return value.lowMinor === value.highMinor ? low : `${low}-${formatDealFee(value.highMinor, currency)}`;
 }
 
 /** Always three points, even when they are equal. A forecast is never shown as one number. */

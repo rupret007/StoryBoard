@@ -151,7 +151,7 @@ export function dfwVenuePackSeedMarker(slug: string): string {
 }
 
 export function dfwVenuePackVenueNotes(pack: DfwVenuePackSeed): string {
-  return `${dfwVenuePackSeedMarker(pack.slug)} — DFW venue pack target. Apply URL: ${pack.applyUrl}`;
+  return `${dfwVenuePackSeedMarker(pack.slug)} - DFW venue pack target. Apply URL: ${pack.applyUrl}`;
 }
 
 export function dfwVenuePackContactNotes(pack: DfwVenuePackSeed): string {

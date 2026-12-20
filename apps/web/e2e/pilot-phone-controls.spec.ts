@@ -23,7 +23,7 @@ test.describe("phone member controls at 375px", () => {
     const google = page.getByRole("link", { name: "Continue with Google" });
     await expect(google).toBeVisible();
     await expect(page.getByText(
-      "New here? StoryBoard is invite-only — sign in from the invitation link your band owner shared.",
+      "New here? BandDuder is invite-only. Sign in from the invitation link your band owner shared.",
       { exact: true }
     )).toBeVisible();
     await expectTapTarget(google);

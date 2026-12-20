@@ -561,7 +561,7 @@ export class BookingRepliesService {
     }
     const offered = replyOfferedDates(reply);
     if (!offered.length) {
-      throw new BadRequestException("This reply didn't offer a date — pick one from your calendar instead.");
+      throw new BadRequestException("This reply didn't offer a date - pick one from your calendar instead.");
     }
     if (!offered.includes(input.date)) {
       throw new BadRequestException("Pick one of the dates the venue offered, or hold from the booking page.");

@@ -55,7 +55,7 @@ export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true
     finally { setBusy(false); }
   }
   if (data === undefined) return null;
-  if (data === null) return <p role="alert" className="mb-4 text-sm">StoryBoard couldn’t check Gmail. Refresh to try again.</p>;
+  if (data === null) return <p role="alert" className="mb-4 text-sm">BandDuder couldn’t check Gmail. Refresh to try again.</p>;
 
   const band = gmailBannerState(data.googleConnection);
   const bandNeedsCompose = data.googleConnection.scopes !== undefined &&

@@ -138,12 +138,12 @@ export function resolveManagerTaskCapture(input: {
 }): ManagerTaskCaptureResult {
   const requested = extractRequestedTask(input.message);
   if (!requested) return result("not_task", "");
-  if (requested.personal) return result("needs_clarification", "StoryBoard tasks are shared with the band. Say “remind us to …” if this belongs on the band task board.");
+  if (requested.personal) return result("needs_clarification", "BandDuder tasks are shared with the band. Say “remind us to …” if this belongs on the band task board.");
   if (!requested.titleAndDate) return result("needs_clarification", "Name one specific task after “add a task to” or “remind us to.”");
   if (input.message.includes("\n") || /(?:^|\s)(?:and also|plus another|second task|two tasks)\b/i.test(requested.titleAndDate)) {
     return result("needs_clarification", "Please give me one task at a time so each title, date, and review stays exact.");
   }
-  if (managerTextContainsSensitiveValue(requested.titleAndDate)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep the secret out of StoryBoard chat and name only the safe work item.");
+  if (managerTextContainsSensitiveValue(requested.titleAndDate)) return result("blocked_sensitive", "That looks like a credential or sensitive identifier. Keep the secret out of BandDuder chat and name only the safe work item.");
   if (/\?\s*$/.test(requested.titleAndDate)) return result("needs_clarification", "That reads like a question. State the concrete band task you want recorded.");
   const parsed = splitDueDate(requested.titleAndDate, input.sourceMessageCreatedAt, input.timezone);
   if (parsed.error) return result("needs_clarification", parsed.error);
@@ -174,7 +174,7 @@ export function managerConversationTaskRecommendation(action: ManagerConversatio
   return {
     stableKey: `conversation-task-${key}`.slice(0, 80),
     title: `Add task: ${action.title}`.slice(0, 200),
-    reason: "You explicitly asked StoryBoard to add one item to the shared band task board.",
+    reason: "You explicitly asked Duder to add one item to the shared band task board.",
     nextAction: action.dueDate ? `Review the task and its ${action.dueDate} due date, then add it.` : "Review the task and add it without a due date.",
     workstream: "band_operations" as const,
     priority: "low" as const,

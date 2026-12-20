@@ -46,7 +46,7 @@ const HOLD_STATUS: Record<HoldState, string> = {
   active: "Held",
   expiring: "Ends soon",
   no_expiry: "No last day",
-  expired: "expired — ran out"
+  expired: "expired - ran out"
 };
 
 function rowsOf<T>(rows: readonly T[] | null | undefined): T[] {
@@ -109,9 +109,9 @@ function dealLine(row: BookingPipelineDeal, now: Date): string {
   const stage = stageOf(row.stage);
   const title = scrubCopiedField(row.title) || "Deal";
   const target = describeBookingTarget({ targetDate: row.targetDate ?? null, stage, now });
-  const when = `${target.label}${target.note ? ` — ${target.note}` : ""}`;
+  const when = `${target.label}${target.note ? ` - ${target.note}` : ""}`;
   const next = scrubCopiedField(bookingStageNextAction(stage).nextAction);
-  return `• ${title}${venuePlace(row)} — ${bookingStageLabel(stage)} — ${when} — ${next}`;
+  return `• ${title}${venuePlace(row)} - ${bookingStageLabel(stage)} - ${when} - ${next}`;
 }
 
 /** Stage counts and the three most urgent open deals. Other bands stay out. Nothing is sent. */
@@ -267,5 +267,5 @@ function holdLine(row: ListedHold, today: string): string {
     HOLD_STATUS[row.state],
     show ? `show ${show}` : "show date not set",
     row.state === "no_expiry" ? null : last ? `last day ${last}` : "last day not set"
-  ].filter((part): part is string => Boolean(part)).join(" — ");
+  ].filter((part): part is string => Boolean(part)).join(" - ");
 }

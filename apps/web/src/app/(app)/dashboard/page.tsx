@@ -298,7 +298,7 @@ export default async function DashboardPage() {
               <div>
                 <h2 className="font-semibold text-red-100">Approval results to check</h2>
                 <p className="mt-1 max-w-2xl text-sm leading-relaxed text-red-200/80">
-                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. StoryBoard will not retry this work automatically.
+                  {approvalAttention.needsReconciliation} {approvalAttention.needsReconciliation === 1 ? "result needs" : "results need"} a check. Open Approvals to check what happened before preparing a new request. BandDuder will not retry this work automatically.
                 </p>
               </div>
             </div>
@@ -452,7 +452,7 @@ export default async function DashboardPage() {
               </ul>
             ) : (
               <p className="text-sm text-[var(--text-muted)]">
-                Nothing urgent — you are caught up.
+                Nothing urgent - you are caught up.
               </p>
             )}
           </SurfaceCard>
@@ -490,7 +490,7 @@ export default async function DashboardPage() {
             </ul>
           ) : (
             <p className="text-sm text-[var(--text-muted)]">
-              No automated recommendations this week — data looks quiet.
+              No automated recommendations this week - data looks quiet.
             </p>
           )}
           {summary ? (
@@ -530,7 +530,7 @@ export default async function DashboardPage() {
               </Link>
               <span className="text-[var(--text-muted)]">
                 {" "}
-                — move deals stage by stage
+                - move deals stage by stage
               </span>
             </li>
             <li>
@@ -550,9 +550,9 @@ export default async function DashboardPage() {
               </Link>
               <span className="text-[var(--text-muted)]">
                 {approvalAttention
-                  ? ` — ${approvalAttention.pendingDecision} to review · ${approvalAttention.readyToExecute} ready · ${approvalAttention.needsReconciliation} to check`
+                  ? ` - ${approvalAttention.pendingDecision} to review · ${approvalAttention.readyToExecute} ready · ${approvalAttention.needsReconciliation} to check`
                   : statsLoadError
-                    ? " — approval counts unavailable"
+                    ? " - approval counts unavailable"
                     : ""}
               </span>
             </li>
@@ -565,7 +565,7 @@ export default async function DashboardPage() {
               </Link>
               <span className="text-[var(--text-muted)]">
                 {" "}
-                — audited changes
+                - audited changes
               </span>
             </li>
           </ul>
@@ -597,7 +597,7 @@ export default async function DashboardPage() {
                 >
                   {(() => {
                     const due = describeTaskDueDate(t.dueAt, now);
-                    if (!due) return "—";
+                    if (!due) return "-";
                     return due.timing === "past" ? `${due.label} (overdue)` : due.label;
                   })()}
                 </span>

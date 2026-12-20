@@ -222,7 +222,7 @@ test("the onboarding controller forbids first-workspace creation for a non-boots
   const controller = new OnboardingController({ createFirstArtist }, policy, prisma);
   await assert.rejects(() => controller.createArtist({ name: "Test Band" }, operator, {}), {
     name: "ForbiddenException",
-    message: "StoryBoard is invite-only. Ask a band owner to send you an invitation link."
+    message: "BandDuder is invite-only. Ask a band owner to send you an invitation link."
   });
   assert.equal(createFirstArtist.mock.callCount(), 0);
   assert.deepEqual(await controller.eligibility(operator), {

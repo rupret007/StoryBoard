@@ -1,7 +1,8 @@
 "use client";
 
-import type { AskStoryBoardAnswer, AskStoryBoardProposal } from "@storyboard/shared";
+import { DUDER_LABELS, type AskStoryBoardAnswer, type AskStoryBoardProposal } from "@storyboard/shared";
 import { useState, type FormEvent } from "react";
+import { DuderAvatar } from "@/components/brand/DuderAvatar";
 import { scopedApiFetch } from "@/lib/api";
 
 export function AskStoryBoardPanel({ artistId }: { artistId: string }) {
@@ -58,7 +59,10 @@ export function AskStoryBoardPanel({ artistId }: { artistId: string }) {
 
   return (
     <section className="sb-card space-y-4 p-4 sm:p-5" aria-labelledby="ask-storyboard-heading">
-      <h2 id="ask-storyboard-heading" className="text-lg font-semibold">Ask StoryBoard</h2>
+      <div className="flex items-center gap-3">
+        <DuderAvatar size="md" />
+        <h2 id="ask-storyboard-heading" className="text-lg font-semibold">{DUDER_LABELS.ask}</h2>
+      </div>
       <form onSubmit={ask} className="space-y-2">
         <label htmlFor="storyboard-question" className="block text-sm font-medium">Question for this band</label>
         <div className="flex flex-wrap gap-2">

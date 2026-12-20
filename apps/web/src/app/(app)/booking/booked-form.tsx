@@ -49,7 +49,7 @@ export function BookedForm({ opportunity, artistId, onSaved, defaultOpen = false
   </button>;
   return (
     <form className="space-y-2" onSubmit={(event) => void submit(event)} aria-label={held ? "Review held show" : "Booked it"}>
-      {held ? <p className="text-xs text-[var(--text-secondary)]">StoryBoard saves the show here. Nothing is sent to the venue.</p> : null}
+      {held ? <p className="text-xs text-[var(--text-secondary)]">BandDuder saves the show here. Nothing is sent to the venue.</p> : null}
       <label className="sb-label" htmlFor={`${id}-date`}>Show date</label>
       <input className="sb-input min-h-11" id={`${id}-date`} name="date" type="date" required value={date}
         onChange={(change) => { setDate(change.target.value); setReviewedConflict(false); setError(""); }} />

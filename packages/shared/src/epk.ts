@@ -64,11 +64,11 @@ export function formatEpkText({ bandName, bookingPitch, genres, homeMarket, capa
   const details = [
     homeMarket && `Home market: ${homeMarket}`,
     genres.length ? `Genres: ${genres.join(", ")}` : null,
-    capacityRange && `Target venue capacity: ${capacityRange.min}–${capacityRange.max}`
+    capacityRange && `Target venue capacity: ${capacityRange.min}-${capacityRange.max}`
   ].filter((detail) => detail !== null);
   if (details.length) lines.push("", ...details);
   if (members.length) {
-    lines.push("", "Lineup", ...members.map(({ name, roles }) => roles.length ? `${name} — ${roles.join(", ")}` : name));
+    lines.push("", "Lineup", ...members.map(({ name, roles }) => roles.length ? `${name} - ${roles.join(", ")}` : name));
   }
   if (links.pressKitUrl || links.liveVideoUrl) {
     lines.push("");

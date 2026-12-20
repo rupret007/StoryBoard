@@ -144,8 +144,8 @@ export function ApprovalsClient({
           json: dryRun ? { dryRun: true } : {}
         }),
       dryRun
-        ? "StoryBoard couldn’t show the preview. Refresh Approvals, then try the preview again."
-        : "StoryBoard couldn’t confirm the result. Refresh Approvals and check the service involved before trying again."
+        ? "BandDuder couldn’t show the preview. Refresh Approvals, then try the preview again."
+        : "BandDuder couldn’t confirm the result. Refresh Approvals and check the service involved before trying again."
     );
   }
 
@@ -157,14 +157,14 @@ export function ApprovalsClient({
       submission.outcome === "still_unknown"
         ? "Your check was saved. Keep this request on hold until you can confirm what happened."
         : submission.outcome === "external_effect_observed"
-          ? "Your check was saved. Review what you found before linking it to StoryBoard or making changes."
+          ? "Your check was saved. Review what you found before linking it to BandDuder or making changes."
           : "Your check was saved. If you still need the work, prepare a new request for approval.";
     return runAction(id, successMessage, () =>
       apiFetch(`/approvals/${id}/reconciliations`, {
         method: "POST",
         json: submission
       }),
-      "StoryBoard couldn’t confirm your check was saved. Open Approvals in another tab to check. If it’s missing, submit this form again with the same details."
+      "BandDuder couldn’t confirm your check was saved. Open Approvals in another tab to check. If it’s missing, submit this form again with the same details."
     );
   }
 
@@ -406,10 +406,10 @@ export function ApprovalsClient({
           <div>
             <h2 id="ready-to-execute-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-cyan-100">
               <Play className="h-4 w-4" aria-hidden />
-              Approved — ready to carry out
+              Approved - ready to carry out
             </h2>
             <p className="mt-2 max-w-3xl text-sm text-[var(--text-secondary)]">
-              Choose Preview only to see the work. Choose Carry out when you want StoryBoard to do the approved action.
+              Choose Preview only to see the work. Choose Carry out when you want BandDuder to do the approved action.
             </p>
           </div>
           {queue.readyToExecute.map((approval) => (
@@ -454,7 +454,7 @@ export function ApprovalsClient({
           <div>
             <h2 id="approved-decisions-heading" className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <Info className="h-4 w-4" aria-hidden />
-              Approved — nothing left to do
+              Approved - nothing left to do
             </h2>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               These decisions are complete.
@@ -611,7 +611,7 @@ function ReconciliationCard({
           <p className="mt-1 leading-relaxed">
             {retryHref ? "Check Gmail and the failed addresses. Then open the campaign to prepare a new approval."
               : unknown
-              ? "StoryBoard couldn’t confirm what happened. Check the service and Activity before preparing a new request."
+              ? "BandDuder couldn’t confirm what happened. Check the service and Activity before preparing a new request."
               : "Check the affected service and record what you find before preparing a new request."}
           </p>
           {retryHref ? (
@@ -759,7 +759,7 @@ function ResolvedReconciliationCard({
         </p>
         <p className="mt-1 leading-relaxed">
           {externalEffect
-            ? "Check that what was found matches the request before linking it to StoryBoard or making changes."
+            ? "Check that what was found matches the request before linking it to BandDuder or making changes."
             : "Someone checked the affected service and found no result. If you still need the work, prepare a new request for approval."}
         </p>
       </div>

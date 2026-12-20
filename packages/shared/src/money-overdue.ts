@@ -34,7 +34,7 @@ export function moneyOverdueCandidates(artistId: string, rows: readonly MoneyOve
       kind: "money_overdue",
       key: `money_overdue:${part}:${row.eventId}`,
       title: `${label} overdue: ${row.title}`,
-      detail: `${amountMinor == null ? `The ${part}` : formatMinorAmount(amountMinor, summary.currency)} was due ${dueOn}. Check whether it arrived; StoryBoard sends nothing.`,
+      detail: `${amountMinor == null ? `The ${part}` : formatMinorAmount(amountMinor, summary.currency)} was due ${dueOn}. Check whether it arrived; BandDuder sends nothing.`,
       href,
       dueOn,
       urgency: daysBetween(dueOn, today)

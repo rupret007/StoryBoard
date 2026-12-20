@@ -26,7 +26,7 @@ test("the quickstart is one page of day-to-day steps for any open band", () => {
   assert.match(doc, /\.ics/);
   assert.match(doc, /advance/);
   assert.match(doc, /\*\*settlement\*\*/);
-  assert.match(doc, /\*\*Ask StoryBoard\*\*/);
+  assert.match(doc, /\*\*Ask Duder\*\*/);
   assert.match(doc, /\*\*Manager\*\*/);
   assert.match(doc, /Grok Bot/);
   assert.match(doc, /Start another band/);

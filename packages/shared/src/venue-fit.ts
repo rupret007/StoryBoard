@@ -45,7 +45,7 @@ export function venueFit(venue: FitVenue, profile: (HomeMarket & CapacityTarget)
   const { capacity, driveMinutesFromBase: minutes } = venue;
   const min = profile?.targetCapacityMin;
   const max = profile?.targetCapacityMax;
-  const target = min != null && max != null ? `${min}–${max}` : min != null ? `${min}+` : `up to ${max}`;
+  const target = min != null && max != null ? `${min}-${max}` : min != null ? `${min}+` : `up to ${max}`;
   const mismatch = profile && bookingCapacityMismatch(capacity, profile);
   const capacityOk = capacity == null || (min == null && max == null) ? null : !mismatch;
   const reasons: VenueFit["reasons"] = [{
@@ -67,14 +67,14 @@ export function venueFit(venue: FitVenue, profile: (HomeMarket & CapacityTarget)
     reasons.push({
       kind: "drive", ok: driveOk,
       text: driveOk === true ? `About ${duration} from home` : driveOk === false ? "Over 6 h drive" :
-        `About ${duration} drive — pair with nearby dates`
+        `About ${duration} drive - pair with nearby dates`
     });
   }
   const { hasBookingEmail, hasWebsite, playedBefore, activeStage, lastPitchedAt } = signals;
   reasons.push({
     kind: "contact", ok: hasBookingEmail ? true : hasWebsite ? null : false,
     text: hasBookingEmail ? "Booking email on file" : hasWebsite
-      ? "No booking email yet — check the venue website" : "No way to reach the booker yet"
+      ? "No booking email yet - check the venue website" : "No way to reach the booker yet"
   });
   if (playedBefore) reasons.push({ kind: "history", ok: true, text: "You've played here" });
   if (activeStage) reasons.push({ kind: "history", ok: null, text: `In progress: ${bookingStageLabel(activeStage)}` });

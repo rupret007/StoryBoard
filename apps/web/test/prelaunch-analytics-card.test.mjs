@@ -51,7 +51,7 @@ function report(overrides = {}) {
     externalReads: false,
     externalWrites: false,
     publishes: false,
-    notice: "StoryBoard did not call GoatCounter.",
+    notice: "BandDuder did not call GoatCounter.",
     ...overrides
   };
 }

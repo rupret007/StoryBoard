@@ -30,10 +30,10 @@ function deliveryLabel(inv: InviteRow, timeZone: string): string {
   switch (inv.deliveryChannel) {
     case "gmail_draft":
       return inv.deliveredAt
-        ? `Draft ready — not sent · ${formatBandLocalDateTime(inv.deliveredAt, timeZone)}`
-        : "Draft only — not sent";
+        ? `Draft ready - not sent · ${formatBandLocalDateTime(inv.deliveredAt, timeZone)}`
+        : "Draft only - not sent";
     case "mock":
-      return "No email sent — share the invite link";
+      return "No email sent - share the invite link";
     case "failed":
       return inv.deliveryLastError
         ? `Delivery failed · ${inv.deliveryLastError.slice(0, 80)}`
@@ -41,7 +41,7 @@ function deliveryLabel(inv: InviteRow, timeZone: string): string {
     case "skipped":
       return "Skipped";
     default:
-      return "Preparing a draft — no email sent";
+      return "Preparing a draft - no email sent";
   }
 }
 
@@ -464,7 +464,7 @@ export function TeamClient({
         </form>
         {createdBand ? (
           <p role="status" className="mt-3 text-sm text-[var(--text-secondary)]">
-            {createdBand} is ready. Open the band menu and switch to it. It starts empty — invite bandmates from Team once you are in it.
+            {createdBand} is ready. Open the band menu and switch to it. It starts empty - invite bandmates from Team once you are in it.
           </p>
         ) : null}
       </section>

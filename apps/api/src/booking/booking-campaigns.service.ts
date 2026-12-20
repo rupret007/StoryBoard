@@ -700,7 +700,7 @@ export class BookingCampaignsService {
               artistId,
               [
                 {
-                  title: `${deliveryMode === BookingCampaignDeliveryMode.send_on_execution ? "Send" : "Draft"} ${drafts.length} pitch email(s) — ${campaign.name}`,
+                  title: `${deliveryMode === BookingCampaignDeliveryMode.send_on_execution ? "Send" : "Draft"} ${drafts.length} pitch email(s) - ${campaign.name}`,
                   actionType,
                   payload,
                   sourceKey: campaignApprovalSourceKey(

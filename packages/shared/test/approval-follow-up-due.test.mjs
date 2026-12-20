@@ -145,7 +145,7 @@ test("schema failures become one plain sentence that ends with Nothing was sent"
   assert.match(outboundPayloadInvalidMessage(issuesFor({ drafts: [{ message: { to: "", subject: "s", body: "b" } }] })), /an email address is missing\./);
   assert.match(outboundPayloadInvalidMessage(issuesFor({ drafts: [] })), /it has no email\./);
   assert.match(outboundPayloadInvalidMessage(issuesFor({ drafts: drafts.slice(0, 1), campaign: { campaignId: "c", recipients: [{ recipientId: "r1", followUpDueAt: now.toISOString() }], extra: 1 } })),
-    /fields StoryBoard does not recognize/);
+    /fields BandDuder does not recognize/);
   assert.match(outboundPayloadInvalidMessage(issuesFor({
     drafts: drafts.slice(0, 1),
     campaign: { campaignId: "c", recipients: [{ recipientId: "r1", followUpDueAt: now.toISOString() }] },
@@ -161,7 +161,7 @@ test("schema failures become one plain sentence that ends with Nothing was sent"
 
 test("a readable 400 body survives operatorApiErrorMessage unchanged", () => {
   const message = campaignFollowUpUnresolvedMessage([{ code: "recipient_not_in_campaign", index: 0, recipientId: "r9" }]);
-  assert.equal(message, "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing, and StoryBoard could not find that recipient in its campaign to set one. Nothing was sent.");
+  assert.equal(message, "This pitch's saved details are incomplete or invalid: the follow-up date for a recipient is missing, and BandDuder could not find that recipient in its campaign to set one. Nothing was sent.");
   const body = JSON.stringify({ message, error: "Bad Request", statusCode: 400 });
   assert.equal(operatorApiErrorMessage(body, "fallback"), message);
 });

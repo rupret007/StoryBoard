@@ -592,7 +592,7 @@ function VenueRow({
       </td>
       <td role="cell" className="px-4 py-3 text-[var(--text-muted)]">
         {research ? <span className="sb-label block">Capacity</span> : null}
-        {venue.capacity != null ? venue.capacity : "—"}
+        {venue.capacity != null ? venue.capacity : "-"}
       </td>
       <td role="cell" className="min-w-0 px-4 py-3">
         {research ? <span className="sb-label block">Fit score</span> : null}
@@ -703,7 +703,7 @@ function VenuePackPanel({
       <SurfaceCard className="h-fit">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">Venue pack</h2>
         <p className="mt-2 text-sm text-[var(--text-muted)]">
-          Select a venue to see booking contact, apply link, and notes — no manager chat required.
+          Select a venue to see booking contact, apply link, and notes - no manager chat required.
         </p>
       </SurfaceCard>
     );
@@ -843,7 +843,7 @@ function VenuePackPanel({
       ) : null}
 
       <p className="text-xs text-[var(--text-muted)]">
-        Your team owns outreach. StoryBoard records opportunities and prospects only. Nothing
+        Your team owns outreach. BandDuder records opportunities and prospects only. Nothing
         auto-pitches or auto-sends.
       </p>
 

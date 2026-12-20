@@ -77,7 +77,7 @@ test("find a time skips weekly time off and fills the rehearsal form at 390px", 
   await page.getByLabel("Length (minutes)").fill("75");
   await page.getByRole("button", { name: "Find open times" }).click();
   const list = page.getByRole("list", { name: "Open rehearsal times" });
-  const choice = list.getByRole("button", { name: new RegExp(`^${weekday(openDay)},.*7:00 PM–8:15 PM$`) });
+  const choice = list.getByRole("button", { name: new RegExp(`^${weekday(openDay)},.*7:00 PM-8:15 PM$`) });
   await expect(choice).toBeVisible();
   await expect(list.getByRole("button", { name: new RegExp(`^${weekday(awayDay)},`) })).toHaveCount(0);
   expect(await choice.evaluate((button) => button.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);

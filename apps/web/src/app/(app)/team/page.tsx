@@ -65,7 +65,7 @@ export default async function TeamPage() {
           title="No band on this account"
           description="Create or join a band before inviting members. A blank Team page is not the same as an empty roster."
           icon={<UsersRound className="h-6 w-6" />}
-          action={<Link href="/" className="sb-btn-secondary">Back to StoryBoard</Link>}
+          action={<Link href="/" className="sb-btn-secondary">Back to BandDuder</Link>}
         />
       </div>
     );

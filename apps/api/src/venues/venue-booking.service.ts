@@ -30,7 +30,7 @@ function pickBookingContact<T extends { email?: string | null }>(contacts: T[]):
 const MISSING_OUTREACH_ERROR =
   "Add a booking contact email or a safe apply URL on this venue before creating a prospect. A phone-only contact is not enough.";
 
-const OUTREACH_NOTE = "Your team owns outreach. StoryBoard records prospects and drafts only. Nothing sends automatically.";
+const OUTREACH_NOTE = "Your team owns outreach. BandDuder records prospects and drafts only. Nothing sends automatically.";
 
 @Injectable()
 export class VenueBookingService {
@@ -111,7 +111,7 @@ export class VenueBookingService {
     if (existing) {
       return { ...existing, created: false };
     }
-    const title = input.title?.trim() || `${venue.name} — booking`;
+    const title = input.title?.trim() || `${venue.name} - booking`;
     const row = await this.prisma.client.bookingOpportunity.create({
       data: {
         artistId,

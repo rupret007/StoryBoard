@@ -15,7 +15,7 @@ const STATUS: Record<HoldState, string> = {
   active: "Held",
   expiring: "Ends soon",
   no_expiry: "No last day",
-  expired: "expired — ran out"
+  expired: "expired - ran out"
 };
 
 function isInstant(value: unknown): value is Date {
@@ -95,7 +95,7 @@ export function formatHoldsCopyText(
       state === "no_expiry" ? null : last ? `last day ${last}` : "last day not set",
       priority ? `priority ${priority}` : null,
       notes ? `notes ${notes}` : null
-    ].filter((part): part is string => Boolean(part)).join(" — "));
+    ].filter((part): part is string => Boolean(part)).join(" - "));
   }
   return lines.join("\n");
 }

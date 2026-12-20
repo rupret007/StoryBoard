@@ -232,11 +232,11 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
                       <td className="px-3 py-2">{index + 1}</td>
                       <td className="min-w-40 px-3 py-2">
                         {statusLabels[plan.status]}
-                        {plan.status === "invalid" ? ` — ${invalidRowCopy(plan.reason)}` : null}
-                        {plan.status === "skip_duplicate" ? ` — ${plan.reason}` : null}
+                        {plan.status === "invalid" ? ` - ${invalidRowCopy(plan.reason)}` : null}
+                        {plan.status === "skip_duplicate" ? ` - ${plan.reason}` : null}
                       </td>
                       {previewColumns.map(({ field }) => (
-                        <td key={field} className="max-w-60 break-words px-3 py-2">{reviewed.rows[index]?.[field] ?? "—"}</td>
+                        <td key={field} className="max-w-60 break-words px-3 py-2">{reviewed.rows[index]?.[field] ?? "-"}</td>
                       ))}
                       {reviewed.result.contactCount > 0 ? (
                         <td className="min-w-40 max-w-60 break-words px-3 py-2">
@@ -246,7 +246,7 @@ export function VenueImportCard({ artistId }: { artistId: string }) {
                               <div>{contactKindLabels[plan.contact.contactKind]}</div>
                               {plan.contact.email ? <div>{plan.contact.email}</div> : null}
                             </>
-                          ) : "—"}
+                          ) : "-"}
                         </td>
                       ) : null}
                     </tr>

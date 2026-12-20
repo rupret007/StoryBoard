@@ -48,7 +48,7 @@ test("phone shows low stock and adds show merch to settlement gross after confir
 
   await page.goto("/operations#merch");
   await expect(row.getByText("Low stock", { exact: true })).toBeVisible();
-  await expect(inventory.getByText("1 item running low: Example Tee (M) – 3 left", { exact: true })).toBeVisible();
+  await expect(inventory.getByText("1 item running low: Example Tee (M) - 3 left", { exact: true })).toBeVisible();
   await expectPhoneFit();
 
   await page.goto("/operations?tab=deals");

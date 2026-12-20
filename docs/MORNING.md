@@ -1,11 +1,11 @@
 # Morning booking: reconnect Gmail
 
 Use this on a booking morning if pitches or reply checks are paused. Google
-apps in Testing mode sign StoryBoard out about every seven days, and an owner
-can also remove access. StoryBoard then marks the band `reconnect_required`
+apps in Testing mode sign BandDuder out about every seven days, and an owner
+can also remove access. BandDuder then marks the band `reconnect_required`
 instead of failing silently.
 
-Nothing is sent while you reconnect. StoryBoard still does not search or
+Nothing is sent while you reconnect. BandDuder still does not search or
 display the general inbox.
 
 ## What you will see
@@ -13,7 +13,7 @@ display the general inbox.
 - An amber **Reconnect Gmail** banner at the top of every signed-in page for
   **owners** of this band. Members and viewers do not see it.
 - On **Booking replies**, under Tracked Gmail threads: *Reconnect Google as an
-  owner. Google signed StoryBoard out, or the read-only Gmail permission is
+  owner. Google signed BandDuder out, or the read-only Gmail permission is
   missing. Nothing was sent.*
 - The **Morning booking inbox** (replies needing you, approvals waiting,
   expiring holds) cannot show new venue replies until Gmail works again. The
@@ -28,11 +28,12 @@ display the general inbox.
    to read mail. If you use reply checks or the Booking inbox **Inbox** card,
    tap **Connect inbox reading** in Booking inbox instead and allow
    **read-only Gmail** (`gmail.readonly`).
-4. StoryBoard returns with **Gmail connected**. Nothing was sent. To send a
+4. BandDuder returns with **Gmail connected**. Nothing was sent. To send a
    pitch, open **Approvals**, review the email, and choose **Approve and send**.
-5. If the result says Google did not give lasting access, remove StoryBoard
-   from that Google account's third-party access page. Then reconnect and grant
-   the Gmail permissions you need.
+5. If the result says Google did not give lasting access, remove the existing
+   Google OAuth app from that Google account's third-party access page. The
+   consent screen may still show the pre-cutover app name. Then reconnect and
+   grant the Gmail permissions you need.
 
 Stored tokens are replaced, not deleted, so a reconnect picks up the same
 band. A cancelled Google sign-in leaves the previous connection unchanged.
@@ -44,7 +45,7 @@ band. A cancelled Google sign-in leaves the previous connection unchanged.
    reply checks**. If checks are still off after a pitch has been sent,
    an owner can choose **Turn on reply checks** from Approvals. Both controls
    require Gmail read access.
-3. Tap **Check for replies**. StoryBoard looks only at campaign threads it
+3. Tap **Check for replies**. BandDuder looks only at campaign threads it
    created.
 4. The Morning booking inbox then lists replies that need you, pending
    approvals, and holds that end today or soon.
@@ -59,5 +60,5 @@ stay off. See the [developer runbook](developer-runbook.md) and
 
 - It does not send mail, create drafts, or approve anything.
 - It does not turn reply checks on by itself; an owner still opts in.
-- It does not read mail outside StoryBoard-created campaign threads.
+- It does not read mail outside BandDuder-created campaign threads.
 - Members and viewers cannot reconnect; ask an owner.

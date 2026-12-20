@@ -59,10 +59,10 @@ export function assessManagerMemoryCapture(question: string): ManagerMemoryCaptu
   }
   const match = explicitCapture.exec(trimmed);
   if (!match?.[1]) return explicitCaptureIntent.test(trimmed)
-    ? { status: "invalid", reason: "Name the non-sensitive band fact you want StoryBoard to remember." }
-    : { status: "not_requested", reason: "The operator did not explicitly ask StoryBoard to remember a fact." };
+    ? { status: "invalid", reason: "Name the non-sensitive band fact you want Duder to remember." }
+    : { status: "not_requested", reason: "The operator did not explicitly ask Duder to remember a fact." };
   const fullValue = match[1].trim().replace(/\s+/g, " ");
-  if (fullValue.length < 3) return { status: "invalid", reason: "Name the non-sensitive band fact you want StoryBoard to remember." };
+  if (fullValue.length < 3) return { status: "invalid", reason: "Name the non-sensitive band fact you want Duder to remember." };
   if (sensitive.test(fullValue) || containsCredentialToken(fullValue)) return { status: "blocked_sensitive", reason: "Credentials, financial identifiers, and personal health information cannot be saved as normal conversational memory." };
   if (profileOwned.test(fullValue)) return { status: "profile_owned", reason: "This fact belongs in the authoritative operating profile rather than duplicate Manager memory." };
   const value = fullValue.slice(0, 1000);

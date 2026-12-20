@@ -26,7 +26,7 @@ export function formatRehearsalSuggestion({ startsAt, endsAt, timezone }: Rehear
   const date = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", month: "short", day: "numeric" });
   const time = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" });
   const start = new Date(startsAt);
-  return `${date.format(start)} · ${time.format(start)}–${time.format(new Date(endsAt))}`;
+  return `${date.format(start)} · ${time.format(start)}-${time.format(new Date(endsAt))}`;
 }
 
 /** Inclusive query window starting on the zone's calendar day, not the UTC date. */

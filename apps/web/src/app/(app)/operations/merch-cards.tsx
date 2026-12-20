@@ -69,7 +69,7 @@ export function MerchInventory({ artistId, canManage, items }: { artistId: strin
     <h2 className="font-semibold">Merch</h2>
     {lowItems.length > 0 ? <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-sm text-amber-100 [overflow-wrap:anywhere]">
       {lowItems.length} {lowItems.length === 1 ? "item" : "items"} running low: {lowItems.map(({ name, variant, onHand }) =>
-        `${name}${variant ? ` (${variant})` : ""} – ${onHand} left`).join(", ")}
+        `${name}${variant ? ` (${variant})` : ""} - ${onHand} left`).join(", ")}
     </p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {items === null ? <p role="alert">Merch inventory could not be loaded. Refresh to try again.</p> : <>
@@ -84,7 +84,7 @@ export function MerchInventory({ artistId, canManage, items }: { artistId: strin
         </div>
         <button className={button} disabled={busy}>Add item</button>
       </form> : null}
-      {items.length === 0 ? <p>No merch yet — add your first item to start counting sales.</p> : <table className="w-full table-fixed text-left text-sm">
+      {items.length === 0 ? <p>No merch yet - add your first item to start counting sales.</p> : <table className="w-full table-fixed text-left text-sm">
         <thead><tr><th scope="col" className="w-2/5">Item</th><th scope="col">Price</th><th scope="col" className="w-1/4">On hand</th></tr></thead>
         {items.map((item) => <tbody key={item.id} className="border-t border-[var(--border)]">
           <tr>

@@ -30,7 +30,7 @@ function Links({ title, empty, rows }: { title: string; empty: string; rows: Wee
           {rows.map((row) => (
             <li key={row.id} className="break-words">
               <Link href={row.href} className="underline">{row.title}</Link>
-              {row.detail ? <span className="text-[var(--text-secondary)]"> — {row.detail}</span> : null}
+              {row.detail ? <span className="text-[var(--text-secondary)]"> - {row.detail}</span> : null}
             </li>
           ))}
         </ul>
@@ -97,7 +97,7 @@ export function WeeklyReport({
               {report.needsYou.map((item) => (
                 <li key={item.key} className="break-words">
                   <Link href={item.href} className="underline">{item.title}</Link>
-                  <span className="text-[var(--text-secondary)]"> — {item.detail}</span>
+                  <span className="text-[var(--text-secondary)]"> - {item.detail}</span>
                 </li>
               ))}
             </ol>
@@ -115,7 +115,7 @@ export function WeeklyReport({
               {report.stopDoing.map((row) => (
                 <li key={`${row.venueName}-${row.rePitchOn}`} className="break-words">
                   <Link href={row.href} className="underline">{row.venueName}</Link>
-                  <span className="text-[var(--text-secondary)]"> — {row.detail}</span>
+                  <span className="text-[var(--text-secondary)]"> - {row.detail}</span>
                 </li>
               ))}
             </ul>
@@ -159,7 +159,7 @@ export function WeeklyReport({
                 {combined.needsYou.map((item) => (
                   <li key={`${item.artistName}-${item.key}`} className="break-words">
                     <Link href={item.href} className="underline">{item.title}</Link>
-                    <span className="text-[var(--text-secondary)]"> — {item.detail}</span>
+                    <span className="text-[var(--text-secondary)]"> - {item.detail}</span>
                   </li>
                 ))}
               </ol>

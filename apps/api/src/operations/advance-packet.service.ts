@@ -91,7 +91,7 @@ export class AdvancePacketService {
     ]);
     const questions = fresh.missing.length ? ["Still to confirm", ...fresh.missing.map((line) => `- ${compact(line)}`)] : [];
     const body = [...sections, ...questions].slice(0, 53);
-    return renderTextPdf(compact(fresh.title), [...body, "", "Full notes and contact list in StoryBoard."].join("\n")).bytes;
+    return renderTextPdf(compact(fresh.title), [...body, "", "Full notes and contact list in BandDuder."].join("\n")).bytes;
   }
 
   /** Create a request in Approvals; Gmail is only reached through explicit execution. */

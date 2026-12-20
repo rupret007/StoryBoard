@@ -84,7 +84,7 @@ test("starter answers are neutral, keep the thread subject and exist only where 
   assert.equal(draft.subject, "Re: Booking — Example Band");
   assert.match(draft.body, /^Hi Sam,\n\n/);
   assert.match(draft.body, /Thanks,\nExample Band$/);
-  assert.equal(replyStarterDraft("needs_info", { artistName: "Example Band" }).subject, "Re: Booking — Example Band");
+  assert.equal(replyStarterDraft("needs_info", { artistName: "Example Band" }).subject, "Re: Booking - Example Band");
   assert.match(replyStarterDraft("needs_info", { contactName: " ", artistName: "Example Band" }).body, /^Hi,\n/);
   for (const category of ["opt_out", "out_of_office", "automated", "bounce"]) {
     assert.equal(replyStarterDraft(category, { artistName: "Example Band" }), null, category);

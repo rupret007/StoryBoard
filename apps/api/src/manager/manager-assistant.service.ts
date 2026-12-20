@@ -43,7 +43,7 @@ export class ManagerAssistantService {
     const plan = classifyManagerAssistant(input.message);
     if (plan.route === "outside") {
       return {
-        answer: "That needs a look outside this band's StoryBoard records. Send it to Grok Bot, and an owner approves before anything leaves.",
+        answer: "That needs a look outside this band's BandDuder records. Send it to Grok Bot, and an owner approves before anything leaves.",
         mode: "deterministic",
         records: [{ id: "grok-bot", label: "Grok Bot handoffs", href: "/grok-bot" }],
         proposals: [],

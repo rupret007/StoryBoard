@@ -129,7 +129,7 @@ export function resolveManagerSubjectReference(question: string, candidates: Man
     const hintedQuoted = filterByHints(quoteMatches, hints);
     if (hintedQuoted.length === 1) return { ...base, status: "resolved", confidence: 0.97, matchType: "quoted_fragment", subject: hintedQuoted[0]!, candidates: hintedQuoted, clarification: null };
     if (hintedQuoted.length > 1) return { ...base, status: "needs_clarification", confidence: 0.97, matchType: "ambiguous", subject: null, candidates: hintedQuoted.slice(0, 4), clarification: clarification(hintedQuoted) };
-    return { ...base, status: "needs_clarification", confidence: 1, matchType: "missing_quoted_subject", subject: null, candidates: [], clarification: `I do not see a current StoryBoard record matching “${quoted[0]}”. Which task, show, goal, project, booking record, or money record do you mean?` };
+    return { ...base, status: "needs_clarification", confidence: 1, matchType: "missing_quoted_subject", subject: null, candidates: [], clarification: `I do not see a current BandDuder record matching “${quoted[0]}”. Which task, show, goal, project, booking record, or money record do you mean?` };
   }
 
   if (hints.length) {

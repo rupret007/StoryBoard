@@ -232,7 +232,7 @@ test("/venues keeps same-name and same-slug outreach bound to the selected venue
     applicationTask: { title: `Submit application at ${applyUrl}` }
   });
   await expect(page.getByRole("status").filter({ hasText: "Prospect created" }))
-    .toContainText("Your team owns outreach. StoryBoard records prospects and drafts only. Nothing sends automatically.");
+    .toContainText("Your team owns outreach. BandDuder records prospects and drafts only. Nothing sends automatically.");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("link", { name: "Open application" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("venues-selected-id-mobile.png"), fullPage: true });
@@ -282,9 +282,9 @@ test("mobile navigation closes and unlocks scrolling at the desktop breakpoint",
   // The pinned dock is one compact command row; it must not cover a quarter of an 800px viewport.
   expect(dock!.height).toBeLessThan(200);
   const command = page.getByTestId("workspace-command-panel");
-  await expect(command.getByRole("region", { name: "StoryBoard command" })).toBeHidden();
+  await expect(command.getByRole("region", { name: "BandDuder command" })).toBeHidden();
   await command.getByRole("button", { name: "Command", exact: true }).click();
-  await expect(command.getByRole("region", { name: "StoryBoard command" })).toBeVisible();
+  await expect(command.getByRole("region", { name: "BandDuder command" })).toBeVisible();
   await expect(page.getByTestId("workspace-status-strips")).toHaveCSS("position", "static");
 });
 
@@ -348,8 +348,13 @@ test("booking advisor produces reviewable, non-automated guidance", async ({ pag
 
   await page.goto("/advisor");
   const generate = page.getByRole("button", { name: "Generate booking brief" });
-  if (await generate.isVisible().catch(() => false)) await generate.click();
-  await expect(page.getByRole("heading", { name: "Current booking brief" })).toBeVisible();
+  const briefHeading = page.getByRole("heading", { name: "Current booking brief" });
+  await expect(briefHeading.or(generate)).toBeVisible();
+  if (await generate.isVisible().catch(() => false)) {
+    await expect(generate).toBeEnabled();
+    await generate.click();
+  }
+  await expect(briefHeading).toBeVisible();
   await expect(page.getByText(/never sends or changes records/i)).toBeVisible();
   await page.getByRole("button", { name: "Helpful", exact: true }).click();
 });
@@ -711,8 +716,12 @@ test("novice manager intake produces grounded work and Band admin records", asyn
   const artistId = await activeArtistId(page);
   const verifiedProspectCount = await ensureQualifiedProspect(page, artistId);
   await page.goto("/manager");
-  const intake = page.getByRole("heading", { name: "Tell StoryBoard enough to manage the tradeoffs" });
+  const intake = page.getByRole("heading", { name: "Tell Duder what matters to your band" });
+  const today = page.getByText("Today", { exact: true });
+  await expect(today.or(intake)).toBeVisible();
   if (await intake.isVisible().catch(() => false)) {
+    const buildPlan = page.getByRole("button", { name: "Build my 90-day operating plan" });
+    await expect(buildPlan).toBeEnabled();
     await page.getByLabel("What kind of band?").selectOption("hybrid");
     await page.getByLabel("Career stage").fill("Local working band");
     await page.getByLabel("Home market").fill("Chicago, IL");
@@ -720,9 +729,9 @@ test("novice manager intake produces grounded work and Band admin records", asyn
     await page.getByLabel("What would a great next 12 months look like?").fill("Release an EP and book six profitable regional shows.");
     await page.getByLabel("Band member names").fill("Alex\nMorgan");
     await page.getByLabel("Constraints").fill("Weeknight work schedules");
-    await page.getByRole("button", { name: "Build my 90-day operating plan" }).click();
+    await buildPlan.click();
   }
-  await expect(page.getByText("Today", { exact: true })).toBeVisible();
+  await expect(today).toBeVisible();
   const briefPriorities = page.getByTestId("manager-brief-priorities");
   const briefReview = page.getByTestId("manager-brief-review");
   await expect(briefPriorities.getByText("Weekly operating brief", { exact: true })).toBeVisible();
@@ -741,7 +750,7 @@ test("novice manager intake produces grounded work and Band admin records", asyn
   await expect(cadenceCard.getByText("On request only", { exact: true })).toBeVisible();
   const providerPolicy = cadenceCard.getByTestId("manager-provider-context-policy");
   await expect(providerPolicy.getByText("Provider context: disabled", { exact: true })).toBeVisible();
-  await expect(providerPolicy.getByText(/No Manager snapshot is sent to the model.*Restricted memory never leaves StoryBoard/)).toBeVisible();
+  await expect(providerPolicy.getByText(/No Manager snapshot is sent to the model.*Restricted memory never leaves BandDuder/)).toBeVisible();
   await cadenceCard.getByLabel("Prepare Manager briefs on schedule").check();
   await cadenceCard.getByLabel("Manager schedule timezone").fill("America/Chicago");
   await cadenceCard.getByLabel("Manager schedule hour").selectOption("9");
@@ -757,7 +766,7 @@ test("novice manager intake produces grounded work and Band admin records", asyn
   const liveGoalCard = planCard.getByText("Grow dependable show revenue", { exact: true }).locator("xpath=ancestor::div[contains(@class,'rounded-lg') and contains(@class,'border')][1]");
   await expect(liveGoalCard.getByLabel("Progress source")).toHaveValue("qualified_prospects");
   const liveGoalMeasurement = liveGoalCard.getByLabel("Progress source").locator("xpath=ancestor::div[@data-testid][1]");
-  await expect(liveGoalMeasurement.getByText(new RegExp(`StoryBoard can verify ${verifiedProspectCount}`, "i"))).toBeVisible();
+  await expect(liveGoalMeasurement.getByText(new RegExp(`BandDuder can verify ${verifiedProspectCount}`, "i"))).toBeVisible();
   await liveGoalMeasurement.getByRole("button", { name: `Reconcile to ${verifiedProspectCount}` }).click();
   await expect(
     liveGoalMeasurement.getByText(
@@ -867,7 +876,7 @@ test("manager conversations retain context and guide team ownership", async ({ p
   await coachingPrompts.getByRole("button", { name: "How does a show settlement work?" }).click();
   await expect(managerMessage).toHaveValue("How does a show settlement work?");
   await page.getByRole("button", { name: "Send message" }).click();
-  await expect(page.locator("p.whitespace-pre-wrap").filter({ hasText: "A settlement is the post-show money check" })).toContainText(/In StoryBoard:/);
+  await expect(page.locator("p.whitespace-pre-wrap").filter({ hasText: "A settlement is the post-show money check" })).toContainText(/In BandDuder:/);
 });
 
 test("manager feedback and reviewed memory feed the release gate", async ({ page }) => {
@@ -1420,7 +1429,7 @@ test("confirmed event logistics move through approvals before provider execution
   const primaryAction = showControl.getByTestId("ops-show-control-action");
   const recordedPosture = showControl.getByTestId("ops-show-control-posture");
   await expect(showControl).toBeVisible();
-  await expect(showControl).toContainText(/StoryBoard will not send a pitch; a person still books/i);
+  await expect(showControl).toContainText(/BandDuder will not send a pitch; a person still books/i);
   await expect(primaryAction).toBeVisible();
   await expect(primaryAction.getByTestId("ops-show-control-primary")).toHaveCount(1);
   await expect(recordedPosture.locator("a, button")).toHaveCount(0);
@@ -1461,7 +1470,7 @@ test("confirmed event logistics move through approvals before provider execution
     .getByRole("region", { name: "Needs a decision" })
     .getByRole("article", { name: title });
   const readyCard = (title: string) => page
-    .getByRole("region", { name: "Approved — ready to carry out" })
+    .getByRole("region", { name: "Approved - ready to carry out" })
     .getByRole("article", { name: title });
   async function approveAndExecuteLogistics(title: string) {
     const card = pendingCard(title);
@@ -1576,7 +1585,7 @@ test("stale event logistics execution is quarantined, reconciled append-only, an
 
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Approval results to check" })).toBeVisible();
-  await expect(page.getByText(/StoryBoard will not retry this work automatically/i)).toBeVisible();
+  await expect(page.getByText(/BandDuder will not retry this work automatically/i)).toBeVisible();
   await expect(page.getByRole("link", { name: "Check in Approvals" })).toHaveAttribute("href", "/approvals#needs-reconciliation");
   await selectTodayBand(page, artistId);
   await expect(page.getByTestId("manager-today").getByText("Check 1 approval result")).toBeVisible();
@@ -1696,13 +1705,13 @@ async function immediateSendFlow(page: Page, oneTap: boolean) {
   await artistApi(page, artistId, `/booking-campaigns/${campaign.id}/prepare-approval`, "POST", {});
 
   await page.goto("/approvals");
-  const approvalTitle = `Send 1 pitch email(s) — ${campaignName}`;
+  const approvalTitle = `Send 1 pitch email(s) - ${campaignName}`;
   const pendingCard = page
     .getByRole("region", { name: "Needs a decision" })
     .getByRole("article", { name: approvalTitle });
   await expect(pendingCard).toBeVisible();
   const readyCard = page
-    .getByRole("region", { name: "Approved — ready to carry out" })
+    .getByRole("region", { name: "Approved - ready to carry out" })
     .getByRole("article", { name: approvalTitle });
   // The card reads as an email: who it goes to, the subject and the message.
   await expect(pendingCard.getByTestId("approval-email-preview")).toContainText(`immediate-${suffix}@example.test`);
@@ -2020,10 +2029,10 @@ test("booking stage review explains confirmation and writes only after reviewed 
   const review = editor.getByRole("region", { name: "Review stage for E2E Travis booked this room" });
   await expect(review).toContainText("On hold → Booked");
   const missingTarget = review.getByTestId("booking-review-target-date");
-  await expect(missingTarget).toHaveText("Not recorded — set show start/end/timezone in Shows & calendar after confirming");
+  await expect(missingTarget).toHaveText("Not recorded - set show start/end/timezone in Shows & calendar after confirming");
   await expect(missingTarget.locator("time")).toHaveCount(0);
   await expect(review).toContainText("only after the booker has confirmed");
-  await expect(review).toContainText("StoryBoard will not send a pitch; a person still books");
+  await expect(review).toContainText("BandDuder will not send a pitch; a person still books");
   expect(writes).toBe(0);
   await editor.scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/booking-stage-mobile-review.png", fullPage: true });
@@ -2045,7 +2054,7 @@ test("booking stage review explains confirmation and writes only after reviewed 
   await editor.getByRole("button", { name: "Review stage change", exact: true }).click();
   await expect(editor).toContainText("does not cancel an existing gig");
   await expect(editor.getByTestId("booking-stage-review-copy")).toContainText("When you are ready");
-  await expect(editor.getByTestId("booking-stage-review-copy")).toContainText("StoryBoard will not send a pitch; a person still books");
+  await expect(editor.getByTestId("booking-stage-review-copy")).toContainText("BandDuder will not send a pitch; a person still books");
   await editor.getByRole("button", { name: "Save reviewed stage" }).click();
   await expect(page.getByText("E2E Travis booked this room: recorded as Done.", { exact: true })).toBeVisible();
   expect((await artistApi<{ status: string }>(page, artistId, `/events/${gig!.id}`)).status).toBe("confirmed");
@@ -2070,7 +2079,7 @@ test("pipeline cards show the recorded target date and flag a passed one on an o
     stage: "outreach"
   });
   await page.goto("/booking");
-  await expect(page.getByTestId(`booking-target-${passed.id}`)).toContainText("(UTC) — Target date passed");
+  await expect(page.getByTestId(`booking-target-${passed.id}`)).toContainText("(UTC) - Target date passed");
   const upcomingLine = page.getByTestId(`booking-target-${upcoming.id}`);
   await expect(upcomingLine).toContainText("(UTC)");
   await expect(upcomingLine).not.toContainText("passed");

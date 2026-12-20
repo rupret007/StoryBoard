@@ -87,7 +87,7 @@ test("app layout skips the desktop and mobile navigation and supplies a focusabl
   assert.equal((sidebar.match(/<header\b/g) ?? []).length, 1);
   assert.doesNotMatch(sidebar, /role="banner"/);
   assert.match(sidebar, /<nav[^>]*aria-label="Main"/);
-  assert.match(readSource("components/sign-in-gate.tsx"), /<main\b[^]*?<h1[^>]*>\s*Sign in to StoryBoard/);
+  assert.match(readSource("components/sign-in-gate.tsx"), /<main\b[^]*?<h1[^>]*>\s*Sign in to BandDuder/);
 });
 
 test("S07 Sign out is a min-h-11 target and approval labels stay at 11px", () => {

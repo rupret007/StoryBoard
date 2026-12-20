@@ -49,7 +49,7 @@ export class AppController {
   @Get("meta")
   meta() {
     return {
-      product: "StoryBoard",
+      product: "BandDuder",
       modules: getMvpModules()
     };
   }

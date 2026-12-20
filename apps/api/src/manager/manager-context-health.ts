@@ -59,7 +59,7 @@ export function deterministicManagerContextHealth(input: {
   if (profile?.twelveMonthAmbition) identity += 6;
   else addGap({ code: "ambition", section: "identity", importance: "high", question: "What would make the next twelve months feel meaningfully successful?", reason: "Priorities cannot be weighed without a direction the band actually chose.", evidenceIds: profileEvidence });
   if (profile?.constraints?.length) identity += 4;
-  else addGap({ code: "constraints", section: "identity", importance: "med", question: "What planning limits should the Manager respect—work schedules, caregiving, travel, money, or another boundary? Share only the operational impact, not private details.", reason: "A plan that ignores real constraints is not a usable plan.", evidenceIds: profileEvidence });
+  else addGap({ code: "constraints", section: "identity", importance: "med", question: "What planning limits should the Manager respect, such as work schedules, caregiving, travel, money, or another boundary? Share only the operational impact, not private details.", reason: "A plan that ignores real constraints is not a usable plan.", evidenceIds: profileEvidence });
 
   let people = 0;
   if (members.length) people += 8;
@@ -74,7 +74,7 @@ export function deterministicManagerContextHealth(input: {
   if (profile?.revenueSources?.length) business += 6;
   else addGap({ code: "revenue_sources", section: "business", importance: "med", question: "How does the band currently make money, even if the amounts are small?", reason: "Revenue sources show which work is sustaining the band and which is speculative.", evidenceIds: profileEvidence });
   if (profile?.currentAssets?.length) business += 5;
-  else addGap({ code: "current_assets", section: "business", importance: "med", question: "Which usable assets already exist—recordings, photos, video, press kit, mailing list, gear, or something else?", reason: "Plans should reuse real assets before creating new work.", evidenceIds: profileEvidence });
+  else addGap({ code: "current_assets", section: "business", importance: "med", question: "Which usable assets already exist, such as recordings, photos, video, press kit, mailing list, gear, or something else?", reason: "Plans should reuse real assets before creating new work.", evidenceIds: profileEvidence });
   if (profile?.budgetToleranceMinor !== null && profile?.budgetToleranceMinor !== undefined) business += 5;
   else addGap({ code: "budget_tolerance", section: "business", importance: "med", question: "What amount can the band responsibly invest over the next ninety days?", reason: "Budget-sensitive advice needs a band-approved ceiling, including zero.", evidenceIds: profileEvidence });
   if (profile?.businessName) business += 4;

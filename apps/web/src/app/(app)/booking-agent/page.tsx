@@ -56,7 +56,7 @@ function auditSummary(metadata: Audit["metadata"]) {
     return Object.entries(after).filter(([key, value]) => JSON.stringify(prior[key]) !== JSON.stringify(value))
       .map(([key, value]) => `${words(key)} from ${describe(key, prior[key])} to ${describe(key, value)}`).join(" · ") || "No settings values changed.";
   }
-  return entries.map(([key, value]) => `${words(key)} — ${describe(key, value)}`).join(" · ") || "No details recorded.";
+  return entries.map(([key, value]) => `${words(key)} - ${describe(key, value)}`).join(" · ") || "No details recorded.";
 }
 
 export default async function BookingAgentPage({ searchParams }: { searchParams: Promise<Query> }) {

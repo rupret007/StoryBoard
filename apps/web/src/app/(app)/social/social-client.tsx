@@ -13,7 +13,7 @@ import {
   type SocialVoiceKey
 } from "@storyboard/shared";
 import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
 
 export type SocialCaptionVariant = {
@@ -136,6 +136,8 @@ export function SocialClient({
   const [dragging, setDragging] = useState(false);
   const [handoffText, setHandoffText] = useState("");
   const [handoffError, setHandoffError] = useState("");
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [eventId, setEventId] = useState("");
   const [busy, setBusy] = useState<"drop" | "post" | "upload" | null>(null);
@@ -368,7 +370,7 @@ export function SocialClient({
           className="mt-3 text-sm text-[var(--text-secondary)]"
         >
           {workspace.captionDrafting?.notice ??
-            "Template captions — no LLM key is set. These are the fallback drafts."}
+            "Template captions - no LLM key is set. These are the fallback drafts."}
         </p>
       </SurfaceCard>
 
@@ -388,7 +390,7 @@ export function SocialClient({
               aria-hidden="true"
               tabIndex={-1}
               data-testid="social-file-input"
-              disabled={!canManage || busy !== null}
+              disabled={!hydrated || !canManage || busy !== null}
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file) void uploadFile(file);
@@ -403,7 +405,7 @@ export function SocialClient({
                   ? "border-[var(--accent)] bg-cyan-500/10"
                   : "border-[var(--border)] bg-[var(--surface-0)]"
               }`}
-              disabled={!canManage || busy !== null}
+              disabled={!hydrated || !canManage || busy !== null}
               onClick={() => fileInputRef.current?.click()}
               onDragEnter={(event) => {
                 event.preventDefault();

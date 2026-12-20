@@ -76,7 +76,7 @@ export function ShowDayLiveTools({
   const directions = calendar ? buildVenueDirectionsUrl(calendar) : null;
   const idle = downloadable || directions
     ? "Add to Calendar saves a file on this device. Directions opens a map when a venue is recorded. Nothing is sent."
-    : "These only open pages in StoryBoard, or copy text onto this device. Nothing is sent.";
+    : "These only open pages in BandDuder, or copy text onto this device. Nothing is sent.";
 
   return (
     <div data-testid="show-day-live-tools" className="min-w-0 space-y-2">

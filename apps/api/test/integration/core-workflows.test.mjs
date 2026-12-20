@@ -1556,7 +1556,7 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   assert.equal(memoryChat.message.proposedActions[0]?.preview, "Morgan handles production advances");
   const whyMemoryChat = await manager.chat(artist.id, { conversationId: memoryChat.conversationId, message: "Why that?" }, operator.email, operator.id);
   assert.match(whyMemoryChat.message.content, /recorded reason/i);
-  assert.match(whyMemoryChat.message.content, /explicitly asked StoryBoard to remember/i);
+  assert.match(whyMemoryChat.message.content, /explicitly asked Duder to remember/i);
   assert.equal(whyMemoryChat.recommendation, null);
   const whyMemoryRun = await client.managerRun.findUniqueOrThrow({ where: { id: whyMemoryChat.message.managerRunId } });
   assert.equal(whyMemoryRun.trace.conversationContinuity.policyVersion, "manager_conversation_continuity_v1");
@@ -2347,7 +2347,7 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   assert.equal((await client.expense.findUniqueOrThrow({ where: { id: fuelExpense.id } })).settlementId, null);
   const coachingChat = await manager.chat(artist.id, { message: "How does a show settlement work?" }, operator.email, operator.id);
   assert.match(coachingChat.message.content, /post-show money check/i);
-  assert.match(coachingChat.message.content, /In StoryBoard:/);
+  assert.match(coachingChat.message.content, /In BandDuder:/);
   assert.ok(coachingChat.message.citations.includes(settlement.id));
   assert.equal(coachingChat.recommendation, null);
   const coachingRun = await client.managerRun.findUniqueOrThrow({ where: { id: coachingChat.message.managerRunId } });

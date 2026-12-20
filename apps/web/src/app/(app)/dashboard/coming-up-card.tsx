@@ -49,7 +49,7 @@ export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
                   {week.away.map(({ bandMemberId, name, date, recurring }, index) => (
                     <li key={`${bandMemberId}-${date}-${index}`}>
                       <Link href="/calendar" className={row}>
-                        <span>{name} — {awayDate.format(new Date(date))}{recurring ? " (recurring)" : ""}</span>
+                        <span>{name} - {awayDate.format(new Date(date))}{recurring ? " (recurring)" : ""}</span>
                       </Link>
                     </li>
                   ))}
@@ -66,7 +66,7 @@ export function ComingUpCard({ week }: { week: DashboardBandWeek | null }) {
                   {week.lowStock.map(({ id, name, variant, onHand }) => (
                     <li key={id}>
                       <Link href="/operations#merch" className={row}>
-                        <span>{name}{variant ? ` · ${variant}` : ""} — {onHand} left</span>
+                        <span>{name}{variant ? ` · ${variant}` : ""} - {onHand} left</span>
                       </Link>
                     </li>
                   ))}

@@ -107,7 +107,9 @@ test("after posting an uploaded drop the composer clears media so the next drop 
   expect(selected.ok()).toBe(true);
 
   await page.goto("/social");
-  await page.getByTestId("social-file-input").setInputFiles({
+  const fileInput = page.getByTestId("social-file-input");
+  await expect(fileInput).toBeEnabled();
+  await fileInput.setInputFiles({
     name: "first-drop.png",
     mimeType: "image/png",
     buffer: tinyPng

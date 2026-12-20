@@ -234,7 +234,7 @@ export function SocialInboxView({
             <p className="text-sm text-[var(--text-secondary)]">You can read this inbox. A member records items, drafts replies, and approves them.</p>
           )}
         </div>
-        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list?.notice ?? "Approving a reply stays in StoryBoard. Nothing is sent. Standing auto-rules are off."}</p>
+        <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{list?.notice ?? "Approving a reply stays in BandDuder. Nothing is sent. Standing auto-rules are off."}</p>
         {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
         {saveError ? <p className="text-sm text-[var(--danger)]" role="alert">{saveError}</p> : null}
         {draftError ? <p className="text-sm text-[var(--danger)]" role="alert">{draftError}</p> : null}
@@ -298,10 +298,10 @@ export function SocialInboxView({
                               {` ${draft.unknownFacts.join(", ")}. This reply does not invent those facts.`}
                             </p>
                           ) : null}
-                          {draft.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">Approved in StoryBoard. Nothing was sent.</p> : null}
+                          {draft.status === "approved" ? <p className="text-sm text-[var(--text-primary)]">Approved in BandDuder. Nothing was sent.</p> : null}
                         </div>
                       ) : <p className="mt-3 text-sm text-[var(--text-secondary)]">No reply drafted yet.</p>}
-                      {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. StoryBoard does not reply on TikTok.</p> : null}
+                      {item.manualReminder ? <p className="mt-2 text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">Manual reminder. BandDuder does not reply on TikTok.</p> : null}
                       {canManage && draft?.status !== "approved" ? (
                         <button
                           type="button"
@@ -319,7 +319,7 @@ export function SocialInboxView({
               </ul>
             ) : null}
             {canManage && selectable.length > 0 ? (
-              <p className="text-sm text-[var(--text-secondary)]">{`${selectable.length} ${selectable.length === 1 ? "reply" : "replies"} selected. Approve stays in StoryBoard.`}</p>
+              <p className="text-sm text-[var(--text-secondary)]">{`${selectable.length} ${selectable.length === 1 ? "reply" : "replies"} selected. Approve stays in BandDuder.`}</p>
             ) : null}
           </div>
         ) : null}

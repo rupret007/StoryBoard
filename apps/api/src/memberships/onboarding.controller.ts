@@ -68,7 +68,7 @@ export class OnboardingController {
       throw new BadRequestException("name required");
     }
     if (!(await this.signupPolicy.mayCreateFirstWorkspace(operator))) {
-      throw new ForbiddenException("StoryBoard is invite-only. Ask a band owner to send you an invitation link.");
+      throw new ForbiddenException("BandDuder is invite-only. Ask a band owner to send you an invitation link.");
     }
     const slug = body.slug?.trim();
     const created = await this.onboarding.createFirstArtist({

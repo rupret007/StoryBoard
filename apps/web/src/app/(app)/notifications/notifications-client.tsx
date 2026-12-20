@@ -401,7 +401,7 @@ export function NotificationsClient({
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-1)] px-3 py-2 text-xs text-[var(--text-secondary)]">
           <span className="font-medium text-[var(--text-primary)]">Readiness: </span>
           {telegram.readiness.canSend
-            ? "Ready — urgent scan can deliver (real Telegram or mock)."
+            ? "Ready - urgent scan can deliver (real Telegram or mock)."
             : [
                 !telegram.readiness.botConfigured ? "server token missing" : null,
                 !telegram.readiness.hasChatId ? "chat id missing" : null,
@@ -419,9 +419,9 @@ export function NotificationsClient({
                 <span className="font-medium text-[var(--text-primary)]">
                   Link via Telegram
                 </span>{" "}
-                — generate a short-lived link, open it in Telegram, and send the
+                - generate a short-lived link, open it in Telegram, and send the
                 pending <code className="text-xs text-[var(--accent)]">/start</code> so
-                StoryBoard records this chat. Manual chat id below still works as a
+                BandDuder records this chat. Manual chat id below still works as a
                 fallback.
               </p>
               {isOwner ? (
@@ -442,7 +442,7 @@ export function NotificationsClient({
                           artistId
                         });
                         setTelegramRegistration(res);
-                        setMessage("Registration link created — open it in Telegram before it expires.");
+                        setMessage("Registration link created - open it in Telegram before it expires.");
                       } catch (e) {
                         setError(
                           e instanceof Error ? e.message : "Could not create registration link"

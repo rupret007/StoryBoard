@@ -100,7 +100,7 @@ test("loading, error, empty, and dark states stay explicit", () => {
     error: null
   });
   assert.match(text(empty), /No confirmed public post, pending social approval/);
-  assert.match(text(empty), /—/);
+  assert.match(text(empty), /Days dark - No confirmed public post is recorded/);
   assert.equal(elements(empty).some((node) => node.props?.["data-testid"] === "social-status-stuck"), false);
   const dark = view({
     panel: {
