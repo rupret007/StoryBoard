@@ -5,8 +5,7 @@ import pg from "pg";
 const SKIP_TABLES = new Set([
   "_prisma_migrations",
   "waitlist_signups",
-  "StripeWebhookEvent",
-  "PersonalGoogleConnection"
+  "StripeWebhookEvent"
 ]);
 
 export function quoteIdent(name) {

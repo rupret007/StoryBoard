@@ -72,6 +72,18 @@ function catalog() {
           { id: "gig-a", artistId: "band-a", title: "A show" },
           { id: "gig-b", artistId: "band-b", title: "B show" }
         ]
+      },
+      PersonalGoogleConnection: {
+        columns: ["artistId", "operatorId", "status"],
+        primaryKey: ["artistId", "operatorId"],
+        foreignKeys: [
+          { columns: ["artistId"], referencedTable: "Artist", referencedColumns: ["id"] },
+          { columns: ["operatorId"], referencedTable: "Operator", referencedColumns: ["id"] }
+        ],
+        rows: [
+          { artistId: "band-a", operatorId: "op-a", status: "connected" },
+          { artistId: "band-b", operatorId: "op-b", status: "connected" }
+        ]
       }
     }
   };
@@ -86,8 +98,10 @@ test("one band extract restores exact row counts and zero rows from any other ba
   assert.equal(sourceCounts.SetlistItem, 1);
   assert.equal(sourceCounts.BandEvent, 1);
   assert.equal(sourceCounts.ArtistMembership, 2);
+  assert.equal(sourceCounts.PersonalGoogleConnection, 1);
   assert.equal(extracted.SetlistItem[0].id, "item-a");
   assert.equal(extracted.ArtistMembership.some((row) => row.artistId === "band-b"), false);
+  assert.equal(extracted.PersonalGoogleConnection.some((row) => row.artistId === "band-b"), false);
   assert.equal(extracted.Operator.some((row) => row.id === "op-b"), false);
 
   const scratch = restoreBand(emptyCatalogLike(source), extracted);
