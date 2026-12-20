@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { memberPayoutRecordSchema } from "@storyboard/shared";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -23,8 +23,9 @@ export class MemberPayoutsController {
   }
 
   @Get()
-  async list(@CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") artistHeader?: string) {
-    return this.payouts.list(await this.artistId(operator.id, req, artistHeader));
+  async list(@CurrentOperator() operator: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") artistHeader?: string, @Query("settlementId") settlementId?: string) {
+    if (settlementId !== undefined && (typeof settlementId !== "string" || !settlementId.trim())) throw new BadRequestException("Choose a settlement.");
+    return this.payouts.list(await this.artistId(operator.id, req, artistHeader), new Date(), settlementId);
   }
 
   @Post(":settlementId/:bandMemberId/paid")

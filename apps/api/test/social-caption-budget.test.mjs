@@ -27,6 +27,7 @@ function harness(limit, query = async () => [{ id: "row-a", calls: 1 }]) {
     }
   }, {
     client: {
+      artistPlan: { findUnique: async () => null },
       $queryRaw: async (...args) => {
         state.queries.push(args);
         return query(...args);

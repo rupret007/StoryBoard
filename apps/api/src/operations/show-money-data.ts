@@ -26,8 +26,8 @@ export function showMoneySelect(artistId: string) {
     depositReceivedMinor: true, depositReceivedAt: true, balanceReceivedMinor: true, balanceReceivedAt: true,
     settlement: {
       select: {
-        artistId: true, status: true, currency: true, grossMinor: true, merchAppliedMinor: true, depositReceivedMinor: true,
-        splits: { select: { bandMemberId: true, basisPoints: true } }
+        id: true, artistId: true, status: true, currency: true, grossMinor: true, merchAppliedMinor: true, depositReceivedMinor: true,
+        splits: { select: { bandMemberId: true, basisPoints: true, amountMinor: true } }
       }
     },
     deals: {

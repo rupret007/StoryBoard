@@ -111,7 +111,7 @@ export class SettlementSheetService {
   async sheet(artistId: string, eventId: string, db: Db = this.db(), now = new Date()) {
     const event = await db.bandEvent.findFirst({
       where: { id: eventId, artistId },
-      select: { id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, timezone: true, currency: true, guaranteeMinor: true, depositMinor: true }
+      select: { id: true, title: true, type: true, status: true, startsAt: true, endsAt: true, timezone: true, currency: true, dealType: true, guaranteeMinor: true, bonusMinor: true, doorSplitBasisPoints: true, depositMinor: true, depositReceivedMinor: true, balanceReceivedMinor: true }
     });
     if (!event) throw new NotFoundException("Show not found");
     const [settlement, deal, members, expenses] = await Promise.all([
@@ -149,6 +149,15 @@ export class SettlementSheetService {
         depositReceivedMinor: settlement.depositReceivedMinor
       };
       termsSource = "saved";
+    } else if (!finalized && !grossNeedsReview && !reviewedTerms && event.dealType && event.currency.toUpperCase() === currency) {
+      // Expected door sales are a projection. Ask for the actual take at load-out.
+      terms = {
+        type: event.dealType,
+        guaranteeMinor: event.guaranteeMinor ?? deal?.offerAmountMinor ?? null,
+        bonusMinor: event.bonusMinor,
+        doorSplitBasisPoints: event.doorSplitBasisPoints
+      };
+      termsSource = "show";
     } else if (!finalized && deal && deal.currency.toUpperCase() === currency && !grossNeedsReview) {
       if (reviewedTerms) {
         terms = { ...reviewedTerms, guaranteeMinor: reviewedTerms.type === "door_split" ? null : deal.offerAmountMinor, depositReceivedMinor: null };
@@ -165,6 +174,10 @@ export class SettlementSheetService {
       termsSource = "show";
     }
 
+    const sameCurrency = event.currency.toUpperCase() === currency;
+    if (terms && !finalized && sameCurrency && event.depositReceivedMinor != null) {
+      terms.depositReceivedMinor = event.depositReceivedMinor;
+    }
     const counted = expenses.filter((row) => row.currency.toUpperCase() === currency);
     const expenseMinor = settlement?.expenseMinor ?? counted.reduce((sum, row) => sum + row.amountMinor, 0);
     const merchAppliedMinor = settlement?.merchAppliedMinor ?? 0;
@@ -200,6 +213,7 @@ export class SettlementSheetService {
       acceptedDeal: deal ? { id: deal.id, updatedAt: stamp!, memoVersion: lastMemo?.version ?? null, terms: reviewedTerms } : null,
       dealNeedsReview: !finalized && !settlement?.dealType && grossNeedsReview,
       showHasEnded,
+      balanceReceivedMinor: sameCurrency ? event.balanceReceivedMinor : null,
       merch,
       merchSuggestedMinor,
       /** The deposit the deal asked for. Only a received deposit counts on the sheet. */

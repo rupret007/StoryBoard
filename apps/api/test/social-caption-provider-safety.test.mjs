@@ -104,8 +104,8 @@ test("exhausted, unavailable, or missing budget blocks the SDK and injected clie
   const create = async () => { calls++; throw new Error("Unexpected provider call"); };
   t.mock.method(globalThis, "fetch", create);
   for (const budget of [
-    new SocialCaptionBudgetService(config, { client: { $queryRaw: async () => [] } }),
-    new SocialCaptionBudgetService(config, { client: { $queryRaw: async () => { throw new Error("provider-private database"); } } }),
+    new SocialCaptionBudgetService(config, { client: { artistPlan: { findUnique: async () => null }, $queryRaw: async () => [] } }),
+    new SocialCaptionBudgetService(config, { client: { artistPlan: { findUnique: async () => null }, $queryRaw: async () => { throw new Error("provider-private database"); } } }),
     undefined
   ]) {
     const service = new SocialCaptionService(config, budget);
@@ -119,7 +119,7 @@ test("failed generation consumes its daily slot and cannot be retried over budge
   let reservations = 0;
   let calls = 0;
   const budget = new SocialCaptionBudgetService(config, {
-    client: { $queryRaw: async () => ++reservations === 1 ? [{ id: "row-a", calls: 1 }] : [] }
+    client: { artistPlan: { findUnique: async () => null }, $queryRaw: async () => ++reservations === 1 ? [{ id: "row-a", calls: 1 }] : [] }
   });
   t.mock.method(globalThis, "fetch", async () => { calls++; throw new Error("provider-private failure"); });
   const service = new SocialCaptionService(config, budget);

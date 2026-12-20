@@ -12,7 +12,10 @@ import {
   type SettlementDealType
 } from "@storyboard/shared";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { MerchSales, type ShowMerch } from "../../merch-cards";
+import { PayoutsCard } from "../../payouts-card";
+import { SettlementSheetCard } from "../../settlement-sheet-card";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 import {
   DEPOSIT_BADGES,
@@ -54,15 +57,18 @@ function Figure({ label, value }: { label: string; value: string }) {
 }
 
 /** Deal, deposit, expenses, profit and member shares for one show. Records only; nothing is sent or charged. */
-export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
-  artistId: string; canManage: boolean; isOwner: boolean; initial: ShowMoneyResponse;
+export function ShowMoneyCard({ artistId, canManage, isOwner, initial, merch, loadOut }: {
+  artistId: string; canManage: boolean; isOwner: boolean; initial: ShowMoneyResponse; merch: ShowMerch | null; loadOut: boolean;
 }) {
   const [view, setView] = useState(initial);
+  // Merch records and wrap-up changes refresh the server page in place.
+  useEffect(() => { setView(initial); }, [initial]);
   const [dealType, setDealType] = useState<SettlementDealType | "">(initial.plan.dealType ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const { summary, plan, payouts } = view;
+  const [showSheet, setShowSheet] = useState(loadOut || Boolean(initial.settlementId));
   const money = (minor: number | null, unknown?: string) => moneyText(minor, summary.currency, unknown);
   const api = scopedApiFetch(artistId);
   const eventPath = `/show-money/${encodeURIComponent(view.event.id)}`;
@@ -171,13 +177,14 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
     <section id="money" data-testid="show-money" aria-labelledby="show-money-title" className="scroll-mt-20">
       <SurfaceCard className="min-w-0 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="show-money-title" className="font-semibold">Money</h2>
+          <h2 id="show-money-title" className="text-lg font-semibold">Settle up</h2>
           <Badge variant={summary.basis === "settled" ? "success" : "neutral"}>
-            {summary.basis === "settled" ? "Settled figures" : summary.basis === "projected" ? "Projected" : "Incomplete"}
+            {summary.basis === "settled" ? summary.finalized ? "Finalized" : "Saved draft" : summary.basis === "projected" ? "Projected" : "Incomplete"}
           </Badge>
         </div>
 
-        <div role="status" className="text-sm text-[var(--text-secondary)]">{message}</div>
+        <p className="text-sm text-[var(--text-secondary)]">BandDuder records money and does not move money.</p>
+        {message ? <p role="status" className="text-sm text-[var(--text-secondary)]">{message}</p> : null}
         {error ? <p role="alert" className="text-sm text-red-200">{error}</p> : null}
 
         <div className="space-y-2">
@@ -192,9 +199,10 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
           {summary.basis === "settled" ? <p className="text-sm text-[var(--text-secondary)]">The saved settlement sets the gross. Deal terms below do not change it.</p> : null}
         </div>
 
+        <details open={!loadOut} className="min-w-0">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Deal and commission</summary>
         {canManage ? (
           <form key={view.event.updatedAt} onSubmit={saveDetails} className="space-y-3" aria-label="Deal and splits">
-            <h3 className="text-sm font-semibold">Deal</h3>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label className="block min-w-0">
                 <span className="sb-label">Deal type</span>
@@ -221,6 +229,10 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
           </p>
         )}
 
+        </details>
+
+        <details open={!loadOut}>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Payments · {money(summary.balance.dueMinor)} due</summary>
         <div className="grid gap-4 md:grid-cols-2">
           {(["deposit", "balance"] as const).map((part) => {
             const state = summary[part];
@@ -257,8 +269,10 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
           })}
         </div>
 
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Expenses</h3>
+        </details>
+
+        <details open={!loadOut} className="space-y-3">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Expenses · {money(summary.expenseTotalMinor)}</summary>
           {view.expenses.length ? (
             <ul className="space-y-2">
               {SHOW_EXPENSE_CATEGORIES.map((category) => {
@@ -275,7 +289,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
             </ul>
           ) : <p className="text-sm text-[var(--text-secondary)]">No expenses recorded for this show.</p>}
           {summary.otherCurrencyExpenseCount ? <p className="text-sm text-[var(--text-secondary)]">{summary.otherCurrencyExpenseCount} in another currency, left out of the totals.</p> : null}
-          {canManage ? (
+          {canManage && !summary.finalized ? (
             <form onSubmit={addExpense} className="grid gap-3 sm:grid-cols-3" aria-label="Add expense">
               <label className="block min-w-0">
                 <span className="sb-label">Category</span>
@@ -294,10 +308,15 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
               <button type="submit" className="sb-btn-secondary min-h-11 sm:col-span-3" disabled={busy}>Add expense</button>
             </form>
           ) : null}
-        </div>
+        </details>
+
+        <details open={!loadOut}>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Merch · {merch ? moneyText(merch.summary.grossMinor, merch.summary.currency) : "Unavailable"}</summary>
+          <MerchSales artistId={artistId} eventId={view.event.id} data={merch} canManage={canManage && !summary.finalized} />
+        </details>
 
         <div className="space-y-3" data-testid="show-money-payouts">
-          <h3 className="text-sm font-semibold">Member shares</h3>
+          <h3 className="text-sm font-semibold">{payouts.source === "settlement" ? summary.finalized ? "Member take-home" : "Take-home from saved draft" : "Projected shares of profit"}</h3>
           {payouts.payouts.length ? (
             <ul className="space-y-1">
               {payouts.payouts.map((payout) => (
@@ -310,7 +329,7 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
           ) : null}
           <p className="text-xs text-[var(--text-muted)]">{payouts.reason ?? (payouts.source ? PAYOUT_SOURCE_COPY[payouts.source] : "")}</p>
           {payouts.shortfallMinor ? <p className="text-sm text-[var(--text-secondary)]">This show is {money(payouts.shortfallMinor)} short, so nobody has a share.</p> : null}
-          {isOwner && view.members.length && payouts.source !== "settlement" ? (
+          {isOwner && !summary.finalized && view.members.length && payouts.source !== "settlement" ? (
             <details>
               <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm underline">Change each member&apos;s share</summary>
               <form key={view.members.map((member) => member.defaultSplitBasisPoints).join(",")} onSubmit={saveShares} className="mt-2 grid gap-3 sm:grid-cols-2" aria-label="Member shares">
@@ -335,6 +354,21 @@ export function ShowMoneyCard({ artistId, canManage, isOwner, initial }: {
           </div>
         ) : canManage ? <p className="text-sm text-[var(--text-secondary)]">Confirm the show to draft an invoice.</p> : null}
       </SurfaceCard>
+      {canManage && view.canInvoice ? (
+        <div className="mt-4 space-y-4">
+          {showSheet ? (
+            <SettlementSheetCard artistId={artistId} initialEventId={view.event.id} canManage={canManage} isOwner={isOwner}
+              shows={[{ ...view.event, type: "gig" }]} settlements={[]}
+              loadOutKey={JSON.stringify([view.event.updatedAt, view.expenses, view.members, merch?.summary])}
+              onSaved={() => void run("", () => api<ShowMoneyResponse>(eventPath, { cache: "no-store" }))} />
+          ) : (
+            <button type="button" className="sb-btn-primary min-h-11 w-full" onClick={() => setShowSheet(true)}>Open settlement sheet</button>
+          )}
+          {summary.finalized && view.settlementId ? (
+            <PayoutsCard artistId={artistId} canManage={canManage} isOwner={isOwner} settlementId={view.settlementId} />
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

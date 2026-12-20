@@ -33,10 +33,11 @@ export class MemberPayoutsService {
   }
 
   /** What each member is still owed from finalized shows, and recent payouts. */
-  async list(artistId: string, now = new Date()) {
+  async list(artistId: string, now = new Date(), settlementId?: string) {
     const db = this.prisma.client as unknown as Db;
     const [zone, splits] = await Promise.all([this.bandZone(db, artistId), db.memberSplit.findMany({
       where: {
+        ...(settlementId && { settlementId }),
         amountMinor: { gt: 0 },
         bandMember: { artistId },
         settlement: { artistId, event: { artistId }, status: SettlementStatus.finalized, finalizedAt: { not: null } }
@@ -64,7 +65,7 @@ export class MemberPayoutsService {
     const owed = splits.filter((split) => !split.paidAt).map(row);
     const paid = splits.filter((split) => split.paidAt)
       .sort((a, b) => b.paidAt!.getTime() - a.paidAt!.getTime())
-      .slice(0, PAID_LIMIT).map(row);
+      .slice(0, settlementId ? undefined : PAID_LIMIT).map(row);
     const totals = new Map<string, { bandMemberId: string; memberName: string; currency: string; owedMinor: number }>();
     for (const item of owed) {
       const key = `${item.bandMemberId}:${item.currency}`;

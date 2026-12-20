@@ -201,6 +201,7 @@ function serviceFixture({
         state.audits.push(data);
       }
     },
+    artistPlan: { findUnique: async () => null },
     $queryRaw: async (query, opportunityId, artistId) => {
       if (query.join("").includes("ArtistAiUsageDaily")) return [{ id: "usage-1", calls: 1 }];
       assert.match(query.join(""), /FOR NO KEY UPDATE/);

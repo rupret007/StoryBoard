@@ -85,7 +85,7 @@ export function InvoiceView({ draft }: { draft: ShowInvoiceDraft }) {
             <div className="flex justify-between gap-3"><dt>Due</dt><dd>{draft.depositDueOn}</dd></div>
           ) : null}
         </dl>
-        <p className="text-sm">Please make payment to {draft.payee.name}.</p>
+        <p className="text-sm [overflow-wrap:anywhere]">Please make payment to {draft.payee.name}.</p>
       </article>
 
       <div className="no-print">

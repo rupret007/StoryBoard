@@ -1442,7 +1442,7 @@ export class ManagerService {
           input: context.input,
           text: { format: { type: "json_schema", name: "manager_brief", strict: true, schema: this.briefJsonSchema() } }
         });
-        await record(response.usage);
+        await record(response.usage, 2);
         inputTokens = context.inputTokens + (response.usage?.input_tokens ?? 0);
         outputTokens = context.outputTokens + (response.usage?.output_tokens ?? 0);
         const parsed = briefSchema.safeParse(JSON.parse(response.output_text));
@@ -2497,7 +2497,7 @@ export class ManagerService {
           input: context.input,
           text: { format: { type: "json_schema", name: "manager_chat", strict: true, schema: this.chatJsonSchema() } }
         });
-        await record(response.usage);
+        await record(response.usage, 2);
         inputTokens = context.inputTokens + (response.usage?.input_tokens ?? 0);
         outputTokens = context.outputTokens + (response.usage?.output_tokens ?? 0);
         const parsed = chatOutputSchema.safeParse(JSON.parse(response.output_text));

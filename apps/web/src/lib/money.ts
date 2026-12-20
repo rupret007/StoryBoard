@@ -22,6 +22,7 @@ export type ShowMoneyResponse = {
     balanceDueAt: string | null;
   };
   summary: ShowMoneySummary;
+  settlementId: string | null;
   payouts: ShowMemberPayouts;
   expenses: { id: string; category: string; description: string; amountMinor: number; currency: string }[];
   members: { id: string; name: string; defaultSplitBasisPoints: number | null }[];
