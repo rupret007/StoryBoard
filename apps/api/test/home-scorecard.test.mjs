@@ -27,7 +27,8 @@ function database(fixtures = {}) {
   const db = { artist: { findUniqueOrThrow: async ({ where }) => ({ slug: where.id === "sample" ? "demo-band" : "live" }) } };
   for (const model of ["bookingProspect", "bookingCampaignDelivery", "bookingReply", "bandEvent", "socialSendLog"]) {
     db[model] = { findMany: async ({ where, select, take, cursor }) => {
-      assert.ok(where.artistId && take <= 250 && !select.body);
+      // Discovery looks up saved refs without paging, so take is optional here.
+      assert.ok(where.artistId && (take === undefined || take <= 250) && !select?.body);
       const rows = (fixtures[model] ?? []).map((row, i) => ({ id: String(i), ...row })).filter((row) => {
         if (where.artistId !== row.artistId) return false;
         if (model === "bookingCampaignDelivery") return row.status === where.status && (!where.sentAt || !!row.sentAt);
@@ -140,6 +141,7 @@ test("generic create and patch cannot invent research or overwrite trusted disco
   t.after(() => { if (secret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = secret; });
   process.env.SESSION_SECRET = "test-only-session-key";
   const { signals } = await service.discover(artistId, { city: "Austin" });
+  assert.equal(signals.length, 1);
   await service.create(artistId, signals[0]);
   assert.equal(await count(), 1);
 });
