@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
+import { EmptyState, SurfaceCard } from "@storyboard/ui";
 import {
   canApproveSocialPost,
   defaultActiveSocialPost,
@@ -8,8 +8,12 @@ import {
   noteFromRecordedShow,
   socialApproveAndPostBlockReason,
   socialApproveBlockReason,
+  socialComposerSeeds,
+  socialPublishingStatus,
   socialReceiptLabel,
   SOCIAL_APPROVAL_UNCERTAIN,
+  type SocialComposerSeed,
+  type SocialWeeklyPlanList,
   type SocialVoiceKey
 } from "@storyboard/shared";
 import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
@@ -98,7 +102,13 @@ export type SocialWorkspace = {
     status: string;
     handle: string | null;
   }>;
-  connections: Array<{ provider: string; status: string; accountLabel: string | null }>;
+  connections: Array<{
+    provider: string;
+    status: string;
+    accountLabel: string | null;
+    healthStatus?: string | null;
+    healthCheckedAt?: string | null;
+  }>;
   events: Array<{ id: string; title: string; startsAt: string | null; locationName: string | null }>;
   posts: SocialPost[];
   captionDrafting?: { llmReady: boolean; notice: string };
@@ -159,6 +169,24 @@ export function SocialClient({
     uncertainPostId !== activePost.id;
 
   const selectedEvent = workspace?.events.find((row) => row.id === eventId) ?? null;
+  const publishingStatus = socialPublishingStatus(workspace?.adapterMode === "real" ? "real" : "mock");
+  const [planSeeds, setPlanSeeds] = useState<SocialComposerSeed[]>([]);
+  const knownEventKey = (workspace?.events ?? []).map((row) => row.id).join(",");
+
+  // This week's plan feeds the composer. Picking an item only fills the note.
+  useEffect(() => {
+    if (!artistId || !canManage) return;
+    let active = true;
+    scopedApiFetch(artistId)<SocialWeeklyPlanList>("/manager/social-weekly-plans")
+      .then((list) => { if (active && list.artistId === artistId) setPlanSeeds(socialComposerSeeds(list, knownEventKey ? knownEventKey.split(",") : [])); })
+      .catch(() => { if (active) setPlanSeeds([]); });
+    return () => { active = false; };
+  }, [artistId, canManage, knownEventKey]);
+
+  function applySeed(seed: SocialComposerSeed) {
+    setNote(seed.note);
+    setEventId(seed.eventId ?? "");
+  }
   const approveBlock = socialApproveBlockReason(activePost, drafts);
   const approveEnabled = isOwner && busy === null && activePost !== null &&
     uncertainPostId !== activePost.id && approveBlock === null && approvalAllowed;
@@ -357,9 +385,9 @@ export function SocialClient({
             <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{workspace.artist.name}</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">{workspace.voiceLabel}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge>{workspace.adapterMode === "mock" ? "Mock adapters" : "Real adapters"}</Badge>
-          </div>
+          <p className="text-sm text-[var(--text-secondary)]" data-testid="social-publishing-status">
+            {publishingStatus.label}
+          </p>
         </div>
         <p className="mt-4 text-sm text-[var(--text-secondary)]">
           Drafts use a neutral voice by default and use this workspace’s saved voice profile when available. An account check runs before every send.
@@ -456,6 +484,26 @@ export function SocialClient({
               />
             </label>
           </div>
+          {planSeeds.length > 0 ? (
+            <div data-testid="social-plan-seeds">
+              <p className="text-sm text-[var(--text-secondary)]">From this week&apos;s plan</p>
+              <ul className="mt-1 space-y-2">
+                {planSeeds.map((seed) => (
+                  <li key={seed.itemId}>
+                    <button
+                      type="button"
+                      className="sb-btn-secondary min-h-11 w-full justify-start px-3 text-left text-sm"
+                      disabled={!canManage || busy !== null}
+                      onClick={() => applySeed(seed)}
+                    >
+                      {seed.dueOn ? `${seed.dueOn} · ` : ""}{seed.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">Picking an item fills the note. Nothing is drafted or posted until you choose to.</p>
+            </div>
+          ) : null}
           <label className="block text-sm">
             <span className="text-[var(--text-secondary)]">Note</span>
             <textarea
@@ -554,7 +602,7 @@ export function SocialClient({
           <button type="button" className="sb-btn-secondary mt-3 min-h-11 px-3 text-sm" disabled={busy !== null} onClick={() => void refreshStatus()}>
             Refresh status
           </button>
-          {workspace.adapterMode === "mock" ? <p className="mt-3 text-sm">Mock mode: approval simulates sends. Nothing is published.</p> : null}
+          <p className="mt-3 text-sm text-[var(--text-secondary)]">{publishingStatus.detail}</p>
           {activePost.media ? (
             <div className="mt-4">
               <p className="text-sm text-[var(--text-secondary)]">Media for this approval: {activePost.media.filename}</p>

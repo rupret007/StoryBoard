@@ -179,6 +179,20 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     });
   }
 
+  await test.step("social composer and saved logins fit mobile", async () => {
+    await page.goto("/social");
+    await expect(page.getByTestId("social-publishing-status")).toHaveText("Simulated posting");
+    await expectNoHorizontalOverflow(page, "Social composer");
+    await expectPrimaryTapTargets(page, "Social composer");
+    await page.screenshot({ path: path.join(artifactDir, "14-social.png"), fullPage: true });
+    await page.getByRole("tab", { name: "Connections" }).click();
+    await expect(page.getByRole("heading", { name: "Saved logins" })).toBeVisible();
+    await expectNoHorizontalOverflow(page, "Social connections");
+    await expectMinTapTarget(page.getByTestId("social-check-connection"), "Check connection");
+    await page.screenshot({ path: path.join(artifactDir, "15-social-connections.png"), fullPage: true });
+    drain(consoleErrors, pageErrors, "Social");
+  });
+
   await test.step("a long venue name and its draft fit mobile and desktop", async () => {
     const name = "ExampleHall".repeat(12);
     await post("/booking-prospects", { kind: "venue", city: "Example City", name });

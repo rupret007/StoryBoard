@@ -17,6 +17,7 @@ import {
   WorkflowNotificationKind
 } from "../generated/prisma/enums";
 import { AdapterRegistryResolver } from "../integrations/adapter-registry.resolver";
+import { IntegrationCredentialsService } from "../integrations/integration-credentials.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { TasksService } from "../tasks/tasks.service";
 import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
@@ -111,6 +112,8 @@ export class WorkflowJobProcessorService {
       case "digest.generate.daily":
       case "digest.generate.weekly":
         return (await db.artist.findMany({ select: { id: true } })).map((row) => row.id);
+      case "integrations.token-health":
+        return this.moduleRef.get(IntegrationCredentialsService, { strict: false }).healthScanTargets();
     }
   }
 
@@ -148,10 +151,23 @@ export class WorkflowJobProcessorService {
         return this.bookingRepliesSync(artistId);
       case "manager.schedule.scan":
         return this.managerScheduleScan(artistId, scheduledAt);
+      case "integrations.token-health":
+        return this.tokenHealth(artistId);
       default:
         this.log.warn(`unknown job: ${job.name}`);
         return { ok: false, unknown: job.name };
     }
+  }
+
+  /** Read-only provider check for one band's stored credentials. Tokens are never logged. */
+  private async tokenHealth(artistId: string) {
+    const service = this.moduleRef.get(IntegrationCredentialsService, { strict: false });
+    const { checks } = await service.checkBand(artistId);
+    return {
+      ok: true,
+      checked: checks.length,
+      unhealthy: checks.filter((row) => !row.ok).map((row) => ({ provider: row.provider, status: row.status }))
+    };
   }
 
   private async managerScheduleScan(artistId: string, now: Date) {

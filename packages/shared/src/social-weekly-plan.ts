@@ -857,3 +857,35 @@ export function parseSocialAnalyticsSnapshot(raw: unknown, now = new Date()): Pa
 export function weeklyPlanApprovalNotice(): string {
   return APPROVAL_NOTICE;
 }
+
+export type SocialComposerSeed = {
+  itemId: string;
+  title: string;
+  note: string;
+  eventId: string | null;
+  dueOn: string | null;
+  planStatus: SocialWeeklyPlanView["status"];
+};
+
+/**
+ * This week's plan items for the composer. Only the open band's current
+ * week; an event id is kept only when the composer knows that show. Filling
+ * the composer drafts nothing and posts nothing.
+ */
+export function socialComposerSeeds(
+  list: Pick<SocialWeeklyPlanList, "artistId" | "currentWeekStart" | "plans"> | null | undefined,
+  knownEventIds: readonly string[] = []
+): SocialComposerSeed[] {
+  if (!list) return [];
+  const plan = list.plans.find((row) => row.artistId === list.artistId && row.weekStart === list.currentWeekStart && !row.unreadable);
+  if (!plan) return [];
+  const known = new Set(knownEventIds);
+  return plan.items.map((item) => ({
+    itemId: item.id,
+    title: item.title,
+    note: (item.idea || item.title).trim(),
+    eventId: item.eventId && known.has(item.eventId) ? item.eventId : null,
+    dueOn: item.dueOn,
+    planStatus: plan.status
+  }));
+}

@@ -1774,11 +1774,16 @@ model IntegrationConnection {
   status           String
   encryptedSecrets Json?
   lastSyncedAt     DateTime?
+  /// Last token-health read: healthy, needs_reconnect, unreachable, or unreadable. Never a token.
+  healthStatus     String?
+  healthCheckedAt  DateTime?
+  healthDetail     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   artist           Artist    @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
   @@unique([artistId, provider])
+  @@index([status, provider])
 }
 
 model BandEvent {

@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url);
 const { SocialExecutionService } = require("../../dist/social/social-execution.service.js");
 
 export function postedIdHarness({ role = "owner", deliveryState = "published", mode = "real", publish, auditOwner = true } = {}) {
-  const account = { id: "account", artistId: "artist", platform: "facebook", status: "active",
+  const account = { id: "account", adapterMode: mode, artistId: "artist", platform: "facebook", status: "active",
     externalAccountId: "page", accountLabel: "Stalemate", voiceKey: "stalemate" };
   const target = { id: "target", platform: "facebook", account, accountId: account.id, postId: "post",
     enabled: true, caption: "Approved words", title: null, tags: [], includeFacebookEvent: false,
@@ -29,7 +29,7 @@ export function postedIdHarness({ role = "owner", deliveryState = "published", m
   });
   const client = {
     artistMembership: { findUnique: async () => ({ role }) },
-    artist: { findUniqueOrThrow: async () => ({ id: "artist", name: "Stalemate" }) },
+    artist: { findUniqueOrThrow: async () => ({ id: "artist", name: "Stalemate", socialAdapterMode: mode }) },
     approvalRequest: {
       findFirst: async ({ where }) => matches(approval, where) ? structuredClone(approval) : null,
       updateMany: async ({ where, data }) => {

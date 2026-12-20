@@ -197,7 +197,8 @@ export class FacebookRealAdapter implements SocialPlatformAdapter {
     if (!token || !pageId) return false;
     try {
       const response = await this.http(
-        `${META_GRAPH_BASE}/${pageId}?fields=id,name&access_token=${encodeURIComponent(token)}`
+        `${META_GRAPH_BASE}/${pageId}?fields=id,name`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!response.ok) return false;
       const data = asRecord(await response.json());
@@ -465,7 +466,8 @@ export class InstagramRealAdapter implements SocialPlatformAdapter {
 
     try {
       const limit = await this.http(
-        `${META_GRAPH_BASE}/${igUserId}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(token)}`
+        `${META_GRAPH_BASE}/${igUserId}/content_publishing_limit?fields=quota_usage,config`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
       if (limit.ok) {
         const rows = asRecord(await limit.json()).data;
@@ -645,7 +647,8 @@ export class InstagramRealAdapter implements SocialPlatformAdapter {
     if (!token || !igUserId) return false;
     try {
       const response = await this.http(
-        `${META_GRAPH_BASE}/${igUserId}?fields=id,username&access_token=${encodeURIComponent(token)}`
+        `${META_GRAPH_BASE}/${igUserId}?fields=id,username`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!response.ok) return false;
       const data = asRecord(await response.json());
@@ -663,7 +666,8 @@ export class InstagramRealAdapter implements SocialPlatformAdapter {
     const maxAttempts = this.containerPoll.maxAttempts ?? INSTAGRAM_CONTAINER_POLL_MAX_ATTEMPTS;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const response = await this.http(
-        `${META_GRAPH_BASE}/${creationId}?fields=status_code&access_token=${encodeURIComponent(token)}`
+        `${META_GRAPH_BASE}/${creationId}?fields=status_code`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!response.ok) {
         return { ok: false, error: "Instagram video container status could not be read. Nothing was marked posted." };
@@ -707,14 +711,13 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
     let accessToken: string;
     try {
       accessToken = await this.accessToken(input);
-    } catch (error) {
+    } catch {
       return {
         success: false,
         isDraftOnly: true,
-        errorMessage:
-          error instanceof Error
-            ? error.message
-            : "YouTube OAuth token refresh failed before upload.",
+        errorMessage: this.youtubeOAuthRefreshAvailable(input)
+          ? "YouTube OAuth token refresh failed before upload."
+          : "YouTube OAuth token or client credentials are missing.",
         durationMs: Date.now() - start,
         requestSummary: { platform: "youtube", step: "oauth" }
       };
@@ -753,14 +756,11 @@ export class YouTubeRealAdapter implements SocialPlatformAdapter {
         try {
           accessToken = await this.refreshYouTubeAccessToken(input);
           init = await initResumable(accessToken);
-        } catch (error) {
+        } catch {
           return {
             success: false,
             isDraftOnly: true,
-            errorMessage:
-              error instanceof Error
-                ? error.message
-                : "YouTube OAuth token refresh failed before upload.",
+            errorMessage: "YouTube OAuth token refresh failed before upload.",
             durationMs: Date.now() - start,
             requestSummary: { platform: "youtube", step: "oauth" }
           };

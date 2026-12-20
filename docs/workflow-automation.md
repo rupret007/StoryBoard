@@ -69,13 +69,14 @@ On **`Artist`**:
 | `digest.generate.weekly` | `{}` | **Repeatable** — default interval **7d** (`WORKFLOW_DIGEST_WEEKLY_MS`). |
 | `manager.schedule.scan` | `{}` | **Repeatable** — default interval **15m** (`MANAGER_SCHEDULE_SCAN_MS`, minimum 1m). Reads only owner-enabled Manager schedules, creates one local-period brief and in-app notification, and performs no provider write. |
 | `urgent.telegram.scan` | `{}` | **Repeatable** — same interval as overdue/stale (`WORKFLOW_AUTOMATION_REPEAT_MS`, default 6h). Sends **Telegram** urgent messages for artists with owner-configured routing; see phase 5A below. |
+| `integrations.token-health` | `{}` | **Repeatable**, default daily (`INTEGRATION_TOKEN_HEALTH_MS`). Fans out to bands with an active stored credential and records read-only provider health on each `IntegrationConnection`. It never changes the token or the connection status. See the [runbook](developer-runbook.md#stored-band-credentials-secretbox-v2-disconnect-token-health). |
 | `venue.enrich`, `research.refresh` | (existing) | Unchanged stubs. |
 
 ## Band-scoped work and failed jobs
 
 A repeat scan lists eligible band IDs and queues one job per band. Overdue tasks,
 stale follow-ups, daily and weekly digests, scheduled Manager briefs, enabled
-Gmail reply checks and urgent Telegram scans use this path. Each child retains
+Gmail reply checks, urgent Telegram scans and integration token health use this path. Each child retains
 the parent’s Dev login marker. Its ID includes the job name, artist ID and
 scheduled instant, so replaying the same scan deduplicates retained jobs.
 

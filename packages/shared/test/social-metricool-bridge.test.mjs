@@ -13,7 +13,8 @@ test("live publishing needs both the server flag and the band opt-in, and Demo B
   assert.equal(effectiveSocialPublishMode({ globalMode: "real", bandMode: "real", accountMode: "mock", name: "Stalemate" }), "mock");
   assert.equal(effectiveSocialPublishMode({ globalMode: "real", bandMode: "real", slug: "demo-band", name: "Demo Band" }), "mock");
   assert.equal(effectiveSocialPublishMode({ globalMode: "real", name: "Demo Band" }), "mock");
-  assert.equal(effectiveSocialPublishMode({ globalMode: "real", name: "Stalemate" }), "real");
+  assert.equal(effectiveSocialPublishMode({ globalMode: "real", name: "Stalemate" }), "mock");
+  assert.equal(effectiveSocialPublishMode({ globalMode: "real", bandMode: undefined, name: "Stalemate" }), "mock");
 });
 
 test("the platform allowlist defaults to Facebook, Instagram, and YouTube", () => {

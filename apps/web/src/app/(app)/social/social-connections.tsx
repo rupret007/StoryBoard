@@ -2,6 +2,7 @@
 
 import {
   SOCIAL_VOICE_KEYS,
+  socialConnectionLine,
   socialConnectedMessage,
   socialConnectErrorMessage,
   voiceProfileFor,
@@ -32,6 +33,7 @@ export function SocialConnections({
   artistId,
   isOwner,
   initial,
+  onRefresh,
   connected,
   connectError,
   pagePicker
@@ -39,6 +41,7 @@ export function SocialConnections({
   artistId: string | null;
   isOwner: boolean;
   initial: SocialWorkspace | null;
+  onRefresh: (workspace: SocialWorkspace) => void;
   connected?: string | undefined;
   connectError?: string | undefined;
   pagePicker?: string | undefined;
@@ -49,6 +52,7 @@ export function SocialConnections({
   const [error, setError] = useState("");
   const [pages, setPages] = useState<PageChoice[]>([]);
   const [blogId, setBlogId] = useState(initial?.metricool?.blogId ?? "");
+  const [confirmDisconnect, setConfirmDisconnect] = useState<string | null>(null);
   const voice = initial?.voice;
   const [draft, setDraft] = useState<VoiceDraft>({
     voiceKey: (voice?.voiceKey ?? "unknown") as SocialVoiceKey,
@@ -76,15 +80,16 @@ export function SocialConnections({
   async function refresh() {
     const next = await apiFetch<SocialWorkspace>("/social");
     setWorkspace(next);
+    onRefresh(next);
     setBlogId(next.metricool?.blogId ?? "");
   }
 
-  async function run(label: string, task: () => Promise<void>) {
+  async function run(label: string, task: () => Promise<string | void>) {
     setError("");
     setMessage("");
     try {
-      await task();
-      setMessage(label);
+      const detail = await task();
+      setMessage(detail || label);
       await refresh();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That did not save.");
@@ -122,6 +127,45 @@ export function SocialConnections({
         </SurfaceCard>
       ) : null}
 
+      <SurfaceCard className="space-y-3" data-testid="social-saved-connections">
+        <h2 className="text-lg font-semibold">Saved logins</h2>
+        {(workspace?.connections ?? []).length === 0 ? (
+          <p className="text-sm text-[var(--text-secondary)]">No Facebook, Instagram, YouTube, or TikTok login is saved for this band.</p>
+        ) : (
+          <ul className="space-y-3">
+            {(workspace?.connections ?? []).map((row) => {
+              const line = socialConnectionLine(row);
+              return (
+                <li key={row.provider} className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+                  <p className="text-sm font-medium text-[var(--text-primary)]">{line.title}</p>
+                  <p className="text-sm text-[var(--text-secondary)]">{line.health}</p>
+                  {isOwner && confirmDisconnect !== row.provider ? (
+                    <button type="button" className="sb-btn-secondary min-h-11 px-3" data-testid={`social-disconnect-${row.provider}`} onClick={() => setConfirmDisconnect(row.provider)}>
+                      Disconnect
+                    </button>
+                  ) : null}
+                  {isOwner && confirmDisconnect === row.provider ? (
+                    <div className="space-y-2">
+                      <p className="text-sm text-[var(--text-primary)]">BandDuder asks the network to remove its access, then deletes the saved login for this band. Posts already made stay up.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className="sb-btn-primary min-h-11 px-3" data-testid={`social-disconnect-confirm-${row.provider}`} onClick={() => void run("Disconnected.", async () => {
+                          const result = await apiFetch<{ message: string }>(`/integrations/connections/${encodeURIComponent(row.provider)}`, { method: "DELETE" });
+                          setConfirmDisconnect(null);
+                          return result.message;
+                        })}>
+                          Disconnect for this band
+                        </button>
+                        <button type="button" className="sb-btn-secondary min-h-11 px-3" onClick={() => setConfirmDisconnect(null)}>Keep it</button>
+                      </div>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </SurfaceCard>
+
       <SurfaceCard className="space-y-3">
         <h2 className="text-lg font-semibold">Publishing mode</h2>
         <p className="text-sm text-[var(--text-secondary)]">
@@ -143,7 +187,7 @@ export function SocialConnections({
         {isOwner ? (
           <button type="button" className="sb-btn-secondary min-h-11 px-3" data-testid="social-check-connection" onClick={() => void run("Connection check finished. Nothing was posted.", async () => {
             const result = await apiFetch<{ checks: Array<{ detail: string }> }>("/social/connections/check", { method: "POST", json: {} });
-            setMessage(result.checks.map((row) => row.detail).join(" "));
+            return result.checks.map((row) => row.detail).join(" ");
           })}>
             Check connection
           </button>

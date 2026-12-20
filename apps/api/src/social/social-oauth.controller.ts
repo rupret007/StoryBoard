@@ -348,6 +348,7 @@ export class SocialOAuthController {
           },
           update: {
             status: "active",
+            healthStatus: null, healthCheckedAt: null, healthDetail: null,
             accountLabel: exchanged.accountLabel,
             scopes: exchanged.scopes,
             encryptedSecrets: { blob },

@@ -64,8 +64,10 @@ test("Facebook success without an id is not posted", async () => {
 });
 
 test("Instagram waits for a media_publish id and checks quota", async () => {
-  const http = async (url) => {
+  const http = async (url, init) => {
     if (String(url).includes("content_publishing_limit")) {
+      assert.ok(!String(url).includes("access_token="));
+      assert.equal(init.headers.Authorization, `Bearer ${account.accessToken}`);
       return jsonResponse(200, { data: [{ quota_usage: 1, config: { quota_total: 50, quota_duration: 86400 } }] });
     }
     if (String(url).endsWith("/media")) return jsonResponse(200, { id: "container-1" });
@@ -498,7 +500,7 @@ test("youtube publish 401 on init with failed refresh does not mark delivery unk
   const http = async (url) => {
     calls += 1;
     if (String(url).includes("oauth2.googleapis.com/token")) {
-      throw new Error("refresh rejected");
+      throw new Error("refresh rejected: refresh-token client-secret");
     }
     if (String(url).includes("uploadType=resumable")) {
       return jsonResponse(401, { error: "invalid_token" });
@@ -524,7 +526,8 @@ test("youtube publish 401 on init with failed refresh does not mark delivery unk
   assert.equal(result.success, false);
   assert.equal(result.deliveryState, undefined);
   assert.equal(result.isDraftOnly, true);
-  assert.match(result.errorMessage ?? "", /refresh rejected/);
+  assert.match(result.errorMessage ?? "", /refresh failed before upload/);
+  assert.doesNotMatch(JSON.stringify(result), /refresh-token|client-secret/);
   assert.equal(calls, 2);
 });
 

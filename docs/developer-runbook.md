@@ -552,9 +552,80 @@ Integration env vars are **optional**. **Google surfaces** (Gmail, Calendar, Dri
 
 | Provider | Credentials | Behavior |
 | -------- | ----------- | -------- |
-| Gmail / Calendar / Drive | Per-artist DB connection **or** env `GOOGLE_*` trio (refresh optional if DB only) | Gmail: draft-only by default, or an explicitly selected approval-gated immediate-send batch of at most 25 recipients; draft batches have the same 25-recipient cap. Each real Google API request has a 30-second timeout. Calendar: hold events via approval `calendar_hold_batch`. Drive: `drive_ensure_folder` approval. Connect flow: `docs/integrations-google-oauth.md` (`INTEGRATION_SECRETS_ENCRYPTION_KEY` required to persist). |
+| Gmail / Calendar / Drive | Per-artist DB connection **or** env `GOOGLE_*` trio (refresh optional if DB only) | Gmail: draft-only by default, or an explicitly selected approval-gated immediate-send batch of at most 25 recipients; draft batches have the same 25-recipient cap. Each real Google API request has a 30-second timeout. Calendar: hold events via approval `calendar_hold_batch`. Drive: `drive_ensure_folder` approval. Connect flow: `docs/integrations-google-oauth.md` (`INTEGRATION_SECRETS_KEYS` or `INTEGRATION_SECRETS_ENCRYPTION_KEY` required to persist). Outside bands need Google app verification first: [checklist](google-oauth-verification-checklist.md). |
 | Bandsintown | `BANDSINTOWN_APP_ID` | Artist-owned event context only; never market/competitor venue discovery. |
 | Ticketmaster | `TICKETMASTER_API_KEY` | Bounded city-first venue/event signals for Find shows; unavailable mode is manual, with no synthetic rows. |
+
+### Stored band credentials (SecretBox v2, Disconnect, token health)
+
+Every stored OAuth secret (`IntegrationConnection.encryptedSecrets.blob`,
+`PersonalGoogleConnection.encryptedSecrets.blob`,
+`SocialPageSelection.encryptedPayload`) is an AES-256-GCM envelope from
+`apps/api/src/integrations/crypto/secret-box.ts`.
+
+- **Keys.** `INTEGRATION_SECRETS_KEYS` is a keyring of comma-separated
+  `kid:base64key` entries (each `openssl rand -base64 32`). The first entry
+  encrypts new secrets as `v: 2` payloads that carry its `kid`; the others only
+  decrypt. `INTEGRATION_SECRETS_ENCRYPTION_KEY` stays the legacy key: with no
+  keyring, BandDuder still writes `v: 1` payloads, and `v: 1` payloads are always
+  read with it, so a rollback to the previous release keeps working.
+- **Startup gate.** With `NODE_ENV=production`, the API refuses to start when a
+  real adapter switch is on (`SOCIAL_ADAPTER=real`,
+  `BOOKING_AGENT_REAL_SEND_ENABLED=true`, `BOOKING_GMAIL_REQUIRE_REAL=true`, or
+  a `GOOGLE_REDIRECT_URI`) and neither key is configured. A malformed keyring
+  fails validation without echoing the key.
+- **Disconnect (owner-only).** `DELETE /integrations/connections/:provider`
+  (`google`, `meta`, `youtube_publish`, `tiktok`) first revokes at the provider:
+  Google and YouTube with a [form POST to Google](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke), Facebook with
+  `DELETE /me/permissions`, and TikTok with `/v2/oauth/revoke/`. It then deletes
+  the band's connection row (and, for Facebook, every Page-picker row), marks the
+  linked social accounts `disconnected`, and writes an
+  `integration.disconnected` audit event with the revoke outcome. A token the
+  provider already revoked, or a provider error, still deletes the local rows;
+  the response says whether the provider confirmed. If the same owner has another
+  band on the same provider (and OAuth client), the provider grant is kept
+  (`kept_shared_grant`), so disconnecting one band does not cut off the other.
+- **Token health.** `integrations.token-health` is a per-band scan in the
+  scheduled fan-out (default daily, `INTEGRATION_TOKEN_HEALTH_MS`, minimum one
+  minute). It makes read-only provider calls and records `healthStatus`
+  (`healthy`, `needs_reconnect`, `unreachable`, `unreadable`), `healthCheckedAt`
+  and `healthDetail` on the row. It never changes the connection status or the
+  token. Moving into an unhealthy state writes one
+  `integration.token_health.changed` audit event. Owners can run it with
+  `POST /integrations/connections/health` or **Social → Connections → Check
+  connection**.
+- **Logs.** Tokens go only in headers or form bodies. Logs, audit metadata and
+  Sentry never carry a token, an encrypted blob or a key. The Sentry scrubber
+  also filters SecretBox blobs and Facebook and TikTok token shapes
+  (`apps/api/test/integration-secrets-no-leak.test.mjs`).
+
+### Rotate the integration secrets key
+
+The rotation script re-encrypts all three columns in batches. Each batch runs
+inside one transaction with its rows locked (`FOR UPDATE`). It is a dry run by
+default. A row that does not decrypt rolls its batch back and stops the run. It
+never touches `updatedAt`, so a rotation does not look like a reconnect. Output
+names row ids, counts and key ids only.
+
+```bash
+pnpm --filter @storyboard/api build
+# 1. Add the new key first; keep every old key configured.
+#    INTEGRATION_SECRETS_KEYS=k2:<new>,k1:<old>   (and INTEGRATION_SECRETS_ENCRYPTION_KEY while v: 1 rows remain)
+# 2. Deploy, so new secrets are written with k2.
+node scripts/rotate-integration-secrets.mjs                 # dry run: counts per model
+node scripts/rotate-integration-secrets.mjs --apply         # re-encrypt every row under k2
+node scripts/rotate-integration-secrets.mjs                 # confirm 0 rows "would be re-encrypted"
+# 3. Only then remove the old key from the environment.
+
+# Roll back (before removing old keys):
+node scripts/rotate-integration-secrets.mjs --apply --target-kid k1   # back to a previous keyring key
+node scripts/rotate-integration-secrets.mjs --apply --rollback        # v: 1 under INTEGRATION_SECRETS_ENCRYPTION_KEY (previous release)
+```
+
+Options: `--batch-size <n>` (default 100) and `--artist-id <id>` (repeatable,
+for a staged rotation). The script uses `DIRECT_DATABASE_URL`, else
+`DATABASE_URL`. Never run it against a real database from an agent session.
+Proof: `apps/api/test/integration/rotate-integration-secrets.test.mjs`.
 
 `GET /integrations/status?artistId=` — requires a signed-in operator and membership; returns `providers` modes plus `googleConnection` summary. Artist context is resolved like other modules (`artistId` query, `x-artist-id`, session current artist, or first membership).
 

@@ -31,6 +31,8 @@ The customer-facing product name is **BandDuder**. The AI band manager is
 | Find a package or code entry point | [`package-map.md`](package-map.md) |
 | Configure local infrastructure and environment variables | [`environment-setup-plan.md`](environment-setup-plan.md) |
 | Configure Google OAuth and connected Google tools | [`integrations-google-oauth.md`](integrations-google-oauth.md) |
+| Track Google app verification for Gmail restricted scopes | [`google-oauth-verification-checklist.md`](google-oauth-verification-checklist.md) |
+| Rotate the integration secrets key or disconnect a band's login | [`developer-runbook.md`](developer-runbook.md#rotate-the-integration-secrets-key) |
 | Reconnect Gmail on a booking morning | [`MORNING.md`](MORNING.md) |
 | Review a Grok Bot handoff or send a structured result | [`grok-bot-handoff.md`](grok-bot-handoff.md) |
 | Understand provider and adapter limits | [`integration-plan.md`](integration-plan.md) |

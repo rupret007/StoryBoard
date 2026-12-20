@@ -12,6 +12,7 @@ export function buildE2eEnvironment(inherited = process.env) {
     GOOGLE_CALENDAR_DEFAULT_ID: "",
     GOOGLE_DRIVE_ROOT_FOLDER_ID: "",
     INTEGRATION_SECRETS_ENCRYPTION_KEY: "",
+    INTEGRATION_SECRETS_KEYS: "",
     TELEGRAM_BOT_TOKEN: "",
     TELEGRAM_BOT_USERNAME: "",
     TELEGRAM_WEBHOOK_SECRET: "",

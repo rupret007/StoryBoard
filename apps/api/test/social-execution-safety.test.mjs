@@ -9,7 +9,7 @@ const { SocialService } = require("../dist/social/social.service.js");
 const { ApprovalsService } = require("../dist/approvals/approvals.service.js");
 
 function harness({ role = "owner", deliveryState = "published", mode = "real", publish, auditOwner = true } = {}) {
-  const account = { id: "account", artistId: "artist", platform: "facebook", status: "active",
+  const account = { id: "account", adapterMode: "real", artistId: "artist", platform: "facebook", status: "active",
     externalAccountId: "page", accountLabel: "Stalemate", voiceKey: "stalemate" };
   const target = { id: "target", platform: "facebook", account, accountId: account.id, postId: "post",
     enabled: true, caption: "Approved words", title: null, tags: [], includeFacebookEvent: false,
@@ -32,7 +32,7 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
   });
   const client = {
     artistMembership: { findUnique: async () => ({ role }) },
-    artist: { findUniqueOrThrow: async () => ({ id: "artist", name: "Stalemate" }) },
+    artist: { findUniqueOrThrow: async () => ({ id: "artist", name: "Stalemate", socialAdapterMode: "real" }) },
     approvalRequest: {
       findFirst: async ({ where }) => matches(approval, where) ? structuredClone(approval) : null,
       updateMany: async ({ where, data }) => {

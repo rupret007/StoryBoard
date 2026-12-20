@@ -87,7 +87,8 @@ export class BookingAgentController {
         GOOGLE_CLIENT_ID: this.config.get<string>("GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET: this.config.get<string>("GOOGLE_CLIENT_SECRET"),
         GOOGLE_REDIRECT_URI: this.config.get<string>("GOOGLE_REDIRECT_URI"),
-        INTEGRATION_SECRETS_ENCRYPTION_KEY: this.config.get<string>("INTEGRATION_SECRETS_ENCRYPTION_KEY")
+        INTEGRATION_SECRETS_ENCRYPTION_KEY: this.config.get<string>("INTEGRATION_SECRETS_ENCRYPTION_KEY"),
+        INTEGRATION_SECRETS_KEYS: this.config.get<string>("INTEGRATION_SECRETS_KEYS")
       }) };
   }
 

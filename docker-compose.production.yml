@@ -28,12 +28,23 @@ services:
       # artist can connect Gmail, Calendar, or Drive from StoryBoard.
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
       INTEGRATION_SECRETS_ENCRYPTION_KEY: ${INTEGRATION_SECRETS_ENCRYPTION_KEY:-}
+      INTEGRATION_SECRETS_KEYS: ${INTEGRATION_SECRETS_KEYS:-}
   seed:
     environment: *production_api_environment
   api:
     restart: unless-stopped
     environment:
       <<: *production_api_environment
+      INTEGRATION_TOKEN_HEALTH_MS: ${INTEGRATION_TOKEN_HEALTH_MS:-86400000}
+      SOCIAL_ADAPTER: ${SOCIAL_ADAPTER:-mock}
+      SOCIAL_ENABLED_PLATFORMS: ${SOCIAL_ENABLED_PLATFORMS:-facebook,instagram,youtube}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      YOUTUBE_CLIENT_ID: ${YOUTUBE_CLIENT_ID:-${GOOGLE_CLIENT_ID}}
+      YOUTUBE_CLIENT_SECRET: ${YOUTUBE_CLIENT_SECRET:-${GOOGLE_CLIENT_SECRET}}
+      YOUTUBE_PUBLISH_REDIRECT_URI: ${YOUTUBE_PUBLISH_REDIRECT_URI:-${API_URL}/auth/youtube-publish/callback}
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       POSTHOG_KEY: ${POSTHOG_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
