@@ -215,6 +215,10 @@ const envSchema = z
       (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
       z.string().trim().email().optional()
     ),
+    PLATFORM_ADMIN_EMAIL: z.preprocess(
+      (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+      z.string().trim().email().optional()
+    ),
     AUTH_DEV_BYPASS: z
       .string()
       .optional()

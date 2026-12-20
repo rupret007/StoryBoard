@@ -1,8 +1,8 @@
 {
   "name": "BandDuder",
   "short_name": "BandDuder",
-  "description": "Your all-in-one AI band management platform.",
-  "start_url": "/",
+  "description": "The AI band manager for working bands. Duder drafts, you decide.",
+  "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#090b10",
   "theme_color": "#090b10",

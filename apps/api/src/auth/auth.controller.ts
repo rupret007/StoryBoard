@@ -22,7 +22,8 @@ import { SessionAuthGuard } from "./session-auth.guard";
 import {
   createOperatorOAuthState,
   operatorOAuthStateMatches,
-  operatorInviteToken
+  operatorInviteToken,
+  operatorReturnPath
 } from "./operator-oauth-state";
 
 @Controller("auth")
@@ -36,9 +37,11 @@ export class AuthController {
   ) {}
 
   @Get("operator/google/start")
-  startGoogle(@Res({ passthrough: false }) reply: FastifyReply, @Query("invite") invite?: string) {
+  startGoogle(@Res({ passthrough: false }) reply: FastifyReply, @Query("invite") invite?: string, @Query("next") next?: string) {
+    const webUrl = this.config.getOrThrow<string>("WEB_URL");
     const state = createOperatorOAuthState();
-    this.auth.applyOperatorOAuthStateCookie(reply, state, invite);
+    const validatedNext = operatorReturnPath(next, webUrl);
+    this.auth.applyOperatorOAuthStateCookie(reply, state, invite, validatedNext);
     const url = this.auth.buildGoogleOperatorAuthUrl(state);
     return reply.code(302).redirect(url);
   }
@@ -53,15 +56,19 @@ export class AuthController {
   ) {
     const webUrl = this.config.getOrThrow<string>("WEB_URL");
     const fail = (reason: string) =>
-      reply.code(302).redirect(`${webUrl}/?authError=${encodeURIComponent(reason)}`);
+      reply.code(302).redirect(`${webUrl}/login?authError=${encodeURIComponent(reason)}`);
     const expectedState = this.auth.readOperatorOAuthStateFromRequest(req);
     if (!operatorOAuthStateMatches(expectedState, state)) {
       return fail("invalid_state");
     }
     const invite = this.auth.readOperatorOAuthInviteFromRequest(req);
-    const destination = invite ? `${webUrl}/onboarding?invite=${encodeURIComponent(invite)}` : `${webUrl}/?signedIn=1`;
+    const next = this.auth.readOperatorOAuthNextFromRequest(req);
+    const validatedNext = operatorReturnPath(next, webUrl);
+    const successDestination = invite
+      ? `${webUrl}/onboarding?invite=${encodeURIComponent(invite)}`
+      : `${webUrl}${validatedNext ?? "/dashboard"}`;
     const loginFailure = (reason: string) => invite
-      ? reply.code(302).redirect(`${destination}&authError=${encodeURIComponent(reason)}`)
+      ? reply.code(302).redirect(`${successDestination}&authError=${encodeURIComponent(reason)}`)
       : fail(reason);
     this.auth.clearOperatorOAuthStateCookie(reply);
     if (oauthError) {
@@ -76,22 +83,26 @@ export class AuthController {
     } catch (error) {
       return loginFailure(error instanceof SignupNotAllowedError ? "not_invited" : "operator_login_failed");
     }
-    return reply.code(302).redirect(destination);
+    return reply.code(302).redirect(successDestination);
   }
 
   @Get("dev/login")
-  async devLogin(@Res({ passthrough: false }) reply: FastifyReply, @Query("invite") inviteToken?: string) {
+  async devLogin(@Res({ passthrough: false }) reply: FastifyReply, @Query("invite") inviteToken?: string, @Query("next") next?: string) {
     const webUrl = this.config.getOrThrow<string>("WEB_URL");
     try {
       const operator = await this.auth.devBypassLogin(reply);
       this.analytics?.captureFor(operator, null, "sign_in_succeeded", { method: "dev" });
     } catch {
       return reply.code(302).redirect(
-        `${webUrl}/?authError=${encodeURIComponent("dev_login_unavailable")}`
+        `${webUrl}/login?authError=${encodeURIComponent("dev_login_unavailable")}`
       );
     }
     const invite = operatorInviteToken(inviteToken);
-    return reply.code(302).redirect(invite ? `${webUrl}/onboarding?invite=${encodeURIComponent(invite)}` : `${webUrl}/?signedIn=1`);
+    if (invite) {
+      return reply.code(302).redirect(`${webUrl}/onboarding?invite=${encodeURIComponent(invite)}`);
+    }
+    const validatedNext = operatorReturnPath(next, webUrl);
+    return reply.code(302).redirect(`${webUrl}${validatedNext ?? "/dashboard"}`);
   }
 
   @Post("logout")

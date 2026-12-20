@@ -6,7 +6,7 @@ const webUrl = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "UTC" });
 
 test("blocked dates warn after gig creation and clear after removal", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByRole("link", { name: "Dev login (local only)" }).click();
   const me = await (await page.request.get(`${apiUrl}/auth/me`)).json();
   const workspace = await page.request.post(`${apiUrl}/onboarding/additional-artist`, {

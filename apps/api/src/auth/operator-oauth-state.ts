@@ -44,12 +44,35 @@ export function operatorInviteToken(value: unknown): string | null {
   return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null;
 }
 
-export function readOperatorOAuthContext(value: string): { state: string; invite: string | null } {
+/**
+ * Validate a post-login return path to prevent open redirects.
+ * Must start with "/", not "//" or "/\", no scheme or control chars, max 512 chars,
+ * and must resolve to the same origin as webUrl.
+ */
+export function operatorReturnPath(value: unknown, webUrl: string): string | null {
+  if (typeof value !== "string" || !value) return null;
+  if (value.length > 512) return null;
+  if (!value.startsWith("/")) return null;
+  if (value.startsWith("//") || value.startsWith("/\\")) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[:\x00-\x1f\x7f]/.test(value)) return null;
+  try {
+    const resolved = new URL(value, webUrl);
+    const base = new URL(webUrl);
+    if (resolved.origin !== base.origin) return null;
+  } catch {
+    return null;
+  }
+  return value;
+}
+
+export function readOperatorOAuthContext(value: string): { state: string; invite: string | null; next: string | null } {
   try {
     const context: unknown = JSON.parse(value);
     if (context && typeof context === "object" && "state" in context && typeof context.state === "string") {
-      return { state: context.state, invite: operatorInviteToken("invite" in context ? context.invite : null) };
+      const next = "next" in context && typeof context.next === "string" ? context.next : null;
+      return { state: context.state, invite: operatorInviteToken("invite" in context ? context.invite : null), next };
     }
   } catch { /* Existing sign-ins store only the nonce. */ }
-  return { state: value, invite: null };
+  return { state: value, invite: null, next: null };
 }

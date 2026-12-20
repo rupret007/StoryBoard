@@ -155,7 +155,9 @@ test("S07 skip link, sign-out tap target, and approval dt size stay pinned", () 
   assert.match(sidebar, /approvalCountBadgeText/);
 
   const signIn = readFileSync(join(repoRoot, "apps/web/src/components/sign-in-gate.tsx"), "utf8");
-  assert.match(signIn, /Continue with Google[\s\S]*min-h-11|min-h-11[\s\S]*Continue with Google/);
+  assert.match(signIn, /GoogleSignInButton/);
+  const googleBtn = readFileSync(join(repoRoot, "apps/web/src/components/google-sign-in-button.tsx"), "utf8");
+  assert.match(googleBtn, /min-h-11[\s\S]*Continue with Google/);
 
   const onboarding = readFileSync(join(repoRoot, "apps/web/src/components/onboarding-gate.tsx"), "utf8");
   assert.match(onboarding, /Create workspace/);

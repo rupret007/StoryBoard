@@ -29,7 +29,7 @@ test("BandDuder brand constants use the official identity", () => {
   assert.equal(shared.BRAND_DOMAIN, "bandduder.com");
   assert.equal(shared.BRAND_URL, "https://bandduder.com");
   assert.equal(shared.BRAND_TAGLINE, "Every band needs a Duder.");
-  assert.equal(shared.BRAND_DESCRIPTION, "Your all-in-one AI band management platform.");
+  assert.equal(shared.BRAND_DESCRIPTION, "The AI band manager for working bands. Duder drafts, you decide.");
   assert.equal(shared.DUDER_LABELS.ask, "Ask Duder");
   assert.match(shared.ONBOARDING_GREETING, /I'm Duder, your AI band manager/);
   assert.equal(shared.LANDING_COPY.headline, shared.BRAND_TAGLINE);

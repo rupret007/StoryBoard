@@ -19,7 +19,7 @@ test("owner links a performer; their phone shows assigned work and records their
   const playerName = `E2E linked player ${suffix}`;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
-    await page.goto("/");
+    await page.goto("/login");
     await page.getByRole("link", { name: "Dev login (local only)" }).click();
     const me = await (await page.request.get(`${apiUrl}/auth/me`)).json();
     const sourceArtistId = me.currentArtistId ?? me.memberships[0].artistId;
