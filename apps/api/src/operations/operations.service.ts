@@ -1,4 +1,3 @@
-import { requireFeature } from "../plan/entitlements";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { z } from "zod";
 import { MONEY_MINOR_MAX, timeOffSummary, isPitchTemplateKind, pitchTemplateKinds, splitPitchTemplate, starterPitchTemplates, templateVariableErrors, isValidIanaTimeZone } from "@storyboard/shared";
@@ -1185,7 +1184,6 @@ export class OperationsService {
     if (members.some((member) => !member.active)) throw new BadRequestException("Inactive members cannot receive settlement splits");
   }
   async createSettlement(artistId: string, input: SettlementCreate, actorLabel: string, actorOperatorId: string) {
-    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     await this.assertArtistRecord("event", artistId, input.eventId);
     await this.validateSplits(artistId, input.splits);
     const currency = input.currency.toUpperCase();
@@ -1214,7 +1212,6 @@ export class OperationsService {
   }
 
   async patchSettlement(artistId: string, id: string, input: SettlementPatch, actorLabel: string, actorOperatorId: string, options: { applyMerch?: boolean } = {}) {
-    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     if (input.splits) await this.validateSplits(artistId, input.splits);
     let row: Awaited<ReturnType<Prisma.TransactionClient["settlement"]["findUniqueOrThrow"]>> | null = null;
     for (let attempt = 0; attempt < 3 && !row; attempt += 1) {
@@ -1271,7 +1268,6 @@ export class OperationsService {
   }
 
   async finalizeSettlement(artistId: string, id: string, actorLabel: string, actorOperatorId: string, expectedUpdatedAt?: string) {
-    await requireFeature(this.prisma.client, artistId, "settlement_splits");
     let result: { row: { expenseMinor: number; netMinor: number }; created: boolean; sha256?: string } | null = null;
     for (let attempt = 0; attempt < 3 && !result; attempt += 1) {
       try {
