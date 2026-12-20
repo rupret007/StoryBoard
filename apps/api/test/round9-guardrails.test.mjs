@@ -22,3 +22,8 @@ test("show day alert copy helper rejects dashes and contact details", () => {
   assert.match(source, /assertCleanAlertCopy/);
   assert.match(source, /must not contain dashes/);
 });
+
+test("root typecheck rebuilds shared dist so dependents cannot see stale exports", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
+  assert.match(pkg.scripts.typecheck, /pnpm --filter @storyboard\/shared build/);
+});

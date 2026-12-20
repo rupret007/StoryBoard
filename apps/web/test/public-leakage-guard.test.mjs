@@ -68,6 +68,10 @@ const LIVE_PUBLIC_PLATFORMS = [];
 test("public pages do not name social or mail platforms that are not live", () => {
   const platforms = ["Facebook", "Instagram", "TikTok", "YouTube", "Metricool", "Gmail"].filter((name) => !LIVE_PUBLIC_PLATFORMS.includes(name));
   const pattern = new RegExp(`\\b(${platforms.join("|")})\\b`, "i");
+  assert.ok(
+    publicFiles.some((file) => file.endsWith("automation-dial-showcase.tsx")),
+    "landing automation showcase must stay in the public leakage scan"
+  );
   for (const file of publicFiles) {
     const content = readFileSync(file, "utf8");
     const rel = file.replace(root + "/", "");
