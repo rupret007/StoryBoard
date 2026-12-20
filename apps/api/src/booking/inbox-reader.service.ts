@@ -1,3 +1,5 @@
+import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
+import { applyBandVoiceToDraft } from "@storyboard/shared";
 import {
   BadRequestException,
   ConflictException,
@@ -340,7 +342,7 @@ export class InboxReaderService {
     const link = linkInboxMessage(artistId, message, read, await loadInboxLinkRecords(db, artistId));
     const voice = await loadReplyVoice(db, artistId);
     const senderName = cleanInboxText(message.fromName, 60) || null;
-    const starter = inboxReplyDraft({ category: read.category, senderName, subject: message.subject, signerName: voice?.signerName ?? artist.name });
+    const starter = applyBandVoiceToDraft(inboxReplyDraft({ category: read.category, senderName, subject: message.subject, signerName: voice?.signerName ?? artist.name }), await loadBandVoiceContext(db, artistId), { preserveSubject: true });
     const subject = input.subject?.trim() ? cleanInboxText(input.subject, DRAFT_SUBJECT_CHARS) : starter.subject;
     const body = input.body?.trim() ? cleanDraftBody(input.body) : starter.body;
     if (!subject || !body) throw new BadRequestException("Write a subject and a reply first. Nothing was prepared.");

@@ -133,3 +133,4 @@ export * from "./next-show-readiness";
 export * from "./song-lyric-coverage";
 export * from "./provenance";
 export * from "./home-scorecard";
+export * from "./band-voice";

@@ -83,6 +83,8 @@ function harness({
       findFirst: async (args) => existingApprovals.find((row) => row.sourceKey === args.where.sourceKey) ?? null
     },
     bandReplyVoice: { findUnique: async () => null },
+    bandVoicePreferences: { findUnique: async () => null },
+    bandMemoryRule: { findMany: async () => [] },
     bookingOptOut: { findMany: async (args) => { queries.push(["bookingOptOut", args.where]); return optOuts; } },
     $transaction: async (fn) => fn({ tx: true })
   };

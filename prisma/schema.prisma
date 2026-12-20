@@ -580,6 +580,8 @@ model CalendarFeedToken {
 }
 
 model Artist {
+  voicePreferences BandVoicePreferences?
+  memoryRules BandMemoryRule[]
   aiUsageDaily                ArtistAiUsageDaily[]
   usageEvents                 UsageEvent[]
   plan                        ArtistPlan?
@@ -3139,4 +3141,31 @@ model CohortInviteCode {
   @@index([cohortId])
   @@index([waitlistSignupId])
   @@map("cohort_invite_codes")
+}
+
+model BandVoicePreferences {
+  artistId String @id
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  writingVoice String @default("friendly")
+  noDashes Boolean @default(true)
+  thingsToAvoid String @default("")
+  defaultSignOff String @default("")
+  minimumPay Int @default(0)
+  blackoutDays String[] @default([])
+  targetCities String[] @default([])
+  targetGenres String[] @default([])
+  updatedAt DateTime @updatedAt
+}
+
+model BandMemoryRule {
+  id String @id @default(cuid())
+  artistId String
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+  text String @db.VarChar(280)
+  enabled Boolean @default(true)
+  createdByOperatorId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([artistId, enabled])
 }

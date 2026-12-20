@@ -99,6 +99,8 @@ test("GET workspace scopes sources, joins latest activity, and POST pitch-draft 
     }
   });
   const db = {
+    bandVoicePreferences: { findUnique: async () => null },
+    bandMemoryRule: { findMany: async () => [] },
     artist: {
       findUniqueOrThrow({ where }) {
         assert.equal(where.id, "band-a");

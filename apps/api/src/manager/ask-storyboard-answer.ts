@@ -3,6 +3,7 @@ import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
 type AskIntent =
+  | { kind: "band_preferences" }
   | { kind: "pending"; search: string; alias?: string }
   | { kind: "pending_invites" }
   | { kind: "contact"; search: string; weekday: string | null }
@@ -51,6 +52,7 @@ function asksAboutMissingLyrics(value: string) {
 
 export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
+  if (/^(?:(?:what|which)(?: are| is|'s)?|(?:show|list|tell)(?: me)?)(?: me)? (?:our|the|my) (?:band |duder )?(?:rules|memory rules|memory|voice|preferences|booking preferences)(?: (?:and|&) (?:band )?(?:memory|voice|preferences|rules))?(?: does duder remember)?$/i.test(value) || /^what does duder remember(?: about us)?$/i.test(value)) return { kind: "band_preferences" };
   const followUp = /^(?:please )?(?:prepare|draft|propose) (?:an? |the )?follow[- ]?up (?:for|with|to) (.+)$/i.exec(value);
   if (followUp?.[1]) return { kind: "follow_up", search: unquote(followUp[1]) };
   if (asksToPublishOrSchedule(value)) return { kind: "social_status" };

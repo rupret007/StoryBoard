@@ -1,3 +1,5 @@
+import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
+import { bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import {
@@ -228,6 +230,24 @@ export class AskStoryBoardService {
     const intent = askIntent(question);
     let read: Answer;
     switch (intent.kind) {
+      case "band_preferences": {
+        const context = await loadBandVoiceContext(this.prisma.client, artistId);
+        const p = context.preferences;
+        const lines = [
+          `Writing voice: ${p.writingVoice}`,
+          p.noDashes ? "No dashes or em dashes in drafts." : "Dashes are allowed.",
+          p.defaultSignOff && `Sign-off: ${p.defaultSignOff}`,
+          p.thingsToAvoid && `Avoid: ${p.thingsToAvoid}`,
+          p.minimumPay ? `Minimum pay: $${p.minimumPay}` : "No minimum pay set.",
+          p.blackoutDays.length && `Blackout days: ${p.blackoutDays.map(d => bandWeekdays[Number(d)] ?? d).join(", ")}`,
+          p.targetCities.length && `Target cities: ${p.targetCities.join(", ")}`,
+          p.targetGenres.length && `Target genres: ${p.targetGenres.join(", ")}`
+        ].filter(Boolean);
+        lines.push("Band memory", ...context.memoryRules.map(rule => rule.text));
+        if (!context.memoryRules.length) lines.push("No active rules yet.");
+        read = { answer: lines.join("\n"), evidence: [evidence("band_preferences", "Settings", "/settings#band-voice", "Band voice and memory", { type: "preferences" })] };
+        break;
+      }
       case "pending": read = await this.pending(artistId, intent.search, intent.alias, now); break;
       case "silence": read = await this.silence(artistId, intent.days, now); break;
       case "money": read = await this.money(artistId); break;
@@ -246,17 +266,20 @@ export class AskStoryBoardService {
       case "overview": read = await this.overview(artistId, question, now); break;
     }
     const facts = [...new Map(read.evidence.map((row) => [row.id, row])).values()].slice(0, ASK_EVIDENCE_LIMIT);
-    const provider = read.useProvider && facts.length
-      ? resolveAskProviderAnswer(await this.manager.answerRecordedQuestion(artistId, question, askProviderFacts(facts)), facts)
+    // Band voice applies to every answer, including the deterministic fallback when no model is configured.
+    const context = await loadBandVoiceContext(this.prisma.client, artistId);
+    const providerContext = read.useProvider && facts.length ? context : null;
+    const provider = providerContext
+      ? resolveAskProviderAnswer(await this.manager.answerRecordedQuestion(artistId, question, askProviderFacts(facts), bandVoicePromptLines(context)), facts)
       : null;
     const result: AskStoryBoardAnswer = {
-      bandName: artist.name, answer: provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
+      bandName: artist.name, answer: provider && context.preferences.noDashes ? stripDashesPreservingLinks(provider.answer) : provider?.answer ?? read.answer, citations: provider?.citations ?? askEvidenceLinks(facts),
       proposal: read.proposal ?? null, mode: provider ? "openai" : "deterministic"
     };
     await this.audit.log({
       artistId, aggregateType: "StoryBoardQuestion", aggregateId: randomUUID(), action: "manager.question_answered",
       actorLabel: operator.email, actorOperatorId: operator.id,
-      metadata: { question, answer: result.answer, mode: result.mode, intent: intent.kind, citations: result.citations.map((row) => row.id), proposal: result.proposal?.kind ?? null }
+      metadata: { question, ...(intent.kind === "band_preferences" ? {} : { answer: result.answer }), mode: result.mode, intent: intent.kind, citations: result.citations.map((row) => row.id), proposal: result.proposal?.kind ?? null }
     });
     return result;
   }

@@ -1,3 +1,5 @@
+import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
+import { applyBandVoiceToDraft } from "@storyboard/shared";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   bandTimeZone,
@@ -158,6 +160,6 @@ export class OutreachIntelligenceService {
     if (target.excluded || ["passed", "booked"].includes(target.stage)) {
       throw new BadRequestException(target.reason ?? "This conversation is closed.");
     }
-    return generateTailoredPitch(target, profile, window ? { window } : {});
+    return applyBandVoiceToDraft(generateTailoredPitch(target, profile, window ? { window } : {}), await loadBandVoiceContext(this.prisma.client, artistId));
   }
 }

@@ -74,6 +74,7 @@ async function seedRecords(db, artistId, operatorId) {
   await add("manager/initiatives", "managerInitiative", { title, workstream });
   await add("manager/decisions", "managerDecision", { title, workstream, options: [] });
   await add("manager/memory", "managerMemoryFact", { key: "test", value: name, sourceType: "manual" });
+  await add("band-memory", "bandMemoryRule", { text: name, createdByOperatorId: operatorId });
   await add("manager/social-weekly-plans", "socialWeeklyPlan", { weekStart: now, items: [] });
   await add("manager/social-analytics-snapshots", "socialAnalyticsSnapshot", { capturedAt: now, platform: "facebook", metrics: {} });
   await add("fans", "fan", { email, consent: true, consentAt: now });
@@ -90,6 +91,7 @@ async function seedRecords(db, artistId, operatorId) {
     "booking/opportunities": opportunity.id, "exports/events": event.id, eventId: event.id, bandMemberId, venueId: ids.venues
   });
   const patches = {
+    "/band-memory/:id": { enabled: false },
     "/assets/:id": { title }, "/booking-campaigns/:id": { name },
     "/booking-campaigns/:id/recipients/:recipientId": { outcomeNote: name },
     "/booking-opportunities/:id": { title },

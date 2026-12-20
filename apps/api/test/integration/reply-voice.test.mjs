@@ -230,3 +230,15 @@ test("networking isolates identical artist names and preserves pending copy afte
   assert.equal(beforeApproval.approvedAt, null);
   assert.equal(right.mailbox.messagesFor("sam@example.test").length, 0);
 });
+
+test("generated replies use the band's closing once and retain the member signature", async () => {
+  const ctx = await band("preferences");
+  const artistId = ctx.artist.id;
+  await ctx.voice.save(artistId, { signerOperatorId: ctx.owner.id, signerName: "Jeff", signOff: "Thanks", tone: "plain" }, actor(ctx));
+  await client.bandVoicePreferences.create({ data: { artistId, defaultSignOff: "See-you soon," } });
+  const reply = await campaignReply(ctx, "Example Room");
+  const result = await ctx.triage.prepareReply(artistId, reply.id, {}, ctx.owner.email, ctx.owner.id);
+  assert.match(result.preview.body, /\n\nSee you soon,\nJeff$/);
+  assert.doesNotMatch(result.preview.body, /[-—]|\nThanks,/);
+  assert.equal(ctx.mailbox.realProviderCalls, 0);
+});
