@@ -1,4 +1,4 @@
-import { PLAN_TIERS } from "@storyboard/shared";
+import { PLAN_TIERS } from "@/lib/plan-tiers";
 import { Check } from "lucide-react";
 
 export function PricingSection() {
@@ -33,7 +33,7 @@ export function PricingSection() {
       </div>
       <div className="mt-6 space-y-2 text-sm text-[var(--text-secondary)]">
         <p>Daily and token limits also apply. No extra usage charges.</p>
-        <p>Every send and post still needs your approval during beta.</p>
+        <p>New bands start in Approve first by default. Pro unlocks Auto within rules with daily caps, quiet hours, and one tap pause.</p>
         <p className="font-medium text-[var(--text-primary)]">Waitlist beta is free while we onboard early bands. Billing opens at launch.</p>
         <a className="inline-flex min-h-11 items-center font-semibold text-[var(--accent)] hover:underline" href="#waitlist">Join the waitlist</a>
       </div>
