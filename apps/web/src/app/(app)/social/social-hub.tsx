@@ -25,7 +25,8 @@ export function SocialHub({
   initial,
   connected,
   connectError,
-  pagePicker
+  pagePicker,
+  tab: requestedTab
 }: {
   artistId: string | null;
   canManage: boolean;
@@ -34,9 +35,12 @@ export function SocialHub({
   connected?: string | undefined;
   connectError?: string | undefined;
   pagePicker?: string | undefined;
+  /** Tab requested by a link such as a Controlled Automation receipt (?tab=inbox). */
+  tab?: string | undefined;
 }) {
   const [workspace, setWorkspace] = useState(initial);
-  const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : "compose");
+  const linkedTab = TABS.find(([id]) => id === requestedTab)?.[0];
+  const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : linkedTab ?? "compose");
   return (
     <div className="space-y-4">
       <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label="Social">

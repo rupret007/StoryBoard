@@ -196,3 +196,98 @@ test("the weakest caption and incoming comment both affect the audit preview", a
     assert.equal(recent.confidenceScore, decision.score.confidenceScore);
   }
 });
+
+test("settings audit summaries are plain English, never raw camelCase keys", async () => {
+  const { controller, audit } = fixture();
+  await controller.patch(owner, req(bandA), bandA, { socialPostsLevel: "AUTO_WITHIN_RULES", socialPostsDailyCap: 3, quietHoursEnd: 7 });
+  const { summary } = audit[0].metadata;
+  assert.match(summary, /^Changed Social posts level from Approve first to Auto within rules; Social posts daily cap from 5 to 3; Quiet hours end from 8 AM to 7 AM\.$/);
+  assert.doesNotMatch(summary, /[a-z][A-Z]|AUTO_WITHIN_RULES/);
+  await controller.pause(owner, req(bandA), bandA);
+  assert.equal(audit[1].metadata.summary, "Paused all automation.");
+});
+
+test("every receipt carries delivery, reason, and provenance that opens its source or says why not", async () => {
+  const { service, controller, client } = fixture();
+  await controller.patch(owner, req(bandA), bandA, {
+    bookingEmailRepliesLevel: "AUTO_WITHIN_RULES", socialPostsLevel: "AUTO_WITHIN_RULES", socialRepliesLevel: "AUTO_WITHIN_RULES",
+    quietHoursStart: 0, quietHoursEnd: 0
+  });
+  await service.recordAuto(client, bandA, "social_replies", { inboxItemId: "i1", draftId: "d1", delivery: "simulated", summary: "Auto replied (simulated delivery)." }, owner.id);
+  await service.recordAuto(client, bandA, "booking_email_replies", { replyId: "r1", delivery: "sent", summary: "Auto replied." }, owner.id);
+  await service.recordAuto(client, bandA, "social_posts", { postId: "p1", summary: "Auto posted." }, owner.id);
+  const decision = await service.decide(bandA, "social_posts", { isFinancialOrContractual: true }, new Date(), [{ text: "Thanks for coming out!" }]);
+  await service.recordHeld(client, bandA, "social_posts", decision, { postId: "p2", summary: "Held a post." });
+  await controller.pause(owner, req(bandA), bandA);
+
+  const [pause, held, post, booking, reply, settings] = (await controller.get(owner, req(bandA), bandA)).recent;
+  for (const row of [pause, settings]) {
+    assert.equal(row.provenance.sourceLabel, "Automation settings");
+    assert.equal(row.provenance.actionHref, null);
+    assert.equal(row.provenance.noLinkExplanation, "Band setting change. No message was sent.");
+    assert.equal(row.delivery, null);
+  }
+  assert.deepEqual([held.reason, held.provenance.sourceLabel, held.provenance.actionHref], ["escalation_hold", "Social planner", "/social"]);
+  assert.deepEqual([post.delivery, post.provenance.actionLabel, post.provenance.isSample], [null, "Open social planner", false]);
+  assert.deepEqual([booking.delivery, booking.provenance.sourceLabel, booking.provenance.actionHref, booking.provenance.actionLabel],
+    ["sent", "Booking inbox", "/booking-inbox", "Open booking inbox"]);
+  assert.deepEqual([reply.delivery, reply.provenance.sourceLabel, reply.provenance.actionHref], ["simulated", "Social inbox", "/social?tab=inbox"]);
+  assert.equal(reply.provenance.isSample, false, "simulated delivery is not sample data");
+  assert.equal(reply.provenance.sampleBadgeLabel, null);
+  for (const row of [pause, held, post, booking, reply, settings]) assert.equal(row.provenance.isExternal, false);
+});
+
+test("unknown hold reasons and delivery values never reach a receipt", async () => {
+  const { client, controller, service } = fixture();
+  await client.auditEvent.create({ data: { artistId: bandA, aggregateType: "band_automation", action: "automation.held",
+    metadata: { channel: "social_posts", reason: "rule_owner_missing", delivery: "maybe", summary: "Held." } } });
+  const [row] = (await controller.get(owner, req(bandA), bandA)).recent;
+  assert.equal(row.reason, null);
+  assert.equal(row.delivery, null);
+  assert.equal(row.provenance.sourceLabel, "Social planner");
+  assert.ok(service);
+});
+
+test("mock adapter runs read as simulated, and a hold never reports within_rules", async () => {
+  const { client, controller } = fixture();
+  const base = { artistId: bandA, aggregateType: "band_automation" };
+  await client.auditEvent.create({ data: { ...base, action: "automation.booking_reply.auto_sent",
+    metadata: { channel: "booking_email_replies", replyId: "r9", adapterMode: "mock", summary: "Auto replied to booking." } } });
+  await client.auditEvent.create({ data: { ...base, action: "automation.social_post.auto_published",
+    metadata: { channel: "social_posts", postId: "p9", adapterMode: "mock", summary: "Auto posted mock." } } });
+  await client.auditEvent.create({ data: { ...base, action: "automation.social_post.auto_published",
+    metadata: { channel: "social_posts", postId: "p10", adapterMode: "real", summary: "Auto posted real." } } });
+  await client.auditEvent.create({ data: { ...base, action: "automation.held",
+    metadata: { channel: "social_posts", postId: "p11", reason: "within_rules", summary: "Held a post: the owner who set Auto is no longer an owner." } } });
+  const recent = (await controller.get(owner, req(bandA), bandA)).recent;
+  const booking = recent.find((row) => row.action === "automation.booking_reply.auto_sent");
+  assert.equal(booking.delivery, "simulated", "booking replies go through mock Gmail");
+  assert.equal(booking.provenance.isSample, false, "a real booking reply through mock Gmail is not sample data");
+  assert.equal(recent.find((row) => row.summary?.includes("mock.")).delivery, "simulated");
+  assert.equal(recent.find((row) => row.summary?.includes("real.")).delivery, null, "real claims never say sent without a recorded delivery");
+  assert.equal(recent.find((row) => row.action === "automation.held").reason, null);
+});
+
+test("settings receipts keep the full multi-field summary", async () => {
+  const { controller } = fixture();
+  await controller.patch(owner, req(bandA), bandA, {
+    bookingEmailDailyCap: 4, socialPostsDailyCap: 2, socialRepliesDailyCap: 6, minConfidenceScore: 90, quietHoursStart: 21, quietHoursEnd: 7
+  });
+  const [row] = (await controller.get(owner, req(bandA), bandA)).recent;
+  assert.ok(row.summary.length > 200, "summary is longer than the old 200 character cut");
+  assert.match(row.summary, /Quiet hours end from 8 AM to 7 AM\.$/);
+});
+
+test("sample receipts keep their sample warning, and unconfirmed social posts never say Auto posted", async () => {
+  const { client, controller } = fixture();
+  const base = { artistId: bandA, aggregateType: "band_automation" };
+  await client.auditEvent.create({ data: { ...base, action: "automation.held",
+    metadata: { channel: "booking_email_replies", replyId: "r12", reason: "quiet_hours", recipientId: "demo-rcpt-hangar-nine", summary: "Held." } } });
+  await client.auditEvent.create({ data: { ...base, action: "automation.social_post.auto_published",
+    metadata: { channel: "social_posts", postId: "p12", adapterMode: "real", summary: 'Auto posted "Friday show" to instagram.' } } });
+  const recent = (await controller.get(owner, req(bandA), bandA)).recent;
+  const sample = recent.find((row) => row.action === "automation.held");
+  assert.equal(sample.provenance.isSample, true, "a held sample record still shows Sample data");
+  const post = recent.find((row) => row.action === "automation.social_post.auto_published");
+  assert.equal(post.summary, 'Approved for publishing by the Auto rule: "Friday show" to instagram.');
+});

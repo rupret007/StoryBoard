@@ -11,7 +11,7 @@ function one(value: string | string[] | undefined): string | undefined {
 export default async function SocialPage({
   searchParams
 }: {
-  searchParams: Promise<{ connected?: string | string[]; connectError?: string | string[]; pagePicker?: string | string[] }>;
+  searchParams: Promise<{ connected?: string | string[]; connectError?: string | string[]; pagePicker?: string | string[]; tab?: string | string[] }>;
 }) {
   const query = await searchParams;
   let workspace: SocialWorkspace | null = null;
@@ -54,6 +54,7 @@ export default async function SocialPage({
           connected={one(query.connected)}
           connectError={one(query.connectError)}
           pagePicker={one(query.pagePicker)}
+          tab={one(query.tab)}
         />
       )}
     </div>

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requiresHumanEscalation } from "./booking-agent-policy";
+import type { RecordProvenance } from "./provenance";
 import { instantToDateTimeLocal, isValidIanaTimeZone } from "./zoned-date-time";
 
 /**
@@ -259,7 +260,21 @@ export type AutomationRecentAction = {
   confidenceScore?: number;
   riskReasons?: string[];
   summary: string;
+  /** Live or simulated delivery, when the run recorded it. */
+  delivery?: AutomationDelivery | null;
+  /** Why a run was held, when the receipt is a hold. */
+  reason?: AutomationDecisionReason | null;
+  /** Where the receipt came from and where it opens, or why it has no link. */
+  provenance?: RecordProvenance | null;
 };
+
+export type AutomationDelivery = "sent" | "simulated";
+
+export const automationDecisionReasons = Object.keys(automationReasonCopy) as AutomationDecisionReason[];
+
+export function isAutomationDecisionReason(value: unknown): value is AutomationDecisionReason {
+  return typeof value === "string" && Object.hasOwn(automationReasonCopy, value);
+}
 
 export type BandAutomationView = {
   artistId: string;
@@ -279,6 +294,163 @@ export function diffAutomationSettings(before: BandAutomationSettings, after: Ba
     if (before[key] !== after[key]) changes[key] = { before: before[key], after: after[key] };
   }
   return changes;
+}
+
+/** Plain-English names for every settings field, so audit copy never shows camelCase keys. */
+export const automationSettingLabels: Record<keyof BandAutomationSettings, string> = {
+  pausedAll: "Pause all",
+  minConfidenceScore: "Minimum confidence score",
+  bookingEmailRepliesLevel: "Booking email replies level",
+  bookingEmailDailyCap: "Booking email replies daily cap",
+  socialPostsLevel: "Social posts level",
+  socialPostsDailyCap: "Social posts daily cap",
+  socialRepliesLevel: "Social replies level",
+  socialRepliesDailyCap: "Social replies daily cap",
+  quietHoursStart: "Quiet hours start",
+  quietHoursEnd: "Quiet hours end",
+  timeZone: "Time zone"
+};
+
+function automationHourLabel(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function automationSettingValue(key: string, value: unknown): string {
+  if (typeof value === "string" && (automationLevels as readonly string[]).includes(value)) {
+    return automationLevelCopy[value as AutomationLevel].label;
+  }
+  if (key === "pausedAll" && typeof value === "boolean") return value ? "on" : "off";
+  if ((key === "quietHoursStart" || key === "quietHoursEnd") && typeof value === "number") return automationHourLabel(value);
+  if (key === "minConfidenceScore" && typeof value === "number") return `${value}/100`;
+  if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return String(value);
+  return "unset";
+}
+
+/** Plain-English label for one settings field. Unknown keys are split into words. */
+export function formatAutomationSettingLabel(key: string): string {
+  if (Object.hasOwn(automationSettingLabels, key)) return automationSettingLabels[key as keyof BandAutomationSettings];
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_.]+/g, " ").trim().toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Setting";
+}
+
+/**
+ * One-line, plain-English summary of a settings diff for the audit log, e.g.
+ * "Changed Social posts level from Approve first to Auto within rules."
+ */
+export function formatAutomationChangesSummary(changes: Record<string, { before: unknown; after: unknown }>): string {
+  const parts = Object.entries(changes).map(([key, { before, after }]) =>
+    `${formatAutomationSettingLabel(key)} from ${automationSettingValue(key, before)} to ${automationSettingValue(key, after)}`);
+  if (!parts.length) return "No settings changed.";
+  return `Changed ${parts.join("; ")}.`;
+}
+
+/** Plain-English copy for the risk reasons `scoreAutomationCandidate` emits. */
+export const automationRiskReasonCopy: Record<string, string> = {
+  financial_or_contractual: "Mentions money or a contract",
+  dispute_or_negative_sentiment: "Dispute or upset tone",
+  spam_or_phishing: "Looks like spam or phishing",
+  opt_out: "Asked not to be contacted",
+  short_or_ambiguous: "Too short or unclear",
+  limited_context: "Not much context",
+  missing_venue: "No venue on file",
+  missing_date: "No date on file"
+};
+
+/** Plain-English label for one risk reason. Unknown codes are turned into words, never shown raw. */
+export function formatAutomationRiskReason(reason: string): string {
+  if (Object.hasOwn(automationRiskReasonCopy, reason)) return automationRiskReasonCopy[reason]!;
+  const words = String(reason).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_.\-]+/g, " ").trim().toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Needs a look";
+}
+
+/** Plain-English summary of which channels can send on their own right now. */
+export function automationTopBannerCopy(state: Pick<ReturnType<typeof describeAutomationState>, "top" | "autoChannels" | "channels">) {
+  if (state.top === "paused") return { title: "All automation paused", detail: "Automatic runs are suspended on every channel. After you resume, eligible items can run on their own again." };
+  if (state.top === "human_only") return { title: "Human approval on all channels", detail: "Nothing sends on its own. Pause all locks automation if you need it off for sure." };
+  const total = state.channels.length;
+  const sending = state.channels.filter((channel) => channel.autoSending).length;
+  if (sending === 0) return { title: `Auto set on ${state.autoChannels} of ${total} channels, none sending right now`, detail: "Every Auto channel is held by the daily cap or quiet hours, so items wait for a person right now. Pause stops every auto run right away." };
+  const title = `Auto active on ${state.autoChannels} of ${total} channels`;
+  if (sending === state.autoChannels) return { title, detail: "Routine items on Auto channels send on their own. Pause stops every auto run right away." };
+  return { title, detail: `${sending} of ${state.autoChannels} Auto channels can send on their own right now. The rest are held by the daily cap or quiet hours. Pause stops every auto run right away.` };
+}
+
+export type AutomationChannelStateKind = "paused" | "draft_only" | "approve_first" | "cap_reached" | "quiet_hours" | "auto_active";
+
+export type AutomationChannelState = {
+  channel: AutomationChannel;
+  level: AutomationLevel;
+  state: AutomationChannelStateKind;
+  /** Short badge copy. */
+  label: string;
+  /** What will and will not go out on its own. */
+  explanation: string;
+  used: number;
+  cap: number;
+  remaining: number;
+  /** True only when this channel can send on its own right now. */
+  autoSending: boolean;
+};
+
+/**
+ * Effective state of one channel right now. Precedence follows the evaluator:
+ * Draft only, then Pause all, then Approve first, then the daily cap, then quiet hours.
+ */
+export function describeAutomationChannelState(input: {
+  settings: BandAutomationSettings;
+  channel: AutomationChannel;
+  todayAutoCount: number;
+  inQuietHours: boolean;
+}): AutomationChannelState {
+  const { settings, channel } = input;
+  const level = automationChannelLevel(settings, channel);
+  const cap = automationChannelCap(settings, channel);
+  // The evaluator fails closed on an invalid count (daily_cap_reached), so the display does too.
+  const countValid = Number.isSafeInteger(input.todayAutoCount) && input.todayAutoCount >= 0;
+  const used = countValid ? input.todayAutoCount : 0;
+  const remaining = countValid ? Math.max(0, cap - used) : 0;
+  const routine = automationChannelCopy[channel].routine.replace(/\.$/, "").toLowerCase();
+  const base = { channel, level, used, cap, remaining };
+  if (level === "DRAFT_ONLY") {
+    return { ...base, state: "draft_only", label: "Draft only", autoSending: false,
+      explanation: "Duder drafts here. Nothing is queued or sent, not even after a tap." };
+  }
+  if (settings.pausedAll) {
+    return { ...base, state: "paused", label: "Paused", autoSending: false,
+      explanation: "Pause all is on. Nothing sends on its own. Drafts wait in Approvals for you." };
+  }
+  if (level === "APPROVE_FIRST") {
+    return { ...base, state: "approve_first", label: "Approve first", autoSending: false,
+      explanation: "Nothing sends on its own. Each draft waits in Approvals until you tap send." };
+  }
+  if (remaining === 0) {
+    return { ...base, state: "cap_reached", label: "Cap reached", autoSending: false,
+      explanation: "Daily cap reached. New items today wait for a person to review. Nothing sends on its own until the cap resets tomorrow." };
+  }
+  if (input.inQuietHours) {
+    return { ...base, state: "quiet_hours", label: "Quiet hours", autoSending: false,
+      explanation: "Quiet hours are on. Items wait for a person to review instead of sending on their own." };
+  }
+  return { ...base, state: "auto_active", label: "Auto within rules", autoSending: true,
+    explanation: `Sends on its own: ${routine}. Never on its own: money, contracts, disputes, opt-outs, or anything unclear.` };
+}
+
+/** Per-channel states plus whether any channel can send on its own right now. */
+export function describeAutomationState(view: Pick<BandAutomationView, "settings" | "today" | "inQuietHours">) {
+  const channels = automationChannels.map((channel) => describeAutomationChannelState({
+    settings: view.settings, channel, todayAutoCount: view.today[channel] ?? 0, inQuietHours: view.inQuietHours
+  }));
+  const autoChannels = channels.filter((state) => state.level === "AUTO_WITHIN_RULES").length;
+  const top = view.settings.pausedAll ? "paused" as const : autoChannels > 0 ? "auto_active" as const : "human_only" as const;
+  return {
+    channels,
+    top,
+    /** Channels whose dial is set to Auto within rules. */
+    autoChannels,
+    anyAutoSending: channels.some((state) => state.autoSending),
+    usedToday: channels.reduce((sum, state) => sum + state.used, 0)
+  };
 }
 
 /** Social reply messages that only a person should answer. */
