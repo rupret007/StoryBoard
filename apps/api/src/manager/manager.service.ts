@@ -31,7 +31,7 @@ import {
 } from "./manager-intelligence";
 import { calibrateManagerChatResult, deterministicManagerEvidenceHealth, managerEvidenceAreaForQuestion } from "./manager-evidence-health";
 import { MANAGER_PROMPT_VERSION, runManagerEvaluation } from "./manager-evaluation";
-import { MANAGER_PLAN_TEMPLATE_VERSION, managerPlanTemplate } from "./manager-plan";
+import { MANAGER_PLAN_TEMPLATE_VERSION, buildManagerWeeklyPlan, managerPlanTemplate } from "./manager-plan";
 import { deterministicShowReadiness } from "../operations/event-readiness";
 import { deterministicEventDayOf } from "../operations/event-day-of";
 import { deterministicProjectReadiness, PROJECT_PLAN_VERSION, projectPlanTemplate } from "../operations/project-plan";
@@ -48,10 +48,10 @@ import { managerScheduleKey, managerScheduleSlot } from "./manager-schedule";
 import { managerFullProviderContextEnabled, managerProviderContextPolicy, managerRunFullContextSourceBinding, projectManagerMemoryForProvider } from "./manager-provider-context";
 import { deterministicManagerKnowledgeHealth, isProfileBackedMemoryKey, managerProfileMemoryValues, projectManagerMemoryForReasoning } from "./manager-knowledge-health";
 import { deterministicManagerGoalMeasurement, deterministicManagerGoalMeasurements } from "./manager-goal-measurement";
-import { MANAGER_MEMORY_CAPTURE_POLICY_VERSION, managerMemoryCaptureMatches, managerMemoryCapturePolicy } from "./manager-memory-capture";
+import { MANAGER_MEMORY_CAPTURE_POLICY_VERSION, managerMemoryCaptureMatches, managerMemoryCapturePolicy, managerMemoryReviewQueue } from "./manager-memory-capture";
 import { MANAGER_COACHING_POLICY_VERSION, managerCoachingTopics, managerUnrecognizedCoachingTopic } from "./manager-coaching";
 import { currentManagerMemberCheckIn, deterministicManagerTeamLoad, managerTaskMayReceiveAssignment } from "./manager-team-load";
-import { deterministicManagerWorkSequence, managerQuestionAsksAboutWorkSequence } from "./manager-work-sequence";
+import { deterministicManagerWorkSequence, managerQuestionAsksAboutWorkSequence, managerWeeklyFocusTasks } from "./manager-work-sequence";
 import { deterministicManagerGoalPath, managerQuestionAsksAboutGoalPath } from "./manager-goal-path";
 import { deterministicManagerGoalTarget, MANAGER_GOAL_TARGET_POLICY_VERSION } from "./manager-goal-target";
 import { MANAGER_CONVERSATION_CONTINUITY_POLICY_VERSION, resolveManagerConversationContinuity } from "./manager-conversation-continuity";
@@ -935,7 +935,7 @@ export class ManagerService {
     return deterministicManagerCommitmentHealth(tasks);
   }
 
-  async workSequence(artistId: string) {
+  async workSequence(artistId: string, now = new Date()) {
     const tasks = await this.prisma.client.task.findMany({
       where: { artistId },
       select: {
@@ -952,7 +952,23 @@ export class ManagerService {
       orderBy: [{ dueAt: "asc" }, { updatedAt: "asc" }],
       take: 500
     });
-    return deterministicManagerWorkSequence(tasks);
+    return deterministicManagerWorkSequence(tasks, now);
+  }
+
+  /** This week's drafts to pitch, follow up, and post, plus focus tasks and unconfirmed memory. Read only. */
+  async weeklyPlan(artistId: string, now = new Date()) {
+    const [approvals, sequence, facts] = await Promise.all([
+      this.prisma.client.approvalRequest.findMany({
+        where: { artistId, status: { in: ["pending", "proposed"] }, actionType: { in: ["outbound_email_batch", "outbound_email_send_batch", "social_post_batch"] } },
+        select: { id: true, title: true, actionType: true, payload: true, createdAt: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 200
+      }),
+      this.workSequence(artistId, now),
+      this.prisma.client.managerMemoryFact.findMany({ where: { artistId, archivedAt: null, confirmedAt: null, sensitivity: "normal" }, orderBy: { updatedAt: "desc" }, take: 50 })
+    ]);
+    const plan = buildManagerWeeklyPlan({ candidates: approvals.map((row) => ({ approvalId: row.id, title: row.title, actionType: row.actionType, payload: row.payload, createdAt: row.createdAt })), now });
+    return { ...plan, focusTasks: managerWeeklyFocusTasks(sequence), memoryToReview: managerMemoryReviewQueue(facts) };
   }
 
   async plan(artistId: string) {

@@ -35,4 +35,7 @@ test("browser environment selects only mock adapters and disables provider autom
   assert.equal(env.GMAIL_REPLY_SYNC_ENABLED, false);
   assert.equal(env.BOOKING_ADVISOR_AUTOMATION_ENABLED, false);
   assert.equal(env.ENABLE_QUEUE_WORKER, "false");
+  assert.equal(env.SYSTEM_MAIL_HTTP_URL, undefined);
+  assert.equal(env.SYSTEM_MAIL_HTTP_TOKEN, undefined);
+  assert.equal(env.SYSTEM_MAIL_FROM, undefined);
 });

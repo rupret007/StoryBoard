@@ -25,9 +25,15 @@ import {
 import { DATE_SLATE_HOLD_ACTION } from "../booking/date-slate-hold";
 import { AnalyticsService } from "../observability/analytics.service";
 import { presentApprovalResponse } from "./approval-response";
+import { randomUUID } from "node:crypto";
+import { APPROVAL_BATCH_MAX_ITEMS } from "./approval-batch";
 import { ApprovalsService } from "./approvals.service";
 import { approvalReconciliationInputSchema } from "./approval-reconciliation";
 
+const batchApproveSchema = z.object({
+  approvalIds: z.array(z.string().trim().min(1).max(64)).min(1).max(APPROVAL_BATCH_MAX_ITEMS),
+  batchKey: z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/).optional()
+}).strict();
 const approvalStatusSchema = z.nativeEnum(ApprovalStatus);
 const listPaginationSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -191,6 +197,28 @@ export class ApprovalsController {
       operator.email,
       operator.id
     ));
+  }
+
+  /** Approve up to 25 drafts, each on its own. Per-item results report partial failure. Never sends. */
+  @Post("batch-approve")
+  async batchApprove(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator.id, req, artistHeader);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    const parsed = batchApproveSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const result = await this.approvals.approveBatch(
+      artistId,
+      parsed.data.approvalIds,
+      parsed.data.batchKey ?? randomUUID(),
+      operator.email,
+      operator.id
+    );
+    return result;
   }
 
   @Post(":id/approve")

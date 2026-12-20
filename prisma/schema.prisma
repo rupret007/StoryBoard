@@ -156,6 +156,7 @@ enum InviteDeliveryChannel {
   mock
   skipped
   failed
+  system_mail
 }
 
 enum WorkflowNotificationKind {
@@ -547,6 +548,7 @@ model Operator {
   bookingAgentSettingsUpdated       BookingAgentSettings[]
   socialPostsCreated                SocialPost[]                 @relation("SocialPostCreator")
   bandAutomationSettingsUpdated     BandAutomationSettings[]     @relation("BandAutomationSettingsUpdater")
+  notificationPreference            NotificationPreference?
 }
 
 model ArtistMembership {
@@ -3080,4 +3082,19 @@ model WaitlistSignup {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   @@map("waitlist_signups")
+}
+
+/// Per-operator preferences for BandDuder system email (separate from any band Gmail).
+/// The unsubscribe token is opaque: only its SHA-256 hash is stored here.
+model NotificationPreference {
+  id                   String    @id @default(cuid())
+  operatorId           String    @unique
+  productUpdates       Boolean   @default(true)
+  weeklyDigest         Boolean   @default(true)
+  unsubscribeTokenHash String    @unique
+  tokenVersion         Int       @default(1)
+  unsubscribedAt       DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  operator             Operator  @relation(fields: [operatorId], references: [id], onDelete: Cascade)
 }

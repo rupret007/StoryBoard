@@ -29,6 +29,31 @@ type Turn = {
 
 type Escalation = { id: string; status: string };
 
+type WeeklyPlanItem = { approvalId: string; kind: string; title: string; ownerOnly: boolean };
+type WeeklyPlan = {
+  headline: string;
+  sections: { kind: string; label: string; later: number; items: WeeklyPlanItem[] }[];
+  approvalIds: string[];
+  focusTasks: { taskId: string; title: string; overdue: boolean }[];
+};
+type BatchResult = {
+  approved: number;
+  alreadyApproved: number;
+  results: { approvalId: string; outcome: string; message?: string }[];
+};
+type MemoryFact = { id: string; key: string; value: unknown; confirmedAt: string | null; sourceType: string };
+
+function memoryFactText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(memoryFactText).filter(Boolean).join(", ");
+  if (value && typeof value === "object") {
+    return Object.entries(value)
+      .filter(([, entry]) => entry != null)
+      .map(([field, entry]) => `${field.replaceAll("_", " ")}: ${memoryFactText(entry)}`)
+      .join(" · ");
+  }
+  return value == null ? "" : String(value);
+}
+
 function canAsk(role: string) {
   return role === "owner" || role === "member";
 }
@@ -50,6 +75,10 @@ export function AskManagerDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<string | null>(null);
+  const [plan, setPlan] = useState<WeeklyPlan | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchNote, setBatchNote] = useState<string | null>(null);
+  const [memory, setMemory] = useState<MemoryFact[] | null>(null);
   const asking = canAsk(membershipRole);
   const owner = membershipRole === "owner";
 
@@ -141,6 +170,81 @@ export function AskManagerDrawer({
     }
   }
 
+  async function loadPlan() {
+    if (!artistId || busy || !asking) return;
+    setBusy(true);
+    setError(null);
+    setBatchNote(null);
+    try {
+      const loaded = await scopedApiFetch(artistId)<WeeklyPlan>("/manager/weekly-plan");
+      setPlan(loaded);
+      setSelected(new Set(loaded.sections.flatMap((section) => section.items.filter((item) => !item.ownerOnly || owner).map((item) => item.approvalId))));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The weekly plan could not load.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approveSelected() {
+    if (!artistId || busy || !asking || !plan || !selected.size) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await scopedApiFetch(artistId)<BatchResult>("/approvals/batch-approve", {
+        method: "POST",
+        json: { approvalIds: [...selected] }
+      });
+      const done = result.approved + result.alreadyApproved;
+      const problems = result.results.filter((item) => item.outcome !== "approved" && item.outcome !== "already_approved");
+      const titles = new Map(plan.sections.flatMap((section) => section.items.map((item) => [item.approvalId, item.title] as const)));
+      const errors = problems.map((item) => `${titles.get(item.approvalId) ?? "Draft"}: ${item.message ?? item.outcome}`);
+      setBatchNote([`${done} approved. Nothing was sent or posted.`, ...errors].join(" "));
+      const approved = new Set(result.results.filter((item) => item.outcome === "approved" || item.outcome === "already_approved").map((item) => item.approvalId));
+      const remaining = plan.approvalIds.filter((id) => !approved.has(id));
+      setPlan({
+        ...plan,
+        headline: remaining.length ? `${remaining.length} still waiting for review.` : "All items in this plan were approved.",
+        sections: plan.sections.map((section) => ({ ...section, items: section.items.filter((item) => !approved.has(item.approvalId)) })),
+        approvalIds: remaining
+      });
+      setSelected(new Set(problems.map((item) => item.approvalId)));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "The batch could not be approved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadMemory() {
+    if (!artistId || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setMemory(await scopedApiFetch(artistId)<MemoryFact[]>("/manager/memory"));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Memory could not load.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeMemory(id: string, change: { confirmed?: boolean; archived?: boolean }) {
+    if (!artistId || busy || !asking) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await scopedApiFetch(artistId)<MemoryFact>(`/manager/memory/${encodeURIComponent(id)}`, { method: "PATCH", json: change });
+      setMemory((current) => current
+        ? change.archived ? current.filter((fact) => fact.id !== id) : current.map((fact) => fact.id === id ? { ...fact, confirmedAt: updated.confirmedAt } : fact)
+        : current);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That memory could not be changed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function sendToGrok(turn: Turn) {
     if (!artistId || busy || !asking) return;
     const question = [...turns].reverse().find((item) => item.role === "user")?.text ?? turn.text;
@@ -227,6 +331,92 @@ export function AskManagerDrawer({
                 ))}
               </div>
             ) : null}
+            {asking ? (
+              <section aria-label="Weekly plan" className="rounded-xl border border-[var(--border)] p-3" data-testid="weekly-plan">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Weekly plan</h3>
+                  <button type="button" className="sb-btn-secondary min-h-11" disabled={busy || !artistId} onClick={() => void loadPlan()}>
+                    {plan ? "Refresh plan" : "Plan my week"}
+                  </button>
+                </div>
+                {plan ? (
+                  <div className="mt-3 space-y-3">
+                    <p className="text-sm text-[var(--text-primary)]">{plan.headline}</p>
+                    {plan.sections.filter((section) => section.items.length).map((section) => (
+                      <fieldset key={section.kind} className="min-w-0">
+                        <legend className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{section.label}</legend>
+                        <ul className="mt-1 space-y-1">
+                          {section.items.map((item) => {
+                            const locked = item.ownerOnly && !owner;
+                            return (
+                              <li key={item.approvalId}>
+                                <label className="flex min-h-11 items-center gap-2 text-sm">
+                                  <input
+                                    type="checkbox"
+                                    className="h-5 w-5 shrink-0"
+                                    checked={selected.has(item.approvalId)}
+                                    disabled={busy || locked}
+                                    onChange={(event) => setSelected((current) => {
+                                      const next = new Set(current);
+                                      if (event.target.checked) next.add(item.approvalId); else next.delete(item.approvalId);
+                                      return next;
+                                    })}
+                                  />
+                                  <span className="min-w-0 wrap-anywhere">{item.title}{locked ? " (owner approves)" : ""}</span>
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {section.later ? <p className="text-xs text-[var(--text-muted)]">{section.later} more waiting for a later week.</p> : null}
+                      </fieldset>
+                    ))}
+                    {plan.focusTasks.length ? (
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Do next</p>
+                        <ul className="mt-1 list-disc pl-5 text-sm wrap-anywhere">
+                          {plan.focusTasks.map((task) => <li key={task.taskId}>{task.title}{task.overdue ? " (overdue)" : ""}</li>)}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {plan.approvalIds.length ? (
+                      <button type="button" className="sb-btn-primary min-h-11" disabled={busy || !selected.size} onClick={() => void approveSelected()}>
+                        Approve {selected.size} selected
+                      </button>
+                    ) : null}
+                    <p className="text-xs text-[var(--text-secondary)]">Approving records your decision on each draft. Nothing is sent or posted by this step.</p>
+                  </div>
+                ) : null}
+                {batchNote ? <p role="status" className="mt-2 text-sm wrap-anywhere text-[var(--text-secondary)]">{batchNote}</p> : null}
+              </section>
+            ) : null}
+            <section aria-label="What Duder remembers" className="rounded-xl border border-[var(--border)] p-3" data-testid="memory-review">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">What Duder remembers</h3>
+                <button type="button" className="sb-btn-secondary min-h-11" disabled={busy || !artistId} onClick={() => void loadMemory()}>
+                  {memory ? "Refresh" : "Review memory"}
+                </button>
+              </div>
+              {memory ? (
+                memory.length ? (
+                  <ul className="mt-3 space-y-2">
+                    {memory.map((fact) => (
+                      <li key={fact.id} className="rounded-lg border border-[var(--border)] p-2">
+                        {fact.sourceType === "operating_profile" ? <p className="sb-label">Band profile · {fact.key.replaceAll("_", " ")}</p> : null}
+                        <p className="wrap-anywhere text-sm">{memoryFactText(fact.value) || "Not specified"}</p>
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">{fact.confirmedAt ? "Confirmed" : "Not confirmed yet"}</p>
+                        {asking && fact.sourceType !== "operating_profile" ? (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {!fact.confirmedAt ? <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => void changeMemory(fact.id, { confirmed: true })}>Confirm</button> : null}
+                            <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => void changeMemory(fact.id, { archived: true })}>Forget</button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="mt-2 text-sm text-[var(--text-secondary)]">No saved facts to review.{asking ? " Ask Duder to remember a band fact to add one." : ""}</p>
+              ) : null}
+            </section>
             {turns.map((turn) => (
               <article key={turn.id} className={`rounded-xl border p-3 ${turn.role === "user" ? "border-[var(--border)] bg-[var(--surface-0)]" : "border-[var(--accent)]/30 bg-[var(--accent-muted)]"}`}>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">{turn.role === "user" ? "You" : "Duder"}</p>

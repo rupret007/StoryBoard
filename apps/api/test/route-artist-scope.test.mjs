@@ -15,3 +15,14 @@ test("every controller route resolves membership or has an explicit public/platf
   for (const route of routes) t.diagnostic(`${route.key} — ${route.exempt ? "public/platform" : route.scoped ? "membership" : "MISSING"}`);
   assert.deepEqual(missing.map(({ key }) => key), []);
 });
+
+test("weekly decisions require band membership and system mail routes have exact platform exemptions", () => {
+  const inventory = new Map(routes.map((route) => [route.key, route]));
+  for (const key of ["GET /manager/weekly-plan", "POST /approvals/batch-approve"]) {
+    assert.equal(inventory.get(key)?.scoped, true, key);
+    assert.equal(inventory.get(key)?.exempt, false, key);
+  }
+  for (const key of ["GET /notification-preferences", "PATCH /notification-preferences", "GET /public/unsubscribe", "POST /public/unsubscribe"]) {
+    assert.equal(inventory.get(key)?.exempt, true, key);
+  }
+});

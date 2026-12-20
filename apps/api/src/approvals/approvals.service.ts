@@ -70,6 +70,7 @@ import { applyStageSignal } from "../booking/stage-automation";
 import { assertVenueHoldCanConfirm } from "../booking/venue-hold-review";
 import { StoryboardQueueService } from "../queue/storyboard-queue.service";
 import { assertSocialOwner } from "../social/social-owner";
+import { approveApprovalBatch } from "./approval-batch";
 import type { SocialPublisherPort } from "../social/social-publisher";
 import { SOCIAL_SERVICE } from "../social/social.tokens";
 import {
@@ -1963,7 +1964,7 @@ export class ApprovalsService {
     id: string,
     actorLabel: string,
     actorOperatorId?: string | null,
-    options?: { send: boolean }
+    options?: { send: boolean; batchKey?: string }
   ) {
     const approvalRow = await this.get(artistId, id);
     // A campaign pitch whose saved payload cannot be executed stays pending, so
@@ -2022,7 +2023,11 @@ export class ApprovalsService {
           action: "approval.approved",
           actorLabel,
           actorOperatorId: actorOperatorId ?? null,
-          metadata: { actionType: row.actionType, ...(row.actionType === "social_post_batch" ? { ownerApproved: true } : {}) }
+          metadata: {
+            actionType: row.actionType,
+            ...(options?.batchKey ? { batchKey: options.batchKey } : {}),
+            ...(row.actionType === "social_post_batch" ? { ownerApproved: true } : {})
+          }
         }
       });
       await this.reconcileApprovalRecommendation(
@@ -2042,6 +2047,30 @@ export class ApprovalsService {
     }
     if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "approved");
     return updated;
+  }
+
+  /**
+   * Approve several drafts one by one. Every item goes through the same single
+   * approval path (role checks, band scope, audit) and gets its own batch audit
+   * record. Nothing is sent: a batch can only record a person's approval.
+   */
+  approveBatch(artistId: string, approvalIds: readonly string[], batchKey: string, actorLabel: string, actorOperatorId: string) {
+    return approveApprovalBatch(approvalIds, batchKey, {
+      load: (id) => this.prisma.client.approvalRequest.findFirst({ where: { id, artistId }, select: { id: true, status: true, actionType: true } }),
+      approveOne: (id, key) => this.approve(artistId, id, actorLabel, actorOperatorId, { send: false, batchKey: key }),
+      audit: async ({ approvalId, action, severity, metadata }) => {
+        await this.audit.log({
+          artistId,
+          severity: severity === "warning" ? AuditSeverity.warning : AuditSeverity.info,
+          aggregateType: "ApprovalRequest",
+          aggregateId: approvalId,
+          action,
+          actorLabel,
+          actorOperatorId,
+          metadata
+        });
+      }
+    });
   }
 
   /** Closes a hold request whose night or venue no longer fits. Expired, not rejected: nobody said no. */

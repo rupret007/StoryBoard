@@ -166,3 +166,22 @@ test("POST /manager/assistant returns 429 once the operator rate limit is exceed
   assert.equal((await call("op-2")).answer, "Next show is Friday.");
   assert.equal(replies, 3);
 });
+
+test("asking Duder for the weekly plan reads the open band and offers review links without executing", async () => {
+  const service = new serviceMod.ManagerAssistantService({}, {}, {
+    weeklyPlan: async (artistId) => {
+      assert.equal(artistId, "band-1");
+      return {
+        headline: "Post this one.",
+        sections: [{ label: "Posts", items: [{ approvalId: "post-1", title: "Friday show", ownerOnly: true }] }],
+        focusTasks: [{ title: "Confirm the venue" }]
+      };
+    }
+  });
+  const reply = await service.reply("band-1", operator, { message: "What is the plan for this week?" }, false);
+  assert.equal(reply.mode, "deterministic");
+  assert.match(reply.answer, /Post this one\.\nDo next: Confirm the venue/);
+  assert.deepEqual(reply.records, [{ id: "post-1", label: "Posts: Friday show (owner approves)", href: "/approvals#approval-post-1" }]);
+  assert.deepEqual(reply.proposals, []);
+  assert.equal(route.classifyManagerAssistant("Remember that our weekly plan starts Monday").route, "chat");
+});

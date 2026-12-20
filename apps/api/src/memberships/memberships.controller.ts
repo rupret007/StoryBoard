@@ -63,6 +63,7 @@ export class MembershipsController {
       artistId?: string;
       email?: string;
       role?: ArtistMembershipRole;
+      sendViaSystemMail?: boolean;
     },
     @CurrentOperator() operator: RequestOperator
   ) {
@@ -78,12 +79,14 @@ export class MembershipsController {
       email,
       role,
       actorOperatorId: operator.id,
-      actorLabel: operator.email
+      actorLabel: operator.email,
+      sendViaSystemMail: body.sendViaSystemMail === true
     });
     const webUrl = this.config.getOrThrow<string>("WEB_URL");
     const acceptPath = `/onboarding?invite=${encodeURIComponent(created.token)}`;
     return {
       inviteId: created.inviteId,
+      ...(created.deliveryChannel ? { deliveryChannel: created.deliveryChannel } : {}),
       token: created.token,
       expiresAt: created.expiresAt.toISOString(),
       acceptUrl: `${webUrl.replace(/\/$/, "")}${acceptPath}`

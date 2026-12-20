@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isProfileBackedMemoryKey } from "./manager-knowledge-health";
 import { resolveManagerWriteClaim } from "./manager-write-claim";
 
 export type ManagerMemoryCaptureAssessment = {
@@ -87,4 +88,41 @@ export function managerMemoryCapturePolicy(question: string) {
 export function managerMemoryCaptureMatches(question: string, action: { key: string; label: string; value: string }) {
   const assessment = assessManagerMemoryCapture(question);
   return assessment.status === "ready" && assessment.key === action.key && assessment.label === action.label && assessment.value === action.value;
+}
+
+export type ManagerMemoryReviewItem = {
+  id: string;
+  key: string;
+  text: string;
+  sourceType: string;
+  updatedAt: string;
+};
+
+type ReviewableMemoryFact = {
+  id: string;
+  key: string;
+  value: unknown;
+  sourceType: string;
+  sensitivity: string;
+  confirmedAt: Date | null;
+  archivedAt: Date | null;
+  updatedAt: Date;
+};
+
+function memoryText(value: unknown) {
+  if (typeof value === "string") return value;
+  const serialized = JSON.stringify(value);
+  return typeof serialized === "string" ? serialized : "";
+}
+
+/**
+ * Facts Duder remembered but a person has not confirmed. Profile-backed facts,
+ * sensitive facts, and archived facts never enter the review queue.
+ */
+export function managerMemoryReviewQueue(facts: ReviewableMemoryFact[], limit = 10): ManagerMemoryReviewItem[] {
+  return facts
+    .filter((fact) => !fact.confirmedAt && !fact.archivedAt && fact.sensitivity === "normal" && fact.sourceType !== "operating_profile" && !isProfileBackedMemoryKey(fact.key))
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || a.id.localeCompare(b.id))
+    .slice(0, limit)
+    .map((fact) => ({ id: fact.id, key: fact.key, text: memoryText(fact.value).slice(0, 500), sourceType: fact.sourceType, updatedAt: fact.updatedAt.toISOString() }));
 }
