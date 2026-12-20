@@ -16,7 +16,10 @@ test("social execution will not re-send or erase a platform id", () => {
   assert.match(execution, /action: "approval.approved", actorOperatorId: \{ not: null \}/);
   assert.match(execution, /const claim = await this.prisma.client.socialPost.updateMany/);
   assert.match(execution, /if \(claim.count !== 1\) throw new BadRequestException/);
-  assert.match(execution, /const claimed = await tx.socialPostTarget.updateMany\(\{\s*where: \{ id: row.id, postId: post.id, status: \{ in: \["draft", "pending"\] \}, externalPostId: null \}/);
+  assert.match(execution, /const claimed = await tx.socialPostTarget.updateMany\(\{\s*where: \{ id: row.id, postId: post.id, accountId: row.accountId, status: \{ in: \["draft", "pending"\] \}, externalPostId: null \}/);
+  assert.match(execution, /bandMode: storedAdapterMode\(artistForMode.socialAdapterMode\) \?\? "mock"/);
+  assert.match(execution, /accountMode: storedAdapterMode\(row.account\?\.adapterMode\) \?\? "mock"/);
+  assert.match(execution, /post.targets.some\(\(target\) => target.account && target.account.artistId !== artistId\)/);
   assert.match(execution, /if \(claimed.count !== 1\) throw new BadRequestException/);
   assert.match(execution, /shouldSkipSocialTargetSend\(row\)/);
   assert.match(execution, /preserveSocialTargetPostId\(\s*liveTarget\?\.externalPostId/);
@@ -148,6 +151,23 @@ test("a multi-target post refuses before sending any target when another enabled
   await assert.rejects(execute(h), /Posting stopped/);
   assert.equal(h.calls.length, 0);
   assert.equal(h.post.sendLogs.length, 0);
+});
+
+test("a missing band adapter mode cannot go live even when the server flag is real", async () => {
+  const h = harness();
+  h.client.artist.findUniqueOrThrow = async () => ({ id: "artist", name: "Stalemate" });
+  await assert.rejects(execute(h), /Posting mode changed after review/);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.post.sendLogs.length, 0);
+});
+
+test("a missing account adapter mode cannot send through a live adapter", async () => {
+  const h = harness();
+  delete h.target.account.adapterMode;
+  const result = await execute(h);
+  assert.equal(h.calls.length, 0, "the live adapter stub is not used");
+  assert.equal(h.post.sendLogs[0].adapterMode, "mock");
+  assert.equal(result.executionResult.results[0].posted, false);
 });
 
 test("a platform id recorded after the read snapshot survives a later send attempt", async () => {

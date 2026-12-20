@@ -66,7 +66,7 @@ export class SocialExecutionService implements SocialPublisherPort {
     const mode = artist
       ? effectiveSocialPublishMode({
           globalMode: socialAdapterMode(this.env()),
-          bandMode: storedAdapterMode(artist.socialAdapterMode),
+          bandMode: storedAdapterMode(artist.socialAdapterMode) ?? "mock",
           slug: artist.slug,
           name: artist.name
         })
@@ -84,7 +84,9 @@ export class SocialExecutionService implements SocialPublisherPort {
         sendLogs: { orderBy: { attemptedAt: "desc" }, take: 40 }
       }
     });
-    if (!post) throw new NotFoundException("Social post not found");
+    if (!post || post.targets.some((target) => target.account && target.account.artistId !== artistId)) {
+      throw new NotFoundException("Social post not found");
+    }
     return post;
   }
 
@@ -255,7 +257,7 @@ export class SocialExecutionService implements SocialPublisherPort {
     const globalMode = socialAdapterMode(this.env());
     const bandMode = effectiveSocialPublishMode({
       globalMode,
-      bandMode: storedAdapterMode(artistForMode.socialAdapterMode),
+      bandMode: storedAdapterMode(artistForMode.socialAdapterMode) ?? "mock",
       slug: artistForMode.slug,
       name: artistForMode.name
     });
@@ -313,8 +315,8 @@ export class SocialExecutionService implements SocialPublisherPort {
         const row = post.targets.find((item) => item.id === target.targetId)!;
         const targetMode = effectiveSocialPublishMode({
           globalMode,
-          bandMode: storedAdapterMode(artist.socialAdapterMode),
-          accountMode: storedAdapterMode(row.account?.adapterMode),
+          bandMode: storedAdapterMode(artist.socialAdapterMode) ?? "mock",
+          accountMode: storedAdapterMode(row.account?.adapterMode) ?? "mock",
           slug: artist.slug,
           name: artist.name
         });
@@ -323,7 +325,7 @@ export class SocialExecutionService implements SocialPublisherPort {
           ? await this.secretsFor(artistId, target.platform, target.accountExternalId ?? "") : null;
         const attempt = await this.prisma.client.$transaction(async (tx) => {
           const claimed = await tx.socialPostTarget.updateMany({
-            where: { id: row.id, postId: post.id, status: { in: ["draft", "pending"] }, externalPostId: null },
+            where: { id: row.id, postId: post.id, accountId: row.accountId, status: { in: ["draft", "pending"] }, externalPostId: null },
             data: { status: "sending" }
           });
           if (claimed.count !== 1) throw new BadRequestException("A target already has a posting attempt.");

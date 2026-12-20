@@ -58,6 +58,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       this.config.get<number>("WORKFLOW_DIGEST_WEEKLY_MS") ?? SEVEN_DAYS_MS;
     const replySyncMs = this.config.get<number>("GMAIL_REPLY_SYNC_REPEAT_MS") ?? 15 * 60 * 1000;
     const managerScheduleScanMs = this.config.get<number>("MANAGER_SCHEDULE_SCAN_MS") ?? FIFTEEN_MINUTES_MS;
+    const tokenHealthMs = this.config.get<number>("INTEGRATION_TOKEN_HEALTH_MS") ?? ONE_DAY_MS;
 
     if (this.config.get<string>("ENABLE_QUEUE_WORKER") === "false") return;
 
@@ -68,7 +69,8 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       "digest.generate.daily": digestDailyMs,
       "digest.generate.weekly": digestWeeklyMs,
       "manager.schedule.scan": managerScheduleScanMs,
-      "booking-replies.sync": replySyncMs
+      "booking-replies.sync": replySyncMs,
+      "integrations.token-health": tokenHealthMs
     };
     for (const name of Object.keys(intervals) as ScanName[]) {
       if (name === "booking-replies.sync" && !this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) continue;

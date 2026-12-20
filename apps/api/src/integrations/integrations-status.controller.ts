@@ -98,7 +98,8 @@ export class IntegrationsStatusController {
         GOOGLE_CLIENT_ID: c.get<string>("GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET: c.get<string>("GOOGLE_CLIENT_SECRET"),
         GOOGLE_REDIRECT_URI: c.get<string>("GOOGLE_REDIRECT_URI"),
-        INTEGRATION_SECRETS_ENCRYPTION_KEY: c.get<string>("INTEGRATION_SECRETS_ENCRYPTION_KEY")
+        INTEGRATION_SECRETS_ENCRYPTION_KEY: c.get<string>("INTEGRATION_SECRETS_ENCRYPTION_KEY"),
+        INTEGRATION_SECRETS_KEYS: c.get<string>("INTEGRATION_SECRETS_KEYS")
       })
     };
   }

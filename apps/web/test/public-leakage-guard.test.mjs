@@ -59,3 +59,23 @@ test("public pages do not mention 'all in one' or 'all-in-one'", () => {
     assert.doesNotMatch(content, pattern, `${rel} must not use "all in one" or "all-in-one"`);
   }
 });
+
+// No platform is live for outside bands yet (publishing is owner-approved and
+// pilot-only, and Gmail restricted scopes still need Google verification).
+// Name a platform here only after it is live; see docs/google-oauth-verification-checklist.md.
+const LIVE_PUBLIC_PLATFORMS = [];
+
+test("public pages do not name social or mail platforms that are not live", () => {
+  const platforms = ["Facebook", "Instagram", "TikTok", "YouTube", "Metricool", "Gmail"].filter((name) => !LIVE_PUBLIC_PLATFORMS.includes(name));
+  const pattern = new RegExp(`\\b(${platforms.join("|")})\\b`, "i");
+  for (const file of publicFiles) {
+    const content = readFileSync(file, "utf8");
+    const rel = file.replace(root + "/", "");
+    assert.doesNotMatch(content, pattern, `${rel} must not name a platform before it is live`);
+  }
+});
+
+test("the public landing page keeps the waitlist active", () => {
+  const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
+  assert.match(landing, /<WaitlistInlineForm \/>/);
+});

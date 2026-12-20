@@ -128,7 +128,7 @@ function pendingApprovalGateFixture(postStatus) {
     id: "target-1", platform: "instagram", caption: "Draft caption", enabled: true,
     title: null, tags: [], includeFacebookEvent: false, selectedVariantIndex: 0,
     facebookEventName: null, facebookEventStartsAt: null, facebookEventPlace: null,
-    account: { externalAccountId: "ig_1", accountLabel: "Band", voiceKey: "stalemate", status: "active" }
+    account: { artistId: "artist-1", externalAccountId: "ig_1", accountLabel: "Band", voiceKey: "stalemate", status: "active" }
   };
   const post = {
     id: "post-1", status: postStatus, voiceKey: "stalemate", mediaAsset: null,

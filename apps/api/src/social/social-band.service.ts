@@ -20,6 +20,7 @@ import {
 import { AuditSeverity } from "../generated/prisma/enums";
 import { AuditService } from "../audit/audit.service";
 import { SecretBox } from "../integrations/crypto/secret-box";
+import { IntegrationCredentialsService } from "../integrations/integration-credentials.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { socialAdapterMode } from "./social-credentials";
 import { SocialExecutionService } from "./social-execution.service";
@@ -56,7 +57,8 @@ export class SocialBandService {
     private readonly config: ConfigService,
     private readonly secretBox: SecretBox,
     private readonly execution: SocialExecutionService,
-    private readonly media: SocialMediaService
+    private readonly media: SocialMediaService,
+    private readonly credentials: IntegrationCredentialsService
   ) {}
 
   async setupDemoAccounts(artistId: string, actor: Actor) {
@@ -378,6 +380,7 @@ export class SocialBandService {
         update: {
           status: "active",
           accountLabel: page.name,
+          healthStatus: null, healthCheckedAt: null, healthDetail: null,
           scopes: stored.scopes,
           encryptedSecrets: {
             blob: this.secretBox.encryptJson({
@@ -415,15 +418,13 @@ export class SocialBandService {
 
   async checkConnections(artistId: string, actor: Actor) {
     await assertSocialOwner(this.prisma.client, artistId, actor.operatorId);
-    const connections = await this.prisma.client.integrationConnection.findMany({
-      where: { artistId, provider: { in: ["meta", "youtube_publish"] } }
+    const { checks } = await this.credentials.checkBand(artistId, {
+      providers: ["meta", "youtube_publish", "tiktok"],
+      actor
     });
-    const checks = [];
-    for (const connection of connections) {
-      checks.push(await this.checkOne(connection.provider, connection.encryptedSecrets, connection.status));
-    }
-    if (!checks.length) {
-      checks.push({ provider: "meta", ok: false, detail: "No Facebook or YouTube connection is saved for this band." });
+    const results: Array<{ provider: string; ok: boolean; status?: string; detail: string }> = [...checks];
+    if (!results.length) {
+      results.push({ provider: "meta", ok: false, detail: "No Facebook, YouTube, or TikTok connection is saved for this band." });
     }
     await this.audit.log({
       artistId,
@@ -433,33 +434,9 @@ export class SocialBandService {
       action: "social.connection.checked",
       actorLabel: actor.label,
       actorOperatorId: actor.operatorId,
-      metadata: { results: checks.map((row) => ({ provider: row.provider, ok: row.ok })) }
+      metadata: { results: results.map((row) => ({ provider: row.provider, ok: row.ok })) }
     });
-    return { checks };
-  }
-
-  private async checkOne(provider: string, encrypted: unknown, status: string): Promise<{ provider: string; ok: boolean; detail: string }> {
-    if (status !== "active") return { provider, ok: false, detail: "This connection is not active." };
-    const blob = encrypted && typeof encrypted === "object" ? (encrypted as { blob?: string }).blob : null;
-    if (!blob || !this.secretBox.configured()) {
-      return { provider, ok: false, detail: "The saved connection cannot be read. Reconnect before a live post." };
-    }
-    const secrets = this.secretBox.decryptJson<{ pageAccessToken?: string; accessToken?: string }>(blob);
-    const token = provider === "meta" ? secrets.pageAccessToken : secrets.accessToken;
-    if (!token) return { provider, ok: false, detail: "No token is saved for this connection. Reconnect before a live post." };
-    const url = provider === "meta"
-      ? "https://graph.facebook.com/v23.0/me?fields=id,name"
-      : "https://www.googleapis.com/youtube/v3/channels?part=id&mine=true";
-    try {
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(10_000)
-      });
-      if (!response.ok) return { provider, ok: false, detail: "The network did not accept this connection. Reconnect before a live post." };
-      return { provider, ok: true, detail: provider === "meta" ? "Facebook accepted this Page token." : "YouTube accepted this channel token." };
-    } catch {
-      return { provider, ok: false, detail: "The connection check timed out. Nothing was posted." };
-    }
+    return { checks: results };
   }
 
   private async requireSelection(artistId: string, selectionId: string, operatorId: string) {

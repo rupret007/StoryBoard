@@ -56,6 +56,24 @@ a reply from that band's confirmed facts. Unknown facts are flagged for Jeff.
 and does not send. TikTok stays a manual reminder. Standing auto-rules stay
 off. Nothing is sent.
 
+### Real social publishing and credential hardening (Round 4)
+
+Social publishing goes live through the existing switch. The server flag
+(`SOCIAL_ADAPTER=real`), the band's opt-in, and the account mode must all be
+real, and an owner approval is still required for every post. Composer shows a
+plain status line ("Simulated posting" / "Live posting") instead of an adapter
+badge, and this week's plan items fill the composer note (nothing is drafted or
+posted by picking one). Stored OAuth secrets use SecretBox v2 (`kid`, keyring
+`INTEGRATION_SECRETS_KEYS`, `v: 1` still read). `scripts/rotate-integration-secrets.mjs`
+re-encrypts or rolls back all three secret columns. Production refuses to boot
+with real adapters and no key. Owner-only Disconnect
+(`DELETE /integrations/connections/:provider`) revokes at the provider, deletes
+the credential rows, and audits. The `integrations.token-health` scan records
+per-row health. Google verification for Gmail restricted scopes is tracked in
+[`google-oauth-verification-checklist.md`](google-oauth-verification-checklist.md).
+Details: [runbook](developer-runbook.md#stored-band-credentials-secretbox-v2-disconnect-token-health).
+Not done here: any real provider call, deployment, or Google verification.
+
 ### Market pitch desk
 
 Manager answers “Who can we pitch in this market today, who needs a follow-up, and what is blocking the rest?” from recorded rooms, with no model call on that read. The card is on Manager. `GET /manager/market-pitch-desk` is the same read. Ask StoryBoard uses it for that question. See [`grok-development.md`](grok-development.md).

@@ -12,7 +12,7 @@ export const PHONE_PLACEHOLDER = "[phone]";
 
 const SENSITIVE_KEY_PARTS = /authori[sz]ation|cookie|token|secret|passw(?:or)?d|api[-_]?key|signature|credential|session|csrf|xsrf|private[-_]?key|bearer|e-?mail|phone/i;
 const SENSITIVE_KEYS = new Set([
-  "auth", "code", "state", "invite", "key", "sig", "otp", "pin", "dsn",
+  "auth", "code", "state", "invite", "key", "sig", "otp", "pin", "dsn", "blob", "encryptedpayload", "encrypted_payload",
   "email", "e-mail", "mail", "phone", "phone_number", "phonenumber", "mobile", "tel", "sms", "ssn",
   "ip", "ip_address", "$ip", "x-forwarded-for", "x-real-ip", "forwarded", "cf-connecting-ip", "true-client-ip", "x-client-ip", "client-ip"
 ]);
@@ -37,7 +37,8 @@ const TEL_URI = /\btel:[+\d().\s-]{7,}/gi;
 const AUTH_SCHEME = /\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const JWT = /\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g;
 const TELEGRAM_BOT_TOKEN = /\d{6,12}:[\w-]{30,}/g;
-const PROVIDER_SECRET = /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|\bwhsec_[A-Za-z0-9]{10,}|\bsk-[A-Za-z0-9_-]{20,}|\bya29\.[\w-]{10,}|\b1\/\/[\w-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abpr]-[\w-]{10,}/g;
+const INTEGRATION_KEY_SETTING = /\bINTEGRATION_SECRETS_(?:KEYS|ENCRYPTION_KEY)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,]+(?:\s*,\s*[^\s,]+)*)/gi;
+const PROVIDER_SECRET = /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|\bwhsec_[A-Za-z0-9]{10,}|\bsk-[A-Za-z0-9_-]{20,}|\bya29\.[\w-]{10,}|\b1\/\/[\w-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abpr]-[\w-]{10,}|\beyJ2Ijo[A-Za-z0-9_-]{20,}|\bEAA[A-Za-z0-9]{30,}|\b(?:act|rft)\.[A-Za-z0-9!*_.-]{20,}/g;
 /** Route parameters such as `:token` or `[token]` are names, not secrets, and placeholders are already scrubbed. */
 const FEED_PATH = /\/calendar-feed\/(?![:[])[^\s/?#"'<>`]+/gi;
 const PUBLIC_TOKEN_PATH = /\/(public|invite|invites|token|tokens|unsubscribe)\/(?![:[])[^\s/?#"'<>`]+/gi;
@@ -162,6 +163,7 @@ function looksOpaque(value: string) {
 /** Contact details and credentials in free text. URLs are left to `scrubUrl`. */
 function scrubPlainText(value: string) {
   return value
+    .replace(INTEGRATION_KEY_SETTING, FILTERED)
     .replace(AUTH_SCHEME, (_match, scheme: string) => `${scheme} ${FILTERED}`)
     .replace(JWT, FILTERED)
     .replace(TELEGRAM_BOT_TOKEN, FILTERED)

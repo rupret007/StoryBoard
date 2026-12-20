@@ -9,7 +9,8 @@ export const scanIds = {
   "digest.generate.weekly": "repeat-digest-weekly",
   "manager.schedule.scan": "repeat-manager-schedule-scan",
   "booking-replies.sync": "repeat-booking-replies-sync",
-  "urgent.telegram.scan": "repeat-urgent-telegram-scan"
+  "urgent.telegram.scan": "repeat-urgent-telegram-scan",
+  "integrations.token-health": "repeat-integrations-token-health"
 };
 export type ScanName = keyof typeof scanIds;
 
@@ -22,7 +23,7 @@ export function isScan(name: string): name is ScanName {
 const retryable = new Set([
   "task.check-overdue", "followup.check-stale", "digest.generate.daily",
   "digest.generate.weekly", "manager.schedule.scan", "booking-replies.sync",
-  "venue.enrich", "research.refresh"
+  "venue.enrich", "research.refresh", "integrations.token-health"
 ]);
 
 export function jobOptions(name: string): JobsOptions {

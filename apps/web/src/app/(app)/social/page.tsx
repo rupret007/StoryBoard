@@ -44,6 +44,7 @@ export default async function SocialPage({
         </p>
       ) : (
         <SocialHub
+          key={artistId}
           artistId={artistId}
           canManage={canManage}
           isOwner={isOwner}

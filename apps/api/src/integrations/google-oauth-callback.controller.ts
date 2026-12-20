@@ -155,6 +155,7 @@ export class GoogleOAuthCallbackController {
       },
       update: {
         accountLabel,
+        healthStatus: null, healthCheckedAt: null, healthDetail: null,
         status: "active",
         scopes,
         encryptedSecrets: { blob },

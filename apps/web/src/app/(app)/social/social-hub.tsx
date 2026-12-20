@@ -35,6 +35,7 @@ export function SocialHub({
   connectError?: string | undefined;
   pagePicker?: string | undefined;
 }) {
+  const [workspace, setWorkspace] = useState(initial);
   const [tab, setTab] = useState<Tab>(pagePicker || connectError || connected ? "connections" : "compose");
   return (
     <div className="space-y-4">
@@ -55,7 +56,7 @@ export function SocialHub({
         ))}
       </div>
       <div role="tabpanel" id={`social-panel-${tab}`} aria-labelledby={`social-tab-${tab}`}>
-        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={initial} showAccounts={false} /> : null}
+        {tab === "compose" ? <SocialClient artistId={artistId} canManage={canManage} isOwner={isOwner} initial={workspace} showAccounts={false} /> : null}
         {tab === "week" && artistId ? <SocialWeeklyPlanCard artistId={artistId} canManage={canManage} part="plan" /> : null}
         {tab === "inbox" && artistId ? <SocialInboxCard artistId={artistId} canManage={canManage} /> : null}
         {tab === "analytics" && artistId ? (
@@ -66,7 +67,7 @@ export function SocialHub({
           </div>
         ) : null}
         {tab === "connections" ? (
-          <SocialConnections artistId={artistId} isOwner={isOwner} initial={initial} connected={connected} connectError={connectError} pagePicker={pagePicker} />
+          <SocialConnections artistId={artistId} isOwner={isOwner} initial={workspace} onRefresh={setWorkspace} connected={connected} connectError={connectError} pagePicker={pagePicker} />
         ) : null}
       </div>
     </div>

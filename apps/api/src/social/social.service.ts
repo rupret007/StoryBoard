@@ -33,7 +33,7 @@ type BandModeSource = { slug?: string | null; name?: string | null; socialAdapte
 function publishModeFor(artist: BandModeSource, globalMode: SocialAdapterMode): SocialAdapterMode {
   return effectiveSocialPublishMode({
     globalMode,
-    bandMode: storedAdapterMode(artist.socialAdapterMode),
+    bandMode: storedAdapterMode(artist.socialAdapterMode) ?? "mock",
     slug: artist.slug ?? null,
     name: artist.name ?? null
   });
@@ -119,10 +119,14 @@ export class SocialService {
         provider: row.provider,
         status: row.status,
         accountLabel: row.accountLabel,
-        scopes: row.scopes
+        scopes: row.scopes,
+        healthStatus: row.healthStatus ?? null,
+        healthCheckedAt: row.healthCheckedAt?.toISOString() ?? null
       })),
       events,
-      posts: posts.map((post) => this.execution.presentPost(post, publishModeFor(artist, globalMode))),
+      posts: posts
+        .filter((post) => post.targets.every((target) => !target.account || target.account.artistId === artistId))
+        .map((post) => this.execution.presentPost(post, publishModeFor(artist, globalMode))),
       captionDrafting: this.captions.draftingStatus()
     };
   }
@@ -270,6 +274,7 @@ export class SocialService {
         include: { targets: { include: { account: true } }, mediaAsset: true, approval: true }
       });
       if (!post?.approval || post.approval.artistId !== artistId ||
+          post.targets.some((target) => target.account && target.account.artistId !== artistId) ||
           post.approval.actionType !== SOCIAL_POST_ACTION_TYPE ||
           post.approval.sourceKey !== `social_post:${post.id}`) {
         throw new BadRequestException("This drop has no matching approval record.");

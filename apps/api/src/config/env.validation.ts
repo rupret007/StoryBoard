@@ -1,5 +1,6 @@
 import { isSafeSentryRelease, sentryReleaseName } from "@storyboard/shared";
 import { z } from "zod";
+import { parseSecretKeyring } from "../integrations/crypto/secret-box";
 
 const dailyAiLimit = z.number().int().min(0).max(2_147_483_647);
 
@@ -207,6 +208,8 @@ const envSchema = z
     }, z.string().min(16).refine((value) => !hasAsciiControl(value), "must not contain CR, LF, or other control characters").optional()),
     GMAIL_REPLY_SYNC_REPEAT_MS: z.coerce.number().int().positive().optional(),
     MANAGER_SCHEDULE_SCAN_MS: z.coerce.number().int().min(60000).optional(),
+    // How often stored band credentials are checked with the provider (read-only). Default one day.
+    INTEGRATION_TOKEN_HEALTH_MS: z.coerce.number().int().min(60000).optional(),
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     GOOGLE_OAUTH_REFRESH_TOKEN: z.string().optional(),
@@ -214,6 +217,15 @@ const envSchema = z
     GOOGLE_CALENDAR_DEFAULT_ID: z.string().optional(),
     GOOGLE_DRIVE_ROOT_FOLDER_ID: z.string().optional(),
     INTEGRATION_SECRETS_ENCRYPTION_KEY: z.string().optional(),
+    // Optional keyring: comma-separated `kid:base64key`; the first entry encrypts.
+    // Never echo the value in an error.
+    INTEGRATION_SECRETS_KEYS: z.preprocess(
+      (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+      z.string().optional().superRefine((value, ctx) => {
+        const parsed = parseSecretKeyring(value);
+        if (!parsed.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.error });
+      })
+    ),
     ENABLE_QUEUE_WORKER: z.string().optional(),
     BANDSINTOWN_APP_ID: z.string().optional(),
     TICKETMASTER_API_KEY: z.string().optional(),
@@ -347,6 +359,14 @@ const envSchema = z
       });
     }
     if (data.NODE_ENV === "production") {
+      const realAdapters = realAdapterSwitches(data);
+      if (realAdapters.length && !integrationSecretsKeyConfigured(data)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `INTEGRATION_SECRETS_KEYS or INTEGRATION_SECRETS_ENCRYPTION_KEY is required in production when real adapters are on (${realAdapters.join(", ")})`,
+          path: ["INTEGRATION_SECRETS_KEYS"]
+        });
+      }
       if (data.SESSION_SECRET.length < 32) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -443,6 +463,31 @@ const envSchema = z
   });
 
 export type StoryboardEnv = z.infer<typeof envSchema>;
+
+/** Settings that make BandDuder store or use a band's real provider tokens. */
+export function realAdapterSwitches(env: {
+  SOCIAL_ADAPTER?: string | undefined;
+  BOOKING_AGENT_REAL_SEND_ENABLED?: boolean | undefined;
+  BOOKING_GMAIL_REQUIRE_REAL?: boolean | undefined;
+  GOOGLE_REDIRECT_URI?: string | undefined;
+}): string[] {
+  const on: string[] = [];
+  if (env.SOCIAL_ADAPTER === "real") on.push("SOCIAL_ADAPTER=real");
+  if (env.BOOKING_AGENT_REAL_SEND_ENABLED) on.push("BOOKING_AGENT_REAL_SEND_ENABLED=true");
+  if (env.BOOKING_GMAIL_REQUIRE_REAL) on.push("BOOKING_GMAIL_REQUIRE_REAL=true");
+  if (env.GOOGLE_REDIRECT_URI?.trim()) on.push("GOOGLE_REDIRECT_URI");
+  return on;
+}
+
+function integrationSecretsKeyConfigured(env: {
+  INTEGRATION_SECRETS_ENCRYPTION_KEY?: string | undefined;
+  INTEGRATION_SECRETS_KEYS?: string | undefined;
+}): boolean {
+  const legacy = env.INTEGRATION_SECRETS_ENCRYPTION_KEY?.trim();
+  if (legacy && legacy !== "replace-me") return true;
+  const ring = parseSecretKeyring(env.INTEGRATION_SECRETS_KEYS);
+  return ring.ok && ring.entries.length > 0;
+}
 
 export function validateEnv(config: Record<string, unknown>): StoryboardEnv {
   const parsed = envSchema.safeParse(config);
