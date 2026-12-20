@@ -16,16 +16,21 @@ import {
   evaluateAutomationDecision,
   evaluateFollowUpCadence,
   evaluateShowDayReadinessReminders,
+  formatAutomationChangesSummary,
+  isAutomationDecisionReason,
+  resolveRecordProvenance,
   scoreAutomationCandidate,
   type AutomationCandidate,
   isInAutomationQuietHours,
   type AutomationChannel,
   type AutomationDecision,
   type AutomationDecisionFlags,
+  type AutomationDelivery,
   type AutomationRecentAction,
   type AutomationTodayCounts,
   type BandAutomationSettings,
-  type BandAutomationView
+  type BandAutomationView,
+  type RecordProvenance
 } from "@storyboard/shared";
 import { AuditService } from "../audit/audit.service";
 import type { RequestOperator } from "../auth/request-operator";
@@ -51,6 +56,43 @@ export type AutomationChannelDecision = AutomationDecision & {
   /** Owner who last set the dial. Auto runs act on that owner's standing rule. */
   ruleOwnerId: string | null;
 };
+
+const SETTINGS_ACTIONS = new Set<string>([
+  AUTOMATION_AUDIT_ACTIONS.settingsChanged, AUTOMATION_AUDIT_ACTIONS.paused, AUTOMATION_AUDIT_ACTIONS.resumed
+]);
+
+function has(metadata: Record<string, unknown>, ...keys: string[]) {
+  return keys.some((key) => typeof metadata[key] === "string" && (metadata[key] as string).length > 0);
+}
+
+/**
+ * Where one automation receipt came from and where it opens. Settings changes
+ * have no record to open, so they say so instead of showing a dead link.
+ */
+export function automationReceiptProvenance(action: string, channel: AutomationChannel | null,
+  metadata: Record<string, unknown>): RecordProvenance {
+  const target = SETTINGS_ACTIONS.has(action) ? null
+    : channel === "booking_email_replies" || has(metadata, "opportunityId", "replyId", "inboundMessageId")
+      ? { sourceLabel: "Booking inbox", href: "/booking-inbox", label: "Open booking inbox" }
+      : channel === "social_posts" || has(metadata, "postId")
+        ? { sourceLabel: "Social planner", href: "/social", label: "Open social planner" }
+        : channel === "social_replies" || has(metadata, "inboxItemId", "draftId")
+          ? { sourceLabel: "Social inbox", href: "/social?tab=inbox", label: "Open social inbox" }
+          : null;
+  const base = resolveRecordProvenance({
+    channel: "manual", internalHref: target?.href ?? null, internalLabel: target?.label ?? null,
+    // Sample data is about the record itself. Simulated delivery is shown by the receipt status badge,
+    // so a real record handled by a mock adapter is never mislabeled Sample data.
+    isSample: metadata.isSample === true, isDemo: metadata.isDemo === true,
+    recipientId: typeof metadata.recipientId === "string" ? metadata.recipientId : null,
+    email: typeof metadata.email === "string" ? metadata.email : null
+  });
+  return {
+    ...base,
+    sourceLabel: target?.sourceLabel ?? "Automation settings",
+    noLinkExplanation: target ? null : "Band setting change. No message was sent."
+  };
+}
 
 /** Serialize auto runs, caps, and settings for one band. */
 export async function lockAutomationArtist(tx: Prisma.TransactionClient, artistId: string) {
@@ -119,11 +161,28 @@ export class AutomationService {
       const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
         ? event.metadata as Record<string, unknown> : {};
       const channel = automationChannels.find((value) => value === metadata.channel) ?? AUTO_ACTION_CHANNEL.get(event.action) ?? null;
+      // Booking replies always go through mock Gmail and social posts record their adapter mode,
+      // so a mock adapter with no explicit delivery is simulated. Real social posts are claimed
+      // before publishing finishes, so they never claim "sent" without a recorded delivery.
+      const delivery: AutomationDelivery | null = metadata.delivery === "sent" || metadata.delivery === "simulated" ? metadata.delivery
+        : metadata.adapterMode === "mock" ? "simulated" : null;
+      const held = event.action === AUTOMATION_AUDIT_ACTIONS.held;
+      // A post held because its rule owner is gone keeps decision.reason "within_rules". A hold never reports success.
+      const reason = isAutomationDecisionReason(metadata.reason) && !(held && metadata.reason === "within_rules") ? metadata.reason : null;
+      // Social posts are claimed (and counted toward the cap) before publishing runs, so an
+      // "Auto posted" summary written at claim time is shown as an approval, not a delivery.
+      const rawSummary = typeof metadata.summary === "string" ? metadata.summary : "";
+      const summary = event.action === AUTOMATION_AUTO_ACTIONS.social_posts && delivery !== "sent"
+        ? rawSummary.replace(/^Auto posted/, "Approved for publishing by the Auto rule:") : rawSummary;
       return {
         id: event.id, action: event.action, channel, createdAt: event.createdAt.toISOString(),
         ...(typeof metadata.confidenceScore === "number" ? { confidenceScore: metadata.confidenceScore } : {}),
         ...(Array.isArray(metadata.riskReasons) ? { riskReasons: metadata.riskReasons.filter((r): r is string => typeof r === "string") } : {}),
-        actorLabel: event.actorLabel, summary: typeof metadata.summary === "string" ? metadata.summary.slice(0, 200) : ""
+        actorLabel: event.actorLabel,
+        // Settings summaries list every changed field; cutting them at 200 hid later changes.
+        summary: SETTINGS_ACTIONS.has(event.action) ? summary.slice(0, 2000) : summary.slice(0, 200),
+        delivery, reason,
+        provenance: automationReceiptProvenance(event.action, channel, metadata)
       };
     });
     return {
@@ -161,7 +220,7 @@ export class AutomationService {
       await this.log(tx, artistId, actor, action, {
         before, after, changes,
         summary: action === AUTOMATION_AUDIT_ACTIONS.settingsChanged
-          ? `Changed ${Object.keys(changes).join(", ")}.`
+          ? formatAutomationChangesSummary(changes)
           : after.pausedAll ? "Paused all automation." : "Resumed automation."
       });
       return after;

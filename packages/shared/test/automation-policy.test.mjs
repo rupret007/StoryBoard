@@ -168,3 +168,87 @@ test("show readiness selects one unsent window, only listing missing tasks", () 
   assert.deepEqual(preview(4, { sentMilestones: [168, 24], setlistConfirmed: true, advancePacketReady: true }), [{ milestone: 4, checklist: ["load_in"] }]);
   assert.deepEqual(preview(4, { setlistConfirmed: true, advancePacketReady: true, loadInConfirmed: true }), []);
 });
+
+test("settings diffs read as plain English, never raw camelCase keys", () => {
+  const { formatAutomationChangesSummary, formatAutomationSettingLabel } = shared;
+  const summary = formatAutomationChangesSummary(diffAutomationSettings(defaults, {
+    ...defaults, socialPostsLevel: "AUTO_WITHIN_RULES", socialPostsDailyCap: 3, quietHoursStart: 23, minConfidenceScore: 90
+  }));
+  assert.match(summary, /Social posts level from Approve first to Auto within rules/);
+  assert.match(summary, /Social posts daily cap from 5 to 3/);
+  assert.match(summary, /Quiet hours start from 10 PM to 11 PM/);
+  assert.match(summary, /Minimum confidence score from 85\/100 to 90\/100/);
+  assert.doesNotMatch(summary, /[a-z][A-Z]|_[A-Z]|AUTO_WITHIN_RULES|APPROVE_FIRST/);
+  for (const key of Object.keys(defaults)) assert.doesNotMatch(formatAutomationSettingLabel(key), /[a-z][A-Z]/, key);
+  assert.equal(formatAutomationSettingLabel("someNewField"), "Some new field");
+  assert.equal(formatAutomationChangesSummary({}), "No settings changed.");
+});
+
+test("risk reasons read as plain English, never raw snake_case", () => {
+  const { formatAutomationRiskReason, scoreAutomationCandidate } = shared;
+  assert.equal(formatAutomationRiskReason("financial_or_contractual"), "Mentions money or a contract");
+  assert.equal(formatAutomationRiskReason("brand_new_code"), "Brand new code");
+  const { riskReasons } = scoreAutomationCandidate({ channel: "booking_email_replies", text: "$500 maybe?? unsubscribe scam verify your account" });
+  assert.ok(riskReasons.length >= 4);
+  for (const reason of [...riskReasons, "limited_context", "missing_venue", "missing_date"]) {
+    assert.doesNotMatch(formatAutomationRiskReason(reason), /_/, reason);
+  }
+});
+
+test("channel state follows the evaluator: draft, paused, approve, cap, quiet, auto", () => {
+  const { describeAutomationChannelState: describe, describeAutomationState } = shared;
+  const at = (settings, extra = {}) => describe({ settings, channel: "social_posts", todayAutoCount: 0, inQuietHours: false, ...extra });
+  assert.equal(at(defaults).state, "approve_first");
+  assert.equal(at(defaults).autoSending, false);
+  assert.equal(at({ ...auto, socialPostsLevel: "DRAFT_ONLY", pausedAll: true }).state, "draft_only");
+  assert.equal(at({ ...auto, pausedAll: true }, { todayAutoCount: 99, inQuietHours: true }).state, "paused");
+  assert.equal(at({ ...defaults, pausedAll: true }).state, "paused");
+  const capped = at(auto, { todayAutoCount: 5, inQuietHours: true });
+  assert.deepEqual([capped.state, capped.label, capped.remaining, capped.autoSending], ["cap_reached", "Cap reached", 0, false]);
+  assert.match(capped.explanation, /Daily cap reached\. New items today wait for a person to review\./);
+  assert.doesNotMatch(capped.explanation, /Holding in Approvals/, "never promises held items land in Approvals");
+  assert.equal(at(auto, { todayAutoCount: 2, inQuietHours: true }).state, "quiet_hours");
+  const live = at(auto, { todayAutoCount: 2 });
+  assert.deepEqual([live.state, live.label, live.used, live.cap, live.remaining, live.autoSending], ["auto_active", "Auto within rules", 2, 5, 3, true]);
+  assert.equal(at(auto, { todayAutoCount: -1 }).used, 0, "bad counts never go negative");
+  for (const s of [at(defaults), capped, live]) assert.doesNotMatch(s.explanation + s.label, /[–—]/);
+
+  const today = { booking_email_replies: 0, social_posts: 0, social_replies: 0 };
+  assert.equal(describeAutomationState({ settings: defaults, today, inQuietHours: false }).top, "human_only");
+  const one = describeAutomationState({ settings: { ...defaults, socialRepliesLevel: "AUTO_WITHIN_RULES" }, today: { ...today, social_replies: 4 }, inQuietHours: false });
+  assert.deepEqual([one.top, one.autoChannels, one.anyAutoSending, one.usedToday], ["auto_active", 1, true, 4]);
+  const paused = describeAutomationState({ settings: { ...auto, pausedAll: true }, today, inQuietHours: false });
+  assert.deepEqual([paused.top, paused.anyAutoSending], ["paused", false]);
+});
+
+test("decision reasons are validated before they reach a receipt", () => {
+  const { isAutomationDecisionReason, automationDecisionReasons } = shared;
+  assert.ok(automationDecisionReasons.includes("daily_cap_reached"));
+  assert.equal(isAutomationDecisionReason("quiet_hours"), true);
+  for (const bad of ["rule_owner_missing", "toString", "__proto__", 3, null]) assert.equal(isAutomationDecisionReason(bad), false);
+});
+
+test("top banner copy separates paused, human only, and Auto channels held by caps or quiet hours", () => {
+  const { automationTopBannerCopy, describeAutomationState, defaultBandAutomationSettings } = shared;
+  const today = { booking_email_replies: 0, social_posts: 0, social_replies: 0 };
+  const all = { ...defaultBandAutomationSettings, bookingEmailRepliesLevel: "AUTO_WITHIN_RULES", socialPostsLevel: "AUTO_WITHIN_RULES", socialRepliesLevel: "AUTO_WITHIN_RULES" };
+  const live = automationTopBannerCopy(describeAutomationState({ settings: all, today, inQuietHours: false }));
+  assert.deepEqual(live, { title: "Auto active on 3 of 3 channels", detail: "Routine items on Auto channels send on their own. Pause stops every auto run right away." });
+  const quiet = automationTopBannerCopy(describeAutomationState({ settings: all, today, inQuietHours: true }));
+  assert.equal(quiet.title, "Auto set on 3 of 3 channels, none sending right now", "never says Auto active when nothing can send");
+  assert.match(quiet.detail, /Every Auto channel is held by the daily cap or quiet hours/);
+  const capped = automationTopBannerCopy(describeAutomationState({ settings: all, today: { ...today, social_posts: 5 }, inQuietHours: false }));
+  assert.match(capped.detail, /^2 of 3 Auto channels can send/);
+  assert.equal(automationTopBannerCopy(describeAutomationState({ settings: { ...all, pausedAll: true }, today, inQuietHours: false })).title, "All automation paused");
+  assert.equal(automationTopBannerCopy(describeAutomationState({ settings: defaultBandAutomationSettings, today, inQuietHours: false })).title, "Human approval on all channels");
+  for (const copy of [live, quiet, capped]) assert.doesNotMatch(copy.title + copy.detail, /[\u2013\u2014]/);
+});
+
+test("an invalid usage count fails closed like the evaluator", () => {
+  const { describeAutomationChannelState, defaultBandAutomationSettings } = shared;
+  const auto = { ...defaultBandAutomationSettings, socialPostsLevel: "AUTO_WITHIN_RULES" };
+  for (const bad of [-1, Number.NaN, 1.5]) {
+    const s = describeAutomationChannelState({ settings: auto, channel: "social_posts", todayAutoCount: bad, inQuietHours: false });
+    assert.deepEqual([s.state, s.autoSending, s.remaining], ["cap_reached", false, 0]);
+  }
+});
