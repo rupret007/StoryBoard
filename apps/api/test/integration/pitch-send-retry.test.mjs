@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,6 +17,7 @@ const client = createPrismaClient();
 const prisma = { client };
 const audit = { log: async () => {} };
 const artists = [];
+const approvalOwners = [];
 const actor = "operator@example.test";
 
 after(async () => {
@@ -23,7 +25,8 @@ after(async () => {
     await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
     await client.artist.deleteMany({ where: { id: { in: artists } } });
   } finally {
-    await client.$disconnect();
+    await client.operator.deleteMany({ where: { id: { in: approvalOwners } } });
+  await client.$disconnect();
   }
 });
 
@@ -31,6 +34,9 @@ async function fixture(sendMessage, emails, gmailReplyTracking) {
   const artist = await client.artist.create({ data: { slug: `pitch-retry-${randomUUID()}`, name: "Example Band" } });
   const artistId = artist.id;
   artists.push(artistId);
+  const approvalOwner = await client.operator.create({ data: { email: randomUUID() + "@example.test" } });
+  approvalOwners.push(approvalOwner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: approvalOwner.id, role: "owner" } });
   const profiles = new BookingProfilesService(prisma, audit);
   await profiles.put(artistId, {
     homeCity: "Oklahoma City", genres: ["rock"], targetCapacityMin: 100, targetCapacityMax: 300, bookingPitch: "Is there an open January date?"
@@ -53,8 +59,8 @@ async function fixture(sendMessage, emails, gmailReplyTracking) {
   }
   const prepare = () => campaigns.prepareApproval(artistId, campaign.id, {}, actor);
   const inspect = () => campaigns.get(artistId, campaign.id);
-  const approve = (id) => approvals.approve(artistId, id, actor);
-  const execute = (id) => approvals.executeApproved(artistId, id, actor);
+  const approve = (id) => afterReview(approvals, approvalOwner.id).approve(artistId, id, actor);
+  const execute = (id) => afterReview(approvals, approvalOwner.id).executeApproved(artistId, id, actor);
   const updateContact = (id, email) => contacts.update(artistId, id, { email }, actor);
   return { artistId, prisma, approvals, prepare, inspect, approve, execute, updateContact };
 }
@@ -126,7 +132,7 @@ test("a declined Gmail write can be prepared again without sending the successfu
   assert.equal(replacement.approval.payload.bookingAgentCompliance, true);
   assert.equal(replacement.approval.status, "pending");
   assert.deepEqual([...attempts].sort(), [accepted, rejected]);
-  await assert.rejects(() => execute(first.approval.id), /previously failed/);
+  await assert.rejects(() => execute(first.approval.id), /confirm delivery/);
   await assert.rejects(() => execute(replacement.approval.id), /Only approved/);
   await approve(replacement.approval.id);
   assert.equal((await execute(replacement.approval.id)).status, "executed");
@@ -151,7 +157,7 @@ test("a dropped connection leaves the original pitch unconfirmed and blocks an u
   assert.equal(campaign.approvalState.canPrepareReplacement, false);
   assert.equal((await prepare()).approval.id, first.approval.id);
   for (let attempt = 0; attempt < 2; attempt++) {
-    await assert.rejects(() => execute(first.approval.id), /previously failed/);
+    await assert.rejects(() => execute(first.approval.id), /confirm delivery/);
   }
   assert.deepEqual(sends.sort(), ["rejected@example.test", "uncertain@example.test"]);
 });

@@ -147,6 +147,10 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
   }, sessionSecret)}`;
   const [ownerCookie, memberCookie] = operatorIds.map(cookieFor);
   async function request(method, url, payload, { status = method === "POST" ? 201 : 200, cookie = ownerCookie } = {}) {
+    if (method === "POST" && /^\/approvals\/[^/]+\/(approve|reject|execute)$/.test(url)) {
+      const reviewed = await request("GET", url.slice(0, url.lastIndexOf("/")));
+      payload = { ...payload, expectedRevision: reviewed.revision, contentHash: reviewed.contentHash, idempotencyKey: randomUUID() };
+    }
     const response = await app.inject({ method, url, headers: { cookie }, ...(payload === undefined ? {} : { payload }) });
     assert.equal(response.statusCode, status, `${method} ${url}: ${response.body}`);
     return response.json();
@@ -240,7 +244,7 @@ test("booking day: approved rules and pitches lead to a checked reply, held date
     assert.equal(sendAttempts.length, count, "Recording the decision alone sends nothing");
     assert.equal((await promptSettings()).hasSentPitch, hasSentPitch);
     const result = await request("POST", `/approvals/${id}/execute`, {}, { cookie });
-    await request("POST", `/approvals/${id}/execute`, {}, { cookie, status: 400 });
+    await request("POST", `/approvals/${id}/execute`, {}, { cookie, status: result.executionState === "unknown" ? 409 : 400 });
     return result;
   }
 

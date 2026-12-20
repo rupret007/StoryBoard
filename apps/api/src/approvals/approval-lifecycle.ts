@@ -1,3 +1,4 @@
+import type { ApprovalLifecycleStage } from "@storyboard/shared";
 import {
   approvalReconciliationIsConclusive,
   latestApprovalReconciliation,
@@ -31,16 +32,7 @@ export const APPROVAL_LIFECYCLE_RELEVANT_STATUSES = [
 
 const EXECUTABLE_ACTIONS = new Set<string>(APPROVAL_EXECUTABLE_ACTION_TYPES);
 
-export type ApprovalLifecycleStage =
-  | "pending_decision"
-  | "approved_ready"
-  | "execution_in_progress"
-  | "execution_unknown"
-  | "failed_needs_reconciliation"
-  | "reconciled_external_effect"
-  | "reconciled_no_external_effect"
-  | "approved_not_executable";
-
+export type { ApprovalLifecycleStage } from "@storyboard/shared";
 export type ApprovalLifecycleCapabilities = {
   canDecide: boolean;
   canExecute: boolean;
@@ -64,6 +56,9 @@ export type ApprovalLifecycleSource = {
   status: string;
   actionType: string;
   payload: unknown;
+  revision?: number;
+  contentHash?: string | null;
+  executionState?: string;
   sourceKey: string | null;
   opportunityId: string | null;
   eventId: string | null;
@@ -91,6 +86,9 @@ export type ApprovalLifecycleItem = {
   lifecycleStage: ApprovalLifecycleStage;
   actionType: string;
   payload: unknown;
+  revision?: number;
+  contentHash?: string | null;
+  executionState?: string;
   sourceKey: string | null;
   opportunityId: string | null;
   eventId: string | null;
@@ -334,6 +332,7 @@ export function projectApprovalLifecycleItem(
   );
   return {
     id: approval.id,
+    revision: approval.revision ?? 1, contentHash: approval.contentHash ?? null, executionState: approval.executionState ?? "none",
     title: approval.title,
     status: approval.status,
     lifecycleStage,

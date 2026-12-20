@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -159,9 +160,9 @@ test("campaign pitches refuse a do-not-contact venue when added, prepared and ex
   await clear(ctx, venue.id);
   const prepared = await ctx.campaigns.prepareApproval(artistId, campaign.id, {}, ctx.owner.email, ctx.owner.id);
   const approvalId = prepared.approval.id;
-  await ctx.approvals.approve(artistId, approvalId, ctx.owner.email, ctx.owner.id);
+  await afterReview(ctx.approvals).approve(artistId, approvalId, ctx.owner.email, ctx.owner.id);
   await mark(ctx, venue.id);
-  const execute = () => ctx.approvals.executeApproved(artistId, approvalId, ctx.owner.email, { actorOperatorId: ctx.owner.id });
+  const execute = () => afterReview(ctx.approvals).executeApproved(artistId, approvalId, ctx.owner.email, { actorOperatorId: ctx.owner.id });
   await assert.rejects(execute(), (error) => status(error) === 400 && /Example Hall is marked do not contact\. Nothing was sent\./.test(error.message));
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } })).executionAttemptedAt, null, "the approval stays unclaimed");
   assert.equal(ctx.gmail.sent.length, 0);
@@ -208,9 +209,9 @@ test("follow-ups stop for a do-not-contact venue, at list, prepare and execute",
   const approval = await client.approvalRequest.findUniqueOrThrow({ where: { id: prepared.approvals[0].approval.id } });
   assert.deepEqual(approval.payload.followUp.recipients.map((row) => row.recipientId), [hall.recipient.id]);
 
-  await ctx.approvals.approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
+  await afterReview(ctx.approvals).approve(artistId, approval.id, ctx.owner.email, ctx.owner.id);
   await mark(ctx, hall.venue.id);
-  await assert.rejects(ctx.approvals.executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
+  await assert.rejects(afterReview(ctx.approvals).executeApproved(artistId, approval.id, ctx.owner.email, { actorOperatorId: ctx.owner.id }),
     (error) => status(error) === 400 && /a venue is marked do not contact/.test(error.message) && /Nothing was sent\./.test(error.message));
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } })).executionAttemptedAt, null);
   assert.equal(ctx.gmail.sent.length, 0);

@@ -114,18 +114,19 @@ function controllerFixture({ canMutate = true } = {}) {
 }
 const operator = { id: "op-1", email: "owner@example.test" };
 
+const items = ["a-pitch", "a-follow"].map(id => ({ id, expectedRevision: 1, contentHash: "a".repeat(64) }));
+
 test("batch route resolves the band from membership and passes the actor", async () => {
   const f = controllerFixture();
-  await f.controller.batchApprove({ approvalIds: ["a-pitch", "a-follow"], batchKey: "client-key-1" }, operator, {}, "band-a");
-  assert.deepEqual(f.calls[0].slice(0, 2), ["band-a", ["a-pitch", "a-follow"]]);
-  assert.equal(f.calls[0][2], "client-key-1");
+  await f.controller.batchApprove({ items, batchKey: "client-key-12345678" }, operator, {}, "band-a");
+  assert.deepEqual(f.calls[0].slice(0, 2), ["band-a", items]);
+  assert.equal(f.calls[0][2], "client-key-12345678");
   assert.deepEqual(f.calls[0].slice(3), ["owner@example.test", "op-1"]);
 });
 
-test("batch route generates a batch key and rejects viewers, empty, oversized, and unknown bodies", async () => {
+test("batch route requires a batch key and rejects viewers, empty, oversized, and unknown bodies", async () => {
   const f = controllerFixture();
-  await f.controller.batchApprove({ approvalIds: ["x"] }, operator, {}, "band-a");
-  assert.match(f.calls[0][2], /^[0-9a-f-]{36}$/);
+  await assert.rejects(f.controller.batchApprove({ items }, operator, {}, "band-a"), BadRequestException);
   await assert.rejects(controllerFixture({ canMutate: false }).controller.batchApprove({ approvalIds: ["x"] }, operator, {}, "band-a"), ForbiddenException);
   for (const body of [{ approvalIds: [] }, { approvalIds: Array.from({ length: APPROVAL_BATCH_MAX_ITEMS + 1 }, (_, i) => `id${i}`) }, { approvalIds: ["x"], send: true }, {}]) {
     await assert.rejects(f.controller.batchApprove(body, operator, {}, "band-a"), BadRequestException);
@@ -136,8 +137,8 @@ test("batch approval source records one audit per item and never sends", async (
   const { readFileSync } = await import("node:fs");
   const service = readFileSync(new URL("../src/approvals/approvals.service.ts", import.meta.url), "utf8");
   const batch = readFileSync(new URL("../src/approvals/approval-batch.ts", import.meta.url), "utf8");
-  assert.match(service, /approveOne: \(id, key\) => this\.approve\(artistId, id, actorLabel, actorOperatorId, \{ send: false, batchKey: key \}\)/);
-  assert.match(service, /action: "approval.approved"/);
+  assert.match(service, /approveOne: \(id, key\) => this\.approve\(artistId, id, actorLabel, actorOperatorId, \{ .*send: false, batchKey: key \}\)/);
+  assert.match(service, /"approval.approved"/);
   assert.match(batch, /if \(outcome === "approved"\) return;/);
   assert.doesNotMatch(service, /approveBatch[\s\S]{0,400}send: true/);
 });

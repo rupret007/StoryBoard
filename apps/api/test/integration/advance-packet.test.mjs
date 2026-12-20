@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -165,9 +166,9 @@ test("confirmed shows can print the packet, draft only missing logistics, and ap
   assert.match(row.payload.drafts[0].message.body, /What time is soundcheck\?/);
   assert.doesNotMatch(row.payload.drafts[0].message.body, /load-in|address|deposit|fee|merch split/i);
   assert.equal(draftedEmail.length, 0);
-  await assert.rejects(approvals.executeApproved(artistId, prepared.id, owner.email));
-  await approvals.approve(artistId, prepared.id, owner.email, owner.id);
-  await approvals.executeApproved(artistId, prepared.id, owner.email, { actorOperatorId: owner.id });
+  await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, prepared.id, owner.email));
+  await afterReview(approvals, owner.id).approve(artistId, prepared.id, owner.email, owner.id);
+  await afterReview(approvals, owner.id).executeApproved(artistId, prepared.id, owner.email, { actorOperatorId: owner.id });
   assert.equal(draftedEmail.length, 1);
 
   const body = "Soundcheck: 6 PM\nGuest list: 4 names\nMerch split: 80/20";
@@ -186,9 +187,9 @@ test("confirmed shows can print the packet, draft only missing logistics, and ap
 
   const fresh = await controller.prepareEmail(event.id, member, req, artistId);
   assert.notEqual(fresh.id, prepared.id);
-  await approvals.approve(artistId, fresh.id, owner.email, owner.id);
+  await afterReview(approvals, owner.id).approve(artistId, fresh.id, owner.email, owner.id);
   await client.venue.updateMany({ where: { artistId, id: saved.venueId }, data: { doNotContact: true } });
-  await assert.rejects(approvals.executeApproved(artistId, fresh.id, owner.email, { actorOperatorId: owner.id }));
+  await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, fresh.id, owner.email, { actorOperatorId: owner.id }));
   assert.equal(draftedEmail.length, 1);
 });
 
@@ -197,7 +198,7 @@ test("explicit preparation replaces a rejected advance email with one new pendin
   const prepare = () => controller.prepareEmail(event.id, owner, req, artistId);
   const draftCount = draftedEmail.length;
   const original = await prepare();
-  await approvals.reject(artistId, original.id, owner.email, "Review again", owner.id);
+  await afterReview(approvals, owner.id).reject(artistId, original.id, owner.email, "Review again", owner.id);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 1);
 
   const replacements = await Promise.all([prepare(), prepare()]);
@@ -209,15 +210,15 @@ test("explicit preparation replaces a rejected advance email with one new pendin
   const pending = await client.approvalRequest.findUniqueOrThrow({ where: { id: replacement.id } });
   assert.equal(rejected.status, "rejected");
   assert.deepEqual(pending.payload.drafts, rejected.payload.drafts);
-  await assert.rejects(approvals.executeApproved(artistId, replacement.id, owner.email));
+  await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, replacement.id, owner.email));
   assert.equal(draftedEmail.length, draftCount);
 
-  await approvals.reject(artistId, replacement.id, owner.email, "Review again", owner.id);
+  await afterReview(approvals, owner.id).reject(artistId, replacement.id, owner.email, "Review again", owner.id);
   const next = await prepare();
   assert.notEqual(next.id, replacement.id);
   assert.deepEqual(await prepare(), next);
-  await approvals.approve(artistId, next.id, owner.email, owner.id);
-  await approvals.executeApproved(artistId, next.id, owner.email, { actorOperatorId: owner.id });
+  await afterReview(approvals, owner.id).approve(artistId, next.id, owner.email, owner.id);
+  await afterReview(approvals, owner.id).executeApproved(artistId, next.id, owner.email, { actorOperatorId: owner.id });
   assert.equal(draftedEmail.length, draftCount + 1);
   assert.equal(await client.approvalRequest.count({ where: { artistId } }), 3);
 });

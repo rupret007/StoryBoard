@@ -209,6 +209,10 @@ test("full mock booking loop: offer reply books a show; a silent venue gets a da
     return app.inject({ method, url, headers: { cookie }, ...(payload === undefined ? {} : { payload }) });
   }
   async function request(method, url, payload, { status } = {}) {
+    if (method === "POST" && /^\/approvals\/[^/]+\/(approve|reject|execute)$/.test(url)) {
+      const reviewed = await request("GET", url.slice(0, url.lastIndexOf("/")));
+      payload = { ...payload, expectedRevision: reviewed.revision, contentHash: reviewed.contentHash, idempotencyKey: randomUUID() };
+    }
     const expected = status ?? (method === "POST" ? 201 : 200);
     const response = await inject(method, url, payload);
     assert.equal(response.statusCode, expected, `${method} ${url}: ${response.body}`);

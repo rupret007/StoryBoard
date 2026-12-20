@@ -34,7 +34,7 @@ const text = (tree) => elements(tree).flatMap(({ type, props }) => typeof type =
   : [props?.children].flat().filter((child) => typeof child === "string" || typeof child === "number")).join(" ");
 const buttons = (tree, label) => elements(tree).filter(({ type, props }) => type === "button" && text({ type, props }) === label);
 const item = (id, patch = {}) => ({
-  id, title: `Draft reply ${id}`, status: "pending", actionType: "outbound_email_batch", campaignId: null, opportunityId: null, eventId: null,
+  id, revision: 1, contentHash: "a".repeat(64), title: `Draft reply ${id}`, status: "pending", actionType: "outbound_email_batch", campaignId: null, opportunityId: null, eventId: null,
   capabilities: { canApprove: true, canReject: true },
   payload: { drafts: [{ message: { to: "booker@example.com", subject: `Re: ${id}`, body: "Hi Sam, Saturday works. Jess" } }], bookingReplyId: "r1" }, ...patch
 });
@@ -58,8 +58,8 @@ test("each waiting item gets one-tap approve and set-aside; deciding records onl
   buttons(tree, "Not this one")[0].props.onClick();
   await new Promise(setImmediate);
   assert.deepEqual(JSON.parse(JSON.stringify(requests.map(({ path, init }) => [path, init.method, init.json ?? null]))), [
-    ["/approvals/a1/approve", "POST", null],
-    ["/approvals/a2/reject", "POST", {}]
+    ["/approvals/a1/approve", "POST", { expectedRevision: 1, contentHash: "a".repeat(64) }],
+    ["/approvals/a2/reject", "POST", { expectedRevision: 1, contentHash: "a".repeat(64) }]
   ]);
   assert.equal(requests.some(({ path }) => path.includes("execute")), false, "nothing runs from here");
   assert.equal(refreshes.length, 2);
@@ -222,7 +222,7 @@ test("a reviewed phone send moves focus to its delivery result", async () => {
       }
     }
   });
-  const component = load(requests, refreshes, async (path) => path.endsWith("/approve") ? { status: "approved" } : {
+  const component = load(requests, refreshes, async (path) => path.endsWith("/approve") ? { status: "approved", revision: 1, contentHash: "b".repeat(64) } : {
     status: "failed",
     payload: { executionResult: { gmailMode: "mock", sent: [
       { recipientId: "saturday", status: "unknown" },
@@ -243,10 +243,10 @@ test("a reviewed phone send moves focus to its delivery result", async () => {
   assert.deepEqual(focused, []);
   buttons(initial, "Approve and send")[0].props.onClick();
   await new Promise(setImmediate);
-  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [
-    { artistId: "example-band", path: "/approvals/pitch/approve", init: { method: "POST", json: { send: true } } },
-    { artistId: "example-band", path: "/approvals/pitch/execute", init: { method: "POST", json: {} } }
-  ]);
+  assert.deepEqual(requests.map(r => r.path), ["/approvals/pitch/approve", "/approvals/pitch/execute"]);
+  assert.ok(requests.every(r => r.artistId === "example-band" && r.init.method === "POST" && r.init.headers["Idempotency-Key"]));
+  assert.equal(requests[0].init.json.send, true);
+  assert.equal(requests[1].init.json.contentHash, "b".repeat(64));
   assert.equal(refreshes.length, 1);
   const refreshed = render({ ...props, queue: queue({ pendingDecision: [] }) });
   const after = text(refreshed);

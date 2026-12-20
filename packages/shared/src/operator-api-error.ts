@@ -56,6 +56,7 @@ export function operatorActionErrorMessage(
   }
 
   const status = "status" in cause ? cause.status : null;
+  if (status === 409 && typeof message === "string" && /^(This draft changed|The message or its recipients changed|Reopen this draft|This request was already used|This approval changed|We couldn’t confirm delivery)/.test(message)) return message;
   if (status === 401) return "Your session expired. Sign in again, then return to this page.";
   if (status === 403) return "Your account lacks access to this action. Ask a band owner to check your access.";
   if (status === 429) return "Too many requests at once. Wait a moment, then try again.";

@@ -1,5 +1,7 @@
 "use client";
 
+import { reviewedAction } from "@/lib/approval-review";
+
 import { approvalEmailPreviews, approvalOneStep, operatorActionErrorMessage, SAVED_PITCH_REPAIR_STEP, savedPitchRefusalReason } from "@storyboard/shared";
 import { useRef, useState, type ReactNode } from "react";
 import type { apiFetch } from "@/lib/api";
@@ -153,13 +155,11 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
       for (let index = 0; index < approvals.length; index += 1) {
         const approval = approvals[index]!;
         const path = `/approvals/${encodeURIComponent(approval.id)}`;
+        let reviewed: ApprovalRequest = approval;
         let result: SendResult | null = null;
         if (!alreadyApproved) {
           try {
-            await fetchBand(`${path}/approve`, {
-              method: "POST",
-              ...(approval.actionType === SEND_EMAIL ? {} : { json: { send: true } })
-            });
+            reviewed = await fetchBand<ApprovalRequest>(`${path}/approve`, reviewedAction(approval, { send: approval.actionType !== SEND_EMAIL }));
           } catch (cause) {
             const refusal = sendRefusal(cause);
             result = {
@@ -175,7 +175,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
           let receipt: ApprovalRequest | null;
           let refusal: SendRefusal | null = null;
           try {
-            receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, { method: "POST", json: {} });
+            receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, reviewedAction(reviewed));
           } catch (cause) {
             refusal = sendRefusal(cause);
             receipt = await fetchBand<ApprovalRequest>(path, { cache: "no-store" }).catch(() => null);

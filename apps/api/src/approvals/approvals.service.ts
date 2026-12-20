@@ -1,3 +1,7 @@
+import { ApprovalExecutionService } from "./approval-execution.service";
+import { ApprovalDecisionService, accepted, requireReview, type Actor, type Review } from "./approval-decision.service";
+import { approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
+import type { ApprovalDecisionInput } from "@storyboard/shared";
 import { assertGmailProviderReady, assertReadonlyGrantDoesNotSimulate, classifyGmailSource, gmailRealRequired, classifyGmailDeliveryFailure } from "./gmail-provider-guard";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import { randomUUID } from "node:crypto";
@@ -343,7 +347,21 @@ export class ApprovalsService {
     @Optional()
     @Inject(SOCIAL_SERVICE)
     private readonly social?: SocialPublisherPort
-  ) {}
+  ) {
+    this.execution = new ApprovalExecutionService(prisma, (artistId, id) => this.get(artistId, id),
+      (snapshot, label, options) => this.runExecution(snapshot, label, options));
+    this.decisions = new ApprovalDecisionService(prisma, this.execution,
+      (tx, row, actor, input) => this.applyDecision(tx, row, actor, input),
+      row => this.notifyDecision(row));
+  }
+
+  readonly execution: ApprovalExecutionService;
+  readonly decisions: ApprovalDecisionService;
+
+  private notifyDecision(row: ApprovalRequest) {
+    if (row.actionType !== SHOW_PROMOTION_APPROVAL)
+      this.notifyApproval(row.artistId, row.id, row.status === "rejected" ? "rejected" : "approved");
+  }
 
   private notifyApproval(
     artistId: string,
@@ -739,7 +757,7 @@ export class ApprovalsService {
       if (row.managerRecommendationId) {
         recommendationIds.add(row.managerRecommendationId);
       }
-      rows.push(row);
+      rows.push(await bindApproval(tx, row));
     }
 
     for (const managerRecommendationId of recommendationIds) {
@@ -866,7 +884,7 @@ export class ApprovalsService {
     return this.prisma.client.$transaction(async (tx) => {
       const approval = await tx.approvalRequest.update({
         where: { id: approvalId },
-        data: { status, payload }
+        data: { status, payload, executionState: status === "executed" ? "confirmed" : "unknown" }
       });
       await this.reconcileApprovalRecommendation(
         tx,
@@ -935,7 +953,7 @@ export class ApprovalsService {
       }
       const approval = await tx.approvalRequest.update({
         where: { id: approvalId },
-        data: { status: ApprovalStatus.executed, payload }
+        data: { status: ApprovalStatus.executed, executionState: "confirmed", payload }
       });
       await tx.auditEvent.create({
         data: {
@@ -1064,7 +1082,7 @@ export class ApprovalsService {
       const approval = await tx.approvalRequest.update({
         where: { id: approvalId },
         data: {
-          status: ApprovalStatus.executed,
+          status: ApprovalStatus.executed, executionState: "confirmed",
           payload: nextPayload
         }
       });
@@ -1114,7 +1132,7 @@ export class ApprovalsService {
       }
       const failed = results.some((result) => result.status !== "sent");
       await tx.auditEvent.create({ data: { artistId, aggregateType: "BookingCampaign", aggregateId: campaign.campaignId, action: failed ? "booking_campaign.send_partially_failed" : "booking_campaign.sent", actorLabel, actorOperatorId, metadata: { approvalId, sentCount: results.filter((result) => result.status === "sent").length, failedCount: results.filter((result) => result.status !== "sent").length } } });
-      const approval = await tx.approvalRequest.update({ where: { id: approvalId }, data: { status: failed ? ApprovalStatus.failed : ApprovalStatus.executed, payload: nextPayload } });
+      const approval = await tx.approvalRequest.update({ where: { id: approvalId }, data: { status: failed ? ApprovalStatus.failed : ApprovalStatus.executed, executionState: failed ? "unknown" : "confirmed", payload: nextPayload } });
       await this.reconcileApprovalRecommendation(tx, artistId, approvalId, actorLabel, actorOperatorId);
       return approval;
     });
@@ -1207,7 +1225,7 @@ export class ApprovalsService {
       } });
       const approval = await tx.approvalRequest.update({
         where: { id: approvalId },
-        data: { status: failed ? ApprovalStatus.failed : ApprovalStatus.executed, payload: nextPayload }
+        data: { status: failed ? ApprovalStatus.failed : ApprovalStatus.executed, executionState: failed ? "unknown" : "confirmed", payload: nextPayload }
       });
       await this.reconcileApprovalRecommendation(tx, artistId, approvalId, actorLabel, actorOperatorId);
       return approval;
@@ -1315,7 +1333,7 @@ export class ApprovalsService {
       const approval = await tx.approvalRequest.update({
         where: { id: approvalId },
         data: {
-          status: ApprovalStatus.executed,
+          status: ApprovalStatus.executed, executionState: "confirmed",
           payload: {
             ...basePayload,
             executionResult
@@ -1485,7 +1503,7 @@ export class ApprovalsService {
       },
       orderBy: { createdAt: "desc" },
       ...queryWindow
-    });
+    }).then(rows => Promise.all(rows.map(row => bindApproval(this.prisma.client, row))));
   }
 
   async workQueue(
@@ -1588,6 +1606,7 @@ export class ApprovalsService {
       })
     ]);
     const rows = [...attentionRows, ...reconciledRows];
+    await Promise.all(rows.map(row => bindApproval(this.prisma.client, row)));
     const projectRows = (results: typeof rows) => results.flatMap((row) => {
       const item = projectApprovalLifecycleItem(
         row,
@@ -1611,7 +1630,7 @@ export class ApprovalsService {
         ...queueQuery,
         where: { ...queueQuery.where, id: { in: ids }, status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] } }
       });
-      return projectRows(replacements);
+      return projectRows(await Promise.all(replacements.map(row => bindApproval(this.prisma.client, row))));
     });
     return {
       policyVersion: APPROVAL_LIFECYCLE_POLICY_VERSION,
@@ -1636,7 +1655,7 @@ export class ApprovalsService {
       },
       orderBy: { createdAt: "asc" },
       ...queryWindow
-    });
+    }).then(rows => Promise.all(rows.map(row => bindApproval(this.prisma.client, row))));
   }
 
   /** Approved items that can still be executed */
@@ -1655,7 +1674,7 @@ export class ApprovalsService {
       orderBy: { approvedAt: "asc" },
       ...queryWindow
     });
-    return rows;
+    return Promise.all(rows.map(row => bindApproval(this.prisma.client, row)));
   }
 
   async get(artistId: string, id: string) {
@@ -1665,7 +1684,7 @@ export class ApprovalsService {
     if (!row) {
       throw new NotFoundException("Approval not found");
     }
-    return row;
+    return bindApproval(this.prisma.client, row);
   }
 
   async reconciliations(
@@ -1960,94 +1979,67 @@ export class ApprovalsService {
     return (await this.createMany(artistId, [data]))[0]!;
   }
 
-  async approve(
-    artistId: string,
-    id: string,
-    actorLabel: string,
-    actorOperatorId?: string | null,
-    options?: { send: boolean; batchKey?: string }
-  ) {
-    const approvalRow = await this.get(artistId, id);
-    // A campaign pitch whose saved payload cannot be executed stays pending, so
-    // it can be repaired (see the follow-up date backfill) instead of being
-    // approved and then refused at execute.
-    if (isCampaignOutboundActionType(approvalRow.actionType) &&
-        (approvalRow.status === ApprovalStatus.pending || approvalRow.status === ApprovalStatus.proposed) &&
-        isRecord(approvalRow.payload) && isRecord(approvalRow.payload.campaign)) {
-      const saved = outboundEmailBatchPayloadSchema.safeParse(approvalRow.payload);
-      if (!saved.success) throw invalidOutboundPayload(saved.error.issues, approvalRow.id, "approve");
-    }
-    const stale = { reason: "" };
-    const updated = await this.prisma.client.$transaction(async (tx) => {
-      if (approvalRow.actionType === "social_post_batch") {
-        await assertSocialOwner(tx, artistId, actorOperatorId);
+  async approve(artistId: string, id: string, email: string, operatorId: string, options: Review & { send?: boolean; batchKey?: string }) {
+    requireReview(options);
+    return accepted(await this.decisions.decide(artistId, id, { id: operatorId, email },
+      { ...options, decision: "approve", surface: "web_approvals" }));
+  }
+
+  async reject(artistId: string, id: string, email: string, reason: string | undefined, operatorId: string, review: Review) {
+    requireReview(review);
+    return accepted(await this.decisions.decide(artistId, id, { id: operatorId, email },
+      { ...review, decision: "reject", surface: "web_approvals", reason }));
+  }
+
+  private async applyDecision(tx: Prisma.TransactionClient, approvalRow: ApprovalRequest, actor: Actor,
+    options: ApprovalDecisionInput & { send?: boolean; batchKey?: string }) {
+    const { id, artistId, revision, contentHash } = approvalRow;
+    const { email: actorLabel, id: actorOperatorId } = actor;
+    const reject = options.decision === "reject";
+    const execute = options.decision === "approve_and_send";
+    let sendFields: { actionType?: string; payload?: object } = {};
+    if (!reject) {
+      // A broken campaign must stay reviewable so its follow-up dates can be repaired.
+      if (isCampaignOutboundActionType(approvalRow.actionType) &&
+          isRecord(approvalRow.payload) && isRecord(approvalRow.payload.campaign)) {
+        const saved = outboundEmailBatchPayloadSchema.safeParse(approvalRow.payload);
+        if (!saved.success) throw invalidOutboundPayload(saved.error.issues, approvalRow.id, "approve");
       }
-      if ((approvalRow.status === "pending" || approvalRow.status === "proposed") &&
-          await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId ?? null)) {
-        return "signer_changed" as const;
-      }
-      const sendFields = options?.send
-        ? await this.reviewedCampaignSend(tx, artistId, approvalRow)
-        : {};
+      if (await expireChangedNetworkIdentity(tx, artistId, approvalRow, actorLabel, actorOperatorId)) return SIGNER_CHANGED;
+      if (options.send || (execute && approvalRow.actionType === "outbound_email_batch" &&
+          isRecord(approvalRow.payload) && approvalRow.payload.campaign))
+        sendFields = await this.reviewedCampaignSend(tx, artistId, approvalRow);
+      if (execute && !approvalActionIsExecutable(approvalRow.actionType))
+        throw new BadRequestException("This approval has no delivery step.");
       if (approvalRow.actionType === DATE_SLATE_HOLD_ACTION) {
         const problem = await dateSlateHoldProblem(tx, artistId, approvalRow.payload, new Date());
         if (problem) {
-          stale.reason = problem;
-          await this.expireStaleHoldRequest(tx, artistId, approvalRow, problem, actorLabel, actorOperatorId ?? null);
-          return null;
+          await this.expireStaleHoldRequest(tx, artistId, approvalRow, problem, actorLabel, actorOperatorId);
+          return `${problem}${/[.!?]$/.test(problem) ? "" : "."} This hold request is out of date, so it was closed and nothing was approved. Ask again from Best dates if the night opens up.`;
         }
       }
-      const changed = await tx.approvalRequest.updateMany({
-        where: {
-          id,
-          artistId,
-          status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] },
-          ...(options?.send ? { updatedAt: approvalRow.updatedAt } : {})
-        },
-        data: {
-          status: ApprovalStatus.approved,
-          approvedBy: actorLabel,
-          approvedAt: new Date(),
-          ...sendFields
-        }
-      });
-      if (changed.count !== 1) {
-        throw new BadRequestException("Approval is not pending");
-      }
-      const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id } });
-      await tx.auditEvent.create({
-        data: {
-          artistId,
-          severity: AuditSeverity.info,
-          aggregateType: "ApprovalRequest",
-          aggregateId: id,
-          action: "approval.approved",
-          actorLabel,
-          actorOperatorId: actorOperatorId ?? null,
-          metadata: {
-            actionType: row.actionType,
-            ...(options?.batchKey ? { batchKey: options.batchKey } : {}),
-            ...(row.actionType === "social_post_batch" ? { ownerApproved: true } : {})
-          }
-        }
-      });
-      await this.reconcileApprovalRecommendation(
-        tx,
-        artistId,
-        id,
-        actorLabel,
-        actorOperatorId ?? null
-      );
-      return row;
-    });
-    if (updated === "signer_changed") throw new ConflictException(SIGNER_CHANGED);
-    if (!updated) {
-      throw new ConflictException(
-        `${stale.reason}${/[.!?]$/.test(stale.reason) ? "" : "."} This hold request is out of date, so it was closed and nothing was approved. Ask again from Best dates if the night opens up.`
-      );
     }
-    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "approved");
-    return updated;
+    const outbound = { ...approvalRow, ...sendFields };
+    const changed = await tx.approvalRequest.updateMany({
+      where: { id, artistId, revision, contentHash, executionClaimId: null, executionAttemptedAt: null,
+        status: { in: ["pending", "proposed"] } },
+      data: {
+        approvedBy: actorLabel, approvedAt: new Date(),
+        ...(reject ? { status: "rejected", payload: { ...(approvalRow.payload as object), rejectionReason: options.reason ?? null } }
+          : { status: "approved", ...sendFields, approvedSnapshot: freezeApproval(outbound),
+            contentHash: approvalContentHash(outbound), executionState: execute ? "pending" : "none" })
+      }
+    });
+    if (!changed.count) throw new ConflictException("Approval is not pending");
+    const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id } });
+    await tx.auditEvent.create({ data: {
+      artistId, severity: reject ? "warning" : "info", aggregateType: "ApprovalRequest", aggregateId: id,
+      action: reject ? "approval.rejected" : "approval.approved", actorLabel, actorOperatorId,
+      metadata: { actionType: row.actionType, ...(options.batchKey ? { batchKey: options.batchKey } : {}),
+        ...(!reject && row.actionType === "social_post_batch" ? { ownerApproved: true } : {}) }
+    } });
+    await this.reconcileApprovalRecommendation(tx, artistId, id, actorLabel, actorOperatorId);
+    return row;
   }
 
   /**
@@ -2055,10 +2047,10 @@ export class ApprovalsService {
    * approval path (role checks, band scope, audit) and gets its own batch audit
    * record. Nothing is sent: a batch can only record a person's approval.
    */
-  approveBatch(artistId: string, approvalIds: readonly string[], batchKey: string, actorLabel: string, actorOperatorId: string) {
-    return approveApprovalBatch(approvalIds, batchKey, {
+  approveBatch(artistId: string, items: (Omit<Review, "idempotencyKey"> & { id: string })[], batchKey: string, actorLabel: string, actorOperatorId: string) {
+    return approveApprovalBatch(items.map(item => item.id), batchKey, {
       load: (id) => this.prisma.client.approvalRequest.findFirst({ where: { id, artistId }, select: { id: true, status: true, actionType: true } }),
-      approveOne: (id, key) => this.approve(artistId, id, actorLabel, actorOperatorId, { send: false, batchKey: key }),
+      approveOne: (id, key) => this.approve(artistId, id, actorLabel, actorOperatorId, { ...items.find(item => item.id === id)!, idempotencyKey: sha256(JSON.stringify([key, id])), send: false, batchKey: key }),
       audit: async ({ approvalId, action, severity, metadata }) => {
         await this.audit.log({
           artistId,
@@ -2164,92 +2156,17 @@ export class ApprovalsService {
     }
   }
 
-  async reject(
-    artistId: string,
-    id: string,
-    actorLabel: string,
-    reason?: string,
-    actorOperatorId?: string | null
-  ) {
-    const approvalRow = await this.get(artistId, id);
-    const updated = await this.prisma.client.$transaction(async (tx) => {
-      if (approvalRow.actionType === "social_post_batch") {
-        await assertSocialOwner(tx, artistId, actorOperatorId);
-      }
-      const changed = await tx.approvalRequest.updateMany({
-        where: {
-          id,
-          artistId,
-          status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }
-        },
-        data: {
-          status: ApprovalStatus.rejected,
-          approvedBy: actorLabel,
-          approvedAt: new Date(),
-          payload: {
-            ...(approvalRow.payload as object),
-            rejectionReason: reason ?? null
-          } as object
-        }
-      });
-      if (changed.count !== 1) {
-        throw new BadRequestException("Approval is not pending");
-      }
-      const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id } });
-      await tx.auditEvent.create({
-        data: {
-          artistId,
-          severity: AuditSeverity.warning,
-          aggregateType: "ApprovalRequest",
-          aggregateId: id,
-          action: "approval.rejected",
-          actorLabel,
-          actorOperatorId: actorOperatorId ?? null,
-          metadata: { reason: reason ?? null }
-        }
-      });
-      await this.reconcileApprovalRecommendation(
-        tx,
-        artistId,
-        id,
-        actorLabel,
-        actorOperatorId ?? null
-      );
-      return row;
-    });
-    if (updated.actionType !== SHOW_PROMOTION_APPROVAL) this.notifyApproval(artistId, id, "rejected");
-    return updated;
+  async executeApproved(artistId: string, id: string, email: string, options: Review & { actorOperatorId: string; dryRun?: boolean }) {
+    requireReview(options);
+    const result = await this.execution.execute(artistId, id, { id: options.actorOperatorId, email }, options);
+    if (!result) throw new ConflictException("This approval changed or is already being carried out. Refresh to see its status.");
+    return result;
   }
 
-  /**
-   * Run side effects for an approved request. Only action types in EXECUTABLE_ACTIONS.
-   * dryRun: preview only — no provider calls, status stays approved.
-   */
-  async executeApproved(
-    artistId: string,
-    id: string,
-    actorLabel: string,
-    options?: { dryRun?: boolean; actorOperatorId?: string | null }
-  ) {
-    const approvalRow = await this.get(artistId, id);
+  private async runExecution(approvalRow: ApprovalRequest, actorLabel: string, options: { actorOperatorId: string; dryRun?: boolean }) {
+    const { artistId, id } = approvalRow;
     if (approvalRow.actionType === "social_post_batch") {
       await assertSocialOwner(this.prisma.client, artistId, options?.actorOperatorId);
-    }
-    if (approvalRow.status === ApprovalStatus.executed) {
-      throw new BadRequestException("Approval already executed");
-    }
-    if (approvalRow.status === ApprovalStatus.failed) {
-      throw new BadRequestException(
-        "Approval previously failed; create a new approval"
-      );
-    }
-    if (approvalRow.status !== ApprovalStatus.approved) {
-      throw new BadRequestException("Only approved requests can be executed");
-    }
-    if (!approvalActionIsExecutable(approvalRow.actionType)) {
-      throw new BadRequestException(
-        `Execution not enabled for action type: ${approvalRow.actionType}`
-      );
     }
     if (currentRequestIsDevBypass()) {
       // Before the one-shot claim, so a refused Dev login execute leaves the approval executable.
@@ -2318,7 +2235,7 @@ export class ApprovalsService {
           where: {
             id,
             artistId,
-            status: ApprovalStatus.approved,
+            status: ApprovalStatus.approved, revision: approvalRow.revision, contentHash: approvalRow.contentHash, executionClaimId: null,
             executionAttemptedAt: null
           },
           data: { payload: nextPayload as object }
@@ -2406,19 +2323,12 @@ export class ApprovalsService {
         await assertOutboundStillContactable(tx, artistId, approvalRow, followUpContext);
         await assertAdvanceEmailCurrent(tx, artistId, approvalRow);
       }
-      const changed = await tx.approvalRequest.updateMany({
-        where: {
-          id,
-          artistId,
-          status: ApprovalStatus.approved,
-          executionAttemptedAt: null,
+      const changed = await this.execution.claim(tx, approvalRow, now, {
           // A missing network key must not turn a linked draft into ordinary mail.
           ...(followUpContext && { networkTouch }),
           ...(networkTouch && {
             actionType: approvalRow.actionType, sourceKey: approvalRow.sourceKey, updatedAt: approvalRow.updatedAt
           })
-        },
-        data: { executionAttemptedAt: now }
       });
       if (changed.count === 1) {
         if (approvalRow.actionType === "outbound_email_send_batch" && followUpContext?.campaign) {
@@ -2441,28 +2351,11 @@ export class ApprovalsService {
     });
     if (claimed === "signer_changed") throw new ConflictException(SIGNER_CHANGED);
     if (!claimed) {
-      const current = await this.get(artistId, id);
-      if (current.status === ApprovalStatus.executed) {
-        throw new BadRequestException("Approval already executed");
-      }
-      if (current.status === ApprovalStatus.failed) {
-        throw new BadRequestException(
-          "Approval previously failed; create a new approval"
-        );
-      }
-      if (current.executionAttemptedAt) {
-        throw new BadRequestException(
-          "Approval execution has already been attempted"
-        );
-      }
-      if (followUpContext && current.status === ApprovalStatus.approved) {
-        await this.audit.log({
-          artistId, aggregateType: "ApprovalRequest", aggregateId: id, actorLabel, actorOperatorId,
-          action: "network.execution_refused", metadata: { code: "claim_mismatch" }
-        });
-        throw new ConflictException("The approval or its networking link changed. Reload Approvals. Nothing was sent.");
-      }
-      throw new BadRequestException("Only approved requests can be executed");
+      if (followUpContext) await this.audit.log({
+        artistId, aggregateType: "ApprovalRequest", aggregateId: id, actorLabel, actorOperatorId,
+        action: "network.execution_refused", metadata: { code: "claim_mismatch" }
+      });
+      return null;
     }
 
     let providerExecutionResult: Record<string, unknown> | null = null;
@@ -2476,7 +2369,7 @@ export class ApprovalsService {
           const executionResult = { at: new Date().toISOString(), ...result, bookingReplyId: payload.bookingReplyId };
           const row = await tx.approvalRequest.update({
             where: { id },
-            data: { status: ApprovalStatus.executed, payload: { ...basePayload, executionResult } as object }
+            data: { status: ApprovalStatus.executed, executionState: "confirmed", payload: { ...basePayload, executionResult } as object }
           });
           await tx.auditEvent.create({
             data: {
@@ -2534,6 +2427,7 @@ export class ApprovalsService {
             await this.prisma.client.bookingCampaignDelivery.update({ where: { approvalId_recipientId: { approvalId: id, recipientId } }, data: { status: BookingCampaignDeliveryStatus.sending, attemptedAt: new Date() } });
             try {
               const sent = await adapters.gmail.sendMessage(outbound.drafts[index]!.message);
+              if (!sent.messageId) throw new Error("The provider did not confirm delivery.");
               results.push({ recipientId, status: "sent", messageId: sent.messageId, ...(sent.threadId ? { threadId: sent.threadId } : {}) });
             } catch (error) {
               results.push({ recipientId, ...classifyGmailDeliveryFailure(error) });
@@ -2564,6 +2458,7 @@ export class ApprovalsService {
           await this.prisma.client.bookingCampaignDelivery.update({ where: { approvalId_recipientId: { approvalId: id, recipientId } }, data: { status: BookingCampaignDeliveryStatus.sending, attemptedAt: new Date() } });
           try {
             const sent = await adapters.gmail.sendMessage(outbound.drafts[index]!.message);
+            if (!sent.messageId) throw new Error("The provider did not confirm delivery.");
             results.push({ recipientId, status: "sent", messageId: sent.messageId, ...(sent.threadId ? { threadId: sent.threadId } : {}) });
           } catch (error) {
             results.push({ recipientId, ...classifyGmailDeliveryFailure(error) });
@@ -2601,6 +2496,7 @@ export class ApprovalsService {
         };
         for (const d of draftsSpec) {
           const r = await adapters.gmail.draftMessage(d.message);
+          if (!r.draftId) throw new Error("The provider did not confirm delivery.");
           const entry: CreatedDraft = {
             draftId: r.draftId,
             preview: r.preview,
@@ -2683,6 +2579,7 @@ export class ApprovalsService {
         };
         for (const h of holds) {
           const r = await adapters.calendar.proposeHold(h);
+          if (!r.eventId) throw new Error("The provider did not confirm delivery.");
           created.push({
             title: h.title,
             start: h.start,
@@ -2746,6 +2643,7 @@ export class ApprovalsService {
           await this.assertCurrentEventLogistics(artistId, logisticsSource);
         }
         const r = await adapters.drive.ensureStoryboardFolder(folderName);
+        if (!r.folderId) throw new Error("The provider did not confirm delivery.");
         const executionResult = {
           at: now.toISOString(),
           folderName,

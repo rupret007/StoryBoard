@@ -74,7 +74,8 @@ for (const [postStatus, approvalStatus] of [
       socialPostTarget: {
         updateMany: write("target write", target), update: write("target write", target)
       },
-      approvalRequest: {
+      approvalDecision: { create: async ({ data }) => data },
+    approvalRequest: {
         findUniqueOrThrow: async () => approval,
         update: write("approval write", approval), updateMany: write("approval write", approval)
       },
@@ -160,6 +161,7 @@ function pendingApprovalGateFixture(postStatus) {
     socialPostTarget: {
       updateMany: write("target write", target), update: write("target write", target)
     },
+    approvalDecision: { create: async ({ data }) => data },
     approvalRequest: {
       findUniqueOrThrow: async () => approval,
       update: write("approval write", approval),
@@ -271,6 +273,7 @@ function executionFixture(existingReceipt, disconnect = false) {
       }))
     }
   };
+  approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
   const post = { id: "post-1", artistId: "artist-1", status: "approved",
     approvalRequestId: approval.id, voiceKey: "stalemate", targets, mediaAsset: null };
   const sends = [], writes = [], logs = [];
@@ -278,6 +281,7 @@ function executionFixture(existingReceipt, disconnect = false) {
     value?.in ? value.in.includes(row[key]) : row[key] === value);
   const client = {
     artistMembership: { findUnique: async () => ({ role: "owner" }) },
+    approvalDecision: { create: async ({ data }) => data },
     approvalRequest: { findFirst: async () => approval },
     auditEvent: { findFirst: async () => ({}), create: async () => ({}) },
     artist: { findUniqueOrThrow: async () => ({ name: "Stalemate" }) },

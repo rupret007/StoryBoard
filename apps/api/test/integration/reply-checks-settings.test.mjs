@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -100,10 +101,10 @@ test("this band's first recorded pitch enables the prompt; only its owner can op
       }
     }
   }) }, { enqueueApprovalNotify: async () => {} });
-  await approvals.approve(artistId, approval.id, owner.email, owner.id);
+  await afterReview(approvals).approve(artistId, approval.id, owner.email, owner.id);
   assert.equal(messagesSent, 0);
   assert.equal((await controller.settings(owner, request, artistId, "1")).hasSentPitch, false);
-  assert.equal((await approvals.executeApproved(artistId, approval.id, owner.email, { actorOperatorId: owner.id })).status, "executed");
+  assert.equal((await afterReview(approvals).executeApproved(artistId, approval.id, owner.email, { actorOperatorId: owner.id })).status, "executed");
   assert.equal(messagesSent, 1);
   assert.equal((await controller.settings(owner, request, siblingId, "1")).hasSentPitch, false);
   let view = await controller.settings(owner, request, artistId, "1");

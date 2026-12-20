@@ -10,3 +10,10 @@ test("the waitlist cohort migration timestamp stays unique among Prisma folders"
   const stamp = cohort[0].split("_")[0];
   assert.deepEqual(names.filter((name) => name.startsWith(`${stamp}_`)), cohort);
 });
+
+test("approval revision foundation follows waitlist cohorts with a unique timestamp", () => {
+  const names = readdirSync(new URL("../../../prisma/migrations/", import.meta.url)).sort();
+  const migration = "20261221000000_approval_revision_foundation";
+  assert.deepEqual(names.filter(name => name.startsWith("20261221000000_")), [migration]);
+  assert.ok(names.indexOf(migration) > names.indexOf("20261220150000_waitlist_cohorts"));
+});

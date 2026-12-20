@@ -1,3 +1,4 @@
+import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Logger } from "@nestjs/common";
@@ -140,15 +141,17 @@ function assertSafeWarning(text, approvalId, stage) {
   assert.doesNotMatch(text, /example\.test|Private|Invalid input/, "no addresses, message text or raw zod messages");
 }
 
-function approvalService(row, { transaction = forbidden("transaction") } = {}) {
-  return new ApprovalsService(
-    { client: { approvalRequest: { findFirst: async () => structuredClone(row) }, $transaction: transaction } },
-    { log: forbidden("audit") },
-    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) },
-    { enqueueApprovalNotify: forbidden("notify") }
-  );
+function approvalService(row) {
+  const findFirst = async () => structuredClone(row);
+  const client = {
+    ...decisionFixture(findFirst), artistMembership: { findUnique: async () => ({ role: "owner" }) },
+    approvalRequest: { findFirst, updateMany: forbidden("approval update") },
+    $transaction: async work => work(client)
+  };
+  return reviewed(new ApprovalsService({ client }, { log: forbidden("audit") },
+    { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) }, { enqueueApprovalNotify: forbidden("notify") }));
 }
-const savedPitch = (patch = {}) => ({
+const savedPitch = (patch = {}) => boundFixture({
   id: "approval-7", artistId: "band-a", title: "Send 1 pitch email(s)", actionType: "outbound_email_send_batch", status: "pending",
   executionAttemptedAt: null, updatedAt: new Date("2026-12-10T00:00:00.000Z"), payload: pitch([{ recipientId: "recipient-1" }]), ...patch
 });
@@ -181,18 +184,16 @@ test("approve keeps a campaign pitch with a missing follow-up date pending and s
 
 test("an approved-to-send review of a saved pitch with a missing follow-up date is refused readably", async (t) => {
   const warn = t.mock.method(Logger.prototype, "warn", () => undefined);
-  const row = savedPitch({ actionType: "outbound_email_batch", status: "approved" });
-  const service = approvalService(row, {
-    transaction: async (work) => work({ approvalRequest: { updateMany: forbidden("approval update") } })
-  });
+  const row = savedPitch({ actionType: "outbound_email_batch", status: "pending" });
+  const service = approvalService(row);
   await assert.rejects(service.approve("band-a", row.id, "owner@example.test", "owner-a", { send: true }), (error) => {
     assert.equal(error.message, MISSING_FOLLOW_UP);
     return true;
   });
-  assertSafeWarning(warnings(warn)[0], "approval-7", "approve_send");
+  assertSafeWarning(warnings(warn)[0], "approval-7", "approve");
 
   const notAPitch = savedPitch({ actionType: "booking_hold_request", payload: { holdPlaced: false } });
-  await assert.rejects(approvalService(notAPitch, { transaction: async (work) => work({}) })
+  await assert.rejects(approvalService(notAPitch)
     .approve("band-a", notAPitch.id, "owner@example.test", "owner-a", { send: true }), /Only a pending campaign pitch/, "the existing message for non-pitch approvals is unchanged");
 });
 
@@ -253,6 +254,7 @@ test("a repeat create with the same source key but different work is still refus
 function approvingService(row) {
   const state = { row: structuredClone(row), updates: 0 };
   const tx = {
+    ...decisionFixture(async () => structuredClone(state.row)),
     approvalRequest: {
       findFirst: async () => structuredClone(state.row),
       updateMany: async ({ data }) => { state.updates += 1; state.row = { ...state.row, ...data }; return { count: 1 }; },
@@ -261,12 +263,12 @@ function approvingService(row) {
     auditEvent: { create: async ({ data }) => data }
   };
   const service = new ApprovalsService(
-    { client: { approvalRequest: { findFirst: async () => structuredClone(state.row) }, $transaction: async (work) => work(tx) } },
+    { client: { artistMembership: { findUnique: async () => ({ role: "owner" }) }, approvalRequest: { findFirst: async () => structuredClone(state.row) }, $transaction: async (work) => work(tx) } },
     { log: async () => undefined },
     { resolveForArtist: async () => ({ gmail: { mode: "mock" } }) },
     { enqueueApprovalNotify: async () => undefined }
   );
-  return { service, state };
+  return { service: reviewed(service), state };
 }
 const validRecipients = [{ recipientId: "recipient-1", followUpDueAt: "2026-12-21T15:00:00.000Z" }];
 

@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -948,6 +949,7 @@ test("database integration: prospect conversion and approved campaign drafts sta
   const operator = await client.operator.create({
     data: { email: "campaign-owner@test.invalid" }
   });
+  await client.artistMembership.create({ data: { artistId: artistA.id, operatorId: operator.id, role: "owner" } });
   const profileAudit = new auditMod.AuditService(prisma);
   const profiles = new profilesMod.BookingProfilesService(prisma, profileAudit);
   await profiles.put(artistA.id, {
@@ -1140,8 +1142,8 @@ test("database integration: prospect conversion and approved campaign drafts sta
   assert.equal(prepared.approval.status, "pending");
   assert.equal(prepared.previews[0].body, "Hi Morgan Promoter, A concise, energetic live show.\n\nPress kit: https://example.test/epk");
   assert.equal(prepared.approval.payload.drafts[0].message.body, prepared.previews[0].body);
-  await approvals.approve(artistA.id, prepared.approval.id, operator.email, operator.id);
-  const executed = await approvals.executeApproved(
+  await afterReview(approvals).approve(artistA.id, prepared.approval.id, operator.email, operator.id);
+  const executed = await afterReview(approvals).executeApproved(
     artistA.id,
     prepared.approval.id,
     operator.email,
@@ -1993,8 +1995,8 @@ test("database integration: manager intake, confirmed gig, payment, and settleme
   );
   assert.equal(await client.approvalRequest.count({ where: { eventId: logisticsEvent.id } }), 2);
   for (const approval of logisticsApprovals) {
-    await managerApprovals.approve(artist.id, approval.id, operator.email, operator.id);
-    const executed = await managerApprovals.executeApproved(
+    await afterReview(managerApprovals).approve(artist.id, approval.id, operator.email, operator.id);
+    const executed = await afterReview(managerApprovals).executeApproved(
       artist.id,
       approval.id,
       operator.email,
@@ -3040,8 +3042,8 @@ test("database integration: social owner approval is atomic, concurrent posting 
   assert.equal(post.status, "pending_approval");
   for (const attempt of [
     () => social.approveAndPost(artist.id, review(post), memberActor),
-    () => approvals.approve(artist.id, post.approvalRequestId, member.email, member.id),
-    () => approvals.executeApproved(artist.id, post.approvalRequestId, member.email, { actorOperatorId: member.id }),
+    () => afterReview(approvals).approve(artist.id, post.approvalRequestId, member.email, member.id),
+    () => afterReview(approvals).executeApproved(artist.id, post.approvalRequestId, member.email, { actorOperatorId: member.id }),
     () => execution.executeApproved(artist.id, post.approvalRequestId, memberActor)
   ]) await assert.rejects(attempt, (error) => error.getStatus() === 403);
   await assert.rejects(() => execution.executeApproved(artist.id, post.approvalRequestId, ownerActor), /explicit claimed owner approval/);
@@ -3092,7 +3094,7 @@ test("database integration: social owner approval is atomic, concurrent posting 
   assert.doesNotMatch(JSON.stringify(uncertain), /synthetic-private-value/);
   assert.equal(adapterCalls, 2);
   assert.equal((await social.approveAndPost(artist.id, review(unknown), ownerActor)).status, "unknown");
-  await assert.rejects(() => approvals.executeApproved(artist.id, unknown.approvalRequestId, owner.email, { actorOperatorId: owner.id }), /previously failed/);
+  await assert.rejects(() => afterReview(approvals).executeApproved(artist.id, unknown.approvalRequestId, owner.email, { actorOperatorId: owner.id }), /confirm delivery/);
   assert.equal(adapterCalls, 2);
   assert.equal(await client.socialSendLog.count({ where: { postId: unknown.id } }), 1);
 

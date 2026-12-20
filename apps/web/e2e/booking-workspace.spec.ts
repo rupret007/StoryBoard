@@ -1,3 +1,4 @@
+import { reviewApproval } from "./approval-review";
 import { expect, test, type Page } from "@playwright/test";
 
 const api = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";
@@ -68,9 +69,9 @@ for (const width of [390, 1440]) {
     const path = `/booking-campaigns/${campaign.id}`;
     const recipient = await request(`${path}/recipients`, "POST", { prospectId: prospect.id });
     const pitch = await request(`${path}/prepare-approval`, "POST", {});
-    await request(`/approvals/${pitch.approval.id}/approve`, "POST", {});
+    await request(`/approvals/${pitch.approval.id}/approve`, "POST", reviewApproval(pitch.approval));
     // The harness uses mock Gmail. Only the initial pitch gets a mock draft receipt.
-    await request(`/approvals/${pitch.approval.id}/execute`, "POST", {});
+    await request(`/approvals/${pitch.approval.id}/execute`, "POST", reviewApproval(pitch.approval));
     await request(`${path}/recipients/${recipient.id}`, "PATCH", { followUpDueAt: "2020-01-01T12:00:00.000Z" });
     const posts: string[] = [];
     page.on("request", (req) => {

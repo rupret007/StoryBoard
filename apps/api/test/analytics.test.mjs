@@ -215,7 +215,7 @@ test("approvals record a pitch or a slate hold, and nothing for other drafts", a
   const { events, analytics } = recorder();
   let row;
   const controller = new ApprovalsController({ approve: async () => row }, membership, roles, analytics);
-  const approve = () => controller.approve(ROW, operator, req, REAL, {}).catch(() => {});
+  const approve = () => controller.approve(ROW, operator, req, REAL, { expectedRevision: 1, contentHash: "a".repeat(64), idempotencyKey: "test-review-key-123" }).catch(() => {});
   row = { id: ROW, actionType: "outbound_email_batch", payload: { campaign: { campaignId: ROW }, drafts: [] } };
   await approve();
   row = { id: ROW, actionType: "outbound_email_send_batch", payload: { campaign: { campaignId: ROW }, drafts: [] } };
@@ -328,8 +328,8 @@ test("holds and bookings are recorded once, and an idempotent repeat records not
       return { id: ROW, actionType: "booking_hold_request", opportunityId: ROW, payload: {} };
     }
   }, membership, roles, analytics);
-  await approvals.approve(ROW, operator, req, REAL, {}).catch(() => {});
-  await assert.rejects(approvals.approve(ROW, operator, req, REAL, {}), /not pending/);
+  await approvals.approve(ROW, operator, req, REAL, { expectedRevision: 1, contentHash: "a".repeat(64), idempotencyKey: "test-review-key-123" }).catch(() => {});
+  await assert.rejects(approvals.approve(ROW, operator, req, REAL, { expectedRevision: 1, contentHash: "a".repeat(64), idempotencyKey: "test-review-key-123" }), /not pending/);
 
   assert.deepEqual(events.map(([name, , props]) => [name, props.source]), [
     ["hold_confirmed", "manual"], ["hold_confirmed", "reply"],

@@ -65,7 +65,7 @@ const button = (tree, label) => buttons(tree).find((node) => words(node) === lab
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 const approval = (patch = {}) => ({
-  id: "a1", title: "Pitch to Example Hall", status: "pending", actionType: "outbound_email_send_batch", lifecycleStage: "pending_decision",
+  revision: 1, contentHash: "a".repeat(64), id: "a1", title: "Pitch to Example Hall", status: "pending", actionType: "outbound_email_send_batch", lifecycleStage: "pending_decision",
   createdAt: "2026-12-05T17:00:00.000Z", payload: {
     drafts: [{ message: { to: "booker@example.test", subject: "Booking", body: "Hello" } }],
     campaign: { campaignId: "example-campaign", recipients: [{ recipientId: "recipient-a1" }] }
@@ -102,7 +102,9 @@ test("an email pitch has one tap that approves and then runs, as two separate re
   assert.match(words(tree), /Sends 1 email to booker@example\.test as soon as you tap\./);
   button(tree, "Approve and send").props.onClick();
   await settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["/approvals/a1/approve", { method: "POST" }], ["/approvals/a1/execute", { method: "POST", json: {} }]]);
+  assert.deepEqual(calls.map(([path]) => path), ["/approvals/a1/approve", "/approvals/a1/execute"]);
+  assert.ok(calls.every(([,init]) => init.method === "POST" && init.headers["Idempotency-Key"]));
+  assert.equal(calls[0][1].json.contentHash, "a".repeat(64));
   assert.equal(refreshes.length, 1);
   assert.match(words(render(component, queue([]))), /Pitch to Example Hall.*Test send recorded/);
 });

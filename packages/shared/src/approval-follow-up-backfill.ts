@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { approvalContentCanonical, approvalEnvelope } from "./approval-envelope";
+import { createHash, randomBytes } from "node:crypto";
 import {
   APPROVAL_FOLLOW_UP_BACKFILL_ACTION,
   APPROVAL_FOLLOW_UP_BACKFILL_POLICY,
@@ -239,9 +240,12 @@ export async function backfillApprovalFollowUpDueAt(
       }
       const { campaignId } = (plan.payload as { campaign: { campaignId: string } }).campaign;
       await client.query(
-        `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "updatedAt" = timezone('UTC', now())
+        `UPDATE "ApprovalRequest" SET "payload" = $2::jsonb, "revision" = "revision" + 1,
+          "contentHash" = $3, "approvedSnapshot" = NULL, "approvedBy" = NULL, "approvedAt" = NULL,
+          "status" = 'pending', "executionState" = 'none', "updatedAt" = timezone('UTC', now())
           WHERE "id" = $1 AND ${statusSql}`,
-        [current.id, JSON.stringify(plan.payload)]
+        [current.id, JSON.stringify(plan.payload), createHash("sha256")
+          .update(approvalContentCanonical(approvalEnvelope({ ...current, payload: plan.payload }))).digest("hex")]
       );
       await client.query(
         `INSERT INTO "AuditEvent" ("id", "artistId", "severity", "aggregateType", "aggregateId", "action", "actorLabel", "metadata", "createdAt")

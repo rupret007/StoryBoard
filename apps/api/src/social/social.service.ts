@@ -1,3 +1,5 @@
+import { ApprovalDecisionService } from "../approvals/approval-decision.service";
+import { sha256 } from "../approvals/approval-content-hash";
 import { BadRequestException, ConflictException, Injectable, Optional } from "@nestjs/common";
 import {
   AUTOMATION_APPROVER_LABEL,
@@ -102,15 +104,11 @@ export class SocialService {
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, slug: true, socialAdapterMode: true } });
       const mode = publishModeFor(artist, socialAdapterMode(this.execution.env()));
       const reviewFingerprint = socialReviewFingerprint(post, mode);
-      const approved = await tx.approvalRequest.updateMany({
-        where: { id: post.approval.id, artistId, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }, executionAttemptedAt: null },
-        data: {
-          status: ApprovalStatus.approved, approvedAt: now, approvedBy: AUTOMATION_APPROVER_LABEL,
-          // The strict payload schema stays unchanged; approvedBy and the audit trail record the standing rule.
-          payload: { ...this.payloadFromPost(post, post.voiceKey, mode), reviewFingerprint } as object
-        }
-      });
-      if (approved.count !== 1) return { decision: "require_approval" as const, reason: "already_reviewed" };
+      const payload = { ...this.payloadFromPost(post, post.voiceKey, mode), reviewFingerprint };
+      const binding = await ApprovalDecisionService.approveSocial(tx, post.approval, payload,
+        { id: decision.ruleOwnerId!, email: AUTOMATION_APPROVER_LABEL }, "automation", now);
+      if (!binding) return { decision: "require_approval" as const, reason: "already_reviewed" };
+      const { revision, contentHash } = binding;
       for (const target of post.targets) {
         await tx.socialPostTarget.update({ where: { id: target.id }, data: { status: target.enabled ? "pending" : "skipped" } });
       }
@@ -127,11 +125,11 @@ export class SocialService {
         ...decision.score, postId, approvalId: post.approval.id, adapterMode: mode, platforms: enabled.map((target) => target.platform),
         todayAutoCount: decision.todayAutoCount + 1, summary: `Auto posted "${post.note.slice(0, 60)}" to ${enabled.map((target) => target.platform).join(", ")}.`
       }, decision.ruleOwnerId);
-      return { decision: "auto_execute" as const, reason: decision.reason, approvalId: post.approval.id, ruleOwnerId: decision.ruleOwnerId };
+      return { decision: "auto_execute" as const, reason: decision.reason, approvalId: post.approval.id, revision, contentHash, ruleOwnerId: decision.ruleOwnerId };
     });
-    if (!("approvalId" in claim)) return { postId, ...claim, executed: false };
+    if (!("approvalId" in claim) || !claim.contentHash || !claim.revision) return { postId, ...claim, executed: false };
     try {
-      await this.approvals.executeApproved(artistId, claim.approvalId, AUTOMATION_APPROVER_LABEL, { actorOperatorId: claim.ruleOwnerId ?? null });
+      await this.approvals.executeApproved(artistId, claim.approvalId, AUTOMATION_APPROVER_LABEL, { actorOperatorId: claim.ruleOwnerId!, expectedRevision: claim.revision, contentHash: claim.contentHash, idempotencyKey: sha256(claim.approvalId + claim.contentHash) });
     } catch (error) {
       const current = await this.execution.requirePost(artistId, postId);
       // A competing run already claimed execution. Its persisted result stands.
@@ -436,13 +434,11 @@ export class SocialService {
       }
       // Claim the decision before changing any target. Approval Center and concurrent
       // clicks compete on the same row; the winning payload is immutable thereafter.
-      const approved = await tx.approvalRequest.updateMany({
-        where: { id: post.approval.id, artistId,
-          status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] }, executionAttemptedAt: null },
-        data: { status: ApprovalStatus.approved, approvedAt: new Date(), approvedBy: actor.label,
-          payload: { ...this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint } as object }
-      });
-      if (approved.count !== 1) return { approvalId: post.approval.id, execute: false };
+      const payload = { ...this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint };
+      const binding = await ApprovalDecisionService.approveSocial(tx, post.approval, payload,
+        { id: actor.operatorId, email: actor.label }, "web_approvals", new Date());
+      if (!binding) return { approvalId: post.approval.id, execute: false };
+      const { revision, contentHash } = binding;
       for (const target of targets) {
         await tx.socialPostTarget.update({ where: { id: target.id }, data: {
           enabled: target.enabled, caption: target.caption, title: target.title, tags: target.tags,
@@ -458,7 +454,7 @@ export class SocialService {
         actorOperatorId: actor.operatorId,
         metadata: { actionType: SOCIAL_POST_ACTION_TYPE, ownerApproved: true }
       } });
-      return { approvalId: post.approval.id, execute: true };
+      return { approvalId: post.approval.id, execute: true, revision, contentHash };
     });
     if (!decision.execute) {
       const current = await this.execution.requirePost(artistId, input.postId);
@@ -476,7 +472,9 @@ export class SocialService {
       }
     }
     try {
+      const binding = decision.execute ? decision : await this.approvals.get(artistId, decision.approvalId);
       await this.approvals.executeApproved(artistId, decision.approvalId, actor.label, {
+        expectedRevision: binding.revision!, contentHash: binding.contentHash!, idempotencyKey: sha256(decision.approvalId + binding.contentHash),
         actorOperatorId: actor.operatorId
       });
     } catch (error) {
@@ -492,7 +490,7 @@ export class SocialService {
     post: {
       id: string;
       voiceKey: SocialVoiceKey;
-      mediaAsset: { publicUrl: string; kind: "photo" | "video"; storageKey?: string | null } | null;
+      mediaAsset: { id: string; updatedAt: Date; byteSize: number; mimeType: string; publicUrl: string; kind: "photo" | "video"; storageKey?: string | null } | null;
       targets: Array<{
         id: string;
         platform: SocialPlatform;
@@ -516,6 +514,10 @@ export class SocialService {
       voiceKey,
       mediaUrl: post.mediaAsset?.storageKey ? undefined : post.mediaAsset?.publicUrl,
       mediaKind: post.mediaAsset?.kind,
+      ...(post.mediaAsset && { mediaBinding: {
+        id: post.mediaAsset.id, version: post.mediaAsset.updatedAt.getTime(), byteSize: post.mediaAsset.byteSize,
+        mediaType: post.mediaAsset.mimeType, storageKey: post.mediaAsset.storageKey ?? null
+      } }),
       targets: post.targets.map((target) => ({
         targetId: target.id,
         platform: target.platform,

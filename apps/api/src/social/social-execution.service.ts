@@ -251,7 +251,10 @@ export class SocialExecutionService implements SocialPublisherPort {
       metadata: { path: ["ownerApproved"], equals: true }
     } });
     if (!ownerDecision) throw new BadRequestException("This approval has no verified owner decision.");
-    const payload = parseSocialPostPayload(approval.payload);
+    const snapshot = approval.approvedSnapshot;
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) || !("payload" in snapshot))
+      throw new BadRequestException("Review this post again before publishing.");
+    const payload = parseSocialPostPayload(snapshot.payload);
     const artistForMode = await this.prisma.client.artist.findUniqueOrThrow({
       where: { id: artistId },
       select: { name: true, slug: true, socialAdapterMode: true }
@@ -268,6 +271,12 @@ export class SocialExecutionService implements SocialPublisherPort {
     }
     const post = await this.requirePost(artistId, payload.postId);
     const enabled = payload.targets.filter((row) => row.enabled);
+    const media = payload.mediaBinding;
+    if (media && (media.id !== post.mediaAsset?.id || media.version !== post.mediaAsset.updatedAt.getTime() ||
+        media.byteSize !== post.mediaAsset.byteSize || media.mediaType !== post.mediaAsset.mimeType ||
+        media.storageKey !== post.mediaAsset.storageKey)) {
+      throw new BadRequestException("The media changed after review. Nothing was sent.");
+    }
     if (post.approvalRequestId !== approvalId || approval.sourceKey !== `social_post:${post.id}` ||
         post.voiceKey !== payload.voiceKey || !enabled.length || enabled.some((target) => target.includeFacebookEvent) ||
         new Set(payload.targets.map((row) => row.targetId)).size !== payload.targets.length ||
@@ -342,11 +351,11 @@ export class SocialExecutionService implements SocialPublisherPort {
         const sent = await sendSocialTarget({
           artistId, artistName: artist.name, artistVoice: post.voiceKey,
           approval: { id: approval.id, status: approval.status, approvedAt: approval.approvedAt, actionType: approval.actionType },
-          payload, target, mediaUrl: post.mediaAsset?.publicUrl ?? payload.mediaUrl,
+          payload, target, mediaUrl: media ? payload.mediaUrl : post.mediaAsset?.publicUrl ?? payload.mediaUrl,
           mediaPath: post.mediaAsset?.storageKey ? socialMediaAbsolutePath(
             socialMediaRoot(this.config.get<string>("SOCIAL_MEDIA_DIR")), post.mediaAsset.storageKey) : undefined,
-          mediaByteSize: post.mediaAsset?.byteSize ?? undefined,
-          mediaMimeType: post.mediaAsset?.mimeType ?? undefined,
+          mediaByteSize: media?.byteSize ?? post.mediaAsset?.byteSize ?? undefined,
+          mediaMimeType: media?.mediaType ?? post.mediaAsset?.mimeType ?? undefined,
           mediaKind: post.mediaAsset?.kind ?? payload.mediaKind,
           adapter, accessToken: secrets?.pageAccessToken ?? secrets?.accessToken,
           refreshToken: secrets?.refreshToken,

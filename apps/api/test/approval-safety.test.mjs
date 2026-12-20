@@ -1,3 +1,4 @@
+import { boundFixture, decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -174,6 +175,7 @@ function fakeHarness({
       membershipLookups.push(where);
       return { role: membershipRole };
     } },
+    ...decisionFixture(approvalDelegate.findFirst),
     approvalRequest: approvalDelegate,
     approvalReconciliation: {
       findUnique: async ({ where }) => {
@@ -252,11 +254,11 @@ function fakeHarness({
     { enqueueApprovalNotify: async (input) => notifications.push(input) },
     social
   );
-  return { service, approvals, opportunities, events, recommendations, auditEvents, notifications, providerCalls, reconciliationReceipts, membershipLookups };
+  return { service: Object.assign(Object.create(service), reviewed(service, "operator-1")), approvals, opportunities, events, recommendations, auditEvents, notifications, providerCalls, reconciliationReceipts, membershipLookups };
 }
 
 function approvalRow(overrides = {}) {
-  return {
+  return boundFixture({
     id: "approval-1",
     artistId: "artist-1",
     opportunityId: null,
@@ -275,7 +277,7 @@ function approvalRow(overrides = {}) {
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides
-  };
+  });
 }
 
 function recommendationRow(overrides = {}) {
@@ -290,12 +292,12 @@ for (const status of ["pending", "proposed"]) {
 
     await assert.rejects(
       () => harness.service.reject("artist-1", approval.id, "owner@test.invalid", "Cancel it", "member-1"),
-      (error) => error.getStatus() === 403 && /owner/.test(error.message)
+      (error) => error.getStatus() === 403 && /permission/.test(error.message)
     );
 
     assert.deepEqual(harness.membershipLookups, [{ operatorId_artistId: { operatorId: "member-1", artistId: "artist-1" } }]);
     assert.deepEqual(approval, before);
-    assert.deepEqual(harness.auditEvents, []);
+    assert.equal(harness.auditEvents[0].metadata.outcome, "forbidden");
     assert.deepEqual(harness.notifications, []);
     assert.deepEqual(harness.providerCalls, { calendar: 0, drive: 0 });
   });
@@ -313,10 +315,10 @@ for (const status of ["pending", "proposed"]) {
     assert.equal(approval.approvedBy, "owner@test.invalid");
     assert.ok(approval.approvedAt instanceof Date);
     assert.deepEqual(approval.payload, { ...payload, rejectionReason: "Needs revision" });
-    assert.deepEqual(harness.auditEvents, [{
+    assert.deepEqual(harness.auditEvents.filter(e => e.action === "approval.rejected"), [{
       artistId: "artist-1", severity: "warning", aggregateType: "ApprovalRequest", aggregateId: approval.id,
       action: "approval.rejected", actorLabel: "owner@test.invalid", actorOperatorId: "owner-1",
-      metadata: { reason: "Needs revision" }
+      metadata: { actionType: "social_post_batch" }
     }]);
     assert.deepEqual(harness.notifications, [{ artistId: "artist-1", approvalId: approval.id, event: "rejected" }]);
     assert.deepEqual(harness.providerCalls, { calendar: 0, drive: 0 });
@@ -349,7 +351,7 @@ test("reject is compare-and-set and reconciles a linked recommendation once", as
   await harness.service.reject("artist-1", approval.id, "owner@test.invalid", "Not now", "operator-1");
   await assert.rejects(
     () => harness.service.reject("artist-1", approval.id, "owner@test.invalid"),
-    /not pending/i
+    /already rejected/i
   );
   assert.equal(approval.status, "rejected");
   assert.equal(recommendation.outcome, "dismissed");

@@ -29,7 +29,7 @@ type Turn = {
 
 type Escalation = { id: string; status: string };
 
-type WeeklyPlanItem = { approvalId: string; kind: string; title: string; ownerOnly: boolean };
+type WeeklyPlanItem = { revision: number; contentHash: string; approvalId: string; kind: string; title: string; ownerOnly: boolean };
 type WeeklyPlan = {
   headline: string;
   sections: { kind: string; label: string; later: number; items: WeeklyPlanItem[] }[];
@@ -193,7 +193,9 @@ export function AskManagerDrawer({
     try {
       const result = await scopedApiFetch(artistId)<BatchResult>("/approvals/batch-approve", {
         method: "POST",
-        json: { approvalIds: [...selected] }
+        json: { batchKey: crypto.randomUUID(), items: plan.sections.flatMap(section => section.items)
+          .filter(item => selected.has(item.approvalId))
+          .map(item => ({ id: item.approvalId, expectedRevision: item.revision, contentHash: item.contentHash })) }
       });
       const done = result.approved + result.alreadyApproved;
       const problems = result.results.filter((item) => item.outcome !== "approved" && item.outcome !== "already_approved");

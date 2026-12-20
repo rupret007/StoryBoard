@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,9 +14,11 @@ const loaded = await import(pathToFileURL(join(dir, "../../dist/lib/prisma.js"))
 const clientMod = loaded.default ?? loaded;
 const client = clientMod.createPrismaClient();
 const artists = [];
+const approvalOwners = [];
 
 after(async () => {
   if (artists.length) await client.artist.deleteMany({ where: { id: { in: artists } } });
+  await client.operator.deleteMany({ where: { id: { in: approvalOwners } } });
   await client.$disconnect();
 });
 
@@ -282,7 +285,11 @@ test("approval execution refuses broken networking links before the claim and on
       sendMessage: async () => assert.fail("a networking approval must never send")
     } })
   }, { enqueueApprovalNotify: async () => {} });
-  const execute = () => service.executeApproved(artistId, approval.id, "Example owner");
+  const approvalOwner = await client.operator.create({ data: { email: randomUUID() + "@example.test" } });
+  approvalOwners.push(approvalOwner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: approvalOwner.id, role: "owner" } });
+  const approvals = service;
+  const execute = () => afterReview(approvals, approvalOwner.id).executeApproved(artistId, approval.id, "Example owner");
   const read = () => client.approvalRequest.findUniqueOrThrow({ where: { id: approval.id } });
   const update = (data) => client.approvalRequest.update({ where: { id: approval.id }, data });
   const refused = async () => {
@@ -298,10 +305,10 @@ test("approval execution refuses broken networking links before the claim and on
     await client.networkTouch.update({ where: { id: touch.id }, data: { approvalRequestId: approval.id } });
     await update({ sourceKey: null });
     await refused(); // a missing key cannot bypass the guard as ordinary mail
-    await update({ sourceKey, payload: { drafts: [draft, draft] } });
+    await update({ sourceKey, payload: { drafts: [draft, draft] }, approvedSnapshot: { actionType: approval.actionType, payload: { drafts: [draft, draft] } }, contentHash: null });
     await refused();
     assert.equal(await client.auditEvent.count({ where: { ...where, action: "network.execution_refused" } }), 3);
-    await update({ payload: { drafts: [draft] } });
+    await update({ payload: { drafts: [draft] }, approvedSnapshot: { actionType: approval.actionType, payload: { drafts: [draft] } }, contentHash: null });
     assert.equal((await execute()).status, "executed");
     await assert.rejects(execute(), /already executed/);
     assert.deepEqual(drafts, [to]);

@@ -1,6 +1,8 @@
 "use client";
 
-import { describeTaskDueDate, outboundEmailBatchPayloadSchema } from "@storyboard/shared";
+import { reviewedAction } from "@/lib/approval-review";
+
+import { operatorActionErrorMessage, describeTaskDueDate, outboundEmailBatchPayloadSchema } from "@storyboard/shared";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApprovalPreviewSheet } from "@/components/mobile/ApprovalPreviewSheet";
@@ -16,6 +18,7 @@ export type TodayDraft = {
 };
 
 type Review = {
+  approval: ApprovalRequest;
   id: string;
   message: TodayDraft["preview"];
   sendOnExecution: boolean;
@@ -52,6 +55,7 @@ export function FollowUpQueue({ artistId, canManage, rows }: {
           parsed.data.drafts.length !== 1 || parsed.data.followUp?.campaignId !== row.campaignId ||
           parsed.data.followUp.recipients[0]?.recipientId !== row.recipientId) throw new Error();
       setReview({
+        approval,
         id: row.recipientId,
         message: { ...parsed.data.drafts[0]!.message, approvalId: approval.id },
         sendOnExecution: approval.actionType === "outbound_email_send_batch"
@@ -69,12 +73,12 @@ export function FollowUpQueue({ artistId, canManage, rows }: {
     setBusy(review.id);
     setError(null);
     try {
-      await api(`/approvals/${encodeURIComponent(review.message.approvalId)}/approve`, { method: "POST" });
+      await api(`/approvals/${encodeURIComponent(review.message.approvalId)}/approve`, reviewedAction(review.approval));
       setApproved((ids) => [...ids, review.id]);
       setReview(null);
       router.refresh();
-    } catch {
-      setError("Could not verify approval. Check Approvals before trying again. Nothing was sent.");
+    } catch (error) {
+      setError(operatorActionErrorMessage(error, "Could not verify approval. Check Approvals before trying again. Nothing was sent."));
     } finally {
       setBusy(null);
     }

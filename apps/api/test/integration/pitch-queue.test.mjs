@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -15,6 +16,7 @@ const [{ createPrismaClient }, { ApprovalsService }, { mockAdapters }] = await P
 ]);
 const client = createPrismaClient();
 const artists = [];
+const approvalOwners = [];
 let providerReads = 0;
 const service = new ApprovalsService({ client }, null, {
   resolveForArtist: async () => {
@@ -28,7 +30,8 @@ after(async () => {
     await client.bookingCampaign.deleteMany({ where: { artistId: { in: artists } } });
     await client.artist.deleteMany({ where: { id: { in: artists } } });
   } finally {
-    await client.$disconnect();
+    await client.operator.deleteMany({ where: { id: { in: approvalOwners } } });
+  await client.$disconnect();
   }
 });
 
@@ -121,6 +124,9 @@ test("pending pitch approvals keep their queue slots but rank across pages by th
 test("January campaign drafts can be explicitly approved to send, and concurrent execution sends once", async () => {
   const artistId = await band();
   const otherArtistId = await band();
+  const approvalOwner = await client.operator.create({ data: { email: randomUUID() + "@example.test" } });
+  approvalOwners.push(approvalOwner.id);
+  await client.artistMembership.create({ data: { artistId, operatorId: approvalOwner.id, role: "owner" } });
   const hall = await venue(artistId, "Example January Room", {});
   const contact = await client.contact.create({
     data: { artistId, venueId: hall.id, fullName: "Example Booking Desk", email: message.to }
@@ -147,20 +153,20 @@ test("January campaign drafts can be explicitly approved to send, and concurrent
     })
   }, { enqueueApprovalNotify: async () => {} });
   assert.equal((await approvals.workQueue(artistId, true)).capabilities.canExecute, true);
-  await assert.rejects(() => approvals.executeApproved(artistId, pending.id, "operator@example.test"), /Only approved/);
-  await assert.rejects(() => approvals.approve(otherArtistId, pending.id, "operator@example.test", null, { send: true }), /Approval not found/);
-  await assert.rejects(() => approvals.approve(artistId, untracked.id, "operator@example.test", null, { send: true }), /campaign pitch/);
-  await assert.rejects(() => approvals.approve(artistId, draftOnly.id, "operator@example.test", null, { send: true }), /campaign or a recipient has changed/);
-  const ordinary = await approvals.approve(artistId, draftOnly.id, "operator@example.test");
+  await assert.rejects(() => afterReview(approvals, approvalOwner.id).executeApproved(artistId, pending.id, "operator@example.test"), /Only approved/);
+  await assert.rejects(() => afterReview(approvals, approvalOwner.id).approve(otherArtistId, pending.id, "operator@example.test", null, { send: true }), /Approval not found/);
+  await assert.rejects(() => afterReview(approvals, approvalOwner.id).approve(artistId, untracked.id, "operator@example.test", null, { send: true }), /campaign pitch/);
+  await assert.rejects(() => afterReview(approvals, approvalOwner.id).approve(artistId, draftOnly.id, "operator@example.test", null, { send: true }), /campaign or a recipient has changed/);
+  const ordinary = await afterReview(approvals, approvalOwner.id).approve(artistId, draftOnly.id, "operator@example.test");
   assert.equal(ordinary.actionType, "outbound_email_batch");
-  const approved = await approvals.approve(artistId, pending.id, "operator@example.test", null, { send: true });
+  const approved = await afterReview(approvals, approvalOwner.id).approve(artistId, pending.id, "operator@example.test", null, { send: true });
   assert.equal(approved.actionType, "outbound_email_send_batch");
   assert.equal(approved.status, "approved");
   assert.deepEqual(approved.payload.drafts, pending.payload.drafts);
   assert.deepEqual(sent, []);
   const results = await Promise.allSettled([
-    approvals.executeApproved(artistId, pending.id, "operator@example.test"),
-    approvals.executeApproved(artistId, pending.id, "operator@example.test")
+    afterReview(approvals, approvalOwner.id).executeApproved(artistId, pending.id, "operator@example.test"),
+    afterReview(approvals, approvalOwner.id).executeApproved(artistId, pending.id, "operator@example.test")
   ]);
   assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
   assert.deepEqual(sent, [message.to]);

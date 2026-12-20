@@ -1,3 +1,4 @@
+import { decisionFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,6 +23,8 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
       targetId: "target", platform: "facebook", enabled: true, caption: target.caption, tags: [],
       includeFacebookEvent: false, accountExternalId: "page", accountLabel: "Stalemate", accountVoiceKey: "stalemate"
     }] } };
+  approval.revision = 1; approval.executionClaimId = null;
+  approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
   const post = { id: "post", artistId: "artist", approvalRequestId: "approval", approval,
     status: "approved", voiceKey: "stalemate", mediaAsset: null, targets: [target], sendLogs: [],
     createdAt: new Date(), note: "note" };
@@ -33,6 +36,7 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
   const client = {
     artistMembership: { findUnique: async () => ({ role }) },
     artist: { findUniqueOrThrow: async () => ({ id: "artist", name: "Stalemate", socialAdapterMode: "real" }) },
+    approvalDecision: { create: async ({ data }) => data },
     approvalRequest: {
       findFirst: async ({ where }) => matches(approval, where) ? structuredClone(approval) : null,
       updateMany: async ({ where, data }) => {
@@ -179,9 +183,10 @@ test("new approval writes reviewed content and owner audit before any execution"
 test("generic Approval Center service cannot authorize social work as a member", async () => {
   const h = harness({ role: "member" });
   const approvals = new ApprovalsService({ client: h.client }, {}, {}, {});
+  Object.assign(h.client, decisionFixture(h.client.approvalRequest.findFirst));
   approvals.get = async () => h.approval;
-  await assert.rejects(approvals.approve("artist", "approval", "member", "operator"), /owner/);
-  await assert.rejects(approvals.executeApproved("artist", "approval", "member", { actorOperatorId: "operator" }), /owner/);
+  await assert.rejects(reviewed(approvals).approve("artist", "approval", "member", "operator"), /permission/);
+  await assert.rejects(reviewed(approvals).executeApproved("artist", "approval", "member", { actorOperatorId: "operator" }), /permission/);
   assert.equal(h.writes.length, 0); assert.equal(h.calls.length, 0);
 });
 

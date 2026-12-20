@@ -232,6 +232,9 @@ test("isolation probe: a post published for band A never shows up under band B's
         accountExternalId: accountA.externalAccountId, accountLabel: accountA.accountLabel, accountVoiceKey: "unknown" }]
     }
   } });
+  await client.approvalRequest.update({ where: { id: approval.id }, data: {
+    approvedSnapshot: { actionType: approval.actionType, payload: approval.payload }
+  } });
   await client.socialPost.update({ where: { id: post.id }, data: { approvalRequestId: approval.id } });
   const graphCalls = [];
   const realFetch = globalThis.fetch;

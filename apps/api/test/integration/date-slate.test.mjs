@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -113,10 +114,10 @@ test("best dates rank this band's venues on its open nights, explain each one, a
   assert.equal(await client.bookingOpportunity.count({ where: { artistId } }), opportunitiesBefore, "no booking or hold was placed");
   assert.equal(await client.bookingOpportunity.count({ where: { artistId, stage: "hold", venueId: hall.id } }), 0);
 
-  await assert.rejects(approvals.approve(artistId, row.id, owner.email, owner.id, { send: true }), /Only a pending campaign pitch/);
+  await assert.rejects(afterReview(approvals).approve(artistId, row.id, owner.email, owner.id, { send: true }), /Only a pending campaign pitch/);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: row.id } })).status, "pending", "a refused send changes nothing");
-  await approvals.approve(artistId, row.id, owner.email, owner.id);
-  await assert.rejects(approvals.executeApproved(artistId, row.id, owner.email, { actorOperatorId: owner.id }), /Execution not enabled/);
+  await afterReview(approvals).approve(artistId, row.id, owner.email, owner.id);
+  await assert.rejects(afterReview(approvals).executeApproved(artistId, row.id, owner.email, { actorOperatorId: owner.id }), /Execution not enabled/);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: row.id } })).status, "approved");
   assert.equal(await client.bookingOpportunity.count({ where: { artistId, stage: "hold", venueId: hall.id } }), 0, "approving places no hold");
   assert.deepEqual(providerWork, [], "no provider was reached");
@@ -141,7 +142,7 @@ test("approving re-checks the night and the venue: a stale request is closed as 
   // A member becomes busy after staging.
   const busy = await slates.stage(artistId, hall.id, first, actor, now);
   const away = await client.memberUnavailability.create({ data: { artistId, bandMemberId: sam.id, startsOn: day(first), endsOn: day(first) } });
-  await assert.rejects(approvals.approve(artistId, busy.approvalId, owner.email, owner.id), (error) =>
+  await assert.rejects(afterReview(approvals).approve(artistId, busy.approvalId, owner.email, owner.id), (error) =>
     status(error) === 409 && error.message === "Sam away. This hold request is out of date, so it was closed and nothing was approved. Ask again from Best dates if the night opens up.");
   const expired = await client.approvalRequest.findUniqueOrThrow({ where: { id: busy.approvalId } });
   assert.equal(expired.status, "expired");
@@ -149,7 +150,7 @@ test("approving re-checks the night and the venue: a stale request is closed as 
   assert.equal(expired.approvedAt, null, "nobody approved it");
   assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: busy.approvalId, action: "approval.expired" } }), 1);
   assert.equal(await client.auditEvent.count({ where: { artistId, aggregateId: busy.approvalId, action: "approval.approved" } }), 0);
-  await assert.rejects(approvals.approve(artistId, busy.approvalId, owner.email, owner.id), /Approval is not pending/);
+  await assert.rejects(afterReview(approvals).approve(artistId, busy.approvalId, owner.email, owner.id), /no longer waiting for approval/);
 
   // Once the night opens up again, the expired ask does not block a new one.
   await client.memberUnavailability.delete({ where: { id: away.id } });
@@ -158,13 +159,13 @@ test("approving re-checks the night and the venue: a stale request is closed as 
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: reasked.approvalId } })).sourceKey, `date_slate_hold_v1:${hall.id}:${first}:r1`);
 
   // A rejected ask does not block one either.
-  await approvals.reject(artistId, reasked.approvalId, owner.email, "Not this one", owner.id);
+  await afterReview(approvals).reject(artistId, reasked.approvalId, owner.email, "Not this one", owner.id);
   const thirdAsk = await slates.stage(artistId, hall.id, first, actor, now);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: thirdAsk.approvalId } })).sourceKey, `date_slate_hold_v1:${hall.id}:${first}:r2`);
 
   // The venue's contact opts out after staging: approving closes it.
   await client.bookingOptOut.create({ data: { artistId, kind: "domain", value: "example-hall.test", source: "manual" } });
-  await assert.rejects(approvals.approve(artistId, thirdAsk.approvalId, owner.email, owner.id), (error) =>
+  await assert.rejects(afterReview(approvals).approve(artistId, thirdAsk.approvalId, owner.email, owner.id), (error) =>
     status(error) === 409 && /^This venue can't take a hold request\. This hold request is out of date/.test(error.message));
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: thirdAsk.approvalId } })).status, "expired");
 
@@ -172,7 +173,7 @@ test("approving re-checks the night and the venue: a stale request is closed as 
   await client.bookingOptOut.deleteMany({ where: { artistId } });
   const fourthAsk = await slates.stage(artistId, hall.id, first, actor, now);
   await client.venue.update({ where: { id: hall.id }, data: { doNotContact: true } });
-  await assert.rejects(approvals.approve(artistId, fourthAsk.approvalId, owner.email, owner.id), (error) => status(error) === 409);
+  await assert.rejects(afterReview(approvals).approve(artistId, fourthAsk.approvalId, owner.email, owner.id), (error) => status(error) === 409);
   assert.equal((await client.approvalRequest.findUniqueOrThrow({ where: { id: fourthAsk.approvalId } })).status, "expired");
   assert.equal(await client.approvalRequest.count({ where: { artistId, status: "approved" } }), 0);
   assert.equal(booker.email, "Booker@Example-Hall.test");

@@ -309,6 +309,9 @@ export type Task = {
 };
 
 export type ApprovalRequest = {
+  revision: number;
+  contentHash: string;
+  executionState: import("@storyboard/shared").ApprovalExecutionState;
   id: string;
   title: string;
   status: string;
@@ -325,15 +328,7 @@ export type ApprovalRequest = {
   payload: unknown;
 };
 
-export type ApprovalLifecycleStage =
-  | "pending_decision"
-  | "approved_ready"
-  | "execution_in_progress"
-  | "failed_needs_reconciliation"
-  | "execution_unknown"
-  | "reconciled_external_effect"
-  | "reconciled_no_external_effect"
-  | "approved_not_executable";
+export type ApprovalLifecycleStage = import("@storyboard/shared").ApprovalLifecycleStage;
 
 export type ApprovalReconciliationOutcome =
   | "still_unknown"

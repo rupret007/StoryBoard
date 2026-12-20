@@ -1,3 +1,4 @@
+import { boundFixture, reviewed } from "./helpers/approval-review.mjs";
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -698,7 +699,9 @@ test("the execution claim rechecks the link and approval version before the adap
         sendMessage: async () => assert.fail("networking cannot send")
       } })
     }, { enqueueApprovalNotify: async () => {} });
-    const execute = () => service.executeApproved(active, approval.id, "Owner");
+    Object.assign(approval, boundFixture(approval));
+    client.artistMembership = { findUnique: async () => ({ role: "owner" }) };
+    const execute = () => reviewed(service, "owner").executeApproved(active, approval.id, "Owner");
     if (scenario === "valid") {
       assert.equal((await execute()).status, "executed");
       assert.deepEqual(drafts, ["booker@example.com"]);

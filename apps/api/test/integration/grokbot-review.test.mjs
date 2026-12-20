@@ -1,3 +1,4 @@
+import { reviewed as afterReview } from "../helpers/approval-review.mjs";
 import "reflect-metadata";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -112,8 +113,8 @@ test("approved handoff carries checked band facts and replays a single pending o
   const bookings = new bookingsModule.BookingOpportunitiesService(prisma, audit);
   assert.deepEqual((await bookings.get(artistId, booking.id)).approvals, [{ id: review.id }]);
   assert.equal((await approvals.workQueue(artistId, true)).pendingDecision[0].id, review.id);
-  assert.equal((await approvals.approve(artistId, review.id, owner.email, owner.id)).status, "approved");
-  await assert.rejects(approvals.executeApproved(artistId, review.id, owner.email), (error) =>
+  assert.equal((await afterReview(approvals, owner.id).approve(artistId, review.id, owner.email, owner.id)).status, "approved");
+  await assert.rejects(afterReview(approvals, owner.id).executeApproved(artistId, review.id, owner.email), (error) =>
     error.status === 400 && /Execution not enabled/.test(error.message));
   assert.equal(await client.task.count({ where: { artistId, opportunityId: booking.id } }), 0);
   const untouched = await client.bookingOpportunity.findUniqueOrThrow({ where: { id: booking.id } });

@@ -19,6 +19,8 @@ export function postedIdHarness({ role = "owner", deliveryState = "published", m
       targetId: "target", platform: "facebook", enabled: true, caption: target.caption, tags: [],
       includeFacebookEvent: false, accountExternalId: "page", accountLabel: "Stalemate", accountVoiceKey: "stalemate"
     }] } };
+  approval.revision = 1; approval.executionClaimId = null;
+  approval.approvedSnapshot = { actionType: approval.actionType, payload: approval.payload };
   const post = { id: "post", artistId: "artist", approvalRequestId: "approval", approval,
     status: "approved", voiceKey: "stalemate", mediaAsset: null, targets: [target], sendLogs: [],
     createdAt: new Date(), note: "note" };
