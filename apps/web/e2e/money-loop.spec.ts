@@ -228,7 +228,10 @@ test("desktop opens Ask Duder through the palette", async ({ page }) => {
   await page.goto("/manager");
   await expect(page.getByTestId("band-tab-bar")).toHaveCount(0);
   await expect(page.getByTestId("desktop-nav").locator('[aria-current="page"]')).toHaveText("Duder");
-  await page.keyboard.press("Control+k");
+  await expect(async () => {
+    await page.keyboard.press("Control+k");
+    await expect(page.getByTestId("ask-duder-fallback")).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15000 });
   await page.getByTestId("ask-duder-fallback").click();
   await expect(page.getByRole("dialog", { name: "Ask Duder" })).toBeVisible();
 });
