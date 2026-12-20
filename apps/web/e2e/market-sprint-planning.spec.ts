@@ -17,14 +17,15 @@ test("a band can save and edit a market sprint's dates and targets", async ({ pa
   });
   expect(selected.ok()).toBe(true);
   await page.goto("/market-sprints");
-  await page.getByLabel("Sprint name", { exact: true }).fill("OKC spring");
-  await page.getByLabel("City", { exact: true }).fill("Oklahoma City");
-  await page.getByLabel("Region / state").fill("OK");
-  await page.getByLabel("Start date").fill("2027-01-01");
-  await page.getByLabel("End date").fill("2027-03-31");
-  await page.getByLabel("Qualified leads").fill("8");
-  await page.getByLabel("Outreach", { exact: true }).fill("5");
-  await page.getByLabel("Bookings", { exact: true }).fill("2");
+  const sprints = page.getByRole("region", { name: "Market sprints" });
+  await sprints.getByLabel("Sprint name", { exact: true }).fill("OKC spring");
+  await sprints.getByLabel("City", { exact: true }).fill("Oklahoma City");
+  await sprints.getByLabel("Region / state").fill("OK");
+  await sprints.getByLabel("Start date").fill("2027-01-01");
+  await sprints.getByLabel("End date").fill("2027-03-31");
+  await sprints.getByLabel("Qualified leads").fill("8");
+  await sprints.getByLabel("Outreach", { exact: true }).fill("5");
+  await sprints.getByLabel("Bookings", { exact: true }).fill("2");
   const [created] = await Promise.all([
     page.waitForResponse((response) => response.url() === `${api}/market-sprints` && response.request().method() === "POST"),
     page.getByRole("button", { name: "Create sprint" }).click()
