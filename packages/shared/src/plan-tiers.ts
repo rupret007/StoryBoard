@@ -150,9 +150,19 @@ export type BandPlan = {
   tier: PlanTier;
   planName: string;
   priceMonthlyUsd: number;
-  billingStatus: "waitlist_beta";
+  billingStatus: "waitlist_beta" | "active" | "past_due" | "canceled";
   grandfathered: boolean;
   features: readonly PlanFeature[];
   limits: TierLimits;
   usage: { today: PlanUsage; month: PlanUsage };
+};
+
+export type BillingStatusResponse = Pick<BandPlan, "artistId" | "tier" | "billingStatus"> & {
+  tiers: typeof PLAN_TIERS;
+  stripeConfigured: boolean;
+  portalAvailable: boolean;
+  checkoutAvailable: boolean;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  statusMessage: string;
 };

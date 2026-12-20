@@ -2322,6 +2322,12 @@ model UsageEvent {
 }
 
 model ArtistPlan {
+  stripeCustomerId      String?   @unique
+  stripeSubscriptionId  String?   @unique
+  stripePriceId         String?
+  billingStatus         String    @default("waitlist_beta")
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean   @default(false)
   artistId              String    @id
   plan                  String    @default("pilot")
   limits                Json      @default("{}")

@@ -230,8 +230,9 @@ off. Omit optional numbers entirely to use their defaults.
 | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | Fall back to `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Yes. OAuth credentials for YouTube publishing. |
 | `YOUTUBE_PUBLISH_REDIRECT_URI` | API URL plus `/auth/youtube-publish/callback`, using the local API URL if unset | Yes when YouTube publishing is off. Use the registered callback if enabling it. |
 | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | None | Yes unless connecting TikTok publishing. |
-| `STRIPE_SECRET_KEY` | None | Yes. Current API validation uses it to require a webhook secret in production. |
-| `STRIPE_WEBHOOK_SECRET` | None, webhook rejects deliveries | Yes with Stripe off. Required in production when `STRIPE_SECRET_KEY` is set. |
+| `STRIPE_SECRET_KEY` | None | Yes. Checkout and Portal stay disabled until all three Stripe values are set. |
+| `STRIPE_PRO_PRICE_ID` | None | Yes with billing off. Use an active recurring USD price of $10 per month. |
+| `STRIPE_WEBHOOK_SECRET` | None, webhook rejects deliveries | Yes with billing off. Use the signing secret for the endpoint you register. |
 | `YOUTUBE_API_KEY`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | None. Read-only adapters are mock. | Yes. The adapter registry does not use these values. |
 | `TIKTOK_CLIENT_ID`, `MAILCHIMP_API_KEY`, `TWILIO_ACCOUNT_SID`, `PRINTFUL_API_KEY`, `SHOPIFY_API_KEY`, `DOCUMENSO_BASE_URL` | None, sample placeholders | Yes. Runtime use is unverified. TikTok publishing uses `TIKTOK_CLIENT_KEY`. |
 

@@ -17,6 +17,7 @@ import { DashboardModule } from "./dashboard/dashboard.module";
 import { ManagerTodayModule } from "./manager-today/manager-today.module";
 import { GoogleOAuthCallbackModule } from "./integrations/google-oauth-callback.module";
 import { IntegrationsModule } from "./integrations/integrations.module";
+import { BillingModule } from "./billing/billing.module";
 import { PlanModule } from "./plan/plan.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { TasksModule } from "./tasks/tasks.module";
@@ -50,6 +51,7 @@ import { AdminModule } from "./admin/admin.module";
     }),
     PrismaModule,
     PlanModule,
+    BillingModule,
     AnalyticsModule,
     AuthModule,
     MembershipsModule,

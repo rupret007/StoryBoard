@@ -18,7 +18,7 @@ type AuthMeResponse = {
   currentArtistId: string | null;
 };
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
   let me: AuthMeResponse | null = null;
   try {
     me = await serverApiFetch<AuthMeResponse>("/auth/me", {
@@ -28,7 +28,7 @@ export default async function SettingsPage() {
     return (
       <div className="space-y-8">
         <PageHeader title="Settings" description="Telegram and escalation settings for this band." />
-        <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+        <p role="alert" className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 text-sm text-[var(--text-primary)]">
           Notification settings could not verify your session. Refresh to try again.
         </p>
       </div>
@@ -68,14 +68,14 @@ export default async function SettingsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Settings"
-        description="Control how much Duder does on its own and how BandDuder reaches you for this band. Every channel starts on Approve first, so nothing goes out until a person approves it. Pause All stops every automatic send at once."
+        description="Manage your band’s plan, automation and notifications."
       />
+      <PlanUsageCard key={`billing-${activeArtistId}`} artistId={activeArtistId} isOwner={isOwner} result={(await searchParams).billing} />
       <ControlledAutomationCard key={activeArtistId} artistId={activeArtistId} initial={automation} />
       <section aria-label="Band status" data-testid="workspace-status-strips" className="space-y-3">
         <WorkflowNotificationsStrip artistId={activeArtistId} />
         <IntegrationStatusStrip artistId={activeArtistId} canConnectGoogle={isOwner} />
       </section>
-      <PlanUsageCard key={activeArtistId} artistId={activeArtistId} />
       <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />
       {isOwner ? <BandDataClient artistId={activeArtistId} /> : null}
     </div>

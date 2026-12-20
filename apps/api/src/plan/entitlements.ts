@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, ServiceUnavailableException } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 import {
-  buildProRequiredPayload, canUseFeature, getTierLimits, normalizePlanTier, type PlanFeature
+  buildProRequiredPayload, canUseFeature, getTierLimits, normalizePlanTier, type BandPlan, type PlanFeature
 } from "@storyboard/shared";
 import {
   bandLimitsSchema, bandQuotaOverridesSchema, managerDailyCallLimitSchema, managerDailyTokenLimitSchema,
@@ -21,11 +21,16 @@ export async function readGrant(db: PlanReader, artistId: string) {
       throw new ServiceUnavailableException("Could not verify the band plan.");
     }
   }
+  const status = row?.billingStatus;
+  const billingStatus: BandPlan["billingStatus"] =
+    status === "active" || status === "past_due" || status === "canceled" ? status : "waitlist_beta";
   const tier = normalizePlanTier(row?.plan);
   const parsedPlanLimits = row?.limits ? bandLimitsSchema.safeParse(row.limits) : null;
   const planOverrides = parsedPlanLimits?.success ? parsedPlanLimits.data : {};
   return {
     tier,
+    row,
+    billingStatus,
     limits: getTierLimits(tier, row?.limits),
     planOverrides,
     grandfathered: !row || row.plan.trim().toLowerCase() === "pilot"

@@ -6,6 +6,9 @@
 export function buildE2eEnvironment(inherited = process.env) {
   return {
     ...Object.fromEntries(Object.entries(inherited).filter(([, value]) => value !== undefined)),
+    STRIPE_SECRET_KEY: "",
+    STRIPE_PRO_PRICE_ID: "",
+    STRIPE_WEBHOOK_SECRET: "",
     GOOGLE_CLIENT_ID: "",
     GOOGLE_CLIENT_SECRET: "",
     GOOGLE_OAUTH_REFRESH_TOKEN: "",
