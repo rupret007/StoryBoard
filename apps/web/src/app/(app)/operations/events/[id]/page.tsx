@@ -56,6 +56,7 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
     : null;
   return <div className="space-y-6">
     <PageHeader title={data.event.title} description="Times, the set, and what to write down after the show." />
+    {money ? <a href="#money" className="sb-btn-secondary min-h-11">Settle up after the show</a> : null}
     <ShowDayLiveTools
       stageHref={data.event.setlistId ? `/setlists/${encodeURIComponent(data.event.setlistId)}/stage` : null}
       attachHref={opsWorkspaceHref({ eventId: id, focus: "details" })}
@@ -94,9 +95,9 @@ export default async function EventDayOfPage({ params }: { params: Promise<{ id:
         </Link>
       </p>
     ) : null}
-    <DayOfClient key={`${artistId}:${id}`} artistId={artistId} initialData={data} accessState={accessState} merch={merch} />
+    <DayOfClient key={`${artistId}:${id}`} artistId={artistId} initialData={data} accessState={accessState} merch={merch} showMerch={!money || money === "unavailable"} />
     {money === "unavailable"
       ? <p id="money" role="alert" className="text-sm text-[var(--text-secondary)]">Money for this show could not be loaded. Reload to try again.</p>
-      : money ? <ShowMoneyCard key={`money:${artistId}:${id}`} artistId={artistId} canManage={accessState === "manage"} isOwner={role === "owner"} initial={money} /> : null}
+      : money ? <ShowMoneyCard key={`money:${artistId}:${id}`} artistId={artistId} canManage={accessState === "manage"} isOwner={role === "owner"} initial={money} merch={merch} loadOut={data.liveRun.wrapUp.available || data.event.status === "completed"} /> : null}
   </div>;
 }

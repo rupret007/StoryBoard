@@ -18,7 +18,9 @@ type StripeEventProcessor = (
  * claim happen in the webhook controller before this runs. Processors that
  * persist durable work must use the same transaction the claim committed
  * `appliedAt` on. This does not apply invoice payments or call Stripe —
- * StoryBoard still records money through the existing manual payment path.
+ * BandDuder records money through the existing manual payment path.
+ * Future customer.subscription.* handlers would resolve the verified band
+ * and write ArtistPlan in that transaction. Today every event is ack-only.
  */
 @Injectable()
 export class StripeWebhookService {

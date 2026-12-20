@@ -30,7 +30,8 @@ export function equalActiveMemberSplits(
 
 /**
  * Floor each share, then give leftover cents to the largest basis-point share
- * (the last such split when tied) so amounts always sum to net.
+ * (greatest member ID on ties). Query order can change between the preview,
+ * draft and final PDF. The same member must keep the odd cent throughout.
  */
 export function allocateSettlementSplits(
   netMinor: number,
@@ -45,10 +46,11 @@ export function allocateSettlementSplits(
   const leftover = netMinor - allocated.reduce((sum, split) => sum + split.amountMinor, 0);
   if (leftover !== 0) {
     let target = 0;
-    let maxBps = allocated[0]!.basisPoints;
     for (let index = 1; index < allocated.length; index += 1) {
-      if (allocated[index]!.basisPoints >= maxBps) {
-        maxBps = allocated[index]!.basisPoints;
+      const next = allocated[index]!;
+      const largest = allocated[target]!;
+      if (next.basisPoints > largest.basisPoints ||
+          (next.basisPoints === largest.basisPoints && next.bandMemberId > largest.bandMemberId)) {
         target = index;
       }
     }

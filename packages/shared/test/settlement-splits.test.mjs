@@ -90,3 +90,15 @@ test("S11 equal-split includes only active members and PDF drops inactive names"
   const api = source("apps/api/src/operations/operations.service.ts");
   assert.match(api, /Inactive members cannot receive settlement splits/);
 });
+
+test("odd cents stay with the same member across preview, save and reordered finalization", () => {
+  for (const weights of [[5000, 5000], [4000, 2000, 4000], [3333, 3333, 3334], [1, 9999], [2500, 2500, 2500, 2500]]) {
+    const specs = weights.map((basisPoints, i) => ({ bandMemberId: String(i), basisPoints }));
+    for (const net of [0, 1, 2, 3, 99, 101, 10001, shared.MONEY_MINOR_MAX]) {
+      const amounts = shared.allocateSettlementSplits(net, specs);
+      assert.equal(amounts.reduce((sum, row) => sum + row.amountMinor, 0), net);
+      assert.ok(amounts.every(row => Number.isSafeInteger(row.amountMinor) && row.amountMinor >= 0));
+      assert.deepEqual(shared.allocateSettlementSplits(net, [...specs].reverse()).reverse(), amounts);
+    }
+  }
+});

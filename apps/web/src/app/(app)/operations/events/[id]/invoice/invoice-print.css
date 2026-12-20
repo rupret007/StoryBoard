@@ -21,6 +21,10 @@
 
   .invoice-sheet {
     --border: #ccc;
+    --accent: #161616;
+    --text-primary: #161616;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
     --text-secondary: #404040;
     background: transparent;
     border: 0;
@@ -28,7 +32,11 @@
     padding: 0;
   }
 
-  .invoice-sheet li {
+  .invoice-sheet :is(header, h3, ul) {
+    break-after: avoid;
+  }
+
+  .invoice-sheet :is(header, li, dl, p, .grid > div) {
     break-inside: avoid;
   }
 }

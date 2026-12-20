@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { AppController } from "./app.controller";
+import { UsageController } from "./usage.controller";
 import { ApprovalsModule } from "./approvals/approvals.module";
 import { ArtistsModule } from "./artists/artists.module";
 import { AuditEventsModule } from "./audit-events/audit-events.module";
@@ -75,7 +76,7 @@ import { WaitlistModule } from "./waitlist/waitlist.module";
     NetworkingModule,
     WaitlistModule
   ],
-  controllers: [AppController],
+  controllers: [AppController, UsageController],
   providers: [{ provide: APP_GUARD, useClass: CsrfOriginGuard }]
 })
 export class AppModule {}

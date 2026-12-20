@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge, EmptyState, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
 import { TrackMoneyViewed } from "@/components/track-money-viewed";
+import { publicApiBaseUrl } from "@/lib/api";
 import { serverApiFetch } from "@/lib/api-server";
 import { moneyText, type MoneyRollupResponse } from "@/lib/money";
 
@@ -24,12 +25,17 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-6">
       {membership ? <TrackMoneyViewed bandId={membership.artistId} /> : null}
-      <PageHeader title="Money" description="Profit by show from what the band recorded. BandDuder does not move money." />
+      <PageHeader title="Money" description="Choose a show to settle up. BandDuder records money and does not move money." />
       <nav aria-label="Month" className="flex flex-wrap items-center gap-2">
         <Link className="sb-btn-secondary inline-flex min-h-11 items-center" href={`/money?month=${shift(month, -1)}`}>Previous</Link>
         <p className="min-w-0 px-2 text-sm font-semibold">{monthName.format(new Date(`${month}-01T00:00:00.000Z`))}</p>
         <Link className="sb-btn-secondary inline-flex min-h-11 items-center" href={`/money?month=${shift(month, 1)}`}>Next</Link>
       </nav>
+      {membership?.role === "owner" ? (
+        <a className="sb-btn-secondary min-h-11" href={`${publicApiBaseUrl()}/usage/export.csv?artistId=${encodeURIComponent(membership.artistId)}&month=${month}`}>
+          Download this month’s band usage (CSV)
+        </a>
+      ) : null}
       {!rollup ? (
         <p role="alert" className="text-sm text-[var(--text-secondary)]">
           {membership?.role === "viewer" ? "Profit totals are for band members. Your access is view only." : "Money could not be loaded. Reload to try again."}

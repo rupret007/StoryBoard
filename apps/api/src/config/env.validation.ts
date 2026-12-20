@@ -139,14 +139,15 @@ const dailyLimit = z.union([
 export const socialCaptionDailyCallLimitSchema = dailyLimit.default(100);
 export const managerDailyCallLimitSchema = dailyLimit.default(200);
 export const managerDailyTokenLimitSchema = dailyLimit.default(1_000_000);
-export const bandQuotaOverridesSchema = z.preprocess((value) => {
-  if (typeof value !== "string") return value;
-  try { return JSON.parse(value); } catch { return null; }
-}, z.record(z.string().min(1), z.strictObject({
+export const bandLimitsSchema = z.strictObject({
   managerCalls: dailyLimit.optional(),
   managerTokens: dailyLimit.optional(),
   captionCalls: dailyLimit.optional()
-}))).default({});
+});
+export const bandQuotaOverridesSchema = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return null; }
+}, z.record(z.string().min(1), bandLimitsSchema)).default({});
 
 const envSchema = z
   .object({

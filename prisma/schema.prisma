@@ -578,6 +578,8 @@ model CalendarFeedToken {
 
 model Artist {
   aiUsageDaily                ArtistAiUsageDaily[]
+  usageEvents                 UsageEvent[]
+  plan                        ArtistPlan?
   id                          String                       @id @default(cuid())
   name                        String
   slug                        String                       @unique
@@ -2292,6 +2294,27 @@ model WorkflowNotification {
   @@index([artistId, createdAt])
 }
 
+/// Append-only per-band metering. Keys identify a logical operation, including its band.
+model UsageEvent {
+  id             String   @id @default(cuid())
+  artistId       String
+  kind           String
+  feature        String
+  quantity       Int
+  occurredAt     DateTime @default(now())
+  idempotencyKey String   @unique
+  artist         Artist   @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, occurredAt, id])
+}
+
+model ArtistPlan {
+  artistId String @id
+  plan     String @default("pilot")
+  limits   Json   @default("{}")
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+}
+
 model ArtistAiUsageDaily {
   id           String   @id @default(cuid())
   artistId     String
@@ -2311,6 +2334,8 @@ model ArtistAiUsageDaily {
 model SocialCaptionDailyUsage {
   day   DateTime @id @db.Date
   calls Int
+
+  @@ignore
 }
 
 /// Short-lived Facebook Page choices. Tokens stay in the encrypted payload.

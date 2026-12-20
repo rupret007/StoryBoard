@@ -5,6 +5,7 @@ import {
   SETTLEMENT_DEAL_TYPE_LABELS,
   SETTLEMENT_SPLIT_BASIS_POINTS,
   allocateSettlementSplits,
+  equalActiveMemberSplits,
   parseCurrencyToMinor,
   settlementDealMemoSchema,
   settlementDealGross,
@@ -32,6 +33,7 @@ export type SettlementSheet = {
   merch: { grossMinor: number; currencyMismatch: boolean };
   merchSuggestedMinor: number;
   agreedDepositMinor: number | null;
+  balanceReceivedMinor: number | null;
   merchAppliedMinor: number;
   expenses: { id: string; description: string; amountMinor: number }[];
   otherCurrencyExpenses: number;
@@ -105,15 +107,16 @@ export function dealFromFields(fields: Fields): { ok: true; deal: SettlementDeal
 }
 
 /** Show-night settlement sheet: deal terms in, band gross, net and member shares out. Records only. */
-export function SettlementSheetCard({ artistId, canManage, isOwner, initialEventId, shows, settlements, onSaved }: {
+export function SettlementSheetCard({ artistId, canManage, isOwner, initialEventId, shows, settlements, onSaved, loadOutKey }: {
   artistId: string; canManage: boolean; isOwner: boolean; initialEventId?: string | null;
-  shows: Show[]; settlements: Settlement[]; onSaved: () => void;
+  shows: Show[]; settlements: Settlement[]; onSaved: () => void; loadOutKey?: string;
 }) {
   const [eventId, setEventId] = useState(initialEventId ?? "");
   const [loaded, setLoaded] = useState<SettlementSheet | null>(null);
   const [revision, setRevision] = useState(0);
-  const [fields, setFields] = useState<Fields>(fieldsFrom(null));
-  const [includeMerch, setIncludeMerch] = useState(false);
+  const [changes, setChanges] = useState<Partial<Fields>>({});
+  const [merchChoice, setMerchChoice] = useState<boolean | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [memberPercents, setMemberPercents] = useState<Record<string, string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -123,25 +126,43 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
   const finalized = settlements.some((row) => row.event.id === eventId && row.status === "finalized");
   const sheet = loaded?.event.id === eventId && (!finalized || loaded.settlement?.status === "finalized") ? loaded : null;
 
+  const fields = { ...fieldsFrom(sheet?.terms ?? null), ...changes };
+  const includeMerch = merchChoice ?? (sheet?.merchSuggestedMinor ?? 0) > 0;
+  const dirty = Object.keys(changes).length > 0 || merchChoice != null || memberPercents != null;
+
+  function resetEdits() {
+    setChanges({});
+    setMemberPercents(null);
+    setMerchChoice(null);
+  }
+
   useEffect(() => {
     if (!eventId) return;
     let cancelled = false;
+    setRefreshing(true);
     setMessage("");
     setError("");
     setCopyState("idle");
     scopedApiFetch(artistId)<SettlementSheet>(`/settlement-sheets/${encodeURIComponent(eventId)}`, { cache: "no-store" })
       .then((next) => {
         if (cancelled) return;
-        setLoaded(next);
-        setFields(fieldsFrom(next.terms));
-        setMemberPercents(null);
-        setIncludeMerch(next.merchSuggestedMinor > 0);
+        // Keep local edits and their original version across receipt, expense
+        // and merch refreshes. A concurrent settlement edit still conflicts.
+        setLoaded((previous) => {
+          if (!loadOutKey || !previous || next.settlement?.status === "finalized" ||
+              previous.settlement?.updatedAt === next.settlement?.updatedAt) return next;
+          return previous;
+        });
       })
       .catch(() => {
-        if (!cancelled) setError("The sheet could not be loaded.");
-      });
+        if (!cancelled) {
+          setLoaded(null);
+          setError("The sheet could not be loaded.");
+        }
+      })
+      .finally(() => { if (!cancelled) setRefreshing(false); });
     return () => { cancelled = true; };
-  }, [artistId, eventId, finalized, revision]);
+  }, [artistId, eventId, finalized, revision, loadOutKey]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -175,13 +196,30 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
           ...(includeMerch && { includeRecordedMerch: true }), ...(splits.length ? { splits } : {}) }
       });
       setLoaded(saved);
-      setFields(fieldsFrom(saved.terms));
-      setMemberPercents(null);
-      setIncludeMerch(false);
+      resetEdits();
       setMessage("Settlement sheet saved as a draft. Nothing was paid or sent.");
       onSaved();
     } catch (cause) {
       setError(cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : "The sheet did not save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finalize() {
+    if (!sheet?.settlement || !isOwner || !editable || busy || dirty || refreshing) return;
+    if (!window.confirm("Finalize the saved settlement and lock expenses and member shares? No money will move.")) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await scopedApiFetch(artistId)(`/settlements/${encodeURIComponent(sheet.settlement.id)}/finalize`, {
+        method: "POST", json: { expectedUpdatedAt: sheet.settlement.updatedAt }
+      });
+      setRevision((value) => value + 1);
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Check the settlement before trying again.");
     } finally {
       setBusy(false);
     }
@@ -218,18 +256,27 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
   const readFinalized = sheet?.settlement?.status === "finalized";
   const currentExpenseMinor = sheet?.expenses.reduce((sum, expense) => sum + expense.amountMinor, 0);
   const preview = !locked && draft?.ok ? settlementDealGross(draft.deal) : null;
-  const editable = canManage && !locked;
+  const editable = canManage && !locked && !refreshing;
   const recordedMerch = sheet?.merch?.grossMinor ?? 0;
   const savedMerch = sheet?.merchAppliedMinor ?? 0;
   const draftMerch = includeMerch ? recordedMerch : savedMerch;
-  const previewNet = !sheet?.settlement && preview?.ok && currentExpenseMinor != null
+  const previewNet = (!sheet?.settlement || dirty) && preview?.ok && currentExpenseMinor != null
     ? preview.dealGrossMinor + draftMerch - currentExpenseMinor : null;
-  const splitAmounts = previewNet != null && previewNet >= 0 && sheet?.splits.length
-    ? new Map(allocateSettlementSplits(previewNet, sheet.splits).map((split) => [split.bandMemberId, split.amountMinor])) : null;
-  const memberShares = sheet?.splits.map((split) => ({
-    ...split, amountMinor: previewNet != null && previewNet < 0 ? null : splitAmounts?.get(split.bandMemberId) ?? split.amountMinor
-  })) ?? [];
-  const set = (key: keyof Fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
+  const edited = memberPercents && sheet ? sheet.members.map((member) => {
+    const percent = percentToBasisPoints(memberPercents[member.id] ?? "");
+    return { bandMemberId: member.id, name: member.name, basisPoints: percent.ok ? percent.basisPoints ?? 0 : NaN, amountMinor: null };
+  }) : null;
+  const specs = edited ? (edited.reduce((sum, row) => sum + row.basisPoints, 0) === SETTLEMENT_SPLIT_BASIS_POINTS
+    ? edited.filter((row) => row.basisPoints > 0) : []) : sheet?.splits ?? [];
+  const splitAmounts = previewNet != null && previewNet >= 0 && specs.length
+    ? allocateSettlementSplits(previewNet, specs) : null;
+  const memberShares = specs.map((split, index) => ({
+    ...split, amountMinor: previewNet != null && previewNet < 0 ? null : splitAmounts?.[index]?.amountMinor ?? split.amountMinor
+  }));
+  const set = (key: keyof Fields) => (event: { target: { value: string } }) => {
+    const value = event.target.value;
+    setChanges((current) => ({ ...current, [key]: value }));
+  };
   const summary = sheet ? formatSettlementSummary(sheet) : "";
 
   async function copySummary() {
@@ -243,13 +290,14 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
 
   return (
     <SurfaceCard className="min-w-0">
-      <section id="settlement-sheet" aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet" className="min-w-0">
+      <section id="settlement-sheet" aria-labelledby="settlement-sheet-heading" data-testid="settlement-sheet" className="min-w-0 [overflow-wrap:anywhere]">
         <h2 id="settlement-sheet-heading" className="font-semibold">Show-night settlement sheet</h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">Work the band&apos;s pay out from the deal terms, take off this show&apos;s expenses, and split the rest. This records the numbers only. Nothing is paid or sent.</p>
-        <label className="mt-3 block text-sm">
+        {!loadOutKey ? <label className="mt-3 block text-sm">
           <span className="sb-label">Show</span>
           <select aria-label="Show" className="sb-select mt-1.5" value={eventId} disabled={busy} onChange={(event) => {
             setLoaded(null);
+            resetEdits();
             setMessage("");
             setError("");
             setEventId(event.target.value);
@@ -257,7 +305,7 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
             <option value="">Choose a show</option>
             {gigs.map((show) => <option key={show.id} value={show.id}>{show.title}</option>)}
           </select>
-        </label>
+        </label> : null}
         {!gigs.length ? <p className="mt-2 text-xs text-[var(--text-muted)]">No shows to settle yet.</p> : null}
         {sheet ? (
           <>
@@ -274,14 +322,14 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
           </div>
           <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => void save(event)}>
             {sheet.termsSource === "deal" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the accepted deal. Check it against the night.</p> : null}
-            {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show&apos;s guarantee. Check it against the night.</p> : null}
+            {sheet.termsSource === "show" ? <p className="text-xs text-[var(--text-muted)]">Filled in from the show. Check it against the night.</p> : null}
             {sheet.dealNeedsReview && !locked ? <p role="status" className="text-xs text-amber-100">The owner needs to review the deal’s door or bonus terms.</p> : null}
             {sheet.termsSource === null && !locked ? <p className="text-xs text-[var(--text-muted)]">No deal terms on file. Enter them from the deal.</p> : null}
             {locked ? <p role="status" className="text-xs">This settlement is {sheet.settlement?.status}. Its sheet can no longer change.</p> : null}
             {(!locked || sheet.terms) ? <fieldset disabled={!editable || busy} className="grid gap-3 sm:grid-cols-2">
               <label className="block sm:col-span-2">
                 <span className="sb-label">Deal</span>
-                <select className="sb-select mt-1.5" value={fields.type} onChange={(event) => setFields((current) => ({ ...current, type: event.target.value as SettlementDealType }))}>
+                <select className="sb-select mt-1.5" value={fields.type} onChange={set("type")}>
                   {SETTLEMENT_DEAL_TYPES.map((type) => <option key={type} value={type}>{SETTLEMENT_DEAL_TYPE_LABELS[type]}</option>)}
                 </select>
               </label>
@@ -308,8 +356,8 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
               <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => void saveDealTerms()}>Save payout terms to deal</button>
               <p className="text-xs text-[var(--text-muted)]">Record the agreed deal type, door share, and any fixed bonus. Keep conditional bonuses for show-night review.</p>
             </div> : null}
-            {editable && sheet.showHasEnded && recordedMerch > savedMerch ? <label className="flex items-center gap-2">
-              <input type="checkbox" checked={includeMerch} disabled={busy} onChange={(event) => setIncludeMerch(event.target.checked)} />
+            {editable && sheet.showHasEnded && !sheet.merch.currencyMismatch && recordedMerch !== savedMerch ? <label className="flex items-center gap-2">
+              <input type="checkbox" className="min-h-11 min-w-11" checked={includeMerch} disabled={busy} onChange={(event) => setMerchChoice(event.target.checked)} />
               Include recorded merch sales ({money(recordedMerch)})
             </label> : null}
             {sheet.merch?.currencyMismatch ? <p className="text-xs text-amber-100">Review merch sold in another currency before including it.</p> : null}
@@ -318,13 +366,13 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
               <dl className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border-subtle)] p-3" data-testid="settlement-sheet-preview">
                 {usesDoor(fields.type) ? <><dt>Door after costs</dt><dd>{money(preview.doorNetMinor)}</dd><dt>Band share of door</dt><dd>{money(preview.doorShareMinor)}</dd></> : null}
                 <dt>Deal pays</dt><dd>{money(preview.dealGrossMinor)}{preview.versusPaid ? ` (the ${preview.versusPaid} was more)` : ""}</dd>
-                <dt>Still to collect tonight</dt><dd>{money(preview.dueAtShowMinor)}</dd>
+                <dt>Still to collect tonight</dt><dd>{money(Math.max(0, preview.dueAtShowMinor - (sheet.balanceReceivedMinor ?? 0)))}</dd>
                 {preview.depositOverMinor ? <><dt>Deposit over the deal</dt><dd>{money(preview.depositOverMinor)}</dd></> : null}
               </dl>
             ) : null}
             <dl className="grid grid-cols-2 gap-1">
               {sheet.settlement && sheet.grossMinor != null ? <><dt>{readFinalized ? "Finalized gross" : "Saved gross"}</dt><dd>{money(sheet.grossMinor)}</dd></> : null}
-              <dt>Merch included</dt><dd>{money(sheet.settlement ? savedMerch : draftMerch)}</dd>
+              <dt>Merch included</dt><dd>{money(previewNet == null ? savedMerch : draftMerch)}</dd>
               <dt>{sheet.settlement && !readFinalized ? "Saved show expenses" : "Show expenses"}</dt><dd>{money(sheet.expenseMinor)}</dd>
               {sheet.settlement && sheet.netMinor != null ? <><dt>{readFinalized ? "Finalized net" : "Saved net to split"}</dt><dd>{money(sheet.netMinor)}</dd></> : null}
               {previewNet != null ? <><dt>Estimated net to split</dt><dd>{money(previewNet)}</dd></> : null}
@@ -344,6 +392,12 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
                 ))}
               </ul>
             ) : <p className="text-xs text-[var(--text-muted)]">{sheet.splitsReason ?? "No member splits yet."}</p>}
+            {editable && sheet.members.length > 0 ? (
+              <button type="button" className="sb-btn-secondary min-h-11" disabled={busy} onClick={() => {
+                const equal = equalActiveMemberSplits(sheet.members.map(({ id }) => ({ id, active: true })));
+                setMemberPercents(Object.fromEntries(equal.map((split) => [split.bandMemberId, String(split.basisPoints / 100)])));
+              }}>Split equally</button>
+            ) : null}
             {editable && sheet.splits.length > 0 && sheet.members.length > 0 && memberPercents === null ? (
               <button type="button" className="sb-btn-secondary" disabled={busy} onClick={() => {
                 setMemberPercents(Object.fromEntries(sheet.splits.map((split) => [split.bandMemberId, String(split.basisPoints / 100)])));
@@ -367,10 +421,20 @@ export function SettlementSheetCard({ artistId, canManage, isOwner, initialEvent
             {editable && !sheet.splits.length && !sheet.members.length ? <p className="text-xs text-[var(--text-muted)]">Add active members on the Band page to assign shares.</p> : null}
             {editable ? <button type="submit" className="sb-btn-primary min-h-11" disabled={busy}>{busy ? "Saving…" : "Save settlement sheet"}</button> : null}
           </form>
+          {loadOutKey && editable && sheet.settlement ? (
+            isOwner ? <div className="mt-3 space-y-2">
+              <p className="text-xs text-[var(--text-muted)]">{dirty || currentExpenseMinor !== sheet.expenseMinor
+                ? "Save and review your changes before finalizing."
+                : "Finalizing locks expenses and shares and adds them to the ledger. Nobody is paid here."}</p>
+              <button type="button" className="sb-btn-secondary min-h-11"
+                disabled={busy || dirty || currentExpenseMinor !== sheet.expenseMinor || !sheet.settlement.updatedAt}
+                onClick={() => void finalize()}>Finalize settlement</button>
+            </div> : <p className="mt-3 text-sm">An owner finalizes the settlement.</p>
+          ) : null}
           </>
         ) : eventId && !error ? <p role="status" className="mt-3 text-sm">Loading settlement sheet…</p> : null}
         {message ? <p role="status" className="mt-3 text-sm">{message}</p> : null}
-        {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error} {!sheet ? <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reload sheet</button> : null}</p> : null}
+        {error ? <p role="alert" className="mt-3 text-sm text-amber-100">{error} {!sheet ? <button type="button" className="min-h-11 underline" onClick={() => setRevision((value) => value + 1)}>Reload sheet</button> : null}</p> : null}
       </section>
     </SurfaceCard>
   );

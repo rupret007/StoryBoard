@@ -20,7 +20,7 @@ const message = (cause: unknown, fallback: string) =>
   cause && typeof cause === "object" && "message" in cause && typeof cause.message === "string" && cause.message ? cause.message : fallback;
 
 /** Who is still owed their share of finalized shows, and a record of payouts. Records only; nothing is paid from here. */
-export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayoutChanged }: { artistId: string; canManage: boolean; isOwner: boolean; settlements: Settlement[]; onPayoutChanged: () => void }) {
+export function PayoutsCard({ artistId, canManage, isOwner, settlements, settlementId, onPayoutChanged }: { artistId: string; canManage: boolean; isOwner: boolean; settlements?: Settlement[]; settlementId?: string; onPayoutChanged?: () => void }) {
   const [list, setList] = useState<PayoutList | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -38,12 +38,13 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
     let cancelled = false;
     setLoading(true);
     setLoadFailed(false);
-    scopedApiFetch(artistId)<PayoutList>("/member-payouts", { cache: "no-store" })
+    const filter = settlementId ? `?settlementId=${encodeURIComponent(settlementId)}` : "";
+    scopedApiFetch(artistId)<PayoutList>(`/member-payouts${filter}`, { cache: "no-store" })
       .then((loaded) => { if (!cancelled) setList(loaded); })
       .catch(() => { if (!cancelled) setLoadFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [artistId, busy, revision, settlements]);
+  }, [artistId, busy, revision, settlements, settlementId]);
 
   async function record(event: FormEvent<HTMLFormElement>, row: PayoutRow) {
     event.preventDefault();
@@ -55,11 +56,11 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
       const next = await scopedApiFetch(artistId)<PayoutList>(path(row, "paid"), {
         method: "POST", json: { paidOn, method, ...(note.trim() ? { note: note.trim() } : {}) }
       });
-      setList(next);
+      if (!settlementId) setList(next);
       setOpen(null);
       setNote("");
       setStatus(`Recorded ${money(row.currency, row.amountMinor)} paid to ${row.memberName}. BandDuder did not move any money.`);
-      onPayoutChanged();
+      onPayoutChanged?.();
     } catch (cause) {
       setError(message(cause, "Check the payout list before trying again."));
     } finally {
@@ -73,9 +74,10 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
     setError("");
     setStatus("");
     try {
-      setList(await scopedApiFetch(artistId)<PayoutList>(path(row, "undo"), { method: "POST", json: {} }));
+      const next = await scopedApiFetch(artistId)<PayoutList>(path(row, "undo"), { method: "POST", json: {} });
+      if (!settlementId) setList(next);
       setStatus(`${row.memberName}'s payout for ${row.show} is back to owed.`);
-      onPayoutChanged();
+      onPayoutChanged?.();
     } catch (cause) {
       setError(message(cause, "Check the payout list before trying again."));
     } finally {
@@ -85,10 +87,10 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
 
   return (
     <SurfaceCard>
-      <section aria-labelledby="payouts-heading" data-testid="member-payouts">
+      <section className="[overflow-wrap:anywhere]" aria-labelledby="payouts-heading" data-testid="member-payouts">
         <h2 id="payouts-heading" className="font-semibold">Member payouts</h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">Each member&apos;s share of finalized shows. Record a payout after you pay someone. BandDuder keeps the record; it does not move money.</p>
-        {loadFailed ? <p role="alert" className="mt-3 text-sm text-amber-100">Payouts could not be loaded. <button type="button" className="underline" onClick={() => setRevision((value) => value + 1)}>Reload payouts</button></p> : null}
+        {loadFailed ? <p role="alert" className="mt-3 text-sm text-amber-100">Payouts could not be loaded. <button type="button" className="min-h-11 underline" onClick={() => setRevision((value) => value + 1)}>Reload payouts</button></p> : null}
         {list && !loadFailed ? (
           <>
             {list.owedByMember.length ? (
@@ -99,7 +101,7 @@ export function PayoutsCard({ artistId, canManage, isOwner, settlements, onPayou
                   </li>
                 ))}
               </ul>
-            ) : <p className="mt-3 text-sm text-[var(--text-muted)]">Nobody is owed from finalized shows.</p>}
+            ) : <p className="mt-3 text-sm text-[var(--text-muted)]">{settlementId ? "No outstanding shares for this show." : "Nobody is owed from finalized shows."}</p>}
             {list.owed.length ? (
               <ul className="mt-4 space-y-2 text-sm" aria-label="Owed shares">
                 {list.owed.map((row) => (

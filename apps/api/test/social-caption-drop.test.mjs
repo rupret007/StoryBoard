@@ -310,6 +310,7 @@ test("caption budget and validation failures cannot persist a drop or prepare an
           socialPostTarget: { create: unexpectedWrite("target") },
           socialMediaAsset: { create: unexpectedWrite("media") },
           $transaction: unexpectedWrite("transaction"),
+          artistPlan: { findUnique: async () => null },
           $queryRaw: async () => {
             budgetCalls++;
             if (scenario.budgetError) throw new Error("synthetic-private budget storage failure");

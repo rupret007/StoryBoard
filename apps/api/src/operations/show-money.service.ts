@@ -60,6 +60,8 @@ export class ShowMoneyService {
     const [row, members] = await Promise.all([this.show(db, artistId, eventId), this.members(db, artistId)]);
     const input = showMoneyInput(row);
     const summary = showMoneySummary(input, now);
+    const saved = input.settled ? row.settlement : null;
+    const names = new Map(members.map((member) => [member.id, member.name]));
     return {
       event: { id: row.id, title: row.title, status: row.status, startsAt: row.startsAt?.toISOString() ?? null, updatedAt: row.updatedAt.toISOString() },
       /** The terms in effect: the show's own, or the accepted deal's where the show is blank. */
@@ -72,11 +74,17 @@ export class ShowMoneyService {
         balanceDueAt: input.balance.dueAt?.toISOString() ?? null
       },
       summary,
-      payouts: showMemberPayouts({
-        profitMinor: summary.profitMinor,
-        members,
-        ...(input.settled && row.settlement ? { settlementSplits: row.settlement.splits } : {})
-      }),
+      settlementId: saved?.id ?? null,
+      // Profit can include commission and house cuts. The ledger always pays
+      // the recorded settlement net, including any historical odd-cent choices.
+      payouts: saved && (saved.splits.length || summary.finalized) ? {
+        source: "settlement" as const,
+        payouts: saved.splits.map(({ bandMemberId, basisPoints, amountMinor }) => ({
+          bandMemberId, basisPoints, amountMinor, name: names.get(bandMemberId) ?? "Former member"
+        })),
+        shortfallMinor: 0,
+        reason: saved.splits.length ? null : "This settlement has no member splits."
+      } : showMemberPayouts({ profitMinor: summary.profitMinor, members }),
       expenses: row.expenses,
       members: members.filter((member) => member.active).map(({ id, name, defaultSplitBasisPoints }) => ({ id, name, defaultSplitBasisPoints })),
       canInvoice: isBooked(row.status)

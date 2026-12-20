@@ -154,3 +154,48 @@ test("Manager bills both tool turns to the run's band, with call and token caps 
     assert.equal(create.mock.callCount(), 0);
   }
 });
+
+test("plan limits, replay-safe token receipts and monthly exports stay with the active band", async () => {
+  const { reserveAiUsage } = await load("common/artist-ai-usage.js");
+  const { UsageController } = await load("usage.controller.js");
+  const { MembershipService } = await load("auth/membership.service.js");
+  const { RolePolicyService } = await load("auth/role-policy.service.js");
+  const { appendUsage } = await load("common/usage-event.js");
+  const prisma = { client: first };
+  const controller = new UsageController(prisma, new MembershipService(prisma), new RolePolicyService(prisma));
+  const operator = await first.operator.create({ data: { email: `${band}@example.test` } });
+  try {
+    const plan = await first.artistPlan.create({ data: { artistId: band, limits: { managerTokens: 5, captionCalls: 0 } } });
+    assert.equal(plan.plan, "pilot");
+    await assert.rejects(service(first, 10).reserve(band), /Daily limit reached/);
+    await service(first, 10).reserve(otherBand);
+    const reserve = (artistId) => reserveAiUsage(prisma, { get: () => undefined }, artistId, "manager");
+    const record = await reserve(band);
+    await Promise.all([record({ input_tokens: 3, output_tokens: 2 }), record({ input_tokens: 3, output_tokens: 2 })]);
+    await assert.rejects(reserve(band), /Daily limit reached/);
+    await (await reserve(otherBand))({ input_tokens: 8, output_tokens: 3 });
+    const counters = await first.artistAiUsageDaily.findMany({ where: { artistId: band } });
+    assert.deepEqual(counters.map(r => [r.feature, r.calls, r.inputTokens, r.outputTokens]), [["manager", 1, 3, 2]]);
+    const event = await first.usageEvent.findFirstOrThrow({ where: { artistId: band, kind: "ai_tokens", quantity: 5 } });
+    await assert.rejects(first.usageEvent.update({ where: { id: event.id }, data: { quantity: 6 } }), /append-only/);
+    await assert.rejects(first.usageEvent.delete({ where: { id: event.id } }), /append-only/);
+
+    // Identical source keys in separate bands must not suppress each other.
+    const draft = { kind: "draft_created", feature: "=test", quantity: 1, idempotencyKey: "same-key", occurredAt: new Date("2025-06-01Z") };
+    const write = (artistId) => first.$transaction(tx => appendUsage(tx, { ...draft, artistId }));
+    assert.equal(await write(band), true);
+    assert.equal(await write(band), false);
+    assert.equal(await write(otherBand), true);
+    const csv = (artistId) => controller.export({ artistId, month: "2025-06" }, operator, {});
+    await first.artistMembership.createMany({ data: [
+      { operatorId: operator.id, artistId: band, role: "owner" },
+      { operatorId: operator.id, artistId: otherBand, role: "member" }
+    ] });
+    assert.equal(await csv(band), `artistId,occurredAt,kind,feature,quantity\r\n"${band}","2025-06-01T00:00:00.000Z","draft_created","'=test","1"\r\n`);
+    await assert.rejects(csv(otherBand), /Owner only/);
+    await assert.rejects(csv(randomUUID()), /Not a member/);
+  } finally {
+    await first.operator.delete({ where: { id: operator.id } });
+    await first.artistPlan.deleteMany({ where: { artistId: band } });
+  }
+});

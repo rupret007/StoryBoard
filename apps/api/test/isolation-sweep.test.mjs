@@ -331,6 +331,7 @@ function accessFixture(route, role, target) {
       "GET /booking-agent/actions": {},
       "GET /booking-agent/replies": {},
       "GET /booking-agent/audit": {},
+      "GET /usage/export.csv": { month: "2042-06" },
       "GET /events/calendar": { from: "2042-06-01", to: "2042-06-30" },
       "GET /rehearsals": { from: "2042-06-01", to: "2042-06-30" },
       "GET /rehearsals/suggestions": { from: "2042-06-01", to: "2042-06-30", startTime: "19:00", timezone: "UTC" }
