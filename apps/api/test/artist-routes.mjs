@@ -8,7 +8,7 @@ import ts from "typescript";
 export const publicOrPlatform = new Set([
   "GET /health", "GET /api/health", "GET /ready", "GET /meta",
   "POST /public/waitlist", "PATCH /public/waitlist/answers",
-  "GET /admin/waitlist", "GET /admin/waitlist.csv",
+  "GET /admin/waitlist", "POST /admin/waitlist/cohorts", "GET /admin/waitlist.csv",
   // Platform admin only (PLATFORM_ADMIN_EMAIL); band labels, no payloads.
   "GET /admin/jobs",
   "GET /admin/bands",

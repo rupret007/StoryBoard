@@ -1,3 +1,6 @@
+import { cache } from "react";
+import type { GmailStatus } from "@/components/connect-gmail-banner";
+import type { ApprovalLifecycleCounts } from "./types";
 import { operatorApiErrorMessage } from "@storyboard/shared";
 import { cookies } from "next/headers";
 import {
@@ -8,14 +11,28 @@ import {
 
 export { ApiHttpError };
 
+export type AuthMeResponse = {
+  operator: { id: string; email: string; name: string | null };
+  memberships: {
+    artistId: string;
+    role: string;
+    artistName: string;
+    artistSlug: string;
+  }[];
+  currentArtistId: string | null;
+  devLogin?: boolean;
+  shell?: { artistId: string; approvalAttention: ApprovalLifecycleCounts | null; gmail: GmailStatus | null };
+};
+
+// React cache is scoped to this render. Layout and page share one session snapshot.
+export const serverSession = cache(() =>
+  serverApiFetch<AuthMeResponse>("/auth/me?shell=1", { cache: "no-store" })
+);
+
 /** Resolve once before loading a workspace so its reads, role and later browser
  * writes all use the same band. Missing access is an error, never a default ID. */
 export async function serverBandAccess() {
-  const me = await serverApiFetch<{
-    operator: { id: string };
-    currentArtistId: string | null;
-    memberships: { artistId: string; artistName: string; role: string }[];
-  }>("/auth/me", { cache: "no-store" });
+  const me = await serverSession();
   const membership = me.memberships.find((row) => row.artistId === me.currentArtistId) ?? me.memberships[0];
   if (!membership) throw new Error("Your band could not be verified. Reload this page before trying again.");
   const canManage = membership.role === "owner" || membership.role === "member";

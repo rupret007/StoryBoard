@@ -58,6 +58,7 @@ const outsideArtistPolicy = new Map(Object.entries({
   "GET /admin/jobs": "Cross-band failure history requires the platform administrator email",
   "GET /admin/bands": "Platform-admin-only operational band console gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
   "PATCH /admin/bands/:artistId/kill-switches": "Platform-admin-only per-band kill switches gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
+  "POST /admin/waitlist/cohorts": "Platform admin issues new-workspace codes without selecting a band",
   "GET /admin/waitlist": "Platform-admin-only waitlist listing gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
   "GET /admin/waitlist.csv": "Platform-admin-only waitlist CSV export gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL"
 }));

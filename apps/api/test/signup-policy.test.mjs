@@ -62,7 +62,9 @@ function pendingInvite(fields) {
 test("sign-up mode defaults to invite-only and validation rejects unknown modes and invalid bootstrap emails", () => {
   assert.equal(validateEnv(baseEnv).SIGNUP_MODE, "invite_only");
   assert.equal(validateEnv(baseEnv).BOOTSTRAP_OWNER_EMAIL, undefined);
-  assert.throws(() => validateEnv({ ...baseEnv, SIGNUP_MODE: "allowlist" }), /SIGNUP_MODE/);
+  assert.equal(validateEnv({ ...baseEnv, SIGNUP_MODE: "allowlist" }).SIGNUP_MODE, "allowlist");
+  assert.equal(validateEnv({ ...baseEnv, SIGNUP_MODE: "open" }).SIGNUP_MODE, "open");
+  assert.throws(() => validateEnv({ ...baseEnv, SIGNUP_MODE: "invite" }), /SIGNUP_MODE/);
   for (const value of ["not-an-email", "owner@", "two words@example.com"]) {
     assert.throws(() => validateEnv({ ...baseEnv, BOOTSTRAP_OWNER_EMAIL: value }), /BOOTSTRAP_OWNER_EMAIL/);
   }
@@ -123,6 +125,22 @@ test("open mode allows verified registration and first-workspace creation", asyn
   assert.equal(await policy.mayCreateOperator(verified), true);
   assert.equal(await policy.mayCreateOperator({ ...verified, emailVerified: false }), false);
   assert.equal(await policy.mayCreateFirstWorkspace(operator), true);
+});
+
+test("allowlist lets a verified operator register and open the first-workspace form", async () => {
+  const { policy, prisma } = policyFixture({ env: { SIGNUP_MODE: "allowlist" } });
+  prisma.client.cohortInviteCode = {
+    fields: { maxUses: "maxUses" },
+    findFirst: async () => null
+  };
+  assert.equal(policy.mode(), "allowlist");
+  assert.equal(await policy.mayCreateOperator(verified), true);
+  assert.equal(await policy.mayCreateOperator({ ...verified, emailVerified: false }), false);
+  assert.equal(await policy.mayCreateFirstWorkspace(operator), false);
+  const controller = new OnboardingController({}, policy, prisma);
+  assert.deepEqual(await controller.eligibility(operator), {
+    signupMode: "allowlist", canCreateFirstWorkspace: true
+  });
 });
 
 function googleLogin(t, { existing, invite, emailVerified }) {

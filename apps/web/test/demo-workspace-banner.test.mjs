@@ -22,12 +22,7 @@ async function renderLayout(currentArtistId, memberships, activeArtistId) {
         }
       },
       "@/lib/api-server": {
-        serverApiFetch: async (path, options) => {
-          if (path === "/auth/me") return { operator: { email: "viewer@example.com" }, memberships, currentArtistId };
-          assert.equal(path, "/dashboard/stats");
-          assert.equal(options.artistId, activeArtistId);
-          return { approvalAttention: null };
-        }
+        serverSession: async () => ({ operator: { email: "viewer@example.com" }, memberships, currentArtistId })
       }
     }
   });

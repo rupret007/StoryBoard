@@ -1,5 +1,28 @@
-import { showDayEffectiveEndMs } from "@/lib/band-manager-view";
-import { missingLyricsCount } from "@/lib/song-lyric-coverage";
+import { missingLyricsCount } from "./song-lyric-coverage";
+
+/** Matches rehearsal overlap: a gig with no end occupies two hours from its start. */
+const SHOW_DAY_DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
+
+function parsedInstant(value: string | null | undefined) {
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+/**
+ * When a show is still happening. Recorded `endsAt` wins. Otherwise use a curfew
+ * that is not earlier than the start. Manager chat, holds, and manual creates
+ * often leave both unset, so those shows stay up for two hours after start.
+ */
+export function showDayEffectiveEndMs(event: { startsAt?: string | null; endsAt?: string | null; curfewAt?: string | null }) {
+  const start = parsedInstant(event.startsAt);
+  if (start == null) return null;
+  const ends = parsedInstant(event.endsAt);
+  if (ends != null) return ends;
+  const curfew = parsedInstant(event.curfewAt);
+  if (curfew != null && curfew >= start) return curfew;
+  return start + SHOW_DAY_DEFAULT_DURATION_MS;
+}
 
 /** En dash. A failed or missing read, never a zero. */
 export const READINESS_UNKNOWN = "-";

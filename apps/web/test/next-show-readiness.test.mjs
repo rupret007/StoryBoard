@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { elements, loadWebModule } from "./component-harness.mjs";
 
-const model = loadWebModule("../src/app/(app)/dashboard/next-show-readiness-model.ts");
+import * as model from "@storyboard/shared";
 const { NextShowReadiness } = loadWebModule("../src/app/(app)/dashboard/next-show-readiness.tsx", {
   imports: { "next/link": { default: "a" } }
 });
@@ -284,20 +284,12 @@ test("open deals stay amber, an empty attached setlist still links to Stage Mode
   assert.equal(pill(httpOnSet, "deal").label, "No active deal");
 });
 
-test("the dashboard reads the show, songs, and deals independently and keeps Show Day on eventId", () => {
+test("the dashboard uses the aggregate readiness model and keeps Show Day on eventId", () => {
   const page = readFileSync(new URL("../src/app/(app)/dashboard/page.tsx", import.meta.url), "utf8");
   const showDay = readFileSync(new URL("../src/app/(app)/show-day/page.tsx", import.meta.url), "utf8");
   const strip = readFileSync(new URL("../src/app/(app)/dashboard/next-show-readiness.tsx", import.meta.url), "utf8");
-  assert.match(page, /Promise\.allSettled\(\[/);
-  assert.match(page, /\/events\/\$\{encodeURIComponent\(show\.id\)\}/);
-  assert.match(page, /serverApiFetch<unknown>\("\/songs"/);
-  assert.match(page, /serverApiFetch<unknown>\("\/events"/);
-  assert.match(page, /inProgressReadinessShows\(/);
-  assert.match(page, /serverApiFetch<unknown>\("\/deals"/);
-  assert.match(page, /settledData\(eventResult\)/);
-  assert.match(page, /settledData\(songsResult\)/);
-  assert.match(page, /settledData\(dealsResult\)/);
-  assert.match(page, /let readiness: NextShowReadinessModel \| null = null/);
+  assert.match(page, /const readiness = home\?\.readiness/);
+  assert.doesNotMatch(page, /serverApiFetch.*"(?:\/songs|\/events|\/deals)"/);
   assert.equal(page.includes("position: sticky"), false);
   assert.equal(strip.includes("sticky"), false);
   assert.match(strip, /flex-wrap/);

@@ -7,6 +7,8 @@ import {
 import { ConfigService } from "@nestjs/config";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { google } from "googleapis";
+import { googleConnectionStatus } from "../integrations/google-connection-status";
+import { readApprovalAttention } from "../operational-intelligence/approval-attention";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RequestOperator } from "./request-operator";
 import { SignupPolicyService } from "./signup-policy.service";
@@ -178,6 +180,14 @@ export class AuthService {
       })),
       currentArtistId
     };
+  }
+
+  async shell(operator: RequestOperator, artistId: string) {
+    const [approvalAttention, gmail] = await Promise.all([
+      readApprovalAttention(this.prisma.client, artistId).catch(() => null),
+      googleConnectionStatus(this.prisma.client, this.config, operator, artistId).catch(() => null)
+    ]);
+    return { artistId, approvalAttention, gmail };
   }
 
   async setCurrentArtist(

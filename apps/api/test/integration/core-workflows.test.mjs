@@ -2960,9 +2960,11 @@ test("pilot: owner creates two isolated workspaces and failed audit rolls back c
   const member = await client.operator.create({ data: { email: `pilot-member-${suffix}@test.invalid` } });
   const sessions = [];
   const auth = { newSessionPayload: (operatorId, artistId) => ({ operatorId, artistId }), applySessionCookie: (_reply, payload) => sessions.push(payload) };
-  const onboarding = new OnboardingService(prisma, audit, auth);
-  const first = await onboarding.createFirstArtist({ operatorId: owner.id, actorLabel: owner.email, name: `Pilot Rad Dad ${suffix}`, reply: {} });
-  const second = await onboarding.createAdditionalArtist({ operatorId: owner.id, actorLabel: owner.email, sourceArtistId: first.artistId, name: `Pilot Stalemate ${suffix}`, reply: {} });
+  const { SignupPolicyService } = await load("auth/signup-policy.service.js");
+  const policy = new SignupPolicyService({ getOrThrow: () => "open" }, prisma);
+  const onboarding = new OnboardingService(prisma, audit, auth, policy);
+  const first = await onboarding.createFirstArtist({ operatorId: owner.id, actorLabel: owner.email, name: `Pilot One ${suffix}`, reply: {} });
+  const second = await onboarding.createAdditionalArtist({ operatorId: owner.id, actorLabel: owner.email, sourceArtistId: first.artistId, name: `Pilot Two ${suffix}`, reply: {} });
   assert.notEqual(first.artistId, second.artistId);
   assert.equal(await client.artistMembership.count({ where: { operatorId: owner.id, role: "owner" } }), 2);
   assert.equal(sessions.at(-1).artistId, second.artistId);
@@ -2972,7 +2974,7 @@ test("pilot: owner creates two isolated workspaces and failed audit rolls back c
   await assert.rejects(() => onboarding.createAdditionalArtist({ operatorId: member.id, actorLabel: member.email, sourceArtistId: first.artistId, name: "Unauthorized band", reply: {} }), (e) => e.getStatus() === 403);
   await assert.rejects(() => onboarding.createAdditionalArtist({ operatorId: member.id, actorLabel: member.email, sourceArtistId: second.artistId, name: "Foreign band", reply: {} }), (e) => e.getStatus() === 403);
   const before = await client.artist.count();
-  const rollback = new OnboardingService(prisma, { log: async () => { throw new Error("audit unavailable"); } }, auth);
+  const rollback = new OnboardingService(prisma, { log: async () => { throw new Error("audit unavailable"); } }, auth, policy);
   await assert.rejects(() => rollback.createAdditionalArtist({ operatorId: owner.id, actorLabel: owner.email, sourceArtistId: first.artistId, name: `Rollback ${suffix}`, reply: {} }), /audit unavailable/);
   assert.equal(await client.artist.count(), before);
   assert.equal(sessions.length, 2);

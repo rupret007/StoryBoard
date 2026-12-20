@@ -2,7 +2,7 @@
 
 import { Badge, EmptyState, SurfaceCard } from "@storyboard/ui";
 import { HOLD_CONFLICT_PREFIX, afterShowWriteAllowed, CATALOG_NON_VAULT_EMPTY_SETLIST_HINT, CATALOG_NON_VAULT_LIBRARY_INTRO, calendarDateToNoonUtcIso, catalogSourceLabel, catalogWorkspaceUsesVaultFraming, dateTimeLocalToIso, describeWorkspaceCatalogStatus, describeTaskDueDate, equalActiveMemberSplits, eventReadinessNextAction, formatRecordedShowTime, instantToDateTimeLocal, invoicePaymentNextAction, isStrictHttpsUrl, isValidIanaTimeZone, type OpsWorkspaceFocus, type OpsWorkspaceTab, parseCount, parseCurrencyToMinor, sanitizeOperatorHref, settlementWorkspaceNextAction } from "@storyboard/shared";
-import { missingLyricsCount, missingLyricsLabel, songLyricCoverage } from "@/lib/song-lyric-coverage";
+import { missingLyricsCount, missingLyricsLabel, songLyricCoverage } from "@storyboard/shared";
 import { ConflictWarning } from "./conflict-warning";
 import { TimeOff } from "./time-off";
 import { LedgerCard } from "./ledger-card";

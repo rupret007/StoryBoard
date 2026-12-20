@@ -129,3 +129,5 @@ export * from "./schemas/activity";
 export * from "./automation-policy";
 export * from "./plan-tiers";
 export * from "./monthly-proof";
+export * from "./next-show-readiness";
+export * from "./song-lyric-coverage";

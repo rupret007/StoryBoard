@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { NextShowReadinessModel, ReadinessTone } from "./next-show-readiness-model";
+import type { NextShowReadinessModel, ReadinessTone } from "@storyboard/shared";
 
 const TONE: Record<ReadinessTone, string> = {
   ready: "border-[var(--success)] text-[var(--success)]",

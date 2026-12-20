@@ -6,6 +6,7 @@ import { SetupService } from "./setup.service";
 @Module({
   imports: [AuthModule],
   controllers: [SetupController],
-  providers: [SetupService]
+  providers: [SetupService],
+  exports: [SetupService]
 })
 export class SetupModule {}

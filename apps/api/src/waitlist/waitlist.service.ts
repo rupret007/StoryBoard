@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { z } from "zod";
+import { AuditService } from "../audit/audit.service";
+import { hashOpaqueToken } from "../auth/opaque-token";
 import { FixedWindowRateLimiter } from "../common/fixed-window-rate-limiter";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -32,9 +34,13 @@ const answersSchema = z.object({
   interviewOptIn: z.boolean().optional()
 });
 
-function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
+const cohortSchema = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  waitlistSignupIds: z.array(z.string().uuid()).max(100).default([]),
+  count: z.number().int().min(1).max(100).optional(),
+  maxUses: z.number().int().min(1).max(100).default(1),
+  expiresInDays: z.number().int().min(1).max(90).default(14)
+});
 
 @Injectable()
 export class WaitlistService {
@@ -44,7 +50,39 @@ export class WaitlistService {
     maxKeys: 1
   });
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  async createCohort(body: unknown, operatorId: string) {
+    const parsed = cohortSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException("Invalid cohort details");
+    const { name, count, waitlistSignupIds, maxUses, expiresInDays } = parsed.data;
+    if (waitlistSignupIds.length && (count !== undefined || maxUses !== 1)) {
+      throw new BadRequestException("Selected signups receive one single-use code each.");
+    }
+    const expiresAt = new Date(Date.now() + expiresInDays * 86_400_000);
+    return this.prisma.client.$transaction(async (tx) => {
+      if (waitlistSignupIds.length && await tx.waitlistSignup.count({
+        where: { id: { in: waitlistSignupIds } }
+      }) !== waitlistSignupIds.length) {
+        throw new BadRequestException("Select distinct waitlist signups.");
+      }
+      const codes = Array.from({ length: waitlistSignupIds.length || count || 1 }, (_, index) => ({
+        code: randomBytes(32).toString("base64url"),
+        waitlistSignupId: waitlistSignupIds[index] ?? null
+      }));
+      const cohort = await tx.waitlistCohort.create({ data: { name } });
+      await tx.cohortInviteCode.createMany({
+        data: codes.map(({ code, waitlistSignupId }) => ({
+          cohortId: cohort.id, codeHash: hashOpaqueToken(code), waitlistSignupId, expiresAt, maxUses
+        }))
+      });
+      await this.audit.log({
+        aggregateType: "waitlist_cohort", aggregateId: cohort.id, action: "waitlist_cohort.issued",
+        actorOperatorId: operatorId, metadata: { count: codes.length, maxUses, expiresAt: expiresAt.toISOString() }
+      }, tx);
+      return { cohortId: cohort.id, name, codes, expiresAt, maxUses };
+    });
+  }
 
   async signup(body: Record<string, unknown>): Promise<{ ok: true; answerToken: string }> {
     const parsed = signupSchema.safeParse(body);
@@ -77,7 +115,7 @@ export class WaitlistService {
     }
 
     const answerToken = randomBytes(32).toString("base64url");
-    const answerTokenHash = hashToken(answerToken);
+    const answerTokenHash = hashOpaqueToken(answerToken);
 
     await this.prisma.client.waitlistSignup.create({
       data: {
@@ -98,7 +136,7 @@ export class WaitlistService {
     if (!parsed.success) return;
 
     const { answerToken, bandName, bandType, biggestPain, booksShows, paysForTools, interviewOptIn } = parsed.data;
-    const tokenHash = hashToken(answerToken);
+    const tokenHash = hashOpaqueToken(answerToken);
 
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1_000);
 

@@ -249,7 +249,7 @@ test("a new band without a roster can finalize its settlement after adding show 
       { provide: AuthService, useValue: auth },
       { provide: SignupPolicyService, useValue: signupPolicy },
       { provide: PrismaService, useValue: prisma },
-      { provide: OnboardingService, useValue: new OnboardingService(prisma, audit, auth) },
+      { provide: OnboardingService, useValue: new OnboardingService(prisma, audit, auth, signupPolicy) },
       { provide: membershipMod.MembershipService, useValue: new membershipMod.MembershipService(prisma) },
       { provide: rolesMod.RolePolicyService, useValue: new rolesMod.RolePolicyService(prisma) },
       { provide: operationsMod.OperationsService, useValue: new operationsMod.OperationsService(prisma, audit, {}) },

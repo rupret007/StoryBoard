@@ -43,7 +43,7 @@ import { ReplyTriageService } from "../booking/reply-triage.service";
 import { OperationsService } from "../operations/operations.service";
 import { moneyOverdueRows } from "../operations/show-money-data";
 import { MANAGER_TODAY_ADVANCE_DAYS, todayAdvanceCandidates, todayPromotionCandidates } from "./manager-today-show-work";
-import { OperationalIntelligenceService } from "../operational-intelligence/operational-intelligence.service";
+import { OperationalIntelligenceService, type ApprovalAttention } from "../operational-intelligence/operational-intelligence.service";
 import { PrismaService } from "../prisma/prisma.service";
 
 const DAY_MS = 86_400_000;
@@ -82,9 +82,9 @@ export class ManagerTodayService {
    * what a person marked done, snoozed or never-suggest (listed back as
    * `hidden`), then ranks and caps the rest.
    */
-  async today(artistId: string, now = new Date(), operatorId?: string): Promise<ManagerTodayResponse> {
+  async today(artistId: string, now = new Date(), operatorId?: string, approvalAttention?: Promise<ApprovalAttention>): Promise<ManagerTodayResponse> {
     const [candidates, records] = await Promise.all([
-      this.candidates(artistId, now, operatorId),
+      this.candidates(artistId, now, operatorId, approvalAttention),
       this.prisma.client.managerTodayFeedback.findMany({
         where: { artistId },
         select: { itemKey: true, state: true, title: true, hideUntil: true }
@@ -109,7 +109,7 @@ export class ManagerTodayService {
   }
 
   /** Every candidate for Today before feedback and the cap. */
-  async candidates(artistId: string, now = new Date(), operatorId?: string): Promise<ManagerTodayCandidate[]> {
+  async candidates(artistId: string, now = new Date(), operatorId?: string, approvalAttention?: Promise<ApprovalAttention>): Promise<ManagerTodayCandidate[]> {
     const db = this.prisma.client;
     const stalledBefore = new Date(now.getTime() - MANAGER_TODAY_STALLED_DAYS * DAY_MS);
     const settings = await db.managerSettings.findUnique({ where: { artistId }, select: { timezone: true } });
@@ -124,7 +124,7 @@ export class ManagerTodayService {
     const holdWindow = { gte: calendarStart, lte: new Date(+calendarStart + MANAGER_TODAY_HOLD_WINDOW_DAYS * DAY_MS) };
     const [attention, replyItems, pendingApproval, offers, deals, holds, readyCampaigns, overdueTasks, stalled, followUps, shows, nextActions, advance, promotion] =
       await Promise.all([
-        this.intelligence.getApprovalAttention(artistId),
+        approvalAttention ?? this.intelligence.getApprovalAttention(artistId),
         this.replyTriage.items(artistId),
         db.approvalRequest.findFirst({
           where: { artistId, actionType: { not: "social_post_batch" }, status: { in: [ApprovalStatus.pending, ApprovalStatus.proposed] } },

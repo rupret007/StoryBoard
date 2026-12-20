@@ -12,6 +12,7 @@ import { ManagerTodayService } from "./manager-today.service";
 @Module({
   imports: [AuthModule, ApprovalsModule, BookingModule, OperationalIntelligenceModule, OperationsModule],
   controllers: [ManagerTodayController],
-  providers: [ManagerTodayService, ManagerTodayFeedbackService, ManagerDigestService]
+  providers: [ManagerTodayService, ManagerTodayFeedbackService, ManagerDigestService],
+  exports: [ManagerTodayService]
 })
 export class ManagerTodayModule {}

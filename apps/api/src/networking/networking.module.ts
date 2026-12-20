@@ -7,6 +7,7 @@ import { NetworkingService } from "./networking.service";
 @Module({
   imports: [AuthModule, ApprovalsModule],
   controllers: [NetworkingController],
-  providers: [NetworkingService]
+  providers: [NetworkingService],
+  exports: [NetworkingService]
 })
 export class NetworkingModule {}

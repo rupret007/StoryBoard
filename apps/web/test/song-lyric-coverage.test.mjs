@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { missingLyricsCount, missingLyricsLabel, openableLyricDocUrl, songLyricCoverage } from "../src/lib/song-lyric-coverage.ts";
+import { missingLyricsCount, missingLyricsLabel, openableLyricDocUrl, songLyricCoverage } from "@storyboard/shared";
 
 test("lyric coverage names inline lyrics, a lyric doc, both, or neither", () => {
   assert.deepEqual(songLyricCoverage({ lyrics: "Count in", lyricsUrl: null }).badges, ["Lyrics"]);

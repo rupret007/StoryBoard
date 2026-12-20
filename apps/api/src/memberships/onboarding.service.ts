@@ -8,6 +8,7 @@ import {
 import type { FastifyReply } from "fastify";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { SignupPolicyService } from "../auth/signup-policy.service";
 import { ArtistMembershipRole } from "../generated/prisma/enums";
 import { isAbortedSerialization } from "../lib/aborted-serialization";
 import { PrismaService } from "../prisma/prisma.service";
@@ -42,7 +43,8 @@ export class OnboardingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly auth: AuthService
+    private readonly auth: AuthService,
+    private readonly signupPolicy: SignupPolicyService
   ) {}
 
   async createAdditionalArtist(input: {
@@ -56,6 +58,7 @@ export class OnboardingService {
     actorLabel: string;
     name: string;
     slug?: string;
+    cohortCode?: string;
     reply: FastifyReply;
   }): Promise<{ artistId: string; slug: string }> {
     return this.createWorkspace(input);
@@ -63,7 +66,7 @@ export class OnboardingService {
 
   private async createWorkspace(input: {
     operatorId: string; actorLabel: string; name: string; slug?: string;
-    sourceArtistId?: string; reply: FastifyReply;
+    cohortCode?: string; sourceArtistId?: string; reply: FastifyReply;
   }): Promise<{ artistId: string; slug: string }> {
     const { operatorId, actorLabel, name, reply } = input;
     const trimmedName = name?.trim();
@@ -81,6 +84,8 @@ export class OnboardingService {
         }
       } else if (await tx.artistMembership.count({ where: { operatorId } }) > 0) {
         throw new BadRequestException("Use Team to create another band workspace");
+      } else {
+        await this.signupPolicy.claimFirstWorkspace(tx, actorLabel, input.cohortCode);
       }
       const baseSlug = slugifyBase(input.slug?.trim() || trimmedName);
       let candidate = baseSlug;

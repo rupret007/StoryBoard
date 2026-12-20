@@ -7,7 +7,7 @@ import { GMAIL_COMPOSE_SCOPE, gmailBannerState } from "@/lib/google-gmail-state"
 
 type Connection = { status: string; hasEncryptedSecrets: boolean; scopes?: string[]; reconnectRequired?: boolean; readAccessNeeded?: boolean; accountLabel?: string | null };
 type Personal = { status: string; accountLabel: string | null; useForSending: boolean };
-type StatusResponse = {
+export type GmailStatus = {
   googleConnection: Connection;
   personalGoogleConnection?: Personal | null;
   canMoveBandGoogleToPersonal?: boolean;
@@ -16,21 +16,24 @@ type StatusResponse = {
 };
 
 /** Personal grants belong to the signed-in user. Band grants remain owner-managed. */
-export function ConnectGmailBanner({ artistId, artistName, canConnectBand = true }: {
-  artistId: string; artistName: string; canConnectBand?: boolean;
+export function ConnectGmailBanner({ artistId, artistName, initialStatus, canConnectBand = true }: {
+  artistId: string; artistName: string; initialStatus?: GmailStatus | null; canConnectBand?: boolean;
 }) {
-  const [result, setResult] = useState<{ artistId: string; data: StatusResponse | null } | null>(null);
+  const [result, setResult] = useState<{ artistId: string; data: GmailStatus | null } | null>(null);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const data = result?.artistId === artistId ? result.data : undefined;
+  // SSR may seed this band's status. A missing seed still loads on the client.
+  const seeded = version === 0 && initialStatus ? initialStatus : undefined;
+  const data = result?.artistId === artistId ? result.data : seeded;
   useEffect(() => {
+    if (version === 0 && initialStatus) return;
     let cancelled = false;
-    apiFetch<StatusResponse>(`/integrations/status?artistId=${encodeURIComponent(artistId)}`, { cache: "no-store" })
+    apiFetch<GmailStatus>(`/integrations/status?artistId=${encodeURIComponent(artistId)}`, { cache: "no-store" })
       .then((value) => { if (!cancelled) setResult({ artistId, data: value }); })
       .catch(() => { if (!cancelled) setResult({ artistId, data: null }); });
     return () => { cancelled = true; };
-  }, [artistId, version]);
+  }, [artistId, initialStatus, version]);
 
   async function change(method: "PATCH" | "DELETE", useForSending?: boolean) {
     setBusy(true);

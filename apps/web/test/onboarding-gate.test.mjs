@@ -17,7 +17,7 @@ function findElements(node, type) {
   return node?.props ? findElements(node.props.children, type) : [];
 }
 
-function onboarding(canCreateFirstWorkspace) {
+function onboarding(canCreateFirstWorkspace, requiresCohortCode = false) {
   const exports = {};
   const state = [];
   const requests = [];
@@ -51,7 +51,7 @@ function onboarding(canCreateFirstWorkspace) {
   });
   function render() {
     index = 0;
-    return exports.OnboardingGate({ showDevHint: false, canCreateFirstWorkspace });
+    return exports.OnboardingGate({ showDevHint: false, canCreateFirstWorkspace, requiresCohortCode });
   }
   return {
     requests, navigation,
@@ -114,3 +114,20 @@ for (const { testName, canCreateFirstWorkspace, button, input, path, json, navig
     assert.deepEqual(gate.navigation, [navigation]);
   });
 }
+
+test("allowlist sends the required code only to new workspace creation", () => {
+  const gate = onboarding(false, true);
+  const [code, name] = findElements(gate.form("Create workspace"), "input");
+  assert.equal(code.props.required, true);
+  assert.equal(code.props.autoComplete, "off");
+  code.props.onChange({ target: { value: "  code-value  " } });
+  name.props.onChange({ target: { value: "Example band" } });
+  gate.form("Create workspace").props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(gate.requests, [{
+    path: "/onboarding/artist", method: "POST", json: { name: "Example band", cohortCode: "code-value" }
+  }]);
+  const join = onboarding(false, true);
+  findElements(join.form("Accept invitation"), "input")[0].props.onChange({ target: { value: "band-token" } });
+  join.form("Accept invitation").props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(join.requests[0].json, { token: "band-token" });
+});

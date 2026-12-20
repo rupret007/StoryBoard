@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { apiFetch } from "@/lib/api";
+import { CohortForm } from "./cohort-form";
 
 type WaitlistSignup = {
   id: string;
@@ -63,7 +64,7 @@ export default function AdminWaitlistPage() {
 
   return (
     <div className="px-4 py-8 sm:px-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Waitlist</h1>
         <a
           href={`${process.env.NEXT_PUBLIC_API_URL || "/api"}/admin/waitlist.csv`}
@@ -72,6 +73,8 @@ export default function AdminWaitlistPage() {
           Download CSV
         </a>
       </div>
+
+      <CohortForm signups={data.signups} />
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <StatCard label="Total signups" value={data.totals.total} />
@@ -137,7 +140,7 @@ function BreakdownCard({ title, data }: { title: string; data: Record<string, nu
       <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">{title}</p>
       <dl className="mt-2 space-y-1">
         {entries.map(([key, count]) => (
-          <div key={key} className="flex justify-between text-sm">
+          <div key={key} className="flex justify-between gap-2 wrap-anywhere text-sm">
             <dt className="text-[var(--text-secondary)]">{key || "(none)"}</dt>
             <dd className="tabular-nums text-[var(--text-primary)]">{count}</dd>
           </div>

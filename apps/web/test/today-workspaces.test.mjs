@@ -131,7 +131,6 @@ test("Needs you appears before Coming up and Who we pitched on Home", async () =
 
 test("Home loads only the selected band, even when the operator belongs to two", async () => {
   const scopes = [];
-  const working = [];
   const { default: DashboardPage } = loadWebModule("../src/app/(app)/dashboard/page.tsx", {
     imports: {
       "@storyboard/ui": { Badge: "span", MetricStat: "div", PageHeader: "header", SurfaceCard: "section" },
@@ -139,18 +138,11 @@ test("Home loads only the selected band, even when the operator belongs to two",
       "@/components/first-run-checklist": { GetStartedCard: "div" },
       "@/lib/setup-status": { getSetupStatus: async () => null },
       "@/lib/api-server": { serverBandAccess: async () => ({ ...first, memberships: [first, second] }), serverApiFetch: async (path, options) => {
-        if (path === "/auth/me") return { currentArtistId: first.artistId, memberships: [first, second] };
-        if (path === "/dashboard/stats") return { approvalAttention: {} };
-        if (path === "/manager/today/whats-working") {
-          working.push(options.artistId);
-          // An answer for the wrong band must never be shown.
-          return { artistId: second.artistId, pitches: 40 };
-        }
-        if (path !== "/manager/today") throw new Error("unavailable");
-        scopes.push(options.artistId);
-        assert.equal(options.cache, "no-store");
-        if (options.artistId === second.artistId) throw new Error("unavailable");
-        return list(first, true, []);
+        scopes.push([path, options.artistId]);
+        return {
+          artistId: first.artistId, stats: { approvalAttention: {} }, today: list(first, true, []),
+          whatsWorking: { artistId: second.artistId, pitches: 40 }
+        };
       } },
       "./coming-up-card": { ComingUpCard: "coming-up" },
       "./today-card": { TodayCard: "today-card" },
@@ -164,10 +156,9 @@ test("Home loads only the selected band, even when the operator belongs to two",
   const tree = elements(await DashboardPage());
   const card = tree.find(({ type }) => type === "today-card");
   const workingCard = tree.find(({ type }) => type === "whats-working");
-  assert.deepEqual(working, [first.artistId], "What's working is read for the active band by id");
   assert.equal(workingCard.props.snapshot, null, "another band's numbers are dropped");
   assert.equal(workingCard.props.loadError, true);
-  assert.deepEqual(scopes, [first.artistId]);
+  assert.deepEqual(scopes, [["/dashboard/home", first.artistId]]);
   assert.equal(card.props.today.scope.activeArtistId, first.artistId);
   assert.equal(card.props.today.scope.bands[0].list.artistId, first.artistId);
   assert.equal(card.props.today.scope.bands.length, 1);
