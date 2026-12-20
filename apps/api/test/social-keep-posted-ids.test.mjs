@@ -32,7 +32,7 @@ test("social execution will not re-send or erase a platform id", () => {
 import { postedIdHarness as harness } from "./helpers/social-posted-id-harness.mjs";
 
 const actor = { label: "owner", operatorId: "operator" };
-const execute = (h) => h.execution.executeApproved("artist", "approval", actor);
+const execute = (h) => h.execution.executeApproved("artist", "approval", actor, h.approval);
 
 test("an executed approval cannot erase its previously recorded platform id", async () => {
   const h = harness();

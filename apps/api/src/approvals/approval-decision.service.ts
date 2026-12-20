@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import type { ApprovalContentEditInput, ApprovalDecisionInput, ApprovalDecisionResult, ApprovalSurface } from "@storyboard/shared";
 import { Prisma, type ApprovalRequest } from "../generated/prisma/client";
@@ -5,8 +6,8 @@ import type { PrismaService } from "../prisma/prisma.service";
 import { assertSocialOwner } from "../social/social-owner";
 import { RolePolicyService } from "../auth/role-policy.service";
 import type { ApprovalExecutionService } from "./approval-execution.service";
-import { socialPostBatchPayloadSchema } from "@storyboard/shared";
-import { approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
+import { outboundEmailBatchPayloadSchema, socialPostBatchPayloadSchema } from "@storyboard/shared";
+import { matchesBinding, approvalContentHash, bindApproval, freezeApproval, sha256 } from "./approval-content-hash";
 
 export type Review = Pick<ApprovalDecisionInput, "expectedRevision" | "contentHash" | "idempotencyKey">;
 export type Actor = { id: string; email: string; telegramId?: bigint };
@@ -51,6 +52,9 @@ async function editPayload(tx: Prisma.TransactionClient, row: ApprovalRequest, i
     const enabled = post.targets.filter(target => target.enabled);
     if (enabled.length !== 1) throw new BadRequestException("Open the post editor to change multiple captions.");
     const target = enabled[0]!;
+    if ((input.subject?.length ?? 0) > 100 || !socialPostBatchPayloadSchema.safeParse({
+      ...post, targets: post.targets.map(t => t === target ? { ...t, caption: input.body, title: input.subject ?? t.title } : t)
+    }).success) throw new BadRequestException("Check the caption and title before saving.");
     const changed = await tx.socialPostTarget.updateMany({
       where: { id: target.targetId, postId: post.postId, enabled: true, caption: target.caption,
         post: { artistId: row.artistId, approvalRequestId: row.id }, externalPostId: null, status: { in: ["draft", "pending"] } },
@@ -72,6 +76,8 @@ async function editPayload(tx: Prisma.TransactionClient, row: ApprovalRequest, i
   if (!message || typeof message.body !== "string") throw new BadRequestException("Choose a single message to edit.");
   message.body = input.body;
   if (input.subject !== undefined) message.subject = input.subject;
+  if (!outboundEmailBatchPayloadSchema.safeParse(payload).success)
+    throw new BadRequestException("Check the subject and message before saving.");
   return payload as Prisma.InputJsonObject;
 }
 
@@ -91,11 +97,17 @@ export class ApprovalDecisionService {
     const { artistId, id: approvalId } = row;
     await assertSocialOwner(tx, artistId, actor.id);
     if (row.actionType !== "social_post_batch") throw new BadRequestException("Review the original post first.");
+    if (row.contentHash && !matchesBinding(row)) throw new ConflictException(messages.stale_revision);
+    if (surface === "automation" && row.revision > 1) return null;
+    const previousMedia = (row.payload as { mediaBinding?: unknown })?.mediaBinding;
+    const nextMedia = (payload as { mediaBinding?: unknown }).mediaBinding;
+    if ((previousMedia || nextMedia) && !isDeepStrictEqual(previousMedia, nextMedia))
+      throw new ConflictException("The media changed since you opened it. Review it again.");
     const source = { ...row, payload };
     const contentHash = approvalContentHash(source);
     const revision = row.revision + Number(contentHash !== approvalContentHash(row));
     const changed = await tx.approvalRequest.updateMany({
-      where: { id: approvalId, artistId, revision: row.revision, executionClaimId: null,
+      where: { id: approvalId, artistId, revision: row.revision, contentHash: row.contentHash, executionClaimId: null,
         status: { in: ["pending", "proposed"] }, executionAttemptedAt: null },
       data: { status: "approved", approvedAt, approvedBy: actor.email, payload,
         revision, contentHash, approvedSnapshot: freezeApproval(source), executionState: "pending" }
@@ -126,11 +138,14 @@ export class ApprovalDecisionService {
   async decide(artistId: string, id: string, actor: Actor, input: Decision): Promise<Result> {
     requireReview(input);
     const result = await this.commit(artistId, id, actor, input);
-    if (result.outcome !== "applied" || !result.approval) return result;
-    this.notify(result.approval);
+    if (!result.approval || (result.outcome !== "applied" && result.storedOutcome !== "applied")) return result;
+    if (result.outcome === "applied") this.notify(result.approval);
     if (input.decision !== "approve_and_send") return result;
+    const row = result.approval;
+    if (row.executionState === "unknown") return { ...result, outcome: "execution_unknown", message: messages.execution_unknown };
+    if (row.executionState !== "pending" || row.executionAttemptedAt || row.executionClaimId) return result;
     const approval = await this.execution.execute(artistId, id, actor, {
-      ...input, contentHash: result.approval.contentHash!, expectedRevision: result.approval.revision
+      ...input, idempotencyKey: sha256("intent:" + input.idempotencyKey), contentHash: result.approval.contentHash!, expectedRevision: result.approval.revision
     });
     if (!approval) return { outcome: "not_pending", message: messages.not_pending };
     return approval.executionState === "unknown"
@@ -166,7 +181,8 @@ export class ApprovalDecisionService {
         await audit("duplicate");
         // A legacy approve replay must never authorize execution of a later edit.
         return { outcome: "duplicate", storedOutcome: prior.outcome,
-          ...(locked.revision === expectedRevision || kind === "edit" ? { approval: locked } : {}),
+          ...(locked.revision === (prior.resultRevision ?? expectedRevision) &&
+            locked.contentHash === (prior.resultHash ?? prior.contentHash) && matchesBinding(locked) ? { approval: locked } : {}),
           message: prior.outcome === "applied" ? messages.duplicate : messages[prior.outcome as keyof typeof messages] ?? messages.duplicate };
       }
       const row = await bindApproval(tx, locked);
@@ -175,7 +191,7 @@ export class ApprovalDecisionService {
       let message = messages.applied;
       const contentHash = input.decision === "edit" ? row.contentHash! : input.contentHash;
       if (row.revision !== expectedRevision) outcome = "stale_revision";
-      else if (approvalContentHash(row) !== contentHash) outcome = "content_mismatch";
+      else if (!matchesBinding(row) || row.contentHash !== contentHash) outcome = "content_mismatch";
       else if (row.executionClaimId || row.executionAttemptedAt ||
         !(["pending", "proposed"].includes(row.status) || (kind === "edit" && row.status === "approved"))) {
         outcome = "not_pending";
@@ -185,22 +201,22 @@ export class ApprovalDecisionService {
         const payload = await editPayload(tx, row, input);
         const changed = await tx.approvalRequest.updateMany({
           where: { artistId, id, revision: expectedRevision, contentHash, status: row.status, executionClaimId: null, executionAttemptedAt: null },
-          data: { payload, revision: { increment: 1 }, contentHash: approvalContentHash({ ...row, payload }),
+          data: { payload, revision: { increment: 1 }, contentHash: approvalContentHash({ ...row, payload, approvedSnapshot: null }),
             status: "pending", approvedAt: null, approvedBy: null, approvedSnapshot: Prisma.DbNull, executionState: "none" }
         });
         if (!changed.count) throw new ConflictException(messages.stale_revision);
-        approval = await tx.approvalRequest.findUniqueOrThrow({ where: { id } });
+        approval = await tx.approvalRequest.findUniqueOrThrow({ where: { id, artistId } });
         message = "Draft updated. Review it again before approving.";
       } else {
         const changed = await this.apply(tx, row, actor, input);
         if (typeof changed === "string") {
           outcome = "not_pending";
           message = changed;
-          approval = await tx.approvalRequest.findUniqueOrThrow({ where: { id } });
+          approval = await tx.approvalRequest.findUniqueOrThrow({ where: { id, artistId } });
         } else approval = changed;
       }
       await tx.approvalDecision.create({ data: { artistId, approvalId: id, idempotencyKey, requestFingerprint,
-        kind, expectedRevision, surface, contentHash, outcome, actorOperatorId: actor.id, actorTelegramId: actor.telegramId ?? null,
+        kind, expectedRevision, surface, contentHash, outcome, resultRevision: approval.revision, resultHash: approval.contentHash, actorOperatorId: actor.id, actorTelegramId: actor.telegramId ?? null,
         ...(input.decision !== "edit" && input.overrides ? { overrideCodes: input.overrides.map(o => o.code), overrideReason: input.overrides[0]?.reason ?? null } : {}) } });
       await audit(outcome, approval.executionState);
       return { outcome, approval, message: outcome === "applied" || outcome === "not_pending" ? message : messages[outcome] };

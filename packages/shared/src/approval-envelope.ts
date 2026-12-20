@@ -22,7 +22,7 @@ export const approvalContentEditSchema = z.object({
 export type ApprovalContentEditInput = z.infer<typeof approvalContentEditSchema>;
 export type ApprovalDecisionKind = ApprovalDecisionInput["decision"] | "edit";
 export type ApprovalDecisionOutcome = "applied" | "duplicate" | "stale_revision" | "content_mismatch" | "guardrail_blocked" | "not_pending" | "forbidden" | "execution_unknown" | "revision_required" | "idempotency_conflict";
-export type ApprovalExecutionState = "none" | "pending" | "attempted" | "confirmed" | "unknown";
+export type ApprovalExecutionState = "none" | "pending" | "attempted" | "confirmed" | "unknown" | "failed";
 export type ApprovalDecisionResult = { outcome: ApprovalDecisionOutcome; message: string; storedOutcome?: ApprovalDecisionOutcome };
 export type ApprovalAttachment = Readonly<{
   id: string;

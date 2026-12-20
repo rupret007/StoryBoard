@@ -111,7 +111,7 @@ export function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalR
   const ids = recipientIds(approval.payload);
   const unclaimed = receipt?.status === "approved" && receipt.executionAttemptedAt === null;
   const blocked = unclaimed ? refusal : null;
-  const retry = unclaimed && !blocked;
+  const retry = unclaimed && !blocked && sameReview(approval, receipt);
   const messages = approvalEmailPreviews(approval.payload).map(({ to, subject }, index) => {
     const status = byRecipient.get(ids[index]);
     let text = "Could not confirm send";
@@ -135,21 +135,42 @@ export function reviewResult(approval: ApprovalLifecycleItem, receipt: ApprovalR
   };
 }
 
-export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
-  const [selected, setSelected] = useState<string[]>([]);
+type Picked = Pick<ApprovalLifecycleItem, "id" | "revision" | "contentHash">;
+function sameReview(a: Picked, b: Picked) {
+  return a.id === b.id && a.revision === b.revision && a.contentHash === b.contentHash;
+}
+
+export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void, queue: import("@/lib/types").ApprovalWorkQueue | null) {
+  const [selected, setSelected] = useState<Picked[]>([]);
+  const [changed, setChanged] = useState(0);
+  const [previous, setPrevious] = useState(queue);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<SendResult[]>([]);
   const locked = useRef(false);
 
-  function toggleSelection(id: string) {
-    setSelected((ids) => ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]);
+  if (previous !== queue) {
+    setPrevious(queue);
+    const current = queue?.pendingDecision ?? [];
+    const remaining = selected.filter(pick => current.some(row => sameReview(row, pick)));
+    if (remaining.length !== selected.length) {
+      setChanged(selected.length - remaining.length);
+      setSelected(remaining);
+    }
+    setResults(results.map(result => result.retry && [...current, ...(queue?.readyToExecute ?? [])].some(row =>
+      row.id === result.approval.id && !sameReview(row, result.approval))
+      ? { ...result, retry: false, nextStep: "This draft changed since you opened it. Review it again." } : result));
+  }
+
+  function toggleSelection({ id, revision, contentHash }: Picked) {
+    setChanged(0);
+    setSelected(rows => rows.some(row => row.id === id) ? rows.filter(row => row.id !== id) : [...rows, { id, revision, contentHash }]);
   }
 
   async function send(approvals: ApprovalLifecycleItem[], alreadyApproved = false) {
     if (locked.current || !approvals.length) return;
     locked.current = true;
     setSending(true);
-    setSelected((ids) => ids.filter((id) => !approvals.some((approval) => approval.id === id)));
+    setSelected((ids) => ids.filter(({ id }) => !approvals.some((approval) => approval.id === id)));
     let refreshedAfterSend = false;
     try {
       for (let index = 0; index < approvals.length; index += 1) {
@@ -159,7 +180,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
         let result: SendResult | null = null;
         if (!alreadyApproved) {
           try {
-            reviewed = await fetchBand<ApprovalRequest>(`${path}/approve`, reviewedAction(approval, { send: approval.actionType !== SEND_EMAIL }));
+            reviewed = await fetchBand<ApprovalRequest>(`${path}/approve`, reviewedAction(approval, "approve", { send: approval.actionType !== SEND_EMAIL }));
           } catch (cause) {
             const refusal = sendRefusal(cause);
             result = {
@@ -175,12 +196,12 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
           let receipt: ApprovalRequest | null;
           let refusal: SendRefusal | null = null;
           try {
-            receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, reviewedAction(reviewed));
+            receipt = await fetchBand<ApprovalRequest>(`${path}/execute`, reviewedAction(reviewed, "execute"));
           } catch (cause) {
             refusal = sendRefusal(cause);
             receipt = await fetchBand<ApprovalRequest>(path, { cache: "no-store" }).catch(() => null);
           }
-          result = reviewResult(approval, receipt, refusal);
+          result = reviewResult({ ...approval, revision: reviewed.revision, contentHash: reviewed.contentHash }, receipt, refusal);
         }
         const completed = result;
         setResults((rows) => [...rows.filter((row) => row.approval.id !== approval.id), completed]);
@@ -197,7 +218,7 @@ export function usePitchSends(fetchBand: typeof apiFetch, refresh: () => void) {
     }
   }
 
-  return { selected, toggleSelection, sending, results, send };
+  return { selected, changed, toggleSelection, sending, results, send };
 }
 
 type PitchSends = ReturnType<typeof usePitchSends>;
@@ -205,7 +226,7 @@ type PitchSends = ReturnType<typeof usePitchSends>;
 export function SendSelection({ sends, approvals, disabled }: {
   sends: PitchSends; approvals: ApprovalLifecycleItem[]; disabled: boolean;
 }) {
-  const selected = approvals.filter(({ id }) => sends.selected.includes(id));
+  const selected = approvals.filter(row => sends.selected.some(pick => sameReview(pick, row)));
   if (!selected.length) return null;
   return (
     <button type="button" className="sb-btn-primary sticky top-2 z-10 min-h-11" disabled={disabled}
@@ -221,8 +242,8 @@ export function SendCheckbox({ sends, approval, disabled }: {
   return (
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <input type="checkbox" aria-label={`Select ${approval.title} (${approvalEmailPreviews(approval.payload)[0]?.to})`}
-        checked={sends.selected.includes(approval.id)} disabled={disabled}
-        onChange={() => sends.toggleSelection(approval.id)} />
+        checked={sends.selected.some(pick => sameReview(pick, approval))} disabled={disabled}
+        onChange={() => sends.toggleSelection(approval)} />
       Select to send together
     </label>
   );
@@ -231,9 +252,13 @@ export function SendCheckbox({ sends, approval, disabled }: {
 export function PitchSendResults({ sends, canExecute, disabled, replyChecks }: {
   sends: PitchSends; canExecute: boolean; disabled: boolean; replyChecks: ReactNode;
 }) {
-  if (!sends.sending && !sends.results.length) return replyChecks ?? null;
+  const warning = sends.changed ? <p role="alert">{sends.changed === 1
+    ? "1 selected pitch changed since you picked it. Review it again."
+    : `${sends.changed} selected pitches changed since you picked them. Review them again.`}</p> : null;
+  if (!sends.sending && !sends.results.length) return <>{warning}{replyChecks}</>;
   return (
     <section aria-labelledby="pitch-send-results" className="space-y-2">
+      {warning}
       <h2 id="pitch-send-results" className="font-semibold">Send results</h2>
       <div aria-live="polite">
         {sends.sending ? <p role="status">Sending approved emails…</p> : null}

@@ -340,7 +340,7 @@ function executionFixture(existingReceipt, disconnect = false) {
   return { service, post, targets, sends, writes, logs };
 }
 
-const execute = (service) => service.executeApproved("artist-1", "approval-1", { label: "Owner", operatorId: "operator-1" });
+const execute = async (service) => service.executeApproved("artist-1", "approval-1", { label: "Owner", operatorId: "operator-1" }, await service.prisma.client.approvalRequest.findFirst());
 
 test("execution preserves an existing platform receipt and refuses every further send", async () => {
   const { service, post, targets, sends, writes, logs } = executionFixture(true);

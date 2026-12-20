@@ -14,7 +14,7 @@ test("approve-and-post refuses a terminal drop before rewriting captions", () =>
   assert.match(approvalMethod, /await assertSocialOwner\(tx, artistId, actor.operatorId\)/);
   assert.match(approvalMethod, /post.approval.status !== ApprovalStatus.pending && post.approval.status !== ApprovalStatus.proposed/);
   assert.match(approvalMethod, /const binding = await ApprovalDecisionService.approveSocial/);
-  assert.match(approvalMethod, /if \(!binding\) return \{ approvalId: post.approval.id, execute: false \}/);
+  assert.match(approvalMethod, /if \(!binding\) throw new ConflictException/);
   assert.ok(
     approvalMethod.indexOf("if (!binding)") < approvalMethod.indexOf("await tx.socialPostTarget.update("),
     "the pending approval must be claimed before any caption write"

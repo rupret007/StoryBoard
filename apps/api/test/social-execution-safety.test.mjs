@@ -88,13 +88,13 @@ function harness({ role = "owner", deliveryState = "published", mode = "real", p
   } } });
   let executions = 0;
   const service = new SocialService({ client }, { executeApproved: async () => {
-    executions += 1; approval.executionAttemptedAt = new Date(); return execution.executeApproved("artist", "approval", { label: "owner", operatorId: "operator" });
+    executions += 1; approval.executionAttemptedAt = new Date(); return execution.executeApproved("artist", "approval", { label: "owner", operatorId: "operator" }, approval);
   } }, {}, execution, {});
   return { execution, service, client, approval, post, target, calls, writes, audits, executions: () => executions };
 }
 
 const actor = { label: "owner", operatorId: "operator" };
-const execute = (h) => h.execution.executeApproved("artist", "approval", actor);
+const execute = (h) => h.execution.executeApproved("artist", "approval", actor, h.approval);
 const review = (h, extra = {}) => ({ postId: "post", reviewFingerprint: h.execution.presentPost(h.post).reviewFingerprint, ...extra });
 
 for (const role of ["member", "viewer"]) {

@@ -165,6 +165,7 @@ export function approvalLifecycleStage(
     ApprovalLifecycleSource,
     "status" | "actionType" | "executionAttemptedAt"
   > & {
+    executionState?: string;
     reconciliations?: readonly Pick<ApprovalReconciliationSource, "outcome" | "createdAt">[];
   },
   observedAt = new Date()
@@ -190,7 +191,7 @@ export function approvalLifecycleStage(
     return "execution_unknown";
   }
   if (approval.status === "failed") {
-    return "failed_needs_reconciliation";
+    return approval.executionState === "unknown" ? "execution_unknown" : "failed_needs_reconciliation";
   }
   if (approval.status === "proposed" || approval.status === "pending") {
     return "pending_decision";
@@ -212,6 +213,7 @@ export function partitionApprovalLifecycle<
     ApprovalLifecycleSource,
     "status" | "actionType" | "executionAttemptedAt"
   > & {
+    executionState?: string;
     reconciliations?: readonly Pick<ApprovalReconciliationSource, "outcome" | "createdAt">[];
   }
 >(approvals: readonly T[], observedAt = new Date()): ApprovalLifecyclePartition<T> {

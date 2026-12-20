@@ -243,8 +243,7 @@ export class ApprovalsController {
   async decide(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     const artistId = await this.artistId(operator.id, req, header);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
-    const parsed = approvalDecisionSchema.safeParse({ ...(body as object), ...reviewed(req, body) });
+    const parsed = approvalDecisionSchema.safeParse({ ...(body as object), ...reviewed(req, body), surface: "web_approvals" });
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const result = await this.approvals.decisions.decide(artistId, id, operator, parsed.data);
     return this.present(operator.id, artistId, result);
@@ -254,7 +253,6 @@ export class ApprovalsController {
   async edit(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest, @Headers("x-artist-id") header?: string) {
     const artistId = await this.artistId(operator.id, req, header);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const key = req.headers?.["idempotency-key"];
     const parsed = approvalContentEditSchema.safeParse(key ? { ...(body as object), idempotencyKey: key } : body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
@@ -278,7 +276,6 @@ export class ApprovalsController {
     @Body() body?: { send?: boolean }
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const review = reviewed(req, body);
     const approved = await this.approvals.approve(
       artistId, id, operator.email, operator.id, { ...review, send: body?.send === true }
@@ -301,7 +298,6 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const review = reviewed(req, body);
     return this.present(operator.id, artistId, await this.approvals.reject(
       artistId,
@@ -321,7 +317,6 @@ export class ApprovalsController {
     @Headers("x-artist-id") artistHeader?: string
   ) {
     const artistId = await this.artistId(operator.id, req, artistHeader);
-    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
     const review = reviewed(req, body);
     return this.present(operator.id, artistId, await this.approvals.executeApproved(artistId, id, operator.email, {
       ...review, dryRun: body?.dryRun === true,

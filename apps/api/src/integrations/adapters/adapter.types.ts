@@ -170,6 +170,7 @@ export type GmailReplyTracking = { kind: "band"; mailboxId: string } | { kind: "
 
 export interface StoryboardAdapterRegistry {
   /** Provenance of the actual outgoing Gmail adapter. Personal inboxes are never read by band sync. */
+  gmailMailboxId?: string | null;
   gmailReplyTracking?: GmailReplyTracking;
   gmail: GmailAdapter;
   calendar: GoogleCalendarAdapter;

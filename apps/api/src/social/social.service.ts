@@ -104,7 +104,7 @@ export class SocialService {
       const artist = await tx.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true, slug: true, socialAdapterMode: true } });
       const mode = publishModeFor(artist, socialAdapterMode(this.execution.env()));
       const reviewFingerprint = socialReviewFingerprint(post, mode);
-      const payload = { ...this.payloadFromPost(post, post.voiceKey, mode), reviewFingerprint };
+      const payload = { ...await this.payloadFromPost(post, post.voiceKey, mode), reviewFingerprint };
       const binding = await ApprovalDecisionService.approveSocial(tx, post.approval, payload,
         { id: decision.ruleOwnerId!, email: AUTOMATION_APPROVER_LABEL }, "automation", now);
       if (!binding) return { decision: "require_approval" as const, reason: "already_reviewed" };
@@ -335,7 +335,7 @@ export class SocialService {
     const approval = await this.approvals.create(artistId, {
       title: `Social post: ${input.note.slice(0, 80)}`,
       actionType: SOCIAL_POST_ACTION_TYPE,
-      payload: this.payloadFromPost(loaded, accountVoice, publishModeFor(artist, socialAdapterMode(this.execution.env()))),
+      payload: await this.payloadFromPost(loaded, accountVoice, publishModeFor(artist, socialAdapterMode(this.execution.env()))),
       eventId: input.eventId ?? null,
       sourceKey: `social_post:${created}`,
       proposedBy: actor.label,
@@ -421,7 +421,14 @@ export class SocialService {
         throw new BadRequestException("Review targets must belong to this drop and cannot repeat.");
       }
       if (post.approval.status !== ApprovalStatus.pending && post.approval.status !== ApprovalStatus.proposed) {
-        return { approvalId: post.approval.id, execute: false };
+        const { id: approvalId, revision, contentHash } = post.approval;
+        if (post.approval.status === ApprovalStatus.approved && !post.approval.executionAttemptedAt) {
+          const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "ApprovalRequest"
+            WHERE id=${approvalId} AND "artistId"=${artistId} AND revision=${revision}
+              AND "contentHash"=${contentHash} AND status='approved' FOR UPDATE`;
+          if (!locked.length) throw new ConflictException("This draft changed since you opened it.");
+        }
+        return { approvalId, execute: false, revision, contentHash };
       }
       const targets = post.targets.map((target) => {
         const edit = input.targets?.find((row) => row.id === target.id);
@@ -434,10 +441,10 @@ export class SocialService {
       }
       // Claim the decision before changing any target. Approval Center and concurrent
       // clicks compete on the same row; the winning payload is immutable thereafter.
-      const payload = { ...this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint };
+      const payload = { ...await this.payloadFromPost({ ...post, targets }, post.voiceKey, mode), reviewFingerprint: input.reviewFingerprint };
       const binding = await ApprovalDecisionService.approveSocial(tx, post.approval, payload,
         { id: actor.operatorId, email: actor.label }, "web_approvals", new Date());
-      if (!binding) return { approvalId: post.approval.id, execute: false };
+      if (!binding) throw new ConflictException("This draft changed since you opened it.");
       const { revision, contentHash } = binding;
       for (const target of targets) {
         await tx.socialPostTarget.update({ where: { id: target.id }, data: {
@@ -472,13 +479,14 @@ export class SocialService {
       }
     }
     try {
-      const binding = decision.execute ? decision : await this.approvals.get(artistId, decision.approvalId);
+      const binding = decision;
       await this.approvals.executeApproved(artistId, decision.approvalId, actor.label, {
         expectedRevision: binding.revision!, contentHash: binding.contentHash!, idempotencyKey: sha256(decision.approvalId + binding.contentHash),
         actorOperatorId: actor.operatorId
       });
     } catch (error) {
       const current = await this.execution.requirePost(artistId, input.postId);
+      if (current.approval?.revision !== decision.revision) throw new ConflictException("This draft changed since you opened it.");
       if (!current.approval?.executionAttemptedAt) throw error;
       // A competing click won the durable execution claim. Return its persisted
       // state without performing another provider call or changing the snapshot.
@@ -486,7 +494,7 @@ export class SocialService {
     return this.execution.getPost(artistId, input.postId);
   }
 
-  private payloadFromPost(
+  private async payloadFromPost(
     post: {
       id: string;
       voiceKey: SocialVoiceKey;
@@ -507,7 +515,7 @@ export class SocialService {
     },
     voiceKey: SocialVoiceKey,
     adapterMode: SocialAdapterMode
-  ): SocialPostBatchPayload {
+  ): Promise<SocialPostBatchPayload> {
     return {
       postId: post.id,
       adapterMode,
@@ -516,6 +524,7 @@ export class SocialService {
       mediaKind: post.mediaAsset?.kind,
       ...(post.mediaAsset && { mediaBinding: {
         id: post.mediaAsset.id, version: post.mediaAsset.updatedAt.getTime(), byteSize: post.mediaAsset.byteSize,
+        ...(post.mediaAsset.storageKey && { sha256: await this.execution.mediaDigest(post.mediaAsset.storageKey) }),
         mediaType: post.mediaAsset.mimeType, storageKey: post.mediaAsset.storageKey ?? null
       } }),
       targets: post.targets.map((target) => ({

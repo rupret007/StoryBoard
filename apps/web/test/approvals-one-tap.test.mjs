@@ -170,7 +170,7 @@ test("if execution fails before claiming the send, reread before offering a manu
     if (path.endsWith("/execute")) return {
       status: "executed", payload: { executionResult: { gmailMode: "mock", sent: [{ recipientId: "recipient-a1", status: "sent" }] } }
     };
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   const tree = render(component, queue([approval()]));
   button(tree, "Approve and send").props.onClick();
@@ -194,7 +194,7 @@ for (const [refusal, reason] of [
   test(`an unclaimed pitch blocked before sending explains the refusal: ${refusal}`, async () => {
     const { component, calls } = load({ respond: async (path) => {
       if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
-      return { status: "approved", executionAttemptedAt: null };
+      return { ...approval(), status: "approved", executionAttemptedAt: null };
     } });
     button(render(component, queue([approval()])), "Approve and send").props.onClick();
     await settle();
@@ -222,7 +222,7 @@ for (const [refusal, reason] of [
   test(`an unclaimed send refused with HTTP 400 gives safe next steps (${refusal})`, async () => {
     const { component, calls } = load({ respond: async (path) => {
       if (path.endsWith("/execute")) throw Object.assign(new Error(refusal), { status: 400 });
-      return { status: "approved", executionAttemptedAt: null };
+      return { ...approval(), status: "approved", executionAttemptedAt: null };
     } });
     button(render(component, queue([approval()])), "Approve and send").props.onClick();
     await settle();
@@ -243,7 +243,7 @@ test("the missing Gmail connection refusal still offers a retry after reading th
     if (path.endsWith("/execute")) {
       throw Object.assign(new Error("Gmail is not connected for this band. Connect Gmail, then execute again. Nothing was sent."), { status: 400 });
     }
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -299,7 +299,7 @@ test("a saved pitch refused at approve names the missing follow-up date instead 
 test("an approved pitch refused at execute shows the specific reason once, with a repair step", async () => {
   const { component, calls } = load({ respond: async (path) => {
     if (path.endsWith("/execute")) throw incompletePitch();
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -483,7 +483,7 @@ const unverifiedMailbox = () => Object.assign(new Error(
 test("an unverified band mailbox explains reconnecting after an approved send", async () => {
   const { component, calls } = load({ respond: async (path) => {
     if (path.endsWith("/execute")) throw unverifiedMailbox();
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();
@@ -508,7 +508,7 @@ test("an unverified band mailbox explains reconnecting after a draft refusal", a
 test("a selected personal mailbox needing reconnect gets personal recovery guidance", async () => {
   const { component } = load({ respond: async (path) => {
     if (path.endsWith("/execute")) throw Object.assign(new Error("Your selected Gmail needs reconnecting. No email was sent."), { status: 503 });
-    return { status: "approved", executionAttemptedAt: null };
+    return { ...approval(), status: "approved", executionAttemptedAt: null };
   } });
   button(render(component, queue([approval()])), "Approve and send").props.onClick();
   await settle();

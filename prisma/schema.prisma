@@ -1692,6 +1692,7 @@ enum ApprovalSurface {
 }
 
 enum ApprovalDecisionKind {
+  execute
   approve
   approve_and_send
   reject
@@ -1713,6 +1714,7 @@ enum ApprovalDecisionOutcome {
 
 /// Durable execution intent committed with the decision.
 enum ApprovalExecutionState {
+  failed
   none
   pending     // intent committed, no provider call yet
   attempted   // claim taken, provider call may be in flight
@@ -1728,6 +1730,8 @@ model ApprovalDecision {
   /// sha256(artistId, approvalId, kind, surface, expectedRevision, contentHash, actor). Same key + different fingerprint = idempotency_conflict.
   requestFingerprint String                 @db.Char(64)
   surface           ApprovalSurface
+  resultRevision    Int?
+  resultHash        String? @db.Char(64)
   kind              ApprovalDecisionKind
   actorOperatorId   String?
   /// Telegram user id when surface = telegram. Never a chat title or username.

@@ -73,7 +73,7 @@ export function FollowUpQueue({ artistId, canManage, rows }: {
     setBusy(review.id);
     setError(null);
     try {
-      await api(`/approvals/${encodeURIComponent(review.message.approvalId)}/approve`, reviewedAction(review.approval));
+      await api(`/approvals/${encodeURIComponent(review.message.approvalId)}/approve`, reviewedAction(review.approval, "approve"));
       setApproved((ids) => [...ids, review.id]);
       setReview(null);
       router.refresh();

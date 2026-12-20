@@ -24,7 +24,7 @@ import {
 import { parseSocialPostPayload, sendSocialTarget, type SocialPublisherPort } from "./social-publisher";
 import { socialReviewFingerprint, recordedSocialReviewFingerprint } from "./social-review";
 import { assertSocialOwner } from "./social-owner";
-import { socialMediaAbsolutePath, socialMediaRoot } from "./social-media.store";
+import { mediaDigest, verifiedMedia, socialMediaAbsolutePath, socialMediaRoot } from "./social-media.store";
 import { assertIntegrationsNotPaused } from "../common/band-kill-switches";
 
 @Injectable()
@@ -35,6 +35,10 @@ export class SocialExecutionService implements SocialPublisherPort {
     private readonly config: ConfigService,
     private readonly secretBox: SecretBox
   ) {}
+
+  mediaDigest(key: string) {
+    return mediaDigest(socialMediaAbsolutePath(socialMediaRoot(this.config.get<string>("SOCIAL_MEDIA_DIR")), key));
+  }
 
   env(): SocialCredentialEnv {
     return {
@@ -233,14 +237,13 @@ export class SocialExecutionService implements SocialPublisherPort {
   async executeApproved(
     artistId: string,
     approvalId: string,
-    actor: { label: string; operatorId?: string | null }
+    actor: { label: string; operatorId?: string | null },
+    claimed: import("../generated/prisma/client").ApprovalRequest
   ) {
     await assertSocialOwner(this.prisma.client, artistId, actor.operatorId);
     await assertIntegrationsNotPaused(this.prisma, artistId);
-    const approval = await this.prisma.client.approvalRequest.findFirst({
-      where: { id: approvalId, artistId }
-    });
-    if (!approval) throw new NotFoundException("Approval not found");
+    const approval = claimed;
+    if (!approval || approval.id !== approvalId || approval.artistId !== artistId) throw new NotFoundException("Approval not found");
     if (approval.status !== ApprovalStatus.approved || !approval.approvedAt ||
         !approval.executionAttemptedAt || approval.actionType !== "social_post_batch") {
       throw new BadRequestException("Nothing posts without an explicit claimed owner approval.");
@@ -272,6 +275,8 @@ export class SocialExecutionService implements SocialPublisherPort {
     const post = await this.requirePost(artistId, payload.postId);
     const enabled = payload.targets.filter((row) => row.enabled);
     const media = payload.mediaBinding;
+    if ((!media && (post.mediaAsset || payload.mediaUrl || payload.mediaKind)) || (media?.storageKey && !media.sha256))
+      throw new BadRequestException("Review the media again before publishing.");
     if (media && (media.id !== post.mediaAsset?.id || media.version !== post.mediaAsset.updatedAt.getTime() ||
         media.byteSize !== post.mediaAsset.byteSize || media.mediaType !== post.mediaAsset.mimeType ||
         media.storageKey !== post.mediaAsset.storageKey)) {
@@ -311,7 +316,10 @@ export class SocialExecutionService implements SocialPublisherPort {
     });
     if (claim.count !== 1) throw new BadRequestException("This drop already has a posting attempt. Check its recorded outcome.");
     const results = [];
+    let upload: Awaited<ReturnType<typeof verifiedMedia>> | undefined;
     try {
+      if (media?.storageKey) upload = await verifiedMedia(socialMediaAbsolutePath(
+        socialMediaRoot(this.config.get<string>("SOCIAL_MEDIA_DIR")), media.storageKey), media);
       for (const target of enabled) {
         const row = post.targets.find((item) => item.id === target.targetId)!;
         if (!shouldSendSocialTarget({
@@ -351,12 +359,8 @@ export class SocialExecutionService implements SocialPublisherPort {
         const sent = await sendSocialTarget({
           artistId, artistName: artist.name, artistVoice: post.voiceKey,
           approval: { id: approval.id, status: approval.status, approvedAt: approval.approvedAt, actionType: approval.actionType },
-          payload, target, mediaUrl: media ? payload.mediaUrl : post.mediaAsset?.publicUrl ?? payload.mediaUrl,
-          mediaPath: post.mediaAsset?.storageKey ? socialMediaAbsolutePath(
-            socialMediaRoot(this.config.get<string>("SOCIAL_MEDIA_DIR")), post.mediaAsset.storageKey) : undefined,
-          mediaByteSize: media?.byteSize ?? post.mediaAsset?.byteSize ?? undefined,
-          mediaMimeType: media?.mediaType ?? post.mediaAsset?.mimeType ?? undefined,
-          mediaKind: post.mediaAsset?.kind ?? payload.mediaKind,
+          payload, target, mediaUrl: payload.mediaUrl, mediaPath: upload?.file,
+          mediaByteSize: media?.byteSize, mediaMimeType: media?.mediaType, mediaKind: payload.mediaKind,
           adapter, accessToken: secrets?.pageAccessToken ?? secrets?.accessToken,
           refreshToken: secrets?.refreshToken,
           clientId: this.env().YOUTUBE_CLIENT_ID ?? this.env().GOOGLE_CLIENT_ID,
@@ -403,6 +407,8 @@ export class SocialExecutionService implements SocialPublisherPort {
     } catch {
       await this.prisma.client.socialPost.update({ where: { id: post.id }, data: { status: "unknown" } });
       throw new BadRequestException("Posting stopped. Check recorded platform outcomes before preparing any new approval.");
+    } finally {
+      await upload?.dispose();
     }
     const statuses = results.map((row) => row.posted ? "posted" : row.deliveryState ?? "failed");
     const complete = statuses.every((status) => ["posted", "simulated", "private_upload", "draft_only"].includes(status));

@@ -1,14 +1,17 @@
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
 -- CreateEnum
 CREATE TYPE "ApprovalSurface" AS ENUM ('web_chat', 'web_approvals', 'web_quick', 'telegram', 'routine', 'automation');
 
 -- CreateEnum
-CREATE TYPE "ApprovalDecisionKind" AS ENUM ('approve', 'approve_and_send', 'reject', 'edit');
+CREATE TYPE "ApprovalDecisionKind" AS ENUM ('execute', 'approve', 'approve_and_send', 'reject', 'edit');
 
 -- CreateEnum
 CREATE TYPE "ApprovalDecisionOutcome" AS ENUM ('applied', 'duplicate', 'stale_revision', 'content_mismatch', 'guardrail_blocked', 'not_pending', 'forbidden', 'execution_unknown', 'revision_required', 'idempotency_conflict');
 
 -- CreateEnum
-CREATE TYPE "ApprovalExecutionState" AS ENUM ('none', 'pending', 'attempted', 'confirmed', 'unknown');
+CREATE TYPE "ApprovalExecutionState" AS ENUM ('failed', 'none', 'pending', 'attempted', 'confirmed', 'unknown');
 
 -- AlterTable
 ALTER TABLE "ApprovalRequest" ADD COLUMN     "approvedSnapshot" JSONB,
@@ -25,6 +28,8 @@ CREATE TABLE "ApprovalDecision" (
     "idempotencyKey" VARCHAR(100) NOT NULL,
     "requestFingerprint" CHAR(64) NOT NULL,
     "surface" "ApprovalSurface" NOT NULL,
+    "resultRevision" INTEGER,
+    "resultHash" CHAR(64),
     "kind" "ApprovalDecisionKind" NOT NULL,
     "actorOperatorId" TEXT,
     "actorTelegramId" BIGINT,
@@ -51,16 +56,10 @@ ALTER TABLE "ApprovalDecision" ADD CONSTRAINT "ApprovalDecision_artistId_fkey" F
 -- AddForeignKey
 ALTER TABLE "ApprovalDecision" ADD CONSTRAINT "ApprovalDecision_approvalId_fkey" FOREIGN KEY ("approvalId", "artistId") REFERENCES "ApprovalRequest"("id", "artistId") ON DELETE CASCADE ON UPDATE CASCADE;
 
--- The column default initializes all pre-existing revisions to 1. Seed a
--- deterministic binding and preserve already approved content at upgrade.
-UPDATE "ApprovalRequest"
-SET "revision" = 1,
-    "contentHash" = encode(sha256(convert_to(jsonb_build_array("id", "actionType", "payload")::text, 'UTF8')), 'hex'),
-    "approvedSnapshot" = CASE WHEN "status" = 'approved' THEN
-      jsonb_build_object('actionType', "actionType", 'payload', "payload") END
-WHERE "contentHash" IS NULL;
-
-ALTER TABLE "ApprovalRequest" ADD CONSTRAINT "ApprovalRequest_revision_positive" CHECK ("revision" >= 1);
+-- Null means unbound. Only the canonical application serializer initializes it.
+ALTER TABLE "ApprovalRequest" ADD CONSTRAINT "ApprovalRequest_revision_positive" CHECK ("revision" >= 1) NOT VALID;
 CREATE UNIQUE INDEX "ApprovalDecision_one_applied_approve_per_revision"
   ON "ApprovalDecision" ("approvalId", "expectedRevision")
   WHERE "outcome" = 'applied' AND "kind" IN ('approve', 'approve_and_send');
+
+COMMIT;

@@ -1,5 +1,7 @@
 "use client";
 
+import { reviewKey } from "@/lib/approval-review";
+
 import {
   ASK_MANAGER_STARTERS,
   DUDER_LABELS,
@@ -191,11 +193,12 @@ export function AskManagerDrawer({
     setBusy(true);
     setError(null);
     try {
+      const items = plan.sections.flatMap(section => section.items)
+        .filter(item => selected.has(item.approvalId))
+        .map(item => ({ id: item.approvalId, expectedRevision: item.revision, contentHash: item.contentHash }));
       const result = await scopedApiFetch(artistId)<BatchResult>("/approvals/batch-approve", {
         method: "POST",
-        json: { batchKey: crypto.randomUUID(), items: plan.sections.flatMap(section => section.items)
-          .filter(item => selected.has(item.approvalId))
-          .map(item => ({ id: item.approvalId, expectedRevision: item.revision, contentHash: item.contentHash })) }
+        json: { batchKey: reviewKey([artistId, "batch", items]), items }
       });
       const done = result.approved + result.alreadyApproved;
       const problems = result.results.filter((item) => item.outcome !== "approved" && item.outcome !== "already_approved");

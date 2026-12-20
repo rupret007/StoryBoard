@@ -22,7 +22,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
 }) {
   const router = useRouter();
   const apiFetch = scopedApiFetch(artistId);
-  const sends = usePitchSends(apiFetch, () => router.refresh());
+  const sends = usePitchSends(apiFetch, () => router.refresh(), queue);
   const latestResult = sends.results.at(-1);
   useEffect(() => {
     if (latestResult && !sends.sending) {
@@ -58,7 +58,7 @@ export function QuickQueue({ artistId, queue, loadError, replyChecks }: {
     setBusy(id);
     setError(null);
     try {
-      await apiFetch(`/approvals/${encodeURIComponent(id)}/${decision}`, reviewedAction(pending.find(row => row.id === id)!));
+      await apiFetch(`/approvals/${encodeURIComponent(id)}/${decision}`, reviewedAction(pending.find(row => row.id === id)!, decision));
       setDone((current) => ({ ...current, [id]: decision === "approve" ? "approved" : "rejected" }));
       router.refresh();
     } catch (cause) {
