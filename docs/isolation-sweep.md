@@ -76,7 +76,7 @@
 
 | Controller | Session-guard exception and authorization |
 | --- | --- |
-| AppController | `GET /health`, `/ready`, `/meta` are public diagnostics/product metadata. |
+| AppController | `GET /health`, `/api/health`, `/ready`, `/meta` are public diagnostics/product metadata. |
 | AuthController | `GET /auth/operator/google/start`, `/auth/operator/google/callback` establish a session via OAuth state. `GET /auth/dev/login` is deployment-gated. |
 | GoogleOAuthCallbackController | `GET /auth/google/callback` uses signed state, the matching operator session, a current owner check for the signed band, and a single-use Redis nonce for the PKCE verifier. Existing `google-oauth-callback.test.mjs` covers denial before token exchange and state replay. |
 | SocialOAuthController | `GET /auth/meta/callback`, `/auth/youtube-publish/callback`, `/auth/tiktok/callback` use signed state, the matching operator and current band ownership. Existing `social-oauth.test.mjs` checks the owner boundary. |

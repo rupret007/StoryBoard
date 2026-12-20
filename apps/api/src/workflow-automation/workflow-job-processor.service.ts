@@ -33,6 +33,7 @@ import { WorkflowEmailService } from "./workflow-email.service";
 import { WorkflowNotificationService } from "./workflow-notification.service";
 import { WorkflowNotifyPreferenceService } from "./workflow-notify-preference.service";
 import { WorkflowTelegramService } from "./workflow-telegram.service";
+import { ShowDayReminderService } from "./show-day-reminder.service";
 import { isScan, type ScanName } from "../queue/workflow-jobs";
 import { runAsJob } from "../queue/job-dev-origin";
 
@@ -75,7 +76,8 @@ export class WorkflowJobProcessorService {
     private readonly prefs: WorkflowNotifyPreferenceService,
     private readonly telegram: WorkflowTelegramService,
     private readonly operationalIntelligence: OperationalIntelligenceService,
-    private readonly moduleRef: ModuleRef
+    private readonly moduleRef: ModuleRef,
+    private readonly showDayReminders: ShowDayReminderService
   ) {}
 
   async process(job: Job): Promise<Record<string, unknown>> {
@@ -107,6 +109,7 @@ export class WorkflowJobProcessorService {
           where: { scheduleEnabled: true, timezone: { not: null } }, select: { artistId: true }
         })).map((row) => row.artistId);
       case "urgent.telegram.scan":
+      case "showday.telegram.scan":
         return (await db.artist.findMany({
           where: { telegramUrgentEnabled: true, telegramChatId: { not: null } }, select: { id: true }
         })).map((row) => row.id);
@@ -153,6 +156,8 @@ export class WorkflowJobProcessorService {
         return this.digestGenerate(artistId, "weekly", scheduledAt);
       case "urgent.telegram.scan":
         return this.urgentTelegramScan(artistId);
+      case "showday.telegram.scan":
+        return this.showDayTelegramScan(artistId, scheduledAt);
       case "booking-replies.sync":
         return this.bookingRepliesSync(artistId);
       case "manager.schedule.scan":
@@ -440,6 +445,19 @@ export class WorkflowJobProcessorService {
       });
     }
     return { ok: true, event };
+  }
+
+  private async showDayTelegramScan(artistId: string, now: Date) {
+    const r = await this.showDayReminders.scanArtist(artistId, now);
+    await this.audit.log({
+      artistId,
+      aggregateType: "Artist",
+      aggregateId: "showday_telegram_scan",
+      action: "automation.telegram.showday_scan",
+      actorLabel: "bullmq",
+      metadata: { events: r.events, sends: r.sends }
+    });
+    return { ok: true, ...r };
   }
 
   private async urgentTelegramScan(artistId: string) {

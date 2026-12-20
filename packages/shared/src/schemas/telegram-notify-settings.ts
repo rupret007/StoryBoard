@@ -3,17 +3,22 @@ import { z } from "zod";
 export const telegramNotifyCategoriesSchema = z.object({
   approvals: z.boolean(),
   overdueTasks: z.boolean(),
-  staleFollowUps: z.boolean()
+  staleFollowUps: z.boolean(),
+  showDay: z.boolean().optional()
 });
 
-export type TelegramNotifyCategories = z.infer<
-  typeof telegramNotifyCategoriesSchema
->;
+export type TelegramNotifyCategories = {
+  approvals: boolean;
+  overdueTasks: boolean;
+  staleFollowUps: boolean;
+  showDay: boolean;
+};
 
 export const defaultTelegramNotifyCategories: TelegramNotifyCategories = {
   approvals: false,
   overdueTasks: false,
-  staleFollowUps: false
+  staleFollowUps: false,
+  showDay: true
 };
 
 export function mergeTelegramNotifyCategories(
@@ -26,7 +31,11 @@ export function mergeTelegramNotifyCategories(
   if (!parsed.success) {
     return { ...defaultTelegramNotifyCategories };
   }
-  return { ...defaultTelegramNotifyCategories, ...parsed.data };
+  return {
+    ...defaultTelegramNotifyCategories,
+    ...parsed.data,
+    showDay: parsed.data.showDay ?? defaultTelegramNotifyCategories.showDay
+  };
 }
 
 export const artistTelegramSettingsPatchSchema = z.object({

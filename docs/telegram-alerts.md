@@ -38,7 +38,7 @@ Only **owners** can **PATCH** `/workflow/telegram`. Settings are on **`Artist`**
 
 - **Enable** — `telegramUrgentEnabled`
 - **Chat id** — `telegramChatId` (set by registration or manual patch)
-- **Categories** — `telegramNotifyCategories`: `approvals`, `overdueTasks`, `staleFollowUps` (booleans)
+- **Categories** — `telegramNotifyCategories`: `approvals`, `overdueTasks`, `staleFollowUps`, `showDay` (booleans). Legacy rows without `showDay` keep the other flags and default show day reminders on.
 
 These flags are **independent** of per-operator **`workflowNotifyPrefs`** (in-app / email). Members and viewers do not receive Telegram configuration UI for secrets; **GET** `/workflow/telegram` returns **readiness** for everyone and **redacts** chat id for non-owners.
 
@@ -51,6 +51,7 @@ These flags are **independent** of per-operator **`workflowNotifyPrefs`** (in-ap
 | Overdue task **cluster** (threshold depends on open-task roster size) | `overdueTasks` | `overdue_cluster:<UTC-date>` |
 | Stale follow-up **cluster** | `staleFollowUps` | `stale_cluster:<UTC-date>` |
 | Approval execution **failed** | `approvals` | `approval_failed:<approvalId>` |
+| Show day pre-show check, load in, set time, and settlement | `showDay` | `showday_preshow:<eventId>:<local-day>`, `showday_load_in:<eventId>:<local-day>`, `showday_set:<eventId>:<local-day>`, `showday_settlement:<eventId>:<local-day>` |
 
 Exact numeric rules live in **`apps/api/src/workflow-automation/urgent-channel.constants.ts`** and match the **urgent** thresholds described in **`docs/architecture.md`** / **`GET /dashboard/insights`**.
 
@@ -72,7 +73,7 @@ rows, and audits are historical and are not deleted.
 
 ## Scheduling
 
-Repeatable BullMQ job **`urgent.telegram.scan`** runs on the same interval as **`task.check-overdue`** / **`followup.check-stale`** (default **6h**, overridable with **`WORKFLOW_AUTOMATION_REPEAT_MS`**). The API process must run with **`ENABLE_QUEUE_WORKER`** not set to `false` for repeatable schedules to register.
+Repeatable BullMQ job **`urgent.telegram.scan`** runs on the same interval as **`task.check-overdue`** / **`followup.check-stale`** (default **6h**, overridable with **`WORKFLOW_AUTOMATION_REPEAT_MS`**). Show day reminders use **`showday.telegram.scan`** every 5 minutes (`SHOW_DAY_SCAN_MS`). Deduplication is stored in **`TelegramUrgentDedupe`**, so a worker restart cannot send the same show day alert twice. The API process must run with **`ENABLE_QUEUE_WORKER`** not set to `false` for repeatable schedules to register.
 
 ## Audit
 

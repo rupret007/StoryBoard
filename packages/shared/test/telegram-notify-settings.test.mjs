@@ -15,6 +15,16 @@ test("mergeTelegramNotifyCategories tolerates bad stored json", () => {
   assert.equal(merged.overdueTasks, false);
 });
 
+test("legacy Telegram category JSON still parses and defaults showDay on", () => {
+  const merged = shared.mergeTelegramNotifyCategories({
+    approvals: true,
+    overdueTasks: false,
+    staleFollowUps: true
+  });
+  assert.equal(merged.approvals, true);
+  assert.equal(merged.showDay, true);
+});
+
 test("artistTelegramSettingsPatchSchema accepts chat id trim", () => {
   const r = shared.artistTelegramSettingsPatchSchema.safeParse({
     telegramChatId: "  123  "

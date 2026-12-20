@@ -21,12 +21,12 @@ const CASES = {
 };
 const KEYS = ["SENTRY_RELEASE", "GIT_SHA", "COMMIT_SHA", "SOURCE_VERSION"];
 
-function withEnv(values, fn) {
+async function withEnv(values, fn) {
   const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
   try {
     for (const key of KEYS) delete process.env[key];
     Object.assign(process.env, values);
-    return fn();
+    return await fn();
   } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -44,16 +44,17 @@ test("health release is SENTRY_RELEASE only and omits unsafe values", () => {
   assert.equal(apiReleaseName({ SENTRY_RELEASE: "https://user:pw@example.invalid/x" }), undefined);
 });
 
-test("/health reports the release only when SENTRY_RELEASE is set", () => {
+test("/health reports the release only when SENTRY_RELEASE is set", async () => {
   const controller = new AppController({}, {});
-  withEnv({ GIT_SHA: "6f8842dd" }, () => assert.deepEqual(controller.health(), { name: "storyboard-api", status: "ok" }));
-  withEnv({ SENTRY_RELEASE: "6f8842dd" }, () => assert.deepEqual(controller.health(), { name: "storyboard-api", status: "ok", release: "6f8842dd" }));
+  await withEnv({ GIT_SHA: "6f8842dd" }, async () => assert.deepEqual(await controller.health(), { name: "storyboard-api", status: "ok", queue: null }));
+  await withEnv({ SENTRY_RELEASE: "6f8842dd" }, async () => assert.deepEqual(await controller.health(), { name: "storyboard-api", status: "ok", release: "6f8842dd", queue: null }));
+  await withEnv({ SENTRY_RELEASE: "6f8842dd" }, async () => assert.deepEqual(await controller.apiHealth(), { name: "storyboard-api", status: "ok", release: "6f8842dd", queue: null }));
 });
 
 for (const [label, values] of Object.entries(CASES)) {
-  test("health release equals the Sentry client release: " + label, () => {
-    withEnv(values, () => {
-      const health = new AppController({}, {}).health();
+  test("health release equals the Sentry client release: " + label, async () => {
+    await withEnv(values, async () => {
+      const health = await new AppController({}, {}).health();
       assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, ...values }), true);
       const clientRelease = getClient().getOptions().release;
       assert.equal(health.release, clientRelease, "health and Sentry must agree");

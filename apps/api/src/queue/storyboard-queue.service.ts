@@ -8,7 +8,15 @@ import { ConfigService } from "@nestjs/config";
 import { type Job, Queue, UnrecoverableError, Worker } from "bullmq";
 import Redis from "ioredis";
 import { closeRedisQuietly, withDeadline } from "../common/shutdown";
-import { reportFailedJob } from "../observability/sentry";
+import { captureApiError, reportFailedJob } from "../observability/sentry";
+import {
+  buildQueueHealthSnapshot,
+  detectStuckQueue,
+  nextStuckQueueAlert,
+  stuckQueueThresholdMs,
+  type QueueHealthSnapshot,
+  type StuckQueueAlertState
+} from "../health-release";
 import { assertJobDevMarker, runAsJob, stampJobDevOrigin } from "./job-dev-origin";
 import { bandJobOptions, isScan, jobOptions, scanIds, type ScanName } from "./workflow-jobs";
 import { WorkflowJobProcessorService } from "../workflow-automation/workflow-job-processor.service";
@@ -27,6 +35,8 @@ const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const ONE_DAY_MS = 86400000;
 const SEVEN_DAYS_MS = 7 * ONE_DAY_MS;
 const JOB_COUNTS_TIMEOUT_MS = 1000;
+const STUCK_QUEUE_CHECK_MS = 60 * 1000;
+const SHOW_DAY_SCAN_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
@@ -34,6 +44,9 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
   private connection?: Redis;
   private worker?: Worker;
   private pendingJobCounts: Promise<Record<string, number> | null> | undefined;
+  private lastCompletedAtMs: number | null = null;
+  private stuckAlert: StuckQueueAlertState = { firing: false, lastFiredAtMs: null };
+  private stuckTimer?: ReturnType<typeof setInterval>;
   bookingAgentRunner?: (artistId: string) => Promise<unknown>;
   /** Present after module initialization, including with the worker disabled. */
   queue?: Queue;
@@ -66,6 +79,7 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       "task.check-overdue": repeatMs,
       "followup.check-stale": repeatMs,
       "urgent.telegram.scan": repeatMs,
+      "showday.telegram.scan": this.config.get<number>("SHOW_DAY_SCAN_MS") ?? SHOW_DAY_SCAN_MS,
       "digest.generate.daily": digestDailyMs,
       "digest.generate.weekly": digestWeeklyMs,
       "manager.schedule.scan": managerScheduleScanMs,
@@ -81,6 +95,13 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
 
     this.worker = this.createWorker(this.queue.name, this.connection);
     this.worker.on("failed", reportFailedJob);
+    this.worker.on("completed", () => {
+      this.lastCompletedAtMs = Date.now();
+    });
+    this.stuckTimer = setInterval(() => {
+      void this.evaluateStuckQueueAlert();
+    }, STUCK_QUEUE_CHECK_MS);
+    this.stuckTimer.unref?.();
   }
 
   private createWorker(name: string, connection: Redis) {
@@ -263,8 +284,64 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
     return this.pendingJobCounts;
   }
 
+  async healthSnapshot(nowMs = Date.now()): Promise<QueueHealthSnapshot | null> {
+    const counts = await this.jobCounts();
+    if (!counts) return null;
+    const thresholdMs = stuckQueueThresholdMs(this.config.get<string | number>("STUCK_QUEUE_THRESHOLD_MS"));
+    const ages = await this.oldestJobAges();
+    const readiness = this.readiness();
+    const stuck = detectStuckQueue({
+      nowMs,
+      thresholdMs,
+      waiting: counts.waiting ?? 0,
+      delayed: counts.delayed ?? 0,
+      active: counts.active ?? 0,
+      oldestWaitingAtMs: ages.oldestWaitingAtMs,
+      oldestActiveAtMs: ages.oldestActiveAtMs,
+      lastCompletedAtMs: this.lastCompletedAtMs,
+      workerEnabled: readiness.workerEnabled,
+      workerRunning: readiness.workerRunning
+    });
+    return buildQueueHealthSnapshot({ counts, stuck, thresholdMs });
+  }
+
+  async evaluateStuckQueueAlert(nowMs = Date.now()): Promise<boolean> {
+    const snapshot = await this.healthSnapshot(nowMs);
+    const next = nextStuckQueueAlert(this.stuckAlert, Boolean(snapshot?.stuck), nowMs);
+    this.stuckAlert = next.state;
+    if (next.fire) {
+      this.log.warn(`Queue stuck: ${snapshot?.reason ?? "unknown"}`);
+      captureApiError(new Error("Queue stuck"), { kind: "job", name: "queue.stuck" });
+    }
+    return next.fire;
+  }
+
+  private async oldestJobAges(): Promise<{ oldestWaitingAtMs: number | null; oldestActiveAtMs: number | null }> {
+    const queue = this.queue;
+    if (!queue || this.connection?.status !== "ready") {
+      return { oldestWaitingAtMs: null, oldestActiveAtMs: null };
+    }
+    try {
+      const [waiting, active] = await Promise.all([
+        queue.getJobs(["waiting"], 0, 0, true),
+        queue.getJobs(["active"], 0, 20, true)
+      ]);
+      const oldestWaitingAtMs = waiting[0]?.timestamp ?? null;
+      const activeTimes = active
+        .map((job) => job.processedOn ?? job.timestamp)
+        .filter((value): value is number => typeof value === "number");
+      return {
+        oldestWaitingAtMs,
+        oldestActiveAtMs: activeTimes.length ? Math.min(...activeTimes) : null
+      };
+    } catch {
+      return { oldestWaitingAtMs: null, oldestActiveAtMs: null };
+    }
+  }
+
   /** About 3 s in total: 2 s for BullMQ, then 1 s for the shared connection. */
   async onModuleDestroy() {
+    if (this.stuckTimer) clearInterval(this.stuckTimer);
     // Without Redis, a graceful worker close waits for jobs it can never
     // acknowledge. BullMQ ignores a later force call, so decide up front.
     const force = this.connection?.status !== "ready";

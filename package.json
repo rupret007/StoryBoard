@@ -12,9 +12,9 @@
     "dev": "pnpm -r --parallel --filter @storyboard/web --filter @storyboard/api dev",
     "build": "pnpm -r --if-present build",
     "lint": "pnpm -r --if-present lint",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm --filter @storyboard/shared build && pnpm -r --if-present typecheck",
     "test:automation-guardrails": "pnpm --filter @storyboard/shared build && node --test scripts/test/controlled-automation-guardrails.test.mjs",
-    "test": "pnpm test:automation-guardrails && pnpm test:e2e-env && pnpm test:recovery && pnpm test:karen-preflight && pnpm test:smoke-lib && pnpm test:pg-utc-timestamps && pnpm -r --if-present test",
+    "test": "pnpm test:automation-guardrails && pnpm test:e2e-env && pnpm test:recovery && pnpm test:round9 && pnpm test:karen-preflight && pnpm test:smoke-lib && pnpm test:pg-utc-timestamps && pnpm -r --if-present test",
     "test:pg-utc-timestamps": "node --test scripts/test/pg-utc-timestamp-types.test.mjs",
     "test:smoke-lib": "node --test scripts/test/smoke-lib.test.mjs scripts/test/smoke-sentry.test.mjs scripts/test/test-database-direct.test.mjs scripts/test/smoke-release-agreement.test.mjs",
     "smoke:live": "node scripts/smoke-live.mjs",
@@ -45,7 +45,10 @@
     "prepare": "pnpm --filter @storyboard/shared build",
     "db:backup": "node scripts/backup-database.mjs",
     "db:restore:drill": "node scripts/restore-database.mjs",
+    "db:band:drill": "node scripts/band-extract-restore.mjs",
+    "load-test:bands": "node scripts/load-test-bands.mjs",
     "test:recovery": "node --test scripts/test/database-recovery.test.mjs",
+    "test:round9": "node --test scripts/test/band-extract-restore.test.mjs scripts/test/load-test-bands.test.mjs scripts/test/shared-dist-current.test.mjs",
     "test:pilot-worker": "node scripts/check-pilot-worker.mjs"
   },
   "prisma": {

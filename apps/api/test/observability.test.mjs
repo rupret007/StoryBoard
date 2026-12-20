@@ -154,6 +154,45 @@ test("the API image accepts an optional Sentry release build arg", () => {
   assert.match(dockerfile, /ENV SENTRY_RELEASE=\$SENTRY_RELEASE/);
 });
 
+test("sampled Sentry events carry a hashed band id and never leak band names, emails, or raw ids", async () => {
+  const previous = process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET = "round9-band-hash-secret-value";
+  try {
+    assert.equal(sentry.startApiObservability({ SENTRY_DSN: DSN, NODE_ENV: "production" }, recordingTransport), true);
+    const samples = Array.from({ length: 40 }, (_, index) => ({
+      artistId: `artist_${index}_cuidvalue`,
+      bandName: `Secret Band ${index} Rad Dad`,
+      email: `owner${index}@band.example`
+    }));
+    for (const sample of samples) {
+      sent.length = 0;
+      sentry.captureApiError(
+        new Error(`Failure for ${sample.email} ${sample.artistId}`),
+        { kind: "request", method: "GET", route: "/events", artistId: sample.artistId }
+      );
+      sentry.reportFailedJob(
+        { name: "showday.telegram.scan", attemptsMade: 1, data: { artistId: sample.artistId } },
+        new Error(`Job failed for ${sample.artistId} ${sample.email}`)
+      );
+      assert.equal(await sentry.flushApiObservability(), true);
+      const events = sentEvents();
+      assert.equal(events.length, 2);
+      const expected = sentry.hashBandId(sample.artistId, process.env.SESSION_SECRET);
+      for (const event of events) {
+        assert.equal(event.tags.band, expected);
+        const serialized = JSON.stringify(event);
+        for (const secret of [sample.bandName, sample.email, sample.artistId]) {
+          assert.equal(serialized.includes(secret), false, `${secret} leaked`);
+        }
+        assert.equal(Object.values(event.tags).includes(sample.bandName), false);
+      }
+    }
+  } finally {
+    if (previous === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = previous;
+  }
+});
+
 test("the reported status matches the status Nest answers with", () => {
   assert.equal(exceptionStatus(new HttpException("Bad gateway", 502)), 502);
   assert.equal(exceptionStatus(new NotFoundException()), 404);

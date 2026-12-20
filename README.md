@@ -213,6 +213,8 @@ page views, autocapture, session replay, and heatmaps off. Also turn on
 | `pnpm catalog:import -- --source ./app_api.json` | Preview a local catalog JSON export. Apply with `pnpm catalog:import -- --source ./app_api.json --apply --artist example-band` using your workspace’s artist slug. |
 | `pnpm db:audit-relationships` | Read-only check for historical cross-artist record links |
 | `pnpm db:backup` / `db:restore:drill` | Private backup and empty-target restore drill |
+| `pnpm db:band:drill` | One band extract and restore drill |
+| `pnpm load-test:bands` | 10 band load test with API p95 latency |
 | `pnpm preflight` | Docker + Postgres + Redis smoke (needs infra + `.env`) |
 | `node scripts/karen-preflight.mjs` | Ship check: no new migrations, env files, workflow edits, skipped tests, or unexpected dependencies in the diff |
 
