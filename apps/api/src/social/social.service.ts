@@ -85,7 +85,10 @@ export class SocialService {
       const enabled = post.targets.filter((target) => target.enabled);
       const decision = await automation.decide(artistId, "social_posts", {
         isUnclearIntent: !enabled.length || enabled.some((target) => !target.caption.trim())
-      }, now, tx);
+      }, now, enabled.map(target => ({
+        text: target.caption,
+        metadata: { inboundText: [post.note, target.title, ...target.tags, target.facebookEventName].join("\n") }
+      })), tx);
       if (decision.decision !== "auto_execute") {
         await automation.recordHeld(tx, artistId, "social_posts", decision, { postId, summary: `Held a post for review (${decision.reason.replaceAll("_", " ")}).` });
         return { decision: decision.decision, reason: decision.reason };
@@ -121,7 +124,7 @@ export class SocialService {
       }, tx);
       // Recorded in the locked claim so the daily cap counts this post even if delivery is slow.
       await automation.recordAuto(tx, artistId, "social_posts", {
-        postId, approvalId: post.approval.id, adapterMode: mode, platforms: enabled.map((target) => target.platform),
+        ...decision.score, postId, approvalId: post.approval.id, adapterMode: mode, platforms: enabled.map((target) => target.platform),
         todayAutoCount: decision.todayAutoCount + 1, summary: `Auto posted "${post.note.slice(0, 60)}" to ${enabled.map((target) => target.platform).join(", ")}.`
       }, decision.ruleOwnerId);
       return { decision: "auto_execute" as const, reason: decision.reason, approvalId: post.approval.id, ruleOwnerId: decision.ruleOwnerId };

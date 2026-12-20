@@ -2607,6 +2607,7 @@ model BandAutomationSettings {
   artistId                 String          @unique
   /// Instant Pause: stops every auto run on every channel.
   pausedAll                Boolean         @default(false)
+  minConfidenceScore       Int             @default(85)
   bookingEmailRepliesLevel AutomationLevel @default(APPROVE_FIRST)
   bookingEmailDailyCap     Int             @default(10)
   socialPostsLevel         AutomationLevel @default(APPROVE_FIRST)

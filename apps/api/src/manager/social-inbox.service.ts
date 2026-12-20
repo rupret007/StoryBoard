@@ -93,7 +93,9 @@ export class SocialInboxService {
       const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff: Boolean(draft?.body.includes("Needs Jeff")) });
       // TikTok replies are manual reminders only.
       if (platform === "tiktok" || !PLATFORMS.includes(platform) || !KINDS.includes(item.kind as typeof KINDS[number])) flags.isUnclearIntent = true;
-      const decision = await automation.decide(artistId, "social_replies", flags, now, tx);
+      const decision = await automation.decide(artistId, "social_replies", flags, now, [
+        { text: draft?.body ?? "", metadata: { inboundText: item.body } }
+      ], tx);
       if (decision.decision !== "auto_execute" || !draft) {
         await automation.recordHeld(tx, artistId, "social_replies", decision, {
           inboxItemId: item.id, triage, summary: `Held a ${platform} ${item.kind} for review (${decision.reason.replaceAll("_", " ")}).`
@@ -116,7 +118,7 @@ export class SocialInboxService {
         approvedAt: now, sentExternalId: receipt.externalId
       } });
       await automation.recordAuto(tx, artistId, "social_replies", {
-        inboxItemId: item.id, draftId: draft.id, approvalId: approval.id, platform, triage,
+        ...decision.score, inboxItemId: item.id, draftId: draft.id, approvalId: approval.id, platform, triage,
         adapterMode: this.replySender.mode, delivery: real ? "sent" : "simulated",
         todayAutoCount: decision.todayAutoCount + 1,
         summary: `Auto replied to a ${platform} ${item.kind}${real ? "" : " (simulated delivery)"}.`

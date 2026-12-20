@@ -82,6 +82,7 @@ const timeZone = z.string().trim().min(1).max(100).refine(isValidIanaTimeZone, "
 
 export const bandAutomationSettingsSchema = z.object({
   pausedAll: z.boolean(),
+  minConfidenceScore: z.int().min(60).max(95),
   bookingEmailRepliesLevel: level,
   bookingEmailDailyCap: cap,
   socialPostsLevel: level,
@@ -96,6 +97,7 @@ export type BandAutomationSettings = z.infer<typeof bandAutomationSettingsSchema
 
 export const bandAutomationSettingsPatchSchema = z.strictObject({
   pausedAll: z.boolean(),
+  minConfidenceScore: z.int().min(60).max(95),
   bookingEmailRepliesLevel: level,
   bookingEmailDailyCap: cap,
   socialPostsLevel: level,
@@ -110,6 +112,7 @@ export type BandAutomationSettingsPatch = z.infer<typeof bandAutomationSettingsP
 
 export const defaultBandAutomationSettings: BandAutomationSettings = {
   pausedAll: false,
+  minConfidenceScore: 85,
   bookingEmailRepliesLevel: DEFAULT_AUTOMATION_LEVEL,
   bookingEmailDailyCap: 10,
   socialPostsLevel: DEFAULT_AUTOMATION_LEVEL,
@@ -181,6 +184,7 @@ export type AutomationDecisionReason =
   | "escalation_hold"
   | "daily_cap_reached"
   | "quiet_hours"
+  | "low_confidence"
   | "invalid_settings"
   | "within_rules";
 
@@ -191,6 +195,8 @@ export type AutomationDecisionInput = {
   channel: AutomationChannel;
   todayAutoCount: number;
   now: Date;
+  confidenceScore: number;
+  riskLevel: "low" | "medium" | "high";
   flags?: AutomationDecisionFlags;
 };
 
@@ -209,6 +215,10 @@ export function evaluateAutomationDecision(input: AutomationDecisionInput): Auto
   if (settings.pausedAll) return { decision: "require_approval", reason: "automation_paused" };
   if (level === "APPROVE_FIRST") return { decision: "require_approval", reason: "approve_first" };
 
+  if (!Number.isFinite(input.confidenceScore) || input.confidenceScore < settings.minConfidenceScore ||
+    input.confidenceScore > 100 || !["low", "medium"].includes(input.riskLevel)) {
+    return { decision: "require_approval", reason: "low_confidence" };
+  }
   const flags = input.flags ?? {};
   if (flags.isOptedOut) return { decision: "require_approval", reason: "opted_out" };
   if (flags.isEscalated || flags.isFinancialOrContractual || flags.isDisputeOrNegativeSentiment ||
@@ -233,6 +243,7 @@ export const automationReasonCopy: Record<AutomationDecisionReason, string> = {
   escalation_hold: "Money, contract, dispute, or unclear ask. Held for a person.",
   daily_cap_reached: "Today's auto cap is used up. Held for a person.",
   quiet_hours: "Quiet hours. Held for a person.",
+  low_confidence: "Confidence or risk needs your review.",
   invalid_settings: "Settings could not be read. Held for a person.",
   within_rules: "Ran automatically inside your rules."
 };
@@ -245,6 +256,8 @@ export type AutomationRecentAction = {
   channel: AutomationChannel | null;
   createdAt: string;
   actorLabel: string | null;
+  confidenceScore?: number;
+  riskReasons?: string[];
   summary: string;
 };
 
@@ -286,4 +299,68 @@ export function socialReplyAutomationFlags(input: {
     isUnclearIntent: input.triage === "unknown" || !input.willReply,
     isEscalated: input.needsJeff
   };
+}
+
+export type AutomationCandidate = {
+  text: string;
+  metadata?: { inboundText?: string; hasVenue?: boolean; hasDate?: boolean };
+};
+
+export function scoreAutomationCandidate({ channel, text, metadata }: AutomationCandidate & { channel: AutomationChannel }) {
+  const draft = text.normalize("NFKC").trim();
+  const context = [draft, metadata?.inboundText].join("\n").normalize("NFKC").replaceAll("’", "'");
+  const riskReasons: string[] = [];
+  if (requiresHumanEscalation(context) || /[$€£¥]|\b(?:money|financial|payments?|pay|paid|fees?|rates?|contracts?|riders?|guarantees?|deposits?|legal|liability|agreements?|invoices?|usd|dollars?|compensation|budget|settlement|payout|cash)\b/i.test(context))
+    riskReasons.push("financial_or_contractual");
+  if (/\b(?:disputes?|angry|furious|upset|refunds?|scam|lawyer|sue|complain\w*|terrible|awful|worst|disappoint\w*|rude|hate|sucks?|unhappy|unacceptable|horrible|ripped off|never again)\b/i.test(context))
+    riskReasons.push("dispute_or_negative_sentiment");
+  if (/\b(?:spam|phishing|buy followers|verify your account|click (?:here|this link)|password|wire transfer|claim your prize)\b/i.test(context))
+    riskReasons.push("spam_or_phishing");
+  if (/\b(?:stop|unsubscribe|opt[- ]?out|leave me alone|(?:don't|do not) (?:message|contact|email|dm) me|remove me)\b/i.test(context))
+    riskReasons.push("opt_out");
+  if (draft.length < 10 || !/\p{L}/u.test(draft) || /\b(?:maybe|not sure|tbd|unsure|possibly)\b|\{\{|\?{2}/i.test(draft))
+    riskReasons.push("short_or_ambiguous");
+  const high = riskReasons.length > 0;
+  if (!high && draft.length < 20) riskReasons.push("limited_context");
+  if (channel === "booking_email_replies") {
+    if (!metadata?.hasVenue) riskReasons.push("missing_venue");
+    if (!metadata?.hasDate) riskReasons.push("missing_date");
+  }
+  const confidenceScore = Math.max(0, 100 - (high ? 50 : 0) - 15 * riskReasons.length);
+  const riskLevel = high ? "high" : riskReasons.length ? "medium" : "low";
+  return { confidenceScore, riskLevel, riskReasons, suggestedEscalation: high || confidenceScore < 80 } as const;
+}
+
+/** One-based ordinal of the next follow-up. */
+export function evaluateFollowUpCadence(input: {
+  daysSinceLastTouch: number; followUpNumber: number; maxFollowUps: number; followUpDays: number | readonly number[];
+  hasReply: boolean; isOptedOut: boolean; hasBounce: boolean; inQuietHours: boolean;
+}) {
+  const { daysSinceLastTouch, followUpNumber, maxFollowUps, followUpDays } = input;
+  if (input.isOptedOut) return "opted_out";
+  if (input.hasBounce) return "bounced";
+  if (input.hasReply) return "replied";
+  if (![followUpNumber, maxFollowUps].every(Number.isSafeInteger) || followUpNumber < 1 ||
+    maxFollowUps < 0 || !Number.isFinite(daysSinceLastTouch) || daysSinceLastTouch < 0) return "invalid";
+  if (followUpNumber > maxFollowUps) return "limit_reached";
+  const spacing = typeof followUpDays === "number" ? followUpDays : followUpDays[followUpNumber - 1];
+  if (typeof spacing !== "number" || !Number.isSafeInteger(spacing) || spacing < 1) return "invalid";
+  if (daysSinceLastTouch < spacing) return "too_soon";
+  return input.inQuietHours ? "quiet_hours" : "due";
+}
+
+/** Only the current window is eligible. Never replay missed reminders. */
+export function evaluateShowDayReadinessReminders(input: {
+  hoursUntilShow: number; advancePacketReady: boolean; setlistConfirmed: boolean;
+  loadInConfirmed: boolean; sentMilestones: readonly number[];
+}) {
+  const hours = input.hoursUntilShow;
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 168) return [];
+  const milestone = hours <= 4 ? 4 : hours <= 24 ? 24 : 168;
+  if (input.sentMilestones.includes(milestone)) return [];
+  const checklist: string[] = [];
+  if (!input.advancePacketReady) checklist.push("advance_packet");
+  if (!input.setlistConfirmed) checklist.push("setlist");
+  if (!input.loadInConfirmed) checklist.push("load_in");
+  return checklist.length ? [{ milestone, checklist }] : [];
 }

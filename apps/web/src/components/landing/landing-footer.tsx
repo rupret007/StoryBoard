@@ -1,4 +1,4 @@
-import { BRAND_NAME, BRAND_TAGLINE } from "@storyboard/shared";
+import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/public-brand";
 
 export function LandingFooter() {
   return (

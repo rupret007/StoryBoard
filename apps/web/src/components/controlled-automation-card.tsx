@@ -111,6 +111,7 @@ export function ControlledAutomationCard({
 }) {
   const [view, setView] = useState<BandAutomationView | null>(initial);
   const [caps, setCaps] = useState<Record<AutomationChannel, string> | null>(null);
+  const [confidence, setConfidence] = useState(initial?.settings.minConfidenceScore ?? 80);
   const [quiet, setQuiet] = useState<{ start: number; end: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +119,7 @@ export function ControlledAutomationCard({
 
   const sync = useCallback((next: BandAutomationView) => {
     setView(next);
+    setConfidence(next.settings.minConfidenceScore);
     setCaps({
       booking_email_replies: String(next.settings.bookingEmailDailyCap),
       social_posts: String(next.settings.socialPostsDailyCap),
@@ -171,7 +173,7 @@ export function ControlledAutomationCard({
     const n = Number(caps[channel]);
     return Number.isInteger(n) && n >= AUTOMATION_DAILY_CAP_MIN && n <= AUTOMATION_DAILY_CAP_MAX;
   });
-  const limitsChanged = Boolean(caps && automationChannels.some((channel) => Number(caps[channel]) !== settings[CAP_KEY[channel]])) ||
+  const limitsChanged = confidence !== settings.minConfidenceScore || Boolean(caps && automationChannels.some((channel) => Number(caps[channel]) !== settings[CAP_KEY[channel]])) ||
     Boolean(quiet && (quiet.start !== settings.quietHoursStart || quiet.end !== settings.quietHoursEnd));
 
   return (
@@ -271,6 +273,15 @@ export function ControlledAutomationCard({
         </ul>
 
         <div className="space-y-3 border-t border-[var(--border)] pt-5">
+          <label className="block text-sm font-semibold text-[var(--text-primary)]">
+            Minimum Confidence Score · {confidence}/100
+            <input type="range" min={60} max={95} value={confidence} disabled={busy || !canEdit}
+              className="block min-h-11 w-full accent-[var(--accent)]"
+              onChange={event => setConfidence(event.target.valueAsNumber)} />
+          </label>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Duder only runs automatically at or above this score. Lower scores wait for your tap.
+          </p>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">Quiet hours</h3>
           <p className="text-sm text-[var(--text-secondary)]">
             {quietHoursLabel(settings)}. Auto runs hold for a person during this window.
@@ -303,11 +314,12 @@ export function ControlledAutomationCard({
                 bookingEmailDailyCap: Number(caps.booking_email_replies),
                 socialPostsDailyCap: Number(caps.social_posts),
                 socialRepliesDailyCap: Number(caps.social_replies),
+                minConfidenceScore: confidence,
                 quietHoursStart: quiet.start,
                 quietHoursEnd: quiet.end
-              } }, "Caps and quiet hours saved.")}
+              } }, "Automation limits saved.")}
             >
-              Save caps and quiet hours
+              Save automation limits
             </button>
           ) : (
             <p className="text-sm text-[var(--text-muted)]">Only the band owner can change automation.</p>
@@ -332,6 +344,10 @@ export function ControlledAutomationCard({
                     {actionLabel(row.action)}
                     {row.channel ? <span className="text-xs font-normal text-[var(--text-muted)]">{automationChannelCopy[row.channel].label}</span> : null}
                   </span>
+                  <div className="flex flex-wrap gap-1 text-xs">
+                    {row.confidenceScore != null && <span className="rounded bg-[var(--accent-muted)] px-2 py-1">Confidence {row.confidenceScore}/100</span>}
+                    {row.riskReasons?.map(reason => <span key={reason} className="rounded bg-[var(--surface-2)] px-2 py-1">{reason.replaceAll("_", " ")}</span>)}
+                  </div>
                   {row.summary ? <span className="min-w-0 break-words text-sm text-[var(--text-secondary)]">{row.summary}</span> : null}
                   <time dateTime={row.createdAt} className="text-xs text-[var(--text-muted)]">{timeLabel(row.createdAt)}</time>
                 </li>

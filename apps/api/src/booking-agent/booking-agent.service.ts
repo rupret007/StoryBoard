@@ -58,11 +58,14 @@ export class BookingAgentService {
    * own level. Money, contracts, opt-outs, and Pause all always hold for a person.
    * Without the automation service (isolated unit wiring) the agent's own level applies.
    */
-  private async replyDecision(tx: Prisma.TransactionClient, artistId: string, input: ReplyDecisionInput): Promise<ReplyDecision> {
+  private async replyDecision(tx: Prisma.TransactionClient, artistId: string, input: ReplyDecisionInput,
+    text: string, inboundText: string, dates: unknown): Promise<ReplyDecision> {
     if (!this.automation) return { ...evaluateOutboundDecision(input), input };
     const band = await this.automation.decide(artistId, "booking_email_replies", {
       isFinancialOrContractual: typeof input.text === "string" && requiresHumanEscalation(input.text)
-    }, input.now, tx);
+    }, input.now, [{ text, metadata: {
+      inboundText, hasVenue: Boolean(input.target.venueId), hasDate: Array.isArray(dates) && dates.length > 0
+    } }], tx);
     const level = automationChannelLevel(band.settings, "booking_email_replies");
     const autonomyLevel: BookingAgentSettings["autonomyLevel"] = level === "AUTO_WITHIN_RULES" ? "auto_within_limits"
       : level === "DRAFT_ONLY" || input.settings.autonomyLevel === "draft_only" ? "draft_only" : "approve_each";
@@ -482,7 +485,8 @@ export class BookingAgentService {
         else {
           const answerSubject = `Re: ${action.subject}`;
           const answer = this.withCompliance({ subject: answerSubject, body });
-          const decision = await this.replyDecision(tx, artistId, await this.replyInput(tx, action, answer.subject, answer.body, settings, now));
+          const decision = await this.replyDecision(tx, artistId, await this.replyInput(tx, action, answer.subject, answer.body, settings, now),
+            body, message.bodyText ?? message.snippet ?? "", extractedDates);
           if (decision.reasons.includes("human_escalation_required")) escalationReason = "money_or_contract";
           else if (decision.action !== "block") {
             claim = await tx.bookingAgentAction.create({ data: {
@@ -552,7 +556,7 @@ export class BookingAgentService {
         const message = this.withCompliance({ subject, body: plan.body });
         const decision = await this.replyDecision(tx, artistId, {
           ...await this.replyInput(tx, action, message.subject, message.body, settings, at), proposal: plan.proposal
-        });
+        }, plan.body, reply.snippet, reply.extractedDates);
         if (decision.reasons.includes("human_escalation_required")) return escalate("money_or_contract");
         if (decision.action === "block") return escalate(decision.reasons[0] ?? "outbound_blocked");
         const claim = await tx.bookingAgentAction.create({ data: {
@@ -661,7 +665,12 @@ export class BookingAgentService {
         ...(plan && "proposal" in plan ? { proposal: plan.proposal } : {}) };
       const at = now ?? new Date();
       input.now = at;
-      const decision = await this.replyDecision(tx, artistId, input);
+      const decision = await this.replyDecision(tx, artistId, input, body, reply.snippet, reply.extractedDates);
+      if (decision.automation && decision.automation.decision !== "auto_execute") {
+        await this.automation?.recordHeld(tx, artistId, "booking_email_replies", decision.automation, {
+          replyId: reply.id, actionId: id, summary: "Booking reply held for review."
+        });
+      }
       const day = localDay(at, settings.timeZone);
       const save = async (status: BookingAgentReply["status"], data: Prisma.BookingAgentActionUpdateInput) => {
         if (current.status === "planned") await tx.bookingAgentAction.update({
@@ -720,7 +729,7 @@ export class BookingAgentService {
       }
       if (this.automation && decision.automation?.decision === "auto_execute") {
         await this.automation.recordAuto(tx, artistId, "booking_email_replies", {
-          replyId: reply.id, actionId: id, adapterMode: gmail.mode, holdPlaced: Boolean(plan && "hold" in plan && plan.hold),
+          ...decision.automation.score, replyId: reply.id, actionId: id, adapterMode: gmail.mode, holdPlaced: Boolean(plan && "hold" in plan && plan.hold),
           todayAutoCount: decision.automation.todayAutoCount + 1,
           summary: `Auto replied to ${maskEmail(message.to)}${plan && "hold" in plan && plan.hold ? " and held the date" : ""}.`
         }, decision.automation.ruleOwnerId);

@@ -1243,7 +1243,7 @@ test("an uncertain answer commits before the run stops on its inbox failure", as
   assert.equal(calls, 1);
 });
 
-const { evaluateAutomationDecision, defaultBandAutomationSettings } = require("@storyboard/shared");
+const { scoreAutomationCandidate, evaluateAutomationDecision, defaultBandAutomationSettings } = require("@storyboard/shared");
 
 /** Band automation dial stub: the real shared evaluator, an in-memory daily count, no quiet window. */
 function bandAutomation(patch = {}) {
@@ -1251,9 +1251,11 @@ function bandAutomation(patch = {}) {
   const state = { settings: { ...defaultBandAutomationSettings, quietHoursStart: 0, quietHoursEnd: 0, ...patch } };
   return {
     runs, state,
-    async decide(_artistId, channel, flags, at) {
+    async recordHeld() {},
+    async decide(_artistId, channel, flags, at, [candidate]) {
+      const score = scoreAutomationCandidate({ channel, ...candidate });
       const todayAutoCount = runs.filter((run) => run.channel === channel).length + (state.priorRuns ?? 0);
-      return { ...evaluateAutomationDecision({ settings: state.settings, channel, todayAutoCount, now: at, flags }),
+      return { score, ...evaluateAutomationDecision({ ...score, settings: state.settings, channel, todayAutoCount, now: at, flags }),
         settings: state.settings, todayAutoCount, ruleOwnerId: actor.id };
     },
     async recordAuto(_db, id, channel, metadata, ruleOwnerId) {

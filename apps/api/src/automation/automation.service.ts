@@ -13,6 +13,10 @@ import {
   defaultBandAutomationSettings,
   diffAutomationSettings,
   evaluateAutomationDecision,
+  evaluateFollowUpCadence,
+  evaluateShowDayReadinessReminders,
+  scoreAutomationCandidate,
+  type AutomationCandidate,
   isInAutomationQuietHours,
   type AutomationChannel,
   type AutomationDecision,
@@ -30,7 +34,7 @@ import { PrismaService } from "../prisma/prisma.service";
 type Db = PrismaService["client"] | Prisma.TransactionClient;
 
 const SETTINGS_SELECT = {
-  pausedAll: true, bookingEmailRepliesLevel: true, bookingEmailDailyCap: true,
+  minConfidenceScore: true, pausedAll: true, bookingEmailRepliesLevel: true, bookingEmailDailyCap: true,
   socialPostsLevel: true, socialPostsDailyCap: true, socialRepliesLevel: true, socialRepliesDailyCap: true,
   quietHoursStart: true, quietHoursEnd: true, timeZone: true, updatedByOperatorId: true
 } as const;
@@ -40,6 +44,7 @@ const AUTO_ACTION_CHANNEL = new Map<string, AutomationChannel>(
 );
 
 export type AutomationChannelDecision = AutomationDecision & {
+  score: ReturnType<typeof scoreAutomationCandidate>;
   settings: BandAutomationSettings;
   todayAutoCount: number;
   /** Owner who last set the dial. Auto runs act on that owner's standing rule. */
@@ -69,6 +74,9 @@ export class AutomationService {
       ruleOwnerId: row?.updatedByOperatorId ?? null
     };
   }
+
+  previewFollowUp = evaluateFollowUpCadence;
+  previewShowDay = evaluateShowDayReadinessReminders;
 
   /** Start of the band's local day as a UTC instant. */
   dayStart(settings: Pick<BandAutomationSettings, "timeZone">, now: Date): Date {
@@ -112,6 +120,8 @@ export class AutomationService {
       const channel = automationChannels.find((value) => value === metadata.channel) ?? AUTO_ACTION_CHANNEL.get(event.action) ?? null;
       return {
         id: event.id, action: event.action, channel, createdAt: event.createdAt.toISOString(),
+        ...(typeof metadata.confidenceScore === "number" ? { confidenceScore: metadata.confidenceScore } : {}),
+        ...(Array.isArray(metadata.riskReasons) ? { riskReasons: metadata.riskReasons.filter((r): r is string => typeof r === "string") } : {}),
         actorLabel: event.actorLabel, summary: typeof metadata.summary === "string" ? metadata.summary.slice(0, 200) : ""
       };
     });
@@ -161,11 +171,17 @@ export class AutomationService {
    * hold the band lock in `tx` and record the run with `recordAuto` in it.
    */
   async decide(artistId: string, channel: AutomationChannel, flags: AutomationDecisionFlags, now: Date,
-    db: Db = this.prisma.client): Promise<AutomationChannelDecision> {
+    candidates: AutomationCandidate[], db: Db = this.prisma.client): Promise<AutomationChannelDecision> {
     const { settings, ruleOwnerId } = await this.settings(artistId, db);
     const todayAutoCount = automationChannelLevel(settings, channel) === "AUTO_WITHIN_RULES"
       ? (await this.todayCounts(artistId, settings, now, db))[channel] : 0;
-    return { ...evaluateAutomationDecision({ settings, channel, todayAutoCount, now, flags }), settings, todayAutoCount, ruleOwnerId };
+    // Each enabled caption must pass independently, even when another is longer.
+    const scores = (candidates.length ? candidates : [{ text: "" }])
+      .map(candidate => scoreAutomationCandidate({ ...candidate, channel }));
+    const worst = scores.reduce((a, b) => a.confidenceScore <= b.confidenceScore ? a : b);
+    const score = { ...worst, riskReasons: [...new Set(scores.flatMap(item => item.riskReasons))] };
+    const decision = evaluateAutomationDecision({ settings, channel, todayAutoCount, now, flags, ...score });
+    return { ...decision, score, settings, todayAutoCount, ruleOwnerId };
   }
 
   recordAuto(db: Db, artistId: string, channel: AutomationChannel, metadata: Record<string, unknown> & { summary: string },
@@ -184,7 +200,7 @@ export class AutomationService {
     return this.audit.log({
       artistId, aggregateType: AUTOMATION_AUDIT_AGGREGATE, aggregateId: artistId,
       action: AUTOMATION_AUDIT_ACTIONS.held, actorLabel: "Duder (auto within rules)",
-      metadata: { channel, reason: decision.reason, ...metadata }
+      metadata: { channel, reason: decision.reason, ...decision.score, ...metadata }
     }, db);
   }
 

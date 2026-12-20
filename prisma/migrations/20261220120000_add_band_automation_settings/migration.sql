@@ -5,6 +5,7 @@ CREATE TABLE "BandAutomationSettings" (
     "id" TEXT NOT NULL,
     "artistId" TEXT NOT NULL,
     "pausedAll" BOOLEAN NOT NULL DEFAULT false,
+    "minConfidenceScore" INTEGER NOT NULL DEFAULT 85,
     "bookingEmailRepliesLevel" "AutomationLevel" NOT NULL DEFAULT 'APPROVE_FIRST',
     "bookingEmailDailyCap" INTEGER NOT NULL DEFAULT 10,
     "socialPostsLevel" "AutomationLevel" NOT NULL DEFAULT 'APPROVE_FIRST',

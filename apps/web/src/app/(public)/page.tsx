@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BRAND_NAME, BRAND_TAGLINE } from "@storyboard/shared";
+import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/public-brand";
 import { LandingHeader } from "@/components/landing/landing-header";
 import { LandingFooter } from "@/components/landing/landing-footer";
 import { WaitlistInlineForm } from "@/components/landing/waitlist-inline-form";
@@ -98,8 +98,8 @@ export default function LandingPage() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
               Duder reads your bookings, replies, and calendar, tells you what needs attention, and
-              drafts pitches, counters, follow-ups, posts, and replies. You choose how much of that
-              goes out on its own. Every automatic action follows your rules, stays under your daily
+              drafts pitches, counters, follow-ups, posts, and replies. Choose how Duder handles booking replies,
+              social posts and comments. Every automatic action follows your rules, stays under your daily
               caps, and shows up in the activity log.
             </p>
           </div>

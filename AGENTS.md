@@ -24,7 +24,7 @@ Next.js 16 (`16.4.6`), Tailwind CSS 4 (`4.2.2`), NestJS 11 (`11.2.7`), Prisma 7 
 
 ## Guardrails
 
-- **Drafts only / zero auto-send.** Pitches, counters, advance mail, settlement notes, and social posts stay drafts until a person approves them. Do not add an auto-send or auto-post path.
+- **Controlled Automation (Approve First by default).** Every band defaults to `APPROVE_FIRST` across all channels so nothing goes out unsolicited. Band owners may opt into `AUTO_WITHIN_RULES` per channel (booking email replies, social posts, social replies) subject to hard guardrails: daily caps, band-local quiet hours (default 22:00 to 08:00), minimum confidence score (default 85/100), mandatory human escalation holds (financial offers, contracts, disputes, negative sentiment, opt-outs), full audit logging, and one-tap Pause All.
 - **Licenses.** Add dependencies only under permissive OSS licenses: MIT, BSD, Apache-2.0, or ISC.
 - **UI.** Follow `DESIGN.md` tokens. Primary actions, inputs, selects, and phone chrome stay at least 44×44px (`min-h-11`, and `min-w-11` when the control is icon-sized).
 - **Stage Mode.** Persistent shell chrome uses `data-app-chrome`. `[data-stage-view]` hides those nodes and locks body scroll; do not cover the stage with unmarked chrome.

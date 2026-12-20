@@ -27,8 +27,8 @@ const examples: Example[] = [
     scenario: "A venue writes: “Do you have Saturday, June 14 open?”",
     outcomes: {
       draft: { status: "Draft saved", body: "Duder checks your calendar and drafts a reply with your open Saturdays. It sits in drafts until you send it." },
-      approve: { status: "Waiting for your tap", body: "Duder drafts the reply and puts it in Approvals. Tap approve and it goes out from your band inbox." },
-      auto: { status: "Sent inside your rules", body: "Duder confirms June 14 is open, replies, and holds the date on your calendar. You see it in the activity log." }
+      approve: { status: "Waiting for your tap", body: "Duder drafts the reply and puts it in Approvals. Review the response before sending it yourself." },
+      auto: { status: "Simulated reply", body: "Preview a reply confirming June 14 is open and a tentative calendar hold. No live email goes out." }
     },
     hold: "A fee, a contract, or a dispute always waits for you."
   },
@@ -41,7 +41,7 @@ const examples: Example[] = [
       approve: { status: "Waiting for your tap", body: "The captions land in Approvals. Edit if you like, tap approve, and it posts." },
       auto: { status: "Posted inside your rules", body: "The post goes out on its own, up to your daily cap and never during quiet hours." }
     },
-    hold: "Pause all stops every scheduled post in one tap."
+    hold: "Pause all blocks new automatic posts in one tap."
   },
   {
     icon: <MessageCircle className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
@@ -50,18 +50,19 @@ const examples: Example[] = [
     outcomes: {
       draft: { status: "Draft saved", body: "Duder drafts a thank you with your next confirmed date on file." },
       approve: { status: "Waiting for your tap", body: "The reply waits in your inbox. One tap and it’s approved." },
-      auto: { status: "Replied inside your rules", body: "Duder thanks them and shares your next confirmed date right away." }
+      auto: { status: "Simulated reply", body: "Preview a thank-you with your next confirmed date. The comment stays unpublished." }
     },
     hold: "Spam, trolls, complaints, and booking asks still wait for you."
   }
 ];
 
 const guardrails = [
-  "Daily caps on every channel",
+  "Confidence scoring against your minimum",
+  "Daily caps and quiet hours on every channel",
   "Opt-outs are never contacted",
   "Money, contract, and dispute holds",
   "Full audit trail of every action",
-  "Pause all in one tap"
+  "Pause everything in one tap"
 ];
 
 export function AutomationDialShowcase() {
@@ -133,8 +134,8 @@ export function AutomationDialShowcase() {
         </ul>
 
         <div className="mt-6 border-t border-[var(--border)] pt-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">On at every setting</p>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <p className="text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">What keeps automatic actions in check</p>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {guardrails.map((item) => (
               <li key={item} className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
                 <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden />
@@ -142,6 +143,10 @@ export function AutomationDialShowcase() {
               </li>
             ))}
           </ul>
+          <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">
+            Preview smart follow-up timing with your band’s spacing. Replies, bounces and opt-outs stop the sequence.
+            Show-day readiness previews flag missing advance packets, setlists and load-in times at 7 days, 24 hours and 4 hours out.
+          </p>
         </div>
       </div>
     </section>

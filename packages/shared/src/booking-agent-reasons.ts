@@ -8,6 +8,7 @@ export const bookingAgentReasonLabels: Readonly<Record<string, string>> = {
   automation_escalation_hold: "A person must review money, contracts, disputes, or unclear asks.",
   automation_daily_cap_reached: "Today's automatic reply cap is used up.",
   automation_quiet_hours: "It is inside the band's quiet hours.",
+  automation_low_confidence: "Confidence or risk needs your review.",
   automation_invalid_settings: "The band's automation settings could not be read.",
   disabled: "The agent is turned off.",
   inactive: "The agent is off or its kill switch is engaged.",

@@ -1,7 +1,7 @@
 const faqs = [
   {
-    q: "Does Duder send email for me?",
-    a: "Duder prepares drafts. Nothing is sent or posted until a person approves it."
+    q: "Can BandDuder post and reply to emails and social comments for us automatically?",
+    a: "Controlled Automation starts at Approve first. Your owner can choose Draft only or Auto within rules for each channel. Connected social accounts can publish routine posts. Booking email and social comment replies currently simulate delivery. Low scores, money, contracts and disputes wait for review. Daily caps, quiet hours and Pause all apply across channels."
   },
   {
     q: "Who is BandDuder for?",

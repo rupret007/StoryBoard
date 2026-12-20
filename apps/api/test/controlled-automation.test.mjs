@@ -162,18 +162,37 @@ test("decide counts today's auto runs per band and channel, and Pause all halts 
     socialPostsDailyCap: 1, quietHoursStart: 0, quietHoursEnd: 0
   });
   const now = new Date();
-  assert.equal((await service.decide(bandA, "social_posts", {}, now)).decision, "auto_execute");
+  assert.equal((await service.decide(bandA, "social_posts", {}, now, [{ text: "Thanks for coming out!" }])).decision, "auto_execute");
   await service.recordAuto(client, bandA, "social_posts", { summary: "Auto posted." }, owner.id);
-  const capped = await service.decide(bandA, "social_posts", {}, now);
+  const capped = await service.decide(bandA, "social_posts", {}, now, [{ text: "Thanks for coming out!" }]);
   assert.deepEqual([capped.decision, capped.reason, capped.todayAutoCount], ["require_approval", "daily_cap_reached", 1]);
-  assert.equal((await service.decide(bandA, "social_replies", {}, now)).decision, "auto_execute", "caps are per channel");
-  assert.equal((await service.decide(bandB, "social_replies", {}, now)).reason, "approve_first", "other bands stay on defaults");
+  assert.equal((await service.decide(bandA, "social_replies", {}, now, [{ text: "Thanks for coming out!" }])).decision, "auto_execute", "caps are per channel");
+  assert.equal((await service.decide(bandB, "social_replies", {}, now, [{ text: "Thanks for coming out!" }])).reason, "approve_first", "other bands stay on defaults");
   await controller.pause(owner, req(bandA), bandA);
   for (const channel of ["booking_email_replies", "social_posts", "social_replies"]) {
-    assert.deepEqual((({ decision, reason }) => ({ decision, reason }))(await service.decide(bandA, channel, {}, now)),
+    assert.deepEqual((({ decision, reason }) => ({ decision, reason }))(await service.decide(bandA, channel, {}, now, [{ text: "Thanks for coming out!" }])),
       { decision: "require_approval", reason: "automation_paused" });
   }
   const view = await controller.get(owner, req(bandA), bandA);
   assert.equal(view.today.social_posts, 1);
   assert.equal(view.recent[1].channel, "social_posts");
+});
+
+test("the weakest caption and incoming comment both affect the audit preview", async () => {
+  const { service, controller, client } = fixture();
+  await controller.patch(owner, req(bandA), bandA, {
+    socialPostsLevel: "AUTO_WITHIN_RULES", socialRepliesLevel: "AUTO_WITHIN_RULES",
+    minConfidenceScore: 90, quietHoursStart: 0, quietHoursEnd: 0
+  });
+  for (const [channel, candidates, reason] of [
+    ["social_posts", [{ text: "Thanks for coming out!" }, { text: "See you soon!" }], "limited_context"],
+    ["social_replies", [{ text: "Thanks for coming out!", metadata: { inboundText: "Verify your account" } }], "spam_or_phishing"]
+  ]) {
+    const decision = await service.decide(bandA, channel, {}, new Date(), candidates);
+    assert.equal(decision.reason, "low_confidence");
+    await service.recordHeld(client, bandA, channel, decision, { summary: "Held for review." });
+    const [recent] = (await controller.get(owner, req(bandA), bandA)).recent;
+    assert.deepEqual(recent.riskReasons, [reason]);
+    assert.equal(recent.confidenceScore, decision.score.confidenceScore);
+  }
 });
