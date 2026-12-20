@@ -1,5 +1,5 @@
 import { Badge, MetricStat, PageHeader, SurfaceCard } from "@storyboard/ui";
-import { serverApiFetch } from "@/lib/api-server";
+import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { ClosedDisclosure } from "@/components/closed-disclosure";
 import { GetStartedCard } from "@/components/first-run-checklist";
 import { getSetupStatus } from "@/lib/setup-status";
@@ -38,12 +38,6 @@ import { NetworkingLeadsCard, type NetworkingLeadList } from "./networking-leads
 import { WhatsWorkingCard, type WhatsWorkingView } from "./whats-working-card";
 import { WhoWePitched } from "./who-we-pitched";
 
-type TodayMemberships = {
-  currentArtistId: string | null;
-  memberships: { artistId: string; artistName: string }[];
-  operator?: { id?: string | null } | null;
-};
-
 export default async function DashboardPage() {
   let stats: DashboardStats | null = null;
   let tasks: Task[] = [];
@@ -69,20 +63,24 @@ export default async function DashboardPage() {
   let dashboardLoadError = false;
   let bandNames: string[] = [];
   try {
-    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult, todayResult, membershipsResult, networkResult] =
-      await Promise.allSettled([
-        serverApiFetch<DashboardStats>("/dashboard/stats", { cache: "no-store" }),
-        serverApiFetch<Task[]>("/tasks", { cache: "no-store" }),
-        serverApiFetch<WeeklySummary>("/weekly-summary", { cache: "no-store" }),
-        serverApiFetch<DashboardInsights>("/dashboard/insights", {
-          cache: "no-store"
-        }),
-        getSetupStatus(),
-        serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store" }),
-        serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store" }),
-        serverApiFetch<TodayMemberships>("/auth/me", { cache: "no-store" }),
-        serverApiFetch<NetworkingLeadList>("/networking/connections?view=leads&limit=3", { cache: "no-store" })
-      ]);
+    const access = await serverBandAccess();
+    activeBandId = access.artistId;
+    bandNames = access.memberships.map(({ artistName }) => artistName);
+    const options = { cache: "no-store" as const, artistId: activeBandId };
+    const [statsResult, tasksResult, summaryResult, insightsResult, setupResult, bandWeekResult,
+      todayResult, networkResult, workingResult, campaignResult, eventsResult] = await Promise.allSettled([
+      serverApiFetch<DashboardStats>("/dashboard/stats", options),
+      serverApiFetch<Task[]>("/tasks", options),
+      serverApiFetch<WeeklySummary>("/weekly-summary", options),
+      serverApiFetch<DashboardInsights>("/dashboard/insights", options),
+      access.isOwner ? getSetupStatus(access) : null,
+      serverApiFetch<DashboardBandWeek>("/dashboard/band-week", options),
+      serverApiFetch<ManagerToday>("/manager/today", options),
+      serverApiFetch<NetworkingLeadList>("/networking/connections?view=leads&limit=3", options),
+      serverApiFetch<WhatsWorkingView>("/manager/today/whats-working", options),
+      serverApiFetch<BookingCampaign[]>("/booking-campaigns", options),
+      serverApiFetch<unknown>("/events", options)
+    ]);
     if (statsResult.status === "fulfilled") stats = statsResult.value;
     else statsLoadError = true;
     if (tasksResult.status === "fulfilled") tasks = tasksResult.value;
@@ -93,131 +91,47 @@ export default async function DashboardPage() {
     else insightsLoadError = true;
     if (setupResult.status === "fulfilled") setupStatus = setupResult.value;
     if (bandWeekResult.status === "fulfilled") bandWeek = bandWeekResult.value;
-    if (todayResult.status === "fulfilled") today = todayResult.value;
-    else todayLoadError = true;
+    if (todayResult.status === "fulfilled" && todayResult.value.artistId === activeBandId) {
+      const list = todayResult.value;
+      today = { ...list, scope: {
+        activeArtistId: activeBandId,
+        bands: [{ artistId: activeBandId, artistName: access.artistName, list }],
+        contextUnavailable: false,
+        operatorId: access.operatorId
+      } };
+    } else todayLoadError = true;
     if (networkResult.status === "fulfilled") networkLeads = networkResult.value;
     else networkLoadError = true;
+    if (workingResult.status === "fulfilled" && workingResult.value?.artistId === activeBandId) {
+      whatsWorking = workingResult.value;
+    } else whatsWorkingLoadError = true;
+    if (campaignResult.status === "fulfilled" && Array.isArray(campaignResult.value)) pitches = campaignResult.value;
+    else pitchesLoadError = true;
 
-    if (membershipsResult.status === "fulfilled" && Array.isArray(membershipsResult.value.memberships)) {
-      const { memberships, currentArtistId, operator } = membershipsResult.value;
-      bandNames = memberships.flatMap((membership) => {
-        const name = typeof membership.artistName === "string" ? membership.artistName.trim() : "";
-        return name ? [name] : [];
-      });
-      const activeArtistId = memberships.find(({ artistId }) => artistId === currentArtistId)?.artistId
-        ?? memberships[0]?.artistId ?? null;
-      const bandResults = await Promise.allSettled(memberships.map(async ({ artistId }) =>
-        today?.artistId === artistId
-          ? today
-          : serverApiFetch<ManagerToday>("/manager/today", { cache: "no-store", artistId })
-      ));
-      const scopedToday = memberships.map((membership, index) => {
-        const result = bandResults[index];
-        const list = result?.status === "fulfilled" ? result.value : null;
-        return { ...membership, list: list?.artistId === membership.artistId ? list : null };
-      });
-      const first = scopedToday.find((band) => band.list)?.list;
-      if (first) {
-        today = { ...first, scope: {
-          activeArtistId,
-          bands: scopedToday,
-          contextUnavailable: false,
-          operatorId: typeof operator?.id === "string" ? operator.id : null
-        } };
-        todayLoadError = false;
-      } else {
-        today = null;
-        todayLoadError = true;
-      }
-      const weekResults = await Promise.allSettled(memberships.map(({ artistId }) =>
-        serverApiFetch<DashboardBandWeek>("/dashboard/band-week", { cache: "no-store", artistId })
-      ));
-      nextShows = memberships.flatMap((membership, index) => {
-        const result = weekResults[index];
-        const show = result?.status === "fulfilled" ? result.value.nextShow : null;
-        if (!show?.id || !show.startsAt) return [];
-        return [{
-          artistId: membership.artistId,
-          artistName: membership.artistName,
-          id: show.id,
-          title: show.title,
-          startsAt: show.startsAt,
-          timezone: show.timezone,
-          locationName: show.locationName,
-          status: show.status,
-          ...showReadinessTiming(show)
-        }];
-      });
-    } else if (today) {
-      today = { ...today, scope: {
-        activeArtistId: today.artistId,
-        bands: [{ artistId: today.artistId, list: today, artistName: "" }],
-        contextUnavailable: true
-      } };
-    }
-    if (nextShows.length === 0 && bandWeek?.nextShow?.id && bandWeek.nextShow.startsAt && today?.artistId) {
-      const show = bandWeek.nextShow;
+    const next = bandWeek?.nextShow;
+    if (next?.id && next.startsAt) {
       nextShows = [{
-        artistId: today.artistId,
-        artistName: "",
-        id: show.id,
-        title: show.title,
-        startsAt: show.startsAt,
-        timezone: show.timezone,
-        locationName: show.locationName,
-        status: show.status,
-        ...showReadinessTiming(show)
+        artistId: activeBandId, artistName: access.artistName, id: next.id,
+        title: next.title, startsAt: next.startsAt, timezone: next.timezone,
+        locationName: next.locationName, status: next.status, ...showReadinessTiming(next)
       }];
     }
-    // What's working is read for the active band by id. The Today list above can
-    // come from another band, so the answer must echo the band it was asked for.
-    const whatsWorkingBand = today?.scope?.activeArtistId ?? today?.artistId ?? null;
-    activeBandId = whatsWorkingBand;
-    const whatsWorkingRequest = whatsWorkingBand
-      ? serverApiFetch<WhatsWorkingView>("/manager/today/whats-working", { cache: "no-store", artistId: whatsWorkingBand })
-        .then((snapshot) => (snapshot?.artistId === whatsWorkingBand ? snapshot : null), () => null)
-      : Promise.resolve(null);
-    try {
-      const activeArtistId = today?.scope?.activeArtistId ?? today?.artistId ?? null;
-      const listed = activeArtistId
-        ? await Promise.allSettled([
-          serverApiFetch<unknown>("/events", { cache: "no-store", artistId: activeArtistId })
-        ])
-        : [];
-      const show = pickNextShowForReadiness([
-        ...nextShows,
-        ...inProgressReadinessShows(listed[0] ? settledData(listed[0]) : null, activeArtistId ?? "")
-      ], activeArtistId);
-      if (show) {
-        const options = { cache: "no-store" as const, artistId: show.artistId };
-        const [eventResult, songsResult, dealsResult] = await Promise.allSettled([
-          serverApiFetch<unknown>(`/events/${encodeURIComponent(show.id)}`, options),
-          serverApiFetch<unknown>("/songs", options),
-          serverApiFetch<unknown>("/deals", options)
-        ]);
-        readiness = buildNextShowReadiness({
-          show,
-          event: settledData(eventResult),
-          songs: settledData(songsResult),
-          deals: settledData(dealsResult)
-        });
-      }
-    } catch {
-      readiness = null;
-    }
-    if (whatsWorkingBand) {
-      const campaignRequest = serverApiFetch<BookingCampaign[]>("/booking-campaigns", {
-        cache: "no-store",
-        artistId: whatsWorkingBand
-      }).then((rows) => (Array.isArray(rows) ? rows : null), () => null);
-      const [working, campaignRows] = await Promise.all([whatsWorkingRequest, campaignRequest]);
-      whatsWorking = working;
-      whatsWorkingLoadError = whatsWorking === null;
-      pitches = campaignRows;
-      pitchesLoadError = campaignRows === null;
+    const show = pickNextShowForReadiness([
+      ...nextShows, ...inProgressReadinessShows(settledData(eventsResult), activeBandId)
+    ], activeBandId);
+    if (show) {
+      const [eventResult, songsResult, dealsResult] = await Promise.allSettled([
+        serverApiFetch<unknown>(`/events/${encodeURIComponent(show.id)}`, options),
+        serverApiFetch<unknown>("/songs", options),
+        serverApiFetch<unknown>("/deals", options)
+      ]);
+      readiness = buildNextShowReadiness({
+        show, event: settledData(eventResult), songs: settledData(songsResult), deals: settledData(dealsResult)
+      });
     }
   } catch {
     dashboardLoadError = true;
+    todayLoadError = true;
     networkLoadError = true;
     pitchesLoadError = true;
   }
@@ -241,13 +155,12 @@ export default async function DashboardPage() {
       <div className="space-y-6" data-testid="dashboard-api-unavailable">
         <PageHeader
           title="Home"
-          description="What needs you, the next show, and who you pitched."
+          description="What needs you and what’s coming up."
         />
         {setupCard}
         <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
         {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
         <ComingUpCard week={bandWeek} />
-        <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
         <SurfaceCard elevated className="border-amber-500/20 bg-amber-950/20">
           <div className="flex gap-3">
             <CircleAlert className="h-5 w-5 shrink-0 text-amber-400" />
@@ -278,17 +191,16 @@ export default async function DashboardPage() {
       ]
     : [];
   return (
-    <div className="space-y-10" data-testid="dashboard-loaded">
+    <div className="space-y-5" data-testid="dashboard-loaded">
       <PageHeader
         title="Home"
-        description="What needs you, the next show, and who you pitched."
+        description="What needs you and what’s coming up."
       />
 
       {setupCard}
       <TodayCard today={today} loadError={todayLoadError} nextShows={nextShows} />
       {readiness ? <NextShowReadiness model={readiness} /> : <NextShowEmpty />}
       <ComingUpCard week={bandWeek} />
-      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
 
       {approvalAttention && approvalAttention.needsReconciliation > 0 ? (
         <SurfaceCard elevated className="border-red-500/30 bg-red-500/5">
@@ -311,6 +223,7 @@ export default async function DashboardPage() {
       ) : null}
 
       <ClosedDisclosure title="More numbers & tools" testId="home-more-tools" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-1)] px-4 py-1" panelClassName="space-y-8 pb-4">
+      <WhoWePitched campaigns={pitches} loadError={pitchesLoadError} bandKnown={Boolean(activeBandId)} />
       <NetworkingLeadsCard list={networkLeads} loadError={networkLoadError} />
       {whatsWorking || whatsWorkingLoadError ? <WhatsWorkingCard snapshot={whatsWorking} loadError={whatsWorkingLoadError} /> : null}
       <BandmateQuickStart bands={bandNames} />

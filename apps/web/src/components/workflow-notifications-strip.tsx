@@ -101,9 +101,6 @@ export function WorkflowNotificationsStrip({ artistId }: { artistId: string }) {
         <button type="button" className="sb-btn-ghost min-h-11 px-2 text-[11px]" onClick={() => void retry()}>
           Retry
         </button>
-        <a href="/notifications" className="underline">
-          Open Notifications
-        </a>
       </div>
     );
   }

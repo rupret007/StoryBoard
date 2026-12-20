@@ -199,7 +199,7 @@ test("a viewer can read and cannot record, draft, or approve", () => {
 });
 
 test("Social hub renders the inbox and Manager keeps one status link", () => {
-  const manager = readFileSync(new URL("../src/app/(app)/manager/page.tsx", import.meta.url), "utf8");
+  const manager = readFileSync(new URL("../src/app/(app)/duder/page.tsx", import.meta.url), "utf8");
   const hub = readFileSync(new URL("../src/app/(app)/social/social-hub.tsx", import.meta.url), "utf8");
   assert.match(manager, /SocialStatusLinkCard/);
   assert.doesNotMatch(manager, /SocialInboxCard/);

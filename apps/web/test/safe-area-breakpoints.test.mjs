@@ -16,7 +16,6 @@ test("phone media queries are the exact complement of Tailwind lg", () => {
     assert.match(read(file), /matchMedia\("\(min-width: 64rem\)"\)/, file);
     assert.match(read(file), /setPhone\(!query\.matches\)/, file);
   }
-  assert.match(read("components/ask-manager-drawer.tsx"), /hidden lg:contents/);
 });
 
 test("no source file uses a 1023px max-width query or a not() media query", () => {
@@ -28,7 +27,6 @@ test("no source file uses a 1023px max-width query or a not() media query", () =
 
 test("phone chrome pads for the device safe areas", () => {
   assert.match(read("components/band-tab-bar.tsx"), /pb-\[env\(safe-area-inset-bottom\)\]/);
-  assert.match(read("components/app-shell.tsx"), /pb-\[calc\(9rem\+env\(safe-area-inset-bottom\)\)\]/);
   assert.match(read("components/app-shell.tsx"), /pb-\[calc\(5rem\+env\(safe-area-inset-bottom\)\)\]/);
   assert.match(read("components/app-sidebar.tsx"), /pt-\[max\(0\.5rem,env\(safe-area-inset-top\)\)\]/);
   assert.match(read("app/layout.tsx"), /viewportFit: "cover"/);

@@ -123,7 +123,7 @@ test("the pre-launch card keeps both bands at equal priority and separates readi
 });
 
 test("Manager renders the pre-launch card and the snapshot form can name a site code", () => {
-  const page = readFileSync(new URL("../src/app/(app)/manager/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../src/app/(app)/duder/page.tsx", import.meta.url), "utf8");
   assert.match(page, /SocialStatusLinkCard key=\{`\$\{activeArtistId\}-social`\} artistId=\{activeArtistId\}/);
   assert.doesNotMatch(page, /PrelaunchAnalyticsCard/);
   const { SocialWeeklyPlanView } = loadWebModule("../src/app/(app)/manager/social-weekly-plan-card.tsx", {

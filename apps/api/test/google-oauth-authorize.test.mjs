@@ -63,7 +63,7 @@ function makeController() {
       }
     },
     { configured: () => true },
-    { assertMembership: async () => undefined },
+    { resolveArtistId: async () => undefined },
     { assertOwner: async () => undefined },
     new OAuthPkceStore(config({})).useClient(memoryPkceRedis())
   );
@@ -105,7 +105,7 @@ test("browser Gmail connect failures return to StoryBoard and API callers keep t
       { provide: ConfigService, useValue: config(configValues) },
       { provide: PrismaService, useValue: { client: { artist: { findUnique: async () => ({ id: "band-a" }) } } } },
       { provide: SecretBox, useValue: { configured: () => false } },
-      { provide: MembershipService, useValue: { assertMembership: async () => {} } },
+      { provide: MembershipService, useValue: { resolveArtistId: async () => {} } },
       { provide: RolePolicyService, useValue: { assertOwner: async (id) => {
         if (id !== "owner") throw new ForbiddenException("Owner only");
       } } },

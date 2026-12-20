@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import "dotenv/config";
 import pg from "pg";
+import { artistChecks, schemaModels } from "./artist-audit-checks.mjs";
 
 const { Client } = pg;
 
@@ -10,66 +11,14 @@ if (!connectionString) {
   process.exit(1);
 }
 
+const models = schemaModels();
+const generated = artistChecks(models);
+const scopedCount = Object.values(models).filter((model) => model.fields.some((field) => field.name === "artistId")).length;
+console.log(`Checking ${scopedCount} models with artistId and ${generated.length - scopedCount} direct band relationships`);
+
+// Preserve indirect ownership, graph invariants, JSON links and membership checks.
 const checks = [
-  {
-    relation: "Contact → Venue",
-    query: `
-      SELECT c."id" AS "recordId", c."artistId" AS "recordArtistId",
-             c."venueId" AS "relatedId", v."artistId" AS "relatedArtistId"
-      FROM "Contact" c
-      INNER JOIN "Venue" v ON v."id" = c."venueId"
-      WHERE c."artistId" <> v."artistId"
-      ORDER BY c."id";
-    `
-  },
-  {
-    relation: "BookingOpportunity → Venue",
-    query: `
-      SELECT b."id" AS "recordId", b."artistId" AS "recordArtistId",
-             b."venueId" AS "relatedId", v."artistId" AS "relatedArtistId"
-      FROM "BookingOpportunity" b
-      INNER JOIN "Venue" v ON v."id" = b."venueId"
-      WHERE b."artistId" <> v."artistId"
-      ORDER BY b."id";
-    `
-  },
-  {
-    relation: "Task → BookingOpportunity",
-    query: `
-      SELECT t."id" AS "recordId", t."artistId" AS "recordArtistId",
-             t."opportunityId" AS "relatedId", b."artistId" AS "relatedArtistId"
-      FROM "Task" t
-      INNER JOIN "BookingOpportunity" b ON b."id" = t."opportunityId"
-      WHERE t."artistId" <> b."artistId"
-      ORDER BY t."id";
-    `
-  },
-  {
-    relation: "Task → BandMember",
-    query: `
-      SELECT t."id" AS "recordId", t."artistId" AS "recordArtistId",
-             t."bandMemberId" AS "relatedId", m."artistId" AS "relatedArtistId"
-      FROM "Task" t
-      INNER JOIN "BandMember" m ON m."id" = t."bandMemberId"
-      WHERE t."artistId" <> m."artistId"
-      ORDER BY t."id";
-    `
-  },
-  {
-    relation: "TaskDependency → dependent and prerequisite Tasks",
-    query: `
-      SELECT d."id" AS "recordId", d."artistId" AS "recordArtistId",
-             CONCAT(d."taskId", ' -> ', d."prerequisiteTaskId") AS "relatedId",
-             CONCAT(t."artistId", ' -> ', p."artistId") AS "relatedArtistId"
-      FROM "TaskDependency" d
-      INNER JOIN "Task" t ON t."id" = d."taskId"
-      INNER JOIN "Task" p ON p."id" = d."prerequisiteTaskId"
-      WHERE d."artistId" <> t."artistId"
-         OR d."artistId" <> p."artistId"
-         OR t."artistId" <> p."artistId"
-      ORDER BY d."id";
-    `
-  },
+  ...generated,
   {
     relation: "TaskDependency graph cycles",
     query: `
@@ -108,105 +57,6 @@ const checks = [
     `
   },
   {
-    relation: "BandMemberCheckIn → BandMember",
-    query: `
-      SELECT c."id" AS "recordId", c."artistId" AS "recordArtistId",
-             c."bandMemberId" AS "relatedId", m."artistId" AS "relatedArtistId"
-      FROM "BandMemberCheckIn" c
-      INNER JOIN "BandMember" m ON m."id" = c."bandMemberId"
-      WHERE c."artistId" <> m."artistId"
-      ORDER BY c."id";
-    `
-  },
-  {
-    relation: "BookingProspect → Venue",
-    query: `
-      SELECT p."id" AS "recordId", p."artistId" AS "recordArtistId",
-             p."venueId" AS "relatedId", v."artistId" AS "relatedArtistId"
-      FROM "BookingProspect" p
-      INNER JOIN "Venue" v ON v."id" = p."venueId"
-      WHERE p."artistId" <> v."artistId"
-      ORDER BY p."id";
-    `
-  },
-  {
-    relation: "BookingProspect → Contact",
-    query: `
-      SELECT p."id" AS "recordId", p."artistId" AS "recordArtistId",
-             p."contactId" AS "relatedId", c."artistId" AS "relatedArtistId"
-      FROM "BookingProspect" p
-      INNER JOIN "Contact" c ON c."id" = p."contactId"
-      WHERE p."artistId" <> c."artistId"
-      ORDER BY p."id";
-    `
-  },
-  {
-    relation: "BookingProspect → BookingOpportunity",
-    query: `
-      SELECT p."id" AS "recordId", p."artistId" AS "recordArtistId",
-             p."opportunityId" AS "relatedId", b."artistId" AS "relatedArtistId"
-      FROM "BookingProspect" p
-      INNER JOIN "BookingOpportunity" b ON b."id" = p."opportunityId"
-      WHERE p."artistId" <> b."artistId"
-      ORDER BY p."id";
-    `
-  },
-  {
-    relation: "BookingProspect → BookingMarketSprint",
-    query: `
-      SELECT p."id" AS "recordId", p."artistId" AS "recordArtistId",
-             p."marketSprintId" AS "relatedId", s."artistId" AS "relatedArtistId"
-      FROM "BookingProspect" p
-      INNER JOIN "BookingMarketSprint" s ON s."id" = p."marketSprintId"
-      WHERE p."artistId" <> s."artistId"
-      ORDER BY p."id";
-    `
-  },
-  {
-    relation: "BookingCampaign → BookingMarketSprint",
-    query: `
-      SELECT k."id" AS "recordId", k."artistId" AS "recordArtistId",
-             k."marketSprintId" AS "relatedId", s."artistId" AS "relatedArtistId"
-      FROM "BookingCampaign" k
-      INNER JOIN "BookingMarketSprint" s ON s."id" = k."marketSprintId"
-      WHERE k."artistId" <> s."artistId"
-      ORDER BY k."id";
-    `
-  },
-  {
-    relation: "BookingCampaign → ApprovalRequest",
-    query: `
-      SELECT k."id" AS "recordId", k."artistId" AS "recordArtistId",
-             k."approvalRequestId" AS "relatedId", a."artistId" AS "relatedArtistId"
-      FROM "BookingCampaign" k
-      INNER JOIN "ApprovalRequest" a ON a."id" = k."approvalRequestId"
-      WHERE k."artistId" <> a."artistId"
-      ORDER BY k."id";
-    `
-  },
-  {
-    relation: "ApprovalRequest → BookingOpportunity",
-    query: `
-      SELECT a."id" AS "recordId", a."artistId" AS "recordArtistId",
-             a."opportunityId" AS "relatedId", b."artistId" AS "relatedArtistId"
-      FROM "ApprovalRequest" a
-      INNER JOIN "BookingOpportunity" b ON b."id" = a."opportunityId"
-      WHERE a."artistId" <> b."artistId"
-      ORDER BY a."id";
-    `
-  },
-  {
-    relation: "ApprovalRequest → BandEvent",
-    query: `
-      SELECT a."id" AS "recordId", a."artistId" AS "recordArtistId",
-             a."eventId" AS "relatedId", e."artistId" AS "relatedArtistId"
-      FROM "ApprovalRequest" a
-      INNER JOIN "BandEvent" e ON e."id" = a."eventId"
-      WHERE a."artistId" <> e."artistId"
-      ORDER BY a."id";
-    `
-  },
-  {
     relation: "ApprovalRequest → ManagerRecommendation",
     query: `
       SELECT a."id" AS "recordId", a."artistId" AS "recordArtistId",
@@ -216,17 +66,6 @@ const checks = [
       INNER JOIN "ManagerRun" run ON run."id" = r."managerRunId"
       WHERE a."artistId" <> run."artistId"
       ORDER BY a."id";
-    `
-  },
-  {
-    relation: "ApprovalReconciliation → ApprovalRequest",
-    query: `
-      SELECT r."id" AS "recordId", r."artistId" AS "recordArtistId",
-             r."approvalId" AS "relatedId", a."artistId" AS "relatedArtistId"
-      FROM "ApprovalReconciliation" r
-      INNER JOIN "ApprovalRequest" a ON a."id" = r."approvalId"
-      WHERE r."artistId" <> a."artistId"
-      ORDER BY r."id";
     `
   },
   {
@@ -307,26 +146,6 @@ const checks = [
     `
   },
   {
-    relation: "BandEvent → artist-owned records",
-    query: `
-      SELECT e."id" AS "recordId", e."artistId" AS "recordArtistId",
-             COALESCE(e."opportunityId", e."venueId", e."contactId", e."projectId", e."setlistId") AS "relatedId",
-             COALESCE(o."artistId", v."artistId", c."artistId", p."artistId", s."artistId") AS "relatedArtistId"
-      FROM "BandEvent" e
-      LEFT JOIN "BookingOpportunity" o ON o."id" = e."opportunityId"
-      LEFT JOIN "Venue" v ON v."id" = e."venueId"
-      LEFT JOIN "Contact" c ON c."id" = e."contactId"
-      LEFT JOIN "ArtistProject" p ON p."id" = e."projectId"
-      LEFT JOIN "Setlist" s ON s."id" = e."setlistId"
-      WHERE (o."id" IS NOT NULL AND e."artistId" <> o."artistId")
-         OR (v."id" IS NOT NULL AND e."artistId" <> v."artistId")
-         OR (c."id" IS NOT NULL AND e."artistId" <> c."artistId")
-         OR (p."id" IS NOT NULL AND e."artistId" <> p."artistId")
-         OR (s."id" IS NOT NULL AND e."artistId" <> s."artistId")
-      ORDER BY e."id";
-    `
-  },
-  {
     relation: "EventScheduleItem → BandEvent",
     query: `
       SELECT s."id" AS "recordId", e."artistId" AS "recordArtistId",
@@ -348,54 +167,6 @@ const checks = [
       LEFT JOIN "Song" s ON s."id" = i."songId"
       WHERE i."songId" IS NOT NULL
         AND (s."id" IS NULL OR l."artistId" <> s."artistId")
-      ORDER BY i."id";
-    `
-  },
-  {
-    relation: "Task → event, project, and initiative",
-    query: `
-      SELECT t."id" AS "recordId", t."artistId" AS "recordArtistId",
-             COALESCE(t."eventId", t."projectId", t."initiativeId") AS "relatedId",
-             COALESCE(e."artistId", p."artistId", i."artistId") AS "relatedArtistId"
-      FROM "Task" t
-      LEFT JOIN "BandEvent" e ON e."id" = t."eventId"
-      LEFT JOIN "ArtistProject" p ON p."id" = t."projectId"
-      LEFT JOIN "ManagerInitiative" i ON i."id" = t."initiativeId"
-      WHERE (e."id" IS NOT NULL AND t."artistId" <> e."artistId")
-         OR (p."id" IS NOT NULL AND t."artistId" <> p."artistId")
-         OR (i."id" IS NOT NULL AND t."artistId" <> i."artistId")
-      ORDER BY t."id";
-    `
-  },
-  {
-    relation: "DealOffer → event, opportunity, and contact",
-    query: `
-      SELECT d."id" AS "recordId", d."artistId" AS "recordArtistId",
-             COALESCE(d."eventId", d."opportunityId", d."contactId") AS "relatedId",
-             COALESCE(e."artistId", o."artistId", c."artistId") AS "relatedArtistId"
-      FROM "DealOffer" d
-      LEFT JOIN "BandEvent" e ON e."id" = d."eventId"
-      LEFT JOIN "BookingOpportunity" o ON o."id" = d."opportunityId"
-      LEFT JOIN "Contact" c ON c."id" = d."contactId"
-      WHERE (e."id" IS NOT NULL AND d."artistId" <> e."artistId")
-         OR (o."id" IS NOT NULL AND d."artistId" <> o."artistId")
-         OR (c."id" IS NOT NULL AND d."artistId" <> c."artistId")
-      ORDER BY d."id";
-    `
-  },
-  {
-    relation: "Invoice and PaymentRecord → artist-owned records",
-    query: `
-      SELECT i."id" AS "recordId", i."artistId" AS "recordArtistId",
-             COALESCE(i."dealOfferId", i."eventId", p."invoiceId") AS "relatedId",
-             COALESCE(d."artistId", e."artistId", p."artistId") AS "relatedArtistId"
-      FROM "Invoice" i
-      LEFT JOIN "DealOffer" d ON d."id" = i."dealOfferId"
-      LEFT JOIN "BandEvent" e ON e."id" = i."eventId"
-      LEFT JOIN "PaymentRecord" p ON p."invoiceId" = i."id"
-      WHERE (d."id" IS NOT NULL AND i."artistId" <> d."artistId")
-         OR (e."id" IS NOT NULL AND i."artistId" <> e."artistId")
-         OR (p."id" IS NOT NULL AND i."artistId" <> p."artistId")
       ORDER BY i."id";
     `
   },
@@ -511,20 +282,6 @@ const checks = [
       ORDER BY n."id";
     `
   },
-  {
-    relation: "Agreement → deal and template",
-    query: `
-      SELECT a."id" AS "recordId", a."artistId" AS "recordArtistId",
-             COALESCE(a."dealOfferId", a."templateId") AS "relatedId",
-             COALESCE(d."artistId", t."artistId") AS "relatedArtistId"
-      FROM "Agreement" a
-      INNER JOIN "DealOffer" d ON d."id" = a."dealOfferId"
-      LEFT JOIN "DocumentTemplate" t ON t."id" = a."templateId"
-      WHERE a."artistId" <> d."artistId"
-         OR (t."id" IS NOT NULL AND a."artistId" <> t."artistId")
-      ORDER BY a."id";
-    `
-  }
 ];
 
 const client = new Client({ connectionString });
@@ -532,24 +289,9 @@ let issueCount = 0;
 
 try {
   await client.connect();
+  await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   for (const check of checks) {
-    let result;
-    try {
-      result = await client.query(check.query);
-    } catch (error) {
-      if (
-        error.code === "42P01" &&
-        typeof error.message === "string" &&
-        /relation "([^"]+)" does not exist/.test(error.message)
-      ) {
-        const [, missingRelation] = error.message.match(/relation "([^"]+)" does not exist/) ?? [];
-        console.warn(
-          `${check.relation}: skipped (table ${missingRelation ?? "unknown"} missing in this database)`
-        );
-        continue;
-      }
-      throw error;
-    }
+    const result = await client.query(check.query);
     if (result.rows.length === 0) {
       console.log(`${check.relation}: no integrity issues`);
       continue;
@@ -562,6 +304,7 @@ try {
   await client.end().catch(() => undefined);
 }
 
+console.log(`Relationship audit: ${issueCount} mismatched rows across ${checks.length} checks`);
 if (issueCount > 0) {
   console.error(
     "No data was changed. Resolve these records deliberately before release."

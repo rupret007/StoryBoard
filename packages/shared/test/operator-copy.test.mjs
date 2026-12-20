@@ -30,12 +30,9 @@ test("S05 command helper is one human sentence and keeps the silent-send fence",
   assert.doesNotMatch(commandBar, /POST \/commands\/execute/);
   assert.match(commandBar, /disabled=\{loading \|\| !text\.trim\(\)\}/);
   const shell = source("apps/web/src/components/app-shell.tsx");
-  // The pinned desktop dock is now one command row (status strips scroll with the page),
-  // so main keeps a bottom gutter instead of the old lg:pb-80 spacer for the tall dock.
-  // The gutter is tall enough to scroll content clear of the floating Ask Manager button.
-  assert.match(shell, /<main id="main"[^>]*\bpb-\[calc\(9rem\+env\(safe-area-inset-bottom\)\)\]/);
-  assert.match(shell, /data-testid="workspace-command-panel"[^>]*lg:sticky lg:bottom-0[^]*?<CommandDock\b/);
-  assert.match(source("apps/web/src/components/command-dock.tsx"), /<CommandBar\b/);
+  assert.match(shell, /<main id="main"[^>]*pb-\[calc\(5rem\+env\(safe-area-inset-bottom\)\)\]/);
+  assert.match(shell, /<CommandPalette/);
+  assert.doesNotMatch(shell, /CommandDock|workspace-command-panel/);
   assert.match(shell, /id="main"/);
 });
 

@@ -1,3 +1,5 @@
+import { WorkflowNotificationsStrip } from "@/components/workflow-notifications-strip";
+import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { NotificationsClient } from "@/app/(app)/notifications/notifications-client";
 import { EmptyState, PageHeader } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
@@ -12,7 +14,7 @@ type AuthMeResponse = {
   currentArtistId: string | null;
 };
 
-export default async function NotificationsPage() {
+export default async function SettingsPage() {
   let me: AuthMeResponse | null = null;
   try {
     me = await serverApiFetch<AuthMeResponse>("/auth/me", {
@@ -21,7 +23,7 @@ export default async function NotificationsPage() {
   } catch {
     return (
       <div className="space-y-8">
-        <PageHeader title="Notifications" description="Telegram and escalation settings for this band." />
+        <PageHeader title="Settings" description="Telegram and escalation settings for this band." />
         <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
           Notification settings could not verify your session. Refresh to try again.
         </p>
@@ -38,7 +40,7 @@ export default async function NotificationsPage() {
   if (!activeArtistId) {
     return (
       <div className="space-y-8">
-        <PageHeader title="Notifications" description="Telegram and escalation settings for this band." />
+        <PageHeader title="Settings" description="Telegram and escalation settings for this band." />
         <EmptyState
           title="No band on this account"
           description="Create or join a band before changing notification settings. A blank page is not the same as empty settings."
@@ -55,9 +57,13 @@ export default async function NotificationsPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Notifications"
-        description="Control how BandDuder reaches you for this artist. Email stays draft-based until you send from your inbox."
+        title="Settings"
+        description="Control how BandDuder reaches you for this band. Email stays draft-based until you send from your inbox."
       />
+      <section aria-label="Band status" data-testid="workspace-status-strips" className="space-y-3">
+        <WorkflowNotificationsStrip artistId={activeArtistId} />
+        <IntegrationStatusStrip artistId={activeArtistId} canConnectGoogle={isOwner} />
+      </section>
       <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />
     </div>
   );

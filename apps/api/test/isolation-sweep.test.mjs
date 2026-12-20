@@ -1115,7 +1115,7 @@ test("notification reads and mark-read are limited to the viewer's band and reci
   assert.deepEqual(list, { items: [own], unreadCount: 1 });
   const markRead = (id) => invoke("PATCH /workflow/notifications/:id/read", { prisma, dependencies, params: { id } });
   for (const row of [foreign, teammate]) {
-    await assert.rejects(() => markRead(row.id), status(400, "Notification not found"));
+    await assert.rejects(() => markRead(row.id), status(404, "Notification not found"));
   }
   assert.deepEqual(writes, []);
   assert.equal((await markRead(own.id)).id, own.id);

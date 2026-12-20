@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Req, UseGuards } from "@nestjs/common";
+import { Controller, Get, Headers, Query, Req, UseGuards } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { FastifyRequest } from "fastify";
 import { CurrentOperator } from "../auth/current-operator.decorator";
@@ -26,12 +26,13 @@ export class IntegrationsStatusController {
   async status(
     @CurrentOperator() operator: RequestOperator,
     @Req() req: FastifyRequest,
-    @Query("artistId") artistId?: string
+    @Query("artistId") artistId?: string,
+    @Headers("x-artist-id") artistHeader?: string
   ) {
     const id = await this.membership.resolveArtistId(
       operator.id,
       req.storyboardSession ?? null,
-      undefined,
+      artistHeader,
       artistId
     );
 

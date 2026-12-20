@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { apiFetch, scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
 import {
+  OPEN_ASK_MANAGER_EVENT,
   OPEN_APPROVAL_PREVIEW_EVENT,
   OPEN_COMMAND_PALETTE_EVENT,
   buildPaletteItems,
@@ -51,16 +52,19 @@ export function CommandPalette({
   artistId,
   bands,
   currentArtistId,
-  showTeamLink
+  showTeamLink,
+  canAsk
 }: {
   artistId: string | null;
   bands: readonly { artistId: string; artistName: string }[];
   currentArtistId: string | null;
   showTeamLink: boolean;
+  canAsk: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [venues, setVenues] = useState<JumpVenue[]>([]);
   const [shows, setShows] = useState<JumpShow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -92,7 +96,11 @@ export function CommandPalette({
   }, [pathname]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery("");
+      setActionError(null);
+      return;
+    }
     if (!artistId) {
       setVenues([]);
       setShows([]);
@@ -159,14 +167,17 @@ export function CommandPalette({
       <Command.Input
         autoFocus
         aria-label="Jump to"
-        placeholder="Jump to a page, venue, show, or band"
+        value={query}
+        onValueChange={setQuery}
+        maxLength={4000}
+        placeholder={canAsk ? "Find a page, show or band, or ask Duder" : "Find a page, venue, show or band"}
         className="h-11 w-full min-w-0 border-b border-[var(--border)] bg-transparent px-4 text-sm text-[var(--text-primary)]"
       />
       {recordError ? <p role="status" className="px-4 pt-3 text-xs text-[var(--text-secondary)]">{recordError}</p> : null}
       {actionError ? <p role="alert" className="px-4 pt-3 text-xs text-rose-200">{actionError}</p> : null}
       <Command.List className="max-h-[min(50dvh,24rem)] overflow-x-hidden overflow-y-auto p-2" label="Jump results" data-testid="command-palette">
         {loading ? <Command.Loading label="Loading venues and shows">Loading venues and shows…</Command.Loading> : null}
-        <Command.Empty className="px-3 py-6 text-sm text-[var(--text-secondary)]">No matches.</Command.Empty>
+        {!canAsk && <Command.Empty className="px-3 py-6 text-sm text-[var(--text-secondary)]">No matches.</Command.Empty>}
         {groups.map((group) => {
           const rows = items.filter((item) => item.group === group);
           if (rows.length === 0) return null;
@@ -187,6 +198,20 @@ export function CommandPalette({
             </Command.Group>
           );
         })}
+        {canAsk && (
+          <Command.Item
+            value="ask-duder"
+            data-testid="ask-duder-fallback"
+            onSelect={() => {
+              setOpen(false);
+              window.dispatchEvent(new CustomEvent(OPEN_ASK_MANAGER_EVENT, { detail: query }));
+            }}
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--accent)] aria-selected:bg-[var(--accent-muted)]"
+          >
+            <span className="shrink-0">Ask Duder</span>
+            <span className="truncate font-normal text-[var(--text-secondary)]">{query.trim()}</span>
+          </Command.Item>
+        )}
       </Command.List>
     </Command.Dialog>
   );

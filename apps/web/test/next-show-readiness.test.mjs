@@ -297,7 +297,7 @@ test("the dashboard reads the show, songs, and deals independently and keeps Sho
   assert.match(page, /settledData\(eventResult\)/);
   assert.match(page, /settledData\(songsResult\)/);
   assert.match(page, /settledData\(dealsResult\)/);
-  assert.match(page, /readiness = null/);
+  assert.match(page, /let readiness: NextShowReadinessModel \| null = null/);
   assert.equal(page.includes("position: sticky"), false);
   assert.equal(strip.includes("sticky"), false);
   assert.match(strip, /flex-wrap/);

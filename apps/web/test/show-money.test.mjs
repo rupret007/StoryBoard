@@ -31,11 +31,11 @@ test("money controls keep 44px targets and use design tokens only", () => {
   }
 });
 
-test("Money is in navigation, under More on a phone", () => {
-  assert.ok(shared.APP_NAV_LINKS.some((link) => link.href === "/money" && link.label === "Money"));
-  assert.ok(shared.mobileNavClusterRows("more").some((link) => link.href === "/money"));
-  assert.ok(!shared.mobileNavRootRows().some((row) => row.kind === "link" && row.href === "/money"));
+test("Money is in Menu and outside the primary navigation", () => {
+  assert.ok(shared.menuGroups().some(({ links }) => links.some(({ href, label }) => href === "/money" && label === "Money")));
+  assert.ok(!shared.PRIMARY_NAV.some(({ href }) => href === "/money"));
 });
+
 
 test("a balance squared only by the settlement is labelled Settled, not Received", () => {
   const badges = read("lib/money.ts");

@@ -70,7 +70,7 @@ test("the dashboard directs the operator to review saved approval results", asyn
       "next/link": { default: "a" },
       "@/components/first-run-checklist": { GetStartedCard: "div" },
       "@/lib/setup-status": { getSetupStatus: async () => null },
-      "@/lib/api-server": { serverApiFetch: async (path) => {
+      "@/lib/api-server": { serverBandAccess: async () => ({ artistId: "a", memberships: [] }), serverApiFetch: async (path) => {
         if (path === "/dashboard/stats") return { approvalAttention: { needsReconciliation: 1 } };
         throw new Error("unavailable");
       } },
