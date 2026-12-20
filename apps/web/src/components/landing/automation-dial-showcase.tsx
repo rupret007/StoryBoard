@@ -35,7 +35,7 @@ const examples: Example[] = [
   {
     icon: <Megaphone className="h-5 w-5 text-[var(--accent)]" aria-hidden />,
     channel: "Social posts",
-    scenario: "Friday’s show poster is ready for your social channels.",
+    scenario: "Friday’s show poster is ready for your connected social pages.",
     outcomes: {
       draft: { status: "Draft saved", body: "Duder writes a caption for each platform in your band’s voice and saves them as drafts." },
       approve: { status: "Waiting for your tap", body: "The captions land in Approvals. Edit if you like, tap approve, and it posts." },
