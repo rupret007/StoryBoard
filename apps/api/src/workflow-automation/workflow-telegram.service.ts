@@ -60,6 +60,7 @@ export class WorkflowTelegramService {
     aggregateType?: string;
     aggregateId?: string;
     metadata?: Record<string, unknown>;
+    omitArtistName?: boolean;
   }): Promise<TelegramUrgentSendResult> {
     const artist = await this.prisma.client.artist.findUnique({
       where: { id: input.artistId },
@@ -165,7 +166,7 @@ export class WorkflowTelegramService {
     }
 
     const token = this.botToken();
-    const header = `[BandDuder] ${artist.name}\n\n`;
+    const header = input.omitArtistName ? "[BandDuder]\n\n" : `[BandDuder] ${artist.name}\n\n`;
     const fullText = `${header}${input.text}`.slice(0, 4000);
 
     let sendResult: TelegramSendMessageResult;
@@ -330,6 +331,8 @@ function categoryAllows(
       return cats.overdueTasks;
     case "staleFollowUps":
       return cats.staleFollowUps;
+    case "showDay":
+      return cats.showDay;
     default:
       return false;
   }

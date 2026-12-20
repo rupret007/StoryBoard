@@ -26,6 +26,7 @@ const load = async (path) => (await import(pathToFileURL(join(dist, path)).href)
 const publicRoutes = new Map(Object.entries({
   "GET /calendar-feed/:token.ics": "Private token and current membership authorize only the linked band calendar",
   "GET /health": "Liveness probe",
+  "GET /api/health": "Liveness probe with queue depth, failed jobs, and stuck queue state",
   "GET /ready": "Readiness probe",
   "GET /meta": "Public product metadata",
   "GET /auth/operator/google/start": "Starts operator sign-in before a session exists",

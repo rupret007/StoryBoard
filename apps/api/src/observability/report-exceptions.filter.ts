@@ -21,6 +21,15 @@ export class ReportExceptionsFilter extends BaseExceptionFilter {
     if (host.getType() !== "http" || exceptionStatus(exception) < 500) return;
     const request = host.switchToHttp().getRequest<FastifyRequest | undefined>();
     const route = request?.routeOptions?.url;
-    captureApiError(exception, { kind: "request", ...(request?.method ? { method: request.method } : {}), ...(route ? { route } : {}) });
+    const headerArtist = request?.headers?.["x-artist-id"];
+    const artistId = typeof headerArtist === "string" && headerArtist.trim()
+      ? headerArtist.trim()
+      : request?.storyboardSession?.currentArtistId ?? undefined;
+    captureApiError(exception, {
+      kind: "request",
+      ...(request?.method ? { method: request.method } : {}),
+      ...(route ? { route } : {}),
+      ...(artistId ? { artistId } : {})
+    });
   }
 }

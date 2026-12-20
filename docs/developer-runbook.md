@@ -435,13 +435,18 @@ curl -s http://localhost:4000/ready
 curl -s http://localhost:4000/meta | head
 ```
 
-`/health` only confirms that the HTTP process is responding. `/ready` is a
-public dependency probe that returns `503` if either Postgres or Redis is
-unavailable. Alongside the database, Redis, and worker flags, `queueCounts`
-reports whole-queue totals by job state. It contains counts only, with no job
-IDs or payloads. A failed or timed-out count read returns `null` for
-`queueCounts` and preserves the dependency status. A `503` also returns
-`queueCounts: null`.
+`/health` and `/api/health` confirm that the HTTP process is responding and
+include a `queue` object with depth, failed-job counts, and stuck-queue state.
+Those fields are counts and booleans only, with no job IDs or payloads. If the
+queue cannot be read, `queue` is `null` and liveness stays `ok`. A queue is
+stuck when waiting or active work sits past `STUCK_QUEUE_THRESHOLD_MS`
+(default 5 minutes). The worker checks that condition every minute and reports
+a stuck episode once. `/ready` is a public dependency probe that returns `503`
+if either Postgres or Redis is unavailable. Alongside the database, Redis, and
+worker flags, `queueCounts` reports whole-queue totals by job state. It
+contains counts only, with no job IDs or payloads. A failed or timed-out count
+read returns `null` for `queueCounts` and preserves the dependency status. A
+`503` also returns `queueCounts: null`.
 
 The API uses plain text Nest logs with ANSI color disabled when
 `NODE_ENV=production`.
@@ -1924,6 +1929,39 @@ remove them sooner. Print the packet as a backup.
 
 Run `pnpm test:e2e e2e/stage-mode.spec.ts` with the disposable test database
 from section 10 to check offline reloads, printing, reconnection and sign-out.
+
+## Nuc capacity at 10 bands
+
+The self-hosted Nuc is the current BandDuder host. Plan capacity for 10 bands
+before treating that machine as ready for a wider public front end.
+
+| Resource | 10 band planning note |
+| --- | --- |
+| CPU | Keep the API, web, Postgres, and Redis on the Nuc. The queue worker runs up to 8 jobs at a time. Show day scans every 5 minutes and other repeat scans stay on their existing intervals. If load average stays near the core count during a 10 band, 2x request run, do not add more bands on the same box. |
+| RAM | Allocate at least 2 GB for the Compose bundle, and keep extra headroom for Postgres shared buffers plus Redis. API `tsc` on smaller machines has needed a larger Node heap; the Nuc quality gate should keep the default heap unless a build actually fails. |
+| Postgres connections | The API uses `DATABASE_URL` through the Prisma pg adapter. At 10 bands, keep one API process and one worker process rather than opening a pool per band. Prefer a pooled URL for the app and `DIRECT_DATABASE_URL` for migrations. Watch `max_connections` so API, worker, backups, and a restore drill cannot exhaust the server. A practical starting point is Postgres `max_connections` of 100 with the app pool well below that. |
+| Public traffic | Tailscale Funnel is the current public path to the Nuc. It is enough for pilot bandmates and health checks. It is not a substitute for a CDN, WAF, or multi-region front end. Cloudflare in front of the Nuc is the better public traffic path when many anonymous visitors hit the landing page, waitlist, or login. Keep Funnel for private operator access if needed, and do not point public DNS at the Nuc until TLS, origin firewalling, and health checks are in place. |
+
+Measure the API with:
+
+```bash
+pnpm load-test:bands
+LOAD_TEST_API_URL=http://localhost:4000 pnpm load-test:bands
+```
+
+The script simulates 10 bands at 2x request volume and reports p95 latency.
+The target is under 800 ms. A simulated run is part of `pnpm test`. A live run
+needs a local API and does not send Telegram, Gmail, or other provider traffic.
+
+One band extract and restore drill:
+
+```bash
+pnpm db:band:drill -- --artist-id <artistId> --dry-run
+```
+
+`--restore` writes into `STORYBOARD_RESTORE_DATABASE_URL`, which must be a
+scratch database named `storyboard_restore_test_<label>`. The drill checks
+exact row-count parity for that band and zero rows from any other band.
 
 ## 9. Run both apps
 

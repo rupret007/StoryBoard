@@ -13,6 +13,7 @@ import { WorkflowSettingsController } from "./workflow-settings.controller";
 import { TelegramRegistrationService } from "./telegram-registration.service";
 import { TelegramWebhookController } from "./telegram-webhook.controller";
 import { WorkflowTelegramService } from "./workflow-telegram.service";
+import { ShowDayReminderService } from "./show-day-reminder.service";
 
 @Module({
   imports: [AuditModule, TasksModule, AuthModule, OperationalIntelligenceModule],
@@ -28,7 +29,8 @@ import { WorkflowTelegramService } from "./workflow-telegram.service";
     WorkflowNotifyPreferenceService,
     WorkflowJobProcessorService,
     WorkflowTelegramService,
-    TelegramRegistrationService
+    TelegramRegistrationService,
+    ShowDayReminderService
   ],
   exports: [
     MembershipNotifyTargetsService,
@@ -37,7 +39,8 @@ import { WorkflowTelegramService } from "./workflow-telegram.service";
     WorkflowNotifyPreferenceService,
     WorkflowJobProcessorService,
     WorkflowTelegramService,
-    TelegramRegistrationService
+    TelegramRegistrationService,
+    ShowDayReminderService
   ]
 })
 export class WorkflowAutomationModule {}
