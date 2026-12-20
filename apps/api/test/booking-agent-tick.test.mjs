@@ -42,7 +42,7 @@ const prospect = (id, overrides = {}) => ({
   ...overrides
 });
 
-function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = [], compliance = {}) {
+function fixture(patch = {}, prospects = [prospect("first"), prospect("second")], sources = [], compliance = {}, automation = undefined) {
   const settings = { ...defaults, enabled: true, killSwitchEngaged: false, ...patch };
   const mailbox = new SimulatedMailbox();
   const audit = [], rows = [], approvals = [], campaigns = [], deliveries = [], recipients = [], optOuts = [];
@@ -301,7 +301,7 @@ function fixture(patch = {}, prospects = [prospect("first"), prospect("second")]
         return approval;
       });
     }
-  }, mailbox, sources, { complianceConfig: () => compliance });
+  }, mailbox, sources, { complianceConfig: () => compliance }, automation);
   const controller = new BookingAgentController(agent, new MembershipService(prisma), new RolePolicyService(prisma));
   return { agent, controller, db, prisma, prospects, venues, mailbox, audit, rows, approvals, campaigns, deliveries, recipients, optOuts, settings, replies,
     tasks, opportunities, events, calendarHolds, get liveCalendarCalls() { return liveCalendarCalls; },
@@ -1241,4 +1241,86 @@ test("an uncertain answer commits before the run stops on its inbox failure", as
   assert.equal(f.rows[1].status, "send_uncertain");
   assert.equal((await f.agent.ingestReplies(artistId, { now })).created, 0);
   assert.equal(calls, 1);
+});
+
+const { evaluateAutomationDecision, defaultBandAutomationSettings } = require("@storyboard/shared");
+
+/** Band automation dial stub: the real shared evaluator, an in-memory daily count, no quiet window. */
+function bandAutomation(patch = {}) {
+  const runs = [];
+  const state = { settings: { ...defaultBandAutomationSettings, quietHoursStart: 0, quietHoursEnd: 0, ...patch } };
+  return {
+    runs, state,
+    async decide(_artistId, channel, flags, at) {
+      const todayAutoCount = runs.filter((run) => run.channel === channel).length + (state.priorRuns ?? 0);
+      return { ...evaluateAutomationDecision({ settings: state.settings, channel, todayAutoCount, now: at, flags }),
+        settings: state.settings, todayAutoCount, ruleOwnerId: actor.id };
+    },
+    async recordAuto(_db, id, channel, metadata, ruleOwnerId) {
+      runs.push({ artistId: id, channel, metadata, ruleOwnerId });
+    }
+  };
+}
+
+async function bookingReplyUnderDial(dial, { autonomyLevel = "approve_each", kind = "needs_info", body, setup } = {}) {
+  const automation = bandAutomation(dial);
+  setup?.(automation);
+  const f = fixture({ autonomyLevel: "auto_within_limits" }, [prospect("first")], [], {}, automation);
+  const { actions: [pitch] } = await f.agent.tick(artistId, { now });
+  Object.assign(f.settings, { autonomyLevel });
+  f.mailbox.scriptReply(pitch.providerThreadId, { kind, subject: `Re: ${pitch.subject}`, ...(body ? { body } : {}) });
+  const { replies: [reply] } = await f.agent.ingestReplies(artistId, { now });
+  const answers = f.mailbox.messagesFor(pitch.targetEmail).slice(1);
+  return { f, automation, reply, sent: answers.filter((message) => message.kind === "send").length,
+    drafted: answers.filter((message) => message.kind === "draft").length };
+}
+
+test("controlled automation: booking replies default to Approve first, even when the agent allows auto", async () => {
+  const { reply, sent, automation, f } = await bookingReplyUnderDial({}, { autonomyLevel: "auto_within_limits" });
+  assert.equal(reply.status, "approval_requested");
+  assert.equal(sent, 0);
+  assert.equal(automation.runs.length, 0);
+  assert.equal(f.approvals.length, 1);
+  assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+test("controlled automation: Auto within rules sends a routine booking reply and records the run", async () => {
+  const { reply, sent, automation, f } = await bookingReplyUnderDial({ bookingEmailRepliesLevel: "AUTO_WITHIN_RULES" });
+  assert.equal(reply.status, "auto_answered");
+  assert.equal(sent, 1);
+  assert.equal(f.approvals.length, 0);
+  assert.deepEqual(automation.runs.map(({ channel, ruleOwnerId }) => [channel, ruleOwnerId]), [["booking_email_replies", actor.id]]);
+  assert.equal(automation.runs[0].metadata.adapterMode, "mock");
+  assert.match(automation.runs[0].metadata.summary, /^Auto replied to •••@example\.com/);
+  assert.equal(f.rows.at(-1).reasons.includes("auto_within_rules"), true);
+  assert.equal(f.mailbox.realProviderCalls, 0);
+});
+
+test("controlled automation: Pause all, the daily cap, and Draft only hold booking replies", async () => {
+  const auto = { bookingEmailRepliesLevel: "AUTO_WITHIN_RULES" };
+  for (const [dial, setup, status, reason] of [
+    [{ ...auto, pausedAll: true }, undefined, "approval_requested", "automation_automation_paused"],
+    [{ ...auto, bookingEmailDailyCap: 1 }, (automation) => { automation.state.priorRuns = 1; }, "approval_requested", "automation_daily_cap_reached"],
+    [{ bookingEmailRepliesLevel: "DRAFT_ONLY" }, undefined, "answer_drafted", "draft_only"]
+  ]) {
+    const { reply, sent, drafted, automation, f } = await bookingReplyUnderDial(dial, { setup, autonomyLevel: "auto_within_limits" });
+    assert.equal(reply.status, status, reason);
+    assert.equal(sent, 0, reason);
+    assert.equal(automation.runs.length, 0, reason);
+    assert.ok(f.rows.at(-1).reasons.includes(reason), `${reason} in ${f.rows.at(-1).reasons}`);
+    if (status === "answer_drafted") assert.equal(drafted, 1);
+  }
+});
+
+test("controlled automation: money questions and opt-outs always hold under Auto within rules", async () => {
+  const auto = { bookingEmailRepliesLevel: "AUTO_WITHIN_RULES" };
+  const money = await bookingReplyUnderDial(auto, { body: "Could you share a live video? What is your fee?" });
+  assert.equal(money.reply.status, "escalated");
+  assert.equal(money.reply.escalationReason, "money_or_contract");
+  assert.equal(money.sent, 0);
+  assert.equal(money.automation.runs.length, 0);
+  const optOut = await bookingReplyUnderDial(auto, { kind: "opt_out" });
+  assert.equal(optOut.reply.status, "opted_out");
+  assert.equal(optOut.sent, 0);
+  assert.equal(optOut.automation.runs.length, 0);
 });

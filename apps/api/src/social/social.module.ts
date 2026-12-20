@@ -1,6 +1,7 @@
 import { Module, forwardRef } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
+import { AutomationModule } from "../automation/automation.module";
 import { SocialBandController } from "./social-band.controller";
 import { SocialBandService } from "./social-band.service";
 import { SocialController } from "./social.controller";
@@ -14,7 +15,7 @@ import { SocialService } from "./social.service";
 import { SOCIAL_SERVICE } from "./social.tokens";
 
 @Module({
-  imports: [AuthModule, forwardRef(() => ApprovalsModule)],
+  imports: [AuthModule, AutomationModule, forwardRef(() => ApprovalsModule)],
   controllers: [SocialController, SocialBandController, SocialOAuthController, SocialMediaPublicController],
   providers: [
     SocialMediaService,

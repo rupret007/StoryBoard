@@ -3,11 +3,13 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import {
   answerBookingAgentReply, authoredBody, bookingAgentSettingsSchema, bookingOptOutSchema, classifyBookingAgentReply,
   classifySendFailure, defaultBookingAgentSettings, detectAutomated, evaluateBookingAgentDates, evaluateOutboundDecision,
-  isBookingOptedOut, MAX_SEND_ATTEMPTS,
-  type BookingAgentSettings, type BookingAgentSettingsPatch, type BookingOptOut
+  automationChannelLevel, isBookingOptedOut, MAX_SEND_ATTEMPTS, requiresHumanEscalation,
+  type BookingAgentSettings, type BookingAgentSettingsPatch, type BookingOptOut, type OutboundDecision, type OutboundDecisionInput
 } from "@storyboard/shared";
 import { ApprovalsService } from "../approvals/approvals.service";
 import { AuditService } from "../audit/audit.service";
+import { maskEmail } from "../audit/mask-email";
+import { AutomationService, type AutomationChannelDecision } from "../automation/automation.service";
 import type { RequestOperator } from "../auth/request-operator";
 import { profileOpenDates } from "../booking/open-dates";
 import { pitchFacts } from "../booking/pitch-facts";
@@ -32,6 +34,8 @@ export const BOOKING_AGENT_MOCK_GMAIL = Symbol("BOOKING_AGENT_MOCK_GMAIL");
 type TickOptions = { now?: Date | undefined; dryRun?: boolean | undefined };
 type ReplyClassification = ReturnType<typeof classifyBookingAgentReply>;
 type ReadOpenDates = (tx: Prisma.TransactionClient, weekdays: number[] | undefined, now: Date) => Promise<string[]>;
+type ReplyDecisionInput = Extract<OutboundDecisionInput, { kind: "reply" }>;
+type ReplyDecision = OutboundDecision & { input: ReplyDecisionInput; automation?: AutomationChannelDecision };
 
 export async function lockBookingAgentArtist(tx: Prisma.TransactionClient, artistId: string) {
   // Serialize reservations, dispatch, settings and suppression before reading current state.
@@ -44,7 +48,33 @@ export class BookingAgentService {
     private readonly sendGate: AgentSendGate, private readonly approvals: ApprovalsService,
     @Inject(BOOKING_AGENT_MOCK_GMAIL) private readonly gmail: GmailAdapter & { mode: "mock" },
     @Optional() @Inject(VENUE_DISCOVERY_SOURCES) private readonly discoverySources: VenueDiscoverySource[] = [],
-    private readonly sendingHealth?: SendingHealthService) {}
+    private readonly sendingHealth?: SendingHealthService,
+    @Optional() private readonly automation?: AutomationService) {}
+
+  /**
+   * Booking email replies follow the band's Controlled Automation dial.
+   * Auto within rules lets a routine reply send inside the agent's own limits and the
+   * band's daily cap. Approve first and Draft only are never looser than the agent's
+   * own level. Money, contracts, opt-outs, and Pause all always hold for a person.
+   * Without the automation service (isolated unit wiring) the agent's own level applies.
+   */
+  private async replyDecision(tx: Prisma.TransactionClient, artistId: string, input: ReplyDecisionInput): Promise<ReplyDecision> {
+    if (!this.automation) return { ...evaluateOutboundDecision(input), input };
+    const band = await this.automation.decide(artistId, "booking_email_replies", {
+      isFinancialOrContractual: typeof input.text === "string" && requiresHumanEscalation(input.text)
+    }, input.now, tx);
+    const level = automationChannelLevel(band.settings, "booking_email_replies");
+    const autonomyLevel: BookingAgentSettings["autonomyLevel"] = level === "AUTO_WITHIN_RULES" ? "auto_within_limits"
+      : level === "DRAFT_ONLY" || input.settings.autonomyLevel === "draft_only" ? "draft_only" : "approve_each";
+    const effective = { ...input, settings: { ...input.settings, autonomyLevel } };
+    const decision = evaluateOutboundDecision(effective);
+    if (decision.action !== "send") return { ...decision, input: effective, automation: band };
+    if (band.decision === "auto_execute") {
+      return { action: "send", reasons: [...decision.reasons, "auto_within_rules"], input: effective, automation: band };
+    }
+    return { action: band.decision === "draft_only" ? "draft" : "request_approval",
+      reasons: [`automation_${band.reason}`], input: effective, automation: band };
+  }
 
   private withCompliance<T extends { subject: string; body: string }>(message: T) {
     return withComplianceHooks(message, this.sendingHealth?.complianceConfig());
@@ -452,7 +482,7 @@ export class BookingAgentService {
         else {
           const answerSubject = `Re: ${action.subject}`;
           const answer = this.withCompliance({ subject: answerSubject, body });
-          const decision = evaluateOutboundDecision(await this.replyInput(tx, action, answer.subject, answer.body, settings, now));
+          const decision = await this.replyDecision(tx, artistId, await this.replyInput(tx, action, answer.subject, answer.body, settings, now));
           if (decision.reasons.includes("human_escalation_required")) escalationReason = "money_or_contract";
           else if (decision.action !== "block") {
             claim = await tx.bookingAgentAction.create({ data: {
@@ -520,7 +550,7 @@ export class BookingAgentService {
         if ("reason" in plan) return escalate(plan.reason);
         const subject = `Re: ${action.subject}`;
         const message = this.withCompliance({ subject, body: plan.body });
-        const decision = evaluateOutboundDecision({
+        const decision = await this.replyDecision(tx, artistId, {
           ...await this.replyInput(tx, action, message.subject, message.body, settings, at), proposal: plan.proposal
         });
         if (decision.reasons.includes("human_escalation_required")) return escalate("money_or_contract");
@@ -631,7 +661,7 @@ export class BookingAgentService {
         ...(plan && "proposal" in plan ? { proposal: plan.proposal } : {}) };
       const at = now ?? new Date();
       input.now = at;
-      const decision = evaluateOutboundDecision(input);
+      const decision = await this.replyDecision(tx, artistId, input);
       const day = localDay(at, settings.timeZone);
       const save = async (status: BookingAgentReply["status"], data: Prisma.BookingAgentActionUpdateInput) => {
         if (current.status === "planned") await tx.bookingAgentAction.update({
@@ -660,7 +690,7 @@ export class BookingAgentService {
         if (!approval) throw new Error("Booking agent reply approval could not be prepared");
         return save("approval_requested", { status: "approval_requested" });
       }
-      const gmail = this.sendGate.gmail({ gmail: this.gmail }, input, this.gmail, { artistId, complianceComplete });
+      const gmail = this.sendGate.gmail({ gmail: this.gmail }, decision.input, this.gmail, { artistId, complianceComplete });
       if (gmail.mode !== "mock") throw new Error("Booking agent reply requires mock Gmail");
       if (decision.action === "draft") {
         const draft = await gmail.draftMessage(message);
@@ -687,6 +717,13 @@ export class BookingAgentService {
         const mock = await calendar.proposeHold({ kind: "hold", title: event.title, start: date,
           end: new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10), timeZone: settings.timeZone });
         await this.log(tx, artistId, actor, opportunity.id, "hold_placed", { replyId: reply.id, eventId: event.id, date, mockCalendarId: mock.eventId });
+      }
+      if (this.automation && decision.automation?.decision === "auto_execute") {
+        await this.automation.recordAuto(tx, artistId, "booking_email_replies", {
+          replyId: reply.id, actionId: id, adapterMode: gmail.mode, holdPlaced: Boolean(plan && "hold" in plan && plan.hold),
+          todayAutoCount: decision.automation.todayAutoCount + 1,
+          summary: `Auto replied to ${maskEmail(message.to)}${plan && "hold" in plan && plan.hold ? " and held the date" : ""}.`
+        }, decision.automation.ruleOwnerId);
       }
       return save("auto_answered", { status: "sent", providerMessageId: sent.messageId, providerThreadId: sent.threadId ?? null, rfcMessageId: sent.rfcMessageId ?? null });
     });

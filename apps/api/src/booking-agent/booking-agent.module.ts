@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { AuthModule } from "../auth/auth.module";
 import { ApprovalsModule } from "../approvals/approvals.module";
+import { AutomationModule } from "../automation/automation.module";
 import { mockAdapters } from "../integrations/adapters/mock/mock-adapters";
 import type { StoryboardAdapterRegistry } from "../integrations/adapters/adapter.types";
 import { MOCK_ADAPTERS } from "../integrations/integrations.module";
@@ -14,7 +15,7 @@ import { BOOKING_AGENT_MOCK_GMAIL, BookingAgentService } from "./booking-agent.s
 import { MockVenueDiscoverySource, TicketmasterVenueDiscoverySource, VENUE_DISCOVERY_SOURCES } from "./venue-discovery-sources";
 
 @Module({
-  imports: [AuthModule, ApprovalsModule, QueueModule],
+  imports: [AuthModule, ApprovalsModule, QueueModule, AutomationModule],
   controllers: [BookingAgentController],
   providers: [
     BookingAgentService, BookingAgentScheduler, AgentSendGate, SendingHealthService,

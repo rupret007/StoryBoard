@@ -1,0 +1,197 @@
+import { BadRequestException, Injectable } from "@nestjs/common";
+import {
+  AUTOMATION_AUDIT_ACTIONS,
+  AUTOMATION_AUDIT_AGGREGATE,
+  AUTOMATION_AUTO_ACTIONS,
+  AUTOMATION_GUARDRAIL_COPY,
+  automationChannelLevel,
+  automationChannels,
+  automationLocalDay,
+  bandAutomationSettingsPatchSchema,
+  bandAutomationSettingsSchema,
+  dateTimeLocalToIso,
+  defaultBandAutomationSettings,
+  diffAutomationSettings,
+  evaluateAutomationDecision,
+  isInAutomationQuietHours,
+  type AutomationChannel,
+  type AutomationDecision,
+  type AutomationDecisionFlags,
+  type AutomationRecentAction,
+  type AutomationTodayCounts,
+  type BandAutomationSettings,
+  type BandAutomationView
+} from "@storyboard/shared";
+import { AuditService } from "../audit/audit.service";
+import type { RequestOperator } from "../auth/request-operator";
+import type { Prisma } from "../generated/prisma/client";
+import { PrismaService } from "../prisma/prisma.service";
+
+type Db = PrismaService["client"] | Prisma.TransactionClient;
+
+const SETTINGS_SELECT = {
+  pausedAll: true, bookingEmailRepliesLevel: true, bookingEmailDailyCap: true,
+  socialPostsLevel: true, socialPostsDailyCap: true, socialRepliesLevel: true, socialRepliesDailyCap: true,
+  quietHoursStart: true, quietHoursEnd: true, timeZone: true, updatedByOperatorId: true
+} as const;
+
+const AUTO_ACTION_CHANNEL = new Map<string, AutomationChannel>(
+  automationChannels.map((channel) => [AUTOMATION_AUTO_ACTIONS[channel], channel])
+);
+
+export type AutomationChannelDecision = AutomationDecision & {
+  settings: BandAutomationSettings;
+  todayAutoCount: number;
+  /** Owner who last set the dial. Auto runs act on that owner's standing rule. */
+  ruleOwnerId: string | null;
+};
+
+/** Serialize auto runs, caps, and settings for one band. */
+export async function lockAutomationArtist(tx: Prisma.TransactionClient, artistId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "Artist" WHERE "id" = ${artistId} FOR NO KEY UPDATE`;
+}
+
+/**
+ * Band-scoped Controlled Automation settings and decisions.
+ * A band without a row reads as Approve first on every channel.
+ */
+@Injectable()
+export class AutomationService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  async settings(artistId: string, db: Db = this.prisma.client) {
+    const row = await db.bandAutomationSettings.findUnique({ where: { artistId }, select: SETTINGS_SELECT });
+    const parsed = bandAutomationSettingsSchema.safeParse(row ?? defaultBandAutomationSettings);
+    // An unreadable row falls back to the safe defaults, never to auto.
+    return {
+      settings: parsed.success ? parsed.data : { ...defaultBandAutomationSettings, pausedAll: true },
+      isDefault: !row,
+      ruleOwnerId: row?.updatedByOperatorId ?? null
+    };
+  }
+
+  /** Start of the band's local day as a UTC instant. */
+  dayStart(settings: Pick<BandAutomationSettings, "timeZone">, now: Date): Date {
+    const day = automationLocalDay(now, settings.timeZone);
+    const start = day ? dateTimeLocalToIso(`${day}T00:00`, settings.timeZone) : null;
+    return start?.ok ? new Date(start.value) : new Date(now.getTime() - 86_400_000);
+  }
+
+  async todayCounts(artistId: string, settings: BandAutomationSettings, now: Date, db: Db = this.prisma.client): Promise<AutomationTodayCounts> {
+    const rows = await db.auditEvent.groupBy({
+      by: ["action"],
+      where: {
+        artistId, aggregateType: AUTOMATION_AUDIT_AGGREGATE,
+        action: { in: automationChannels.map((channel) => AUTOMATION_AUTO_ACTIONS[channel]) },
+        createdAt: { gte: this.dayStart(settings, now) }
+      },
+      _count: { _all: true }
+    });
+    const counts: AutomationTodayCounts = { booking_email_replies: 0, social_posts: 0, social_replies: 0 };
+    for (const row of rows) {
+      const channel = AUTO_ACTION_CHANNEL.get(row.action);
+      if (channel) counts[channel] = row._count._all;
+    }
+    return counts;
+  }
+
+  async view(artistId: string, canEdit: boolean, now = new Date()): Promise<BandAutomationView> {
+    const { settings, isDefault } = await this.settings(artistId);
+    const [today, events] = await Promise.all([
+      this.todayCounts(artistId, settings, now),
+      this.prisma.client.auditEvent.findMany({
+        where: { artistId, aggregateType: AUTOMATION_AUDIT_AGGREGATE },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 20,
+        select: { id: true, action: true, createdAt: true, actorLabel: true, metadata: true }
+      })
+    ]);
+    const recent: AutomationRecentAction[] = events.map((event) => {
+      const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
+        ? event.metadata as Record<string, unknown> : {};
+      const channel = automationChannels.find((value) => value === metadata.channel) ?? AUTO_ACTION_CHANNEL.get(event.action) ?? null;
+      return {
+        id: event.id, action: event.action, channel, createdAt: event.createdAt.toISOString(),
+        actorLabel: event.actorLabel, summary: typeof metadata.summary === "string" ? metadata.summary.slice(0, 200) : ""
+      };
+    });
+    return {
+      artistId, settings, isDefault, canEdit, today,
+      inQuietHours: isInAutomationQuietHours(settings, now),
+      recent, guardrail: AUTOMATION_GUARDRAIL_COPY
+    };
+  }
+
+  /** Owner-only. The caller checks the role; this enforces the band scope and audit. */
+  update(artistId: string, actor: RequestOperator, raw: unknown) {
+    const patch = bandAutomationSettingsPatchSchema.safeParse(raw ?? {});
+    if (!patch.success) {
+      throw new BadRequestException(patch.error.issues.map(({ path, message }) => path.length ? `${path.join(".")}: ${message}` : message));
+    }
+    return this.prisma.client.$transaction(async (tx) => {
+      await lockAutomationArtist(tx, artistId);
+      const { settings: before } = await this.settings(artistId, tx);
+      const after = bandAutomationSettingsSchema.parse({ ...before, ...patch.data });
+      const changes = diffAutomationSettings(before, after);
+      if (!Object.keys(changes).length) return after;
+      await tx.bandAutomationSettings.upsert({
+        where: { artistId },
+        create: { artistId, ...after, updatedByOperatorId: actor.id },
+        update: { ...after, updatedByOperatorId: actor.id }
+      });
+      const action = "pausedAll" in changes && Object.keys(changes).length === 1
+        ? after.pausedAll ? AUTOMATION_AUDIT_ACTIONS.paused : AUTOMATION_AUDIT_ACTIONS.resumed
+        : AUTOMATION_AUDIT_ACTIONS.settingsChanged;
+      await this.log(tx, artistId, actor, action, {
+        before, after, changes,
+        summary: action === AUTOMATION_AUDIT_ACTIONS.settingsChanged
+          ? `Changed ${Object.keys(changes).join(", ")}.`
+          : after.pausedAll ? "Paused all automation." : "Resumed automation."
+      });
+      return after;
+    });
+  }
+
+  setPaused(artistId: string, actor: RequestOperator, paused: boolean) {
+    return this.update(artistId, actor, { pausedAll: paused });
+  }
+
+  /**
+   * Decide one item on one channel. Callers that act on `auto_execute` must
+   * hold the band lock in `tx` and record the run with `recordAuto` in it.
+   */
+  async decide(artistId: string, channel: AutomationChannel, flags: AutomationDecisionFlags, now: Date,
+    db: Db = this.prisma.client): Promise<AutomationChannelDecision> {
+    const { settings, ruleOwnerId } = await this.settings(artistId, db);
+    const todayAutoCount = automationChannelLevel(settings, channel) === "AUTO_WITHIN_RULES"
+      ? (await this.todayCounts(artistId, settings, now, db))[channel] : 0;
+    return { ...evaluateAutomationDecision({ settings, channel, todayAutoCount, now, flags }), settings, todayAutoCount, ruleOwnerId };
+  }
+
+  recordAuto(db: Db, artistId: string, channel: AutomationChannel, metadata: Record<string, unknown> & { summary: string },
+    actorOperatorId: string | null = null) {
+    return this.audit.log({
+      artistId, aggregateType: AUTOMATION_AUDIT_AGGREGATE, aggregateId: artistId,
+      action: AUTOMATION_AUTO_ACTIONS[channel], actorLabel: "Duder (auto within rules)", actorOperatorId,
+      metadata: { channel, level: "AUTO_WITHIN_RULES", ...metadata }
+    }, db);
+  }
+
+  /** Only written when a channel is on Auto within rules, so the log explains each hold. */
+  recordHeld(db: Db, artistId: string, channel: AutomationChannel, decision: AutomationChannelDecision,
+    metadata: Record<string, unknown> & { summary: string }) {
+    if (automationChannelLevel(decision.settings, channel) !== "AUTO_WITHIN_RULES") return Promise.resolve(null);
+    return this.audit.log({
+      artistId, aggregateType: AUTOMATION_AUDIT_AGGREGATE, aggregateId: artistId,
+      action: AUTOMATION_AUDIT_ACTIONS.held, actorLabel: "Duder (auto within rules)",
+      metadata: { channel, reason: decision.reason, ...metadata }
+    }, db);
+  }
+
+  private log(tx: Prisma.TransactionClient, artistId: string, actor: RequestOperator, action: string, metadata: Record<string, unknown>) {
+    return this.audit.log({
+      artistId, aggregateType: AUTOMATION_AUDIT_AGGREGATE, aggregateId: artistId, action,
+      actorLabel: actor.email, actorOperatorId: actor.id, metadata
+    }, tx);
+  }
+}

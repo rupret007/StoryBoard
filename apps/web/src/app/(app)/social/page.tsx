@@ -1,4 +1,5 @@
 import { PageHeader } from "@storyboard/ui";
+import { ControlledAutomationLink } from "@/components/controlled-automation-card";
 import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import { SocialHub } from "./social-hub";
 import type { SocialWorkspace } from "./social-client";
@@ -36,7 +37,8 @@ export default async function SocialPage({
     <div className="space-y-8">
       <PageHeader
         title="Social"
-        description="Compose, this week, inbox, analytics, and connections for this band. Nothing posts until an owner approves it."
+        description="Compose, this week, inbox, analytics, and connections for this band. Posts and replies follow your automation dial, which starts on Approve first."
+        actions={<ControlledAutomationLink />}
       />
       {loadError ? (
         <p role="alert" className="text-sm text-rose-200">

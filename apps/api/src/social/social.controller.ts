@@ -159,6 +159,18 @@ export class SocialController {
     });
   }
 
+  /** Owner-only sweep of ready posts through the Controlled Automation dial. Approve first does nothing here. */
+  @Post("auto-posts/run")
+  async runAutoPosts(
+    @CurrentOperator() operator: RequestOperator,
+    @Req() req: FastifyRequest,
+    @Headers("x-artist-id") artistHeader?: string
+  ) {
+    const artistId = await this.artistId(operator, req, artistHeader);
+    await this.roles.assertOwner(operator.id, artistId);
+    return this.social.processScheduledAutoPosts(artistId);
+  }
+
   @Post("approve-and-post")
   async approveAndPost(
     @Body() body: unknown,

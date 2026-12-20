@@ -1,6 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
+  AUTOMATION_APPROVER_LABEL,
   classifySocialInbox,
+  socialReplyAutomationFlags,
   cleanConfirmedFacts,
   draftSocialInboxReply,
   parseSocialInboxApproval,
@@ -27,6 +29,8 @@ import {
 } from "@storyboard/shared";
 import { Prisma } from "../generated/prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { AutomationService, lockAutomationArtist } from "../automation/automation.service";
+import { mockSocialReplySender, SOCIAL_REPLY_SENDER, type SocialReplySender } from "../automation/social-reply-sender";
 import { PrismaService } from "../prisma/prisma.service";
 
 type InboxDb = PrismaService["client"] | Prisma.TransactionClient;
@@ -38,14 +42,107 @@ const KINDS = ["comment", "dm"] as const;
 /**
  * Local inbox triage, reply drafts, and batch approval.
  * Approval writes local ApprovalRequest rows only. Nothing here calls a network or sends a reply.
- * Standing auto-rules stay off.
+ * Standing auto-rules stay off unless the band owner sets social replies to
+ * Auto within rules (see `autoReplyIfAllowed`).
  */
 @Injectable()
 export class SocialInboxService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    @Optional() private readonly automation?: AutomationService,
+    @Optional() @Inject(SOCIAL_REPLY_SENDER) private readonly replySender: SocialReplySender = mockSocialReplySender
   ) {}
+
+  /**
+   * Controlled Automation for one recorded comment or DM. Nothing happens unless
+   * social replies are on Auto within rules. Spam, trolls, opt-outs, money or
+   * booking asks, unknown facts, TikTok, Pause all, quiet hours, and the daily
+   * cap always hold for a person. The approval source key makes a retry a no-op.
+   */
+  async autoReplyIfAllowed(artistId: string, itemId: string, actor: { label: string; operatorId: string }, now = new Date()) {
+    const none = (reason: string) => ({ itemId, decision: "require_approval" as const, reason, executed: false, changed: false });
+    if (!this.automation) return none("approve_first");
+    const automation = this.automation;
+    const { settings } = await automation.settings(artistId);
+    if (settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") {
+      return { ...none(settings.socialRepliesLevel === "DRAFT_ONLY" ? "draft_only" : "approve_first"),
+        decision: settings.socialRepliesLevel === "DRAFT_ONLY" ? "draft_only" as const : "require_approval" as const };
+    }
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(itemId)) throw new NotFoundException("Inbox item not found");
+    const existing = await this.prisma.client.socialInboxItem.findFirst({ where: { id: itemId, artistId }, include: { replies: true } });
+    if (!existing) throw new NotFoundException("Inbox item not found");
+    const locked = (replies: { approvalRequestId: string | null; status: string }[]) =>
+      replies.some((reply) => reply.approvalRequestId != null || ["approved", "pending_approval", "sent"].includes(reply.status));
+    if (locked(existing.replies)) return none("already_reviewed");
+    if (!existing.replies.some((reply) => reply.status === "drafted" || reply.status === "skipped")) {
+      await this.draftReply(artistId, itemId, actor, now);
+    }
+    const result = await this.prisma.client.$transaction(async (tx) => {
+      await lockAutomationArtist(tx, artistId);
+      const item = await tx.socialInboxItem.findFirst({
+        where: { id: itemId, artistId },
+        include: { replies: { orderBy: [{ createdAt: "desc" }, { id: "asc" }] } }
+      });
+      if (!item || item.artistId !== artistId) throw new NotFoundException("Inbox item not found");
+      if (locked(item.replies)) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
+      const draft = item.replies.find((reply) => reply.status === "drafted" || reply.status === "skipped");
+      const platform = item.platform as SocialPlatform;
+      const triage = TRIAGE.includes(item.triage as typeof TRIAGE[number]) ? item.triage as SocialInboxTriage : "unknown";
+      const willReply = Boolean(draft && draft.status === "drafted" && !draft.body.startsWith("No reply."));
+      const flags = socialReplyAutomationFlags({ triage, body: item.body, willReply, needsJeff: Boolean(draft?.body.includes("Needs Jeff")) });
+      // TikTok replies are manual reminders only.
+      if (platform === "tiktok" || !PLATFORMS.includes(platform) || !KINDS.includes(item.kind as typeof KINDS[number])) flags.isUnclearIntent = true;
+      const decision = await automation.decide(artistId, "social_replies", flags, now, tx);
+      if (decision.decision !== "auto_execute" || !draft) {
+        await automation.recordHeld(tx, artistId, "social_replies", decision, {
+          inboxItemId: item.id, triage, summary: `Held a ${platform} ${item.kind} for review (${decision.reason.replaceAll("_", " ")}).`
+        });
+        return { decision: decision.decision === "auto_execute" ? "require_approval" as const : decision.decision, reason: decision.reason, executed: false };
+      }
+      const spec = socialInboxApprovalPayload({ id: item.id, platform, kind: item.kind as SocialInboxKind, triage }, { id: draft.id, willReply });
+      const prior = await tx.approvalRequest.findUnique({ where: { artistId_sourceKey: { artistId, sourceKey: spec.sourceKey } } });
+      if (prior) return { decision: "require_approval" as const, reason: "already_reviewed", executed: false };
+      const real = this.replySender.mode === "real";
+      const approval = await tx.approvalRequest.create({ data: {
+        artistId, title: spec.title, status: "approved", actionType: spec.actionType,
+        payload: { ...spec.payload, automated: true, delivery: real ? "sent" : "simulated", sends: real } as Prisma.InputJsonObject,
+        sourceKey: spec.sourceKey, proposedBy: "Duder", approvedBy: AUTOMATION_APPROVER_LABEL, approvedAt: now,
+        executionAttemptedAt: now
+      } });
+      const receipt = await this.replySender.send({ artistId, platform, kind: item.kind, externalId: item.externalId, body: draft.body, draftId: draft.id });
+      await tx.socialReplyDraft.update({ where: { id: draft.id }, data: {
+        status: real ? "sent" : "approved", approvalRequestId: approval.id, approvedBy: AUTOMATION_APPROVER_LABEL,
+        approvedAt: now, sentExternalId: receipt.externalId
+      } });
+      await automation.recordAuto(tx, artistId, "social_replies", {
+        inboxItemId: item.id, draftId: draft.id, approvalId: approval.id, platform, triage,
+        adapterMode: this.replySender.mode, delivery: real ? "sent" : "simulated",
+        todayAutoCount: decision.todayAutoCount + 1,
+        summary: `Auto replied to a ${platform} ${item.kind}${real ? "" : " (simulated delivery)"}.`
+      }, decision.ruleOwnerId);
+      return { decision: "auto_execute" as const, reason: decision.reason, executed: true };
+    });
+    return { itemId, ...result, changed: true };
+  }
+
+  /** Runs open inbox items for this band through the automation dial, oldest first. */
+  async processAutoReplies(artistId: string, actor: { label: string; operatorId: string }, now = new Date()) {
+    const results: Awaited<ReturnType<SocialInboxService["autoReplyIfAllowed"]>>[] = [];
+    if (!this.automation) return { checked: 0, executed: 0, results };
+    const { settings } = await this.automation.settings(artistId);
+    if (settings.pausedAll || settings.socialRepliesLevel !== "AUTO_WITHIN_RULES") return { checked: 0, executed: 0, results };
+    const open = await this.prisma.client.socialInboxItem.findMany({
+      where: { artistId, needsReply: true, replies: { none: { OR: [{ approvalRequestId: { not: null } }, { status: { in: ["approved", "pending_approval", "sent"] } }] } } },
+      orderBy: [{ receivedAt: "asc" }, { id: "asc" }], take: 50, select: { id: true }
+    });
+    for (const { id } of open) {
+      const result = await this.autoReplyIfAllowed(artistId, id, actor, now);
+      results.push(result);
+      if (["daily_cap_reached", "quiet_hours", "automation_paused"].includes(result.reason)) break;
+    }
+    return { checked: results.length, executed: results.filter((row) => row.executed).length, results };
+  }
 
   async listInbox(artistId: string, category?: unknown): Promise<SocialInboxList> {
     return this.listOn(this.prisma.client, artistId, this.category(category));
