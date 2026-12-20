@@ -6,7 +6,7 @@ const webUrl = (process.env.E2E_WEB_URL ?? "http://127.0.0.1:3000").replace(/\/$
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "UTC" });
 
 test("rehearsal warnings allow saving and the linked member can RSVP at 390px", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByRole("link", { name: "Dev login (local only)" }).click();
   const me = await (await page.request.get(`${apiUrl}/auth/me`)).json();
   const workspace = await page.request.post(`${apiUrl}/onboarding/additional-artist`, {
@@ -48,7 +48,7 @@ test("rehearsal warnings allow saving and the linked member can RSVP at 390px", 
 });
 
 test("find a time skips weekly time off and fills the rehearsal form at 390px", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByRole("link", { name: "Dev login (local only)" }).click();
   const me = await (await page.request.get(`${apiUrl}/auth/me`)).json();
   const workspace = await page.request.post(`${apiUrl}/onboarding/additional-artist`, {

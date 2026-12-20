@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.use({ viewport: { width: 390, height: 844 } });
 
 test("the booking agent offers the band's saved show nights on a phone", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/login");
   const login = page.getByRole("link", { name: "Dev login (local only)" });
   const api = new URL((await login.getAttribute("href"))!).origin;
   const web = new URL(page.url()).origin;

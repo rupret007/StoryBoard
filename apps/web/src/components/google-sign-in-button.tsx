@@ -2,14 +2,22 @@
 
 import { useEffect, useState } from "react";
 
-export function GoogleSignInButton({ apiBase, inviteQuery }: { apiBase: string; inviteQuery: string }) {
-  const [href, setHref] = useState(`${apiBase}/auth/operator/google/start?placeholder=1${inviteQuery}`);
+function buildStartHref(apiBase: string, inviteToken?: string | undefined, nextPath?: string) {
+  const params = new URLSearchParams();
+  if (inviteToken) params.set("invite", inviteToken);
+  if (!inviteToken && nextPath) params.set("next", nextPath);
+  const query = params.toString();
+  return `${apiBase}/auth/operator/google/start${query ? `?${query}` : ""}`;
+}
+
+export function GoogleSignInButton({ apiBase, inviteToken }: { apiBase: string; inviteToken?: string | undefined }) {
+  const [href, setHref] = useState(() => buildStartHref(apiBase, inviteToken));
 
   useEffect(() => {
     const current = window.location.pathname + window.location.search;
-    const next = current !== "/" && current !== "/login" ? `&next=${encodeURIComponent(current)}` : "";
-    setHref(`${apiBase}/auth/operator/google/start?placeholder=1${inviteQuery}${next}`);
-  }, [apiBase, inviteQuery]);
+    const next = current !== "/" && current !== "/login" ? current : undefined;
+    setHref(buildStartHref(apiBase, inviteToken, next));
+  }, [apiBase, inviteToken]);
 
   return (
     <a

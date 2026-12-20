@@ -26,7 +26,7 @@ function operationsEventCard(page: Page, eventTitle: string) {
 }
 
 async function signInForBrowserTest(page: Page) {
-  await page.goto(browserTestWebUrl);
+  await page.goto(`${browserTestWebUrl}/login`);
   const devLogin = page.getByRole("link", { name: "Dev login (local only)" });
   await expect(devLogin).toBeVisible();
   await expect(devLogin).toHaveAttribute("href", `${browserTestApiUrl}/auth/dev/login`);

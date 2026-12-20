@@ -10,8 +10,10 @@ function LoginContent({ apiBase, showDevLogin }: { apiBase: string; showDevLogin
   const next = params.get("next");
   const invite = params.get("invite");
 
-  const nextQuery = next ? `&next=${encodeURIComponent(next)}` : "";
-  const inviteQuery = invite ? `&invite=${encodeURIComponent(invite)}` : "";
+  const queryParams = new URLSearchParams();
+  if (invite) queryParams.set("invite", invite);
+  if (next) queryParams.set("next", next);
+  const querySuffix = queryParams.toString() ? `?${queryParams.toString()}` : "";
 
   return (
     <>
@@ -22,7 +24,7 @@ function LoginContent({ apiBase, showDevLogin }: { apiBase: string; showDevLogin
       ) : null}
 
       <a
-        href={`${apiBase}/auth/operator/google/start?placeholder=1${inviteQuery}${nextQuery}`}
+        href={`${apiBase}/auth/operator/google/start${querySuffix}`}
         className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] hover:opacity-95"
       >
         Continue with Google
@@ -30,7 +32,7 @@ function LoginContent({ apiBase, showDevLogin }: { apiBase: string; showDevLogin
 
       {showDevLogin ? (
         <a
-          href={`${apiBase}/auth/dev/login?placeholder=1${inviteQuery}${nextQuery}`}
+          href={`${apiBase}/auth/dev/login${querySuffix}`}
           className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--control-border)] px-4 py-2.5 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-2)]"
         >
           Dev login (local only)
