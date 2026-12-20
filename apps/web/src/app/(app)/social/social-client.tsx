@@ -19,6 +19,8 @@ import {
 import { Link2, Megaphone, ShieldCheck, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { publicApiBaseUrl, scopedApiFetch } from "@/lib/api";
+import { ProvenanceBadge } from "@/components/provenance-badge";
+import { socialSendProvenance } from "@/lib/provenance";
 
 export type SocialCaptionVariant = {
   caption: string;
@@ -770,6 +772,7 @@ export function SocialClient({
 
       <SurfaceCard>
         <h3 className="text-base font-semibold">Recent sends</h3>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Posts this band sent or simulated. Each send says where it went and links to the live post when the platform gives one.</p>
         {workspace.posts.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--text-secondary)]">No send logs yet.</p>
         ) : (
@@ -797,6 +800,7 @@ export function SocialClient({
                         {PLATFORM_LABEL[log.platform] ?? log.platform}: {log.outcome}
                         {log.externalPostId ? ` · ${log.externalPostId}` : ""}
                         {log.errorMessage ? ` · ${log.errorMessage}` : ""}
+                        <ProvenanceBadge provenance={socialSendProvenance(log)} />
                       </li>
                     ))}
                   </ul>

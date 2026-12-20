@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { scopedApiFetch } from "@/lib/api";
+import { ProvenanceBadge } from "@/components/provenance-badge";
 import { OfferCheckCard } from "./offer-check-card";
 
 export type ReplyTriageItem = {
@@ -132,6 +133,9 @@ export function ReplyTriagePanel({ artistId, canManage, triage, loadError }: {
                       <span className="text-[var(--text-secondary)]">{waitedDays(item.receivedAt, now)}</span>
                       {item.route === "owner" || item.category === "unknown" ? <Badge variant="warning">Not sure: for you to read</Badge> : null}
                     </div>
+                    <ProvenanceBadge input={item.source === "campaign"
+                      ? { channel: "email", internalHref: `/booking?tab=replies#reply-${encodeURIComponent(item.id)}`, internalLabel: "Open in Inbox", text: item.snippet ?? null, noun: "reply" }
+                      : { channel: "email", internalHref: "/booking-agent", internalLabel: "Open in Booking agent", text: item.snippet ?? null, noun: "reply" }} />
                     {item.subject ? <p className="mt-1 text-sm wrap-anywhere">{item.subject}</p> : null}
                     {item.snippet ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{item.snippet}</p> : null}
                     {item.route === "suggest" && item.routeReasons?.[0] ? <p className="mt-1 text-xs text-[var(--text-secondary)]">{item.routeReasons[0]}</p> : null}

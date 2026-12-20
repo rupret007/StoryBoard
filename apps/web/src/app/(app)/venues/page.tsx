@@ -17,6 +17,7 @@ export default async function VenuesPage({ searchParams }: {
   let hasProfile: boolean | null = null;
   let artistId: string | null = null;
   let canManage = false;
+  let artistSlug: string | null = null;
   let loadError = "";
   let organizations: OrganizationView[] | null = null;
   let organizationsLoadError = false;
@@ -28,6 +29,7 @@ export default async function VenuesPage({ searchParams }: {
     const access = await serverBandAccess();
     artistId = access.artistId;
     canManage = access.canManage;
+    artistSlug = access.artistSlug;
     memberships = access.memberships;
     const options = { cache: "no-store", artistId } as const;
     const [venueRows, researchRows, bookingProfile, zone] = await Promise.all([
@@ -57,14 +59,14 @@ export default async function VenuesPage({ searchParams }: {
     <div className="space-y-8">
       <PageHeader
         title="Venues"
-        description="Save places you’d like to play, along with their booking contacts."
+        description="Rooms you’d like to play and the people who book them. Open a venue to see its contact, apply link, and notes. Venues marked Sample data are examples, not real rooms."
       />
       {loadError ? <p role="alert" className="text-sm text-rose-200">{loadError}</p> : (
         <>
           <VenuePipelineBoard key={`pipeline-${artistId ?? "unverified"}`} venues={venues} opportunities={opportunities} opportunitiesLoadError={opportunitiesLoadError} memberships={memberships} currentArtistId={artistId} timeZone={timeZone} />
           <VenueTargetsCard key={`targets-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} />
           <OrganizationsCard key={`orgs-${artistId ?? "unverified"}`} artistId={artistId} canManage={canManage} organizations={organizations} venues={venues.map((venue) => ({ id: venue.id, name: venue.name, city: venue.city }))} loadError={organizationsLoadError} />
-          <VenuesClient key={artistId ?? "unverified"} artistId={artistId} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />
+          <VenuesClient key={artistId ?? "unverified"} artistId={artistId} artistSlug={artistSlug} canManage={canManage} initialVenues={venues} research={research} hasProfile={hasProfile} firstRun={firstRun} focusedVenueId={typeof query?.venue === "string" ? query.venue : null} />
         </>
       )}
     </div>

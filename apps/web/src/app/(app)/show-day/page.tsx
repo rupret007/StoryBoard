@@ -153,7 +153,7 @@ export default async function ShowDayPage({ searchParams }: {
     return (
       <div className="space-y-4">
         {forgetPacket && <ForgetPacket />}
-        <PageHeader title="Show day" description="Run of show and settlement for the next gig." />
+        <PageHeader title="Show day" description="Everything for the next gig in one place: load-in and set times, the run of show, and the money to settle after you play." />
         {loadError ? (
           <>
             <p role="alert" className="text-sm text-amber-100">{loadError}</p>

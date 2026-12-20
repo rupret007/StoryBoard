@@ -68,7 +68,7 @@ export default async function SettingsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Settings"
-        description="Control how much Duder does on its own and how BandDuder reaches you for this band."
+        description="Control how much Duder does on its own and how BandDuder reaches you for this band. Every channel starts on Approve first, so nothing goes out until a person approves it. Pause All stops every automatic send at once."
       />
       <ControlledAutomationCard key={activeArtistId} artistId={activeArtistId} initial={automation} />
       <section aria-label="Band status" data-testid="workspace-status-strips" className="space-y-3">

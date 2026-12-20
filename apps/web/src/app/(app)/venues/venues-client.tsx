@@ -13,6 +13,8 @@ import { VenueSchedule, VenueSeasonChip, type SavedVenueSchedule } from "./venue
 import { VenueImportCard } from "./venue-import-card";
 import { VenueRelationshipCard } from "./venue-relationship-card";
 import { AskGrokBot } from "@/components/ask-grok-bot";
+import { ProvenanceBadge, SampleDataBadge } from "@/components/provenance-badge";
+import { venueProvenance } from "@/lib/provenance";
 
 type VenuePackDetail = {
   venue: Venue;
@@ -47,6 +49,7 @@ type VenueOpportunityResult = {
 
 export function VenuesClient({
   artistId,
+  artistSlug = null,
   canManage,
   initialVenues,
   focusedVenueId,
@@ -55,6 +58,7 @@ export function VenuesClient({
   firstRun = false
 }: {
   artistId: string | null;
+  artistSlug?: string | null;
   canManage: boolean;
   initialVenues: Venue[];
   focusedVenueId?: string | null;
@@ -317,6 +321,7 @@ export function VenuesClient({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
         <VenueTable
           artistId={artistId}
+          artistSlug={artistSlug}
           venues={visibleVenues}
           ranked={ranked}
           researchById={researchById}
@@ -347,6 +352,7 @@ export function VenuesClient({
         />
         <VenuePackPanel
           artistId={artistId}
+          artistSlug={artistSlug}
           selectedId={selectedId}
           detail={packDetail}
           onScheduleSaved={(saved) => {
@@ -374,6 +380,7 @@ export function VenuesClient({
 
 function VenueTable({
   artistId,
+  artistSlug,
   venues,
   ranked,
   researchById,
@@ -390,6 +397,7 @@ function VenueTable({
   canManage
 }: {
   artistId: string | null;
+  artistSlug: string | null;
   venues: Venue[];
   ranked: boolean;
   researchById: Map<string, VenueResearch>;
@@ -453,6 +461,7 @@ function VenueTable({
               <VenueRow
                 key={v.id}
                 artistId={artistId}
+                artistSlug={artistSlug}
                 canManage={canManage}
                 venue={v}
                 research={ranked ? researchById.get(v.id) : undefined}
@@ -470,6 +479,7 @@ function VenueTable({
 
 function VenueRow({
   artistId,
+  artistSlug,
   canManage,
   venue,
   research,
@@ -478,6 +488,7 @@ function VenueRow({
   onSaved
 }: {
   artistId: string | null;
+  artistSlug: string | null;
   canManage: boolean;
   venue: Venue;
   research: VenueResearch | undefined;
@@ -497,6 +508,7 @@ function VenueRow({
       : ""
   );
   const [genres, setGenres] = useState(formatVenueGenres(venue.genres));
+  const sample = venueProvenance(venue, artistSlug);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -578,6 +590,7 @@ function VenueRow({
           onClick={(e) => e.stopPropagation()}
         />
         <VenueSeasonChip window={venue.window} />
+        {sample.isSample ? <SampleDataBadge reason={sample.sampleReason} label={sample.sampleBadgeLabel} /> : null}
         {venue.contactDue ? <p className="text-xs text-amber-200">Contact due · {venue.nextContactAt?.slice(0, 10)}</p> : null}
       </td>
       <td role="cell" className="min-w-0 px-4 py-3">
@@ -669,6 +682,7 @@ function VenueFitSummary({ research }: { research: VenueResearch }) {
 
 function VenuePackPanel({
   artistId,
+  artistSlug,
   selectedId,
   detail,
   onScheduleSaved,
@@ -684,6 +698,7 @@ function VenuePackPanel({
   onRetry
 }: {
   artistId: string | null;
+  artistSlug: string | null;
   selectedId: string | null;
   detail: VenuePackDetail | null;
   onScheduleSaved: (saved: SavedVenueSchedule) => void;
@@ -750,6 +765,7 @@ function VenuePackPanel({
         <p className="text-xs text-[var(--text-muted)]">
           {[venue.city, pack.region ?? venue.region].filter(Boolean).join(", ")}
         </p>
+        <ProvenanceBadge provenance={venueProvenance({ notes: [venue.notes, pack.notes].filter(Boolean).join("\n") || null, email: pack.bookingEmail }, artistSlug, safeApplyUrl)} />
       </div>
       {detail.heldBookings?.length ? (
         <section aria-label="Held bookings" className="space-y-2 text-sm">

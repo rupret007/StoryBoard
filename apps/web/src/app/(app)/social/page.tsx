@@ -37,7 +37,7 @@ export default async function SocialPage({
     <div className="space-y-8">
       <PageHeader
         title="Social"
-        description="Compose, this week, inbox, analytics, and connections for this band. Posts and replies follow your automation dial, which starts on Approve first."
+        description="Write and schedule this band's posts, answer comments, and see what landed. Each sent post says where it went and links to the live post when one exists; simulated sends are marked Sample data. Posts and replies follow your automation dial, which starts on Approve first."
         actions={<ControlledAutomationLink />}
       />
       {loadError ? (

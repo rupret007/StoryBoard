@@ -1,5 +1,7 @@
+import { sampleRecordReason } from "@storyboard/shared";
 import { SurfaceCard } from "@storyboard/ui";
 import Link from "next/link";
+import { SampleDataBadge } from "@/components/provenance-badge";
 import type { BookingCampaign, BookingCampaignRecipient } from "@/lib/types";
 
 const pitchedStatus = new Set([
@@ -25,8 +27,8 @@ const rowLink = "flex min-h-11 min-w-0 flex-col justify-center py-2 wrap-anywher
 type Stamped = { createdAt?: string | null; updatedAt?: string | null; manualSendReportedAt?: string | null };
 export type PitchedCampaign = Pick<BookingCampaign, "id" | "name"> & Stamped & {
   recipients?: Array<Pick<BookingCampaignRecipient, "id" | "status"> & Stamped & {
-    prospect?: { name: string; city: string } | null;
-    contact?: { fullName: string } | null;
+    prospect?: { name: string; city: string; notes?: string | null; websiteUrl?: string | null } | null;
+    contact?: { fullName: string; email?: string | null } | null;
   }>;
 };
 
@@ -43,6 +45,8 @@ export type PitchedRow = {
   campaign: string;
   href: string;
   recency: number;
+  /** Why this pitch is seeded sample data, or null for a real pitch. */
+  sampleReason: string | null;
 };
 
 function stamp(value: string | null | undefined) {
@@ -52,7 +56,7 @@ function stamp(value: string | null | undefined) {
 }
 
 /** Newest pitch first. A missing band is null, not an empty list. */
-export function whoWePitchedRows(campaigns: PitchedCampaign[] | null): PitchedRow[] {
+export function whoWePitchedRows(campaigns: PitchedCampaign[] | null, artistSlug: string | null = null): PitchedRow[] {
   const rows = (campaigns ?? []).flatMap((campaign) => {
     const campaignRecency = Math.max(stamp(recordedAt(campaign, "updatedAt")), stamp(recordedAt(campaign, "createdAt")));
     return (campaign.recipients ?? [])
@@ -64,6 +68,10 @@ export function whoWePitchedRows(campaigns: PitchedCampaign[] | null): PitchedRo
         status: statusLabel[recipient.status] ?? "Pitched",
         campaign: campaign.name,
         href: `/booking-campaigns#campaign-${encodeURIComponent(campaign.id)}`,
+        sampleReason: sampleRecordReason({
+          recipientId: recipient.id, notes: recipient.prospect?.notes ?? null, website: recipient.prospect?.websiteUrl ?? null,
+          email: recipient.contact?.email ?? null, artistSlug
+        }),
         recency: Math.max(
           stamp(recordedAt(recipient, "updatedAt")),
           stamp(recordedAt(recipient, "createdAt")),
@@ -79,17 +87,20 @@ export function whoWePitchedRows(campaigns: PitchedCampaign[] | null): PitchedRo
 export function WhoWePitched({
   campaigns,
   loadError,
-  bandKnown = true
+  bandKnown = true,
+  artistSlug = null
 }: {
   campaigns: PitchedCampaign[] | null;
   loadError: boolean;
   bandKnown?: boolean;
+  artistSlug?: string | null;
 }) {
-  const rows = whoWePitchedRows(campaigns);
+  const rows = whoWePitchedRows(campaigns, artistSlug);
   return (
     <section aria-labelledby="who-we-pitched-heading">
       <SurfaceCard>
         <h2 id="who-we-pitched-heading" className="text-lg font-semibold">Who we pitched</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">Your five most recent pitches. Open one to see the campaign it came from.</p>
         {loadError ? (
           <p role="alert" className="mt-2 text-sm text-amber-100">
             Pitches could not be loaded. Refresh to try again; a missing list is not a quiet week.
@@ -111,8 +122,9 @@ export function WhoWePitched({
               <li key={row.id}>
                 <Link href={row.href} className={rowLink}>
                   <span className="font-medium">{row.name}{row.place ? ` · ${row.place}` : ""}</span>
-                  <span className="text-[var(--text-secondary)]">{row.status} · {row.campaign}</span>
+                  <span className="text-[var(--text-secondary)]">{row.status} · Campaign: {row.campaign}</span>
                 </Link>
+                {row.sampleReason ? <SampleDataBadge reason={row.sampleReason} /> : null}
               </li>
             ))}
           </ul>

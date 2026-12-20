@@ -2,7 +2,7 @@
 
 import {
   COUNTER_TIER_LABEL, HOLD_CONFLICT_PREFIX, formatDealDate, formatDealFee, recommendedCounter,
-  type OfferCheckView as OfferCoachView, type OfferMoveCounter
+  type OfferCheckView as OfferCoachView, type OfferMoveCounter, type RecordProvenance
 } from "@storyboard/shared";
 import { Badge, SurfaceCard } from "@storyboard/ui";
 import { Handshake } from "lucide-react";
@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiHttpError, scopedApiFetch } from "@/lib/api";
 import { captureBandEvent } from "@/lib/observability/band-events";
+import { ProvenanceBadge } from "@/components/provenance-badge";
 import { OfferCheckCard } from "./offer-check-card";
 
 type Terms = { feeMinor: number | null; currency: string; date: string | null };
@@ -36,6 +37,8 @@ export type DealFlowItem = {
   /** Net after travel against the floor; open offers only. Older APIs send nothing. */
   net?: OfferNetView | null;
   offerCoach?: OfferCoachView | null;
+  /** Where the offer came from, a link to open it, and whether it is seeded sample data. Older APIs send nothing. */
+  provenance?: RecordProvenance | null;
 };
 
 export type OfferNetView = {
@@ -169,6 +172,9 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
           <Handshake className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
           <h2 id="deals-heading" className="text-lg font-semibold">Offers and deals</h2>
         </div>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Offers a venue made you. Each card shows who it is from, where it came from, the terms, and your next step. Nothing is sent until you approve it.
+        </p>
         {loadError || !deals ? (
           <p role="alert" className="mt-3 text-sm text-amber-100">Deals could not be loaded. Refresh to try again; a missing list does not mean there are no offers.</p>
         ) : deals.length === 0 ? (
@@ -203,7 +209,8 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                     <span className="font-semibold wrap-anywhere">{deal.title}</span>
                     {deal.buyerName ? <span className="text-[var(--text-secondary)] wrap-anywhere">{deal.buyerName}</span> : null}
                   </div>
-                  <p className="mt-1 text-sm">
+                  {deal.provenance ? <ProvenanceBadge provenance={deal.provenance} /> : null}
+                  <p className="mt-1 text-sm" data-testid="deal-key-terms">
                     {needsReviewedTerms ? (deal.offer.date ? formatDealDate(deal.offer.date) : "No date yet") : `Their offer: ${termsLine(deal.offer, deal.offer.currency)}`}
                   </p>
                   {deal.counter ? (
@@ -239,7 +246,7 @@ export function DealFlowPanel({ artistId, canManage, deals, loadError }: {
                       {deal.net.counterReason ? <p className="font-medium">{deal.net.counterReason}</p> : null}
                     </div>
                   ) : null}
-                  {!coached || deal.counterWaiting ? <p className="mt-2 text-sm font-medium">{deal.nextStep}</p> : null}
+                  {!coached || deal.counterWaiting ? <p className="mt-2 text-sm font-medium" data-testid="deal-next-step">Next step: {deal.nextStep}</p> : null}
                   {open && canManage ? (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {!counterWaiting ? (

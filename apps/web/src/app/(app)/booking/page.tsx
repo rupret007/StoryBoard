@@ -21,6 +21,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   let venues: Venue[] = [];
   let opportunityRisks: Record<string, "low" | "med" | "high"> = {};
   let artistId: string | null = null;
+  let artistSlug: string | null = null;
   let accessState: "manage" | "read_only" | "unavailable" = "unavailable";
   let loadError = "";
   let insightsLoadError = false;
@@ -30,11 +31,12 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
   try {
     const me = await serverApiFetch<{
       currentArtistId: string | null;
-      memberships: { artistId: string; role: string }[];
+      memberships: { artistId: string; role: string; artistSlug?: string }[];
     }>("/auth/me", { cache: "no-store" });
     artistId = me.currentArtistId && me.memberships.some((membership) => membership.artistId === me.currentArtistId)
       ? me.currentArtistId : me.memberships[0]?.artistId ?? null;
     const role = me.memberships.find((membership) => membership.artistId === artistId)?.role;
+    artistSlug = me.memberships.find((membership) => membership.artistId === artistId)?.artistSlug ?? null;
     accessState = role === "owner" || role === "member" ? "manage" : role === "viewer" ? "read_only" : "unavailable";
     if (!artistId) throw new Error("No band available");
     const readOptions = { artistId, cache: "no-store" as const };
@@ -64,7 +66,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       <BookingTabs params={{}} />
       <PageHeader
         title={APP_NAV_LABELS["/booking"]}
-        description={NO_AUTO_PITCH_COPY}
+        description={`Every booking you are working on, grouped by where it stands. Each card shows the venue, where the lead came from, the date and fee, and your next step. ${NO_AUTO_PITCH_COPY}.`}
         actions={<ControlledAutomationLink />}
       />
       {artistId && <FollowUpToday key={artistId} artistId={artistId} canManage={accessState === "manage"} />}
@@ -75,6 +77,7 @@ export default async function BookingPage({ searchParams }: { searchParams: Prom
       <BookingClient
         key={artistId ?? "unavailable"}
         artistId={artistId}
+        artistSlug={artistSlug}
         accessState={accessState}
         loadError={loadError}
         initialOpportunities={opportunities}
