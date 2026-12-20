@@ -14,6 +14,7 @@ export * from "./schemas/workflow-notify-prefs";
 export * from "./schemas/telegram-notify-settings";
 export * from "./schemas/booking-acquisition";
 export * from "./schemas/venue-import";
+export * from "./schemas/csv-import";
 export * from "./schemas/manager";
 export * from "./schemas/operations";
 export * from "./setlist-summary";

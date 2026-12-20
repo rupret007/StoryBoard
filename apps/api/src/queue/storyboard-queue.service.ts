@@ -70,7 +70,8 @@ export class StoryboardQueueService implements OnModuleInit, OnModuleDestroy {
       "digest.generate.weekly": digestWeeklyMs,
       "manager.schedule.scan": managerScheduleScanMs,
       "booking-replies.sync": replySyncMs,
-      "integrations.token-health": tokenHealthMs
+      "integrations.token-health": tokenHealthMs,
+      "band.deletion.execute": ONE_DAY_MS
     };
     for (const name of Object.keys(intervals) as ScanName[]) {
       if (name === "booking-replies.sync" && !this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) continue;

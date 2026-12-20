@@ -68,6 +68,7 @@ test("Get started still links to the glossary and demo guide if the checklist ca
     imports: {
       "@/components/first-run-checklist": { SetupChecklist: "setup-checklist" },
       "@/lib/setup-status": { getSetupStatus: async () => { throw new Error("Example load error"); } },
+      "./setup-csv-import": { SetupCsvImport: "setup-csv-import" },
       "@storyboard/ui": ui, "next/link": links
     }
   });
