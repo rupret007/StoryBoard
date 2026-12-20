@@ -579,12 +579,9 @@ model CalendarFeedToken {
 
 model Artist {
   aiUsageDaily                ArtistAiUsageDaily[]
-<<<<<<< HEAD
   usageEvents                 UsageEvent[]
   plan                        ArtistPlan?
-=======
   automationSettings          BandAutomationSettings?
->>>>>>> e7f8d9b0 (feat: add band-scoped controlled automation settings, channel decisions and intro dial)
   id                          String                       @id @default(cuid())
   name                        String
   slug                        String                       @unique
