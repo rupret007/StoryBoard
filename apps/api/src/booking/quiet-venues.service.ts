@@ -1,3 +1,5 @@
+import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
+import { applyBandVoiceToDraft } from "@storyboard/shared";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   QUIET_NUDGE_PREFIX,
@@ -180,11 +182,11 @@ export class QuietVenuesService {
       const voice = await loadReplyVoice(tx, artistId);
       if (!voice) throw new BadRequestException("Set who signs replies first. Follow-ups go out in a band member's voice.");
       const written = input.subject && input.body ? { subject: input.subject, body: input.body } : null;
-      const draft = written ?? quietNudgeDraft({
+      const draft = written ?? applyBandVoiceToDraft(quietNudgeDraft({
         seed: `${candidate.opportunityId}:${decision.step}`, stage: candidate.stage, step: decision.step,
         contactName: reply.contactName, venueName: candidate.venueName, subject: reply.subject,
         signerName: voice.signerName, signOff: voice.signOff, tone: voice.tone
-      });
+      }), await loadBandVoiceContext(tx, artistId), { preserveSubject: true });
       assertReplyVoice(draft.body);
       const [approval] = await this.approvals.createMany(artistId, [{
         title: `Follow up with ${candidate.venueName}`,

@@ -1,3 +1,5 @@
+import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
+import { applyBandVoiceToDraft } from "@storyboard/shared";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { currentRequestIsDevBypass } from "../auth/dev-login-guard";
 import {
@@ -218,10 +220,16 @@ export class ReplyTriageService {
           timeZone: voice.timeZone, signerName: voice.signerName, signOff: voice.signOff, tone: voice.tone
         })
         : null;
-      const draft = written
+      const selected = written
         ?? (voice ? (stored && !lintReplyVoice(stored.body).length ? stored : human) : stored)
         ?? replyStarterDraft(decision.category, { contactName: reply.recipient.contact?.fullName ?? null, artistName: artist.name, subject: reply.subject });
-      if (!draft) throw new BadRequestException("There is no starter answer for this kind of reply. Write one first.");
+      if (!selected) throw new BadRequestException("There is no starter answer for this kind of reply. Write one first.");
+      // Preserve the thread subject and previously saved copy. Stored suggestions
+      // already went through the band's settings when they were generated.
+      const draft = written || selected === stored ? selected : {
+        subject: selected.subject,
+        body: applyBandVoiceToDraft({ body: selected.body }, await loadBandVoiceContext(tx, artistId)).body
+      };
       // Anything a person wrote, and every reply-voice draft, must read human
       // before it can wait for approval. The older band-signed starter is
       // unchanged until an owner sets who signs replies.

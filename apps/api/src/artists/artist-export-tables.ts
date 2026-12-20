@@ -83,6 +83,8 @@ export const ARTIST_EXPORT_TABLES = [
   "BandAsset",
   "GrokBotEscalation",
   "BandReplyVoice",
+  "BandVoicePreferences",
+  "BandMemoryRule",
   "NetworkConnection",
   "NetworkTouch",
   "NetworkLedgerEntry",

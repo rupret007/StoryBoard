@@ -150,6 +150,8 @@ function serviceFixture({
     artistMembership: { findMany: async () => [], findFirst: async () => null },
     artistBookingProfile: { findUnique: async () => profile },
     bandReplyVoice: { findUnique: async () => null },
+    bandVoicePreferences: { findUnique: async () => null },
+    bandMemoryRule: { findMany: async () => [] },
     bandBookingRules: { findUnique: async () => null },
     bookingCampaign: { findFirst: async () => campaign },
     memberUnavailability: { findMany: async () => [] },

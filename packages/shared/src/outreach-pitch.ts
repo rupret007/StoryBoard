@@ -1,9 +1,9 @@
+import { replaceProseDashes } from "./band-voice";
 import type { OutreachProfile, OutreachTarget } from "./outreach-intelligence";
 
 export function enforceOutreachWritingRules(text: string, rules?: { noEmDashes?: boolean } | null) {
   const punctuation = rules?.noEmDashes === false ? /[ \t]*[\u2013\u2014][ \t]*/g : /[ \t]*(?:[\u2013\u2014]|-{2,})[ \t]*/g;
-  return text
-    .replace(punctuation, ", ")
+  return replaceProseDashes(text, punctuation, ", ")
     .replace(/[ \t]+/g, " ")
     .replace(/ *\r?\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
