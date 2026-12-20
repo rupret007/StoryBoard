@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaultBandAutomationSettings } from "@storyboard/shared";
@@ -79,4 +80,10 @@ test("automatic channels require a complete set of nonnegative safe usage counts
       assert.ok(!tree.some((node) => node.type === "dd" || node.type === "a"));
     }
   }
+});
+
+test("Home hub never adds a second header landmark that repeats the band name", () => {
+  const hub = readFileSync(new URL("../src/app/(app)/dashboard/home-hub.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(hub, /<header[\s>]/);
+  assert.match(hub, /<h1 className="text-xl font-semibold">Home<\/h1>/);
 });
