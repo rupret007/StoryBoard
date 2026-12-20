@@ -1,3 +1,4 @@
+import { OfflineSession } from "@/components/offline-session";
 import { AnalyticsIdentity } from "@/components/analytics-identity";
 import { ApiUnreachableCard } from "@/components/api-unreachable-card";
 import { AppShell } from "@/components/app-shell";
@@ -44,7 +45,12 @@ export default async function AppLayout({
 
   if (needsSignIn || !me) {
     const showDev = process.env.AUTH_DEV_BYPASS === "true";
-    return <SignInGate showDevLogin={showDev} />;
+    return (
+      <>
+        <OfflineSession scope={null} />
+        <SignInGate showDevLogin={showDev} />
+      </>
+    );
   }
 
   if (me.memberships.length === 0) {
@@ -54,10 +60,13 @@ export default async function AppLayout({
       { cache: "no-store" }
     ).catch(() => null);
     return (
-      <OnboardingGate
-        showDevHint={showDev}
-        canCreateFirstWorkspace={eligibility?.canCreateFirstWorkspace === true}
-      />
+      <>
+        <OfflineSession scope={null} />
+        <OnboardingGate
+          showDevHint={showDev}
+          canCreateFirstWorkspace={eligibility?.canCreateFirstWorkspace === true}
+        />
+      </>
     );
   }
 
@@ -92,6 +101,7 @@ export default async function AppLayout({
       showTeamLink={showTeamLink}
       membershipRole={activeMembership.role}
     >
+      <OfflineSession scope={`${me.operator.id}:${activeArtistId}`} />
       <AnalyticsIdentity userId={me.operator.id} isDemo={activeMembership.artistSlug === "demo-band" || me.devLogin === true} />
       {activeMembership.artistSlug === "demo-band" && (
         <aside data-app-chrome aria-label="Demo workspace" className="mb-4 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text-primary)]">

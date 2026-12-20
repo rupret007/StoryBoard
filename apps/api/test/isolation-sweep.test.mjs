@@ -50,6 +50,7 @@ const outsideArtistPolicy = new Map(Object.entries({
   "POST /memberships/invites/accept": "Pending invite token and signed-in email grant membership",
   "GET /onboarding/eligibility": "Checks workspace creation eligibility for the signed-in operator",
   "POST /onboarding/artist": "Creates the first workspace only when sign-up policy permits and the operator has no memberships",
+  "GET /admin/jobs": "Cross-band failure history requires the platform administrator email",
   "GET /admin/waitlist": "Platform-admin-only waitlist listing gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL",
   "GET /admin/waitlist.csv": "Platform-admin-only waitlist CSV export gated by PLATFORM_ADMIN_EMAIL / BOOTSTRAP_OWNER_EMAIL"
 }));
@@ -339,6 +340,15 @@ function accessFixture(route, role, target) {
         name: "Test Band", role: "viewer", email: other.email }
   };
 }
+
+test("band selection cannot grant access to platform job history", async () => {
+  for (const target of [BAND_A, BAND_B]) {
+    await assert.rejects(async () => invoke("GET /admin/jobs", {
+      target,
+      dependencies: { ConfigService: { get: () => "platform-admin@example.test" } }
+    }), status(403));
+  }
+});
 
 test("every artist-scoped handler rejects a band outside the operator's memberships", async (t) => {
   const scoped = routes.filter(({ key }) => !publicRoutes.has(key) && !outsideArtistPolicy.has(key));

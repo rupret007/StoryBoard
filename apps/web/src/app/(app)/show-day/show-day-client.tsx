@@ -36,11 +36,12 @@ export function ShowDayClient({ model }: { model: ShowDayModel }) {
   const [mode, setMode] = useState<"run" | "settlement">("run");
   const settlement = model.settlement;
   return (
-    <div className="min-w-0 space-y-4" data-testid="show-day-mode">
+    <div className="show-day-packet min-w-0 space-y-4" data-testid="show-day-mode">
       <header className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <p className="sb-kicker">{model.kicker}</p>
           <Badge variant={model.statusTone}>{model.statusLabel}</Badge>
+          <button type="button" className="sb-btn-ghost ml-auto print:hidden" onClick={() => window.print()}>Print show packet</button>
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight wrap-anywhere">{model.title}</h1>
         {model.subtitle ? <p className="mt-1 text-sm text-[var(--text-secondary)] wrap-anywhere">{model.subtitle}</p> : null}

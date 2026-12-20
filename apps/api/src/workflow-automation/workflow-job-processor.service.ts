@@ -31,6 +31,7 @@ import { WorkflowEmailService } from "./workflow-email.service";
 import { WorkflowNotificationService } from "./workflow-notification.service";
 import { WorkflowNotifyPreferenceService } from "./workflow-notify-preference.service";
 import { WorkflowTelegramService } from "./workflow-telegram.service";
+import { isScan, type ScanName } from "../queue/workflow-jobs";
 import { runAsJob } from "../queue/job-dev-origin";
 
 function startOfUtcDay(d: Date): Date {
@@ -71,15 +72,55 @@ export class WorkflowJobProcessorService {
     private readonly email: WorkflowEmailService,
     private readonly prefs: WorkflowNotifyPreferenceService,
     private readonly telegram: WorkflowTelegramService,
-    private readonly operationalIntelligence: OperationalIntelligenceService
-    , private readonly moduleRef: ModuleRef
+    private readonly operationalIntelligence: OperationalIntelligenceService,
+    private readonly moduleRef: ModuleRef
   ) {}
 
   async process(job: Job): Promise<Record<string, unknown>> {
     return runAsJob(job, () => this.dispatch(job));
   }
 
+  /** Parent scans only select IDs. No band work or provider calls here. */
+  async scanTargets(name: ScanName, now: Date): Promise<string[]> {
+    const db = this.prisma.client;
+    switch (name) {
+      case "task.check-overdue":
+      case "followup.check-stale":
+        return (await db.task.groupBy({
+          by: ["artistId"],
+          where: {
+            status: { not: TaskStatus.done },
+            ...(name === "task.check-overdue"
+              ? { dueAt: { lt: taskOverdueUtcCutoff(now) } }
+              : { updatedAt: { lt: new Date(now.getTime() - 86400000) } })
+          }
+        })).map((row) => row.artistId);
+      case "booking-replies.sync":
+        if (!this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED")) return [];
+        return (await db.artistBookingReplySettings.findMany({
+          where: { syncEnabled: true }, select: { artistId: true }
+        })).map((row) => row.artistId);
+      case "manager.schedule.scan":
+        return (await db.managerSettings.findMany({
+          where: { scheduleEnabled: true, timezone: { not: null } }, select: { artistId: true }
+        })).map((row) => row.artistId);
+      case "urgent.telegram.scan":
+        return (await db.artist.findMany({
+          where: { telegramUrgentEnabled: true, telegramChatId: { not: null } }, select: { id: true }
+        })).map((row) => row.id);
+      case "digest.generate.daily":
+      case "digest.generate.weekly":
+        return (await db.artist.findMany({ select: { id: true } })).map((row) => row.id);
+    }
+  }
+
   private async dispatch(job: Job): Promise<Record<string, unknown>> {
+    const artistId = job.data?.artistId;
+    if (isScan(job.name) && (typeof artistId !== "string" || !artistId.trim())) {
+      throw new Error("Band required for scheduled work");
+    }
+    // A retry after midnight still belongs to the original digest or brief.
+    const scheduledAt = new Date(job.data?.windowMs ?? Date.now());
     switch (job.name) {
       case "venue.enrich":
         return this.venueEnrich(job);
@@ -94,47 +135,45 @@ export class WorkflowJobProcessorService {
       case "integration.connection_changed":
         return this.integrationConnectionChanged(job);
       case "task.check-overdue":
-        return this.taskCheckOverdue(job);
+        return this.taskCheckOverdue(artistId, scheduledAt);
       case "followup.check-stale":
-        return this.followupCheckStale(job);
+        return this.followupCheckStale(artistId, scheduledAt);
       case "digest.generate.daily":
-        return this.digestGenerate(job, "daily");
+        return this.digestGenerate(artistId, "daily", scheduledAt);
       case "digest.generate.weekly":
-        return this.digestGenerate(job, "weekly");
+        return this.digestGenerate(artistId, "weekly", scheduledAt);
       case "urgent.telegram.scan":
-        return this.urgentTelegramScan(job);
+        return this.urgentTelegramScan(artistId);
       case "booking-replies.sync":
-        return this.bookingRepliesSync();
+        return this.bookingRepliesSync(artistId);
       case "manager.schedule.scan":
-        return this.managerScheduleScan();
+        return this.managerScheduleScan(artistId, scheduledAt);
       default:
         this.log.warn(`unknown job: ${job.name}`);
         return { ok: false, unknown: job.name };
     }
   }
 
-  private managerScheduleScan() {
+  private async managerScheduleScan(artistId: string, now: Date) {
     const service = this.moduleRef.get(ManagerService, { strict: false });
-    return service.runScheduledBriefScan();
+    const result = await service.runScheduledBriefScan(now, artistId);
+    if (result.failed) throw new Error("Scheduled brief failed");
+    return result;
   }
 
-  private async bookingRepliesSync() {
+  private async bookingRepliesSync(artistId: string) {
+    // A band may opt out while the job is waiting or backing off.
+    if (!this.config.get<boolean>("GMAIL_REPLY_SYNC_ENABLED") ||
+        !await this.prisma.client.artistBookingReplySettings.findFirst({
+          where: { artistId, syncEnabled: true }, select: { artistId: true }
+        })) return { ok: true, skipped: true };
     const service = this.moduleRef.get<BookingRepliesSyncPort>(BOOKING_REPLIES_SYNC, { strict: false });
     const followUps = this.moduleRef.get<ScheduledCampaignFollowUpsPort>(BOOKING_FOLLOW_UPS_SCHEDULED, { strict: false });
-    const settings = await this.prisma.client.artistBookingReplySettings.findMany({ where: { syncEnabled: true }, select: { artistId: true }, take: 100 });
-    let created = 0;
-    let prepared = 0;
-    let failed = 0;
-    for (const { artistId } of settings) {
-      try {
-        const pitches: CheckedCampaignPitch[] = [];
-        const result = await service.sync(artistId, undefined, null, (pitch) => pitches.push(pitch));
-        created += result.created;
-        prepared += (await followUps.prepareScheduled(artistId, pitches)).prepared;
-        if (result.failed) failed += 1;
-      } catch { failed += 1; }
-    }
-    return { ok: failed === 0, artists: settings.length, created, prepared, failed };
+    const pitches: CheckedCampaignPitch[] = [];
+    const result = await service.sync(artistId, undefined, null, (pitch) => pitches.push(pitch));
+    const { prepared } = await followUps.prepareScheduled(artistId, pitches);
+    if (result.failed) throw new Error("Campaign reply read failed");
+    return { ok: true, artists: 1, created: result.created, prepared, failed: 0 };
   }
 
   private async venueEnrich(job: Job) {
@@ -379,13 +418,12 @@ export class WorkflowJobProcessorService {
     return { ok: true, event };
   }
 
-  private async urgentTelegramScan(job: Job) {
-    void job;
+  private async urgentTelegramScan(artistId: string) {
     const r = await this.operationalIntelligence.runUrgentTelegramScan(
-      this.telegram
+      this.telegram, artistId
     );
     await this.audit.log({
-      artistId: null,
+      artistId,
       aggregateType: "Artist",
       aggregateId: "urgent_telegram_scan",
       action: "automation.telegram.scan",
@@ -545,201 +583,172 @@ export class WorkflowJobProcessorService {
     return { ok: true };
   }
 
-  private async taskCheckOverdue(job: Job) {
-    void job;
-    const now = new Date();
+  private async taskCheckOverdue(artistId: string, now: Date) {
     const utcDayStart = taskOverdueUtcCutoff(now);
-    const groups = await this.prisma.client.task.groupBy({
-      by: ["artistId"],
-      where: {
-        status: { not: TaskStatus.done },
-        dueAt: { lt: utcDayStart }
-      }
-    });
     let notified = 0;
     const digestKind = WorkflowNotificationKind.task_overdue_digest;
-    for (const g of groups) {
-      const artist = await this.prisma.client.artist.findUnique({
-        where: { id: g.artistId },
-        select: { workflowOverdueGraceDays: true }
-      });
-      const overdue = await this.tasks.overdueByDueDate(
-        g.artistId,
-        artist?.workflowOverdueGraceDays ?? null,
-        now
-      );
-      if (overdue.length === 0) {
+    const artist = await this.prisma.client.artist.findUnique({
+      where: { id: artistId },
+      select: { workflowOverdueGraceDays: true }
+    });
+    const overdue = await this.tasks.overdueByDueDate(
+      artistId,
+      artist?.workflowOverdueGraceDays ?? null,
+      now
+    );
+    if (!overdue.length) return { ok: true, artists: 1, notifiedOperators: 0 };
+    const recipients = await this.targets.listOwnerAndMembers(artistId);
+    const prefsMap = await this.prefs.prefsForOperators(
+      artistId,
+      recipients.map((x) => x.operatorId)
+    );
+    const lines = overdue
+      .slice(0, 12)
+      .map((t) => `- ${t.title}${t.dueAt ? ` (due ${t.dueAt.toISOString().slice(0, 10)})` : ""}`);
+    const title = `${overdue.length} overdue task(s)`;
+    const body = [
+      `BandDuder automation: you have ${overdue.length} overdue task(s).`,
+      "",
+      ...lines,
+      overdue.length > 12 ? `\n… and ${overdue.length - 12} more` : ""
+    ].join("\n");
+    for (const r of recipients) {
+      const pref = prefsMap.get(r.operatorId)!;
+      const allowInApp = this.prefs.channelAllows(digestKind, "inApp", pref);
+      const allowEmail = this.prefs.channelAllows(digestKind, "email", pref);
+      if (!allowInApp && !allowEmail) {
         continue;
       }
-      const recipients = await this.targets.listOwnerAndMembers(g.artistId);
-      const prefsMap = await this.prefs.prefsForOperators(
-        g.artistId,
-        recipients.map((x) => x.operatorId)
+      const already = await this.notifications.hasDigestToday(
+        artistId,
+        r.operatorId,
+        digestKind,
+        utcDayStart
       );
-      const lines = overdue
-        .slice(0, 12)
-        .map((t) => `- ${t.title}${t.dueAt ? ` (due ${t.dueAt.toISOString().slice(0, 10)})` : ""}`);
-      const title = `${overdue.length} overdue task(s)`;
-      const body = [
-        `BandDuder automation: you have ${overdue.length} overdue task(s).`,
-        "",
-        ...lines,
-        overdue.length > 12 ? `\n… and ${overdue.length - 12} more` : ""
-      ].join("\n");
-      for (const r of recipients) {
-        const pref = prefsMap.get(r.operatorId)!;
-        const allowInApp = this.prefs.channelAllows(digestKind, "inApp", pref);
-        const allowEmail = this.prefs.channelAllows(digestKind, "email", pref);
-        if (!allowInApp && !allowEmail) {
-          continue;
-        }
-        const already = await this.notifications.hasDigestToday(
-          g.artistId,
-          r.operatorId,
-          digestKind,
-          utcDayStart
-        );
-        if (already) {
-          continue;
-        }
-        if (allowInApp) {
-          await this.notifications.createForRecipients({
-            artistId: g.artistId,
-            recipients: [r],
-            kind: digestKind,
-            title,
-            body,
-            metadata: { taskCount: overdue.length }
-          });
-        }
-        if (allowEmail) {
-          try {
-            await this.email.draftForOperatorIfEnabled({
-              artistId: g.artistId,
-              recipient: r,
-              subject: title,
-              body,
-              auditAction: "workflow.email.task_overdue_digest",
-              auditMetadata: { taskCount: overdue.length }
-            });
-          } catch {
-            /* logged */
-          }
-        }
-        notified += 1;
+      if (already) {
+        continue;
       }
-      await this.audit.log({
-        artistId: g.artistId,
-        aggregateType: "Task",
-        aggregateId: "overdue_scan",
-        action: "automation.task_overdue.scan",
-        actorLabel: "bullmq",
-        metadata: { taskCount: overdue.length, artistsProcessed: 1 }
-      });
+      if (allowInApp) {
+        await this.notifications.createForRecipients({
+          artistId,
+          recipients: [r],
+          kind: digestKind,
+          title,
+          body,
+          metadata: { taskCount: overdue.length }
+        });
+      }
+      if (allowEmail) {
+        try {
+          await this.email.draftForOperatorIfEnabled({
+            artistId,
+            recipient: r,
+            subject: title,
+            body,
+            auditAction: "workflow.email.task_overdue_digest",
+            auditMetadata: { taskCount: overdue.length }
+          });
+        } catch {
+          /* logged */
+        }
+      }
+      notified += 1;
     }
-    return { ok: true, artists: groups.length, notifiedOperators: notified };
+    await this.audit.log({
+      artistId,
+      aggregateType: "Task",
+      aggregateId: "overdue_scan",
+      action: "automation.task_overdue.scan",
+      actorLabel: "bullmq",
+      metadata: { taskCount: overdue.length, artistsProcessed: 1 }
+    });
+    return { ok: true, artists: 1, notifiedOperators: notified };
   }
 
-  private async followupCheckStale(job: Job) {
-    void job;
-    const globalStale =
-      this.config.get<number>("WORKFLOW_STALE_FOLLOWUP_DAYS") ?? 7;
-    const groups = await this.prisma.client.task.groupBy({
-      by: ["artistId"],
-      where: {
-        status: { not: TaskStatus.done },
-        updatedAt: {
-          lt: new Date(Date.now() - 24 * 60 * 60 * 1000)
-        }
-      }
-    });
-    const dayStart = startOfUtcDay(new Date());
+  private async followupCheckStale(artistId: string, now: Date) {
+    const globalStale = this.config.get<number>("WORKFLOW_STALE_FOLLOWUP_DAYS") ?? 7;
+    const dayStart = startOfUtcDay(now);
     let notified = 0;
     const digestKind = WorkflowNotificationKind.followup_stale_digest;
-    for (const g of groups) {
-      const artist = await this.prisma.client.artist.findUnique({
-        where: { id: g.artistId },
-        select: { workflowStaleFollowupDays: true }
-      });
-      const staleDays =
-        artist?.workflowStaleFollowupDays ?? globalStale;
-      const stale = await this.tasks.followUpsOlderThan(g.artistId, staleDays);
-      if (stale.length === 0) {
+    const artist = await this.prisma.client.artist.findUnique({
+      where: { id: artistId },
+      select: { workflowStaleFollowupDays: true }
+    });
+    const staleDays =
+      artist?.workflowStaleFollowupDays ?? globalStale;
+    const stale = await this.tasks.followUpsOlderThan(artistId, staleDays);
+    if (!stale.length) return { ok: true, artists: 1, notifiedOperators: 0 };
+    const recipients = await this.targets.listOwnerAndMembers(artistId);
+    const prefsMap = await this.prefs.prefsForOperators(
+      artistId,
+      recipients.map((x) => x.operatorId)
+    );
+    const lines = stale.slice(0, 12).map((t) => `- ${t.title}`);
+    const title = `${stale.length} stale follow-up(s)`;
+    const body = [
+      `BandDuder automation: ${stale.length} incomplete task(s) have not been updated in ${staleDays}+ days.`,
+      "",
+      ...lines,
+      stale.length > 12 ? `\n… and ${stale.length - 12} more` : ""
+    ].join("\n");
+    for (const r of recipients) {
+      const pref = prefsMap.get(r.operatorId)!;
+      const allowInApp = this.prefs.channelAllows(digestKind, "inApp", pref);
+      const allowEmail = this.prefs.channelAllows(digestKind, "email", pref);
+      if (!allowInApp && !allowEmail) {
         continue;
       }
-      const recipients = await this.targets.listOwnerAndMembers(g.artistId);
-      const prefsMap = await this.prefs.prefsForOperators(
-        g.artistId,
-        recipients.map((x) => x.operatorId)
+      const already = await this.notifications.hasDigestToday(
+        artistId,
+        r.operatorId,
+        digestKind,
+        dayStart
       );
-      const lines = stale.slice(0, 12).map((t) => `- ${t.title}`);
-      const title = `${stale.length} stale follow-up(s)`;
-      const body = [
-        `BandDuder automation: ${stale.length} incomplete task(s) have not been updated in ${staleDays}+ days.`,
-        "",
-        ...lines,
-        stale.length > 12 ? `\n… and ${stale.length - 12} more` : ""
-      ].join("\n");
-      for (const r of recipients) {
-        const pref = prefsMap.get(r.operatorId)!;
-        const allowInApp = this.prefs.channelAllows(digestKind, "inApp", pref);
-        const allowEmail = this.prefs.channelAllows(digestKind, "email", pref);
-        if (!allowInApp && !allowEmail) {
-          continue;
-        }
-        const already = await this.notifications.hasDigestToday(
-          g.artistId,
-          r.operatorId,
-          digestKind,
-          dayStart
-        );
-        if (already) {
-          continue;
-        }
-        if (allowInApp) {
-          await this.notifications.createForRecipients({
-            artistId: g.artistId,
-            recipients: [r],
-            kind: digestKind,
-            title,
-            body,
-            metadata: { taskCount: stale.length, staleDays }
-          });
-        }
-        if (allowEmail) {
-          try {
-            await this.email.draftForOperatorIfEnabled({
-              artistId: g.artistId,
-              recipient: r,
-              subject: title,
-              body,
-              auditAction: "workflow.email.followup_stale_digest",
-              auditMetadata: { taskCount: stale.length, staleDays }
-            });
-          } catch {
-            /* logged */
-          }
-        }
-        notified += 1;
+      if (already) {
+        continue;
       }
-      await this.audit.log({
-        artistId: g.artistId,
-        aggregateType: "Task",
-        aggregateId: "stale_scan",
-        action: "automation.followup_stale.scan",
-        actorLabel: "bullmq",
-        metadata: { taskCount: stale.length, staleDays }
-      });
+      if (allowInApp) {
+        await this.notifications.createForRecipients({
+          artistId,
+          recipients: [r],
+          kind: digestKind,
+          title,
+          body,
+          metadata: { taskCount: stale.length, staleDays }
+        });
+      }
+      if (allowEmail) {
+        try {
+          await this.email.draftForOperatorIfEnabled({
+            artistId,
+            recipient: r,
+            subject: title,
+            body,
+            auditAction: "workflow.email.followup_stale_digest",
+            auditMetadata: { taskCount: stale.length, staleDays }
+          });
+        } catch {
+          /* logged */
+        }
+      }
+      notified += 1;
     }
-    return { ok: true, artists: groups.length, notifiedOperators: notified };
+    await this.audit.log({
+      artistId,
+      aggregateType: "Task",
+      aggregateId: "stale_scan",
+      action: "automation.followup_stale.scan",
+      actorLabel: "bullmq",
+      metadata: { taskCount: stale.length, staleDays }
+    });
+    return { ok: true, artists: 1, notifiedOperators: notified };
   }
 
   private async digestGenerate(
-    job: Job,
-    cadence: "daily" | "weekly"
+    artistId: string,
+    cadence: "daily" | "weekly",
+    now: Date
   ): Promise<Record<string, unknown>> {
-    void job;
-    const now = new Date();
     const windowStart =
       cadence === "daily" ? startOfUtcDay(now) : startOfUtcIsoWeek(now);
     const kind =
@@ -748,7 +757,8 @@ export class WorkflowJobProcessorService {
         : WorkflowNotificationKind.digest_weekly;
     const globalStale =
       this.config.get<number>("WORKFLOW_STALE_FOLLOWUP_DAYS") ?? 7;
-    const artists = await this.prisma.client.artist.findMany({
+    const artist = await this.prisma.client.artist.findUnique({
+      where: { id: artistId },
       select: {
         id: true,
         name: true,
@@ -759,228 +769,224 @@ export class WorkflowJobProcessorService {
     });
     let digestSent = 0;
 
-    for (const artist of artists) {
-      const staleDays =
-        artist.workflowStaleFollowupDays ?? globalStale;
-      const overdue = await this.tasks.overdueByDueDate(
-        artist.id,
-        artist.workflowOverdueGraceDays ?? null,
-        now
-      );
-      const stale = await this.tasks.followUpsOlderThan(artist.id, staleDays);
+    if (!artist) return { ok: true, skipped: true };
+    const staleDays =
+      artist.workflowStaleFollowupDays ?? globalStale;
+    const overdue = await this.tasks.overdueByDueDate(
+      artist.id,
+      artist.workflowOverdueGraceDays ?? null,
+      now
+    );
+    const stale = await this.tasks.followUpsOlderThan(artist.id, staleDays);
 
-      const pendingCutoffDays = artist.workflowPendingApprovalDays ?? 0;
-      const pendingBranch: Prisma.ApprovalRequestWhereInput = {
-        status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
+    const pendingCutoffDays = artist.workflowPendingApprovalDays ?? 0;
+    const pendingBranch: Prisma.ApprovalRequestWhereInput = {
+      status: { in: [ApprovalStatus.proposed, ApprovalStatus.pending] }
+    };
+    if (pendingCutoffDays > 0) {
+      pendingBranch.createdAt = {
+        lt: new Date(now.getTime() - pendingCutoffDays * 86400000)
       };
-      if (pendingCutoffDays > 0) {
-        pendingBranch.createdAt = {
-          lt: new Date(Date.now() - pendingCutoffDays * 86400000)
-        };
-      }
-      const approvalRows = await this.prisma.client.approvalRequest.findMany({
-        where: {
-          artistId: artist.id,
-          OR: [
-            pendingBranch,
-            { status: ApprovalStatus.approved },
-            { status: ApprovalStatus.failed }
-          ]
-        },
-        include: {
-          reconciliations: {
-            select: { outcome: true, createdAt: true }
-          }
-        },
-        orderBy: { updatedAt: "asc" }
-      });
-      const approvalWorkQueue = partitionApprovalLifecycle(approvalRows);
+    }
+    const approvalRows = await this.prisma.client.approvalRequest.findMany({
+      where: {
+        artistId: artist.id,
+        OR: [
+          pendingBranch,
+          { status: ApprovalStatus.approved },
+          { status: ApprovalStatus.failed }
+        ]
+      },
+      include: {
+        reconciliations: {
+          select: { outcome: true, createdAt: true }
+        }
+      },
+      orderBy: { updatedAt: "asc" }
+    });
+    const approvalWorkQueue = partitionApprovalLifecycle(approvalRows);
 
-      const weekAgo = new Date(now.getTime() - 7 * 86400000);
-      const recentInvites =
-        await this.prisma.client.artistMembershipInvite.findMany({
-          where: { artistId: artist.id, createdAt: { gte: weekAgo } },
-          orderBy: { createdAt: "desc" },
-          take: 5
-        });
-      const recentAudit = await this.prisma.client.auditEvent.findMany({
+    const weekAgo = new Date(now.getTime() - 7 * 86400000);
+    const recentInvites =
+      await this.prisma.client.artistMembershipInvite.findMany({
         where: { artistId: artist.id, createdAt: { gte: weekAgo } },
         orderBy: { createdAt: "desc" },
-        take: 6
+        take: 5
       });
+    const recentAudit = await this.prisma.client.auditEvent.findMany({
+      where: { artistId: artist.id, createdAt: { gte: weekAgo } },
+      orderBy: { createdAt: "desc" },
+      take: 6
+    });
 
-      const recipients = await this.targets.listOwnerAndMembers(artist.id);
-      const prefsMap = await this.prefs.prefsForOperators(
+    const recipients = await this.targets.listOwnerAndMembers(artist.id);
+    const prefsMap = await this.prefs.prefsForOperators(
+      artist.id,
+      recipients.map((x) => x.operatorId)
+    );
+
+    for (const r of recipients) {
+      const p = prefsMap.get(r.operatorId)!;
+      if (!this.prefs.digestEnabled(p, cadence)) {
+        continue;
+      }
+      const dup = await this.notifications.hasNotificationSince(
         artist.id,
-        recipients.map((x) => x.operatorId)
+        r.operatorId,
+        kind,
+        windowStart
       );
+      if (dup) {
+        continue;
+      }
 
-      let artistDigestCount = 0;
-      for (const r of recipients) {
-        const p = prefsMap.get(r.operatorId)!;
-        if (!this.prefs.digestEnabled(p, cadence)) {
-          continue;
-        }
-        const dup = await this.notifications.hasNotificationSince(
-          artist.id,
-          r.operatorId,
-          kind,
-          windowStart
+      const sections: string[] = [];
+      if (
+        this.prefs.includeDigestSection(p, "overdueTasks") &&
+        overdue.length > 0
+      ) {
+        const lines = overdue
+          .slice(0, 8)
+          .map(
+            (t) =>
+              `- ${t.title}${t.dueAt ? ` (due ${t.dueAt.toISOString().slice(0, 10)})` : ""}`
+          );
+        sections.push(
+          `Overdue tasks (${overdue.length})`,
+          ...lines,
+          ...(overdue.length > 8 ? [`… and ${overdue.length - 8} more`] : [])
         );
-        if (dup) {
-          continue;
-        }
-
-        const sections: string[] = [];
-        if (
-          this.prefs.includeDigestSection(p, "overdueTasks") &&
-          overdue.length > 0
-        ) {
-          const lines = overdue
+      }
+      if (
+        this.prefs.includeDigestSection(p, "staleFollowUps") &&
+        stale.length > 0
+      ) {
+        const lines = stale.slice(0, 8).map((t) => `- ${t.title}`);
+        sections.push(
+          `Stale follow-ups (${stale.length}, ${staleDays}+ days without update)`,
+          ...lines,
+          ...(stale.length > 8 ? [`… and ${stale.length - 8} more`] : [])
+        );
+      }
+      const includeApprovals = this.prefs.includeDigestSection(
+        p,
+        "approvals"
+      );
+      let hasApprovalSection = false;
+      if (
+        includeApprovals &&
+        approvalWorkQueue.needsReconciliation.length > 0
+      ) {
+        hasApprovalSection = true;
+        sections.push(
+          `Approval outcomes needing reconciliation (${approvalWorkQueue.needsReconciliation.length})`,
+          ...approvalWorkQueue.needsReconciliation.slice(0, 8).map((a) =>
+            approvalLifecycleStage(a) === "execution_unknown"
+              ? `- ${a.title} (provider outcome unknown; do not retry)`
+              : `- ${a.title} (failed; verify before any replacement)`
+          )
+        );
+      }
+      if (includeApprovals && approvalWorkQueue.readyToExecute.length > 0) {
+        hasApprovalSection = true;
+        sections.push(
+          `Approved and ready for execution (${approvalWorkQueue.readyToExecute.length})`,
+          ...approvalWorkQueue.readyToExecute
             .slice(0, 8)
-            .map(
-              (t) =>
-                `- ${t.title}${t.dueAt ? ` (due ${t.dueAt.toISOString().slice(0, 10)})` : ""}`
-            );
-          sections.push(
-            `Overdue tasks (${overdue.length})`,
-            ...lines,
-            ...(overdue.length > 8 ? [`… and ${overdue.length - 8} more`] : [])
-          );
-        }
-        if (
-          this.prefs.includeDigestSection(p, "staleFollowUps") &&
-          stale.length > 0
-        ) {
-          const lines = stale.slice(0, 8).map((t) => `- ${t.title}`);
-          sections.push(
-            `Stale follow-ups (${stale.length}, ${staleDays}+ days without update)`,
-            ...lines,
-            ...(stale.length > 8 ? [`… and ${stale.length - 8} more`] : [])
-          );
-        }
-        const includeApprovals = this.prefs.includeDigestSection(
-          p,
-          "approvals"
+            .map((a) => `- ${a.title}`)
         );
-        let hasApprovalSection = false;
-        if (
-          includeApprovals &&
-          approvalWorkQueue.needsReconciliation.length > 0
-        ) {
-          hasApprovalSection = true;
-          sections.push(
-            `Approval outcomes needing reconciliation (${approvalWorkQueue.needsReconciliation.length})`,
-            ...approvalWorkQueue.needsReconciliation.slice(0, 8).map((a) =>
-              approvalLifecycleStage(a) === "execution_unknown"
-                ? `- ${a.title} (provider outcome unknown; do not retry)`
-                : `- ${a.title} (failed; verify before any replacement)`
-            )
-          );
-        }
-        if (includeApprovals && approvalWorkQueue.readyToExecute.length > 0) {
-          hasApprovalSection = true;
-          sections.push(
-            `Approved and ready for execution (${approvalWorkQueue.readyToExecute.length})`,
-            ...approvalWorkQueue.readyToExecute
-              .slice(0, 8)
-              .map((a) => `- ${a.title}`)
-          );
-        }
-        if (includeApprovals && approvalWorkQueue.pendingDecision.length > 0) {
-          hasApprovalSection = true;
-          sections.push(
-            `Pending approval decisions (${approvalWorkQueue.pendingDecision.length})`,
-            ...approvalWorkQueue.pendingDecision
-              .slice(0, 8)
-              .map((a) => `- ${a.title} (${a.status})`)
-          );
-        }
-        if (
-          includeApprovals &&
-          approvalWorkQueue.approvedNotExecutable.length > 0
-        ) {
-          hasApprovalSection = true;
-          sections.push(
-            `Approved status to review (${approvalWorkQueue.approvedNotExecutable.length})`,
-            ...approvalWorkQueue.approvedNotExecutable
-              .slice(0, 8)
-              .map((a) => `- ${a.title} (no executable BandDuder action)`)
-          );
-        }
-        if (
-          this.prefs.includeDigestSection(p, "invites") &&
-          recentInvites.length > 0
-        ) {
-          sections.push(
-            `Recent invites`,
-            ...recentInvites.map((i) => `- ${i.email} (${i.status})`)
-          );
-        }
-        const wantActivity =
-          this.prefs.includeDigestSection(p, "invites") ||
-          this.prefs.includeDigestSection(p, "approvals");
-        if (wantActivity && recentAudit.length > 0) {
-          sections.push(
-            `Recent activity`,
-            ...recentAudit.map(
-              (e) => `- ${e.action} · ${e.aggregateType} (${e.createdAt.toISOString().slice(0, 10)})`
-            )
-          );
-        }
+      }
+      if (includeApprovals && approvalWorkQueue.pendingDecision.length > 0) {
+        hasApprovalSection = true;
+        sections.push(
+          `Pending approval decisions (${approvalWorkQueue.pendingDecision.length})`,
+          ...approvalWorkQueue.pendingDecision
+            .slice(0, 8)
+            .map((a) => `- ${a.title} (${a.status})`)
+        );
+      }
+      if (
+        includeApprovals &&
+        approvalWorkQueue.approvedNotExecutable.length > 0
+      ) {
+        hasApprovalSection = true;
+        sections.push(
+          `Approved status to review (${approvalWorkQueue.approvedNotExecutable.length})`,
+          ...approvalWorkQueue.approvedNotExecutable
+            .slice(0, 8)
+            .map((a) => `- ${a.title} (no executable BandDuder action)`)
+        );
+      }
+      if (
+        this.prefs.includeDigestSection(p, "invites") &&
+        recentInvites.length > 0
+      ) {
+        sections.push(
+          `Recent invites`,
+          ...recentInvites.map((i) => `- ${i.email} (${i.status})`)
+        );
+      }
+      const wantActivity =
+        this.prefs.includeDigestSection(p, "invites") ||
+        this.prefs.includeDigestSection(p, "approvals");
+      if (wantActivity && recentAudit.length > 0) {
+        sections.push(
+          `Recent activity`,
+          ...recentAudit.map(
+            (e) => `- ${e.action} · ${e.aggregateType} (${e.createdAt.toISOString().slice(0, 10)})`
+          )
+        );
+      }
 
-        if (sections.length === 0) {
-          continue;
-        }
+      if (sections.length === 0) {
+        continue;
+      }
 
-        const title = `BandDuder ${cadence} digest - ${artist.name}`;
-        const body = sections.join("\n\n");
-        await this.notifications.createForRecipients({
+      const title = `BandDuder ${cadence} digest - ${artist.name}`;
+      const body = sections.join("\n\n");
+      await this.notifications.createForRecipients({
+        artistId: artist.id,
+        recipients: [r],
+        kind,
+        title,
+        body,
+        metadata: {
+          cadence,
+          sectionBlocks: sections.length,
+          href: hasApprovalSection ? "/approvals" : "/dashboard"
+        }
+      });
+      try {
+        await this.email.draftForOperatorIfEnabled({
           artistId: artist.id,
-          recipients: [r],
-          kind,
-          title,
+          recipient: r,
+          subject: title,
           body,
-          metadata: {
-            cadence,
-            sectionBlocks: sections.length,
-            href: hasApprovalSection ? "/approvals" : "/dashboard"
-          }
-        });
-        try {
-          await this.email.draftForOperatorIfEnabled({
-            artistId: artist.id,
-            recipient: r,
-            subject: title,
-            body,
-            auditAction:
-              cadence === "daily"
-                ? "workflow.email.digest_daily"
-                : "workflow.email.digest_weekly",
-            auditMetadata: { cadence }
-          });
-        } catch {
-          /* logged */
-        }
-        digestSent += 1;
-        artistDigestCount += 1;
-      }
-
-      if (artistDigestCount > 0) {
-        await this.audit.log({
-          artistId: artist.id,
-          aggregateType: "Artist",
-          aggregateId: artist.id,
-          action:
+          auditAction:
             cadence === "daily"
-              ? "automation.digest.daily"
-              : "automation.digest.weekly",
-          actorLabel: "bullmq",
-          metadata: { digestCount: artistDigestCount, cadence }
+              ? "workflow.email.digest_daily"
+              : "workflow.email.digest_weekly",
+          auditMetadata: { cadence }
         });
+      } catch {
+        /* logged */
       }
+      digestSent += 1;
     }
 
-    return { ok: true, cadence, artists: artists.length, digestSent };
+    if (digestSent > 0) {
+      await this.audit.log({
+        artistId: artist.id,
+        aggregateType: "Artist",
+        aggregateId: artist.id,
+        action:
+          cadence === "daily"
+            ? "automation.digest.daily"
+            : "automation.digest.weekly",
+        actorLabel: "bullmq",
+        metadata: { digestCount: digestSent, cadence }
+      });
+    }
+    return { ok: true, cadence, artists: 1, digestSent };
   }
 }

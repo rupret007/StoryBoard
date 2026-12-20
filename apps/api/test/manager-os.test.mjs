@@ -908,11 +908,16 @@ test("the queue dispatches the Manager schedule scan through the registered serv
   let scans = 0;
   const moduleRef = { get: (token) => {
     assert.equal(token.name, "ManagerService");
-    return { runScheduledBriefScan: async () => { scans += 1; return { ok: true, generated: 1 }; } };
+    return { runScheduledBriefScan: async (now, artistId) => {
+      assert.equal(artistId, "artist-a");
+      assert.equal(now.getTime(), 1700000000000);
+      scans += 1;
+      return { ok: true, generated: 1 };
+    } };
   } };
   const unused = {};
   const processor = new workflowProcessorMod.WorkflowJobProcessorService(unused, unused, unused, unused, unused, unused, unused, unused, unused, unused, unused, moduleRef);
-  const result = await processor.process({ name: "manager.schedule.scan" });
+  const result = await processor.process({ name: "manager.schedule.scan", data: { artistId: "artist-a", windowMs: 1700000000000 } });
   assert.equal(scans, 1);
   assert.deepEqual(result, { ok: true, generated: 1 });
 });

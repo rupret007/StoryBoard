@@ -200,3 +200,71 @@ body {
   background: var(--surface-2);
   color: var(--text-primary);
 }
+
+@media print {
+  body:has(.show-day-packet, [data-show-packet]) {
+    min-height: 0;
+    margin: 0;
+    color-scheme: light;
+    background: #fff;
+    color: #111;
+  }
+
+  /* Remove full-height shell wrappers, even when printing the portaled plot. */
+  body:has([data-show-packet]) > :not([data-show-packet]),
+  body:has(.show-day-packet) :has(.show-day-packet) > :not(.show-day-packet, :has(.show-day-packet)),
+  body:has(.show-day-packet) > :not(:has(.show-day-packet)),
+  .show-day-packet :is([role="tablist"], [data-testid="show-day-live-tools"], .sb-btn-primary, .sb-btn-secondary),
+  .show-day-packet > a,
+  .stage-packet :is(pre, textarea, [role="status"]) {
+    display: none !important;
+  }
+
+  body:has(.show-day-packet) :has(.show-day-packet) {
+    display: block;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .show-day-packet, .stage-packet {
+    --text-primary: #111;
+    --text-secondary: #111;
+    --text-muted: #111;
+    --accent: #111;
+    --border: var(--border-strong);
+  }
+
+  .show-day-packet *, .stage-packet :is(svg, li, p) {
+    color: #111 !important;
+    background: transparent !important;
+    border-color: var(--border-strong) !important;
+  }
+
+  .show-day-packet [role="tabpanel"] { display: block; }
+  .show-day-packet ol { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .show-day-packet li, .stage-packet :is(li, p) {
+    break-inside: avoid;
+    min-height: 0;
+    padding-block: 3pt;
+  }
+
+  .show-day-packet h2, .stage-packet h2 { break-after: avoid; }
+  .stage-packet [data-testid="show-packet"] {
+    columns: 2;
+    column-gap: 18pt;
+    overflow: visible !important;
+  }
+  .stage-packet [data-testid="show-packet"] > section { break-inside: avoid; }
+  .stage-packet svg { width: 100%; height: 155pt; }
+  .stage-packet h2 { font-size: 13pt; line-height: 1.2; }
+  .stage-packet :is(ul, section, section > div) { margin-top: 6pt; }
+  .stage-packet :is(li, p) {
+    margin: 0;
+    padding: 1.5pt 0;
+    border: none;
+    font-size: 9pt;
+    line-height: 1.25;
+  }
+}

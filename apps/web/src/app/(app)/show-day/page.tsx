@@ -1,7 +1,8 @@
+import { ForgetPacket, PacketStatus } from "@/components/offline-status";
 import { opsWorkspaceHref } from "@storyboard/shared";
 import { PageHeader } from "@storyboard/ui";
 import Link from "next/link";
-import { serverApiFetch, serverBandAccess } from "@/lib/api-server";
+import { ApiHttpError, serverApiFetch, serverBandAccess } from "@/lib/api-server";
 import {
   advanceSheetHref,
   advanceSheetLabel,
@@ -31,6 +32,8 @@ export default async function ShowDayPage({ searchParams }: {
   const query = await searchParams;
   const requested = showDayEventQuery(query?.eventId) ?? showDayEventQuery(query?.event);
   let model: ShowDayModel | null = null;
+  let offline: { scope: string; artistId: string } | null = null;
+  let forgetPacket = false;
   let empty = "No show is recorded yet.";
   let loadError = "";
   try {
@@ -39,6 +42,7 @@ export default async function ShowDayPage({ searchParams }: {
     const events = await serverApiFetch<BandEvent[]>("/events", options);
     const picked = pickShowDayEvent(events, requested, new Date(), access.artistId);
     if (!picked) {
+      forgetPacket = true;
       empty = requested ? "That show is not on this band's list." : "No show is recorded yet.";
     } else {
       const [dayOfResult, sheetResult, packetResult] = await Promise.allSettled([
@@ -47,6 +51,7 @@ export default async function ShowDayPage({ searchParams }: {
         serverApiFetch<AdvancePacketView>(`/advance-packets/${encodeURIComponent(picked.id)}`, options)
       ]);
       const dayOf = dayOfResult.status === "fulfilled" ? dayOfResult.value : null;
+      if (dayOf) offline = { scope: `${access.operatorId}:${access.artistId}`, artistId: access.artistId };
       const event = dayOf?.event ?? picked;
       const recordedAddress = event.address?.trim() ? event.address : event.venue?.addressLine ?? null;
       const packet = packetResult.status === "fulfilled" ? packetResult.value : null;
@@ -135,16 +140,19 @@ export default async function ShowDayPage({ searchParams }: {
         }
       };
       if (dayOfResult.status === "rejected") {
+        forgetPacket = dayOfResult.reason instanceof ApiHttpError && [401, 403, 404].includes(dayOfResult.reason.status);
         model = { ...model, timeline: showDayTimeline({ timezone }), notes: [], participants: [] };
       }
     }
-  } catch {
+  } catch (error) {
+    forgetPacket = error instanceof ApiHttpError && [401, 403, 404].includes(error.status);
     loadError = "Show day could not be loaded. Reload to verify your band and try again.";
   }
 
   if (loadError || !model) {
     return (
       <div className="space-y-4">
+        {forgetPacket && <ForgetPacket />}
         <PageHeader title="Show day" description="Run of show and settlement for the next gig." />
         {loadError ? (
           <>
@@ -165,5 +173,11 @@ export default async function ShowDayPage({ searchParams }: {
       </div>
     );
   }
-  return <ShowDayClient key={model.eventId} model={model} />;
+  return (
+    <>
+      {forgetPacket && <ForgetPacket />}
+      {offline && <PacketStatus key={`packet-${model.eventId}`} model={model} {...offline} />}
+      <ShowDayClient key={model.eventId} model={model} />
+    </>
+  );
 }

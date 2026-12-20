@@ -151,6 +151,7 @@ function loadStage({ artistId = "band-a", hash = "", seed = true, respond }) {
   const controls = loadWebModule(`${folder}/stage-controls.ts`);
   const { StageClient } = loadWebModule(`${folder}/stage-client.tsx`, {
     imports: {
+      "@/components/offline-status": { OfflineStatus: "span" },
       react: hooks.api,
       "next/link": { default: "a" },
       "next/navigation": { useRouter: () => ({ refresh() {} }) },

@@ -170,7 +170,8 @@ test("S15 overdue scan groupBy and overdueByDueDate share one UTC-day now", asyn
     unused,
     unused
   );
-  await processor.process({ name: "task.check-overdue", data: {} });
+  const [artistId] = await processor.scanTargets("task.check-overdue", now);
+  await processor.process({ name: "task.check-overdue", data: { artistId, windowMs: now.getTime() } });
   assert.equal(groupWhere.status.not, "done");
   assert.equal(groupWhere.dueAt.lt.toISOString().slice(11), "00:00:00.000Z");
   assert.deepEqual(groupWhere.dueAt.lt, shared.taskOverdueUtcCutoff(queryArgs.queryNow));

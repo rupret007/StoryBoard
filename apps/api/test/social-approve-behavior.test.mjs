@@ -246,7 +246,7 @@ for (const postStatus of ["pending_approval", "approved"]) {
   });
 }
 
-function executionFixture(existingReceipt) {
+function executionFixture(existingReceipt, disconnect = false) {
   const targets = [
     ...(existingReceipt ? [{ id: "already-posted", platform: "facebook", caption: "Approved caption",
       externalPostId: "fb_existing", status: "posted" }] : []),
@@ -327,6 +327,7 @@ function executionFixture(existingReceipt) {
     platform, mode: "mock",
     publish: async (input) => {
       sends.push({ platform: input.platform, caption: input.caption });
+      if (disconnect) throw new Error("Provider disconnected after accepting the post");
       return { success: true, deliveryState: "simulated", isDraftOnly: false,
         externalPostId: "ig_new", durationMs: 1, requestSummary: {} };
     }
@@ -359,4 +360,14 @@ test("a fresh claimed target still sends once and records a simulated receipt", 
   assert.equal(result.approvalStatus, "executed");
   await assert.rejects(execute(service), /already has a posting attempt/);
   assert.equal(sends.length, 1);
+});
+
+test("an unknown approved social outcome keeps one SocialSendLog across retries", async () => {
+  const { service, sends, logs } = executionFixture(false, true);
+  assert.equal((await execute(service)).post.status, "unknown");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(execute(service), /already has a posting attempt/);
+  }
+  assert.equal(sends.length, 1);
+  assert.deepEqual(logs.map((log) => log.outcome), ["unknown"]);
 });

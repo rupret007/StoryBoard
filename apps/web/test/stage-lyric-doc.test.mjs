@@ -25,6 +25,7 @@ function loadLyrics() {
   const packet = loadWebModule(`${folder}/show-packet.ts`);
   const { StageCurrentSongLyrics } = loadWebModule(`${folder}/stage-client.tsx`, {
     imports: {
+      "@/components/offline-status": { OfflineStatus: "span" },
       react: {
         useState: (value) => mounted.useState(value),
         useEffect() {},

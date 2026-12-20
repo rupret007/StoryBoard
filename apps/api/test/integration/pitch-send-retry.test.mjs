@@ -134,9 +134,9 @@ test("a declined Gmail write can be prepared again without sending the successfu
 });
 
 test("a dropped connection leaves the original pitch unconfirmed and blocks an unchecked repeat", async () => {
-  let sends = 0;
+  const sends = [];
   const { prepare, inspect, approve, execute } = await fixture(async ({ to }) => {
-    sends++;
+    sends.push(to);
     if (to === "rejected@example.test") {
       throw Object.assign(new Error("Gmail rejected the request"), { response: { status: 403, data: { error: { code: 403 } } } });
     }
@@ -150,8 +150,10 @@ test("a dropped connection leaves the original pitch unconfirmed and blocks an u
   assert.equal(campaign.approvalState.lifecycleStage, "failed_needs_reconciliation");
   assert.equal(campaign.approvalState.canPrepareReplacement, false);
   assert.equal((await prepare()).approval.id, first.approval.id);
-  await assert.rejects(() => execute(first.approval.id), /previously failed/);
-  assert.equal(sends, 2);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(() => execute(first.approval.id), /previously failed/);
+  }
+  assert.deepEqual(sends.sort(), ["rejected@example.test", "uncertain@example.test"]);
 });
 
 test("a rejected follow-up leaves the schedule unchanged while an uncertain one requires reconciliation", async () => {
