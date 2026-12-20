@@ -74,6 +74,7 @@ test("the dashboard directs the operator to review saved approval results", asyn
         if (path === "/dashboard/home") return { artistId: "a", stats: { approvalAttention: { needsReconciliation: 1 } } };
         throw new Error("unavailable");
       } },
+      "./home-hub": { HomeHub: "hub" },
       "./coming-up-card": { ComingUpCard: "div" },
       "./today-card": { TodayCard: "div" },
       "./networking-leads-card": { NetworkingLeadsCard: "div" },

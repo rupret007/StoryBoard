@@ -144,6 +144,7 @@ test("Home loads only the selected band, even when the operator belongs to two",
           whatsWorking: { artistId: second.artistId, pitches: 40 }
         };
       } },
+      "./home-hub": { HomeHub: "hub" },
       "./coming-up-card": { ComingUpCard: "coming-up" },
       "./today-card": { TodayCard: "today-card" },
       "./networking-leads-card": { NetworkingLeadsCard: "networking-leads" },

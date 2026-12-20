@@ -88,7 +88,7 @@ export function ConnectGmailBanner({ artistId, artistName, initialStatus, canCon
           ? "Connect your Gmail or band Gmail before approving a send."
           : "Connect your Gmail or ask a band owner to connect band Gmail before approving a send.";
   return (
-    <aside data-app-chrome data-testid="connect-gmail-banner" className="mb-4 rounded-lg border border-cyan-500/30 bg-[var(--surface-2)] px-4 py-3 text-sm">
+    <aside data-app-chrome data-testid="connect-gmail-banner" className="mb-4 wrap-anywhere rounded-lg border border-cyan-500/30 bg-[var(--surface-2)] px-4 py-3 text-sm">
       <div className="flex items-center gap-2">
         <Mail className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
         <strong>Gmail for {artistName}</strong>

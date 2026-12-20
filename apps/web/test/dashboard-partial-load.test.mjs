@@ -26,6 +26,7 @@ async function renderHome(payload) {
           return payload;
         }
       },
+      "./home-hub": { HomeHub: "hub" },
       "./today-card": { TodayCard: "today" },
       "./coming-up-card": { ComingUpCard: "week" },
       "./networking-leads-card": { NetworkingLeadsCard: "networking" },
@@ -86,4 +87,15 @@ test("the loaded dashboard and the API-unavailable page carry distinct test ids"
   const unavailableBranch = dashboard.indexOf("if (commandCenterUnavailable) {");
   assert.ok(unavailableBranch !== -1 && unavailable > unavailableBranch && loaded > unavailable);
   assert.equal(dashboard.split('data-testid="dashboard-loaded"').length - 1, 1);
+});
+
+test("independent hub sections survive failure of each other and of the older dashboard counts", async () => {
+  for (const key of ["scorecard", "automation"]) {
+    const data = { artistId: "a" };
+    const tree = await renderHome({ artistId: "a", [key]: data });
+    const hub = tree.find((node) => node.type === "hub");
+    assert.equal(hub.props[key], data);
+    assert.equal(hub.props[key === "scorecard" ? "automation" : "scorecard"], null);
+    assert.ok(tree.indexOf(hub) < tree.findIndex((node) => node.type === "today"));
+  }
 });

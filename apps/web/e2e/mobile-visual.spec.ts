@@ -48,6 +48,14 @@ test("band-manager views fit a 390 by 844 phone", async ({ page }) => {
     expect(result.ok(), await result.text()).toBe(true);
     return result.json();
   };
+  await page.goto("/dashboard");
+  const hub = page.getByTestId("home-hub");
+  await expect(hub.getByText("Not tracked yet")).toBeVisible();
+  await page.screenshot({ path: path.join(artifactDir, "00-empty-home.png") });
+  await hub.getByRole("button", { name: "Check Email & Social Replies" }).click();
+  await expect(hub.getByRole("dialog")).toBeVisible();
+  await page.screenshot({ path: path.join(artifactDir, "00-replies.png") });
+  await page.keyboard.press("Escape");
   await post("/venues", { name: "Example Visual Hall", city: "Example City" });
   const event = await post("/events", {
     type: "gig",
@@ -362,4 +370,78 @@ test("billing fits the phone and returns from Checkout without granting access",
   await expect(card.locator("span").filter({ hasText: /^Free$/ })).toBeVisible();
   await page.goto("/settings?billing=canceled");
   await expect(card).toContainText("Checkout canceled");
+});
+
+test("Home wraps long answers and shows paused, viewer and unavailable states", async ({ page }) => {
+  const { createRequire } = await import("node:module");
+  const requireFixture = createRequire(__filename);
+  const { requireTestDatabaseUrl } = requireFixture("../../../scripts/test-database.mjs");
+  const { Client } = requireFixture("pg");
+  const db = new Client({ connectionString: requireTestDatabaseUrl() });
+  await mkdir(artifactDir, { recursive: true });
+  await page.goto(api + "/auth/dev/login");
+  const me = await (await page.request.get(api + "/auth/me")).json();
+  const original = me.currentArtistId ?? me.memberships[0].artistId;
+  const id = "e2e-home-visual-" + Date.now();
+  const outage = "e2e-home-outage-" + Date.now();
+  const hub = page.getByTestId("home-hub");
+  async function select(artistId: string) {
+    const result = await page.request.post(api + "/auth/session/artist", { headers: { origin: web }, data: { artistId } });
+    expect(result.ok(), await result.text()).toBe(true);
+  }
+  async function capture(name: string) {
+    await expectNoHorizontalOverflow(page, name);
+    // Center the relevant content inside the real viewport so fixed tabs do not
+    // obscure the status in a stitched full page screenshot.
+    const focus = name === "00-expanded-answer" ? hub.getByText("Records used") : hub.locator("#home-automation");
+    await focus.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await expect(focus).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: path.join(artifactDir, name + ".png"), animations: "disabled", caret: "hide" });
+  }
+  await db.connect();
+  try {
+    for (const artistId of [id, outage]) {
+      await db.query('INSERT INTO "Artist" (id,name,slug,"updatedAt") VALUES ($1,$2,$1,NOW())',
+        [artistId, artistId === id ? "The " + "MidnightRehearsal".repeat(4) : "Automation check"]);
+      await db.query('INSERT INTO "ArtistMembership" (id,"artistId","operatorId",role) VALUES ($1,$1,$2,$3)',
+        [artistId, me.operator.id, "owner"]);
+    }
+    await select(id);
+    await page.goto("/dashboard");
+    await page.route("**/manager/ask", (route) => route.fulfill({ json: {
+      bandName: "The Midnight Rehearsal", answer: "Check the venue before rehearsal.",
+      citations: [{ id: "venue", href: "/booking?tab=venues", label: "ConcertHall".repeat(12) }]
+    } }));
+    await hub.getByRole("textbox").fill("What is next?");
+    await hub.getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(hub.getByText("Records used")).toBeVisible();
+    await capture("00-expanded-answer");
+    const paused = await page.request.post(api + "/automation/pause", { headers: { origin: web, "x-artist-id": id } });
+    expect(paused.ok(), await paused.text()).toBe(true);
+    await page.reload();
+    await expect(hub.getByText("All automation paused")).toBeVisible();
+    await capture("00-paused");
+    await db.query('UPDATE "ArtistMembership" SET role=$1 WHERE id=$2', ["viewer", id]);
+    await page.reload();
+    await expect(hub.getByText("View Automation")).toBeVisible();
+    await expect(hub.getByRole("textbox")).toHaveCount(0);
+    await capture("00-viewer");
+    await select(outage);
+    await page.goto("/dashboard");
+    await expect(hub.getByText("Automation status unavailable")).toBeVisible();
+    await expect(hub.getByText("Approve first")).toHaveCount(0);
+    await expect(hub.getByText("Not tracked yet")).toBeVisible();
+    await capture("00-unavailable");
+  } finally {
+    try {
+      await select(original);
+    } finally {
+      try {
+        const deleted = await db.query('DELETE FROM "Artist" WHERE id IN ($1, $2)', [id, outage]);
+        expect(deleted.rowCount).toBe(2);
+      } finally {
+        await db.end();
+      }
+    }
+  }
 });

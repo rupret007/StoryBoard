@@ -1,3 +1,5 @@
+import { AutomationService } from "../automation/automation.service";
+import { HomeScorecardService } from "./home-scorecard.service";
 import { Injectable } from "@nestjs/common";
 import {
   buildNextShowReadiness, pickNextShowForReadiness, settledData, taskOverdueUtcCutoff,
@@ -57,7 +59,9 @@ export class DashboardHomeService {
     private readonly intelligence: OperationalIntelligenceService,
     private readonly manager: ManagerTodayService,
     private readonly setup: SetupService,
-    private readonly networking: NetworkingService
+    private readonly networking: NetworkingService,
+    private readonly scorecards: HomeScorecardService,
+    private readonly automationService: AutomationService
   ) {}
 
   async read(artistId: string, operatorId: string, role: ArtistMembershipRole, now = new Date()) {
@@ -65,7 +69,7 @@ export class DashboardHomeService {
     const attention = this.intelligence.getApprovalAttention(artistId);
     const metrics = dashboardMetrics(db, artistId, now, attention);
     const week = section(() => readBandWeek(db, artistId, operatorId, now));
-    const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness] =
+    const [stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation] =
       await Promise.all([
         section(() => metrics.stats),
         section(() => db.task.findMany({
@@ -105,9 +109,15 @@ export class DashboardHomeService {
           },
           orderBy: { updatedAt: "desc" }
         })),
-        section(() => readReadiness(db, artistId, week, now))
+        section(() => readReadiness(db, artistId, week, now)),
+        section(() => this.scorecards.read(artistId, now)),
+        section(async () => {
+          const { artistId: id, settings, canEdit, today, inQuietHours } =
+            await this.automationService.view(artistId, role === ArtistMembershipRole.owner, now);
+          return { artistId: id, settings, canEdit, today, inQuietHours };
+        })
       ]);
-    return { artistId, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness };
+    return { artistId, stats, tasks, summary, insights, setupStatus, bandWeek, today, networkLeads, whatsWorking, pitches, readiness, scorecard, automation };
   }
 }
 
