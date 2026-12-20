@@ -4,6 +4,7 @@ import { IntegrationStatusStrip } from "@/components/integration-status-strip";
 import { NotificationsClient } from "@/app/(app)/notifications/notifications-client";
 import { ControlledAutomationCard } from "@/components/controlled-automation-card";
 import type { BandAutomationView } from "@storyboard/shared";
+import { BandDataClient } from "./band-data-client";
 import { EmptyState, PageHeader } from "@storyboard/ui";
 import { serverApiFetch } from "@/lib/api-server";
 import { Bell } from "lucide-react";
@@ -76,6 +77,7 @@ export default async function SettingsPage() {
       </section>
       <PlanUsageCard key={activeArtistId} artistId={activeArtistId} />
       <NotificationsClient artistId={activeArtistId} isOwner={isOwner} />
+      {isOwner ? <BandDataClient artistId={activeArtistId} /> : null}
     </div>
   );
 }

@@ -9,6 +9,7 @@ export function LandingFooter() {
         <div className="mt-4 flex gap-6 text-sm text-[var(--text-muted)]">
           <a href="/login" className="hover:text-[var(--text-primary)]">Sign in</a>
           <a href="/privacy" className="hover:text-[var(--text-primary)]">Privacy</a>
+          <a href="/terms" className="hover:text-[var(--text-primary)]">Terms</a>
         </div>
       </div>
     </footer>

@@ -1,7 +1,9 @@
 import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, HttpCode, Optional, Param,Patch, Post, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { catalogImportRequestSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
+import { catalogImportRequestSchema, csvImportEnvelopeSchema, dealCreateSchema, dealPatchSchema, eventAfterShowPatchSchema, eventCreateSchema, eventLiveSetPositionSchema, eventParticipantSchema, eventPatchSchema, eventScheduleItemCreateSchema, eventScheduleItemPatchSchema, expenseCreateSchema, expensePatchSchema, invoiceCreateSchema, invoicePatchSchema, paymentRecordSchema, projectCreateSchema, projectPatchSchema, setlistCreateSchema, setlistPatchSchema, settlementCreateSchema, settlementPatchSchema, songCreateSchema, songPatchSchema } from "@storyboard/shared";
+import { expandCsvImportBody, songCsvColumns } from "../common/csv-import";
+import { SongCsvImportService } from "./song-csv-import.service";
 import { analyticsNetOutcome, isPitchTemplateKind } from "@storyboard/shared";
 import { AnalyticsService } from "../observability/analytics.service";
 import { BAND_ASSET_KINDS } from "@storyboard/shared";
@@ -122,11 +124,15 @@ export class EventsController extends ArtistController {
 
 @Controller("songs") @UseGuards(SessionAuthGuard)
 export class SongsController extends ArtistController {
-  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService) { super(operations, membership, roles); }
+  constructor(operations: OperationsService, membership: MembershipService, roles: RolePolicyService, private readonly songCsv: SongCsvImportService) { super(operations, membership, roles); }
   @Get() async list(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.songs(await this.artistId(op.id, req, h)); }
   @Get("status") async status(@CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { return this.operations.catalogStatus(await this.artistId(op.id, req, h)); }
   @Post() async create(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.createSong(artistId, this.parse(songCreateSchema, body), op.email, op.id); }
   @Post("import") async importCatalog(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.importCatalog(artistId, this.parse(catalogImportRequestSchema, body), op.email, op.id); }
+  @Post("import-csv") async importCsv(@Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) {
+    const artistId = await this.mutable(op, req, h);
+    return this.songCsv.importRows(artistId, this.parse(csvImportEnvelopeSchema, expandCsvImportBody(body, songCsvColumns)), op);
+  }
   @Patch(":id") async patch(@Param("id") id: string, @Body() body: unknown, @CurrentOperator() op: RequestOperator, @Req() req: FastifyRequest, @Headers("x-artist-id") h?: string) { const artistId = await this.mutable(op, req, h); return this.operations.patchSong(artistId, id, this.parse(songPatchSchema, body), op.email, op.id); }
 }
 

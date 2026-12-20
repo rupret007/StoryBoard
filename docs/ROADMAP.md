@@ -26,6 +26,10 @@ per-band isolation:
 - Cross-band outreach warning: a generic advisory when an exact recipient
   matches open or recent outreach in another band the signed-in operator owns.
   Sibling details stay private. The warning does not send.
+- CSV import for venues, contacts, and songs, with preview and duplicate skips
+  inside the open band.
+- Owner-only per-band ZIP of CSV files, and owner-requested band deletion with a
+  14-day grace period.
 
 Adapters stay mock until configured. Observability stays off until a key is
 set. Restricted Gmail inbox reading stays deployment-gated.

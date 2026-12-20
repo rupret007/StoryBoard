@@ -66,7 +66,8 @@ const personalWrites = new Map(Object.entries({
 }));
 
 const ownerGets = new Set([
-  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export", "GET /booking-agent/sending-health"
+  "GET /integrations/google/authorize", "GET /social/connect/:provider/start", "GET /audit-events/export", "GET /booking-agent/sending-health",
+  "GET /artists/export.zip", "GET /artists/deletion"
 ]);
 
 function moduleGraph(root) {
@@ -374,7 +375,8 @@ test("members cannot change owner-only escalation, Telegram, credential or booki
     "PATCH /workflow/escalation", "PATCH /workflow/telegram", "POST /workflow/telegram/registration-token",
     "POST /booking-agent/tick", "POST /booking-agent/replies/ingest", "PUT /booking-agent/settings",
     "GET /booking-agent/sending-health", "DELETE /integrations/connections/:provider",
-    "POST /integrations/connections/health", "POST /social/connections/check"
+    "POST /integrations/connections/health", "POST /social/connections/check",
+    "GET /artists/export.zip", "GET /artists/deletion", "POST /artists/deletion", "POST /artists/deletion/cancel"
   ]) {
     await assert.rejects(async () => invoke(key, accessFixture(key, "member", BAND_A)), status(403, "Owner only"));
   }

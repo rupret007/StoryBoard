@@ -24,6 +24,7 @@ The customer-facing product name is **BandDuder**. The AI band manager is
 | Back up and verify database recovery | [`backup-restore.md`](backup-restore.md) |
 | Run BandDuder locally | [`developer-runbook.md`](developer-runbook.md) |
 | Understand the current shipped state | [`codex-handoff.md`](codex-handoff.md) |
+| Read permanent repository guardrails | [`../GUARDRAILS.md`](../GUARDRAILS.md) |
 | Take over development and reduce reliance on external AI | [Grok Bot development handoff](grok-development.md) |
 | See how Vault, Bob, BandDuder, StoryLiner, and WebJam split | [`../APPS.md`](../APPS.md) |
 | Understand system boundaries | [`architecture.md`](architecture.md) |

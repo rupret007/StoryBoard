@@ -9,7 +9,7 @@
 | Controller and route prefix | Band resolution | Write policy | Record-level coverage |
 | --- | --- | --- | --- |
 | ApprovalsController `/approvals` | Header | Member. Social approval actions also require owner in the service. | List, detail, approve/reject/execute and reconciliation reject cross-band records. Includes calendar-hold approvals. |
-| ArtistsController `/artists` | Default slug, then explicit membership | GET has a legacy bootstrap side effect, described below. | Foreign default artist denied. |
+| ArtistsController `/artists` | Default slug, then explicit membership. Export and deletion resolve `x-artist-id`. | Owner for `GET /artists/export.zip`, `GET /artists/deletion`, `POST /artists/deletion`, and `POST /artists/deletion/cancel`. | Foreign default artist denied. Export and deletion reject members, viewers, and foreign bands. |
 | AuditEventsController `/audit-events` | Header | Owner for `GET /audit-events/export`, which records an audit event. | Two-band event feed and export. The export covers masking, CSV quoting and formula safety, date filters, and the row cap. |
 | AuthController `/auth` | `me` enumerates the signed-in operator's memberships. Session switch checks the body band. | Logout and session switch affect the current session. | `me` filters memberships and discards a stale band. Viewer session switch succeeds for an owned membership and fails for a foreign band. |
 | BookingAdvisorController `/booking-advisor` | Header | Member for generation, feedback and outcomes. Owner for settings. | Latest-run read. Feedback/outcome record IDs untested here. |
