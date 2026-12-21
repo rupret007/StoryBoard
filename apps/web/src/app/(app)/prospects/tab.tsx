@@ -84,6 +84,7 @@ export default async function ProspectsPage() {
       <ProspectsClient
         key={artistId ?? "unavailable"}
         artistId={artistId}
+        festivalListingsLicensed={process.env.TICKETMASTER_FESTIVAL_LICENSED === "true"}
         accessState={accessState}
         loadError={loadError}
         contextError={contextError}

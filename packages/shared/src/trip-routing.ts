@@ -68,11 +68,15 @@ const norm = (value: string | null | undefined) => (value ?? "").trim().toLowerC
 
 /** Straight-line miles between two points, rounded to a whole mile. */
 export function tripMiles(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  return Math.round(straightLineMiles(a, b));
+}
+
+export function straightLineMiles(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const rad = (deg: number) => (deg * Math.PI) / 180;
   const dLat = rad(b.lat - a.lat);
   const dLng = rad(b.lng - a.lng);
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return Math.round(2 * 3958.8 * Math.asin(Math.min(1, Math.sqrt(h))));
+  return 2 * 3958.8 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 const hasPoint = (place: TripPlace): place is TripPlace & { lat: number; lng: number } =>

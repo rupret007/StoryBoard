@@ -20,6 +20,8 @@ const outsideWeb = /\b(website|online|on the web|search the web|google|look\s*up
 export function classifyManagerAssistant(message: string): AssistantRoutePlan {
   const text = message.trim();
   const lowered = text.toLowerCase();
+  const asked = askIntent(text);
+  if (asked.kind === "festivals") return { route:"ask", commandIntent:null, suggestGrokBot:false, grokKind:"research" };
   const grokKind = outsideCall.test(text) ? "other" as const : "research" as const;
   let suggestGrokBot = outsideCall.test(text) || outsideWeb.test(text);
   if (managerQuestionAsksForWeeklyPlan(text) && !suggestGrokBot && !/^(?:please\s+)?(?:remember|note|save|keep in mind)\b/i.test(text)) {
@@ -36,7 +38,6 @@ export function classifyManagerAssistant(message: string): AssistantRoutePlan {
       grokKind
     };
   }
-  const asked = askIntent(text);
   if (asked.kind !== "overview") return { route: "ask", commandIntent: null, suggestGrokBot, grokKind };
   if (suggestGrokBot && !/^(?:please\s+)?(?:add|create|schedule|draft|record)\b/i.test(text)) {
     return { route: "outside", commandIntent: null, suggestGrokBot: true, grokKind };

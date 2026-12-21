@@ -1,3 +1,4 @@
+import { FestivalDiscoveryService } from "../booking/festival-discovery.service";
 import { loadBandVoiceContext } from "../band-preferences/band-preferences.service";
 import { bandWeekdays, bandVoicePromptLines, stripDashesPreservingLinks } from "@storyboard/shared";
 import { randomUUID } from "node:crypto";
@@ -17,7 +18,7 @@ import { deterministicShowReadiness } from "../operations/event-readiness";
 import { PrismaService } from "../prisma/prisma.service";
 import { venueTimeZone } from "../venues/venue-contact-history";
 import { ASK_EVIDENCE_LIMIT, advancePacketScheduleLines, askEvidenceLinks, askIntent, askProviderFacts, askShowTimeZone, formatAskBandDate, formatAskShowSchedule, resolveAskProviderAnswer, songHasRecordedLyrics, type AskEvidence } from "./ask-storyboard-answer";
-import { presentBookingPipelineRead, presentHoldsRead } from "./ask-booking-read";
+import { presentBookingPipelineRead, presentFestivalRead, presentHoldsRead } from "./ask-booking-read";
 import { presentSocialStatus } from "./ask-social-status";
 import { loadSocialStatusRecords } from "./social-status.service";
 import { managerQuestionContainsCredential } from "./manager-memory-capture";
@@ -220,7 +221,8 @@ export class AskStoryBoardService {
     private readonly manager: ManagerService,
     private readonly followUps: BookingFollowUpsService,
     private readonly quietVenues: QuietVenuesService,
-    @Optional() private readonly marketPitchDesk?: MarketPitchDeskService
+    @Optional() private readonly marketPitchDesk?: MarketPitchDeskService,
+    @Optional() private readonly festivals?: FestivalDiscoveryService
   ) {}
 
   async ask(artistId: string, operator: RequestOperator, question: string, now = new Date()): Promise<AskStoryBoardAnswer> {
@@ -229,6 +231,16 @@ export class AskStoryBoardService {
     }
     const artist = await this.prisma.client.artist.findUniqueOrThrow({ where: { id: artistId }, select: { name: true } });
     const intent = askIntent(question);
+    if (intent.kind === "festivals") {
+      const {radius,market} = intent;
+      if (!this.festivals || radius < 1 || radius > 500) throw new BadRequestException("Choose a radius from 1 to 500 miles.");
+      const result = await this.festivals.search(artistId,{radius,consent:false});
+      return {
+        bandName:artist.name, mode:"deterministic", proposal:null, answer:presentFestivalRead(result,market),
+        citations:[{id:"festivals",label:"Review saved festivals in Prospects",
+          href:`/booking?tab=venues&festivalRadius=${radius}#festivals`}]
+      };
+    }
     let read: Answer;
     switch (intent.kind) {
       case "band_preferences": {

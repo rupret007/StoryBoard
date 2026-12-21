@@ -1,3 +1,8 @@
+import { lookup } from "node:dns";
+import { get } from "node:https";
+import { BlockList } from "node:net";
+import { z } from "zod";
+import { festivalLink, festivalPoint, type FestivalPoint, type FestivalSource } from "@storyboard/shared";
 import type {
   TicketmasterAdapter,
   TicketmasterEventHit,
@@ -13,6 +18,16 @@ export class RealTicketmasterAdapter implements TicketmasterAdapter {
   readonly mode = "real" as const;
 
   constructor(private readonly apiKey: string) {}
+  async searchFestivals(center: FestivalPoint, radius: number): Promise<FestivalSource[]> {
+    const url = new URL(`${BASE}/events.json`);
+    url.search = new URLSearchParams({
+      apikey: this.apiKey, geoPoint: festivalGeohash(center), radius: String(radius),
+      unit: "miles", keyword: "festival", classificationName: "Music", page: "0", size: "20"
+    }).toString();
+    const payload = await festivalPage(url);
+    return festivalListings(payload);
+  }
+
 
   async discoverVenues(query: string): Promise<{ name: string; city: string }[]> {
     const hits = await this.searchVenues(query, { size: 5 });
@@ -185,4 +200,89 @@ export class RealTicketmasterAdapter implements TicketmasterAdapter {
       _embedded?: { venues?: Record<string, unknown>[]; events?: Record<string, unknown>[] };
     }>;
   }
+}
+
+function festivalGeohash({lat,lng}: FestivalPoint) {
+  const ranges = [{low:-180,high:180},{low:-90,high:90}];
+  let hash = "", bits = 0;
+  for (let i=0; i<45; i++) {
+    const range = ranges[i%2]!;
+    const middle = (range.low + range.high)/2;
+    const upper = (i%2 ? lat : lng) >= middle;
+    range[upper ? "low" : "high"] = middle;
+    bits = bits*2 + Number(upper);
+    if (i%5 === 4) {
+      hash += "0123456789bcdefghjkmnpqrstuvwxyz"[bits];
+      bits = 0;
+    }
+  }
+  return hash;
+}
+
+const blocked = new BlockList();
+for (const cidr of ["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8","169.254.0.0/16",
+  "172.16.0.0/12","192.0.0.0/24","192.0.2.0/24","192.88.99.0/24","192.168.0.0/16",
+  "198.18.0.0/15","198.51.100.0/24","203.0.113.0/24","224.0.0.0/3"]) {
+  const [ip,bits] = cidr.split("/");
+  blocked.addSubnet(ip!,Number(bits));
+}
+
+// Fixed provider only. Pin the checked IPv4 address at socket creation, keep TLS
+// hostname verification, refuse every redirect and never include the key in errors.
+function festivalPage(url: URL): Promise<unknown> {
+  return new Promise((resolve,reject)=>{
+    const fail = () => reject(new Error("Festival listings unavailable"));
+    const req = get(url,{
+      family:4, agent:false, signal:AbortSignal.timeout(3500),
+      lookup(host,_options,callback) {
+        lookup(host,{family:4,all:true},(error,addresses)=>{
+          if (error || !addresses.length || addresses.some(a=>blocked.check(a.address))) {
+            callback(new Error("Address denied"),"",4);
+          } else callback(null,addresses[0]!.address,4);
+        });
+      }
+    },response=>{
+      response.on("error",fail);
+      if (response.statusCode !== 200) { response.destroy(); fail(); return; }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on("data",(chunk: Buffer)=>{
+        size += chunk.length;
+        if (size > 512_000) { response.destroy(); fail(); return; }
+        chunks.push(chunk);
+      });
+      response.on("end",()=>{
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
+        catch { fail(); }
+      });
+    });
+    req.on("error",fail);
+  });
+}
+
+const eventSchema = z.object({
+  id:z.string().trim().min(1), name:z.string().trim().max(240).regex(/\bfest(?:ival)?\b/i),
+  url:z.string(), _embedded:z.object({venues:z.array(z.object({
+    city:z.object({name:z.string().trim().min(1)}),
+    state:z.object({stateCode:z.string()}).optional(),
+    location:z.object({latitude:z.string(),longitude:z.string()}).nullish().catch(null)
+  }))})
+});
+
+export function festivalListings(payload: unknown): FestivalSource[] {
+  const page = z.object({_embedded:z.object({events:z.array(z.unknown())}).optional()}).parse(payload);
+  const checked = new Date().toISOString().slice(0,10);
+  const coordinate = (value?:string) => value && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : null;
+  return (page._embedded?.events ?? []).slice(0,20).flatMap(item=>{
+    const parsed = eventSchema.safeParse(item);
+    if (!parsed.success) return [];
+    const event = parsed.data;
+    const venue = event._embedded.venues[0];
+    const url = festivalLink(event.url);
+    if (!venue || !url || !/(^|\.)ticketmaster\.com$/.test(new URL(url).hostname)) return [];
+    const point = event._embedded.venues.length === 1
+      ? festivalPoint(coordinate(venue.location?.latitude),coordinate(venue.location?.longitude)) : null;
+    return [{name:event.name,city:venue.city.name,region:venue.state?.stateCode ?? null,
+      point,url,checked,source:"Ticketmaster event listing only"}];
+  });
 }

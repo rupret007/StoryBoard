@@ -1,3 +1,5 @@
+import { FestivalDiscoveryController } from "./festival-discovery.controller";
+import { FestivalDiscoveryService } from "./festival-discovery.service";
 import { OutreachIntelligenceController } from "./outreach-intelligence.controller";
 import { OutreachIntelligenceService } from "./outreach-intelligence.service";
 import { Module } from "@nestjs/common";
@@ -53,6 +55,7 @@ import { InboxReaderService } from "./inbox-reader.service";
 @Module({
   imports: [AuthModule, ApprovalsModule],
   controllers: [
+    FestivalDiscoveryController,
     QuietVenuesController,
     LoggedRepliesController,
     ShortNoticeController,
@@ -77,6 +80,7 @@ import { InboxReaderService } from "./inbox-reader.service";
     InboxReaderController
   ],
   providers: [
+    FestivalDiscoveryService,
     QuietVenuesService,
     LoggedRepliesService,
     ShortNoticeService,
@@ -104,6 +108,6 @@ import { InboxReaderService } from "./inbox-reader.service";
     { provide: BOOKING_REPLIES_SYNC, useExisting: BookingRepliesService },
     { provide: BOOKING_FOLLOW_UPS_SCHEDULED, useExisting: BookingFollowUpsService }
   ],
-  exports: [ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, QuietVenuesService, BOOKING_REPLIES_SYNC, BOOKING_FOLLOW_UPS_SCHEDULED]
+  exports: [FestivalDiscoveryService, ReplyTriageService, BookingNextActionsService, BandRulesService, BookingProfilesService, BookingProspectsService, BookingCampaignsService, BookingFollowUpsService, BookingRepliesService, QuietVenuesService, BOOKING_REPLIES_SYNC, BOOKING_FOLLOW_UPS_SCHEDULED]
 })
 export class BookingModule {}

@@ -1,8 +1,10 @@
+import { festivalQuestion } from "./ask-booking-read";
 import { asksAboutBookingPipeline, asksAboutHolds, asksAboutMarketPitch, asksAboutNextRehearsal, asksAboutOpenTasks, asksAboutSocialStatus, asksToPublishOrSchedule, isStrictHttpsUrl, type AskStoryBoardCitation } from "@storyboard/shared";
 import { z } from "zod";
 import { managerAnswerClaimsUnverifiedWrite } from "./manager-write-claim";
 
 type AskIntent =
+  | { kind: "festivals"; radius:number; market:string }
   | { kind: "band_preferences" }
   | { kind: "pending"; search: string; alias?: string }
   | { kind: "pending_invites" }
@@ -52,6 +54,8 @@ function asksAboutMissingLyrics(value: string) {
 
 export function askIntent(question: string): AskIntent {
   const value = question.replaceAll("’", "'").replace(/[?!.]+$/, "").trim();
+  const festival = festivalQuestion(value);
+  if (festival) return festival;
   if (/^(?:(?:what|which)(?: are| is|'s)?|(?:show|list|tell)(?: me)?)(?: me)? (?:our|the|my) (?:band |duder )?(?:rules|memory rules|memory|voice|preferences|booking preferences)(?: (?:and|&) (?:band )?(?:memory|voice|preferences|rules))?(?: does duder remember)?$/i.test(value) || /^what does duder remember(?: about us)?$/i.test(value)) return { kind: "band_preferences" };
   const followUp = /^(?:please )?(?:prepare|draft|propose) (?:an? |the )?follow[- ]?up (?:for|with|to) (.+)$/i.exec(value);
   if (followUp?.[1]) return { kind: "follow_up", search: unquote(followUp[1]) };
