@@ -13,7 +13,7 @@ import { AutomationDialShowcase } from "@/components/landing/automation-dial-sho
 import { DuderAvatar } from "@/components/brand/DuderAvatar";
 
 const HERO_DESCRIPTION =
-  "BandDuder is the AI band manager where you set the automation dial. Duder drafts your pitches, posts, and replies. You decide what waits for a tap and what runs on its own, inside your band’s rules.";
+  "Plan your next gig from your phone. Duder helps you draft venue pitches, track follow-ups and prepare posts for your shows.";
 
 export const metadata: Metadata = {
   title: `${BRAND_NAME} | ${BRAND_TAGLINE}`,
@@ -21,9 +21,9 @@ export const metadata: Metadata = {
 };
 
 const dialPreview = [
-  { channel: "Booking email replies", level: "Approve first", note: "3 replies ready for one tap" },
-  { channel: "Social posts", level: "Auto within rules", note: "2 of 5 posted today" },
-  { channel: "Social replies", level: "Approve first", note: "4 fan replies drafted" }
+  { channel: "Booking email replies", level: "Approve first", note: "3 practice replies for review" },
+  { channel: "Social posts", level: "Auto within rules", note: "2 posts ready for review" },
+  { channel: "Social replies", level: "Approve first", note: "4 sample replies drafted" }
 ];
 
 export default function LandingPage() {
@@ -43,12 +43,12 @@ export default function LandingPage() {
           <p className="mt-5 max-w-xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
             {HERO_DESCRIPTION}
           </p>
+          <p className="mt-4 max-w-xl text-sm font-medium text-[var(--text-primary)]">
+            New bands start with Approve first. Booking email and social comment replies are simulated. Live social publishing requires a connected account in the pilot.
+          </p>
           <div className="max-w-md">
             <WaitlistInlineForm />
           </div>
-          <p className="mt-4 max-w-xl text-sm font-medium text-[var(--text-primary)]">
-            Starts in Approve first by default. Dial any channel up to Auto within rules when you&apos;re ready, or pause everything in one tap.
-          </p>
           <p className="mt-2 text-xs text-[var(--text-muted)]">
             Currently invite only. We&apos;re opening to more bands in small groups.
           </p>
@@ -83,7 +83,7 @@ export default function LandingPage() {
             ))}
           </ul>
           <p className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs text-[var(--text-secondary)]">
-            <span>Money, contracts, disputes, and opt-outs always wait for you.</span>
+            <span>Review fees, contracts and disputes yourself. Respect opt-outs.</span>
           </p>
         </div>
       </section>
@@ -98,10 +98,8 @@ export default function LandingPage() {
               Your band&apos;s AI manager
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-              Duder reads your bookings, replies, and calendar, tells you what needs attention, and
-              drafts pitches, counters, follow-ups, posts, and replies. Choose how Duder handles booking replies,
-              social posts and comments. Every automatic action follows your rules, stays under your daily
-              caps, and shows up in the activity log.
+              Check upcoming shows, review booking leads and prepare your next message.
+              Set quiet hours and daily caps for eligible posts. Check the activity log to see what needs attention.
             </p>
           </div>
         </div>

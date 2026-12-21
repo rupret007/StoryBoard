@@ -12,7 +12,7 @@ const stories: Story[] = [
   {
     icon: <Mail className="h-6 w-6 text-[var(--accent)]" />,
     title: "Find and pitch the right rooms",
-    body: "Track leads and follow-ups. Choose Draft only, Approve first, or Auto within rules for booking replies. Preview how confidence scoring and contract holds work before a reply goes out.",
+    body: "Track leads and follow-ups. Draft a pitch for the city you want to play. Try a simulated booking reply before contacting a venue yourself.",
     screenshotSlot: "booking"
   },
   {
@@ -29,7 +29,7 @@ const stories: Story[] = [
   {
     icon: <Share2 className="h-6 w-6 text-[var(--accent)]" />,
     title: "Draft and plan social posts",
-    body: "Set posts and comment replies separately to Draft only, Approve first, or Auto within rules. Set a daily cap and a confidence score for routine work. Pause everything with one tap."
+    body: "Prepare captions for each channel. Preview comment replies without publishing them. Eligible pilot accounts can enable live posting with daily caps and quiet hours."
   }
 ];
 
@@ -38,7 +38,7 @@ export function FeatureStories() {
     <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
       <span className="sb-kicker">What BandDuder does</span>
       <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-        A manager that works, not another filing cabinet
+        From the first pitch to show day
       </h2>
       <div className="mt-12 grid gap-8 sm:grid-cols-2">
         {stories.map((story) => (

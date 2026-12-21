@@ -83,3 +83,16 @@ test("the public landing page keeps the waitlist active", () => {
   const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
   assert.match(landing, /<WaitlistInlineForm \/>/);
 });
+
+test("public automation examples distinguish simulations and approval from publication", () => {
+  const landing = readFileSync(join(publicDir, "page.tsx"), "utf8");
+  const read = name => readFileSync(join(root, "src/components/landing", name + ".tsx"), "utf8");
+  const dial = read("automation-dial-showcase");
+  for (const copy of [landing, dial, read("pricing-section"), read("faq")]) {
+    assert.match(copy, /booking email and social comment replies (?:are|stay) simulated/i);
+    assert.match(copy, /pilot/i);
+    assert.doesNotMatch(copy, /one tap from you sends|tap approve, and it posts|posted inside your rules|dial any channel up|routine work goes out/i);
+  }
+  assert.match(dial, /nothing here sends or publishes/i);
+  assert.match(dial, /check the receipt/i);
+});

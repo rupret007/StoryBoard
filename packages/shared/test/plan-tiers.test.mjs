@@ -47,3 +47,12 @@ test("overrides preserve zero and cannot mutate defaults or enable automation", 
   assert.deepEqual(limits.outputTokens, { daily: 200, monthly: 500 });
   assert.equal(getTierLimits("FREE").managerCalls.daily, 5);
 });
+
+test("Pro highlights and comparisons disclose simulated replies and conditional publishing", () => {
+  for (const lines of [PLAN_TIERS.PRO.highlights, PLAN_COMPARISON_ROWS.flat()]) {
+    const text = lines.join(" ");
+    assert.match(text, /simulated booking email and social comment replies/i);
+    assert.match(text, /pilot/i);
+    assert.doesNotMatch(text, /Auto within rules for booking email replies/);
+  }
+});

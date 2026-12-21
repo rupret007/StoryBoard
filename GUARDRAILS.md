@@ -642,3 +642,7 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Manual follow-ups could use an earlier address even after a CRM change. Check both draft and send modes before execution while preserving opt-out precedence and the scheduled original thread check. The cadence suite verifies no provider calls, no claim and no sequence advance.
 - A scheduled draft must still identify a changed original pitch recipient. Keep that explanation covered by the scheduled replacement case alongside manual address changes.
 - A contact edit could commit between the address check and the claim. Lock scoped recipient links in order and their contact rows through commit. A separate database connection verifies both locks, foreign-band access and release after commit.
+
+### Public automation and plan claims
+- A simulated reply never reaches a venue or fan. Keep that limitation visible before signup, beside the interactive example and in the plan comparison. Verify all three settings and the public pricing section at 390px.
+- Approval and scheduling cannot prove publication. Name the connection and pilot requirements, direct people to receipts and exercise the example without a send, signup or purchase.
