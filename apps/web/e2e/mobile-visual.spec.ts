@@ -477,17 +477,23 @@ test("email checks explain blocked, warning and clean drafts on a phone", async 
     drafts: [{ message: { to: "buyer@example.test", subject: "Opening at The Pet Shop",
       body: "Hi The Pet Shop,\n\nWe are a North Texas trio looking for an opening slot. Could we hold a date and build the lineup?\n\nWe play a 45 minute set and are flexible on dates." } }]
   };
+  const venueId = artistId + "room";
+  const pitch = (body: string) => ({ drafts: [{ venueId, message: { to: "buyer@example.test", subject: "Opening slot", body } }] });
+  const clear = "We're looking to play in Oklahoma City. Could we open a show you already have booked at River Room?";
   const cases = [
     ["blocked", null, petShop],
-    ["warning", "Warnings · Check before approving", { drafts: [{ message: { to: "buyer@example.test", subject: "Opening slot", body: "Could we play a 45-minute set?" } }] }],
-    ["clean", "Guardrails pass", { drafts: [{ message: { to: "buyer@example.test", subject: "Opening slot", body: "Could we play a 45 minute set?" } }] }]
+    ["destination", null, pitch("Hi River Room, we're looking for an opening slot in March. We know some OKC bands.")],
+    ["warning", "Warnings · Check before approving", pitch(clear + " We play a 45-minute set.")],
+    ["clean", "Guardrails pass", pitch(clear + " We play a 45 minute set.")]
   ] as const;
   await db.connect();
   try {
+    await db.query(`INSERT INTO "Venue" (id, "artistId", name, city, "updatedAt")
+      VALUES ($1, $2, 'River Room', 'Oklahoma City', NOW())`, [venueId, artistId]);
     for (const [key, , payload] of cases) {
       await db.query(`INSERT INTO "ApprovalRequest" (id, "artistId", title, status, "actionType", payload, "updatedAt")
         VALUES ($1, $2, $3, 'pending', 'outbound_email_batch', $4, NOW())`,
-      [artistId + key, artistId, "Opening at The Pet Shop", JSON.stringify(payload)]);
+      [artistId + key, artistId, key === "blocked" ? "Opening at The Pet Shop" : "Opening at River Room", JSON.stringify(payload)]);
     }
   } finally {
     await db.end();
@@ -498,9 +504,13 @@ test("email checks explain blocked, warning and clean drafts on a phone", async 
     if (label) await expect(card.getByText(label, { exact: true })).toBeVisible();
     else {
       await expect(card.getByText(/^Blocked · \d+ things? to fix$/)).toBeVisible();
-      await expect(card.getByText("Say where you want to play")).toBeVisible();
+      await expect(card.getByText(key === "destination" ? "Say where your band wants to play" : "Say where you want to play")).toBeVisible();
     }
     expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await card.screenshot({ path: path.join(artifactDir, `guardrails-${key}.png`) });
+    if (key === "destination") {
+      await card.getByText("Say where your band wants to play").evaluate(el => el.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: path.join(artifactDir, "pitch-destination-phone.png"), scale: "css", animations: "disabled" });
+    }
   }
 });

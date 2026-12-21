@@ -234,13 +234,13 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     const { headers, post } = await networkWorkspace(page, "Manual QA Band " + width);
     const connection = await post("/networking/connections", {
-      kind: "band", name: "Manual Band", contact: { fullName: "Sam Sample", email: "approved@example.test" }
+      kind: "band", name: "Manual Band", homeCity: "Oklahoma City", contact: { fullName: "Sam Sample", email: "approved@example.test" }
     });
     const connectionPath = "/networking/connections/" + connection.id;
     const longSubject = "Could we share a bill this spring? " + "x".repeat(160);
     const { approval, preview } = await post(connectionPath + "/prepare", width === 390 ? {
       subject: longSubject, expectedIdentityKey: connection.draftFacts.identityKey,
-      body: "Hey Sam, I'm with Manual QA Band 390. Would you be interested in playing a show together in town this spring?\n\nManual QA Band 390"
+      body: "Hey Sam, I'm with Manual QA Band 390. We're looking to play in OKC. Would you be interested in playing a show together in OKC this spring?\n\nManual QA Band 390"
     } : {});
     const draft = await (await page.request.get(api + "/approvals/" + approval.id, { headers })).json();
     await post("/approvals/" + approval.id + "/approve", reviewApproval(draft));
