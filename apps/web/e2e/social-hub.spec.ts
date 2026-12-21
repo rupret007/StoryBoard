@@ -76,5 +76,8 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await expect(status).toContainText("Check the date, platform and caption");
   await expect(status).not.toContainText("synthetic-private-reference");
   await refs.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const launch = page.getByTestId("prelaunch-analytics");
+  await expect(launch).toContainText("No launch profile");
+  await expect(launch).not.toContainText(/stalemate|rad[ _]?dad|travis/i);
   await shot("details");
 });

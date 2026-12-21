@@ -217,3 +217,11 @@ test("site codes stay on the owning band and historical counts cannot be rewritt
     utmSource: "instagram"
   }, capturedAt), /source, medium, and campaign/);
 });
+
+test("unconfigured Social analytics never inherit another band's launch handoff", () => {
+  const report = buildPrelaunchAnalyticsReport({ voiceKey: "unknown" });
+  assert.doesNotMatch(JSON.stringify(report), /stalemate|rad[ _]?dad|travis/i);
+  assert.equal(report.otherBands.length, 0);
+  assert.equal(report.launchReady, false);
+  assert.equal(report.externalReads, false);
+});

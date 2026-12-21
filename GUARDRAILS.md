@@ -647,3 +647,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Pending targets can have a saved Metricool reference. Show it for verification without publishing the owner's note, external IDs, caption or any claim of live calendar access. Check Ask, Manager and the 390px Analytics view.
 - Ignore blank identifiers and disabled schedule targets. Group matching references across posts, flag conflicting accounts and keep each historical success or failure independent. Never count another band's records.
 - Read one extra post to detect truncation. Only the first 100 contribute to the answer. Mark partial results even when no schedule references are visible.
+- Opening Social Analytics from Duder in an unconfigured band must never include pilot names, peer site codes or historical launch instructions. Check the serialized report, older response rendering and real phone flow.

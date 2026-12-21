@@ -173,3 +173,9 @@ test("Manager renders the pre-launch card and the snapshot form can name a site 
   assert.match(form, /Launch refresh/);
   assert.match(form, /does not call GoatCounter/);
 });
+
+test("unconfigured analytics hide pilot details even from an older server response", () => {
+  const tree = view({ report: { ...report(), voiceKey: "unknown" }, error: null });
+  assert.doesNotMatch(text(tree), /stalemate|rad[ _]?dad|travis|Dec 17/i);
+  assert.match(text(tree), /No launch profile/);
+});
