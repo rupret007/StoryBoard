@@ -648,3 +648,4 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Ignore blank identifiers and disabled schedule targets. Group matching references across posts, flag conflicting accounts and keep each historical success or failure independent. Never count another band's records.
 - Read one extra post to detect truncation. Only the first 100 contribute to the answer. Mark partial results even when no schedule references are visible.
 - Opening Social Analytics from Duder in an unconfigured band must never include pilot names, peer site codes or historical launch instructions. Check the serialized report, older response rendering and real phone flow.
+- Missing and conflicting social account references both require verification. Do not claim that incomplete ownership data proves a conflict.

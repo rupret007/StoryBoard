@@ -199,7 +199,7 @@ function scheduleReferences(artistId: string, posts: SocialStatusPost[]): Social
   return Array.from(references.values(), (platforms, index) => {
     const ambiguous = Array.from(platforms.values()).some(accounts => accounts.size > 1);
     const names = Array.from(platforms.keys()).sort().join(", ");
-    const summary = ambiguous ? "Conflicting account records. Check which account owns the post."
+    const summary = ambiguous ? "Account ownership is unclear. Verify the account in Metricool."
       : names ? names + " listed locally. Check the calendar." : "Platform unverified. Check the original post.";
     return {
       id: "schedule-" + (index + 1), summary,

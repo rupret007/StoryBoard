@@ -232,6 +232,9 @@ test("a saved calendar reference with pending targets needs verification without
   const conflict = read(one, { ...two, targets: [{ ...scheduled, id: "t2", accountId: "other" }] });
   assert.equal(conflict.panel.savedReferences.items[0].reason, "ambiguous_ownership");
   assert.match(conflict.answer, /account/i);
+  const incomplete = read(one, { ...two, targets: [{ ...scheduled, id: "t2", accountId: null }] });
+  assert.match(incomplete.answer, /account ownership is unclear/i);
+  assert.doesNotMatch(incomplete.answer, /conflicting account/i);
   assert.equal(read({ ...one, targets: [{ ...scheduled, enabled: false }] }).panel.savedReferences.count, 0);
 });
 
