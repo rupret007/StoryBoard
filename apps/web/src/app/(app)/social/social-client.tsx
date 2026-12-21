@@ -12,6 +12,7 @@ import {
   socialPublishingStatus,
   socialReceiptLabel,
   SOCIAL_APPROVAL_UNCERTAIN,
+  type MetricoolHandoffResult,
   type SocialComposerSeed,
   type SocialWeeklyPlanList,
   type SocialVoiceKey
@@ -146,8 +147,6 @@ export function SocialClient({
   const [localFileName, setLocalFileName] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [handoffText, setHandoffText] = useState("");
-  const [handoffError, setHandoffError] = useState("");
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => { setHydrated(true); }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -159,7 +158,6 @@ export function SocialClient({
   const [notice, setNotice] = useState("");
   const [activePost, setActivePost] = useState<SocialPost | null>(defaultActiveSocialPost());
   const [drafts, setDrafts] = useState<SocialTarget[]>([]);
-
   const approvalAllowed = activePost !== null && canApproveSocialPost({
     isOwner,
     approvalStatus: activePost.approval?.status,
@@ -711,26 +709,6 @@ export function SocialClient({
             ))}
           </div>
           <div className="sticky bottom-3 z-10 mt-4 w-full sm:static sm:flex sm:justify-end">
-            {isOwner && ["approved", "executed", "simulated", "scheduled_in_metricool", "private_upload", "draft_only"].includes(activePost.approval?.status ?? activePost.status) ? (
-              <button
-                type="button"
-                className="mb-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold sm:mb-0 sm:mr-2 sm:w-auto"
-                data-testid="social-metricool-handoff"
-                onClick={() => void (async () => {
-                  setHandoffError("");
-                  try {
-                    const result = await apiFetch<{ payload: unknown; bundles: Array<{ network: string; text: string }>; notice: string }>("/social/posts/" + activePost.id + "/metricool-handoff", { method: "POST", json: {} });
-                    const lines = [result.notice, "", JSON.stringify(result.payload, null, 2), "", ...result.bundles.map((row) => `${row.network}\n${row.text}`)];
-                    setHandoffText(lines.join("\n"));
-                  } catch (failure) {
-                    setHandoffText("");
-                    setHandoffError(failure instanceof Error ? failure.message : "The Metricool handoff was not created. Nothing was scheduled.");
-                  }
-                })()}
-              >
-                Copy Metricool handoff
-              </button>
-            ) : null}
             <button
               type="button"
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-slate-950 sm:w-auto"
@@ -749,8 +727,13 @@ export function SocialClient({
               disabled={!approvalAllowed || busy !== null || uncertainPostId === activePost.id}
             />
           </div>
-          {handoffError ? <p className="mt-3 text-sm text-[var(--danger)]" role="alert">{handoffError}</p> : null}
-          {handoffText ? <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap text-xs text-[var(--text-secondary)]" data-testid="social-metricool-handoff-text">{handoffText}</pre> : null}
+          {isOwner && artistId && ["approved", "executed"].includes(activePost.approval?.status ?? "") ? (
+            <MetricoolCopy
+              key={JSON.stringify([artistId, activePost.id, activePost.approvalRequestId, activePost.reviewFingerprint])}
+              artistId={artistId}
+              postId={activePost.id}
+            />
+          ) : null}
         </SurfaceCard>
       ) : (
         <EmptyState
@@ -859,6 +842,57 @@ export function SocialClient({
           </ul>
         ) : null}
       </SurfaceCard> : null}
+    </div>
+  );
+}
+
+function MetricoolCopy({ artistId, postId }: { artistId: string; postId: string }) {
+  const [copy, setCopy] = useState<MetricoolHandoffResult | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function prepare() {
+    if (loading) return;
+    setCopy(null);
+    setError("");
+    setLoading(true);
+    try {
+      const read = scopedApiFetch(artistId);
+      setCopy(await read<MetricoolHandoffResult>("/social/posts/" + postId + "/metricool-handoff", { method: "POST", json: {} }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not prepare the copy. Nothing was scheduled.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 min-w-0">
+      <button
+        type="button"
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold sm:w-auto"
+        data-testid="social-metricool-handoff"
+        onClick={() => void prepare()}
+        disabled={loading}
+      >
+        {loading ? "Preparing copy..." : "Copy Metricool handoff"}
+      </button>
+      {error ? <p role="alert" data-testid="social-handoff-error" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
+      {copy ? (
+        <div data-testid="social-metricool-handoff-text" className="mt-3 space-y-3 text-sm text-[var(--text-secondary)]">
+          <p role="status">{copy.notice}</p>
+          {copy.compatible ? (
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">{JSON.stringify(copy.payload, null, 2)}</pre>
+          ) : null}
+          {copy.bundles.map(row => (
+            <div key={row.network} className="rounded-lg border border-[var(--border)] p-3 [overflow-wrap:anywhere]">
+              <p className="font-semibold text-[var(--text-primary)]">{row.network}</p>
+              {row.title ? <p className="mt-1 whitespace-pre-wrap">Title: {row.title}</p> : null}
+              <p className="mt-1 whitespace-pre-wrap select-text">{row.text}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

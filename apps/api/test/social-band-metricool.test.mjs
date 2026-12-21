@@ -171,3 +171,30 @@ test("sync with an omitted blogId behaves exactly as before", async () => {
   assert.equal(posts.get("post-1").status, "scheduled_in_metricool");
   assert.ok(result);
 });
+
+test("handoff matches current copy to the reviewed post and never exports a revision by mistake", async () => {
+  const { service, actor, addArtist, addPost, posts, audits } = harness();
+  addArtist("band-a", { metricool: { blogId: "123", verifiedAt: "2026-12-01T00:00:00.000Z", verifiedBy: "owner" } });
+  const target = { platform: "facebook", enabled: true, caption: "Reviewed copy", tags: [] };
+  const payload = { postId: "p", voiceKey: "stalemate", adapterMode: "mock", targets: [{ targetId: "t", ...target }] };
+  addPost("p", "band-a", {
+    approvalRequestId: "a", approval: {
+      id: "a", artistId: "band-a", sourceKey: "social_post:p", actionType: "social_post_batch",
+      approvedAt: new Date(), status: "approved", approvedSnapshot: { payload }
+    },
+    targets: [{ id: "t", ...target, account: null }]
+  });
+  const run = () => service.handoff("band-a", "p", {}, actor);
+  const result = await run();
+  assert.equal(result.info.text, target.caption);
+  assert.equal(result.publishes, false);
+  const post = posts.get("p");
+  for (const change of [{ caption: "Edited" }, { title: "Edited" }, { tags: ["new"] }, { id: "new" }]) {
+    post.targets[0] = { id: "t", ...target, account: null, ...change };
+    await assert.rejects(run, /Review this post again/);
+  }
+  post.targets[0] = { id: "t", ...target, account: null };
+  post.approval.approvedSnapshot = null;
+  await assert.rejects(run, /Review this post again/);
+  assert.equal(audits.length, 1);
+});

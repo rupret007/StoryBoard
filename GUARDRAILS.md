@@ -650,3 +650,10 @@ After a promoter address is corrected, a Gmail hard bounce on the original campa
 - Opening Social Analytics from Duder in an unconfigured band must never include pilot names, peer site codes or historical launch instructions. Check the serialized report, older response rendering and real phone flow.
 - Missing and conflicting social account references both require verification. Do not claim that incomplete ownership data proves a conflict.
 - A saved post reference survives disabling every target, with no platform coverage implied. Resync can leave an older target ID, so show a single mismatch for review instead of two apparent campaigns.
+
+## Metricool handoff caption integrity
+
+- Export one shared payload only for exactly equal approved captions. Keep whitespace intact. Different captions receive separate manual copies with titles and no shared post. Verify both paths on a phone.
+- Blank, oversized and duplicate targets require correction. Never use a private note as a caption or title. Preserve YouTube metadata or ask for an edit before export.
+- Match the approved snapshot before preparing copy. Reject changed or missing target details before the audit write. Display only safe validation errors.
+- Keep output bound to the owner, band, post and revision. A different post must discard the prior copy and ignore late responses.

@@ -31,7 +31,9 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await page.getByLabel("Note", { exact: true }).fill("Friday at the room");
   await page.getByRole("button", { name: "Draft captions", exact: true }).click();
   for (const platform of ["Facebook", "Instagram", "YouTube"]) {
-    await expect(page.getByRole("textbox", { name: `${platform} caption`, exact: true })).toBeVisible();
+    const field = page.getByRole("textbox", { name: `${platform} caption`, exact: true });
+    await expect(field).toBeVisible();
+    await field.fill("Friday at the room.");
   }
   await expect(page.getByRole("textbox", { name: "TikTok caption" })).toHaveCount(0);
   const sent = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
@@ -46,6 +48,46 @@ test("the social hub composes three platforms, shows a connect error, and copies
   await page.getByTestId("social-metricool-handoff").click();
   await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("7600605");
   await expect(page.getByTestId("social-metricool-handoff-text")).toContainText("autoPublish");
+
+  // Distinct approved captions per network must never collapse into one ambiguous Metricool
+  // payload: no single JSON payload is offered, and the manual per-network copy is explained.
+  await page.getByLabel("Note", { exact: true }).fill("Saturday matinee");
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await expect(page.getByTestId("social-metricool-handoff-text")).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Facebook caption", exact: true }).fill("Doors open at noon.");
+  await page.getByRole("textbox", { name: "Instagram caption", exact: true }).fill("See you at the matinee.");
+  await page.getByRole("textbox", { name: "YouTube caption", exact: true }).fill("Watch the set.");
+  await page.getByLabel("YouTube title").fill("Saturday matinee");
+  const sentDistinct = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
+  await page.getByTestId("social-approve-and-post").click();
+  expect((await sentDistinct).ok()).toBe(true);
+  await page.getByTestId("social-metricool-handoff").click();
+  const manualCopy = page.getByTestId("social-metricool-handoff-text");
+  await expect(manualCopy).toContainText("different approved captions");
+  await expect(manualCopy).toContainText("by hand");
+  await expect(manualCopy).toContainText("Doors open at noon.");
+  await expect(manualCopy).toContainText("See you at the matinee.");
+  await expect(manualCopy).toContainText("Title: Saturday matinee");
+  await expect(manualCopy).toContainText("Watch the set.");
+  await expect(manualCopy.locator("pre")).toHaveCount(0);
+  await manualCopy.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-handoff.png" });
+
+  // Failure case: an oversize caption is refused with an actionable error, never silently truncated.
+  await page.getByLabel("Note", { exact: true }).fill("Oversize caption check");
+  await page.getByRole("button", { name: "Draft captions", exact: true }).click();
+  await page.getByRole("textbox", { name: "Facebook caption", exact: true }).fill("x".repeat(5001));
+  const sentOversize = page.waitForResponse((response) => response.url().endsWith("/social/approve-and-post") && response.request().method() === "POST");
+  await page.getByTestId("social-approve-and-post").click();
+  expect((await sentOversize).ok()).toBe(true);
+  await page.getByTestId("social-metricool-handoff").click();
+  const error = page.getByTestId("social-handoff-error");
+  await expect(error).toContainText("5000 character limit");
+  await error.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.screenshot({ path: "e2e-artifacts/mobile-390/caption-error.png" });
+  await expect(page.getByTestId("social-metricool-handoff-text")).toHaveCount(0);
+
   const reread = await (await page.request.get(`${api}/social/posts/${posted.id}`, { headers })).json();
   expect(reread.status).toBe("simulated");
   expect(reread.metricoolPostId ?? null).toBeNull();

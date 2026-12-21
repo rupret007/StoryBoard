@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { z } from "zod";
 import {
   buildMetricoolHandoff,
+  HandoffInputError,
   isDemoBand,
   metricoolBandRecordSchema,
   metricoolSyncSchema,
@@ -15,6 +16,7 @@ import {
   storedAdapterMode,
   withMetricoolBandRecord,
   type MetaPageCandidate,
+  type MetricoolHandoffResult,
   type SocialAdapterMode
 } from "@storyboard/shared";
 import { AuditSeverity } from "../generated/prisma/enums";
@@ -25,6 +27,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { socialAdapterMode } from "./social-credentials";
 import { SocialExecutionService } from "./social-execution.service";
 import { SocialMediaService } from "./social-media.service";
+import { parseSocialPostPayload } from "./social-publisher";
 import { assertSocialOwner } from "./social-owner";
 import { META_CONNECTION_PROVIDER } from "./social.constants";
 
@@ -48,6 +51,32 @@ const adapterWriteSchema = z.object({ mode: z.enum(["mock", "real"]) });
 const metricoolWriteSchema = z.object({ blogId: z.string().trim().max(20) });
 
 type Actor = { label: string; operatorId: string };
+
+function reviewedHandoff(post: Awaited<ReturnType<SocialExecutionService["requirePost"]>>): boolean {
+  const approval = post.approval;
+  const snapshot = approval?.approvedSnapshot;
+  if (!approval || approval.id !== post.approvalRequestId || approval.actionType !== "social_post_batch" ||
+      approval.sourceKey !== "social_post:" + post.id || !snapshot || typeof snapshot !== "object" ||
+      Array.isArray(snapshot) || !("payload" in snapshot)) return false;
+  let reviewed;
+  try {
+    reviewed = parseSocialPostPayload(snapshot.payload);
+  } catch {
+    return false;
+  }
+  const media = post.mediaAsset;
+  if (media ? reviewed.mediaBinding?.id !== media.id || reviewed.mediaBinding.version !== media.updatedAt.getTime() ||
+      reviewed.mediaBinding.storageKey !== media.storageKey || reviewed.mediaKind !== media.kind ||
+      (!media.storageKey && media.publicUrl !== reviewed.mediaUrl) : reviewed.mediaBinding || reviewed.mediaUrl || reviewed.mediaKind) return false;
+  return reviewed.postId === post.id && reviewed.voiceKey === post.voiceKey &&
+    reviewed.targets.length === post.targets.length &&
+    new Set(reviewed.targets.map(item => item.targetId)).size === reviewed.targets.length &&
+    reviewed.targets.every(item => post.targets.some(row =>
+      row.id === item.targetId && row.platform === item.platform && row.enabled === item.enabled &&
+      row.caption === item.caption && (row.title ?? undefined) === item.title &&
+      JSON.stringify(row.tags) === JSON.stringify(item.tags ?? []) &&
+      row.account?.externalAccountId === item.accountExternalId));
+}
 
 @Injectable()
 export class SocialBandService {
@@ -215,6 +244,9 @@ export class SocialBandService {
     if (!approval?.approvedAt || !["approved", "executed"].includes(approval.status)) {
       throw new BadRequestException("Approve this drop before copying a Metricool handoff. Nothing was scheduled.");
     }
+    if (!reviewedHandoff(post)) {
+      throw new BadRequestException("Review this post again before copying it. Nothing was scheduled.");
+    }
     const publicationAt = request.publicationAt ? new Date(request.publicationAt) : new Date(Date.now() + 60 * 60 * 1000);
     if (Number.isNaN(publicationAt.getTime()) || publicationAt.getTime() <= Date.now()) {
       throw new BadRequestException("Pick a future time for the Metricool handoff. Nothing was scheduled.");
@@ -222,21 +254,28 @@ export class SocialBandService {
     const mediaUrls = post.mediaAsset
       ? [post.mediaAsset.storageKey ? this.media.hostedUrl(post.mediaAsset.id) : post.mediaAsset.publicUrl]
       : [];
-    const handoff = buildMetricoolHandoff({
-      blogId: metricool.blogId,
-      publicationAt,
-      timeZone: request.timeZone ?? "America/Chicago",
-      note: post.note,
-      mediaUrls,
-      targets: post.targets.map((target) => ({
-        platform: target.platform,
-        enabled: target.enabled,
-        caption: target.caption,
-        title: target.title,
-        tags: target.tags,
-        mediaKind: target.mediaKind ?? post.mediaAsset?.kind ?? null
-      }))
-    });
+    let handoff: MetricoolHandoffResult;
+    try {
+      handoff = buildMetricoolHandoff({
+        blogId: metricool.blogId,
+        publicationAt,
+        timeZone: request.timeZone ?? "America/Chicago",
+        mediaUrls,
+        targets: post.targets.map((target) => ({
+          platform: target.platform,
+          enabled: target.enabled,
+          caption: target.caption,
+          title: target.title,
+          tags: target.tags,
+          mediaKind: target.mediaKind ?? post.mediaAsset?.kind ?? null
+        }))
+      });
+    } catch (failure) {
+      // Only display actionable handoff errors. Adapter and schema details stay private.
+      throw new BadRequestException(
+        failure instanceof HandoffInputError ? `${failure.message} Nothing was scheduled.` : "The Metricool handoff was not created. Nothing was scheduled."
+      );
+    }
     await this.audit.log({
       artistId,
       severity: AuditSeverity.info,
@@ -247,7 +286,8 @@ export class SocialBandService {
       actorOperatorId: actor.operatorId,
       metadata: {
         blogId: metricool.blogId,
-        platforms: handoff.info.providers.map((row) => row.network),
+        compatible: handoff.compatible,
+        platforms: handoff.bundles.map((row) => row.network.toLowerCase()),
         publishes: false,
         markedPosted: false
       }
