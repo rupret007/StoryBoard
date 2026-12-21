@@ -357,6 +357,60 @@ DATABASE_URL=... pnpm db:audit-relationships
 - **Phone failures.** `provider-keys.spec.ts` checks unavailable storage, failed loading, cleared input after invalid Save, cooldown feedback, replacement and removal at 390px. Never carry a previous access result onto a replacement.
 - **Probe and rotation boundaries.** The provider HTTP fixture stubs both providers and checks unsigned requests, viewer denial, disabled storage, independent cooldowns and replacement during Test. A stale result must write neither status nor receipt. Rotation tests reject same-band provider swaps and check CLI counts without key text. `scripts/test/e2e-environment.test.mjs` requires the browser API to preload the no-egress fixture.
 
+## PR 49 · Tap to talk
+
+### Local speech capture never uploads audio, never installs a pack, and never acts without a tap
+
+A rehearsal memo can be captured by on-device Web Speech instead of typing. The
+preflight (`apps/web/src/components/voice/local-transcript.ts`) requires a
+native, settable `processLocally` property that reads back `true` and a static
+`available({ langs, processLocally: true })` probe that resolves to exactly
+`"available"` before `start()` is ever called. `"downloadable"`, `"downloading"`,
+a rejected probe, and a probe that never settles within the time budget all read
+as their own non-"available" state and keep the caller on typed entry; no
+language pack is ever requested. Capability is checked only on an explicit tap
+(never on mount), and only after that passes does the component request
+microphone consent (also time-bounded); a browser without local support never
+even asks for the microphone. Every exit — Cancel, the 60-second duration cap,
+a hidden tab, unmount, or a stale async result after a cancel/band switch —
+stops every acquired `MediaStreamTrack` and aborts in-progress recognition. A
+captured transcript only ever reaches the existing draft-only Ask path
+(`/manager/ask`) after a separate, explicit "Use this" tap; nothing a
+transcript contains (including the literal word "approve") can approve or send
+anything, since the hand-off only sets the question text and calls the same
+`submitAsk` typed-entry already uses.
+
+**Guardrail:** `apps/web/test/tap-to-talk.test.mjs` pins the preflight contract
+(processLocally read-back, exact `"available"` match, a rejected probe reading
+as `"error"`, a never-settling probe reading as `"unknown"` and never
+`"available"`, with its late resolution discarded), the recognition engine
+wrapper (duration cap immediately calls `abort()`; `abort()` discards late
+results; a stray callback after the pass already finished is ignored), mic
+consent timeout/denial/unavailable-hardware distinctions and late-grant
+track shutdown, and the component wiring (capability is always checked before
+any microphone request; an unsupported/denied browser never starts recognition
+and keeps typed entry usable from the first render; a dictated transcript
+never reaches the caller before an explicit "Use this" tap; band switch clears
+the draft; Cancel aborts and stops the track; 44px controls). `apps/web/e2e/tap-to-talk.spec.ts`
+is the Playwright journey (fake `SpeechRecognition`/`getUserMedia` doubles, no
+real device) covering empty, success, error (unsupported engine), denied,
+cancel, and keyboard-only states at 390×844, asserting zero `audio/*` or
+`multipart/form-data` requests across the whole flow, track `stop()` calls, and
+no horizontal overflow.
+- tap-to-talk.test.mjs provides real timers in the component harness and checks consent outcomes independent of realm. The active recognizer must also retain local mode. A broken stop releases media tracks and aborts on error or timeout. Ignore missing speech entries under strict typecheck.
+- The cancellation journey uses a pending recognition double and an initialized typed track counter. It must observe track shutdown without racing an automatic transcript.
+- The Ask controller carries the memo source through to the service. A reviewed memo must use deterministic data, with no question or answer in the audit record. ask-storyboard.test.mjs checks the audit projection and guards against provider calls.
+- For a weekday follow-up, list confirmed shows by local date and explicitly select a show before offering a draft. Requery the current band, require the same weekday, and match the linked booking ID even with duplicate titles. ask-storyboard.test.mjs exercises two Friday shows, stale and foreign choices.
+- tap-to-talk.test.mjs requires the recognizer and tracks to stop even without an end event. Stop finalizes a phrase, Cancel discards it. Preserve manual edits and reject oversized transcripts above 400 characters.
+- On a band switch invalidate the in-flight Ask session and clear answers, text, choices and approvals. Require an explicit in-band show choice and a separate prepare action. Spoken approval cannot decide anything.
+- An edited memo must retain its private source through Ask retries until cleared. Drop the old choices when the question changes. Compare serialized request bodies across test realms in tap-to-talk.test.mjs.
+- tap-to-talk.spec.ts targets the exact Memo textbox, since the record button also contains that word. Assert microphone focus after one Tab, inspect requests through the entire journey and require a real successful Ask response plus track shutdown.
+- tap-to-talk.spec.ts checks both edges of the memo and choices above fixed navigation before capturing each screen.
+- tap-to-talk.spec.ts clears a memo and tries Undo in the new question field. tap-to-talk.test.mjs keeps Stop enabled while Ask is busy to preserve captured words.
+- The spoken approval test inspects the answer and request log, since the audio privacy notice also contains the word sent.
+- tap-to-talk.test.mjs requires an immediate 60-second abort, no late speech, and a visible warning that blocks oversized final or interim memos until edited. tap-to-talk.spec.ts requires the actual answer and prepared draft revision.
+- tap-to-talk.test.mjs checks a bounded abort after a final phrase when stop throws or stalls, interim text recovery after a timeout, and delayed Ask and Prepare responses across a band change. tap-to-talk.spec.ts requires one draft-only request after a separate tap on a proposal.
+
 ## PR 48 · Role clarity
 
 ### Team shows stored roles as Admin, Manager and Bandmate with the live approval, send and settings policy

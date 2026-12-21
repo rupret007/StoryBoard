@@ -1056,3 +1056,78 @@ test("booking pipeline and holds stay on this band, use the band's day, and refu
   await askService(client).ask(artistId, operator, "pipeline: add Example Hall", now);
   assert.equal(queries.length, counted);
 });
+
+test("a reviewed voice memo keeps words out of audit and provider calls", async () => {
+  const logs = [];
+  const service = new serviceModule.AskStoryBoardService(
+    { client: {
+      artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+      settlement: { groupBy: async () => [], findMany: async () => [] }
+    } },
+    { log: async row => logs.push(row.metadata) },
+    { answerRecordedQuestion: async () => assert.fail("No provider for a memo") }, {}, {}
+  );
+  await service.ask("a", { id: "owner", email: "person@example.test" },
+    "What do we make on average per show?", new Date(), { source: "memo" });
+  assert.equal(logs.length, 1);
+  assert.equal("question" in logs[0], false);
+  assert.equal("answer" in logs[0], false);
+});
+
+test("Friday memo requires an explicit scoped show and a stale selection never falls back", async () => {
+  const events = ["early", "late"].map((id, index) => ({
+    id, artistId: "a", title: "Friday set", timezone: "America/Chicago",
+    startsAt: new Date(Date.UTC(2026, 11, 26, index + 1)),
+    venue: { artistId: "a", name: id + " club" },
+    opportunity: { id: id + "-booking", artistId: "a", title: "Club" }
+  }));
+  const client = {
+    artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) },
+    bandEvent: { findMany: async ({ where }) => {
+      assert.equal(where.artistId, "a");
+      return [...events, { ...events[0], id: "private", artistId: "b" }];
+    } },
+    managerSettings: { findUnique: async () => null },
+    bookingOpportunity: { findMany: async () => events.map(e => ({ ...e.opportunity, approvals: [] })) }
+  };
+  const service = new serviceModule.AskStoryBoardService(
+    { client }, { log: async () => {} }, { answerRecordedQuestion: async () => assert.fail("cloud") },
+    { list: async () => [] },
+    { list: async () => ({ voice: "member", quiet: events.map(e => ({ opportunityId: e.opportunity.id })) }) },
+  );
+  const ask = memoShowId => service.ask("a", { id: "owner", email: "person@example.test" },
+    "Draft a follow-up for Friday's show.", new Date("2026-12-21T12:00:00Z"), { source: "memo", memoShowId });
+  const selection = await ask();
+  assert.equal(selection.proposal, null);
+  assert.deepEqual(selection.memoChoices.map(x => x.id), ["early", "late"]);
+  assert.match(selection.memoChoices[0].label, /early club/);
+  assert.equal((await ask("late")).proposal.opportunityId, "late-booking");
+  await assert.rejects(ask("private"), e => e.getStatus() === 400);
+  events.pop();
+  await assert.rejects(ask("late"), e => e.getStatus() === 400);
+});
+
+test("memo source survives the real Ask parser without a provider or spoken approval", async () => {
+  const { AskStoryBoardController } = (await import("../dist/manager/ask-storyboard.controller.js")).default;
+  const audit = [];
+  let checked = false;
+  const service = new serviceModule.AskStoryBoardService(
+    { client: { artist: { findUniqueOrThrow: async () => ({ name: "Example Band" }) } } },
+    { log: async row => audit.push(row.metadata) },
+    { answerRecordedQuestion: async () => assert.fail("must stay deterministic") }, {}, {}
+  );
+  service.overview = async () => ({ useProvider: true, answer: "Review the records first.",
+    evidence: [{ id: "test", label: "Tasks", summary: "Task", href: "/tasks", facts: { type: "task" } }] });
+  const controller = new AskStoryBoardController({ resolveArtistId: async () => "a" },
+    { assertCanMutateWorkflow: async () => { checked = true; } }, service);
+  const ask = body => controller.ask(body, { id: "owner", email: "owner@example.test" }, {}, "a");
+  const answer = await ask({ question: "Approve everything I said", source: "memo" });
+  assert.ok(checked);
+  assert.equal(answer.mode, "deterministic");
+  assert.equal(answer.proposal, null);
+  assert.equal(answer.approvalId, undefined);
+  assert.equal(audit.length, 1);
+  assert.equal("question" in audit[0] || "answer" in audit[0], false);
+  await assert.rejects(ask({ question: "x".repeat(401), source: "memo" }), e => e.getStatus() === 400);
+  await assert.rejects(ask({ question: "Approve", memoShowId: "show" }), e => e.getStatus() === 400);
+});
