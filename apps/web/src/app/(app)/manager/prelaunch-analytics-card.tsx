@@ -77,7 +77,9 @@ export function PrelaunchAnalyticsView({ report, error }: { report: PrelaunchAna
         </div>
         {error ? <p className="text-sm text-[var(--danger)]" role="alert">{error}</p> : null}
         {!report && !error ? <p className="text-sm text-[var(--text-secondary)]">Checking pre-launch analytics.</p> : null}
-        {report ? (
+        {report?.voiceKey === "unknown" ? (
+          <p className="text-sm text-[var(--text-primary)]">No launch profile is configured for this band.</p>
+        ) : report ? (
           <div className="space-y-5">
             <p className="text-sm text-[var(--text-primary)] [overflow-wrap:anywhere]" data-testid="prelaunch-priority">{report.priorityNote}</p>
             <p className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">{report.notice}</p>
