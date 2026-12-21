@@ -2,6 +2,26 @@
 
 This file records permanent repository guardrails. Each entry names the failure, the invariant that now prevents it, and the test or check that holds the line.
 
+## Guided social campaigns (roadmap 40)
+- Bind media to the band open in this tab. The phone spec changes the shared session, proves the original preview still loads and rejects conflicting, repeated or unauthorized band identifiers.
+
+- Check the recovery links for missing Pro and accounts, selected tab contrast and keyboard expansion of the complete long link in social-campaign-guide.spec.ts.
+
+- The social campaign phone test must first prove the 409 date conflict, then acknowledge the deliberate synthetic overlap before comparing separate venues and duplicate occurrences.
+
+- Recheck paid weekly planning, membership, actor and live artist-owned evidence on each campaign request. Reject past shows, sibling accounts, changed occurrences and stale saves. Cover with social-campaign-guide.test.mjs and social-campaign-guide.spec.ts.
+- Keep platform history separate and reject duplicate saves. Store only disabled draft targets without approval, dispatch or scheduling. Never treat upload readiness as rights evidence or send captions to telemetry.
+- Keep the Week shortcut and keyboard access at 390px. Exercise success, empty, denied and recoverable error states in social-campaign-guide.spec.ts.
+- An approved ticket CTA must still match the current promotion facts and kit. Hold stale links, flag missing rights, and reject unsupported links and relative dates that disagree with the venue calendar. A duplicate occurrence at the same instant must not create another platform draft. Covered by social-campaign-guide.test.mjs.
+- A saved campaign must have no approval, Metricool post ID or send logs. Bind the next save to the exact platform revision, invalidate under account or actor changes and preserve local text on conflicts. Covered by both campaign suites.
+- Treat a promotion as review-only. Require the latest approved row, its frozen payload, canonical binding, positive revision and current promotion kit. Missing or malformed snapshots leave tickets unverified. Never repair approval data from the guide.
+- Validate generated captions with the save rules. If a complete link cannot fit, show the full verified URL separately and offer a short draft. Exercise a 500-character ticket URL on Instagram and Facebook.
+- Same-time gigs stay protected across duplicate records when venue evidence agrees or is missing. Distinct recorded venues may have independent drafts. A changed membership, replaced target or changed draft version invalidates a pending save.
+- Offer only complete, artist-owned local uploads that pass serving limits. Exercise authenticated media loading on expansion and retry after failure. Keep rights explicitly unverified.
+- Check named keyboard tabs, 44px targets, retained edits after failed saves and the dimensions of each 390×844 viewport capture. Center separate views on evidence, comparison and save controls.
+
+Coverage lives in `apps/api/test/social-campaign-guide.test.mjs`, `apps/api/test/integration/social-weekly-plan.test.mjs` and `apps/web/e2e/social-campaign-guide.spec.ts`.
+
 ## Round 3 (PR #418)
 
 ### Stage-mode offline E2E sign-out lives in the Menu drawer

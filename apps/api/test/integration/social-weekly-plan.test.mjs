@@ -243,6 +243,31 @@ test("drafting a weekly plan is local, band-scoped, and secret-free", async () =
     assert.equal(await client.socialAnalyticsSnapshot.count({ where: { artistId: radDad.id, platform: "goatcounter" } }), 0);
     assert.equal(await client.socialSendLog.count({ where: { artistId: { in: artists } } }), 0);
     assert.equal(await client.socialPost.count({ where: { artistId: { in: artists } } }), 0);
+
+    const artistId = stalemate.id;
+    const campaign = (operatorId, payload) => app.inject({ method: "POST", url: "/manager/social-weekly-plans/campaign",
+      headers: operatorId ? headers(operatorId) : {}, payload });
+    const options = { action: "options" };
+    assert.equal((await campaign(null, options)).statusCode, 401);
+    assert.equal((await campaign(viewer.id, options)).statusCode, 403);
+    assert.equal((await campaign(member.id, { ...options, publish: true })).statusCode, 400);
+    const gig = await client.bandEvent.create({ data: { artistId, title: "Campaign", type: "gig",
+      status: "confirmed", timezone: "America/Chicago", startsAt: evening(bandAddDays(showDay, 14)) } });
+    await client.socialAccount.create({ data: { artistId, platform: "facebook", accountLabel: "Campaign",
+      externalAccountId: suffix, voiceKey: "stalemate", scopes: [] } });
+    const request = { action: "preview", eventId: gig.id, goal: "attendance" };
+    const response = await campaign(member.id, request);
+    assert.equal(response.statusCode, 200, response.body);
+    const { accountId, binding, caption } = response.json().previews[0];
+    const save = { ...request, action: "save", accountId, binding, caption };
+    const where = { operatorId_artistId: { operatorId: member.id, artistId } };
+    await client.artistMembership.update({ where, data: { role: "owner" } });
+    assert.equal((await campaign(member.id, options)).statusCode, 200);
+    await client.artistMembership.update({ where, data: { role: "viewer" } });
+    assert.equal((await campaign(member.id, save)).statusCode, 403);
+    await client.artistMembership.delete({ where });
+    assert.equal((await campaign(member.id, save)).statusCode, 403);
+    assert.equal(await client.socialPost.count({ where: { artistId } }), 0);
   } finally {
     await app.close();
   }

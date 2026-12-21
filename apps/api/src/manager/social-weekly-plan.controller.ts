@@ -16,6 +16,19 @@ export class SocialWeeklyPlanController {
     private readonly plans: SocialWeeklyPlanService
   ) {}
 
+  @Post("campaign")
+  @HttpCode(200)
+  async campaign(
+    @Body() body: unknown,
+    @CurrentOperator() operator: RequestOperator,
+    @Req() request: FastifyRequest,
+    @Headers("x-artist-id") header?: string
+  ) {
+    const artistId = await this.membership.resolveArtistId(operator.id, request.storyboardSession ?? null, header);
+    await this.roles.assertCanMutateWorkflow(operator.id, artistId);
+    return this.plans.campaign(artistId, body, { label: operator.email, operatorId: operator.id });
+  }
+
   /** Writes a local draft from confirmed shows and saved media. Does not approve or post. */
   @Post("draft")
   @HttpCode(200)
