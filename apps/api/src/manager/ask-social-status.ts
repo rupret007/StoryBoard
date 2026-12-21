@@ -177,17 +177,30 @@ function section(title: string, lines: string[]) {
 // neither current ownership nor publication. Group across all visible posts.
 function scheduleReferences(artistId: string, posts: SocialStatusPost[]): SocialStatusSavedReferenceItem[] {
   const references = new Map<string, Map<string, Set<string>>>();
+  const mismatches = new Set<string>();
+  const disabled = new Set<string>();
+  const available = new Set<string>();
   for (const post of posts) {
     if (!sameBand(artistId, post.artistId)) continue;
     const targets = rowsOf(post.targets);
     const enabled = targets.filter(target => target.enabled === true);
-    if (targets.length && !enabled.length) continue;
     const id = post.metricoolPostId?.trim();
-    if (id && !references.has(id)) references.set(id, new Map());
+    if (id) {
+      if (!references.has(id)) references.set(id, new Map());
+      if (targets.length && !enabled.length) disabled.add(id);
+      else available.add(id);
+    }
     for (const target of enabled) {
       if (target.status !== "scheduled_in_metricool") continue;
-      const key = target.externalPostId?.trim() || id;
+      // Re-sync replaces the post reference but leaves existing target IDs intact.
+      const external = target.externalPostId?.trim();
+      if (id && external && external !== id) {
+        mismatches.add(id);
+        continue;
+      }
+      const key = id || external;
       if (!key) continue;
+      available.add(key);
       const platforms = references.get(key) ?? new Map<string, Set<string>>();
       const platform = platformLabel(target.platform);
       const accounts = platforms.get(platform) ?? new Set<string>();
@@ -196,17 +209,26 @@ function scheduleReferences(artistId: string, posts: SocialStatusPost[]): Social
       references.set(key, platforms);
     }
   }
-  return Array.from(references.values(), (platforms, index) => {
+  const items = Array.from(references, ([key, platforms], index): SocialStatusSavedReferenceItem => {
+    const item = { id: "schedule-" + (index + 1), href: SOCIAL_HREF } as const;
+    if (mismatches.has(key)) return {
+      ...item, reason: "mismatched_reference", summary: "Post and target references differ. Check the latest calendar entry."
+    };
+    if (disabled.has(key) && !available.has(key)) return {
+      ...item, reason: "disabled_targets", summary: "Saved reference with no enabled targets. Check whether it is still scheduled."
+    };
     const ambiguous = Array.from(platforms.values()).some(accounts => accounts.size > 1);
     const names = Array.from(platforms.keys()).sort().join(", ");
     const summary = ambiguous ? "Account ownership is unclear. Verify the account in Metricool."
       : names ? names + " listed locally. Check the calendar." : "Platform unverified. Check the original post.";
     return {
-      id: "schedule-" + (index + 1), summary,
-      reason: ambiguous ? "ambiguous_ownership" : names ? "recorded_target" : "legacy_reference",
-      href: SOCIAL_HREF
+      ...item, summary,
+      reason: ambiguous ? "ambiguous_ownership" : names ? "recorded_target" : "legacy_reference"
     };
   });
+  const priority = (item: SocialStatusSavedReferenceItem) =>
+    item.reason === "mismatched_reference" || item.reason === "ambiguous_ownership" ? 0 : 1;
+  return items.sort((left, right) => priority(left) - priority(right));
 }
 
 /**

@@ -49,7 +49,7 @@ export type SocialStatusPromotionKitItem = {
 export type SocialStatusSavedReferenceItem = {
   id: string;
   summary: string;
-  reason: "legacy_reference" | "recorded_target" | "ambiguous_ownership";
+  reason: "legacy_reference" | "disabled_targets" | "mismatched_reference" | "recorded_target" | "ambiguous_ownership";
   href: "/social";
 };
 

@@ -235,7 +235,16 @@ test("a saved calendar reference with pending targets needs verification without
   const incomplete = read(one, { ...two, targets: [{ ...scheduled, id: "t2", accountId: null }] });
   assert.match(incomplete.answer, /account ownership is unclear/i);
   assert.doesNotMatch(incomplete.answer, /conflicting account/i);
-  assert.equal(read({ ...one, targets: [{ ...scheduled, enabled: false }] }).panel.savedReferences.count, 0);
+  const disabled = read({ ...one, targets: [{ ...scheduled, enabled: false }] });
+  assert.equal(disabled.panel.savedReferences.count, 1);
+  assert.match(disabled.answer, /no enabled targets/i);
+  assert.doesNotMatch(disabled.answer, /Facebook listed|recorded as scheduled/);
+  assert.equal(read({ ...one, metricoolPostId: null, targets: [{ ...scheduled, enabled: false }] }).panel.savedReferences.count, 0);
+  const changed = read({ ...one, targets: [{ ...scheduled, externalPostId: "previous-id" }] });
+  assert.equal(changed.panel.savedReferences.count, 1);
+  assert.equal(changed.panel.savedReferences.items[0].reason, "mismatched_reference");
+  assert.match(changed.answer, /references differ/i);
+  assert.doesNotMatch(JSON.stringify(changed), /previous-id|SECRET_REF|Facebook listed/);
 });
 
 test("scheduling deduplication never discards distinct outcome records or disabled history", () => {
